@@ -1,25 +1,44 @@
 import threading
+from collections.abc import Iterator, Mapping
 from typing import Any
+from zoneinfo import ZoneInfo
 
-import pytz
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import contexts
 from core.app.app_config.easy_ui_based_app.agent.manager import AgentConfigManager
+from core.plugin.entities.plugin_daemon import PluginAgentProviderEntity
 from core.plugin.impl.agent import PluginAgentClient
 from core.plugin.impl.exc import PluginDaemonClientSideError
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.tools.tool_manager import ToolManager
 from libs.login import current_user
 from models import Account
-from models.model import App, Conversation, EndUser, Message
+from models.model import App, Conversation, EndUser, Message, MessageAgentThought, load_annotation_reply_config
+
+
+def _logged_tool_calls(thought: MessageAgentThought) -> Iterator[tuple[str, Any, Any, Mapping[str, Any]]]:
+    """Yield each stored invocation in order, retaining the legacy per-name defaults for older thoughts."""
+    calls = thought.ordered_tool_calls
+    if calls is not None:
+        for call in calls:
+            output = call["output"]
+            yield call["tool_name"], call["input"], output if output is not None else {}, call["meta"]
+    else:
+        inputs = thought.tool_inputs_dict
+        outputs = thought.tool_outputs_dict
+        meta = thought.tool_meta
+        for name in thought.tools:
+            yield name, inputs.get(name, {}), outputs.get(name, {}), meta.get(name, {})
 
 
 class AgentService:
     @classmethod
     def get_agent_logs(cls, app_model: App, conversation_id: str, message_id: str, session: Session):
-        """
-        Service to get agent logs
+        """Return the requested message's ordered iterations and tool results for the current account.
+
+        Missing conversations, messages and app or agent configurations raise ValueError.
         """
         contexts.plugin_tool_providers.set({})
         contexts.plugin_tool_providers_lock.set(threading.Lock())
@@ -48,7 +67,7 @@ class AgentService:
         if not message:
             raise ValueError(f"Message not found: {message_id}")
 
-        agent_thoughts = message.agent_thoughts
+        agent_thoughts = message.agent_thoughts_with_session(session=session)
 
         if conversation.from_end_user_id:
             # only select name field
@@ -59,9 +78,9 @@ class AgentService:
         executor = executor_name or "Unknown"
         assert isinstance(current_user, Account)
         assert current_user.timezone is not None
-        timezone = pytz.timezone(current_user.timezone)
+        timezone = ZoneInfo(current_user.timezone)
 
-        app_model_config = app_model.app_model_config
+        app_model_config = app_model.app_model_config_with_session(session=session)
         if not app_model_config:
             raise ValueError("App model config not found")
 
@@ -76,10 +95,11 @@ class AgentService:
                 "iterations": len(agent_thoughts),
             },
             "iterations": [],
-            "files": message.message_files,
+            "files": message.message_files_with_session(session=session),
         }
 
-        agent_config = AgentConfigManager.convert(app_model_config.to_dict())
+        annotation_reply = load_annotation_reply_config(session, app_model.id)
+        agent_config = AgentConfigManager.convert(app_model_config.to_dict(annotation_reply=annotation_reply))
         if not agent_config:
             raise ValueError("Agent config not found")
 
@@ -91,24 +111,29 @@ class AgentService:
                     return agent_tool
 
         for agent_thought in agent_thoughts:
-            tools = agent_thought.tools
             tool_labels = agent_thought.tool_labels
-            tool_meta = agent_thought.tool_meta
-            tool_inputs = agent_thought.tool_inputs_dict
-            tool_outputs = agent_thought.tool_outputs_dict or {}
             tool_calls = []
-            for tool in tools:
-                tool_name = tool
+            for tool_name, tool_input, tool_output, tool_meta_data in _logged_tool_calls(agent_thought):
                 tool_label = tool_labels.get(tool_name, tool_name)
-                tool_input = tool_inputs.get(tool_name, {})
-                tool_output = tool_outputs.get(tool_name, {})
-                tool_meta_data = tool_meta.get(tool_name, {})
-                tool_config = tool_meta_data.get("tool_config", {})
-                if tool_config.get("tool_provider_type", "") != "dataset-retrieval":
+                tool_config = tool_meta_data.get("tool_config")
+                if not isinstance(tool_config, dict):
+                    tool_config = {}
+                tool_provider_type = tool_config.get("tool_provider_type", "")
+                tool_provider_id = tool_config.get("tool_provider", "")
+
+                if not tool_provider_type:
+                    tool_entity = find_agent_tool(tool_name)
+                    if tool_entity:
+                        tool_provider_type = tool_entity.provider_type
+                        tool_provider_id = tool_provider_id or tool_entity.provider_id
+
+                tool_icon: str | EmojiIconDict = ""
+
+                if tool_provider_type and tool_provider_type != "dataset-retrieval":
                     tool_icon = ToolManager.get_tool_icon(
                         tenant_id=app_model.tenant_id,
-                        provider_type=tool_config.get("tool_provider_type", ""),
-                        provider_id=tool_config.get("tool_provider", ""),
+                        provider_type=tool_provider_type,
+                        provider_id=tool_provider_id,
                     )
                     if not tool_icon:
                         tool_entity = find_agent_tool(tool_name)
@@ -152,7 +177,7 @@ class AgentService:
         return result
 
     @classmethod
-    def list_agent_providers(cls, user_id: str, tenant_id: str):
+    def list_agent_providers(cls, user_id: str, tenant_id: str) -> list[PluginAgentProviderEntity]:
         """
         List agent providers
         """
@@ -160,7 +185,7 @@ class AgentService:
         return manager.fetch_agent_strategy_providers(tenant_id)
 
     @classmethod
-    def get_agent_provider(cls, user_id: str, tenant_id: str, provider_name: str):
+    def get_agent_provider(cls, user_id: str, tenant_id: str, provider_name: str) -> PluginAgentProviderEntity:
         """
         Get agent provider
         """

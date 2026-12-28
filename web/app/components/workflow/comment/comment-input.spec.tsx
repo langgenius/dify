@@ -1,23 +1,16 @@
-import type { FC } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ReactElement } from 'react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { ReactFlowProvider } from 'reactflow'
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { seedAccountProfileQuery } from '@/test/console/account-profile'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWorkflowComponent } from '../__tests__/workflow-test-env'
+import { seedMentionableUsers } from './__tests__/comment-query-data'
 import { CommentInput } from './comment-input'
 
-type MentionInputProps = {
-  value: string
-  onChange: (value: string) => void
-  onSubmit: (content: string, mentionedUserIds: string[]) => void
-  placeholder?: string
-  disabled?: boolean
-  autoFocus?: boolean
-  className?: string
-}
-
-const stableT = (key: string, options?: { ns?: string }) =>
-  options?.ns ? `${options.ns}.${key}` : key
-
-let mentionInputProps: MentionInputProps | null = null
-const mockAppContextState = vi.hoisted(() => ({
+const mockConsoleState = vi.hoisted(() => ({
   userProfile: {
     id: 'user-1',
     name: 'Alice',
@@ -25,74 +18,64 @@ const mockAppContextState = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('react-i18next', async () => {
-  const { withSelectorKey } = await import('@/test/i18n-mock')
-  return {
-    useTranslation: () => ({
-      t: withSelectorKey(stableT),
-    }),
-  }
-})
-
-vi.mock('@/context/account-state', async (importOriginal) => {
-  const { createAppContextStateAtomMock } = await import('@/__tests__/utils/mock-app-context-state')
-  return createAppContextStateAtomMock(importOriginal, () => mockAppContextState)
-})
-vi.mock('@/context/workspace-state', async (importOriginal) => {
-  const { createAppContextStateAtomMock } = await import('@/__tests__/utils/mock-app-context-state')
-  return createAppContextStateAtomMock(importOriginal, () => mockAppContextState)
-})
-vi.mock('@/context/permission-state', async (importOriginal) => {
-  const { createAppContextStateAtomMock } = await import('@/__tests__/utils/mock-app-context-state')
-  return createAppContextStateAtomMock(importOriginal, () => mockAppContextState)
-})
-vi.mock('@/context/version-state', async (importOriginal) => {
-  const { createAppContextStateAtomMock } = await import('@/__tests__/utils/mock-app-context-state')
-  return createAppContextStateAtomMock(importOriginal, () => mockAppContextState)
-})
-vi.mock('@/context/system-features-state', async (importOriginal) => {
-  const { createAppContextStateAtomMock } = await import('@/__tests__/utils/mock-app-context-state')
-  return createAppContextStateAtomMock(importOriginal, () => mockAppContextState)
-})
-
-vi.mock('jotai', async (importOriginal) => {
-  const { createAppContextStateJotaiMock } =
-    await import('@/__tests__/utils/mock-app-context-state')
-  return createAppContextStateJotaiMock(importOriginal)
-})
-
-vi.mock('@langgenius/dify-ui/avatar', () => ({
-  Avatar: ({ name }: { name: string }) => <div data-testid="avatar">{name}</div>,
-  default: ({ name }: { name: string }) => <div data-testid="avatar">{name}</div>,
-}))
-
-vi.mock('./mention-input', () => ({
-  MentionInput: ((props: MentionInputProps) => {
-    mentionInputProps = props
-    return (
-      <button
-        type="button"
-        data-testid="mention-input"
-        onClick={() => props.onSubmit('Hello', ['user-2'])}
-      >
-        MentionInput
-      </button>
-    )
-  }) as FC<MentionInputProps>,
-}))
+const render = (ui: ReactElement) => {
+  const queryClient = createConsoleQueryClient()
+  seedAccountProfileQuery(queryClient, mockConsoleState.userProfile)
+  seedMentionableUsers(queryClient, [
+    { id: 'user-2', name: 'Bob', email: 'bob@example.com', avatar_url: '' },
+  ])
+  return renderWorkflowComponent(<ReactFlowProvider>{ui}</ReactFlowProvider>, {
+    resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+    queryClient,
+  })
+}
 
 describe('CommentInput', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mentionInputProps = null
+  it('moves the draft using a focused handle and finishes moving with Enter', async () => {
+    const user = userEvent.setup()
+    const onPositionChange = vi.fn()
+    function Draft() {
+      const [position, setPosition] = useState({ x: 100, y: 100 })
+      return (
+        <CommentInput
+          position={position}
+          onCancel={vi.fn()}
+          onSubmit={vi.fn()}
+          onPositionChange={(next) => {
+            onPositionChange(next)
+            setPosition(next)
+          }}
+        />
+      )
+    }
+    render(<Draft />)
+    const handle = screen.getByRole('button', { name: 'workflow.keyboard.moveDraftComment' })
+    // The input takes focus as the draft opens.
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus())
+    handle.focus()
+    await user.keyboard('{Enter}{ArrowRight}{Shift>}{ArrowDown}{/Shift}')
+    expect(onPositionChange).toHaveBeenLastCalledWith({ x: 105, y: 120 })
+    expect(handle).toHaveAttribute('aria-pressed', 'true')
+    await user.keyboard('{Enter}{ArrowRight}')
+    expect(handle).toHaveAttribute('aria-pressed', 'false')
+    expect(onPositionChange).toHaveBeenCalledTimes(2)
+    await user.tab()
+    expect(screen.getByRole('textbox')).toHaveFocus()
   })
 
-  it('passes translated placeholder to mention input', () => {
-    render(<CommentInput position={{ x: 0, y: 0 }} onSubmit={vi.fn()} onCancel={vi.fn()} />)
-
-    expect(mentionInputProps?.placeholder).toBe('workflow.comments.placeholder.add')
-    expect(mentionInputProps?.autoFocus).toBe(true)
-    expect(mentionInputProps?.disabled).toBe(false)
+  it('does not offer keyboard movement while disabled', () => {
+    render(
+      <CommentInput
+        position={{ x: 0, y: 0 }}
+        onCancel={vi.fn()}
+        onSubmit={vi.fn()}
+        onPositionChange={vi.fn()}
+        disabled
+      />,
+    )
+    expect(
+      screen.getByRole('button', { name: 'workflow.keyboard.moveDraftComment' }),
+    ).toBeDisabled()
   })
 
   it('calls onCancel when Escape is pressed', () => {
@@ -101,17 +84,46 @@ describe('CommentInput', () => {
     render(<CommentInput position={{ x: 0, y: 0 }} onSubmit={vi.fn()} onCancel={onCancel} />)
 
     fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onCancel).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })
 
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
-  it('forwards mention submit to onSubmit', () => {
+  it('submits the text with the people it mentions', async () => {
     const onSubmit = vi.fn()
+    render(<CommentInput position={{ x: 0, y: 0 }} onSubmit={onSubmit} onCancel={vi.fn()} />)
+
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox'), '@Bo')
+    await user.click(await screen.findByText('bob@example.com'))
+    await user.type(screen.getByRole('textbox'), 'Hello')
+    await user.click(screen.getByRole('button', { name: 'common.operation.send' }))
+
+    expect(onSubmit).toHaveBeenCalledWith('@Bob Hello', ['user-2'])
+  })
+
+  it('keeps its text read-only while the comment is created', () => {
+    render(
+      <CommentInput position={{ x: 0, y: 0 }} onSubmit={vi.fn()} onCancel={vi.fn()} submitting />,
+    )
+
+    const textbox = screen.getByRole('textbox')
+    expect(textbox).toHaveAttribute('readonly')
+    expect(textbox).toHaveAttribute('aria-busy', 'true')
+  })
+
+  it('keeps the text to send again when creating the comment fails', async () => {
+    const onSubmit = vi.fn().mockRejectedValue(new Error('Request failed'))
 
     render(<CommentInput position={{ x: 0, y: 0 }} onSubmit={onSubmit} onCancel={vi.fn()} />)
 
-    fireEvent.click(screen.getByTestId('mention-input'))
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox'), 'Hello')
+    await user.click(screen.getByRole('button', { name: 'common.operation.send' }))
 
-    expect(onSubmit).toHaveBeenCalledWith('Hello', ['user-2'])
+    const textbox = screen.getByRole('textbox')
+    expect(textbox).toHaveValue('Hello')
+    expect(textbox).not.toHaveAttribute('readonly')
   })
 })

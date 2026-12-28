@@ -1,5 +1,6 @@
-import * as React from 'react'
-import { vi } from 'vitest'
+import type { ReactNode } from 'react'
+import { createElement } from 'react'
+import { vi } from 'vite-plus/test'
 
 type TranslationMap = Record<string, string | string[]>
 type TranslationNamespace = string | readonly string[]
@@ -31,13 +32,16 @@ function splitNamespacedKey(key: string) {
 const selectorPath = Symbol('selectorPath')
 
 function createSelectorSource(path: readonly string[] = []): TranslationSelectorSource {
-  return new Proxy({} as TranslationSelectorSource, {
-    get: (_, property) => {
-      if (property === selectorPath) return path
-      if (typeof property !== 'string') return undefined
-      return createSelectorSource([...path, property])
+  return new Proxy(
+    {},
+    {
+      get: (_, property) => {
+        if (property === selectorPath) return path
+        if (typeof property !== 'string') return undefined
+        return createSelectorSource([...path, property])
+      },
     },
-  })
+  )
 }
 
 function getSelectorPath(selector: TranslationSelector) {
@@ -103,6 +107,20 @@ export function withSelectorKeyProps<Props extends object, Result>(
   }
 }
 
+function interpolateTranslation(value: string | string[], options?: Record<string, unknown>) {
+  if (typeof value !== 'string') return value
+
+  return value.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, paramName: string) => {
+    const paramValue = options?.[paramName]
+
+    return typeof paramValue === 'string' ||
+      typeof paramValue === 'number' ||
+      typeof paramValue === 'boolean'
+      ? String(paramValue)
+      : match
+  })
+}
+
 /**
  * Create a t function with optional custom translations
  * Checks translations[key] first, then translations[ns.key], then returns ns.key as fallback
@@ -130,7 +148,7 @@ function createTFunction<Ns extends TranslationNamespace>(
     )
 
     // Check custom translations first (without namespace)
-    if (translations[key] !== undefined) return translations[key]
+    if (translations[key] !== undefined) return interpolateTranslation(translations[key], options)
 
     const ns =
       keyNamespace ??
@@ -141,7 +159,8 @@ function createTFunction<Ns extends TranslationNamespace>(
     const fullKey = ns ? `${ns}.${key}` : key
 
     // Check custom translations with namespace
-    if (translations[fullKey] !== undefined) return translations[fullKey]
+    if (translations[fullKey] !== undefined)
+      return interpolateTranslation(translations[fullKey], options)
 
     // Serialize params (excluding ns) for test assertions
     const params = { ...options }
@@ -172,6 +191,7 @@ function createUseTranslationMock(translations: TranslationMap = {}) {
   const i18n = {
     language: 'en-US',
     changeLanguage: vi.fn(),
+    hasResourceBundle: () => true,
   }
   return {
     useTranslation: <Ns extends TranslationNamespace = 'app'>(defaultNs?: Ns) => {
@@ -182,6 +202,7 @@ function createUseTranslationMock(translations: TranslationMap = {}) {
       return {
         t: tCache.get(cacheKey)! as ReturnType<typeof createTFunction<Ns>>,
         i18n,
+        ready: true,
       }
     },
   }
@@ -192,6 +213,13 @@ function createUseTranslationMock(translations: TranslationMap = {}) {
  */
 function createTransMock(translations: TranslationMap = {}) {
   return {
+    Translation: ({
+      ns,
+      children,
+    }: {
+      ns?: TranslationNamespace
+      children: (t: ReturnType<typeof createTFunction>) => ReactNode
+    }) => children(createTFunction(translations, ns)),
     Trans: <Ns extends TranslationNamespace>({
       i18nKey,
       ns,
@@ -199,14 +227,14 @@ function createTransMock(translations: TranslationMap = {}) {
     }: {
       i18nKey: TranslationKey
       ns?: Ns
-      children?: React.ReactNode
+      children?: ReactNode
     }) => {
       const isSelector = typeof i18nKey === 'function'
       const { key, namespace: keyNamespace } = resolveTranslationKey(i18nKey, ns)
       const namespace = keyNamespace ?? (isSelector ? getPrimaryNamespace(ns) : undefined)
       const fullKey = namespace ? `${namespace}.${key}` : key
       const text = translations[key] ?? translations[fullKey] ?? fullKey
-      return React.createElement('span', { 'data-i18n-key': fullKey }, children ?? text)
+      return createElement('span', { 'data-i18n-key': fullKey }, children ?? text)
     },
   }
 }
@@ -228,6 +256,11 @@ export function createReactI18nextMock(translations: TranslationMap = {}) {
     getI18n: () => ({
       ...i18nextMock,
       language: 'en-US',
+      hasLoadedNamespace: () => true,
+      getResourceBundle: () => ({}),
+      loadNamespaces: async () => {},
+      getFixedT: (_language: string | null, namespace?: TranslationNamespace) =>
+        createTFunction(translations, namespace),
     }),
   }
 }
@@ -238,17 +271,6 @@ export function createI18nextMock(translations: TranslationMap = {}) {
       includeDefaultNamespace: false,
       includeOptionNamespace: false,
       includeInterpolationOptions: false,
-    }),
-  }
-}
-
-export function createReactI18nextLanguageMock(language: string) {
-  const mock = createReactI18nextMock()
-  return {
-    ...mock,
-    getI18n: () => ({
-      ...mock.getI18n(),
-      language,
     }),
   }
 }

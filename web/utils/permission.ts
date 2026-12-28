@@ -1,6 +1,8 @@
 import type { PermissionKey } from '@/models/access-control'
 
 export const AppACLPermission = {
+  AccessPointManage: 'app.acl.access_point_manage',
+  AccessPointView: 'app.acl.access_point_view',
   Preview: 'app.acl.preview',
   ViewLayout: 'app.acl.view_layout',
   TestAndRun: 'app.acl.test_and_run',
@@ -8,6 +10,7 @@ export const AppACLPermission = {
   ImportExportDSL: 'app.acl.import_export_dsl',
   Delete: 'app.acl.delete',
   ReleaseAndVersion: 'app.acl.release_and_version',
+  Deploy: 'app.acl.deploy',
   Monitor: 'app.acl.monitor',
   TracingConfig: 'app.acl.tracing_config',
   LogAndAnnotation: 'app.acl.log_and_annotation',
@@ -29,29 +32,30 @@ export const DatasetACLPermission = {
   AccessConfig: 'dataset.acl.access_config',
 } as const
 
-export const BillingPermission = {
-  View: 'billing.view',
-  Manage: 'billing.manage',
-  SubscriptionManage: 'billing.subscription.manage',
-} as const
+export type PermissionContext = {
+  currentUserId: string | null | undefined
+  workspacePermissionKeys: readonly PermissionKey[] | null | undefined
+  appDeployEnabled: boolean
+  resourceAccessConfigAvailable: boolean
+}
 
-export type ResourceMaintainerPermissionOptions = {
-  currentUserId?: string | null
-  resourceMaintainer?: string | null
-  workspacePermissionKeys?: readonly PermissionKey[] | null
-  isRbacEnabled?: boolean
+export type PermissionResource = {
+  permission_keys?: readonly PermissionKey[] | null
+  maintainer?: string | null
 }
 
 type AppACLCapabilities = {
+  canManageAccessPoint: boolean
+  canViewAccessPoint: boolean
   canViewLayout: boolean
   canTestAndRun: boolean
   canEdit: boolean
   canAccessLayout: boolean
-  canComment: boolean
   canPreviewApp: boolean
   canImportExportDSL: boolean
   canDelete: boolean
   canReleaseAndVersion: boolean
+  canDeploy: boolean
   canMonitor: boolean
   canConfigureTracing: boolean
   canAccessLogAndAnnotation: boolean
@@ -98,14 +102,15 @@ export const hasOnlyDatasetPreviewPermission = (
 }
 
 const shouldGrantMaintainerPermissions = (
-  options: ResourceMaintainerPermissionOptions | undefined,
+  resourceMaintainer: string | null | undefined,
+  context: PermissionContext,
   createPermissionKey: PermissionKey,
 ) => {
-  if (!options?.currentUserId || !options?.resourceMaintainer) return false
+  if (!context.currentUserId || !resourceMaintainer) return false
 
   return (
-    options.currentUserId === options.resourceMaintainer &&
-    hasPermission(options.workspacePermissionKeys, createPermissionKey)
+    context.currentUserId === resourceMaintainer &&
+    hasPermission(context.workspacePermissionKeys, createPermissionKey)
   )
 }
 
@@ -116,11 +121,13 @@ const hasResourcePermission = (
 ) => hasMaintainerPermissions || hasPermission(permissionKeys, permissionKey)
 
 export const getAppACLCapabilities = (
-  permissionKeys: readonly PermissionKey[] | null | undefined,
-  options?: ResourceMaintainerPermissionOptions,
+  resource: PermissionResource | null | undefined,
+  context: PermissionContext,
 ): AppACLCapabilities => {
+  const permissionKeys = resource?.permission_keys
   const hasMaintainerPermissions = shouldGrantMaintainerPermissions(
-    options,
+    resource?.maintainer,
+    context,
     'app.create_and_management',
   )
   const canViewLayout = hasResourcePermission(
@@ -138,13 +145,21 @@ export const getAppACLCapabilities = (
     AppACLPermission.Edit,
     hasMaintainerPermissions,
   )
-
   return {
+    canManageAccessPoint: hasResourcePermission(
+      permissionKeys,
+      AppACLPermission.AccessPointManage,
+      hasMaintainerPermissions,
+    ),
+    canViewAccessPoint: hasResourcePermission(
+      permissionKeys,
+      AppACLPermission.AccessPointView,
+      hasMaintainerPermissions,
+    ),
     canViewLayout,
     canTestAndRun,
     canEdit,
     canAccessLayout: canViewLayout || canTestAndRun || canEdit,
-    canComment: canViewLayout || canEdit,
     canPreviewApp: canViewLayout || canTestAndRun,
     canImportExportDSL: hasResourcePermission(
       permissionKeys,
@@ -161,6 +176,7 @@ export const getAppACLCapabilities = (
       AppACLPermission.ReleaseAndVersion,
       hasMaintainerPermissions,
     ),
+    canDeploy: context.appDeployEnabled && hasPermission(permissionKeys, AppACLPermission.Deploy),
     canMonitor: hasResourcePermission(
       permissionKeys,
       AppACLPermission.Monitor,
@@ -177,7 +193,7 @@ export const getAppACLCapabilities = (
       hasMaintainerPermissions,
     ),
     canAccessConfig:
-      Boolean(options?.isRbacEnabled) &&
+      context.resourceAccessConfigAvailable &&
       hasResourcePermission(
         permissionKeys,
         AppACLPermission.AccessConfig,
@@ -187,11 +203,13 @@ export const getAppACLCapabilities = (
 }
 
 export const getDatasetACLCapabilities = (
-  permissionKeys: readonly PermissionKey[] | null | undefined,
-  options?: ResourceMaintainerPermissionOptions,
+  resource: PermissionResource | null | undefined,
+  context: PermissionContext,
 ): DatasetACLCapabilities => {
+  const permissionKeys = resource?.permission_keys
   const hasMaintainerPermissions = shouldGrantMaintainerPermissions(
-    options,
+    resource?.maintainer,
+    context,
     'dataset.create_and_management',
   )
 
@@ -247,7 +265,7 @@ export const getDatasetACLCapabilities = (
       hasMaintainerPermissions,
     ),
     canAccessConfig:
-      Boolean(options?.isRbacEnabled) &&
+      context.resourceAccessConfigAvailable &&
       hasResourcePermission(
         permissionKeys,
         DatasetACLPermission.AccessConfig,

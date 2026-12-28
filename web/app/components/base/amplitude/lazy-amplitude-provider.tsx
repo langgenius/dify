@@ -1,11 +1,16 @@
-'use client'
-
-import type { FC } from 'react'
 import type { IAmplitudeProps } from './AmplitudeProvider'
-import dynamic from '@/next/dynamic'
+import { lazy, Suspense } from 'react'
 
-const AmplitudeProvider = dynamic(() => import('./AmplitudeProvider'), { ssr: false })
+const AmplitudeProvider = lazy(() =>
+  import('./AmplitudeProvider').then((module) => ({ default: module.AmplitudeProvider })),
+)
 
-const LazyAmplitudeProvider: FC<IAmplitudeProps> = (props) => <AmplitudeProvider {...props} />
+function LazyAmplitudeProvider(props: IAmplitudeProps) {
+  return (
+    <Suspense fallback={null}>
+      <AmplitudeProvider {...props} />
+    </Suspense>
+  )
+}
 
 export default LazyAmplitudeProvider

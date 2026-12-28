@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { waitForUrl } from '../support/process'
+import { waitForUrl } from '../support/process.ts'
 import {
   apiDir,
   apiEnvExampleFile,
@@ -26,11 +26,13 @@ import {
   runForegroundProcess,
   waitForCondition,
   webDir,
-} from './common'
+} from './common.ts'
+import './env-register.ts'
 
-const buildIdPath = path.join(webDir, '.next', 'BUILD_ID')
-const webBuildStampPath = path.join(webDir, '.next', 'e2e-web-build.sha256')
-const apiHost = '127.0.0.1'
+const buildIdPath = path.join(webDir, 'dist', 'server', 'index.mjs')
+const webBuildStampPath = path.join(webDir, 'dist', 'e2e-web-build.sha256')
+const apiLoopbackHost = '127.0.0.1'
+const apiBindHost = '0.0.0.0'
 const apiPort = 5001
 const agentBackendHost = '127.0.0.1'
 const agentBackendBindHost = '0.0.0.0'
@@ -41,6 +43,7 @@ const shellctlContainerName = process.env.E2E_SHELLCTL_CONTAINER_NAME || 'dify-a
 const shellctlImage = process.env.E2E_SHELLCTL_IMAGE || 'dify-agent-local-sandbox:e2e'
 const shellctlUrl = `http://${shellctlHost}:${shellctlPort}`
 const agentStubApiBaseUrl = `http://host.docker.internal:${agentBackendPort}/agent-stub`
+const sandboxFilesBaseUrl = `http://host.docker.internal:${apiPort}`
 const defaultPluginDaemonKey = 'lYkiYYT6owG+71oLerGzA7GXCgOT++6ovaezWAjpCjf+Sjc3ZtU+qUEi'
 const defaultInnerApiKeyForPlugin = 'QaHbTe77CtuXmsfyhR7+vRjI/+XbV1AaFy691iy+kGDv2Jvy0/eAh8Y1'
 const defaultAgentServerSecretKey = 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY'
@@ -55,9 +58,13 @@ const middlewareDataPaths = [
 const e2eStatePaths = [
   path.join(e2eDir, '.auth'),
   path.join(e2eDir, 'cucumber-report'),
+  path.join(e2eDir, 'cucumber-report-non-external'),
+  path.join(e2eDir, 'cucumber-report-webkit'),
   path.join(e2eDir, '.logs'),
   path.join(e2eDir, '.logs-non-external'),
+  path.join(e2eDir, '.logs-webkit'),
   path.join(e2eDir, 'playwright-report'),
+  path.join(e2eDir, 'seed-report'),
   path.join(e2eDir, 'test-results'),
 ]
 
@@ -74,11 +81,15 @@ const composeArgs = [
 const getApiEnvironment = async (): Promise<Record<string, string>> => {
   const envFromExample = await readSimpleDotenv(apiEnvExampleFile)
   const agentBackendBaseUrl = getAgentBackendBaseUrl()
+  const marketplaceApiUrl = process.env.E2E_MARKETPLACE_API_URL?.trim()
 
   return {
     ...envFromExample,
     ...(agentBackendBaseUrl ? { AGENT_BACKEND_BASE_URL: agentBackendBaseUrl } : {}),
+    ...(marketplaceApiUrl ? { MARKETPLACE_API_URL: marketplaceApiUrl } : {}),
     FLASK_APP: 'app.py',
+    HTTP_PROXY: process.env.HTTP_PROXY || '',
+    HTTPS_PROXY: process.env.HTTPS_PROXY || '',
   }
 }
 
@@ -95,11 +106,60 @@ function getAgentBackendBaseUrl() {
   return undefined
 }
 
-const getAgentBackendEnvironment = async () => {
-  const apiEnv = await getApiEnvironment()
-  const redisPassword = process.env.REDIS_PASSWORD || apiEnv.REDIS_PASSWORD || 'difyai123456'
+const getConfiguredAgentBackendApiToken = () =>
+  process.env.DIFY_AGENT_API_TOKEN || process.env.AGENT_BACKEND_API_TOKEN || ''
+
+export const getManagedAgentBackendEnvironment = () => {
+  const token = getConfiguredAgentBackendApiToken() || randomBytes(32).toString('hex')
+
+  if (!token.trim()) {
+    throw new Error(
+      'A nonblank Agent backend API token (DIFY_AGENT_API_TOKEN or AGENT_BACKEND_API_TOKEN) is required when explicitly configured.',
+    )
+  }
 
   return {
+    AGENT_BACKEND_API_TOKEN: token,
+    DIFY_AGENT_API_TOKEN: token,
+  }
+}
+
+export const getManagedSandboxEnvironment = () => {
+  const externalSandbox =
+    process.env.DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT?.trim() ||
+    process.env.DIFY_AGENT_SHELLCTL_ENTRYPOINT?.trim() ||
+    process.env.E2E_SHELLCTL_URL?.trim()
+  const token =
+    process.env.E2E_SHELLCTL_AUTH_TOKEN ||
+    process.env.DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN ||
+    process.env.DIFY_AGENT_SHELLCTL_AUTH_TOKEN ||
+    (externalSandbox ? '' : randomBytes(32).toString('hex'))
+
+  if (!token.trim()) {
+    throw new Error(
+      'A nonblank sandbox auth token (E2E_SHELLCTL_AUTH_TOKEN or the Agent sandbox token) is required for an existing sandbox or when explicitly configured.',
+    )
+  }
+
+  return {
+    E2E_SHELLCTL_AUTH_TOKEN: token,
+    DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN: token,
+    DIFY_AGENT_SHELLCTL_AUTH_TOKEN: token,
+  }
+}
+
+export const getAgentBackendEnvironment = async () => {
+  const apiEnv = await getApiEnvironment()
+  const redisPassword = process.env.REDIS_PASSWORD || apiEnv.REDIS_PASSWORD || 'difyai123456'
+  const sandboxToken =
+    process.env.E2E_SHELLCTL_AUTH_TOKEN ||
+    process.env.DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN ||
+    process.env.DIFY_AGENT_SHELLCTL_AUTH_TOKEN ||
+    ''
+
+  return {
+    // Pass '' explicitly when unset so a stray local dify-agent/.env cannot activate silently.
+    DIFY_AGENT_API_TOKEN: getConfiguredAgentBackendApiToken(),
     DIFY_AGENT_INNER_API_KEY:
       process.env.DIFY_AGENT_INNER_API_KEY ||
       process.env.INNER_API_KEY_FOR_PLUGIN ||
@@ -107,7 +167,9 @@ const getAgentBackendEnvironment = async () => {
       apiEnv.INNER_API_KEY_FOR_PLUGIN ||
       defaultInnerApiKeyForPlugin,
     DIFY_AGENT_INNER_API_URL:
-      process.env.DIFY_AGENT_INNER_API_URL || `http://${apiHost}:${apiPort}`,
+      process.env.DIFY_AGENT_INNER_API_URL || `http://${apiLoopbackHost}:${apiPort}`,
+    DIFY_AGENT_SANDBOX_FILES_BASE_URL:
+      process.env.DIFY_AGENT_SANDBOX_FILES_BASE_URL || sandboxFilesBaseUrl,
     DIFY_AGENT_SERVER_SECRET_KEY:
       process.env.DIFY_AGENT_SERVER_SECRET_KEY || defaultAgentServerSecretKey,
     DIFY_AGENT_STUB_API_BASE_URL: process.env.DIFY_AGENT_STUB_API_BASE_URL || agentStubApiBaseUrl,
@@ -123,8 +185,8 @@ const getAgentBackendEnvironment = async () => {
     DIFY_AGENT_REDIS_PREFIX: process.env.DIFY_AGENT_REDIS_PREFIX || 'dify-agent-e2e',
     DIFY_AGENT_REDIS_URL:
       process.env.DIFY_AGENT_REDIS_URL || `redis://:${redisPassword}@127.0.0.1:6379/0`,
-    DIFY_AGENT_SHELLCTL_AUTH_TOKEN:
-      process.env.DIFY_AGENT_SHELLCTL_AUTH_TOKEN || process.env.E2E_SHELLCTL_AUTH_TOKEN || '',
+    DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN: sandboxToken,
+    DIFY_AGENT_SHELLCTL_AUTH_TOKEN: sandboxToken,
     DIFY_AGENT_SHELLCTL_ENTRYPOINT:
       process.env.DIFY_AGENT_SHELLCTL_ENTRYPOINT || process.env.E2E_SHELLCTL_URL || shellctlUrl,
   }
@@ -295,12 +357,12 @@ export const startWeb = async () => {
 }
 
 export const startApi = async () => {
-  if (await isTcpPortReachable(apiHost, apiPort)) {
+  if (await isTcpPortReachable(apiLoopbackHost, apiPort)) {
     const listenerDescription = await getTcpPortListenerDescription(apiPort)
     const listenerMessage = listenerDescription ? `\n\nPort listener:\n${listenerDescription}` : ''
 
     throw new Error(
-      `Cannot start the E2E API server because ${apiHost}:${apiPort} is already in use.${listenerMessage}`,
+      `Cannot start the E2E API server because ${apiLoopbackHost}:${apiPort} is already in use.${listenerMessage}`,
     )
   }
 
@@ -323,7 +385,7 @@ export const startApi = async () => {
       'flask',
       'run',
       '--host',
-      apiHost,
+      apiBindHost,
       '--port',
       String(apiPort),
     ],
@@ -382,11 +444,13 @@ const ensureShellctlSandboxImage = async () => {
       shellctlImage,
       '.',
     ],
-    cwd: difyAgentRuntimeDir,
+    cwd: rootDir,
   })
 }
 
 export const startShellctlSandbox = async () => {
+  const { E2E_SHELLCTL_AUTH_TOKEN: token } = getManagedSandboxEnvironment()
+
   if (await isTcpPortReachable(shellctlHost, shellctlPort)) {
     const listenerDescription = await getTcpPortListenerDescription(shellctlPort)
     const listenerMessage = listenerDescription ? `\n\nPort listener:\n${listenerDescription}` : ''
@@ -415,12 +479,12 @@ export const startShellctlSandbox = async () => {
       ...(process.platform === 'linux' ? ['--add-host', 'host.docker.internal:host-gateway'] : []),
       '-p',
       `${shellctlHost}:${shellctlPort}:5004`,
-      ...(process.env.E2E_SHELLCTL_AUTH_TOKEN
-        ? ['-e', `SHELLCTL_AUTH_TOKEN=${process.env.E2E_SHELLCTL_AUTH_TOKEN}`]
-        : []),
+      '-e',
+      'SHELLCTL_AUTH_TOKEN',
       shellctlImage,
     ],
     cwd: rootDir,
+    env: { SHELLCTL_AUTH_TOKEN: token },
   })
 }
 
@@ -448,6 +512,20 @@ export const startCelery = async ({ queues = 'workflow_based_app_execution' } = 
     cwd: apiDir,
     env,
   })
+}
+
+export const captureMiddlewareLogs = async (logFilePath: string) => {
+  try {
+    const { stdout, stderr } = await runCommandOrThrow({
+      command: 'docker',
+      args: [...composeArgs, 'logs', '--no-color', '--timestamps'],
+      cwd: dockerDir,
+      stdio: 'pipe',
+    })
+    await writeFile(logFilePath, stdout + stderr)
+  } catch (error) {
+    console.warn('Failed to capture middleware logs:', error)
+  }
 }
 
 export const stopMiddleware = async () => {
@@ -501,6 +579,9 @@ export const startMiddleware = async () => {
       'plugin_daemon',
     ],
     cwd: dockerDir,
+    // Template execution has hit the default sandbox deadline in CI. Keep the
+    // larger budget within the HTTP timeout and workflow result assertions.
+    env: { SANDBOX_WORKER_TIMEOUT: process.env.SANDBOX_WORKER_TIMEOUT || '45' },
   })
 
   const [postgresContainerId, redisContainerId] = await Promise.all([
@@ -556,7 +637,7 @@ export const startMiddleware = async () => {
 
 const printUsage = () => {
   console.log(
-    'Usage: tsx ./scripts/setup.ts <reset|middleware-up|middleware-down|shellctl-sandbox|agent-backend|api|celery [--queues queues]|web>',
+    'Usage: node ./scripts/setup.ts <reset|middleware-up|middleware-down|shellctl-sandbox|agent-backend|api|celery [--queues queues]|web|web-build>',
   )
 }
 
@@ -590,6 +671,10 @@ const main = async () => {
     case 'web':
       await startWeb()
       return
+    case 'web-build':
+      await ensureWebBuild()
+      return
+    case undefined:
     default:
       printUsage()
       process.exitCode = 1

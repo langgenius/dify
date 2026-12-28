@@ -2,13 +2,26 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
-from typing import Annotated, Any, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, NotRequired, Self, TypedDict
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    WithJsonSchema,
+    field_validator,
+    model_validator,
+    with_config,
+)
 
-from core.rag.entities.metadata_entities import ConditionValue, SupportedComparisonOperator
+from core.tools.entities.tool_entities import ToolProviderType
 from core.workflow.file_reference import is_canonical_file_reference
 from graphon.file import FileTransferMethod, FileType
+from services.knowledge.entities.metadata import (
+    ConditionValue,
+    SupportedComparisonOperator,
+)
 
 
 class AgentKnowledgeQueryMode(StrEnum):
@@ -43,18 +56,28 @@ _DECLARED_OUTPUT_CHILDREN_JSON_SCHEMA = {
             },
             "description": {"anyOf": [{"type": "string"}, {"type": "null"}]},
             "required": {"type": "boolean"},
-            "file": {"type": "object", "additionalProperties": True},
+            "file": {
+                "anyOf": [
+                    {"type": "object", "additionalProperties": True},
+                    {"type": "null"},
+                ]
+            },
             "array_item": {
-                "type": "object",
-                "additionalProperties": True,
-                "properties": {
-                    "type": {
-                        "type": "string",
-                        "enum": [item.value for item in DeclaredOutputType],
+                "anyOf": [
+                    {
+                        "type": "object",
+                        "additionalProperties": True,
+                        "properties": {
+                            "type": {
+                                "type": "string",
+                                "enum": [item.value for item in DeclaredOutputType],
+                            },
+                            "description": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                            "children": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+                        },
                     },
-                    "description": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-                    "children": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
-                },
+                    {"type": "null"},
+                ]
             },
             "children": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
         },
@@ -139,33 +162,6 @@ class AgentFileRefConfig(AgentFlexibleConfig):
     transfer_method: str | None = Field(default=None, max_length=64)
     url: str | None = None
     remote_url: str | None = None
-    # Drive key once the file is committed to the agent drive ("files/<name>",
-    # ENG-625). Files without it are plain upload references and stay invisible
-    # to the runtime drive manifest.
-    drive_key: str | None = Field(default=None, max_length=512)
-
-
-class AgentSkillRefConfig(AgentFlexibleConfig):
-    id: str | None = Field(default=None, max_length=255)
-    name: str | None = Field(default=None, max_length=255)
-    description: str | None = None
-    file_id: str | None = Field(default=None, max_length=255)
-    path: str | None = None
-    # Standardization outputs (ENG-594) — previously riding along via
-    # ``extra="allow"``, promoted to the explicit schema because the runtime
-    # drive manifest (ENG-623) keys off them.
-    skill_md_key: str | None = Field(default=None, max_length=512)
-    skill_md_file_id: str | None = Field(default=None, max_length=255)
-    full_archive_key: str | None = Field(default=None, max_length=512)
-    full_archive_file_id: str | None = Field(default=None, max_length=255)
-    # Zip member path listing from standardization (ENG-371): lets infer-tools
-    # show the model strong signals like ``scripts/*.sh`` without unpacking.
-    manifest_files: list[str] | None = None
-
-
-class AgentSoulFilesConfig(BaseModel):
-    skills: list[AgentSkillRefConfig] = Field(default_factory=list)
-    files: list[AgentFileRefConfig] = Field(default_factory=list)
 
 
 def validate_config_name(name: str) -> str:
@@ -188,6 +184,14 @@ def validate_config_skill_name(name: str) -> str:
     return normalized
 
 
+def _normalize_legacy_missing_asset_file_id(value: Any) -> Any:
+    """Canonicalize the null placeholder emitted by early portable Agent DSLs."""
+
+    if isinstance(value, dict) and value.get("is_missing") is True and value.get("file_id") is None:
+        return {**value, "file_id": ""}
+    return value
+
+
 class AgentConfigFileRefConfig(BaseModel):
     """Stable Agent Soul reference to one config file payload."""
 
@@ -195,15 +199,31 @@ class AgentConfigFileRefConfig(BaseModel):
 
     name: str = Field(min_length=1, max_length=255)
     file_kind: Literal["upload_file", "tool_file"]
-    file_id: str = Field(min_length=1, max_length=255)
+    file_id: str = Field(default="", max_length=255)
+    is_missing: bool = False
     size: int | None = None
     hash: str | None = None
     mime_type: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy_file_id(cls, value: Any) -> Any:
+        return _normalize_legacy_missing_asset_file_id(value)
 
     @field_validator("name")
     @classmethod
     def _validate_name(cls, value: str) -> str:
         return validate_config_name(value)
+
+    @model_validator(mode="after")
+    def _validate_file_reference(self) -> Self:
+        if self.is_missing:
+            if self.file_id:
+                raise ValueError("missing config files must not retain a workspace-local file_id")
+            return self
+        if not self.file_id or not self.file_id.strip():
+            raise ValueError("config file file_id is required unless is_missing is true")
+        return self
 
 
 class AgentConfigSkillRefConfig(BaseModel):
@@ -214,15 +234,31 @@ class AgentConfigSkillRefConfig(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     description: str = ""
     file_kind: Literal["tool_file"] = "tool_file"
-    file_id: str = Field(min_length=1, max_length=255)
+    file_id: str = Field(default="", max_length=255)
+    is_missing: bool = False
     size: int | None = None
     hash: str | None = None
     mime_type: str | None = "application/zip"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy_file_id(cls, value: Any) -> Any:
+        return _normalize_legacy_missing_asset_file_id(value)
 
     @field_validator("name")
     @classmethod
     def _validate_name(cls, value: str) -> str:
         return validate_config_skill_name(value)
+
+    @model_validator(mode="after")
+    def _validate_file_reference(self) -> Self:
+        if self.is_missing:
+            if self.file_id:
+                raise ValueError("missing config skills must not retain a workspace-local file_id")
+            return self
+        if not self.file_id or not self.file_id.strip():
+            raise ValueError("config skill file_id is required unless is_missing is true")
+        return self
 
 
 class AgentPermissionConfig(BaseModel):
@@ -369,8 +405,19 @@ class AgentKnowledgeRetrievalConfig(BaseModel):
 
 
 class AgentKnowledgeMetadataCondition(BaseModel):
+    """One manual metadata filter clause.
+
+    ``id`` and ``metadata_id`` are UI-only bookkeeping the composer sends on
+    every save (a stable row key and a reference to the selected metadata
+    field). They are persisted here for round-tripping the composer's draft
+    state but are stripped before building the Agent runtime request, whose
+    DTO only accepts ``name``/``comparison_operator``/``value``.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
+    id: str | None = None
+    metadata_id: str | None = None
     name: str = Field(min_length=1, max_length=255)
     comparison_operator: SupportedComparisonOperator
     value: ConditionValue = None
@@ -476,8 +523,14 @@ class AgentModelResponseFormatConfig(AgentFlexibleConfig):
     type: str | None = Field(default=None, max_length=64)
 
 
-class AgentSoulModelSettings(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+class AgentSoulModelSettings(AgentFlexibleConfig):
+    """Model parameters for the Agent Soul model.
+
+    Model plugins can declare arbitrary parameters via ``parameter_rules``
+    (e.g. Qwen/Tongyi's ``enable_thinking``) beyond the common OpenAI-style
+    fields typed below, so extra keys must round-trip through persistence
+    rather than being dropped.
+    """
 
     temperature: float | None = None
     top_p: float | None = None
@@ -485,7 +538,8 @@ class AgentSoulModelSettings(BaseModel):
     frequency_penalty: float | None = None
     max_tokens: int | None = None
     stop: list[str] | None = None
-    response_format: AgentModelResponseFormatConfig | None = None
+    # Plugin parameter rules use string enums; existing saved configs may use native objects.
+    response_format: str | AgentModelResponseFormatConfig | None = None
 
 
 class AgentFeatureToggleConfig(AgentFlexibleConfig):
@@ -495,7 +549,7 @@ class AgentFeatureToggleConfig(AgentFlexibleConfig):
 class AgentTextToSpeechFeatureConfig(AgentFeatureToggleConfig):
     language: str | None = None
     voice: str | None = None
-    autoPlay: str | None = None
+    autoPlay: Literal["enabled", "disabled"] | None = None  # noqa: N815  # Public field name.
 
 
 class AgentSuggestedQuestionsAfterAnswerModelConfig(AgentFlexibleConfig):
@@ -553,8 +607,18 @@ class AgentSoulAppFeaturesConfig(AgentFlexibleConfig):
     speech_to_text: AgentFeatureToggleConfig | None = None
     text_to_speech: AgentTextToSpeechFeatureConfig | None = None
     retriever_resource: AgentFeatureToggleConfig | None = None
+    # Missing or null preserves the default of hiding model thoughts in chat.
+    show_thoughts: AgentFeatureToggleConfig | None = None
     sensitive_word_avoidance: AgentSensitiveWordAvoidanceFeatureConfig | None = None
     file_upload: AgentFileUploadFeatureConfig = Field(default_factory=AgentFileUploadFeatureConfig)
+
+    @field_validator("speech_to_text", "text_to_speech", mode="before")
+    @classmethod
+    def _read_speech_switch(cls, value: object) -> object:
+        """Disable malformed persisted speech flags before Pydantic can coerce them to true."""
+        if isinstance(value, dict) and "enabled" in value and not isinstance(value["enabled"], bool):
+            return {**value, "enabled": False}
+        return value
 
 
 class WorkflowPreviousNodeOutputRef(AgentFlexibleConfig):
@@ -594,6 +658,50 @@ class AgentSoulDifyToolCredentialRef(BaseModel):
     provider: str | None = Field(default=None, max_length=255)
 
 
+@with_config(ConfigDict(extra="forbid"))
+class AgentToolModelSelection(TypedDict):
+    provider: str
+    model: str
+    model_type: str
+    mode: NotRequired[str]
+    completion_params: NotRequired[dict[str, Any]]
+    voice: NotRequired[str]
+    language: NotRequired[str]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class AgentToolAppSelection(TypedDict):
+    app_id: str
+    inputs: NotRequired[dict[str, Any]]
+    files: NotRequired[list[Any]]
+
+
+AgentToolParameterValue = RuntimeParameterValue | AgentToolModelSelection | AgentToolAppSelection
+
+
+def _check_selector_contents(value: object) -> None:
+    """Selector extensions are JSON data, never a source of credentials or trusted bindings."""
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            normalized = key.lower().replace("-", "").replace("_", "")
+            if normalized.endswith(
+                ("secret", "password", "apikey", "accesstoken", "refreshtoken", "privatekey")
+            ) or normalized in {
+                "authorization",
+                "credential",
+                "credentials",
+                "secretkey",
+                "secretcode",
+                "token",
+                "controlspaceid",
+            }:
+                raise ValueError("Tool selectors cannot contain secrets or workspace bindings")
+            _check_selector_contents(nested)
+    elif isinstance(value, list):
+        for entry in value:
+            _check_selector_contents(entry)
+
+
 class AgentSoulDifyToolConfig(BaseModel):
     """One Dify tool configured on Agent Soul.
 
@@ -603,7 +711,9 @@ class AgentSoulDifyToolConfig(BaseModel):
     ``dify.plugin.tools`` transport; ``builtin`` / ``api`` / ``workflow`` /
     ``mcp`` providers are prepared for ``dify.core.tools``. ``provider_id``
     keeps compatibility with existing Agent tool config payloads; new callers
-    should send ``plugin_id`` + ``provider`` when available.
+    should send ``plugin_id`` + ``provider`` when available. A per-run call
+    limit is either absent/unlimited or a strict positive integer for one
+    concrete operation; provider-wide entries cannot define a call limit.
     """
 
     # ``extra="ignore"`` (not ``"allow"``) so historical Agent Soul payloads
@@ -613,11 +723,7 @@ class AgentSoulDifyToolConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     enabled: bool = True
-    # ``plugin`` remains the default for legacy Agent Soul payloads. The runtime
-    # now also accepts ``builtin`` / ``api`` / ``workflow`` / ``mcp`` here and
-    # routes them through ``dify.core.tools``; keeping the default narrow still
-    # makes a missing field resolve against the plugin provider table.
-    provider_type: str = "plugin"
+    provider_type: ToolProviderType
     provider_id: str | None = Field(default=None, max_length=255)
     plugin_id: str | None = Field(default=None, max_length=255)
     provider: str | None = Field(default=None, max_length=255)
@@ -626,6 +732,14 @@ class AgentSoulDifyToolConfig(BaseModel):
     # entry into every tool the provider currently declares; ``credential_ref``
     # applies to all of them. Mention form: ``[§tool:<provider>/*§]``.
     tool_name: str | None = Field(default=None, min_length=1, max_length=255)
+    max_calls_per_run: Annotated[int, Field(strict=True, gt=0)] | None = Field(
+        default=None,
+        description="Maximum dispatches of this operation per logical run; null or omitted means unlimited.",
+    )
+    last_max_calls_per_run: Annotated[int, Field(strict=True, gt=0)] | None = Field(
+        default=None,
+        description="Last enabled limit retained by the editor; does not enforce a runtime quota.",
+    )
     credential_type: Literal["api-key", "oauth2", "unauthorized"] = "api-key"
     credential_ref: AgentSoulDifyToolCredentialRef | None = None
     # Reserved for a future user-rename UX. Accepted but currently rejected at
@@ -633,7 +747,31 @@ class AgentSoulDifyToolConfig(BaseModel):
     # (see :meth:`_validate_provider_and_credentials`).
     name: str | None = Field(default=None, max_length=255)
     description: str | None = None
-    runtime_parameters: dict[str, RuntimeParameterValue] = Field(default_factory=dict)
+    runtime_parameters: dict[str, AgentToolParameterValue] = Field(default_factory=dict)
+
+    def resolved_provider_id(self) -> str:
+        return self.provider_id or f"{self.plugin_id}/{self.provider}"
+
+    def is_research_tool(self, operation: str | None) -> bool:
+        return (
+            self.provider_type == ToolProviderType.BUILT_IN
+            and self.resolved_provider_id() == "knowledge_fs"
+            and operation == "create_research_task"
+        )
+
+    @field_validator("runtime_parameters", mode="before")
+    @classmethod
+    def _normalize_selectors(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        normalized = dict(value)
+        for name, item in value.items():
+            if isinstance(item, dict):
+                _check_selector_contents(item)
+                marker = item.get("type")
+                if marker == ("app-selector" if "app_id" in item else "model-selector"):
+                    normalized[name] = {key: child for key, child in item.items() if key != "type"}
+        return normalized
 
     @model_validator(mode="before")
     @classmethod
@@ -655,10 +793,24 @@ class AgentSoulDifyToolConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_provider_and_credentials(self) -> AgentSoulDifyToolConfig:
+        """Validate a tool entry without changing its persisted quota or identity.
+
+        Requires a decoded tool configuration. Returns it unchanged when its
+        provider, credential, operation-level quota and name are valid; raises
+        ValueError before persistence or runtime preparation otherwise.
+        """
         if not self.provider_id and not (self.plugin_id and self.provider):
             raise ValueError("Dify tool requires provider_id or plugin_id + provider")
+        if self.is_research_tool(self.tool_name) and isinstance(self.runtime_parameters.get("resource"), dict):
+            raise ValueError("Tool resource must come from an Agent Knowledge Base binding")
+        if self.max_calls_per_run is not None and self.tool_name is None:
+            raise ValueError(
+                "max_calls_per_run requires a concrete tool_name; provider-wide call limits are unsupported"
+            )
         if self.credential_type != "unauthorized" and (self.credential_ref is None or not self.credential_ref.id):
-            raise ValueError("credential_ref.id is required for credentialed Dify tools")
+            # credential resolved by provider_id, see ``ToolManager``
+            if self.provider_type not in {ToolProviderType.API, ToolProviderType.WORKFLOW}:
+                raise ValueError("credential_ref.id is required for credentialed Dify tools")
         # ``name`` is reserved for a future user-rename UX. Until that lands
         # the model-visible name is forced to match ``tool_name``; reject
         # explicit values so a frontend bug surfaces immediately instead of
@@ -673,28 +825,86 @@ class AgentSoulToolsConfig(BaseModel):
     cli_tools: list[AgentCliToolConfig] = Field(default_factory=list)
 
 
-class AgentSoulKnowledgeConfig(BaseModel):
-    """Top-level Agent v2 knowledge config.
+class AgentKnowledgeSpaceConfig(BaseModel):
+    """One read-only Agent Knowledge Base binding, addressed by stable ID or CLI alias.
 
-    Agent v2 models knowledge as explicit sets instead of one flat
-    ``datasets`` / ``query_mode`` / ``query_config`` block. An empty ``sets``
-    list means no knowledge layer should be emitted at runtime, while set-name
-    uniqueness stays case-insensitive because runtime selection addresses sets
-    by name.
+    The control-space ID is Dify-owned, never the execution-plane space ID.
+    ``is_missing`` preserves unresolved DSL references for editing; it never
+    authorizes execution. Names/descriptions are author guidance, not authority.
     """
 
     model_config = ConfigDict(extra="forbid")
 
+    id: str = Field(min_length=1, max_length=255)
+    control_space_id: str = Field(min_length=36, max_length=36)
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2_000)
+    is_missing: bool = False
+
+    @field_validator("control_space_id")
+    @classmethod
+    def validate_control_space_id(cls, value: str) -> str:
+        return str(UUID(value))
+
+    @field_validator("id", "name")
+    @classmethod
+    def validate_identity(cls, value: str) -> str:
+        value = value.strip()
+        if not value or any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("knowledge binding ID and alias must be non-blank and contain no control characters")
+        return value
+
+
+class AgentSoulKnowledgeConfig(BaseModel):
+    """Agent Knowledge Base and Classic Knowledge Base bindings for an Agent.
+
+    ``spaces`` use the KnowledgeFS layer and ``sets`` use the Classic Knowledge
+    Base layer. Both may be configured together; empty knowledge adds no runtime
+    capability.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    spaces: list[AgentKnowledgeSpaceConfig] = Field(default_factory=list, max_length=10)
     sets: list[AgentKnowledgeSetConfig] = Field(default_factory=list)
 
+    def dataset_ids(self) -> list[str]:
+        """Return the nonblank Classic Knowledge dataset IDs, trimmed and deduplicated in config order."""
+        dataset_ids: list[str] = []
+        seen: set[str] = set()
+        for knowledge_set in self.sets:
+            for dataset in knowledge_set.datasets:
+                dataset_id = (dataset.id or "").strip()
+                if dataset_id and dataset_id not in seen:
+                    seen.add(dataset_id)
+                    dataset_ids.append(dataset_id)
+        return dataset_ids
+
     @model_validator(mode="after")
-    def validate_unique_sets(self) -> Self:
+    def validate_unique_bindings(self) -> Self:
+        for attribute, values in (
+            ("id", [space.id.casefold() for space in self.spaces]),
+            ("control_space_id", [space.control_space_id.casefold() for space in self.spaces]),
+            ("name", [space.name.casefold() for space in self.spaces]),
+        ):
+            if len(values) != len(set(values)):
+                raise ValueError(f"Agent Knowledge Base {attribute} values must be unique")
+        # An alias must not shadow a different binding's stable ID.
+        ids = {space.id.casefold(): space for space in self.spaces}
+        for space in self.spaces:
+            if (other := ids.get(space.name.casefold())) is not None and other.id != space.id:
+                raise ValueError("knowledge alias must not shadow another binding ID")
         set_ids = [item.id.strip() for item in self.sets]
         if len(set_ids) != len(set(set_ids)):
             raise ValueError("knowledge set ids must be unique")
         set_names = [item.name.strip().lower() for item in self.sets]
         if len(set_names) != len(set(set_names)):
             raise ValueError("knowledge set names must be unique")
+        if self.spaces and self.sets:
+            if {space.id.casefold() for space in self.spaces} & {item.id.strip().casefold() for item in self.sets}:
+                raise ValueError("knowledge binding ids must be unique across Agent and Classic Knowledge Bases")
+            if {space.name.casefold() for space in self.spaces} & set(set_names):
+                raise ValueError("knowledge binding names must be unique across Agent and Classic Knowledge Bases")
         return self
 
 
@@ -744,6 +954,25 @@ class AppVariableConfig(BaseModel):
     default: Any = Field(default=None)
 
 
+class AgentCallCandidateKind(StrEnum):
+    DIFY = "dify"
+    EXTERNAL = "external"
+
+
+class AgentCallCandidateRef(BaseModel):
+    """A stable candidate reference inside one Agent configuration."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    agent_id: str
+    kind: AgentCallCandidateKind
+
+    @field_validator("agent_id")
+    @classmethod
+    def normalize_agent_id(cls, value: str) -> str:
+        return str(UUID(value))
+
+
 class AgentSoulConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -756,13 +985,22 @@ class AgentSoulConfig(BaseModel):
     config_skills: list[AgentConfigSkillRefConfig] = Field(default_factory=list)
     config_files: list[AgentConfigFileRefConfig] = Field(default_factory=list)
     config_note: str = ""
-    files: AgentSoulFilesConfig = Field(default_factory=AgentSoulFilesConfig)
     sandbox: AgentSoulSandboxConfig = Field(default_factory=AgentSoulSandboxConfig)
     memory: AgentSoulMemoryConfig = Field(default_factory=AgentSoulMemoryConfig)
     model: AgentSoulModelConfig | None = None
     app_features: AgentSoulAppFeaturesConfig = Field(default_factory=AgentSoulAppFeaturesConfig)
     app_variables: list[AppVariableConfig] = Field(default_factory=list)
     misc_legacy: AgentSoulAppFeaturesConfig = Field(default_factory=AgentSoulAppFeaturesConfig)
+    call_agents: list[AgentCallCandidateRef] = Field(default_factory=list)
+    # Apply the default on the backend without making older clients supply it.
+    allow_temporary_agents: bool = Field(default_factory=bool)
+
+    @field_validator("call_agents")
+    @classmethod
+    def validate_call_agent_ids(cls, value: list[AgentCallCandidateRef]) -> list[AgentCallCandidateRef]:
+        if len({ref.agent_id for ref in value}) != len(value):
+            raise ValueError("Call agent references must have distinct Agent IDs.")
+        return value
 
 
 class DeclaredOutputFileConfig(BaseModel):
@@ -777,7 +1015,7 @@ class DeclaredOutputFileConfig(BaseModel):
 class DeclaredArrayItem(BaseModel):
     """Per-item shape for an ``array``-typed declared output.
 
-    PRD §OUTPUT 配置框 keeps arrays one level deep on first version; nested arrays
+    The PRD output configuration section limits arrays to one level; nested arrays
     are rejected so the runtime type checker and JSON Schema stay easy to reason
     about. Stage 4 §4.2.
     """
@@ -841,7 +1079,7 @@ class DeclaredOutputChildConfig(BaseModel):
 class DeclaredOutputCheckConfig(BaseModel):
     """File-output content check via a model-based comparison against a benchmark file.
 
-    Per PRD §OUTPUT 配置框, output check is **file-only** and optional. Stage 4 §4.3.
+    Per the PRD output configuration section, output checks are **file-only** and optional. Stage 4 §4.3.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -952,7 +1190,7 @@ class DeclaredOutputConfig(BaseModel):
         if self.children and self.type != DeclaredOutputType.OBJECT:
             raise ValueError("children is only allowed for object outputs")
 
-        # Per PRD §OUTPUT 配置框: output check is file-only.
+        # Per the PRD output configuration section, output checks apply only to files.
         if self.check is not None and self.check.enabled and self.type != DeclaredOutputType.FILE:
             raise ValueError("output check is only allowed for file outputs")
 
@@ -1014,45 +1252,69 @@ class DeclaredOutputConfig(BaseModel):
         )
 
 
-# PRD §OUTPUT 配置框 0522 共识: "Output 如果没有配置，则 text, files, json"
-# The runtime injects these when ``declared_outputs`` is empty (stage 4 §4.1, D-3).
-# Not persisted; mutating this constant changes UI defaults globally.
-DEFAULT_DECLARED_OUTPUTS: Final[tuple[DeclaredOutputConfig, ...]] = (
+# ``text`` is a system-owned workflow output. It is derived for consumers and
+# never persisted in ``WorkflowNodeJobConfig.declared_outputs``.
+SYSTEM_DECLARED_OUTPUTS: Final[tuple[DeclaredOutputConfig, ...]] = (
     DeclaredOutputConfig(
         name="text",
         type=DeclaredOutputType.STRING,
         required=False,
         description="Free-form text answer.",
     ),
-    DeclaredOutputConfig(
-        name="files",
-        type=DeclaredOutputType.ARRAY,
-        required=False,
-        description="Files produced by the agent.",
-        array_item=DeclaredArrayItem(type=DeclaredOutputType.FILE),
-    ),
-    DeclaredOutputConfig(
-        name="json",
-        type=DeclaredOutputType.OBJECT,
-        required=False,
-        description="Free-form JSON object.",
-    ),
 )
+# ``switch`` is derived when routing is enabled; ``_session`` remains reserved.
+RESERVED_DECLARED_OUTPUT_NAMES: Final[frozenset[str]] = frozenset({"text", "switch", "_session"})
+
+
+class WorkflowOutputRoute(BaseModel):
+    """Stable workflow exit identity and its model-visible selection condition."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    name: str = ""
+    label: str | None = None
+
+    @field_validator("id")
+    @classmethod
+    def _validate_id(cls, value: str) -> str:
+        if not value.strip() or value in {"source", "target", "fail-branch"}:
+            raise ValueError("output route id must be nonblank and must not use a system handle")
+        return value
+
+
+class WorkflowOutputRoutes(BaseModel):
+    """Enabled routes require at least two exits; drafts may omit conditions."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    routes: list[WorkflowOutputRoute] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_routes(self) -> Self:
+        if self.enabled and len(self.routes) < 2:
+            raise ValueError("Enabled output routes require at least two routes.")
+        if len({route.id for route in self.routes}) != len(self.routes):
+            raise ValueError("output route ids must be unique")
+        return self
+
+    def validate_for_execution(self) -> None:
+        if self.enabled and any(not route.name.strip() for route in self.routes):
+            raise ValueError("Each enabled output route requires a selection condition.")
 
 
 def effective_declared_outputs(
     declared_outputs: list[DeclaredOutputConfig] | tuple[DeclaredOutputConfig, ...],
+    output_routes: WorkflowOutputRoutes | None = None,
 ) -> tuple[DeclaredOutputConfig, ...]:
-    """Return the outputs the runtime actually presents.
-
-    Returns ``declared_outputs`` unchanged when non-empty, otherwise the PRD
-    defaults from ``DEFAULT_DECLARED_OUTPUTS``. Shared helper so Composer load
-    responses, runtime request builder, and the Node Output Inspector all use
-    the same fallback (stage 4 §4.1, decision D-3).
-    """
-    if declared_outputs:
-        return tuple(declared_outputs)
-    return DEFAULT_DECLARED_OUTPUTS
+    """Project system outputs for this job before its custom declarations."""
+    switch = (
+        (DeclaredOutputConfig(name="switch", type=DeclaredOutputType.STRING, description="Selected output route ID."),)
+        if output_routes is not None and output_routes.enabled
+        else ()
+    )
+    return SYSTEM_DECLARED_OUTPUTS + switch + tuple(declared_outputs)
 
 
 class WorkflowNodeJobConfig(BaseModel):
@@ -1061,7 +1323,30 @@ class WorkflowNodeJobConfig(BaseModel):
     schema_version: int = 1
     mode: WorkflowNodeJobMode = WorkflowNodeJobMode.TELL_AGENT_WHAT_TO_DO
     workflow_prompt: str = ""
+    continue_agent_session: bool = Field(
+        default=True,
+        strict=True,
+        description="Reuse this node's Agent history and working resources across messages in the same Chatflow chat.",
+    )
+    session_generation: str = Field(
+        default="",
+        max_length=36,
+        pattern=r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$",
+        json_schema_extra={"readOnly": True},
+        description="Server-managed session generation. Empty preserves the scope of legacy Chatflow nodes.",
+    )
     previous_node_output_refs: list[WorkflowPreviousNodeOutputRef] = Field(default_factory=list)
     declared_outputs: list[DeclaredOutputConfig] = Field(default_factory=list)
+    output_routes: WorkflowOutputRoutes = Field(default_factory=WorkflowOutputRoutes)
     human_contacts: list[AgentHumanContactConfig] = Field(default_factory=list)
     metadata: WorkflowNodeJobMetadata = Field(default_factory=WorkflowNodeJobMetadata)
+
+    @field_validator("declared_outputs")
+    @classmethod
+    def _reject_reserved_declared_output_names(
+        cls, declared_outputs: list[DeclaredOutputConfig]
+    ) -> list[DeclaredOutputConfig]:
+        for output in declared_outputs:
+            if output.name in RESERVED_DECLARED_OUTPUT_NAMES:
+                raise ValueError(f"declared output name {output.name!r} is reserved")
+        return declared_outputs

@@ -26,6 +26,9 @@ var (
 	goURL     = envOrDefault("SHELLCTL_GO_URL", "http://localhost:15005")
 	authToken = envOrDefault("SHELLCTL_TEST_TOKEN", "test-token-123")
 
+	goURLNoIsolation     = os.Getenv("SHELLCTL_GO_URL_NO_ISOLATION")
+	authTokenNoIsolation = os.Getenv("SHELLCTL_TEST_TOKEN_NO_ISOLATION")
+
 	httpClient = &http.Client{Timeout: 120 * time.Second}
 )
 
@@ -41,6 +44,13 @@ func targets() []target {
 	}
 }
 
+func noIsolationTarget() (target, bool) {
+	if goURLNoIsolation == "" {
+		return target{}, false
+	}
+	return target{name: "go-no-isolation", baseURL: goURLNoIsolation}, true
+}
+
 func TestMain(m *testing.M) {
 	// Warmup: wait for both servers to be ready before running tests
 	for _, tgt := range targets() {
@@ -49,9 +59,18 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
+	if tgt, ok := noIsolationTarget(); ok {
+		if !waitForServer(tgt) {
+			fmt.Fprintf(os.Stderr, "ERROR: %s server not ready at %s\n", tgt.name, tgt.baseURL)
+			os.Exit(1)
+		}
+	}
 
 	for _, tgt := range targets() {
 		warmupJob(tgt)
+	}
+	if tgt, ok := noIsolationTarget(); ok {
+		warmupJobWithToken(tgt, authTokenNoIsolation)
 	}
 	os.Exit(m.Run())
 }
@@ -146,6 +165,84 @@ func TestRunSimpleScript(t *testing.T) {
 			output := result["output"].(string)
 			if !strings.Contains(output, "hello-world") {
 				t.Errorf("expected output to contain 'hello-world', got %q", output)
+			}
+		})
+	}
+}
+
+func TestPTYModesMergeStdoutAndStderr(t *testing.T) {
+	for _, tgt := range targets() {
+		for _, tc := range []struct {
+			name string
+			mode string
+		}{
+			{name: "default"},
+			{name: "explicit", mode: "pty"},
+		} {
+			t.Run(tgt.name+"/"+tc.name, func(t *testing.T) {
+				payload := map[string]any{
+					"script":  "printf 'stdout-marker\\n'; printf 'stderr-marker\\n' >&2",
+					"timeout": 10,
+				}
+				if tc.mode != "" {
+					payload["mode"] = tc.mode
+				}
+				result := runJob(t, tgt, payload)
+				assertJobDone(t, result)
+				assertExitCode(t, result, 0)
+				output := result["output"].(string)
+				if !strings.Contains(output, "stdout-marker") || !strings.Contains(output, "stderr-marker") {
+					t.Fatalf("PTY output did not merge stdout and stderr: %q", output)
+				}
+			})
+		}
+	}
+}
+
+func TestRunStdioSeparatesStdoutAndStderr(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			result := runJob(t, tgt, map[string]any{
+				"script":  "printf '{\"ok\":true}'\nprintf 'warning' >&2",
+				"mode":    "stdio",
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			assertExitCode(t, result, 0)
+			if output := result["output"].(string); output != `{"ok":true}` {
+				t.Errorf("stdio output = %q, want stdout-only JSON", output)
+			}
+		})
+	}
+}
+
+func TestStdioInputIsRejected(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			result := runJob(t, tgt, map[string]any{
+				"script":  "sleep 60",
+				"mode":    "stdio",
+				"timeout": 0.1,
+			})
+			jobID := result["job_id"].(string)
+			defer func() {
+				resp := doPost(t, tgt, fmt.Sprintf("/v1/jobs/%s/terminate", jobID), map[string]any{"grace_seconds": 0}, true)
+				resp.Body.Close()
+			}()
+
+			resp := doPost(t, tgt, fmt.Sprintf("/v1/jobs/%s/input", jobID), map[string]any{
+				"text":    "ignored\n",
+				"offset":  0,
+				"timeout": 1,
+			}, true)
+			assertStatus(t, resp, http.StatusConflict)
+			body := readBody(t, resp)
+			var failure map[string]map[string]string
+			if err := json.Unmarshal(body, &failure); err != nil {
+				t.Fatal(err)
+			}
+			if code := failure["error"]["code"]; code != "input_unsupported" {
+				t.Errorf("error code = %q, want input_unsupported", code)
 			}
 		})
 	}
@@ -412,10 +509,12 @@ func TestSendInput(t *testing.T) {
 				"timeout": 2, // Will timeout waiting for input
 			})
 			jobID := result["job_id"].(string)
+			t.Cleanup(func() {
+				cleanupJobBestEffort(tgt, jobID)
+			})
 
 			if result["done"] == true {
-				// Already finished (possible race), skip
-				t.Skip("job completed before input could be sent")
+				t.Fatalf("interactive PTY job completed before input was sent: %#v", result)
 			}
 
 			// Send input
@@ -432,7 +531,7 @@ func TestSendInput(t *testing.T) {
 			json.Unmarshal(body, &inputResult)
 			output := inputResult["output"].(string)
 			if !strings.Contains(output, "got:hello-input") {
-				t.Logf("output after input: %q (may need more wait time)", output)
+				t.Fatalf("input result did not contain command echo: %q", output)
 			}
 		})
 	}
@@ -489,6 +588,341 @@ func TestJobNotFound(t *testing.T) {
 	}
 }
 
+// --- Landlock Tests ---
+// These tests verify that shellctl-run restricts filesystem access
+// so each agent job can only write within its own HOME directory while still
+// being able to execute system commands.
+
+func TestLandlockCanWriteHome(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			// The job runs with HOME set; writing a file inside HOME should succeed.
+			result := runJob(t, tgt, map[string]any{
+				"script":  "touch \"$HOME/landlock-test-file\" && echo ok",
+				"env":     map[string]string{"HOME": "/home/dify"},
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			assertExitCode(t, result, 0)
+			output := result["output"].(string)
+			if !strings.Contains(output, "ok") {
+				t.Errorf("expected write to HOME to succeed, got %q", output)
+			}
+		})
+	}
+}
+
+func TestLandlockCanReadSystemBinaries(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			// System binaries should remain executable (RO access to /usr, /bin).
+			result := runJob(t, tgt, map[string]any{
+				"script":  "which ls && ls /usr/bin/env && echo ok",
+				"env":     map[string]string{"HOME": "/home/dify"},
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			assertExitCode(t, result, 0)
+			output := result["output"].(string)
+			if !strings.Contains(output, "ok") {
+				t.Errorf("expected system binary access to succeed, got %q", output)
+			}
+		})
+	}
+}
+
+func TestLandlockUsesWorkspaceAsTempSpace(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			// The workspace itself is cwd and temp space; shared /tmp remains denied.
+			result := runJob(t, tgt, map[string]any{
+				"script": "test \"$PWD\" = /workspace && test \"$TMPDIR\" = /workspace && test \"$TMP\" = /workspace && test \"$TEMP\" = /workspace && " +
+					"touch \"$TMPDIR/landlock-tmp-test\" && echo workspace_temp_ok; " +
+					"touch /tmp/landlock-denied 2>&1; echo tmp_exit=$?",
+				"cwd": "/workspace",
+				"env": map[string]string{
+					"HOME":   "/home/dify",
+					"TMPDIR": "/tmp",
+					"TMP":    "/tmp",
+					"TEMP":   "/tmp",
+				},
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			output := result["output"].(string)
+			if !strings.Contains(output, "workspace_temp_ok") {
+				t.Errorf("expected workspace temp checks to pass, got %q", output)
+			}
+			if !strings.Contains(output, "tmp_exit=1") && !strings.Contains(output, "Permission denied") {
+				t.Errorf("expected write to /tmp to be denied, got %q", output)
+			}
+		})
+	}
+}
+
+func TestRunnerDoesNotCreateCwdTmpDirectory(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			freshCwd := fmt.Sprintf("/workspace/no-auto-tmp-%s-%d", tgt.name, time.Now().UnixNano())
+			setup := runJob(t, tgt, map[string]any{
+				"script": "mkdir -p -- \"$FRESH_CWD\"",
+				"cwd":    "/workspace",
+				"env": map[string]string{
+					"HOME":      "/home/dify",
+					"FRESH_CWD": freshCwd,
+				},
+				"timeout": 10,
+			})
+			assertJobDone(t, setup)
+			assertExitCode(t, setup, 0)
+
+			t.Cleanup(func() {
+				cleanup := runJob(t, tgt, map[string]any{
+					"script": "rm -rf -- \"$FRESH_CWD\"",
+					"cwd":    "/workspace",
+					"env": map[string]string{
+						"HOME":      "/home/dify",
+						"FRESH_CWD": freshCwd,
+					},
+					"timeout": 10,
+				})
+				assertJobDone(t, cleanup)
+				assertExitCode(t, cleanup, 0)
+			})
+
+			result := runJob(t, tgt, map[string]any{
+				"script":  "test ! -e \"$PWD/.tmp\"",
+				"cwd":     freshCwd,
+				"env":     map[string]string{"HOME": "/home/dify"},
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			assertExitCode(t, result, 0)
+		})
+	}
+}
+
+func TestLandlockCannotWriteOutsideHome(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			// Writing outside HOME (e.g., /opt) should be denied by Landlock.
+			result := runJob(t, tgt, map[string]any{
+				"script":  "touch /opt/landlock-denied 2>&1; echo exit=$?",
+				"env":     map[string]string{"HOME": "/home/dify"},
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			output := result["output"].(string)
+			// The touch should fail with "Permission denied" or similar,
+			// and exit code should be non-zero.
+			if strings.Contains(output, "exit=0") {
+				t.Errorf("expected write to /opt to be denied, but it succeeded: %q", output)
+			}
+		})
+	}
+}
+
+func TestLandlockCannotReadOtherAgentHome(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			// First, create a file in one agent's home.
+			setup := runJob(t, tgt, map[string]any{
+				"script":  "mkdir -p /home/agent-a && touch /home/agent-a/secret",
+				"env":     map[string]string{"HOME": "/home/agent-a"},
+				"timeout": 10,
+			})
+			assertJobDone(t, setup)
+			assertExitCode(t, setup, 0)
+
+			// Now run as a different agent and try to read the other's file.
+			result := runJob(t, tgt, map[string]any{
+				"script":  "cat /home/agent-a/secret 2>&1; echo exit=$?",
+				"env":     map[string]string{"HOME": "/home/agent-b"},
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			output := result["output"].(string)
+			if strings.Contains(output, "exit=0") {
+				t.Errorf("expected read of other agent's file to be denied, but it succeeded: %q", output)
+			}
+		})
+	}
+}
+
+func TestLandlockReferScopes(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			suffix := fmt.Sprintf("landlock-refer-%s-%d", tgt.name, time.Now().UnixNano())
+			homeRoot := "/home/dify/" + suffix
+			workspaceRoot := "/workspace/" + suffix
+			controlEnv := map[string]string{
+				"HOME":                       "/home/dify",
+				"SHELLCTL_LANDLOCK_RW_PATHS": "",
+				"TEST_HOME_ROOT":             homeRoot,
+				"TEST_WORKSPACE_ROOT":        workspaceRoot,
+			}
+			t.Cleanup(func() {
+				cleanup := runJob(t, tgt, map[string]any{
+					"script":  "exec 2>&1\nrm -rf -- \"$TEST_HOME_ROOT\" \"$TEST_WORKSPACE_ROOT\"",
+					"cwd":     "/workspace",
+					"env":     controlEnv,
+					"mode":    "stdio",
+					"timeout": 10,
+				})
+				assertJobDone(t, cleanup)
+				assertExitCode(t, cleanup, 0)
+			})
+			setup := runJob(t, tgt, map[string]any{
+				"script": `exec 2>&1
+set -eu
+mkdir -- "$TEST_HOME_ROOT" "$TEST_WORKSPACE_ROOT"
+mkdir -p -- "$TEST_HOME_ROOT/binding" "$TEST_HOME_ROOT/other-home" \
+    "$TEST_WORKSPACE_ROOT/cwd/nested" "$TEST_WORKSPACE_ROOT/outside-cwd" \
+    "$TEST_WORKSPACE_ROOT/shared/a" "$TEST_WORKSPACE_ROOT/shared/b"
+printf secret > "$TEST_HOME_ROOT/other-home/secret"
+printf secret > "$TEST_WORKSPACE_ROOT/outside-cwd/secret"`,
+				"cwd":     "/workspace",
+				"env":     controlEnv,
+				"mode":    "stdio",
+				"timeout": 10,
+			})
+			assertJobDone(t, setup)
+			assertExitCode(t, setup, 0)
+			if t.Failed() {
+				t.Fatalf("fixture setup failed: %#v", setup)
+			}
+			result := runJob(t, tgt, map[string]any{
+				"script": `exec 2>&1
+python3 <<'PY'
+import errno
+import os
+from pathlib import Path
+from unittest import TestCase
+
+home, cwd = Path(os.environ["HOME"]), Path.cwd()
+home_root = Path(os.environ["TEST_HOME_ROOT"])
+workspace_root = Path(os.environ["TEST_WORKSPACE_ROOT"])
+shared = workspace_root / "shared"
+check = TestCase()
+for root in (home, cwd):
+    (root / "a").mkdir()
+    (root / "b").mkdir()
+    for operation in (os.link, os.rename):
+        source = root / "a" / operation.__name__
+        destination = root / "b" / operation.__name__
+        source.write_text("refer-ok")
+        operation(source, destination)
+        assert destination.read_text() == "refer-ok"
+        if operation is os.link:
+            assert source.stat().st_ino == destination.stat().st_ino
+        else:
+            assert not source.exists()
+
+for outside in (home_root / "other-home", workspace_root / "outside-cwd"):
+    for name, flags in (("secret", os.O_RDONLY), ("secret", os.O_WRONLY),
+                        ("new-file", os.O_WRONLY | os.O_CREAT | os.O_EXCL)):
+        with check.assertRaises(OSError) as error:
+            os.close(os.open(outside / name, flags, 0o644))
+        assert error.exception.errno == errno.EACCES
+    for root in (home, cwd):
+        for operation in (os.link, os.rename):
+            source = root / "a" / ("denied-" + operation.__name__)
+            source.write_text("owned")
+            for src, dst in (
+                (source, outside / ("escaped-" + root.name + "-" + operation.__name__)),
+                (outside / "secret", root / "b" / ("imported-" + operation.__name__)),
+            ):
+                with check.assertRaises(OSError) as error:
+                    operation(src, dst)
+                assert error.exception.errno in (errno.EACCES, errno.EXDEV)
+
+for directory in (shared / "a", shared / "b"):
+    (directory / "ordinary-write").write_text("shared-write-ok")
+    assert (directory / "ordinary-write").read_text() == "shared-write-ok"
+for index, (source_dir, destination_dir) in enumerate((
+    (shared / "a", shared / "b"),
+    (home / "a", shared / "b"), (shared / "a", home / "b"),
+    (cwd / "a", shared / "b"), (shared / "a", cwd / "b"),
+)):
+    assert source_dir.stat().st_dev == destination_dir.stat().st_dev
+    for operation in (os.link, os.rename):
+        name = operation.__name__ + "-" + str(index)
+        source, destination = source_dir / name, destination_dir / name
+        source.write_text("shared-write-ok")
+        with check.assertRaises(OSError) as error:
+            operation(source, destination)
+        assert error.exception.errno == errno.EXDEV
+        assert source.read_text() == "shared-write-ok"
+        assert not destination.exists()
+PY`,
+				"cwd": workspaceRoot + "/cwd/nested",
+				"env": map[string]string{
+					"HOME":                       homeRoot + "/binding",
+					"SHELLCTL_LANDLOCK_RW_PATHS": workspaceRoot + "/shared",
+					"TEST_HOME_ROOT":             homeRoot,
+					"TEST_WORKSPACE_ROOT":        workspaceRoot,
+				},
+				"mode":    "stdio",
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			assertExitCode(t, result, 0)
+			if t.Failed() {
+				t.Logf("REFER scope checks failed: %#v", result)
+			}
+		})
+	}
+}
+
+// --- Landlock Disable / Bypass Tests ---
+
+// TestLandlockDisabledAllowsWriteOutsideHome uses the pre-started no-isolation
+// container (SHELLCTL_ENABLE_PATH_ISOLATION=false) and verifies that isolation is off.
+func TestLandlockDisabledAllowsWriteOutsideHome(t *testing.T) {
+	tgt, ok := noIsolationTarget()
+	if !ok {
+		t.Skip("SHELLCTL_GO_URL_NO_ISOLATION not set; no-isolation container not available")
+	}
+
+	// With isolation disabled, writes to /tmp should succeed.
+	// /tmp is world-writable (Unix perms) but blocked by Landlock when enabled.
+	result := runJobWithToken(t, tgt, authTokenNoIsolation, map[string]any{
+		"script":  "touch /tmp/landlock-disabled-test && echo write_ok",
+		"env":     map[string]string{"HOME": "/home/dify"},
+		"timeout": 10,
+	})
+	assertJobDone(t, result)
+	assertExitCode(t, result, 0)
+	output := result["output"].(string)
+	if !strings.Contains(output, "write_ok") {
+		t.Errorf("expected write to /tmp to succeed with isolation disabled, got %q", output)
+	}
+}
+
+// TestLandlockEnvBypassBlocked verifies that a caller cannot set
+// SHELLCTL_ENABLE_PATH_ISOLATION=false in job env to escape the sandbox.
+func TestLandlockEnvBypassBlocked(t *testing.T) {
+	for _, tgt := range targets() {
+		t.Run(tgt.name, func(t *testing.T) {
+			// Attempt to bypass Landlock by passing the disable flag in job env.
+			result := runJob(t, tgt, map[string]any{
+				"script": "touch /opt/landlock-bypass-test 2>&1; echo exit=$?",
+				"env": map[string]string{
+					"HOME":                           "/home/dify",
+					"SHELLCTL_ENABLE_PATH_ISOLATION": "false",
+				},
+				"timeout": 10,
+			})
+			assertJobDone(t, result)
+			output := result["output"].(string)
+			// The write should still be denied despite the env override attempt.
+			if strings.Contains(output, "exit=0") {
+				t.Errorf("expected write to /opt to be DENIED even with SHELLCTL_ENABLE_PATH_ISOLATION=false in job env, but it succeeded: %q", output)
+			}
+		})
+	}
+}
+
 // --- Helpers ---
 
 func runJob(t *testing.T, tgt target, payload map[string]any) map[string]any {
@@ -541,6 +975,25 @@ func doPost(t *testing.T, tgt target, path string, payload map[string]any, withA
 	return resp
 }
 
+func cleanupJobBestEffort(tgt target, jobID string) {
+	client := &http.Client{Timeout: 5 * time.Second}
+	body, _ := json.Marshal(map[string]any{"grace_seconds": 0})
+	req, _ := http.NewRequest("POST", fmt.Sprintf("%s/v1/jobs/%s/terminate", tgt.baseURL, jobID), bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+authToken)
+	if resp, err := client.Do(req); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+
+	req, _ = http.NewRequest("DELETE", fmt.Sprintf("%s/v1/jobs/%s?force=true&grace_seconds=0", tgt.baseURL, jobID), nil)
+	req.Header.Set("Authorization", "Bearer "+authToken)
+	if resp, err := client.Do(req); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+}
+
 func readBody(t *testing.T, resp *http.Response) []byte {
 	t.Helper()
 	defer resp.Body.Close()
@@ -584,4 +1037,47 @@ func envOrDefault(key, defaultVal string) string {
 		return v
 	}
 	return defaultVal
+}
+
+func warmupJobWithToken(tgt target, token string) {
+	warmupClient := &http.Client{Timeout: 180 * time.Second}
+	payload, _ := json.Marshal(map[string]any{
+		"script":  "echo warmup",
+		"timeout": 10,
+	})
+	for attempt := 0; attempt < 3; attempt++ {
+		req, _ := http.NewRequest("POST", tgt.baseURL+"/v1/jobs/run", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := warmupClient.Do(req)
+		if err != nil {
+			time.Sleep(2 * time.Second)
+			continue
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode == 200 {
+			return
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func runJobWithToken(t *testing.T, tgt target, token string, payload map[string]any) map[string]any {
+	t.Helper()
+	body, _ := json.Marshal(payload)
+	req, _ := http.NewRequest("POST", tgt.baseURL+"/v1/jobs/run", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		t.Fatalf("[%s] POST /v1/jobs/run failed: %v", tgt.name, err)
+	}
+	assertStatus(t, resp, 200)
+	respBody := readBody(t, resp)
+	var result map[string]any
+	if err := json.Unmarshal(respBody, &result); err != nil {
+		t.Fatalf("[%s] failed to parse run response: %v\nbody: %s", tgt.name, err, string(respBody))
+	}
+	return result
 }

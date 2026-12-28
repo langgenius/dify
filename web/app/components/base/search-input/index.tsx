@@ -1,104 +1,96 @@
-import type { InputProps } from '@langgenius/dify-ui/input'
-import { cn } from '@langgenius/dify-ui/cn'
-import { Input } from '@langgenius/dify-ui/input'
-import { useRef, useState } from 'react'
+import type { InputGroupInputProps, InputGroupProps } from '@langgenius/dify-ui/input-group'
+import type { ComponentProps, Ref } from 'react'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { useTranslation } from 'react-i18next'
+import { useSearchInput } from './use-search-input'
+
+type SearchInputClearProps = Pick<
+  ComponentProps<'button'>,
+  'onClick' | 'onMouseDown' | 'tabIndex'
+> & {
+  'aria-label': string
+}
+
+// Spread `clearProps` from `useSearchInput` so the button stays out of the tab order and never
+// takes focus from the input.
+export function SearchInputClear(props: SearchInputClearProps) {
+  return (
+    <InputGroupButton {...props}>
+      <span className="i-ri-close-line size-4" aria-hidden="true" />
+    </InputGroupButton>
+  )
+}
 
 type SearchInputProps = {
+  ref?: Ref<HTMLInputElement>
   value: string
   onValueChange: (value: string) => void
   placeholder?: string
   className?: string
-} & Pick<InputProps, 'aria-label' | 'autoFocus'>
+  size?: InputGroupProps['size']
+} & Pick<
+  InputGroupInputProps,
+  'aria-describedby' | 'aria-label' | 'autoFocus' | 'disabled' | 'name' | 'onKeyDown'
+>
 
 export function SearchInput({
+  ref,
   placeholder,
   className,
+  size,
   value,
   onValueChange,
+  name = 'query',
   autoFocus,
+  disabled,
+  onKeyDown,
+  'aria-describedby': ariaDescribedBy,
   'aria-label': ariaLabel,
 }: SearchInputProps) {
-  const { t } = useTranslation()
-  const inputRef = useRef<HTMLInputElement>(null)
-  const isComposingRef = useRef<boolean>(false)
-  const compositionCommitRef = useRef<string | null>(null)
-  const [compositionValue, setCompositionValue] = useState('')
-  const inputValue = isComposingRef.current ? compositionValue : value
-
-  const handleClear = () => {
-    isComposingRef.current = false
-    compositionCommitRef.current = null
-    setCompositionValue('')
-    onValueChange('')
-    inputRef.current?.focus()
-  }
+  const { t } = useTranslation(['common'])
+  const { inputProps, canClear, clearProps } = useSearchInput({
+    value,
+    onValueChange,
+    ref,
+    autoFocus,
+  })
 
   return (
-    <div className={cn('relative', className)}>
-      <span
-        className="pointer-events-none absolute top-1/2 left-2 i-ri-search-line size-4 -translate-y-1/2 text-components-input-text-placeholder"
-        aria-hidden="true"
-      />
-      <Input
-        ref={inputRef}
-        type="search"
-        name="query"
+    <InputGroup size={size} className={className}>
+      <InputGroupInput
+        {...inputProps}
+        name={name}
+        aria-describedby={ariaDescribedBy}
         aria-label={ariaLabel ?? t(($) => $['operation.search'], { ns: 'common' })}
-        className={cn(
-          'ps-7',
-          !!inputValue && 'pe-7',
-          '[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none',
-        )}
         placeholder={placeholder ?? t(($) => $['operation.search'], { ns: 'common' })}
-        value={inputValue}
-        onValueChange={(nextValue) => {
-          if (isComposingRef.current) {
-            setCompositionValue(nextValue)
-            return
-          }
-          if (compositionCommitRef.current !== null) {
-            if (compositionCommitRef.current !== nextValue) {
-              compositionCommitRef.current = null
-              onValueChange(nextValue)
-              return
-            }
-            compositionCommitRef.current = null
-            return
-          }
-          onValueChange(nextValue)
-        }}
-        onCompositionStart={() => {
-          isComposingRef.current = true
-          compositionCommitRef.current = null
-          setCompositionValue(value)
-        }}
-        onCompositionEnd={(e) => {
-          if (!isComposingRef.current) return
-
-          isComposingRef.current = false
-          setCompositionValue('')
-          compositionCommitRef.current = e.currentTarget.value
-          onValueChange(e.currentTarget.value)
-        }}
+        disabled={disabled}
         autoComplete="off"
-        // oxlint-disable-next-line jsx-a11y/no-autofocus
-        autoFocus={autoFocus}
         enterKeyHint="search"
+        onKeyDown={(event) => {
+          // The caller's handler runs after the searchbox has owned Escape.
+          inputProps.onKeyDown(event)
+          onKeyDown?.(event)
+        }}
       />
-      {!!inputValue && (
-        <button
-          type="button"
-          aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-          className="group/clear absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 cursor-pointer touch-manipulation items-center justify-center rounded-md border-none bg-transparent p-0 outline-hidden focus-visible:bg-components-input-bg-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
-          onClick={handleClear}
-        >
-          <span
-            className="i-ri-close-circle-fill size-4 text-text-quaternary group-hover/clear:text-text-tertiary"
-            aria-hidden="true"
+      <InputGroupAddon>
+        <span
+          className="i-ri-search-line size-4 text-components-input-text-placeholder"
+          aria-hidden="true"
+        />
+      </InputGroupAddon>
+      {canClear && !disabled && (
+        <InputGroupAddon align="inline-end">
+          <SearchInputClear
+            {...clearProps}
+            aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
           />
-        </button>
+        </InputGroupAddon>
       )}
-    </div>
+    </InputGroup>
   )
 }

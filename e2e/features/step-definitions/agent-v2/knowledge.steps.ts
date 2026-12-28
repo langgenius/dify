@@ -1,27 +1,27 @@
 import type { Locator } from '@playwright/test'
-import type { DifyWorld } from '../../support/world'
+import type { DifyWorld } from '../../support/world.ts'
 import { Given, Then, When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
-import { createConfiguredTestAgent, getAgentComposerDraft } from '../../agent-v2/support/agent'
 import {
   agentBuilderFixedInputs,
   agentBuilderPreseededResources,
-} from '../../agent-v2/support/agent-builder-resources'
+} from '../../agent-v2/support/agent-builder-resources.ts'
 import {
   createAgentSoulConfigWithKnowledgeDataset,
   normalAgentSoulConfig,
-} from '../../agent-v2/support/agent-soul'
-import { asArray, asRecord } from '../../agent-v2/support/preflight/common'
-import { getCurrentAgentId } from './configure-helpers'
+} from '../../agent-v2/support/agent-soul.ts'
+import { createConfiguredTestAgent } from '../../agent-v2/support/agent.ts'
+import { asArray, asRecord } from '../../agent-v2/support/fixtures/common.ts'
+import { getCurrentAgentId } from './configure-helpers.ts'
 
 const getPreseededKnowledgeBase = (world: DifyWorld) => {
   const resource =
-    world.agentBuilder.preflight.preseededResources[
+    world.agentBuilder.fixtures.preseededResources[
       agentBuilderPreseededResources.agentKnowledgeBase
     ]
   if (!resource || resource.kind !== 'dataset') {
     throw new Error(
-      `Preseeded dataset "${agentBuilderPreseededResources.agentKnowledgeBase}" is not available. Run the matching preflight step first.`,
+      `Preseeded dataset "${agentBuilderPreseededResources.agentKnowledgeBase}" is not available. Run the matching fixture setup step first.`,
     )
   }
 
@@ -31,8 +31,10 @@ const getPreseededKnowledgeBase = (world: DifyWorld) => {
 const getKnowledgeSection = (world: DifyWorld) =>
   world.getPage().getByRole('region', { name: 'Knowledge Retrieval' })
 
-const getKnowledgeSets = async (agentId: string) => {
-  const draft = await getAgentComposerDraft(agentId)
+const getKnowledgeSets = async (world: DifyWorld, agentId: string) => {
+  const draft = await world
+    .getConsoleClient()
+    .agent.byAgentId.composer.get({ params: { agent_id: agentId } })
 
   return asArray(asRecord(draft.agent_soul?.knowledge).sets)
 }
@@ -44,23 +46,48 @@ const openNewKnowledgeRetrievalDialog = async (world: DifyWorld) => {
   await knowledgeSection.getByRole('button', { name: 'Add knowledge retrieval' }).click()
 
   const dialog = world.getPage().getByRole('dialog', {
-    name: 'Knowledge Retrieval · Agent decide',
+    exact: true,
+    name: 'Knowledge Retrieval',
   })
   await expect(dialog).toBeVisible()
 
   return dialog
 }
 
-const selectPreseededKnowledgeBase = async (world: DifyWorld, dialog: Locator) => {
+const openPreseededKnowledgeBaseSettings = async (world: DifyWorld, dialog: Locator) => {
   const knowledgeBase = getPreseededKnowledgeBase(world)
-  const page = world.getPage()
+  const search = dialog.getByRole('searchbox')
+  await expect(search).toBeVisible()
+  const searchResponse = world.getPage().waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      response.request().method() === 'GET' &&
+      url.pathname.endsWith('/console/api/datasets') &&
+      url.searchParams.get('keyword') === knowledgeBase.name
+    )
+  })
+  await search.fill(knowledgeBase.name)
+  await searchResponse
+  const checkbox = dialog.getByRole('checkbox', { exact: true, name: knowledgeBase.name })
+  await expect(checkbox).toBeVisible()
+  await checkbox.click()
+  await expect(checkbox).toBeChecked()
+  await dialog.getByRole('button', { exact: true, name: `Settings ${knowledgeBase.name}` }).click()
 
-  await dialog.getByRole('button', { name: 'Add Knowledge' }).click()
+  const settingsDialog = world.getPage().getByRole('dialog', {
+    exact: true,
+    name: knowledgeBase.name,
+  })
+  await expect(settingsDialog).toBeVisible()
 
-  const selectorDialog = page.getByRole('dialog', { name: 'Select reference Knowledge' })
-  await expect(selectorDialog).toBeVisible()
-  await selectorDialog.getByRole('button').filter({ hasText: knowledgeBase.name }).click()
-  await selectorDialog.getByRole('button', { name: 'Add' }).click()
+  const retrievalName = settingsDialog.getByRole('textbox', {
+    name: 'Knowledge retrieval name',
+    exact: true,
+  })
+  await expect(retrievalName).toBeVisible()
+  await retrievalName.fill('Retrieval 1')
+
+  return settingsDialog
 }
 
 const openKnowledgeRetrievalSettings = async (world: DifyWorld, name: string) => {
@@ -76,10 +103,11 @@ const openKnowledgeRetrievalSettings = async (world: DifyWorld, name: string) =>
     .click()
 
   const dialog = world.getPage().getByRole('dialog', {
-    name: 'Knowledge Retrieval · Agent decide',
+    exact: true,
+    name,
   })
   await expect(dialog).toBeVisible()
-
+  await expect(dialog.getByRole('group', { name, exact: true })).toBeVisible()
   return dialog
 }
 
@@ -96,7 +124,7 @@ const expectKnowledgeRetrievalDraft = async (
   await expect
     .poll(
       async () => {
-        const knowledgeSets = await getKnowledgeSets(agentId)
+        const knowledgeSets = await getKnowledgeSets(world, agentId)
         const knowledgeSet = asRecord(knowledgeSets[0])
         const datasets = asArray(knowledgeSet.datasets)
         const query = asRecord(knowledgeSet.query)
@@ -125,7 +153,7 @@ Given(
   'a knowledge-backed Agent v2 test agent has been created via API',
   async function (this: DifyWorld) {
     const knowledgeBase = getPreseededKnowledgeBase(this)
-    const agent = await createConfiguredTestAgent({
+    const agent = await createConfiguredTestAgent(this.getConsoleClient(), {
       agentSoul: createAgentSoulConfigWithKnowledgeDataset(normalAgentSoulConfig, {
         id: knowledgeBase.id,
         name: knowledgeBase.name,
@@ -142,13 +170,17 @@ When(
   'I add the Agent Builder knowledge base as an Agent decide Knowledge Retrieval',
   async function (this: DifyWorld) {
     const dialog = await openNewKnowledgeRetrievalDialog(this)
+    const settingsDialog = await openPreseededKnowledgeBaseSettings(this, dialog)
 
-    await expect(dialog.getByRole('radio', { name: 'Agent decide' })).toBeChecked()
-    await selectPreseededKnowledgeBase(this, dialog)
+    await expect(settingsDialog.getByRole('radio', { name: 'Agent decide' })).toBeChecked()
     await expect(
-      dialog.getByText(getPreseededKnowledgeBase(this).name, { exact: true }),
+      settingsDialog
+        .getByRole('listitem')
+        .getByText(getPreseededKnowledgeBase(this).name, { exact: true }),
     ).toBeVisible()
-    await this.getPage().keyboard.press('Escape')
+    await settingsDialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(settingsDialog).toBeHidden()
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dialog).toBeHidden()
   },
 )
@@ -157,16 +189,20 @@ When(
   'I add the Agent Builder knowledge base as a Custom query Knowledge Retrieval',
   async function (this: DifyWorld) {
     const dialog = await openNewKnowledgeRetrievalDialog(this)
+    const settingsDialog = await openPreseededKnowledgeBaseSettings(this, dialog)
 
-    await dialog.getByRole('radio', { name: 'Custom query' }).click()
-    await dialog
-      .getByRole('textbox', { name: 'Custom query text' })
-      .fill(agentBuilderFixedInputs.customKnowledgeQuery)
-    await selectPreseededKnowledgeBase(this, dialog)
+    await settingsDialog.getByRole('radio', { name: 'Custom query' }).click()
+    const customQuery = settingsDialog.getByRole('textbox', { name: 'Custom query text' })
+    await expect(customQuery).toBeVisible()
+    await customQuery.fill(agentBuilderFixedInputs.customKnowledgeQuery)
     await expect(
-      dialog.getByText(getPreseededKnowledgeBase(this).name, { exact: true }),
+      settingsDialog
+        .getByRole('listitem')
+        .getByText(getPreseededKnowledgeBase(this).name, { exact: true }),
     ).toBeVisible()
-    await this.getPage().keyboard.press('Escape')
+    await settingsDialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(settingsDialog).toBeHidden()
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dialog).toBeHidden()
   },
 )
@@ -207,9 +243,12 @@ Then(
 
     await expect(dialog.getByRole('radio', { name: 'Agent decide' })).toBeChecked()
     await expect(
-      dialog.getByText(getPreseededKnowledgeBase(this).name, { exact: true }),
+      dialog
+        .getByRole('group', { name: 'Retrieval 1', exact: true })
+        .getByText(getPreseededKnowledgeBase(this).name, { exact: true }),
     ).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Disabled' })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(dialog).toBeHidden()
   },
 )
 
@@ -223,9 +262,12 @@ Then(
       agentBuilderFixedInputs.customKnowledgeQuery,
     )
     await expect(
-      dialog.getByText(getPreseededKnowledgeBase(this).name, { exact: true }),
+      dialog
+        .getByRole('group', { name: 'Retrieval 1', exact: true })
+        .getByText(getPreseededKnowledgeBase(this).name, { exact: true }),
     ).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Disabled' })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(dialog).toBeHidden()
   },
 )
 
@@ -254,7 +296,7 @@ Then(
     await expect
       .poll(
         async () => {
-          const knowledgeSets = await getKnowledgeSets(agentId)
+          const knowledgeSets = await getKnowledgeSets(this, agentId)
 
           return knowledgeSets.some((set) =>
             asArray(asRecord(set).datasets).some((dataset) => {

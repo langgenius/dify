@@ -1,8 +1,8 @@
 import type { TFunction } from 'i18next'
 import type { NodeDefault } from '../../types'
 import type { ListFilterNodeType } from './types'
-import { BlockClassificationEnum } from '@/app/components/workflow/block-selector/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { BlockClassification } from '@/app/components/workflow/block-selector/types'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { BlockEnum, VarType } from '../../types'
 import { comparisonOperatorNotRequireValue } from '../if-else/utils'
 import { OrderBy } from './types'
@@ -10,7 +10,7 @@ import { OrderBy } from './types'
 const i18nPrefix = 'errorMsg'
 
 const metaData = genNodeMetaData({
-  classification: BlockClassificationEnum.Utilities,
+  classification: BlockClassification.Utilities,
   sort: 2,
   type: BlockEnum.ListFilter,
 })
@@ -36,7 +36,7 @@ const nodeDefault: NodeDefault<ListFilterNodeType> = {
       size: 10,
     },
   },
-  checkValid(payload: ListFilterNodeType, t: TFunction<'workflow'>) {
+  checkValid(payload: ListFilterNodeType, t: TFunction<['workflow']>) {
     let errorMessages = ''
     const { variable, var_type, filter_by, item_var_type } = payload
 

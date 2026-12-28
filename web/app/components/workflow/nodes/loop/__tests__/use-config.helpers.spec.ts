@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { LoopNodeType } from '../types'
 import { BlockEnum, ErrorHandleMode, ValueType, VarType } from '@/app/components/workflow/types'
 import { createUuidModuleMock } from '../../__tests__/use-config-test-utils'
@@ -103,7 +105,7 @@ describe('loop use-config helpers', () => {
         id: 'condition-1',
         varType: VarType.boolean,
         comparison_operator: ComparisonOperator.is,
-        value: 'false',
+        value: false,
       }),
     ])
     expect(withFileCondition.break_conditions?.[1]).toEqual(

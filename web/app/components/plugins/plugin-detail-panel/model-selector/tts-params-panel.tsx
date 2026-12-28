@@ -1,28 +1,26 @@
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { languages } from '@/i18n-config/language'
+import { contentLanguages } from '@/i18n/content-languages'
 
-type Props = Readonly<{
+type Props = {
   currentModel: any
   language: string
   voice: string
   onChange: (language: string, voice: string) => void
-}>
-
-const supportedLanguages = languages.filter((item) => item.supported)
+}
 
 const TTSParamsPanel = ({ currentModel, language, voice, onChange }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['appDebug'])
   const voiceList = useMemo<Array<{ label: string; value: string }>>(() => {
     if (!currentModel) return []
     return currentModel.model_properties.voices.map((item: { mode: string; name: string }) => ({
@@ -50,14 +48,13 @@ const TTSParamsPanel = ({ currentModel, language, voice, onChange }: Props) => {
           }}
         >
           <SelectTrigger
-            className="w-full"
-            data-testid="tts-language-select-trigger"
             aria-label={t(($) => $['voice.voiceSettings.language'], { ns: 'appDebug' })}
           >
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
-          <SelectContent popupClassName="w-[354px]">
-            {supportedLanguages.map((item) => (
+          <SelectContent className="w-88.5">
+            {contentLanguages.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 <SelectItemText>{item.name}</SelectItemText>
                 <SelectItemIndicator />
@@ -77,14 +74,11 @@ const TTSParamsPanel = ({ currentModel, language, voice, onChange }: Props) => {
             setVoice(value)
           }}
         >
-          <SelectTrigger
-            className="w-full"
-            data-testid="tts-voice-select-trigger"
-            aria-label={t(($) => $['voice.voiceSettings.voice'], { ns: 'appDebug' })}
-          >
+          <SelectTrigger aria-label={t(($) => $['voice.voiceSettings.voice'], { ns: 'appDebug' })}>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
-          <SelectContent popupClassName="w-[354px]">
+          <SelectContent className="w-88.5">
             {voiceList.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 <SelectItemText>{item.label}</SelectItemText>

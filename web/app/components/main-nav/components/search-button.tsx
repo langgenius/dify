@@ -1,14 +1,22 @@
-'use client'
-
+import { Badge } from '@langgenius/dify-ui/badge'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { Kbd } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import {
+  formatHotkey,
+  parseHotkey,
+  useDefaultHotkeysOptions,
+  useFormatForDisplay,
+} from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
-import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/dialog-handle'
+import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
 import { GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
 
 export function MainNavSearchButton() {
-  const { t } = useTranslation()
+  const formatForDisplay = useFormatForDisplay()
+  const { platform } = useDefaultHotkeysOptions()
+  const { t } = useTranslation(['app'])
+  const ariaKeyShortcuts = platform
+    ? formatHotkey(parseHotkey(GOTO_ANYTHING_HOTKEY, platform))
+    : undefined
 
   return (
     <DialogTrigger
@@ -17,16 +25,15 @@ export function MainNavSearchButton() {
         <button
           type="button"
           aria-label={t(($) => $['gotoAnything.searchTitle'], { ns: 'app' })}
-          className="flex h-8 items-center gap-1.5 overflow-hidden rounded-[10px] p-2 text-text-tertiary transition-colors hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          aria-keyshortcuts={ariaKeyShortcuts}
+          className="flex h-8 items-center gap-1.5 overflow-hidden rounded-[10px] p-2 text-text-tertiary transition-colors hover:bg-state-base-hover hover:text-text-secondary"
         />
       }
     >
       <span aria-hidden className="i-custom-vender-main-nav-quick-search h-4 w-4" />
-      <Kbd className="h-4.5 min-w-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
-        {GOTO_ANYTHING_HOTKEY.split('+').map((key) => (
-          <span key={key}>{formatForDisplay(key)}</span>
-        ))}
-      </Kbd>
+      <Badge aria-hidden="true">
+        {formatForDisplay(GOTO_ANYTHING_HOTKEY, { parts: true }).join('')}
+      </Badge>
     </DialogTrigger>
   )
 }

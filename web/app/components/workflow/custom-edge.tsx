@@ -1,15 +1,17 @@
 import type { EdgeProps } from 'reactflow'
 import type { Edge, OnSelectBlock } from './types'
 import { intersection } from 'es-toolkit/array'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, Position } from 'reactflow'
-import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import BlockSelector from './block-selector'
 import { NESTED_ELEMENT_Z_INDEX } from './constants'
 import CustomEdgeLinearGradientRender from './custom-edge-linear-gradient-render'
-import { useAvailableBlocks, useNodesInteractions } from './hooks'
+import { useAvailableBlocks } from './hooks/use-available-blocks'
+import { useEdgeAccessibleLabel } from './hooks/use-edge-accessible-label'
+import { useNodesInteractions } from './hooks/use-nodes-interactions'
+import { ErrorHandleTypeEnum } from './nodes/_base/components/error-handle/types'
 import { NodeRunningStatus } from './types'
-import { getEdgeColor } from './utils'
+import { getEdgeColor } from './utils/edge'
 
 const CustomEdge = ({
   id,
@@ -24,6 +26,7 @@ const CustomEdge = ({
   targetY,
   selected,
 }: EdgeProps) => {
+  const edgeAccessibleLabelRef = useEdgeAccessibleLabel(source, target, sourceHandleId)
   const [edgePath, labelX, labelY] = getBezierPath({
     sourceX: sourceX - 8,
     sourceY,
@@ -35,6 +38,7 @@ const CustomEdge = ({
   })
   const [open, setOpen] = useState(false)
   const [isTriggerHovered, setIsTriggerHovered] = useState(false)
+  const [isTriggerFocused, setIsTriggerFocused] = useState(false)
   const { handleNodeAdd } = useNodesInteractions()
   const { availablePrevBlocks } = useAvailableBlocks(
     (data as Edge['data'])!.targetType,
@@ -45,7 +49,7 @@ const CustomEdge = ({
     (data as Edge['data'])?.isInIteration || (data as Edge['data'])?.isInLoop,
   )
   const { _sourceRunningStatus, _targetRunningStatus } = data
-  const isTriggerVisible = !!(data?._hovering || isTriggerHovered || open)
+  const isTriggerVisible = !!(data?._hovering || isTriggerHovered || isTriggerFocused || open)
 
   const linearGradientId = useMemo(() => {
     if (
@@ -61,27 +65,24 @@ const CustomEdge = ({
     }
   }, [_sourceRunningStatus, _targetRunningStatus, id])
 
-  const handleOpenChange = useCallback((v: boolean) => {
+  const handleOpenChange = (v: boolean) => {
     setOpen(v)
-  }, [])
+  }
 
-  const handleInsert = useCallback<OnSelectBlock>(
-    (nodeType, pluginDefaultValue) => {
-      handleNodeAdd(
-        {
-          nodeType,
-          pluginDefaultValue,
-        },
-        {
-          prevNodeId: source,
-          prevNodeSourceHandle: sourceHandleId || 'source',
-          nextNodeId: target,
-          nextNodeTargetHandle: targetHandleId || 'target',
-        },
-      )
-    },
-    [handleNodeAdd, source, sourceHandleId, target, targetHandleId],
-  )
+  const handleInsert: OnSelectBlock = (nodeType, pluginDefaultValue) => {
+    handleNodeAdd(
+      {
+        nodeType,
+        pluginDefaultValue,
+      },
+      {
+        prevNodeId: source,
+        prevNodeSourceHandle: sourceHandleId || 'source',
+        nextNodeId: target,
+        nextNodeTargetHandle: targetHandleId || 'target',
+      },
+    )
+  }
 
   const stroke = useMemo(() => {
     if (selected) return getEdgeColor(NodeRunningStatus.Running)
@@ -112,16 +113,18 @@ const CustomEdge = ({
           }}
         />
       )}
-      <BaseEdge
-        id={id}
-        path={edgePath}
-        style={{
-          stroke,
-          strokeWidth: 2,
-          opacity: data._dimmed ? 0.3 : data._waitingRun ? 0.7 : 1,
-          strokeDasharray: data._isTemp ? '8 8' : undefined,
-        }}
-      />
+      <g ref={edgeAccessibleLabelRef}>
+        <BaseEdge
+          id={id}
+          path={edgePath}
+          style={{
+            stroke,
+            strokeWidth: 2,
+            opacity: data._dimmed ? 0.3 : data._waitingRun ? 0.7 : 1,
+            strokeDasharray: data._isTemp ? '8 8' : undefined,
+          }}
+        />
+      </g>
       <EdgeLabelRenderer>
         <div
           className="nopan nodrag transition-opacity duration-150"
@@ -134,6 +137,10 @@ const CustomEdge = ({
           }}
           onMouseEnter={() => setIsTriggerHovered(true)}
           onMouseLeave={() => setIsTriggerHovered(false)}
+          onFocusCapture={() => setIsTriggerFocused(true)}
+          onBlurCapture={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setIsTriggerFocused(false)
+          }}
         >
           <BlockSelector
             open={open}
@@ -146,7 +153,7 @@ const CustomEdge = ({
               nextNodeTargetHandle: targetHandleId || 'target',
             }}
             availableBlocksTypes={intersection(availablePrevBlocks, availableNextBlocks)}
-            triggerClassName={() => 'hover:scale-150 transition-all'}
+            triggerStyle={{ scale: 'var(--workflow-control-scale, 1)' }}
           />
         </div>
       </EdgeLabelRenderer>

@@ -1,106 +1,124 @@
 'use client'
 
-import type * as React from 'react'
 import { ScrollArea as BaseScrollArea } from '@base-ui/react/scroll-area'
 import { cn } from '../cn'
+import { resolveClassName } from '../internal/resolve-class-name'
 
-export const ScrollAreaRoot = BaseScrollArea.Root
-type ScrollAreaRootProps = BaseScrollArea.Root.Props
+type ScrollAreaProps = BaseScrollArea.Root.Props
 
-export const ScrollAreaContent = BaseScrollArea.Content
+const scrollAreaRootClassName = cn(
+  'isolate',
+  'after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-[inherit] after:border-0 after:border-solid after:border-transparent after:content-[""]',
+  'has-[>.peer:focus-visible]:after:border-2 has-[>.peer:focus-visible]:after:border-state-accent-solid',
+)
 
-type ScrollAreaSlotClassNames = {
-  viewport?: string
-  content?: string
-  scrollbar?: string
+/**
+ * Groups a scrollable viewport with custom overlay scrollbars.
+ * Renders a `<div>` element.
+ *
+ * `ScrollAreaViewport` owns scroll refs, events, and focus; use inline `style` to override Base
+ * UI's inline `overflow` on Viewport or `minWidth` on Content.
+ *
+ * Upstream: [Base UI Scroll Area](https://base-ui.com/react/components/scroll-area)
+ */
+function ScrollArea({ className, ...props }: ScrollAreaProps) {
+  return (
+    <BaseScrollArea.Root
+      {...props}
+      className={(state) => cn(scrollAreaRootClassName, resolveClassName(className, state))}
+    />
+  )
 }
 
-type ScrollAreaProps = Omit<ScrollAreaRootProps, 'children'> & {
-  children: React.ReactNode
-  orientation?: 'vertical' | 'horizontal'
-  slotClassNames?: ScrollAreaSlotClassNames
-  label?: string
-  labelledBy?: string
-}
+const ScrollAreaContent = BaseScrollArea.Content
+type ScrollAreaContentProps = BaseScrollArea.Content.Props
 
 const scrollAreaScrollbarClassName = cn(
-  'group/scrollbar flex touch-none overflow-clip p-1 opacity-100 transition-opacity select-none motion-reduce:transition-none',
-  'pointer-events-none data-hovering:pointer-events-auto',
-  'data-scrolling:pointer-events-auto',
-  'data-[orientation=vertical]:absolute data-[orientation=vertical]:inset-y-0 data-[orientation=vertical]:w-3 data-[orientation=vertical]:justify-center',
-  'data-[orientation=horizontal]:absolute data-[orientation=horizontal]:inset-x-0 data-[orientation=horizontal]:h-3 data-[orientation=horizontal]:items-center',
+  'group/scrollbar pointer-events-none flex p-1 opacity-0 transition-opacity duration-150 motion-reduce:transition-none',
+  'data-hovering:pointer-events-auto data-hovering:opacity-100',
+  'data-scrolling:pointer-events-auto data-scrolling:opacity-100 data-scrolling:duration-0',
+  'peer-focus-visible:pointer-events-auto peer-focus-visible:opacity-100',
+  'data-[orientation=vertical]:w-3 data-[orientation=vertical]:justify-center',
+  'data-[orientation=horizontal]:h-3 data-[orientation=horizontal]:items-center',
 )
 
 const scrollAreaThumbClassName = cn(
-  'shrink-0 rounded-sm bg-state-base-handle transition-[background-color] motion-reduce:transition-none',
+  'relative shrink-0 rounded-sm bg-state-base-handle transition-[background-color] duration-150 motion-reduce:transition-none',
+  'before:absolute before:-inset-1 before:content-[""]',
   'data-[orientation=vertical]:w-1',
   'data-[orientation=horizontal]:h-1',
-  'group-data-hovering/scrollbar:bg-state-base-handle-hover',
-  'data-scrolling:bg-state-base-handle-hover',
+  'group-hover/scrollbar:bg-state-base-handle-hover',
+  'group-active/scrollbar:bg-state-base-handle-hover',
   'active:bg-state-base-handle-hover',
 )
 
-const scrollAreaViewportClassName = cn(
-  'size-full min-h-0 min-w-0',
-  'focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-)
-
-const scrollAreaCornerClassName = 'bg-transparent'
-
 type ScrollAreaViewportProps = BaseScrollArea.Viewport.Props
 
-export function ScrollAreaViewport({ className, ...props }: ScrollAreaViewportProps) {
+function ScrollAreaViewport({ className, ...props }: ScrollAreaViewportProps) {
   return (
-    <BaseScrollArea.Viewport className={cn(scrollAreaViewportClassName, className)} {...props} />
+    <BaseScrollArea.Viewport
+      {...props}
+      className={(state) =>
+        cn(
+          'peer isolate size-full rounded-[inherit] outline-none',
+          resolveClassName(className, state),
+        )
+      }
+    />
   )
 }
 
 type ScrollAreaScrollbarProps = BaseScrollArea.Scrollbar.Props
 
-export function ScrollAreaScrollbar({ className, ...props }: ScrollAreaScrollbarProps) {
+/**
+ * Overlay scrollbar track that reveals while hovering the scroll area, scrolling, or keyboard-focusing the viewport.
+ * Renders a `<div>` element.
+ */
+function ScrollAreaScrollbar({ className, ...props }: ScrollAreaScrollbarProps) {
   return (
     <BaseScrollArea.Scrollbar
-      data-dify-scrollbar=""
-      className={cn(scrollAreaScrollbarClassName, className)}
       {...props}
+      className={(state) => cn(scrollAreaScrollbarClassName, resolveClassName(className, state))}
     />
   )
 }
 
 type ScrollAreaThumbProps = BaseScrollArea.Thumb.Props
 
-export function ScrollAreaThumb({ className, ...props }: ScrollAreaThumbProps) {
-  return <BaseScrollArea.Thumb className={cn(scrollAreaThumbClassName, className)} {...props} />
+function ScrollAreaThumb({ className, ...props }: ScrollAreaThumbProps) {
+  return (
+    <BaseScrollArea.Thumb
+      className={(state) => cn(scrollAreaThumbClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
 }
 
 type ScrollAreaCornerProps = BaseScrollArea.Corner.Props
 
-export function ScrollAreaCorner({ className, ...props }: ScrollAreaCornerProps) {
-  return <BaseScrollArea.Corner className={cn(scrollAreaCornerClassName, className)} {...props} />
+function ScrollAreaCorner({ className, ...props }: ScrollAreaCornerProps) {
+  return (
+    <BaseScrollArea.Corner
+      className={(state) => cn('bg-transparent', resolveClassName(className, state))}
+      {...props}
+    />
+  )
 }
 
-export function ScrollArea({
-  children,
-  className,
-  orientation = 'vertical',
-  slotClassNames,
-  label,
-  labelledBy,
-  ...props
-}: ScrollAreaProps) {
-  return (
-    <ScrollAreaRoot className={className} {...props}>
-      <ScrollAreaViewport
-        aria-label={label}
-        aria-labelledby={labelledBy}
-        className={slotClassNames?.viewport}
-        role={label || labelledBy ? 'region' : undefined}
-      >
-        <ScrollAreaContent className={slotClassNames?.content}>{children}</ScrollAreaContent>
-      </ScrollAreaViewport>
-      <ScrollAreaScrollbar orientation={orientation} className={slotClassNames?.scrollbar}>
-        <ScrollAreaThumb />
-      </ScrollAreaScrollbar>
-    </ScrollAreaRoot>
-  )
+export {
+  ScrollArea,
+  ScrollAreaContent,
+  ScrollAreaCorner,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+}
+
+export type {
+  ScrollAreaContentProps,
+  ScrollAreaCornerProps,
+  ScrollAreaProps,
+  ScrollAreaScrollbarProps,
+  ScrollAreaThumbProps,
+  ScrollAreaViewportProps,
 }

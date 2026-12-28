@@ -1,100 +1,109 @@
-from __future__ import annotations
+"""Unit tests for the thin web-passport Flask adapter."""
 
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
+from flask import Flask
 from werkzeug.exceptions import NotFound, Unauthorized
 
+from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN
 from controllers.web.error import WebAppAuthRequiredError
-from controllers.web.passport import (
-    PassportService,
-    decode_enterprise_webapp_user_id,
-    exchange_token_for_existing_web_user,
-    generate_session_id,
+from controllers.web.passport import PassportQuery, PassportResource
+from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
+from services.entities.passport_entities import WebPassportRequest, WebPassportResult
+from services.web_passport_service import (
+    WebPassportAuthenticationRequiredError,
+    WebPassportNotFoundError,
+    WebPassportUnauthorizedError,
 )
-from services.webapp_auth_service import WebAppAuthType
+from tests.helpers.unit.config_override import apply_config_overrides
 
 
-def test_decode_enterprise_webapp_user_id_none() -> None:
-    assert decode_enterprise_webapp_user_id(None) is None
+def test_passport_resource_parses_input_and_serializes_result(app: Flask) -> None:
+    service = MagicMock()
+    service.issue.return_value = WebPassportResult(access_token="issued-token")
+    services = SimpleNamespace(web_passport=service)
+
+    with (
+        app.test_request_context(
+            "/passport?user_id=session-1",
+            headers={"X-App-Code": "app-code", "Authorization": "Bearer login-token"},
+        ),
+        patch("controllers.web.passport.application_services", return_value=services),
+        patch("controllers.web.passport.extract_webapp_access_token", return_value="login-token"),
+    ):
+        result = PassportResource().get()
+
+    assert result == {"access_token": "issued-token"}
+    service.issue.assert_called_once_with(
+        WebPassportRequest(
+            app_code="app-code",
+            user_session_id="session-1",
+            access_token="login-token",
+        )
+    )
 
 
-def test_decode_enterprise_webapp_user_id_invalid_source(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(PassportService, "verify", lambda *_args, **_kwargs: {"token_source": "bad"})
-    with pytest.raises(Unauthorized):
-        decode_enterprise_webapp_user_id("token")
+def test_passport_resource_requires_app_code(app: Flask) -> None:
+    with app.test_request_context("/passport"), pytest.raises(Unauthorized, match="X-App-Code"):
+        PassportResource().get()
 
 
-def test_decode_enterprise_webapp_user_id_valid(monkeypatch: pytest.MonkeyPatch) -> None:
-    decoded = {"token_source": "webapp_login_token", "user_id": "u1"}
-    monkeypatch.setattr(PassportService, "verify", lambda *_args, **_kwargs: decoded)
-    assert decode_enterprise_webapp_user_id("token") == decoded
+@pytest.mark.parametrize("enabled", [True, False])
+def test_existing_passport_endpoint_keeps_web_login_and_does_not_select_account_cookie(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: bool,
+) -> None:
+    apply_config_overrides(
+        monkeypatch,
+        DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE,
+        WEBAPP_ACCOUNT_PASSPORT_ENABLED=enabled,
+        CONSOLE_WEB_URL="http://localhost",
+        CONSOLE_API_URL="http://localhost",
+    )
+    service = MagicMock()
+    service.issue.return_value = WebPassportResult(access_token="passport")
+    with (
+        app.test_request_context(
+            "/passport",
+            headers={
+                "X-App-Code": "app-code",
+                "Cookie": f"{COOKIE_NAME_ACCESS_TOKEN}=account-login; {COOKIE_NAME_WEBAPP_ACCESS_TOKEN}=ee-login",
+            },
+        ),
+        patch("controllers.web.passport.application_services", return_value=SimpleNamespace(web_passport=service)),
+    ):
+        PassportResource().get()
+    assert service.issue.call_args.args[0].access_token == "ee-login"
+    service.issue_for_account.assert_not_called()
 
 
-def test_exchange_token_public_flow(monkeypatch: pytest.MonkeyPatch) -> None:
-    site = SimpleNamespace(id="s1", app_id="a1", code="code", status="normal")
-    app_model = SimpleNamespace(id="a1", status="normal", enable_site=True)
-    call_state = {"calls": 0}
-
-    def _scalar_side_effect(*_args, **_kwargs):
-        call_state["calls"] += 1
-        return site if call_state["calls"] == 1 else app_model
-
-    db_session = SimpleNamespace(scalar=_scalar_side_effect)
-    monkeypatch.setattr("controllers.web.passport.db", SimpleNamespace(session=db_session))
-    monkeypatch.setattr("controllers.web.passport._exchange_for_public_app_token", lambda *_args, **_kwargs: "resp")
-
-    decoded = {"auth_type": "public"}
-    result = exchange_token_for_existing_web_user("code", decoded, WebAppAuthType.PUBLIC)
-    assert result == "resp"
+def test_passport_query_keeps_its_existing_contract() -> None:
+    assert set(PassportQuery.model_fields) == {"user_id", "mode"}
 
 
-def test_exchange_token_requires_external(monkeypatch: pytest.MonkeyPatch) -> None:
-    site = SimpleNamespace(id="s1", app_id="a1", code="code", status="normal")
-    app_model = SimpleNamespace(id="a1", status="normal", enable_site=True)
-    call_state = {"calls": 0}
-
-    def _scalar_side_effect(*_args, **_kwargs):
-        call_state["calls"] += 1
-        return site if call_state["calls"] == 1 else app_model
-
-    db_session = SimpleNamespace(scalar=_scalar_side_effect)
-    monkeypatch.setattr("controllers.web.passport.db", SimpleNamespace(session=db_session))
-
-    decoded = {"auth_type": "internal"}
-    with pytest.raises(WebAppAuthRequiredError):
-        exchange_token_for_existing_web_user("code", decoded, WebAppAuthType.EXTERNAL)
-
-
-def test_exchange_token_missing_session_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    site = SimpleNamespace(id="s1", app_id="a1", code="code", status="normal")
-    app_model = SimpleNamespace(id="a1", status="normal", enable_site=True, tenant_id="t1")
-    call_state = {"calls": 0}
-
-    def _scalar_side_effect(*_args, **_kwargs):
-        call_state["calls"] += 1
-        if call_state["calls"] == 1:
-            return site
-        if call_state["calls"] == 2:
-            return app_model
-        return None
-
-    db_session = SimpleNamespace(scalar=_scalar_side_effect, add=lambda *_a, **_k: None, commit=lambda: None)
-    monkeypatch.setattr("controllers.web.passport.db", SimpleNamespace(session=db_session))
-
-    decoded = {"auth_type": "internal"}
-    with pytest.raises(NotFound):
-        exchange_token_for_existing_web_user("code", decoded, WebAppAuthType.INTERNAL)
-
-
-def test_generate_session_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    counts = [1, 0]
-
-    def _scalar(*_args, **_kwargs):
-        return counts.pop(0)
-
-    db_session = SimpleNamespace(scalar=_scalar)
-    monkeypatch.setattr("controllers.web.passport.db", SimpleNamespace(session=db_session))
-
-    session_id = generate_session_id()
-    assert session_id
+@pytest.mark.parametrize(
+    ("service_error", "http_error"),
+    [
+        (WebPassportAuthenticationRequiredError("login required"), WebAppAuthRequiredError),
+        (WebPassportUnauthorizedError("bad token"), Unauthorized),
+        (WebPassportNotFoundError(), NotFound),
+    ],
+)
+def test_passport_resource_translates_application_errors(
+    service_error: Exception,
+    http_error: type[Exception],
+    app: Flask,
+    application_service_graph: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+    with (
+        app.test_request_context("/passport", headers={"X-App-Code": "app-code"}),
+        patch.object(application_service_graph.web_passport, "issue", side_effect=service_error),
+        pytest.raises(http_error),
+    ):
+        PassportResource().get()

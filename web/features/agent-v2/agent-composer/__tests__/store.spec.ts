@@ -1,40 +1,148 @@
+// @vitest-environment node
+
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { createStore } from 'jotai'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { agentSoulConfigToFormState, formStateToAgentSoulConfig } from '../conversions'
 import { defaultAgentSoulConfigFormState } from '../form-state'
 import {
   agentComposerDraftAtom,
-  agentComposerOriginalConfigAtom,
-  agentComposerOriginalDraftAtom,
-  agentComposerPublishedDraftAtom,
+  agentComposerSavedDraftAtom,
   rebaseAgentComposerDraftAtom,
 } from '../store'
 
 describe('agent composer store conversions', () => {
+  // spec: agent-v2-composer/select-a-tool-model-and-reopen-the-draft
+  it('round-trips selectors, disabled operations and whole providers without UI markers', () => {
+    const formState = agentSoulConfigToFormState({
+      tools: {
+        dify_tools: [
+          { provider_type: 'builtin', provider_id: 'audio', credential_type: 'unauthorized' },
+          {
+            provider_type: 'plugin',
+            provider_id: 'db',
+            tool_name: 'search',
+            credential_type: 'unauthorized',
+            enabled: false,
+          },
+        ],
+      },
+    })
+    const model = {
+      provider: 'p',
+      model: 'm',
+      model_type: 'llm',
+      completion_params: { temperature: 0 },
+    }
+    const app = { app_id: 'app', inputs: { flag: false }, files: [] }
+    formState.toolSettings['db:search'] = {
+      model: { ...model, type: 'model-selector' },
+      app: { ...app, type: 'app-selector' },
+      flag: false,
+      count: 0,
+      tags: ['a'],
+      unrelated: { arbitrary: true },
+    }
+    const saved = formStateToAgentSoulConfig({ formState })
+    const entries = saved.tools?.dify_tools
+    expect(entries).toHaveLength(2)
+    expect(entries?.[0]).not.toHaveProperty('tool_name')
+    expect(entries?.[1]?.enabled).toBe(false)
+    const restored = agentSoulConfigToFormState(saved)
+    expect(restored.toolSettings['db:search']).toEqual({
+      model,
+      app,
+      flag: false,
+      count: 0,
+      tags: ['a'],
+    })
+  })
+
+  it('should hydrate missing file and skill references from API config', () => {
+    const formState = agentSoulConfigToFormState({
+      config_files: [
+        {
+          file_id: 'missing-file-id',
+          file_kind: 'upload_file',
+          is_missing: true,
+          name: 'missing.pdf',
+        },
+      ],
+      config_skills: [
+        {
+          file_id: 'missing-skill-id',
+          file_kind: 'tool_file',
+          is_missing: true,
+          name: 'Missing Skill',
+        },
+      ],
+    } as unknown as AgentSoulConfig)
+
+    expect(formState.files).toEqual([
+      expect.objectContaining({
+        isMissing: true,
+        name: 'missing.pdf',
+      }),
+    ])
+    expect(formState.skills).toEqual([
+      expect.objectContaining({
+        isMissing: true,
+        name: 'Missing Skill',
+      }),
+    ])
+  })
+
+  it('should preserve missing file and skill references without file ids in autosave config', () => {
+    const baseConfig = {
+      config_files: [
+        {
+          file_id: '',
+          file_kind: 'upload_file',
+          is_missing: true,
+          name: 'missing.pdf',
+        },
+      ],
+      config_skills: [
+        {
+          file_id: '',
+          file_kind: 'tool_file',
+          is_missing: true,
+          name: 'Missing Skill',
+        },
+      ],
+    } satisfies AgentSoulConfig
+    const formState = agentSoulConfigToFormState(baseConfig)
+
+    const autosaveConfig = formStateToAgentSoulConfig({ baseConfig, formState })
+
+    expect(autosaveConfig.config_files).toEqual([
+      expect.objectContaining({
+        file_id: '',
+        is_missing: true,
+        name: 'missing.pdf',
+      }),
+    ])
+    expect(autosaveConfig.config_skills).toEqual([
+      expect.objectContaining({
+        file_id: '',
+        is_missing: true,
+        name: 'Missing Skill',
+      }),
+    ])
+  })
+
   it('rebases draft baselines through the composer state action', () => {
     const store = createStore()
     const nextDraft = {
       ...defaultAgentSoulConfigFormState,
       prompt: 'Build draft prompt',
     }
-    const originalConfig = {
-      prompt: {
-        system_prompt: 'Build draft prompt',
-      },
-    } satisfies AgentSoulConfig
-
     store.set(rebaseAgentComposerDraftAtom, {
       draft: nextDraft,
-      originalConfig,
     })
 
     expect(store.get(agentComposerDraftAtom).prompt).toBe('Build draft prompt')
-    expect(store.get(agentComposerOriginalDraftAtom)?.prompt).toBe('Build draft prompt')
-    expect(store.get(agentComposerPublishedDraftAtom)?.prompt).toBe('Build draft prompt')
-    expect(store.get(agentComposerOriginalConfigAtom)?.prompt?.system_prompt).toBe(
-      'Build draft prompt',
-    )
+    expect(store.get(agentComposerSavedDraftAtom)?.prompt).toBe('Build draft prompt')
   })
 
   it('should hydrate editable form state from an AgentSoulConfig and preserve it in the config snapshot', () => {
@@ -321,6 +429,82 @@ describe('agent composer store conversions', () => {
     })
   })
 
+  it('should enable post-processing when publishing weighted score retrieval', () => {
+    const baseConfig = {
+      knowledge: {
+        sets: [
+          {
+            id: 'weighted',
+            name: 'Weighted Docs',
+            datasets: [
+              { id: 'dataset-1', name: 'Docs A' },
+              { id: 'dataset-2', name: 'Docs B' },
+            ],
+            query: { mode: 'generated_query' },
+            retrieval: {
+              mode: 'multiple',
+              top_k: 4,
+              reranking_mode: 'weighted_score',
+              reranking_enable: false,
+              weights: {
+                weight_type: 'customized',
+                vector_setting: {
+                  vector_weight: 0.7,
+                  embedding_provider_name: 'openai',
+                  embedding_model_name: 'text-embedding-3-small',
+                },
+                keyword_setting: { keyword_weight: 0.3 },
+              },
+            },
+          },
+        ],
+      },
+    } satisfies AgentSoulConfig
+
+    const formState = agentSoulConfigToFormState(baseConfig)
+    const publishConfig = formStateToAgentSoulConfig({ baseConfig, formState })
+
+    expect(publishConfig.knowledge?.sets?.[0]?.retrieval).toMatchObject({
+      reranking_mode: 'weighted_score',
+      reranking_enable: true,
+      weights: { vector_setting: { vector_weight: 0.7 }, keyword_setting: { keyword_weight: 0.3 } },
+    })
+  })
+
+  it('should preserve a plugin tool identity when hydrating and publishing imported config', () => {
+    const baseConfig = {
+      tools: {
+        dify_tools: [
+          {
+            plugin_id: 'langgenius/google',
+            provider_id: 'langgenius/google/google',
+            provider_type: 'plugin',
+            tool_name: 'search',
+            credential_type: 'unauthorized',
+          },
+        ],
+      },
+    } satisfies AgentSoulConfig
+
+    const formState = agentSoulConfigToFormState(baseConfig)
+    const publishConfig = formStateToAgentSoulConfig({ baseConfig, formState })
+
+    expect(formState.tools).toEqual([
+      expect.objectContaining({
+        id: 'langgenius/google/google',
+        name: 'google',
+        pluginId: 'langgenius/google',
+      }),
+    ])
+    expect(publishConfig.tools?.dify_tools).toEqual([
+      expect.objectContaining({
+        plugin_id: 'langgenius/google',
+        provider: 'google',
+        provider_id: 'langgenius/google/google',
+      }),
+    ])
+  })
+
   it('should hydrate legacy secret refs from ref when value is absent', () => {
     const formState = agentSoulConfigToFormState({
       env: {
@@ -355,6 +539,7 @@ describe('agent composer store conversions', () => {
             kind: 'provider',
             name: 'duckduckgo',
             iconClassName: 'i-custom-public-other-default-tool-icon text-text-tertiary',
+            providerType: 'builtin',
             credentialVariant: 'none',
             actions: [
               {
@@ -747,6 +932,26 @@ describe('agent composer store conversions', () => {
         },
       ],
     })
+  })
+
+  it('should treat null metadata filtering conditions as unset', () => {
+    const formState = agentSoulConfigToFormState({
+      knowledge: {
+        sets: [
+          {
+            id: 'retrieval-1',
+            name: 'Docs Search',
+            datasets: [{ id: 'dataset-1', name: 'Docs' }],
+            query: { mode: 'generated_query' },
+            retrieval: { mode: 'multiple', top_k: 4 },
+            metadata_filtering: { mode: 'manual', conditions: null },
+          },
+        ],
+      },
+    })
+
+    expect(formState.knowledgeRetrievals[0]).toMatchObject({ metadataFilterMode: 'manual' })
+    expect(formState.knowledgeRetrievals[0]!.metadataFilteringConditions).toBeUndefined()
   })
 
   it('should omit incomplete environment variables from the config snapshot', () => {

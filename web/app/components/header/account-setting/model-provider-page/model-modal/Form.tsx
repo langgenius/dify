@@ -13,27 +13,30 @@ import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
-import { Radio, RadioGroup } from '@langgenius/dify-ui/radio'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Input } from '@langgenius/dify-ui/input'
+import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
+import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import { useCallback, useState } from 'react'
-import { Infotip } from '@/app/components/base/infotip'
+import { useId } from 'react'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
 import MultipleToolSelector from '@/app/components/plugins/plugin-detail-panel/multiple-tool-selector'
 import ToolSelector from '@/app/components/plugins/plugin-detail-panel/tool-selector'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
-import { ValidatingTip } from '../../key-validator/ValidateStatus'
 import { FormTypeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
-import Input from './Input'
 
 const radioGridColumnsClassNames: Record<number, string> = {
   1: 'grid-cols-1',
@@ -52,6 +55,10 @@ const radioGridColumnsClassNames: Record<number, string> = {
 
 type ModelSelectorValue = Record<string, unknown>
 
+const FORM_TYPE_VALUES: ReadonlySet<string> = new Set(Object.values(FormTypeEnum))
+
+const isFormTypeEnum = (type: string): type is FormTypeEnum => FORM_TYPE_VALUES.has(type)
+
 type FormProps<
   CustomFormSchema extends Omit<CredentialFormSchema, 'type'> & { type: string } = never,
 > = {
@@ -61,11 +68,7 @@ type FormProps<
   value: FormValue
   onChange: (val: FormValue) => void
   formSchemas: Array<CredentialFormSchema | CustomFormSchema>
-  validating: boolean
-  validatedSuccess?: boolean
-  showOnVariableMap: Record<string, string[]>
   isEditMode: boolean
-  isAgentStrategy?: boolean
   readonly?: boolean
   inputClassName?: string
   isShowDefaultValue?: boolean
@@ -96,11 +99,7 @@ function Form<
   value,
   onChange,
   formSchemas,
-  validating,
-  validatedSuccess,
-  showOnVariableMap,
   isEditMode,
-  isAgentStrategy = false,
   readonly,
   inputClassName,
   isShowDefaultValue = false,
@@ -112,7 +111,7 @@ function Form<
   availableNodes,
 }: FormProps<CustomFormSchema>) {
   const language = useLanguage()
-  const [changeKey, setChangeKey] = useState('')
+  const formId = useId()
   const filteredProps: Omit<FormProps<CustomFormSchema>, 'override' | 'customRenderField'> = {
     className,
     itemClassName,
@@ -120,9 +119,6 @@ function Form<
     value,
     onChange,
     formSchemas,
-    validating,
-    validatedSuccess,
-    showOnVariableMap,
     isEditMode,
     readonly,
     inputClassName,
@@ -131,37 +127,35 @@ function Form<
   }
 
   const handleFormChange = (key: string, val: FormValue[string]) => {
+    if (readonly) return
     if (isEditMode && (key === '__model_type' || key === '__model_name')) return
 
-    setChangeKey(key)
-    const shouldClearVariable: Record<string, string | undefined> = {}
-    if (showOnVariableMap[key]?.length) {
-      showOnVariableMap[key].forEach((clearVariable) => {
-        const schema = formSchemas.find((it) => it.variable === clearVariable)
-        shouldClearVariable[clearVariable] = schema ? schema.default : undefined
-      })
-    }
-    onChange({ ...value, [key]: val, ...shouldClearVariable })
+    onChange({ ...value, [key]: val })
   }
 
-  const handleModelChanged = useCallback(
-    (key: string, model: ModelSelectorValue) => {
-      const newValue = {
-        ...value[key],
-        ...model,
-        type: FormTypeEnum.modelSelector,
-      }
-      onChange({ ...value, [key]: newValue })
-    },
-    [onChange, value],
-  )
+  const handleModelChanged = (key: string, model: ModelSelectorValue) => {
+    handleFormChange(key, {
+      ...value[key],
+      ...model,
+      type: FormTypeEnum.modelSelector,
+    })
+  }
 
   const renderField = (formSchema: CredentialFormSchema | CustomFormSchema) => {
     const infotip = formSchema.tooltip
     const infotipText = infotip?.[language] || infotip?.en_US
     const infotipContent = infotipText && (
-      <Infotip aria-label={infotipText} className="ml-1" popupClassName="w-[200px] max-w-[200px]">
-        {infotipText}
+      <Infotip>
+        <InfotipTrigger
+          aria-label={formSchema.label[language] || formSchema.label.en_US}
+          className="ms-1"
+        />
+        <InfotipContent
+          aria-label={formSchema.label[language] || formSchema.label.en_US}
+          className="w-50"
+        >
+          {infotipText}
+        </InfotipContent>
       </Infotip>
     )
     if (override) {
@@ -189,6 +183,16 @@ function Form<
 
       const disabled =
         readonly || (isEditMode && (variable === '__model_type' || variable === '__model_name'))
+      const inputId = `${formId}-${variable}`
+      const fieldValue =
+        isShowDefaultValue &&
+        ((value[variable] as string) === '' ||
+          value[variable] === undefined ||
+          value[variable] === null)
+          ? formSchema.default
+          : value[variable]
+      const fieldPlaceholder = placeholder?.[language] || placeholder?.en_US
+      const TextInput = formSchema.type === FormTypeEnum.secretInput ? SecretInput : Input
       return (
         <div key={variable} className={cn(itemClassName, 'py-3')}>
           <div
@@ -197,40 +201,40 @@ function Form<
               'flex items-center py-2 system-sm-semibold text-text-secondary',
             )}
           >
-            {label[language] || label.en_US}
-            {required && <span className="ml-1 text-red-500">*</span>}
+            <label htmlFor={inputId}>
+              {label[language] || label.en_US}
+              {required && (
+                <span aria-hidden className="ms-1 text-red-500">
+                  *
+                </span>
+              )}
+            </label>
             {infotipContent}
           </div>
-          <Input
-            className={cn(inputClassName, `${disabled && 'cursor-not-allowed opacity-60'}`)}
-            value={
-              isShowDefaultValue &&
-              ((value[variable] as string) === '' ||
-                value[variable] === undefined ||
-                value[variable] === null)
-                ? formSchema.default
-                : value[variable]
-            }
-            onChange={(val) => handleFormChange(variable, val)}
-            validated={validatedSuccess}
-            placeholder={placeholder?.[language] || placeholder?.en_US}
-            disabled={disabled}
-            type={
-              formSchema.type === FormTypeEnum.secretInput
-                ? 'password'
-                : formSchema.type === FormTypeEnum.textNumber
-                  ? 'number'
-                  : 'text'
-            }
-            {...(formSchema.type === FormTypeEnum.textNumber
-              ? {
-                  min: (formSchema as CredentialFormSchemaNumberInput).min,
-                  max: (formSchema as CredentialFormSchemaNumberInput).max,
-                }
-              : {})}
-          />
+          {formSchema.type === FormTypeEnum.textNumber ? (
+            <NumberField
+              step="any"
+              min={(formSchema as CredentialFormSchemaNumberInput).min}
+              max={(formSchema as CredentialFormSchemaNumberInput).max}
+              value={fieldValue == null || fieldValue === '' ? null : Number(fieldValue)}
+              disabled={disabled}
+              onValueChange={(val) => handleFormChange(variable, val == null ? '' : String(val))}
+            >
+              <NumberFieldGroup className={inputClassName}>
+                <NumberFieldInput id={inputId} placeholder={fieldPlaceholder} />
+              </NumberFieldGroup>
+            </NumberField>
+          ) : (
+            <TextInput
+              id={inputId}
+              className={inputClassName}
+              value={fieldValue == null ? '' : String(fieldValue)}
+              onValueChange={(val) => handleFormChange(variable, val)}
+              placeholder={fieldPlaceholder}
+              disabled={disabled}
+            />
+          )}
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -245,7 +249,8 @@ function Form<
       )
         return null
 
-      const disabled = isEditMode && (variable === '__model_type' || variable === '__model_name')
+      const disabled =
+        readonly || (isEditMode && (variable === '__model_type' || variable === '__model_name'))
       const gridColumnsClassName = radioGridColumnsClassNames[options.length] ?? 'grid-cols-1'
       const selectedValue = typeof value[variable] === 'string' ? value[variable] : undefined
       const translatedLabel = label[language] || label.en_US
@@ -268,7 +273,7 @@ function Form<
               )}
             >
               <span>{translatedLabel}</span>
-              {required && <span className="ml-1 text-red-500">*</span>}
+              {required && <span className="ms-1 text-red-500">*</span>}
               {infotipContent}
             </FieldsetLegend>
             {options
@@ -293,10 +298,7 @@ function Form<
                   </FieldLabel>
                 </FieldItem>
               ))}
-            <div className="col-span-full">
-              {fieldMoreInfo?.(formSchema)}
-              {validating && changeKey === variable && <ValidatingTip />}
-            </div>
+            <div className="col-span-full">{fieldMoreInfo?.(formSchema)}</div>
           </Fieldset>
         </Field>
       )
@@ -345,7 +347,7 @@ function Form<
           >
             {translatedLabel}
 
-            {required && <span className="ml-1 text-red-500">*</span>}
+            {required && <span className="ms-1 text-red-500">*</span>}
             {infotipContent}
           </div>
           <Select
@@ -357,8 +359,11 @@ function Form<
             }}
           >
             <SelectLabel className="sr-only">{translatedLabel}</SelectLabel>
-            <SelectTrigger size="medium" className={cn(inputClassName)}>
-              {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+            <SelectTrigger size="md" className={cn(inputClassName)}>
+              <SelectValue>
+                {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+              </SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {filteredOptions.map((option) => (
@@ -370,7 +375,6 @@ function Form<
             </SelectContent>
           </Select>
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -392,6 +396,7 @@ function Form<
             <Fieldset
               render={
                 <RadioGroup<boolean>
+                  disabled={readonly}
                   className="flex items-center justify-between gap-3 py-2"
                   value={booleanValue}
                   onValueChange={(val) => handleFormChange(variable, val)}
@@ -405,18 +410,18 @@ function Form<
                 )}
               >
                 <span>{translatedLabel}</span>
-                {required && <span className="ml-1 text-red-500">*</span>}
+                {required && <span className="ms-1 text-red-500">*</span>}
                 {infotipContent}
               </FieldsetLegend>
               <div className="flex items-center gap-3">
                 <FieldItem>
-                  <FieldLabel className="flex items-center gap-1.5 system-sm-regular text-text-secondary">
+                  <FieldLabel className="flex cursor-pointer items-center gap-1.5 system-sm-regular text-text-secondary">
                     <Radio<boolean> value={true} />
                     True
                   </FieldLabel>
                 </FieldItem>
                 <FieldItem>
-                  <FieldLabel className="flex items-center gap-1.5 system-sm-regular text-text-secondary">
+                  <FieldLabel className="flex cursor-pointer items-center gap-1.5 system-sm-regular text-text-secondary">
                     <Radio<boolean> value={false} />
                     False
                   </FieldLabel>
@@ -442,21 +447,19 @@ function Form<
             )}
           >
             {label[language] || label.en_US}
-            {required && <span className="ml-1 text-red-500">*</span>}
+            {required && <span className="ms-1 text-red-500">*</span>}
             {infotipContent}
           </div>
           <ModelParameterModal
             popupClassName="w-[387px]!"
             isAdvancedMode
             isInWorkflow
-            isAgentStrategy={isAgentStrategy}
             value={value[variable]}
             setModel={(model) => handleModelChanged(variable, model)}
             readonly={readonly}
             scope={scope}
           />
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -474,7 +477,7 @@ function Form<
             )}
           >
             {label[language] || label.en_US}
-            {required && <span className="ml-1 text-red-500">*</span>}
+            {required && <span className="ms-1 text-red-500">*</span>}
             {infotipContent}
           </div>
           <ToolSelector
@@ -489,7 +492,6 @@ function Form<
             onDelete={() => handleFormChange(variable, null)}
           />
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -519,13 +521,12 @@ function Form<
             supportCollapse
           />
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
 
     if (formSchema.type === FormTypeEnum.appSelector) {
-      const { variable, label, required, scope } = formSchema as
+      const { variable, label, required } = formSchema as
         | CredentialFormSchemaTextInput
         | CredentialFormSchemaSecretInput
 
@@ -538,19 +539,17 @@ function Form<
             )}
           >
             {label[language] || label.en_US}
-            {required && <span className="ml-1 text-red-500">*</span>}
+            {required && <span className="ms-1 text-red-500">*</span>}
             {infotipContent}
           </div>
           <AppSelector
             disabled={readonly}
-            scope={scope}
             value={value[variable]}
             onSelect={(item) =>
               handleFormChange(variable, { ...item, type: FormTypeEnum.appSelector })
             }
           />
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -569,11 +568,11 @@ function Form<
             )}
           >
             {label[language] || label.en_US}
-            {required && <span className="ml-1 text-red-500">*</span>}
+            {required && <span className="ms-1 text-red-500">*</span>}
             {infotipContent}
           </div>
           <VarReferencePicker
-            readonly={false}
+            readonly={!!readonly}
             isShowNodeName
             nodeId={nodeId || ''}
             value={value[variable] || []}
@@ -584,13 +583,11 @@ function Form<
             }}
           />
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
 
-    // @ts-expect-error it work
-    if (!Object.values(FormTypeEnum).includes(formSchema.type))
+    if (!isFormTypeEnum(formSchema.type))
       return customRenderField?.(formSchema as CustomFormSchema, filteredProps)
   }
 

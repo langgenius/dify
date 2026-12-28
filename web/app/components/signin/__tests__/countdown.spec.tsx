@@ -1,207 +1,175 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { hydrateRoot } from 'react-dom/client'
-import { renderToString } from 'react-dom/server'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import Countdown from '../countdown'
-import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '../storage'
+import {
+  COUNT_DOWN_TIME_MS,
+  startVerificationCodeCountdown,
+  verificationCodeResendAtStorage,
+} from '../storage'
+
+const STORAGE_KEY = 'verification-code-resend-at'
+const BASE_TIME = 1_767_225_600_000
+const originalSetItem = sessionStorage.setItem
+const originalRemoveItem = sessionStorage.removeItem
+
+const restoreSessionStorage = () => {
+  Object.defineProperty(sessionStorage, 'setItem', {
+    value: originalSetItem,
+    configurable: true,
+    writable: true,
+  })
+  Object.defineProperty(sessionStorage, 'removeItem', {
+    value: originalRemoveItem,
+    configurable: true,
+    writable: true,
+  })
+}
 
 describe('Countdown', () => {
   beforeEach(() => {
-    vi.useFakeTimers()
-    localStorage.clear()
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(BASE_TIME)
+    verificationCodeResendAtStorage.reset()
   })
 
   afterEach(() => {
+    restoreSessionStorage()
+    vi.restoreAllMocks()
+    verificationCodeResendAtStorage.reset()
     vi.useRealTimers()
   })
 
-  // Rendering Tests
-  describe('Rendering', () => {
-    it('should render without crashing', () => {
-      render(<Countdown />)
-      expect(screen.getByText('login.checkCode.didNotReceiveCode')).toBeInTheDocument()
-    })
+  it('shows the resend button immediately when nothing is stored', () => {
+    render(<Countdown />)
 
-    it('should display countdown time when time > 0', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '30000')
-      render(<Countdown />)
-
-      expect(screen.getByText(/30/)).toBeInTheDocument()
-      expect(screen.getByText(/s$/)).toBeInTheDocument()
-    })
-
-    it('should display resend link when time <= 0', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '0')
-      render(<Countdown />)
-
-      expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeInTheDocument()
-      expect(screen.queryByText('s')).not.toBeInTheDocument()
-    })
-
-    it('should not display resend link when time > 0', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '1000')
-      render(<Countdown />)
-
-      expect(
-        screen.queryByRole('button', { name: 'login.checkCode.resend' }),
-      ).not.toBeInTheDocument()
-    })
+    expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeEnabled()
   })
 
-  // State Management Tests
-  describe('State Management', () => {
-    it('should render stored countdown time after hydrating server markup', async () => {
-      vi.useRealTimers()
-      const savedTime = 30000
-      localStorage.setItem(COUNT_DOWN_KEY, String(savedTime))
-      const container = document.createElement('div')
-      container.innerHTML = renderToString(<Countdown />)
-      const root = hydrateRoot(container, <Countdown />)
+  it('counts down from the stored timestamp without writing every tick and resets on end', () => {
+    verificationCodeResendAtStorage.set(BASE_TIME + 30_000)
+    const setItemSpy = vi.spyOn(sessionStorage, 'setItem')
 
-      try {
-        await waitFor(() => {
-          expect(container).toHaveTextContent('30')
-        })
-      } finally {
-        act(() => {
-          root.unmount()
-        })
-      }
+    const { unmount } = render(<Countdown />)
+    expect(screen.getByText('30s')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(5_000)
+    })
+    expect(screen.getByText('25s')).toBeInTheDocument()
+    expect(setItemSpy).not.toHaveBeenCalled()
+
+    unmount()
+    act(() => {
+      vi.advanceTimersByTime(20_000)
     })
 
-    it('should initialize leftTime from localStorage if available', () => {
-      const savedTime = 45000
-      localStorage.setItem(COUNT_DOWN_KEY, String(savedTime))
+    render(<Countdown />)
+    expect(screen.getByText('5s')).toBeInTheDocument()
+    expect(setItemSpy).not.toHaveBeenCalled()
 
-      render(<Countdown />)
-
-      expect(localStorage.getItem).toHaveBeenCalledWith(COUNT_DOWN_KEY)
+    act(() => {
+      vi.advanceTimersByTime(5_000)
     })
-
-    it('should use default COUNT_DOWN_TIME_MS when localStorage is empty', () => {
-      render(<Countdown />)
-
-      expect(localStorage.getItem).toHaveBeenCalledWith(COUNT_DOWN_KEY)
-    })
-
-    it('should save time to localStorage on time change', () => {
-      render(<Countdown />)
-
-      act(() => {
-        vi.advanceTimersByTime(1000)
-      })
-
-      expect(localStorage.setItem).toHaveBeenCalledWith(COUNT_DOWN_KEY, expect.any(String))
-    })
+    expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeEnabled()
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull()
+    expect(verificationCodeResendAtStorage.get()).toBeNull()
   })
 
-  // Event Handler Tests
-  describe('Event Handlers', () => {
-    it('should call onResend callback when resend is clicked', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '0')
-      const onResend = vi.fn()
+  it('shows the resend button immediately when the stored timestamp has already expired', () => {
+    verificationCodeResendAtStorage.set(BASE_TIME - 1_000)
 
-      render(<Countdown onResend={onResend} />)
+    render(<Countdown />)
 
-      const resendLink = screen.getByRole('button', { name: 'login.checkCode.resend' })
-      fireEvent.click(resendLink)
-
-      expect(onResend).toHaveBeenCalledTimes(1)
-    })
-
-    it('should reset countdown when resend is clicked', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '0')
-
-      render(<Countdown />)
-
-      const resendLink = screen.getByRole('button', { name: 'login.checkCode.resend' })
-      fireEvent.click(resendLink)
-
-      expect(localStorage.setItem).toHaveBeenCalledWith(COUNT_DOWN_KEY, String(COUNT_DOWN_TIME_MS))
-    })
-
-    it('should work without onResend callback (optional prop)', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '0')
-
-      render(<Countdown />)
-
-      const resendLink = screen.getByRole('button', { name: 'login.checkCode.resend' })
-      expect(() => fireEvent.click(resendLink)).not.toThrow()
-    })
+    expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeEnabled()
   })
 
-  // Countdown End Tests
-  describe('Countdown End', () => {
-    it('should remove localStorage item when countdown ends', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '1000')
+  it('caps a far-future timestamp to COUNT_DOWN_TIME_MS and unlocks after waiting that duration', () => {
+    verificationCodeResendAtStorage.set(BASE_TIME + 60 * 60 * 1000)
 
-      render(<Countdown />)
+    render(<Countdown />)
 
-      act(() => {
-        vi.advanceTimersByTime(2000)
-      })
+    expect(screen.getByText(`${Math.round(COUNT_DOWN_TIME_MS / 1000)}s`)).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
 
-      expect(localStorage.removeItem).toHaveBeenCalledWith(COUNT_DOWN_KEY)
+    act(() => {
+      vi.advanceTimersByTime(COUNT_DOWN_TIME_MS)
     })
+
+    expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeEnabled()
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull()
   })
 
-  // Edge Cases
-  describe('Edge Cases', () => {
-    it('should handle time exactly at 0', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '0')
-      render(<Countdown />)
+  it('ignores corrupt sessionStorage values and shows the resend button', () => {
+    sessionStorage.setItem(STORAGE_KEY, '"not-a-timestamp"')
 
-      expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeInTheDocument()
-    })
+    render(<Countdown />)
 
-    it('should handle negative time values', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '-1000')
-      render(<Countdown />)
-
-      expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeInTheDocument()
-    })
-
-    it('should round time display correctly', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '29500')
-      render(<Countdown />)
-
-      expect(screen.getByText(/30/)).toBeInTheDocument()
-    })
-
-    it('should display 1 second correctly', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '1000')
-      render(<Countdown />)
-
-      expect(screen.getByText(/^1/)).toBeInTheDocument()
-    })
+    expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeEnabled()
   })
 
-  // Props Tests
-  describe('Props', () => {
-    it('should render correctly with onResend prop', () => {
-      localStorage.setItem(COUNT_DOWN_KEY, '0')
-      const onResend = vi.fn()
+  it('writes the resend timestamp once and invokes the callback when resent', async () => {
+    const user = userEvent.setup()
+    const setItemSpy = vi.spyOn(sessionStorage, 'setItem')
+    const onResend = vi.fn()
+    render(<Countdown onResend={onResend} />)
 
-      render(<Countdown onResend={onResend} />)
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.resend' }))
 
-      expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeInTheDocument()
-    })
-
-    it('should render correctly without any props', () => {
-      render(<Countdown />)
-
-      expect(screen.getByText('login.checkCode.didNotReceiveCode')).toBeInTheDocument()
-    })
+    expect(setItemSpy).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(sessionStorage.getItem(STORAGE_KEY)!)).toBe(BASE_TIME + COUNT_DOWN_TIME_MS)
+    expect(screen.getByText(`${Math.round(COUNT_DOWN_TIME_MS / 1000)}s`)).toBeInTheDocument()
+    expect(onResend).toHaveBeenCalledOnce()
   })
 
-  // Exported Constants
-  describe('Exported Constants', () => {
-    it('should export COUNT_DOWN_TIME_MS as 59000', () => {
-      expect(COUNT_DOWN_TIME_MS).toBe(59000)
+  it('does not restart the countdown while resend is disabled', async () => {
+    const user = userEvent.setup()
+    const onResend = vi.fn()
+    render(<Countdown onResend={onResend} resendDisabled />)
+
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.resend' }))
+
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull()
+    expect(onResend).not.toHaveBeenCalled()
+  })
+
+  it('reacts to an external countdown start when restartOnResend is false without remounting', async () => {
+    const user = userEvent.setup()
+    const onResend = vi.fn()
+    render(<Countdown onResend={onResend} restartOnResend={false} />)
+
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.resend' }))
+
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull()
+    expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeEnabled()
+    expect(onResend).toHaveBeenCalledOnce()
+
+    act(() => {
+      startVerificationCodeCountdown()
     })
 
-    it('should export COUNT_DOWN_KEY as leftTime', () => {
-      expect(COUNT_DOWN_KEY).toBe('leftTime')
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.getByText(`${Math.round(COUNT_DOWN_TIME_MS / 1000)}s`)).toBeInTheDocument()
+  })
+
+  it('still counts down and finishes when sessionStorage rejects writes', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(sessionStorage, 'setItem').mockImplementation(() => {
+      throw new Error('Storage blocked')
     })
+    vi.spyOn(sessionStorage, 'removeItem').mockImplementation(() => {
+      throw new Error('Storage blocked')
+    })
+
+    render(<Countdown />)
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.resend' }))
+
+    expect(screen.getByText(`${Math.round(COUNT_DOWN_TIME_MS / 1000)}s`)).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(COUNT_DOWN_TIME_MS)
+    })
+
+    expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeEnabled()
   })
 })

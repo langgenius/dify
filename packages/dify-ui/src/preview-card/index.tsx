@@ -1,78 +1,142 @@
 'use client'
 
 import type * as React from 'react'
-import type { Placement } from '../placement'
 import { PreviewCard as BasePreviewCard } from '@base-ui/react/preview-card'
 import { cn } from '../cn'
-import { parsePlacement } from '../placement'
-
-export type { Placement }
+import { floatingPopupAnimationClassName, positionerClassName } from '../internal/overlay'
+import { resolveClassName } from '../internal/resolve-class-name'
 
 /**
- * PreviewCard is a hover/focus-triggered rich preview intended to supplement a
- * trigger whose primary action is its own click destination (e.g. a link, a
- * selectable row, a chip that jumps to a definition).
+ * Groups all parts of a hover- and focus-triggered preview card for a link.
+ * Doesn't render its own HTML element.
  *
- * A11y contract — match Base UI's guidance:
- * - The popup MUST NOT contain information or actions that are not also
- *   reachable from the trigger's primary click destination. Touch and screen
- *   reader users cannot open the card and must be able to get the same
- *   information/actions without it.
- * - If content is unique to the popup, either (a) add a separate click-triggered
- *   affordance (Popover) next to the trigger, or (b) move the unique content
- *   onto the click destination.
+ * Keep the preview non-interactive and duplicate any essential content at the linked destination,
+ * since touch and screen-reader users cannot reach it. Use `Popover` when opening the popup is
+ * the trigger's purpose or when its content must be accessible across input modes.
+ *
+ * Upstream: [Base UI Preview Card](https://base-ui.com/react/components/preview-card)
  */
-export const PreviewCard = BasePreviewCard.Root
-export const PreviewCardTrigger = BasePreviewCard.Trigger
-export const createPreviewCardHandle = BasePreviewCard.createHandle
+const PreviewCard = BasePreviewCard.Root
+const PreviewCardPortal = BasePreviewCard.Portal
+const PreviewCardTrigger = BasePreviewCard.Trigger
+const PreviewCardViewport = BasePreviewCard.Viewport
+const createPreviewCardHandle = BasePreviewCard.createHandle
 
-type PreviewCardContentProps = {
-  children: React.ReactNode
-  placement?: Placement
-  sideOffset?: number
-  alignOffset?: number
-  className?: string
-  popupClassName?: string
-  positionerProps?: Omit<
-    BasePreviewCard.Positioner.Props,
-    'children' | 'className' | 'side' | 'align' | 'sideOffset' | 'alignOffset'
-  >
-  popupProps?: Omit<BasePreviewCard.Popup.Props, 'children' | 'className'>
+type PreviewCardActions = BasePreviewCard.Root.Actions
+type PreviewCardChangeEventReason = BasePreviewCard.Root.ChangeEventReason
+type PreviewCardChangeEventDetails = BasePreviewCard.Root.ChangeEventDetails
+
+type PreviewCardProps<Payload = unknown> = BasePreviewCard.Root.Props<Payload>
+type PreviewCardHandle<Payload = unknown> = BasePreviewCard.Handle<Payload>
+type PreviewCardTriggerProps<Payload = unknown> = BasePreviewCard.Trigger.Props<Payload>
+type PreviewCardPortalProps = BasePreviewCard.Portal.Props
+type PreviewCardViewportProps = BasePreviewCard.Viewport.Props
+
+type PreviewCardPositionerProps = Omit<BasePreviewCard.Positioner.Props, 'sideOffset'> & {
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 8
+   */
+  sideOffset?: BasePreviewCard.Positioner.Props['sideOffset']
 }
 
-export function PreviewCardContent({
-  children,
-  placement = 'bottom',
-  sideOffset = 8,
-  alignOffset = 0,
+function PreviewCardPositioner({
   className,
-  popupClassName,
-  positionerProps,
-  popupProps,
-}: PreviewCardContentProps) {
-  const { side, align } = parsePlacement(placement)
-
+  sideOffset = 8,
+  ...props
+}: PreviewCardPositionerProps) {
   return (
-    <BasePreviewCard.Portal>
-      <BasePreviewCard.Positioner
+    <BasePreviewCard.Positioner
+      sideOffset={sideOffset}
+      className={(state) => cn(positionerClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+type PreviewCardPopupProps = BasePreviewCard.Popup.Props
+
+function PreviewCardPopup({ className, ...props }: PreviewCardPopupProps) {
+  return (
+    <BasePreviewCard.Popup
+      className={(state) =>
+        cn(
+          'max-w-(--available-width)',
+          floatingPopupAnimationClassName,
+          resolveClassName(className, state),
+        )
+      }
+      {...props}
+    />
+  )
+}
+
+type PreviewCardContentProps = Omit<PreviewCardPopupProps, 'children'> &
+  Pick<PreviewCardPositionerProps, 'alignOffset' | 'side' | 'align' | 'sideOffset'> & {
+    /**
+     * The preview card content.
+     */
+    children: React.ReactNode
+  }
+
+/**
+ * A styled preview card surface bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
+function PreviewCardContent({
+  children,
+  side,
+  align,
+  sideOffset,
+  alignOffset,
+  className,
+  ...props
+}: PreviewCardContentProps) {
+  return (
+    <PreviewCardPortal>
+      <PreviewCardPositioner
         side={side}
         align={align}
         sideOffset={sideOffset}
         alignOffset={alignOffset}
-        className={cn('z-50 outline-hidden', className)}
-        {...positionerProps}
       >
-        <BasePreviewCard.Popup
-          className={cn(
-            'rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg',
-            'origin-(--transform-origin) transition-[transform,scale,opacity] data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none',
-            popupClassName,
-          )}
-          {...popupProps}
+        <PreviewCardPopup
+          className={(state) =>
+            cn(
+              'rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg',
+              resolveClassName(className, state),
+            )
+          }
+          {...props}
         >
           {children}
-        </BasePreviewCard.Popup>
-      </BasePreviewCard.Positioner>
-    </BasePreviewCard.Portal>
+        </PreviewCardPopup>
+      </PreviewCardPositioner>
+    </PreviewCardPortal>
   )
+}
+
+export {
+  createPreviewCardHandle,
+  PreviewCard,
+  PreviewCardContent,
+  PreviewCardPopup,
+  PreviewCardPortal,
+  PreviewCardPositioner,
+  PreviewCardTrigger,
+  PreviewCardViewport,
+}
+export type {
+  PreviewCardActions,
+  PreviewCardChangeEventDetails,
+  PreviewCardChangeEventReason,
+  PreviewCardContentProps,
+  PreviewCardHandle,
+  PreviewCardPopupProps,
+  PreviewCardPortalProps,
+  PreviewCardPositionerProps,
+  PreviewCardProps,
+  PreviewCardTriggerProps,
+  PreviewCardViewportProps,
 }

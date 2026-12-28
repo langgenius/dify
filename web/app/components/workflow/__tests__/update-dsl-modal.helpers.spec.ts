@@ -1,8 +1,8 @@
+import { renderHook } from '@testing-library/react'
+import { useTranslation } from 'react-i18next'
 import { DSLImportStatus } from '@/models/app'
-import { AppModeEnum } from '@/types/app'
-import { BlockEnum } from '../types'
 import {
-  getInvalidNodeTypes,
+  getImportNotificationPayload,
   isImportCompleted,
   normalizeWorkflowFeatures,
   validateDSLContent,
@@ -19,7 +19,7 @@ workflow:
           type: trigger-webhook
 `
 
-      expect(validateDSLContent(content, AppModeEnum.ADVANCED_CHAT)).toBe(false)
+      expect(validateDSLContent(content, 'advanced-chat')).toBe(false)
     })
 
     it('should reject disallowed node types inherited through YAML merge keys', () => {
@@ -33,11 +33,11 @@ workflow:
           <<: *trigger
 `
 
-      expect(validateDSLContent(content, AppModeEnum.ADVANCED_CHAT)).toBe(false)
+      expect(validateDSLContent(content, 'advanced-chat')).toBe(false)
     })
 
     it('should reject malformed yaml and answer nodes in non-advanced mode', () => {
-      expect(validateDSLContent('[', AppModeEnum.CHAT)).toBe(false)
+      expect(validateDSLContent('[', 'chat')).toBe(false)
       expect(
         validateDSLContent(
           `
@@ -47,7 +47,7 @@ workflow:
       - data:
           type: answer
 `,
-          AppModeEnum.CHAT,
+          'chat',
         ),
       ).toBe(false)
     })
@@ -62,28 +62,21 @@ workflow:
       - data:
           type: tool
 `,
-          AppModeEnum.ADVANCED_CHAT,
+          'advanced-chat',
         ),
       ).toBe(true)
     })
 
     it('should accept empty yaml content', () => {
-      expect(validateDSLContent('', AppModeEnum.CHAT)).toBe(true)
+      expect(validateDSLContent('', 'chat')).toBe(true)
     })
 
     it('should accept comment-only yaml content', () => {
-      expect(validateDSLContent('# No document', AppModeEnum.CHAT)).toBe(true)
+      expect(validateDSLContent('# No document', 'chat')).toBe(true)
     })
 
     it('should reject yaml streams with multiple documents', () => {
-      expect(validateDSLContent('---\n{}\n---\n{}', AppModeEnum.CHAT)).toBe(false)
-    })
-
-    it('should expose the invalid node sets per mode', () => {
-      expect(getInvalidNodeTypes(AppModeEnum.ADVANCED_CHAT)).toEqual(
-        expect.arrayContaining([BlockEnum.End, BlockEnum.TriggerWebhook]),
-      )
-      expect(getInvalidNodeTypes(AppModeEnum.CHAT)).toEqual([BlockEnum.Answer])
+      expect(validateDSLContent('---\n{}\n---\n{}', 'chat')).toBe(false)
     })
   })
 
@@ -92,6 +85,21 @@ workflow:
       expect(isImportCompleted(DSLImportStatus.COMPLETED)).toBe(true)
       expect(isImportCompleted(DSLImportStatus.COMPLETED_WITH_WARNINGS)).toBe(true)
       expect(isImportCompleted(DSLImportStatus.PENDING)).toBe(false)
+    })
+
+    it('should use the warning fallback in the import notification', () => {
+      const { result } = renderHook(() => useTranslation(['workflow']))
+
+      const payload = getImportNotificationPayload(
+        DSLImportStatus.COMPLETED_WITH_WARNINGS,
+        result.current.t,
+      )
+
+      expect(payload).toEqual({
+        type: 'warning',
+        message: 'workflow.common.importWarning',
+        children: 'workflow.common.importWarningDetails',
+      })
     })
 
     it('should normalize workflow features with defaults', () => {

@@ -1,5 +1,5 @@
-import type { ValueSelector } from '../../workflow/types'
-import { SupportUploadFileTypes } from '../../workflow/types'
+import type { ValueSelector } from '@/app/components/workflow/types'
+import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 
 export const CONTEXT_PLACEHOLDER_TEXT = '{{#context#}}'
 export const HISTORY_PLACEHOLDER_TEXT = '{{#histories#}}'

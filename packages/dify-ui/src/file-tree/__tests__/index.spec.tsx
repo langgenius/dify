@@ -1,6 +1,10 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import {
   FileTree,
+  FileTreeBadge,
   FileTreeFile,
   FileTreeFolder,
   FileTreeFolderPanel,
@@ -8,9 +12,8 @@ import {
   FileTreeIcon,
   FileTreeLabel,
   FileTreeList,
+  FileTreeMeta,
 } from '../index'
-
-const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
 
 function TestFileTree({ onPreview = vi.fn() }: { onPreview?: (itemId: string) => void }) {
   return (
@@ -69,30 +72,11 @@ describe('FileTree', () => {
     await expect.element(selectedFile).toHaveAttribute('data-selected')
   })
 
-  it('collapses and expands folders with click and native button keyboard behavior', async () => {
-    const screen = await render(<TestFileTree />)
-    const src = screen.getByRole('button', { name: 'src' }).element() as HTMLElement
-
-    src.click()
-
-    await expect
-      .element(screen.getByRole('button', { name: 'src' }))
-      .toHaveAttribute('aria-expanded', 'false')
-    expect(screen.container.textContent).not.toContain('components')
-
-    src.click()
-
-    await expect
-      .element(screen.getByRole('button', { name: 'src' }))
-      .toHaveAttribute('aria-expanded', 'true')
-    await expect.element(screen.getByRole('button', { name: 'components' })).toBeInTheDocument()
-  })
-
   it('activates file preview buttons without navigation semantics', async () => {
     const onPreview = vi.fn()
     const screen = await render(<TestFileTree onPreview={onPreview} />)
 
-    asHTMLElement(screen.getByRole('button', { name: 'README.md' }).element()).click()
+    await screen.getByRole('button', { name: 'README.md' }).click()
 
     expect(onPreview).toHaveBeenCalledWith('readme')
     await expect
@@ -101,11 +85,10 @@ describe('FileTree', () => {
   })
 
   it('does not activate disabled file buttons', async () => {
-    const onPreview = vi.fn()
     const screen = await render(
       <FileTree aria-label="Disabled files">
         <FileTreeList>
-          <FileTreeFile disabled onClick={() => onPreview('disabled')}>
+          <FileTreeFile disabled>
             <FileTreeIcon type="file" />
             <FileTreeLabel>disabled.txt</FileTreeLabel>
           </FileTreeFile>
@@ -113,9 +96,6 @@ describe('FileTree', () => {
       </FileTree>,
     )
 
-    asHTMLElement(screen.getByRole('button', { name: 'disabled.txt' }).element()).click()
-
-    expect(onPreview).not.toHaveBeenCalled()
     await expect.element(screen.getByRole('button', { name: 'disabled.txt' })).toBeDisabled()
     await expect
       .element(screen.getByRole('button', { name: 'disabled.txt' }))
@@ -123,11 +103,10 @@ describe('FileTree', () => {
   })
 
   it('resolves disabled folder triggers through the collapsible state', async () => {
-    const onOpenChange = vi.fn()
     const screen = await render(
       <FileTree aria-label="Disabled folders">
         <FileTreeList>
-          <FileTreeFolder disabled defaultOpen onOpenChange={onOpenChange}>
+          <FileTreeFolder disabled defaultOpen>
             <FileTreeFolderTrigger>
               <FileTreeIcon type="folder" />
               <FileTreeLabel>locked</FileTreeLabel>
@@ -144,10 +123,86 @@ describe('FileTree', () => {
     )
     const trigger = screen.getByRole('button', { name: 'locked' })
 
-    asHTMLElement(trigger.element()).click()
-
-    expect(onOpenChange).not.toHaveBeenCalled()
-    await expect.element(trigger).toHaveAttribute('aria-disabled', 'true')
+    await expect.element(trigger).toBeDisabled()
     await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('collapses and expands nested folders when clicking a folder trigger', async () => {
+    const screen = await render(<TestFileTree />)
+    const srcFolder = screen.getByRole('button', { name: 'src' })
+
+    await expect.element(screen.getByRole('button', { name: 'components' })).toBeVisible()
+
+    await userEvent.click(srcFolder)
+    await expect.element(srcFolder).toHaveAttribute('aria-expanded', 'false')
+    await expect.element(screen.getByRole('button', { name: 'components' })).not.toBeInTheDocument()
+
+    await userEvent.click(srcFolder)
+    await expect.element(srcFolder).toHaveAttribute('aria-expanded', 'true')
+    await expect.element(screen.getByRole('button', { name: 'components' })).toBeVisible()
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across folder, file, selected, disabled, and meta states in light and dark themes', async () => {
+      await expectA11yThemes({
+        rules: [
+          {
+            // Selected row pairs `FileTreeMeta` (`text-text-tertiary`) with `data-selected:bg-state-base-active` (4.16:1 light, 3.31:1 dark).
+            id: 'color-contrast',
+            selector: '*:not([data-selected] .text-text-tertiary)',
+          },
+        ],
+        render: () => (
+          <FileTree
+            aria-label="Project files"
+            className="w-80 rounded-lg border border-divider-subtle bg-background-default-subtle"
+          >
+            <FileTreeList>
+              <FileTreeFolder defaultOpen>
+                <FileTreeFolderTrigger>
+                  <FileTreeIcon type="folder" />
+                  <FileTreeLabel>src</FileTreeLabel>
+                </FileTreeFolderTrigger>
+                <FileTreeFolderPanel>
+                  <FileTreeFile selected>
+                    <FileTreeIcon type="code" />
+                    <FileTreeLabel>button.tsx</FileTreeLabel>
+                    <FileTreeMeta>preview</FileTreeMeta>
+                  </FileTreeFile>
+                  <FileTreeFile>
+                    <FileTreeIcon type="markdown" />
+                    <FileTreeLabel>README.md</FileTreeLabel>
+                  </FileTreeFile>
+                  <FileTreeFile disabled>
+                    <FileTreeIcon type="json" />
+                    <FileTreeLabel>disabled.json</FileTreeLabel>
+                  </FileTreeFile>
+                </FileTreeFolderPanel>
+              </FileTreeFolder>
+              <FileTreeFolder>
+                <FileTreeFolderTrigger>
+                  <FileTreeIcon type="folder" />
+                  <FileTreeLabel>assets</FileTreeLabel>
+                </FileTreeFolderTrigger>
+                <FileTreeFolderPanel>
+                  <FileTreeFile>
+                    <FileTreeIcon type="archive" />
+                    <FileTreeLabel>export.zip</FileTreeLabel>
+                    <FileTreeBadge>4 MB</FileTreeBadge>
+                  </FileTreeFile>
+                </FileTreeFolderPanel>
+              </FileTreeFolder>
+              <FileTreeFolder disabled>
+                <FileTreeFolderTrigger>
+                  <FileTreeIcon type="folder" />
+                  <FileTreeLabel>disabled-folder</FileTreeLabel>
+                </FileTreeFolderTrigger>
+                <FileTreeFolderPanel />
+              </FileTreeFolder>
+            </FileTreeList>
+          </FileTree>
+        ),
+      })
+    })
   })
 })

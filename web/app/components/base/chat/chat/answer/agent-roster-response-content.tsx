@@ -1,25 +1,50 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import type { ReactNode } from 'react'
+import type { ToolActivity } from './tool-activity-item'
 import type { ThoughtItem } from '@/app/components/base/chat/chat/type'
 import type { ChatItem } from '@/app/components/base/chat/types'
+import type { Locale } from '@/i18n/locale'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useEffect, useRef, useState } from 'react'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileList } from '@/app/components/base/file-uploader'
+import { useLocale } from '#i18n'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
+import { getPluginLanguage, renderI18nObject } from '@/i18n/metadata'
+import styles from './agent-activity.module.css'
+import { AgentCallActivity } from './agent-call-activity'
+import { resolveKnowledgeCitationLinks } from './knowledge-citation-links'
+import { SHELL_TOOL_NAMES, ToolActivityItem } from './tool-activity-item'
+
+type AgentCallGroup = [ConsoleCallLogDetail, ...ConsoleCallLogDetail[]]
 
 type AgentRosterResponseContentProps = {
   item: ChatItem
   responding?: boolean
   content?: string
+  showThoughts?: boolean
+  additionalActivity?: ReactNode
+  renderAgentCall?: (calls: AgentCallGroup, responding?: boolean) => ReactNode
 }
 
-type ToolProcess = {
-  name: string
-  label: string
-  input: string
-  output: string
-  isFinished: boolean
-}
+type AgentActivityEntry =
+  | {
+      type: 'message'
+      content: string
+      key: string
+      createdAt?: number
+    }
+  | {
+      type: 'thought'
+      thought: ThoughtItem
+      key: string
+    }
+  | {
+      type: 'agent_call'
+      calls: AgentCallGroup
+      key: string
+    }
 
 function readIndexedValue(value: string, isArray: boolean, index: number) {
   if (!isArray) return value
@@ -32,7 +57,33 @@ function readIndexedValue(value: string, isArray: boolean, index: number) {
   }
 }
 
-function getToolProcesses(thought: ThoughtItem, responding?: boolean): ToolProcess[] {
+function getToolActivities(
+  thought: ThoughtItem,
+  language: string,
+  responding?: boolean,
+): ToolActivity[] {
+  const activity = thought.tool_activity
+  if (activity) {
+    const languageKey = getPluginLanguage(language as Locale)
+    const active = activity.status === 'started' || activity.status === 'running'
+    return [
+      {
+        kind: SHELL_TOOL_NAMES.has(activity.tool_name) ? 'shell' : 'tool',
+        key: activity.id,
+        name: activity.tool_name,
+        label:
+          renderI18nObject(thought.tool_labels?.[activity.tool_name] ?? {}, languageKey) ||
+          activity.tool_name,
+        input: thought.tool_input,
+        output: thought.observation,
+        isFinished: !active || !responding,
+        status: active && !responding ? 'interrupted' : activity.status,
+        error: activity.error,
+        callLimit: activity.call_limit,
+      },
+    ]
+  }
+
   let toolNames = [thought.tool]
   let isArray = false
 
@@ -44,9 +95,13 @@ function getToolProcesses(thought: ThoughtItem, responding?: boolean): ToolProce
     }
   } catch {}
 
+  const labelLanguage = getPluginLanguage(language as Locale)
+
   return toolNames.filter(Boolean).map((name, index) => ({
+    kind: SHELL_TOOL_NAMES.has(name) ? 'shell' : 'tool',
+    key: `${name}-${index}`,
     name,
-    label: thought.tool_labels?.toolName?.en_US ?? name,
+    label: renderI18nObject(thought.tool_labels?.[name] ?? {}, labelLanguage) || name,
     input: readIndexedValue(thought.tool_input, isArray, index),
     output: readIndexedValue(thought.observation, isArray, index),
     isFinished: !!thought.observation || !responding,
@@ -55,10 +110,11 @@ function getToolProcesses(thought: ThoughtItem, responding?: boolean): ToolProce
 
 function formatDuration(seconds: number, t: ReturnType<typeof useTranslation<'agentV2'>>['t']) {
   const safeSeconds = Math.max(0, seconds)
-  if (safeSeconds < 60)
+  if (safeSeconds < 60) {
     return t(($) => $['agentDetail.configure.answer.duration.second'], {
       count: Number(safeSeconds.toFixed(2)),
     })
+  }
 
   const minutes = Math.floor(safeSeconds / 60)
   const remainingSeconds = Math.floor(safeSeconds % 60)
@@ -66,31 +122,11 @@ function formatDuration(seconds: number, t: ReturnType<typeof useTranslation<'ag
   return [
     t(($) => $['agentDetail.configure.answer.duration.minute'], { count: minutes }),
     t(($) => $['agentDetail.configure.answer.duration.second'], { count: remainingSeconds }),
-  ].join(' ')
+  ].join('')
 }
 
-function formatLatencyDuration(
-  latency: NonNullable<ChatItem['more']>['latency'],
-  t: ReturnType<typeof useTranslation<'agentV2'>>['t'],
-) {
-  const numericLatency = Number(latency)
-  if (!Number.isNaN(numericLatency)) return formatDuration(numericLatency, t)
-
-  return String(latency)
-}
-
-function getCompletedTitle(
-  latency: NonNullable<ChatItem['more']>['latency'] | undefined,
-  t: ReturnType<typeof useTranslation<'agentV2'>>['t'],
-) {
-  const numericLatency = Number(latency)
-  if (latency != null && !Number.isNaN(numericLatency) && numericLatency > 0) {
-    return t(($) => $['agentDetail.configure.answer.workedFor'], {
-      duration: formatLatencyDuration(latency, t),
-    })
-  }
-
-  return t(($) => $['agentDetail.configure.answer.workFinished'])
+function getThoughtKey(thought: ThoughtItem) {
+  return thought.id || `${thought.message_id}-${thought.position}`
 }
 
 function hashString(value: string) {
@@ -100,218 +136,153 @@ function hashString(value: string) {
   return (hash >>> 0).toString(36)
 }
 
-function getAgentResponsePartBaseKey(part: NonNullable<ChatItem['agent_response_parts']>[number]) {
-  if (part.type === 'message') return `message-${part.content.length}-${hashString(part.content)}`
+function hasVisibleActivity(thought: ThoughtItem, showThoughts: boolean) {
+  return (
+    (showThoughts && !!thought.thought?.trim()) || !!thought.tool || !!thought.message_files?.length
+  )
+}
 
-  return `thought-${part.thought.id || `${part.thought.message_id}-${part.thought.position}`}`
+function getAgentCallEntries(calls: ConsoleCallLogDetail[]) {
+  const byCallId = new Map<string, AgentCallGroup>()
+  const entries = new Map<string, Extract<AgentActivityEntry, { type: 'agent_call' }>>()
+
+  for (const call of calls) {
+    const previous = call.previous_call_id ? byCallId.get(call.previous_call_id) : undefined
+    if (
+      previous &&
+      previous[0].target_id === call.target_id &&
+      previous[0].target_kind === call.target_kind
+    ) {
+      previous.push(call)
+      byCallId.set(call.call_id, previous)
+      continue
+    }
+
+    const group: AgentCallGroup = [call]
+    byCallId.set(call.call_id, group)
+    entries.set(call.call_id, { type: 'agent_call', calls: group, key: `call-${call.call_id}` })
+  }
+
+  return entries
+}
+
+function getActivityTime(entry: AgentActivityEntry) {
+  if (entry.type === 'agent_call') return Date.parse(entry.calls[0].created_at) || 0
+  if (entry.type === 'thought') return (entry.thought.created_at ?? 0) * 1000
+  return entry.createdAt ?? 0
+}
+
+function getAgentActivityEntries(item: ChatItem, showThoughts: boolean): AgentActivityEntry[] {
+  const calls = getAgentCallEntries(item.agent_calls ?? [])
+  if (item.agent_response_parts?.length) {
+    const keyOccurrences = new Map<string, number>()
+
+    const entries = item.agent_response_parts.flatMap<AgentActivityEntry>((part) => {
+      if (part.type === 'agent_call') {
+        const entry = calls.get(part.callId)
+        calls.delete(part.callId)
+        return entry ? [entry] : []
+      }
+
+      const baseKey =
+        part.type === 'message'
+          ? `message-${part.content.length}-${hashString(part.content)}`
+          : `thought-${getThoughtKey(part.thought)}`
+      const occurrence = keyOccurrences.get(baseKey) ?? 0
+      keyOccurrences.set(baseKey, occurrence + 1)
+      const key = occurrence ? `${baseKey}-${occurrence}` : baseKey
+
+      if (part.type === 'message')
+        return part.content ? [{ type: 'message', content: part.content, key }] : []
+
+      return hasVisibleActivity(part.thought, showThoughts)
+        ? [{ type: 'thought', thought: part.thought, key }]
+        : []
+    })
+    return calls.size ? entries.concat([...calls.values()]) : entries
+  }
+
+  const entries = [...(item.agent_thoughts ?? [])]
+    .sort((left, right) => left.position - right.position)
+    .flatMap((thought) => {
+      const parts: AgentActivityEntry[] = []
+      const key = getThoughtKey(thought)
+      const answer = thought.answer
+      if (answer?.trim()) {
+        parts.push({
+          type: 'message',
+          content: answer,
+          key: `message-${key}`,
+          createdAt: (thought.created_at ?? 0) * 1000,
+        })
+      }
+
+      if (hasVisibleActivity(thought, showThoughts))
+        parts.push({ type: 'thought', thought, key: `thought-${key}` })
+
+      return parts
+    })
+  if (!calls.size) return entries
+
+  return entries
+    .concat([...calls.values()])
+    .sort((left, right) => getActivityTime(left) - getActivityTime(right))
 }
 
 function useWorkingDuration(enabled?: boolean) {
   const startedAtRef = useRef<number | null>(null)
-  const [now, setNow] = useState(0)
+  const [duration, setDuration] = useState(0)
 
   useEffect(() => {
     if (!enabled) return
 
-    startedAtRef.current = Date.now()
+    const startedAt = (startedAtRef.current ??= Date.now())
     const timer = window.setInterval(() => {
-      setNow(Date.now())
+      setDuration(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)))
     }, 1000)
 
     return () => window.clearInterval(timer)
   }, [enabled])
 
-  const elapsedSeconds =
-    enabled && startedAtRef.current !== null
-      ? Math.max(0, Math.floor((now - startedAtRef.current) / 1000))
-      : 0
-
-  return elapsedSeconds
+  return enabled ? duration : 0
 }
 
-function ProcessShell({
-  children,
-  collapsed,
-  expandedTitle,
-  icon,
-  title,
-  defaultOpen = false,
-}: {
-  children?: ReactNode
-  collapsed?: boolean
-  expandedTitle?: ReactNode
-  icon: ReactNode
-  title: ReactNode
-  defaultOpen?: boolean
-}) {
-  const [open, setOpen] = useState(defaultOpen)
-  const canExpand = !!children
-  const expanded = canExpand && open && !collapsed
-
+function ResponseMessage({ content }: { content: string }) {
   return (
     <div
-      className={cn(
-        'rounded-xl p-2',
-        expanded ? 'bg-background-default' : 'bg-background-default-subtle',
-      )}
+      className="max-w-full min-w-0 overflow-hidden px-1 body-md-regular text-text-primary"
+      data-testid="agent-content-markdown"
     >
-      <button
-        type="button"
-        className="flex w-full items-center gap-1 text-left"
-        onClick={() => canExpand && setOpen((value) => !value)}
-      >
-        <span className="flex size-5 shrink-0 items-center justify-center text-text-secondary">
-          {icon}
-        </span>
-        <span
-          className={cn(
-            'min-w-0 flex-1 truncate text-text-secondary',
-            expanded ? 'system-xs-medium-uppercase' : 'system-sm-regular',
-          )}
-        >
-          {expanded ? (expandedTitle ?? title) : title}
-        </span>
-        {canExpand &&
-          (expanded ? (
-            <span
-              className="i-ri-arrow-down-s-line size-4 shrink-0 text-text-quaternary"
-              aria-hidden
-            />
-          ) : (
-            <span
-              className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary"
-              aria-hidden
-            />
-          ))}
-      </button>
-      {expanded && (
-        <div className="mt-1 flex gap-1">
-          <div className="w-5 shrink-0 border-l border-divider-subtle" />
-          <div className="min-w-0 flex-1 py-1 body-sm-regular text-text-tertiary">{children}</div>
-        </div>
-      )}
+      <Markdown content={content} />
     </div>
   )
 }
 
-function ThoughtProcess({ thought, defaultOpen }: { thought: ThoughtItem; defaultOpen?: boolean }) {
-  const { t } = useTranslation()
-  const thoughtTitle = t(($) => $['chat.thought'], { ns: 'common' })
-  const summary = thought.thought.trim() || thoughtTitle
-
-  return (
-    <ProcessShell
-      icon={<span className="i-custom-public-thought-imagine size-3.5" aria-hidden />}
-      title={summary}
-      expandedTitle={thoughtTitle.toUpperCase()}
-      defaultOpen={defaultOpen}
-    >
-      <Markdown content={summary} />
-    </ProcessShell>
-  )
-}
-
-function ToolProcessCard({ tool }: { tool: ToolProcess }) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-
-  return (
-    <div className="rounded-xl bg-background-default-subtle p-2">
-      <button
-        type="button"
-        className="flex w-full items-center gap-1 text-left"
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-divider-subtle bg-components-icon-bg-midnight-solid p-[3px] text-text-primary-on-surface shadow-xs">
-          {tool.isFinished ? (
-            <span className="i-ri-terminal-box-line size-3.5" aria-hidden />
-          ) : (
-            <span className="i-ri-loader-2-line size-3.5 animate-spin" aria-hidden />
-          )}
-        </span>
-        <span className="min-w-0 flex-1 truncate system-sm-medium text-text-secondary">
-          {tool.label}
-        </span>
-        {open ? (
-          <span
-            className="i-ri-arrow-down-s-line size-4 shrink-0 text-text-quaternary"
-            aria-hidden
-          />
-        ) : (
-          <span
-            className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary"
-            aria-hidden
-          />
-        )}
-      </button>
-      {open && (
-        <div className="mt-2 space-y-1">
-          <div className="rounded-[10px] bg-components-panel-on-panel-item-bg px-3 py-2">
-            <div className="system-xs-semibold-uppercase text-text-tertiary">
-              {t(($) => $['thought.requestTitle'], { ns: 'tools' })}
-            </div>
-            <div className="mt-1 code-xs-regular wrap-break-word text-text-secondary">
-              {tool.input}
-            </div>
-          </div>
-          <div className="rounded-[10px] bg-components-panel-on-panel-item-bg px-3 py-2">
-            <div className="system-xs-semibold-uppercase text-text-tertiary">
-              {t(($) => $['thought.responseTitle'], { ns: 'tools' })}
-            </div>
-            <div className="mt-1 code-xs-regular wrap-break-word text-text-secondary">
-              {tool.output}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function AgentThoughtsProcessList({ item, responding }: { item: ChatItem; responding?: boolean }) {
-  return (
-    <div className="mt-2 flex flex-col gap-1">
-      {item.agent_thoughts?.map((thought, index) => (
-        <AgentThoughtProcessItem
-          key={thought.id || `${thought.message_id}-${thought.position}`}
-          thought={thought}
-          responding={responding}
-          defaultOpen={index === 0}
-        />
-      ))}
-    </div>
-  )
-}
-
-function AgentThoughtProcessItem({
+function AgentActivityItem({
   thought,
   responding,
-  defaultOpen,
+  showThoughts,
 }: {
   thought: ThoughtItem
   responding?: boolean
-  defaultOpen?: boolean
+  showThoughts: boolean
 }) {
-  const tools = getToolProcesses(thought, responding)
-  const answer = thought.answer?.trim()
+  const locale = useLocale()
+  const tools = getToolActivities(thought, locale, responding)
 
   return (
-    <div className="flex flex-col gap-1">
-      {answer && (
-        <div
-          className="px-2 py-2 body-md-regular text-text-primary"
-          data-testid="agent-content-markdown"
-        >
-          <Markdown content={thought.answer || ''} />
+    <div className="flex w-full max-w-full min-w-0 flex-col py-0.5">
+      {showThoughts && !!thought.thought?.trim() && (
+        <div className="px-1 body-md-regular wrap-break-word whitespace-pre-wrap text-text-secondary">
+          {thought.thought.trim()}
         </div>
       )}
-      {!answer && thought.thought && <ThoughtProcess thought={thought} defaultOpen={defaultOpen} />}
       {tools.map((tool) => (
-        <ToolProcessCard key={`${thought.id}-${tool.name}`} tool={tool} />
+        <ToolActivityItem key={`${getThoughtKey(thought)}-${tool.key}`} tool={tool} />
       ))}
       {!!thought.message_files?.length && (
         <FileList
-          className="px-2 py-1"
+          className="py-1"
           files={thought.message_files}
           showDeleteAction={false}
           showDownloadAction
@@ -322,80 +293,97 @@ function AgentThoughtProcessItem({
   )
 }
 
-function AgentResponsePartList({ item, responding }: { item: ChatItem; responding?: boolean }) {
-  const keyOccurrences = new Map<string, number>()
+function AgentActivityDisclosure({
+  item,
+  entries,
+  responding,
+  defaultOpen,
+  showThoughts,
+  renderAgentCall,
+  additionalActivity,
+}: {
+  item: ChatItem
+  entries: AgentActivityEntry[]
+  responding?: boolean
+  defaultOpen?: boolean
+  showThoughts: boolean
+  renderAgentCall?: AgentRosterResponseContentProps['renderAgentCall']
+  additionalActivity?: ReactNode
+}) {
+  const { t } = useTranslation(['agentV2'])
+  const workingDuration = useWorkingDuration(responding)
+  const latency = Number(item.more?.latency)
+  const duration = responding
+    ? formatDuration(workingDuration, t)
+    : Number.isFinite(latency) && latency > 0
+      ? formatDuration(latency, t)
+      : undefined
+  const thinking = t(($) => $['agentDetail.configure.answer.thinking'])
+  const title = duration ? `${thinking} · ${duration}` : thinking
 
   return (
-    <div className="flex flex-col gap-1">
-      {item.agent_response_parts?.map((part, index) => {
-        const baseKey = getAgentResponsePartBaseKey(part)
-        const occurrence = keyOccurrences.get(baseKey) ?? 0
-        keyOccurrences.set(baseKey, occurrence + 1)
-        const partKey = occurrence ? `${baseKey}-${occurrence}` : baseKey
-
-        if (part.type === 'message') {
-          if (!part.content) return null
-
-          return (
-            <div
-              key={partKey}
-              className="px-2 py-2 body-md-regular text-text-primary"
-              data-testid="agent-content-markdown"
-            >
-              <Markdown content={part.content} />
-            </div>
-          )
-        }
-
-        return (
-          <AgentThoughtProcessItem
-            key={partKey}
-            thought={part.thought}
-            responding={responding}
-            defaultOpen={index === 0}
-          />
-        )
-      })}
-    </div>
-  )
-}
-
-function AgentThoughtsProcessGroup({ item, responding }: { item: ChatItem; responding?: boolean }) {
-  const { t } = useTranslation('agentV2')
-  const [open, setOpen] = useState(false)
-  const workingDuration = formatDuration(useWorkingDuration(responding), t)
-  const completedTitle = getCompletedTitle(item.more?.latency, t)
-
-  if (responding) {
-    return (
-      <div className="flex flex-col">
-        <div className="flex h-9 w-full items-center border-b border-divider-subtle text-left">
-          <span className="system-md-regular text-text-tertiary">
-            {t(($) => $['agentDetail.configure.answer.workingFor'], { duration: workingDuration })}
-          </span>
-        </div>
-        <AgentThoughtsProcessList item={item} responding={responding} />
-      </div>
-    )
-  }
-
-  return (
-    <div className="flex flex-col">
-      <button
-        type="button"
-        className="flex h-9 w-full items-center gap-1 border-b border-divider-subtle text-left"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="system-md-regular text-text-tertiary">{completedTitle}</span>
-        {open ? (
-          <span className="i-ri-arrow-down-s-line size-4 text-text-tertiary" aria-hidden />
-        ) : (
-          <span className="i-ri-arrow-right-s-line size-4 text-text-tertiary" aria-hidden />
+    <Collapsible className="w-full max-w-full items-start gap-1" defaultOpen={defaultOpen}>
+      <CollapsibleTrigger
+        aria-label={title}
+        className={cn(
+          'group/thinking flex h-6 min-h-0 max-w-full touch-manipulation items-center justify-start gap-1 rounded-md p-1 text-start system-xs-medium text-text-tertiary select-none hover:bg-state-base-hover hover:text-text-primary focus-visible:bg-state-base-hover',
+          !additionalActivity && 'data-panel-open:text-text-primary',
         )}
-      </button>
-      {open && <AgentThoughtsProcessList item={item} responding={responding} />}
-    </div>
+      >
+        <span>{thinking}</span>
+        {duration && (
+          <>
+            <span className="system-xs-regular text-text-quaternary">·</span>
+            <span>{duration}</span>
+          </>
+        )}
+        <span
+          className={cn(
+            'i-ri-arrow-right-s-line size-4 transition-transform duration-100 ease-out group-data-panel-open/thinking:rotate-90 motion-reduce:transition-none',
+            !!additionalActivity && 'text-text-quaternary',
+          )}
+          aria-hidden
+        />
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="w-full max-w-full">
+        <div
+          className={cn(
+            styles.activityList,
+            'flex w-full max-w-full min-w-0 flex-col overflow-hidden',
+          )}
+        >
+          {entries.map((entry) => {
+            if (entry.type === 'agent_call') {
+              return (
+                <Fragment key={entry.key}>
+                  {renderAgentCall ? (
+                    renderAgentCall(entry.calls, responding)
+                  ) : (
+                    <AgentCallActivity calls={entry.calls} responding={responding} />
+                  )}
+                </Fragment>
+              )
+            }
+            if (entry.type === 'message')
+              return (
+                <ResponseMessage
+                  key={entry.key}
+                  content={resolveKnowledgeCitationLinks(entry.content, item.citation)}
+                />
+              )
+            return (
+              <AgentActivityItem
+                key={entry.key}
+                thought={entry.thought}
+                responding={responding}
+                showThoughts={showThoughts}
+              />
+            )
+          })}
+          {additionalActivity}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
   )
 }
 
@@ -403,38 +391,58 @@ export function AgentRosterResponseContent({
   item,
   responding,
   content,
+  showThoughts = false,
+  renderAgentCall,
+  additionalActivity,
 }: AgentRosterResponseContentProps) {
-  const { annotation, agent_thoughts } = item
-
-  if (annotation?.logAnnotation) {
+  if (item.annotation?.logAnnotation) {
     return (
       <Markdown
-        content={annotation.logAnnotation.content || ''}
+        content={item.annotation.logAnnotation.content || ''}
         data-testid="agent-content-markdown"
       />
     )
   }
 
+  const entries = getAgentActivityEntries(item, showThoughts)
+  const hasLiveResponseParts = !!item.agent_response_parts?.length
+  const hasThinkingStatus =
+    entries.length === 0 && !!item.agent_response_parts?.some((part) => part.type === 'thought')
+  const hasActivity =
+    !!additionalActivity ||
+    hasThinkingStatus ||
+    (hasLiveResponseParts ? entries.some((entry) => entry.type !== 'message') : entries.length > 0)
+  const standaloneMessages = hasLiveResponseParts
+    ? hasActivity
+      ? []
+      : entries.flatMap((entry) => (entry.type === 'message' ? [entry] : []))
+    : content
+      ? [{ type: 'message' as const, content, key: 'final-answer' }]
+      : []
+
   return (
-    <div className="flex w-full flex-col gap-1" data-testid="agent-roster-response-content">
-      {!!item.agent_response_parts?.length && (
-        <AgentResponsePartList item={item} responding={responding} />
+    <div
+      className="flex w-full max-w-full min-w-0 flex-col gap-1 overflow-hidden"
+      data-testid="agent-roster-response-content"
+    >
+      {hasActivity && (
+        <AgentActivityDisclosure
+          key={hasLiveResponseParts ? 'live' : 'history'}
+          item={item}
+          entries={entries}
+          responding={responding}
+          showThoughts={showThoughts}
+          defaultOpen={!!responding || (hasLiveResponseParts && entries.length > 0)}
+          renderAgentCall={renderAgentCall}
+          additionalActivity={additionalActivity}
+        />
       )}
-      {!item.agent_response_parts?.length && (
-        <>
-          {!!agent_thoughts?.length && (
-            <AgentThoughtsProcessGroup item={item} responding={responding} />
-          )}
-          {content && (
-            <div
-              className="px-2 py-2 body-md-regular text-text-primary"
-              data-testid="agent-content-markdown"
-            >
-              <Markdown content={content} />
-            </div>
-          )}
-        </>
-      )}
+      {standaloneMessages.map((message) => (
+        <ResponseMessage
+          key={message.key}
+          content={resolveKnowledgeCitationLinks(message.content, item.citation)}
+        />
+      ))}
     </div>
   )
 }

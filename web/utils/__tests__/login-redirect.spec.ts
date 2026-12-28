@@ -1,9 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import {
-  getClientLoginFallback,
-  getServerLoginFallback,
-  resolveLoginRedirectTarget,
-} from '../login-redirect'
+// @vitest-environment node
+
+import { describe, expect, it } from 'vite-plus/test'
+import { getClientLoginFallback, resolveLoginRedirectTarget } from '../login-redirect'
 
 const currentOrigin = 'http://localhost:3000'
 
@@ -143,30 +141,10 @@ describe('resolveLoginRedirectTarget', () => {
 })
 
 describe('login redirect fallbacks', () => {
-  it('should use the Cloud console home for the client Cloud fallback', () => {
-    expect(getClientLoginFallback(true)).toEqual({
-      kind: 'absolute',
-      href: 'https://cloud.dify.ai/',
-    })
-  })
-
-  it('should use an internal root for the client self-hosted fallback', () => {
-    expect(getClientLoginFallback(false)).toEqual({ kind: 'internal', href: '/' })
-  })
-
-  it.each([
-    ['', '/'],
-    ['/', '/'],
-    ['/console', '/console/'],
-    ['/console/', '/console/'],
-  ])('should include basePath %s in the server self-hosted fallback', (basePath, href) => {
-    expect(getServerLoginFallback(false, basePath)).toEqual({ kind: 'internal', href })
-  })
-
-  it('should use the Cloud console home for the server Cloud fallback', () => {
-    expect(getServerLoginFallback(true, '/console')).toEqual({
-      kind: 'absolute',
-      href: 'https://cloud.dify.ai/',
+  it('should keep the client fallback on the current deployment', () => {
+    expect(getClientLoginFallback()).toEqual({
+      kind: 'internal',
+      href: '/',
     })
   })
 })

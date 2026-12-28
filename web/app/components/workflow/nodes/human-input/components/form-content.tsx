@@ -1,19 +1,15 @@
-'use client'
-import type { FC } from 'react'
 import type { FormInputItem } from '../types'
 import type { ShortcutPopupInsertHandler } from '@/app/components/base/prompt-editor/plugins/shortcuts-popup-plugin'
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
-import { INSERT_HITL_INPUT_BLOCK_COMMAND } from '@/app/components/base/prompt-editor/plugins/hitl-input-block'
-import { useWorkflowVariableType } from '../../../hooks'
+import { INSERT_HITL_INPUT_BLOCK_COMMAND } from '@/app/components/base/prompt-editor/plugins/hitl-input-block/commands'
+import { useWorkflowVariableType } from '../../../hooks/use-workflow-variables'
 import { BlockEnum } from '../../../types'
 import AddInputField from './add-input-field'
 
@@ -32,7 +28,37 @@ type FormContentProps = {
   readonly?: boolean
 }
 
-const FormContent: FC<FormContentProps> = ({
+type AddInputFieldConfig = {
+  nodeId: string
+  unavailableVariableNames: string[]
+  handleInsertHITLNode: (onInsert: ShortcutPopupInsertHandler) => (payload: FormInputItem) => void
+}
+
+const INSERT_INPUT_FIELD_HOTKEY = 'Mod+/' as const
+
+const AddInputFieldConfigContext = createContext<AddInputFieldConfig | null>(null)
+
+const AddInputFieldShortcutPopup = ({
+  onClose,
+  onInsert,
+}: {
+  onClose: () => void
+  onInsert: ShortcutPopupInsertHandler
+}) => {
+  const config = use(AddInputFieldConfigContext)
+  if (!config) throw new Error('Missing AddInputFieldConfigContext provider')
+
+  return (
+    <AddInputField
+      nodeId={config.nodeId}
+      unavailableVariableNames={config.unavailableVariableNames}
+      onSave={config.handleInsertHITLNode(onInsert)}
+      onCancel={onClose}
+    />
+  )
+}
+
+const FormContent = ({
   nodeId,
   value,
   onChange,
@@ -45,8 +71,10 @@ const FormContent: FC<FormContentProps> = ({
   availableVars,
   availableNodes,
   readonly,
-}) => {
-  const { t } = useTranslation()
+}: FormContentProps) => {
+  const formatForDisplay = useFormatForDisplay()
+  const [insertInputFieldModifier] = formatForDisplay(INSERT_INPUT_FIELD_HOTKEY, { parts: true })
+  const { t } = useTranslation(['workflow', 'workflowHumanInput'])
 
   const getVarType = useWorkflowVariableType()
 
@@ -87,7 +115,9 @@ const FormContent: FC<FormContentProps> = ({
     pendingFormInputsRef.current = null
   }, [onFormInputsChange, value])
 
-  const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
+  const [isFocus, setIsFocus] = useState(false)
+  const setFocus = () => setIsFocus(true)
+  const setBlur = () => setIsFocus(false)
 
   const workflowNodesMap = availableNodes.reduce<WorkflowNodesMap>((acc, node) => {
     acc[node.id] = {
@@ -105,47 +135,22 @@ const FormContent: FC<FormContentProps> = ({
     }
     return acc
   }, {})
-  const unavailableVariableNames = useMemo(() => {
-    return formInputs.map((input) => input.output_variable_name)
-  }, [formInputs])
-  const addInputFieldConfigRef = useRef({
-    nodeId,
-    unavailableVariableNames,
-    handleInsertHITLNode,
-  })
-  addInputFieldConfigRef.current = {
-    nodeId,
-    unavailableVariableNames,
-    handleInsertHITLNode,
-  }
+  const unavailableVariableNames = formInputs.map((input) => input.output_variable_name)
+  const addInputFieldConfig = useMemo(
+    () => ({
+      nodeId,
+      unavailableVariableNames,
+      handleInsertHITLNode,
+    }),
+    [handleInsertHITLNode, nodeId, unavailableVariableNames],
+  )
   const shortcutPopups = useMemo(() => {
     if (readonly) return []
 
     return [
       {
-        hotkey: ['mod', '/'],
-        displayMode: 'workflow-panel-adjacent-center' as const,
-        // Keep this component type stable while the popup is open; it reads fresh props from a ref.
-        // oxlint-disable-next-line eslint-react/no-nested-component-definitions
-        Popup: ({
-          onClose,
-          onInsert,
-        }: {
-          onClose: () => void
-          onInsert: ShortcutPopupInsertHandler
-        }) => {
-          const { nodeId, unavailableVariableNames, handleInsertHITLNode } =
-            addInputFieldConfigRef.current
-
-          return (
-            <AddInputField
-              nodeId={nodeId}
-              unavailableVariableNames={unavailableVariableNames}
-              onSave={handleInsertHITLNode(onInsert)}
-              onCancel={onClose}
-            />
-          )
-        },
+        hotkey: INSERT_INPUT_FIELD_HOTKEY,
+        Popup: AddInputFieldShortcutPopup,
       },
     ]
   }, [readonly])
@@ -155,51 +160,53 @@ const FormContent: FC<FormContentProps> = ({
       className={cn(
         'flex grow flex-col rounded-[10px] border border-components-input-bg-normal bg-components-input-bg-normal pt-1',
         isFocus && 'border-components-input-border-active bg-components-input-bg-active',
-        !isFocus && 'pb-[32px]',
+        !isFocus && 'pb-8',
         readonly && 'pointer-events-none',
       )}
     >
-      <div className={cn('max-h-[300px] overflow-y-auto px-3', isExpand && 'h-0 max-h-full grow')}>
-        <PromptEditor
-          key={editorKey}
-          value={value}
-          onChange={onChange}
-          className={cn('min-h-[80px]', isExpand && 'h-full')}
-          onFocus={setFocus}
-          onBlur={setBlur}
-          placeholder={t(($) => $['nodes.humanInput.formContent.placeholder'], { ns: 'workflow' })}
-          hitlInputBlock={{
-            show: true,
-            formInputs,
-            nodeId,
-            onFormInputsChange,
-            onFormInputItemRename,
-            onFormInputItemRemove,
-            variables: availableVars || [],
-            workflowNodesMap,
-            getVarType,
-            readonly,
-          }}
-          workflowVariableBlock={{
-            show: true,
-            variables: availableVars || [],
-            getVarType,
-            workflowNodesMap,
-          }}
-          editable={!readonly}
-          shortcutPopups={shortcutPopups}
-        />
+      <div className={cn('max-h-75 overflow-y-auto px-3', isExpand && 'h-0 max-h-full grow')}>
+        <AddInputFieldConfigContext value={addInputFieldConfig}>
+          <PromptEditor
+            key={editorKey}
+            value={value}
+            onChange={onChange}
+            className={cn('min-h-20', isExpand && 'h-full')}
+            onFocus={setFocus}
+            onBlur={setBlur}
+            placeholder={t(($) => $['nodes.humanInput.formContent.placeholder'], {
+              ns: 'workflowHumanInput',
+            })}
+            hitlInputBlock={{
+              show: true,
+              formInputs,
+              nodeId,
+              onFormInputsChange,
+              onFormInputItemRename,
+              onFormInputItemRemove,
+              variables: availableVars || [],
+              workflowNodesMap,
+              getVarType,
+              readonly,
+            }}
+            workflowVariableBlock={{
+              show: true,
+              variables: availableVars || [],
+              getVarType,
+              workflowNodesMap,
+            }}
+            editable={!readonly}
+            shortcutPopups={shortcutPopups}
+          />
+        </AddInputFieldConfigContext>
       </div>
       {isFocus && (
         <div className="flex h-8 shrink-0 items-center px-3 system-xs-regular text-components-input-text-placeholder">
           <Trans
             i18nKey={($) => $['nodes.humanInput.formContent.hotkeyTip']}
-            ns="workflow"
+            ns="workflowHumanInput"
             components={{
-              Key: <Kbd className="mx-0.5 text-text-placeholder">/</Kbd>,
-              CtrlKey: (
-                <Kbd className="mx-0.5 text-text-placeholder">{formatForDisplay('Mod')}</Kbd>
-              ),
+              Key: <Kbd className="mx-0.5">/</Kbd>,
+              CtrlKey: <Kbd className="mx-0.5">{insertInputFieldModifier}</Kbd>,
             }}
           />
         </div>
@@ -207,4 +214,4 @@ const FormContent: FC<FormContentProps> = ({
     </div>
   )
 }
-export default React.memo(FormContent)
+export default FormContent

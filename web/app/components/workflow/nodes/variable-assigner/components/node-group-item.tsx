@@ -4,10 +4,10 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
-import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { VariableLabelInNode } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
-import { useStore } from '../../../store'
+import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
+import VariableLabelInNode from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-node'
+import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
+import { useStore } from '../../../store/workflow'
 import { BlockEnum } from '../../../types'
 import { useGetAvailableVars, useVariableAssigner } from '../hooks'
 import { filterVar } from '../utils'
@@ -27,7 +27,7 @@ type NodeGroupItemProps = {
   item: GroupItem
 }
 const NodeGroupItem = ({ item }: NodeGroupItemProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflowLogic'])
   const enteringNodePayload = useStore((s) => s.enteringNodePayload)
   const hoveringAssignVariableGroupId = useStore((s) => s.hoveringAssignVariableGroupId)
   const nodes: Node[] = useNodes()
@@ -97,7 +97,7 @@ const NodeGroupItem = ({ item }: NodeGroupItemProps) => {
       onMouseEnter={() => groupEnabled && handleGroupItemMouseEnter(item.targetHandleId)}
       onMouseLeave={handleGroupItemMouseLeave}
     >
-      <div className="flex h-4 items-center justify-between text-[10px] font-medium text-text-tertiary">
+      <div className="flex h-4 items-center justify-between text-2xs font-medium text-text-tertiary">
         <span
           className={cn('grow truncate uppercase', showSelectedBorder && 'text-text-accent')}
           title={item.title}
@@ -105,8 +105,8 @@ const NodeGroupItem = ({ item }: NodeGroupItemProps) => {
           {item.title}
         </span>
         <div className="flex items-center">
-          <span className="ml-2 shrink-0">{item.type}</span>
-          <div className="mr-1 ml-2 h-2.5 w-px bg-divider-regular"></div>
+          <span className="ms-2 shrink-0">{item.type}</span>
+          <div className="ms-2 me-1 h-2.5 w-px bg-divider-regular"></div>
           <AddVariable
             availableVars={availableVars}
             variableAssignerNodeId={item.variableAssignerNodeId}
@@ -118,11 +118,11 @@ const NodeGroupItem = ({ item }: NodeGroupItemProps) => {
       {!item.variables.length && (
         <div
           className={cn(
-            'relative flex h-[22px] items-center justify-between space-x-1 rounded-md bg-workflow-block-parma-bg px-1 text-[10px] font-normal text-text-tertiary uppercase',
+            'relative flex h-5.5 items-center justify-between space-x-1 rounded-md bg-workflow-block-parma-bg px-1 text-2xs font-normal text-text-tertiary uppercase',
             (showSelectedBorder || showSelectionBorder) && 'bg-black/2!',
           )}
         >
-          {t(($) => $[`${i18nPrefix}.varNotSet`], { ns: 'workflow' })}
+          {t(($) => $[`${i18nPrefix}.varNotSet`], { ns: 'workflowLogic' })}
         </div>
       )}
       {!!item.variables.length && (

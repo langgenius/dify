@@ -1,18 +1,33 @@
-import { useCallback } from 'react'
+import type { InstallBundleCompleteCallback } from '@/app/components/plugins/install-plugin/install-bundle'
+import { useState } from 'react'
 import InstallBundle from '@/app/components/plugins/install-plugin/install-bundle'
 import { useStore } from './store'
 
-const PluginDependency = () => {
-  const dependencies = useStore((s) => s.dependencies)
+type Props = {
+  onInstallComplete?: InstallBundleCompleteCallback
+}
 
-  const handleCancelInstallBundle = useCallback(() => {
+const PluginDependency = ({ onInstallComplete }: Props) => {
+  const dependencies = useStore((s) => s.dependencies)
+  const [retainedDependencies, setRetainedDependencies] = useState(dependencies)
+  if (dependencies.length > 0 && dependencies !== retainedDependencies)
+    setRetainedDependencies(dependencies)
+
+  const handleCancelInstallBundle = () => {
     const { setDependencies } = useStore.getState()
     setDependencies([])
-  }, [])
+  }
 
-  if (!dependencies.length) return null
+  if (!retainedDependencies.length) return null
 
-  return <InstallBundle fromDSLPayload={dependencies} onClose={handleCancelInstallBundle} />
+  return (
+    <InstallBundle
+      open={dependencies.length > 0}
+      fromDSLPayload={dependencies.length > 0 ? dependencies : retainedDependencies}
+      onClose={handleCancelInstallBundle}
+      onInstallComplete={onInstallComplete}
+    />
+  )
 }
 
 export default PluginDependency

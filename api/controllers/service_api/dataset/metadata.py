@@ -1,14 +1,14 @@
-from typing import Literal
+from collections.abc import Callable
+from functools import wraps
 from uuid import UUID
 
-from flask_login import current_user
-from werkzeug.exceptions import NotFound
-
 from controllers.common.controller_schemas import MetadataUpdatePayload
+from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError
 from controllers.common.schema import register_response_schema_models, register_schema_model, register_schema_models
+from controllers.console.wraps import model_validate
 from controllers.service_api import service_api_ns
-from controllers.service_api.wraps import DatasetApiResource, cloud_edition_billing_rate_limit_check
-from extensions.ext_database import db
+from controllers.service_api.flask_admission import DatasetApiResource, dataset_admission
+from extensions.ext_application_services import application_services
 from fields.dataset_fields import (
     DatasetMetadataActionResponse,
     DatasetMetadataBuiltInFieldsResponse,
@@ -16,14 +16,33 @@ from fields.dataset_fields import (
     DatasetMetadataResponse,
 )
 from libs.helper import dump_response
-from services.dataset_service import DatasetService
-from services.entities.knowledge_entities.knowledge_entities import (
+from machinery.context import RequestContext
+from services.errors.metadata import MetadataInvalidActionError, MetadataResourceNotFoundError
+from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
+from services.knowledge.entities.knowledge_entities import (
     DocumentMetadataOperation,
     MetadataArgs,
     MetadataDetail,
     MetadataOperationData,
 )
-from services.metadata_service import MetadataService
+
+
+def metadata_errors[**P, T](method: Callable[P, T]) -> Callable[P, T]:
+    """Translate metadata domain failures at the HTTP adapter boundary."""
+
+    @wraps(method)
+    def wrapped(*args: P.args, **kwargs: P.kwargs) -> T:
+        try:
+            return method(*args, **kwargs)
+        except (DatasetNotFoundError, MetadataResourceNotFoundError) as error:
+            raise NotFoundError(str(error)) from error
+        except DatasetAccessDeniedError as error:
+            raise ForbiddenError(str(error)) from error
+        except MetadataInvalidActionError as error:
+            raise InvalidArgumentError(str(error)) from error
+
+    return wrapped
+
 
 BUILT_IN_METADATA_ACTION_PARAM = {
     "description": "`enable` to activate built-in metadata fields, `disable` to deactivate them.",
@@ -68,6 +87,7 @@ class DatasetMetadataCreateServiceApi(DatasetApiResource):
     @service_api_ns.doc(
         responses={
             201: "Metadata created successfully",
+            400: "Bad request - invalid or duplicate metadata name",
             401: "Unauthorized - invalid API token",
             404: "Dataset not found",
         }
@@ -75,18 +95,14 @@ class DatasetMetadataCreateServiceApi(DatasetApiResource):
     @service_api_ns.response(
         201, "Metadata created successfully", service_api_ns.models[DatasetMetadataResponse.__name__]
     )
-    @cloud_edition_billing_rate_limit_check("knowledge", "dataset")
-    def post(self, tenant_id, dataset_id: UUID):
+    @dataset_admission(rate_limit=True)
+    @metadata_errors
+    @model_validate(MetadataArgs)
+    def post(self, metadata_args: MetadataArgs, request_context: RequestContext, dataset_id: UUID):
         """Create metadata for a dataset."""
-        metadata_args = MetadataArgs.model_validate(service_api_ns.payload or {})
-
-        dataset_id_str = str(dataset_id)
-        dataset = DatasetService.get_dataset(dataset_id_str, db.session())
-        if dataset is None:
-            raise NotFound("Dataset not found.")
-        DatasetService.check_dataset_permission(dataset, current_user, db.session())
-
-        metadata = MetadataService.create_metadata(dataset_id_str, metadata_args, session=db.session())
+        metadata = application_services().knowledge.metadata.create_dataset_metadata(
+            request_context, str(dataset_id), metadata_args
+        )
         return dump_response(DatasetMetadataResponse, metadata), 201
 
     @service_api_ns.doc(
@@ -113,13 +129,11 @@ class DatasetMetadataCreateServiceApi(DatasetApiResource):
     @service_api_ns.response(
         200, "Metadata retrieved successfully", service_api_ns.models[DatasetMetadataListResponse.__name__]
     )
-    def get(self, tenant_id, dataset_id: UUID):
+    @dataset_admission()
+    @metadata_errors
+    def get(self, request_context: RequestContext, dataset_id: UUID):
         """Get all metadata for a dataset."""
-        dataset_id_str = str(dataset_id)
-        dataset = DatasetService.get_dataset(dataset_id_str, db.session())
-        if dataset is None:
-            raise NotFound("Dataset not found.")
-        metadata = MetadataService.get_dataset_metadatas(dataset, session=db.session())
+        metadata = application_services().knowledge.metadata.list_dataset_metadata(request_context, str(dataset_id))
         return dump_response(DatasetMetadataListResponse, metadata), 200
 
 
@@ -140,6 +154,7 @@ class DatasetMetadataServiceApi(DatasetApiResource):
     @service_api_ns.doc(
         responses={
             200: "Metadata updated successfully",
+            400: "Bad request - invalid or duplicate metadata name",
             401: "Unauthorized - invalid API token",
             404: "Dataset or metadata not found",
         }
@@ -147,20 +162,22 @@ class DatasetMetadataServiceApi(DatasetApiResource):
     @service_api_ns.response(
         200, "Metadata updated successfully", service_api_ns.models[DatasetMetadataResponse.__name__]
     )
-    @cloud_edition_billing_rate_limit_check("knowledge", "dataset")
-    def patch(self, tenant_id, dataset_id: UUID, metadata_id: UUID):
+    @dataset_admission(rate_limit=True)
+    @metadata_errors
+    @model_validate(MetadataUpdatePayload)
+    def patch(
+        self,
+        payload: MetadataUpdatePayload,
+        request_context: RequestContext,
+        dataset_id: UUID,
+        metadata_id: UUID,
+    ):
         """Update metadata name."""
-        payload = MetadataUpdatePayload.model_validate(service_api_ns.payload or {})
-
-        dataset_id_str = str(dataset_id)
-        metadata_id_str = str(metadata_id)
-        dataset = DatasetService.get_dataset(dataset_id_str, db.session())
-        if dataset is None:
-            raise NotFound("Dataset not found.")
-        DatasetService.check_dataset_permission(dataset, current_user, db.session())
-
-        metadata = MetadataService.update_metadata_name(
-            dataset_id_str, metadata_id_str, payload.name, session=db.session()
+        metadata = application_services().knowledge.metadata.rename_dataset_metadata(
+            request_context,
+            str(dataset_id),
+            str(metadata_id),
+            name=payload.name,
         )
         return dump_response(DatasetMetadataResponse, metadata), 200
 
@@ -186,17 +203,13 @@ class DatasetMetadataServiceApi(DatasetApiResource):
         }
     )
     @service_api_ns.response(204, "Metadata deleted successfully")
-    @cloud_edition_billing_rate_limit_check("knowledge", "dataset")
-    def delete(self, tenant_id, dataset_id: UUID, metadata_id: UUID):
+    @dataset_admission(rate_limit=True)
+    @metadata_errors
+    def delete(self, request_context: RequestContext, dataset_id: UUID, metadata_id: UUID):
         """Delete metadata."""
-        dataset_id_str = str(dataset_id)
-        metadata_id_str = str(metadata_id)
-        dataset = DatasetService.get_dataset(dataset_id_str, db.session())
-        if dataset is None:
-            raise NotFound("Dataset not found.")
-        DatasetService.check_dataset_permission(dataset, current_user, db.session())
-
-        MetadataService.delete_metadata(dataset_id_str, metadata_id_str, session=db.session())
+        application_services().knowledge.metadata.delete_dataset_metadata(
+            request_context, str(dataset_id), str(metadata_id)
+        )
         return "", 204
 
 
@@ -210,6 +223,7 @@ class DatasetMetadataBuiltInFieldServiceApi(DatasetApiResource):
         tags=["Metadata"],
         responses={
             200: "Built-in metadata fields.",
+            404: "`not_found` : Knowledge base not found.",
         },
     )
     @service_api_ns.doc("get_built_in_fields")
@@ -226,9 +240,13 @@ class DatasetMetadataBuiltInFieldServiceApi(DatasetApiResource):
         "Built-in fields retrieved successfully",
         service_api_ns.models[DatasetMetadataBuiltInFieldsResponse.__name__],
     )
-    def get(self, tenant_id, dataset_id: UUID):
+    @dataset_admission()
+    @metadata_errors
+    def get(self, request_context: RequestContext, dataset_id: UUID):
         """Get all built-in metadata fields."""
-        built_in_fields = MetadataService.get_built_in_fields()
+        built_in_fields = application_services().knowledge.metadata.list_dataset_built_in_fields(
+            request_context, str(dataset_id)
+        )
         return dump_response(DatasetMetadataBuiltInFieldsResponse, {"fields": built_in_fields}), 200
 
 
@@ -255,20 +273,20 @@ class DatasetMetadataBuiltInFieldActionServiceApi(DatasetApiResource):
     @service_api_ns.response(
         200, "Action completed successfully", service_api_ns.models[DatasetMetadataActionResponse.__name__]
     )
-    @cloud_edition_billing_rate_limit_check("knowledge", "dataset")
-    def post(self, tenant_id, dataset_id: UUID, action: Literal["enable", "disable"]):
+    @dataset_admission(rate_limit=True)
+    @metadata_errors
+    def post(
+        self,
+        request_context: RequestContext,
+        dataset_id: UUID,
+        action: str,
+    ):
         """Enable or disable built-in metadata field."""
-        dataset_id_str = str(dataset_id)
-        dataset = DatasetService.get_dataset(dataset_id_str, db.session())
-        if dataset is None:
-            raise NotFound("Dataset not found.")
-        DatasetService.check_dataset_permission(dataset, current_user, db.session())
-
-        match action:
-            case "enable":
-                MetadataService.enable_built_in_field(dataset, session=db.session())
-            case "disable":
-                MetadataService.disable_built_in_field(dataset, session=db.session())
+        application_services().knowledge.metadata.apply_dataset_built_in_field_action(
+            request_context,
+            str(dataset_id),
+            action=action,
+        )
         return dump_response(DatasetMetadataActionResponse, {"result": "success"}), 200
 
 
@@ -292,8 +310,9 @@ class DocumentMetadataEditServiceApi(DatasetApiResource):
     @service_api_ns.doc(
         responses={
             200: "Documents metadata updated successfully",
+            400: "Bad request - invalid or conflicting document metadata operation",
             401: "Unauthorized - invalid API token",
-            404: "Dataset not found",
+            404: "Dataset, document, or metadata not found",
         }
     )
     @service_api_ns.response(
@@ -301,17 +320,12 @@ class DocumentMetadataEditServiceApi(DatasetApiResource):
         "Documents metadata updated successfully",
         service_api_ns.models[DatasetMetadataActionResponse.__name__],
     )
-    @cloud_edition_billing_rate_limit_check("knowledge", "dataset")
-    def post(self, tenant_id, dataset_id: UUID):
+    @dataset_admission(rate_limit=True)
+    @metadata_errors
+    @model_validate(MetadataOperationData)
+    def post(self, metadata_args: MetadataOperationData, request_context: RequestContext, dataset_id: UUID):
         """Update metadata for multiple documents."""
-        dataset_id_str = str(dataset_id)
-        dataset = DatasetService.get_dataset(dataset_id_str, db.session())
-        if dataset is None:
-            raise NotFound("Dataset not found.")
-        DatasetService.check_dataset_permission(dataset, current_user, db.session())
-
-        metadata_args = MetadataOperationData.model_validate(service_api_ns.payload or {})
-
-        MetadataService.update_documents_metadata(dataset, metadata_args, session=db.session())
-
+        application_services().knowledge.metadata.update_dataset_documents_metadata(
+            request_context, str(dataset_id), metadata_args
+        )
         return dump_response(DatasetMetadataActionResponse, {"result": "success"}), 200

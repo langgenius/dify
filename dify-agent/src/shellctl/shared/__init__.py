@@ -2,7 +2,7 @@
 
 This package preserves the historical import surface while keeping the package
 root lazy. Lightweight callers can import concrete submodules such as
-`shared.runtime` without eagerly importing the pydantic schema layer, output
+`shared.runtime` without eagerly importing the pydantic schema layer, output,
 or helpers outside the shared compatibility surface.
 """
 
@@ -31,6 +31,9 @@ if TYPE_CHECKING:
         MAX_LIST_LIMIT,
         MAX_OUTPUT_LIMIT_BYTES,
         MAX_WAIT_TIMEOUT_SECONDS,
+        SHELL_TOOL_HARD_TIMEOUT_SECONDS,
+        SHELL_TOOL_HTTP_TIMEOUT_GRACE_SECONDS,
+        SHELL_TOOL_TIMEOUT_WITH_HTTP_GRACE_SECONDS,
         SESSION_NAME_PREFIX,
     )
     from shellctl.shared.output import (
@@ -51,12 +54,14 @@ if TYPE_CHECKING:
     )
     from shellctl.shared.schemas import (
         TERMINAL_JOB_STATUSES,
+        CreateTunnelResponse,
         DeleteJobResponse,
         ErrorDetail,
         ErrorResponse,
         HealthResponse,
         InputJobRequest,
         JobInfo,
+        JobMode,
         JobResult,
         JobStatusName,
         JobStatusView,
@@ -87,14 +92,19 @@ __all__ = [
     "MAX_LIST_LIMIT",
     "MAX_OUTPUT_LIMIT_BYTES",
     "MAX_WAIT_TIMEOUT_SECONDS",
+    "SHELL_TOOL_HARD_TIMEOUT_SECONDS",
+    "SHELL_TOOL_HTTP_TIMEOUT_GRACE_SECONDS",
+    "SHELL_TOOL_TIMEOUT_WITH_HTTP_GRACE_SECONDS",
     "SESSION_NAME_PREFIX",
     "TERMINAL_JOB_STATUSES",
+    "CreateTunnelResponse",
     "DeleteJobResponse",
     "ErrorDetail",
     "ErrorResponse",
     "HealthResponse",
     "InputJobRequest",
     "JobInfo",
+    "JobMode",
     "JobResult",
     "JobStatusName",
     "JobStatusView",
@@ -137,6 +147,9 @@ _EXPORTS = {
     "MAX_LIST_LIMIT": "shellctl.shared.constants",
     "MAX_OUTPUT_LIMIT_BYTES": "shellctl.shared.constants",
     "MAX_WAIT_TIMEOUT_SECONDS": "shellctl.shared.constants",
+    "SHELL_TOOL_HARD_TIMEOUT_SECONDS": "shellctl.shared.constants",
+    "SHELL_TOOL_HTTP_TIMEOUT_GRACE_SECONDS": "shellctl.shared.constants",
+    "SHELL_TOOL_TIMEOUT_WITH_HTTP_GRACE_SECONDS": "shellctl.shared.constants",
     "SESSION_NAME_PREFIX": "shellctl.shared.constants",
     "OutputWindow": "shellctl.shared.output",
     "read_output_window": "shellctl.shared.output",
@@ -151,12 +164,14 @@ _EXPORTS = {
     "parse_timestamp": "shellctl.shared.runtime",
     "utc_now": "shellctl.shared.runtime",
     "TERMINAL_JOB_STATUSES": "shellctl.shared.schemas",
+    "CreateTunnelResponse": "shellctl.shared.schemas",
     "DeleteJobResponse": "shellctl.shared.schemas",
     "ErrorDetail": "shellctl.shared.schemas",
     "ErrorResponse": "shellctl.shared.schemas",
     "HealthResponse": "shellctl.shared.schemas",
     "InputJobRequest": "shellctl.shared.schemas",
     "JobInfo": "shellctl.shared.schemas",
+    "JobMode": "shellctl.shared.schemas",
     "JobResult": "shellctl.shared.schemas",
     "JobStatusName": "shellctl.shared.schemas",
     "JobStatusView": "shellctl.shared.schemas",
@@ -173,7 +188,7 @@ def __getattr__(name: str) -> Any:
     if name not in _EXPORTS:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     module = import_module(_EXPORTS[name])
-    value = getattr(module, name)  # noqa: no-new-getattr lazy export proxy
+    value = getattr(module, name)  # guard-ignore: no-new-getattr -- lazy export proxy
     globals()[name] = value
     return value
 
