@@ -3,7 +3,7 @@ import type {
   KnowledgeAgentMineResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { consoleClient } from '@dify/web-sdk/console'
-import { createHttpError, renderWithConsoleQuery } from '@dify/web-sdk/testing'
+import { createHttpError, renderWithConsoleQuery } from '@dify/web-test-utils'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { McpConnectorButton } from '../mcp-connector-panel'

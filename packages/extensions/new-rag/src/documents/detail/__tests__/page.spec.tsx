@@ -28,7 +28,7 @@ import {
   QueryTestingAdapter,
   renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
   seedFeatures,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { act, fireEvent, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import copy from 'copy-to-clipboard'

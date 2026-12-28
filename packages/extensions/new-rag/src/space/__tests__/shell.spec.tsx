@@ -11,7 +11,7 @@ import {
   createRouterTestRenderer,
   createTestNavigation,
   renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { KnowledgeSpaceShell } from '../shell'

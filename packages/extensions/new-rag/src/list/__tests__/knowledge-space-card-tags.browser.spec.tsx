@@ -7,7 +7,7 @@ import {
   createConsoleQueryWrapper,
   createDeferred,
   setupFakeApi,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { useQuery } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'

@@ -2,7 +2,7 @@ import type { KnowledgeFsLogicalDocumentListResponse } from '@dify/contracts/api
 import type { consoleClient } from '@dify/web-sdk/console'
 import type { DocumentFilter } from '../query-state'
 import { zKnowledgeFsLogicalDocumentListResponse } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
-import { createConsoleQueryWrapper, createDeferred } from '@dify/web-sdk/testing'
+import { createConsoleQueryWrapper, createDeferred } from '@dify/web-test-utils'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { logicalDocumentsInfiniteOptions } from '../queries'

@@ -177,15 +177,15 @@ export default defineConfig(({ mode }) => {
           find: '@dify/web-sdk/contracts',
           replacement: path.join(repoRoot, 'packages/web-sdk/src/contracts.ts'),
         },
+        { find: '@dify/web-sdk', replacement: path.join(projectRoot, 'sdk') },
         {
-          find: '@dify/web-sdk/testing-browser',
+          find: '@dify/web-test-utils/browser',
           replacement: path.join(projectRoot, 'test/sdk-testing-browser.ts'),
         },
         {
-          find: '@dify/web-sdk/testing',
+          find: '@dify/web-test-utils',
           replacement: path.join(projectRoot, 'test/sdk-testing.ts'),
         },
-        { find: '@dify/web-sdk', replacement: path.join(projectRoot, 'sdk') },
       ],
     },
     ...(!isTest

@@ -1,5 +1,5 @@
 import type { NewKnowledgeStartMode } from '../../routes'
-import { createConsoleQueryWrapper, QueryTestingAdapter } from '@dify/web-sdk/testing'
+import { createConsoleQueryWrapper, QueryTestingAdapter } from '@dify/web-test-utils'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'

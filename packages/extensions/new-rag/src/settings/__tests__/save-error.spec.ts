@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { settings } from '@dify/contracts/api/console/knowledge-fs/orpc.gen'
-import { createHttpError, validateDefinedErrors } from '@dify/web-sdk/testing'
+import { createHttpError, validateDefinedErrors } from '@dify/web-test-utils'
 import { settingsSaveErrorMessageKey } from '../save-error'
 
 describe('settings save error messages', () => {

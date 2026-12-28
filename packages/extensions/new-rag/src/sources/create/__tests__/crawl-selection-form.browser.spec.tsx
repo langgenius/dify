@@ -2,7 +2,7 @@ import type {
   KnowledgeFsSettingsResponse,
   KnowledgeFsSourceWorkflowResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
-import type { TestNavigation } from '@dify/web-sdk/testing'
+import type { TestNavigation } from '@dify/web-test-utils'
 import type { SyncPolicyValue } from '../../setup/sync-policy-field'
 import type { Source, SourceWorkflowRun } from '../../source-models'
 import {
@@ -14,7 +14,7 @@ import {
   createErrorToastCaches,
   createTestNavigation,
   setupFakeApi,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'

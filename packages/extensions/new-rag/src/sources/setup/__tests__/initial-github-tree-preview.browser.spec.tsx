@@ -1,6 +1,6 @@
 import knowledgeSourcesEn from '@dify-ext/new-rag/locales/en-US/knowledge-sources.json'
 import knowledgeSourcesZh from '@dify-ext/new-rag/locales/zh-Hans/knowledge-sources.json'
-import { apiError, setupFakeApi } from '@dify/web-sdk/testing'
+import { apiError, setupFakeApi } from '@dify/web-test-utils'
 import {
   commonEnMessages as commonEn,
   commonZhHansMessages as commonZh,
@@ -8,7 +8,7 @@ import {
   knowledgeSpaceZhHansMessages as knowledgeSpaceZh,
   requestErrorsEnMessages as requestErrorsEn,
   requestErrorsZhHansMessages as requestErrorsZh,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils/browser'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'

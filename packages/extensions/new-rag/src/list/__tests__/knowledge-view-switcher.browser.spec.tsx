@@ -1,4 +1,4 @@
-import { createConsoleQueryWrapper, guardUnexpectedFetch } from '@dify/web-sdk/testing'
+import { createConsoleQueryWrapper, guardUnexpectedFetch } from '@dify/web-test-utils'
 import { DirectionProvider } from '@langgenius/dify-ui/direction-provider'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'

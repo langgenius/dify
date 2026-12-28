@@ -4,7 +4,7 @@ import {
   createHttpError,
   createQueryClientWrapper,
   createTestQueryClient,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { ORPCError } from '@orpc/client'
 import { act, render as RTLRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

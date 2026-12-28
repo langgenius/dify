@@ -3,7 +3,7 @@ import {
   createHttpError,
   KnowledgeSpaceTestProvider,
   renderWithConsoleQuery,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

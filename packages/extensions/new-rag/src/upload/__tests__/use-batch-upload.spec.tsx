@@ -1,4 +1,4 @@
-import { renderHookWithConsoleQuery } from '@dify/web-sdk/testing'
+import { renderHookWithConsoleQuery } from '@dify/web-test-utils'
 import { act, waitFor } from '@testing-library/react'
 import { useKnowledgeBatchUpload } from '../use-batch-upload'
 

@@ -6,7 +6,7 @@ import type {
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { RagPipelineDatasourceProviderResponse } from '@dify/contracts/api/console/rag/types.gen'
 import type { Source } from '../source-models'
-import { apiError, installFakeApi, pendingResponse } from '@dify/web-sdk/testing'
+import { apiError, installFakeApi, pendingResponse } from '@dify/web-test-utils'
 import { onTestFinished, vi } from 'vite-plus/test'
 import { sourceApiResponse } from './source-api-fixture'
 import { source, sourceConnectionResponse, workflow } from './source-fixtures'

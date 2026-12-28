@@ -30,7 +30,7 @@ import {
   renderWithConsoleQuery as renderConsoleWithoutRouter,
   seedModelProviderQueries,
   validateDefinedErrors,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { useQuery } from '@tanstack/react-query'
 import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

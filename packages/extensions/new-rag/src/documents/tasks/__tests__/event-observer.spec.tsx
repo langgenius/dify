@@ -1,4 +1,4 @@
-import { createHttpError } from '@dify/web-sdk/testing'
+import { createHttpError } from '@dify/web-test-utils'
 import { act, render } from '@testing-library/react'
 import { getDefaultStore } from 'jotai/vanilla'
 import { documentsKnowledgeSpaceIdAtom } from '../../state/inputs'

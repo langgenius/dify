@@ -2,7 +2,7 @@ import {
   createConsoleQueryWrapper,
   renderConsole as render,
   seedFeatures,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import EducationApplyRoute from '../application-entry'

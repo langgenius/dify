@@ -6,8 +6,8 @@ import {
   guardUnexpectedFetch,
   installFakeApi,
   TEST_DATASET_ID,
-} from '@dify/web-sdk/testing'
-import { renderWithRouter as render } from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils'
+import { renderWithRouter as render } from '@dify/web-test-utils/browser'
 import { userEvent } from 'vite-plus/test/browser'
 import { KnowledgeSpaceCard } from '../knowledge-space-card'
 

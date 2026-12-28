@@ -1,4 +1,4 @@
-import { createHttpError } from '@dify/web-sdk/testing'
+import { createHttpError } from '@dify/web-test-utils'
 import { act, renderHook } from '@testing-library/react'
 import { createAuxiliaryTaskReadGuard, useAuxiliaryTaskReadGuard } from '../auxiliary-read-guard'
 

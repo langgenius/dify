@@ -10,8 +10,8 @@ import {
   route,
   seedFeatures,
   createOverviewTask as task,
-} from '@dify/web-sdk/testing'
-import { renderWithRouter as render } from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils'
+import { renderWithRouter as render } from '@dify/web-test-utils/browser'
 import { QueryObserver } from '@tanstack/react-query'
 import { page } from 'vite-plus/test/browser'
 import { OverviewActivity } from '../overview-activity'
