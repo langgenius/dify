@@ -893,7 +893,7 @@ export const zDslCheckPayload = z.object({
 /**
  * DslImportWarning
  *
- * Portable DSL reference that could not be restored in the target workspace.
+ * Something an import could not carry over as written, such as a reference missing in the target workspace.
  */
 export const zDslImportWarning = z.object({
   code: z.string(),
@@ -934,11 +934,7 @@ export const zEnvVariableListResponse = z.object({
 /**
  * EnvVariableValueType
  *
- * Value types the draft environment-variable ``set`` op accepts.
- *
- * A curated subset of ``SegmentType``: what the console's environment-variable editor
- * allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py).
- * Members reference ``SegmentType.*.value`` so the subset relationship is type-checked.
+ * Value types a draft environment variable can hold.
  */
 export const zEnvVariableValueType = z.enum(['number', 'secret', 'string'])
 
@@ -1160,6 +1156,18 @@ export const zAlreadySubmittedError = zErrorBody.and(
 )
 
 /**
+ * BadRequestError
+ *
+ * An Agent referenced by this configuration is unavailable. Fix the references before publishing.
+ */
+export const zBadRequestError = zErrorBody.and(
+  z.object({
+    code: z.literal('bad_request'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * ExpiredError
  */
 export const zExpiredError = zErrorBody.and(
@@ -1229,6 +1237,18 @@ export const zImport = z.object({
   status: zImportStatus,
   warnings: z.array(zDslImportWarning).optional(),
 })
+
+/**
+ * InternalServerError
+ *
+ * Call Agent check incomplete. Try again before publishing.
+ */
+export const zInternalServerError = zErrorBody.and(
+  z.object({
+    code: z.literal('internal_server_error'),
+    status: z.literal(503),
+  }),
+)
 
 /**
  * InvalidInputError
@@ -1709,7 +1729,7 @@ export const zMemberInvitePayload = z.object({
  */
 export const zMemberInviteResponse = z.object({
   email: z.string(),
-  invite_url: z.string(),
+  invite_url: z.string().nullable(),
   member_id: z.string(),
   result: z.literal('success').optional().default('success'),
   role: z.string(),
@@ -2009,8 +2029,12 @@ export const zNodeTypeListResponse = z.object({
  * OpenApiErrorCode
  */
 export const zOpenApiErrorCode = z.enum([
+  'agent_access_disabled',
   'agent_not_published',
+  'app_deploy_unavailable',
+  'app_in_use',
   'app_mode_mismatch',
+  'app_not_published',
   'app_unavailable',
   'bad_gateway',
   'bad_request',
@@ -2038,6 +2062,7 @@ export const zOpenApiErrorCode = z.enum([
   'invalid_param',
   'job_not_found',
   'job_not_supported',
+  'knowledge_base_agent_access_blocked',
   'knowledge_fs_access_denied',
   'knowledge_fs_conflict',
   'knowledge_fs_invalid_request',
@@ -2141,18 +2166,6 @@ export const zPaidPlanRequiredError = zErrorBody.and(
     status: z.literal(403),
   }),
 )
-
-/**
- * PermittedExternalAppsListResponse
- */
-export const zPermittedExternalAppsListResponse = z.object({
-  data: z.array(zAppListRow),
-  has_more: z.boolean(),
-  hints: z.array(zHint).optional(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
-})
 
 /**
  * PluginCategory
@@ -2271,11 +2284,25 @@ export const zPluginParameterAutoGenerate = z.object({
 })
 
 /**
+ * PluginParameterShowOnCondition
+ *
+ * YAML ``show_on`` entry: AND-joined sibling parameter visibility.
+ *
+ * The field (or select option) is shown only when every listed sibling's
+ * configured value equals the given string literal.
+ */
+export const zPluginParameterShowOnCondition = z.object({
+  value: z.string(),
+  variable: z.string(),
+})
+
+/**
  * PluginParameterOption
  */
 export const zPluginParameterOption = z.object({
   icon: z.string().nullish(),
   label: zI18nObject,
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   value: z.string(),
 })
 
@@ -2673,17 +2700,7 @@ export const zSubjectType = z.enum(['account', 'external_sso', 'resource_access'
 /**
  * SupportedAppType
  *
- * App types the ``app`` usage face (``get app``) lists and filters.
- *
- * A curated subset of :class:`AppMode`: the real, user-facing app categories.
- * Excludes runtime-only mode tags that are not standalone apps
- * (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the
- * roster-owned ``agent`` type (surfaced through the roster, not this list).
- *
- * Members reference ``AppMode.*.value`` so the subset relationship is
- * type-checked: dropping a member from ``AppMode`` breaks this at import.
- * This is the single source for the listable set — params, filters, and the
- * generated CLI whitelist all derive from it.
+ * App types you can list and filter by.
  */
 export const zSupportedAppType = z.enum([
   'advanced-chat',
@@ -2704,18 +2721,6 @@ export const zAppListQuery = z.object({
   name: z.string().max(200).nullish(),
   page: z.int().gte(1).optional().default(1),
   workspace_id: z.uuid().nullish(),
-})
-
-/**
- * PermittedExternalAppsListQuery
- *
- * Strict (extra='forbid').
- */
-export const zPermittedExternalAppsListQuery = z.object({
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  mode: zSupportedAppType.nullish(),
-  name: z.string().max(200).nullish(),
-  page: z.int().gte(1).optional().default(1),
 })
 
 /**
@@ -2895,6 +2900,7 @@ export const zToolParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zToolParameterType,
 })
@@ -4497,31 +4503,6 @@ export const zPostOauthDeviceTokenBody = zDevicePollRequest
  * Device token
  */
 export const zPostOauthDeviceTokenResponse = zDeviceTokenResponse
-
-export const zGetPermittedExternalAppsQuery = z.object({
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']).optional(),
-  name: z.string().max(200).optional(),
-  page: z.int().gte(1).optional().default(1),
-})
-
-/**
- * Permitted external apps list
- */
-export const zGetPermittedExternalAppsResponse = zPermittedExternalAppsListResponse
-
-export const zGetPermittedExternalAppsByAppIdPath = z.object({
-  app_id: z.string(),
-})
-
-export const zGetPermittedExternalAppsByAppIdQuery = z.object({
-  fields: z.string().optional(),
-})
-
-/**
- * Permitted external app description
- */
-export const zGetPermittedExternalAppsByAppIdResponse = zAppDescribeResponse
 
 export const zPostTransfersBody = zUploadPreparePayload
 

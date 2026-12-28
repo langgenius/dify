@@ -1,5 +1,4 @@
 import type { ProcessRuleResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { indexMethodIcon, retrievalIcon } from '@/app/components/datasets/create/icons'
 import FieldInfo from '@/app/components/datasets/documents/detail/metadata/components/field-info'
@@ -20,26 +19,23 @@ const RuleDetail = ({ sourceData, indexingType, retrievalMethod }: RuleDetailPro
     'datasetSettings',
   ])
 
-  const getValue = useCallback(
-    (field: string) => {
-      let value = '-'
-      switch (field) {
-        case 'mode':
-          value = !sourceData?.mode
-            ? value
-            : sourceData.mode === ProcessMode.general
-              ? (t(($) => $['embedding.custom'], { ns: 'datasetDocuments' }) as string)
-              : `${t(($) => $['embedding.hierarchical'], { ns: 'datasetDocuments' })} · ${
-                  sourceData?.rules?.parent_mode === 'paragraph'
-                    ? t(($) => $['parentMode.paragraph'], { ns: 'dataset' })
-                    : t(($) => $['parentMode.fullDoc'], { ns: 'dataset' })
-                }`
-          break
-      }
-      return value
-    },
-    [sourceData, t],
-  )
+  const getValue = (field: string) => {
+    let value = '-'
+    switch (field) {
+      case 'mode':
+        value = !sourceData?.mode
+          ? value
+          : sourceData.mode === ProcessMode.general
+            ? (t(($) => $['embedding.custom'], { ns: 'datasetDocuments' }) as string)
+            : `${t(($) => $['embedding.hierarchical'], { ns: 'datasetDocuments' })} · ${
+                sourceData?.rules?.parent_mode === 'paragraph'
+                  ? t(($) => $['parentMode.paragraph'], { ns: 'dataset' })
+                  : t(($) => $['parentMode.fullDoc'], { ns: 'dataset' })
+              }`
+        break
+    }
+    return value
+  }
 
   return (
     <div className="flex flex-col gap-1" data-testid="rule-detail">
@@ -95,4 +91,4 @@ const RuleDetail = ({ sourceData, indexingType, retrievalMethod }: RuleDetailPro
   )
 }
 
-export default memo(RuleDetail)
+export default RuleDetail

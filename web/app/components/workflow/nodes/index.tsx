@@ -35,7 +35,7 @@ const NodeContent = (props: NodeProps) => {
 
   return (
     <BaseNode id={props.id} data={props.data}>
-      <NodeComponent />
+      <NodeComponent id={props.id} data={nodeData} />
     </BaseNode>
   )
 }

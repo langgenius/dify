@@ -3,28 +3,26 @@ import { act, fireEvent, screen } from '@testing-library/react'
 import { getInitialCompletionLogListQueryOptions } from '@/app/components/app/log/list-query'
 import { getInitialWorkflowLogListQueryOptions } from '@/app/components/app/workflow-log/list-query'
 import { APP_PAGE_LIMIT } from '@/config'
-import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
-import { renderWithConsoleQuery, seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
+import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissions'
 import { createAccessPolicyFixture } from '@/test/fixtures/access-policy'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { AppACLPermission } from '@/utils/permission'
 import AppDetailSection from '../app-detail-section'
 
-const navigationState = vi.hoisted(() => ({
-  pathname: '/app/app-1/overview',
-}))
-
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  usePathname: () => navigationState.pathname,
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-}))
+const testNavigation = createTestNavigation({ url: '/app/app-1/overview' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const api = vi.hoisted(() => ({
   workflowLogs: vi.fn(),
@@ -71,7 +69,7 @@ function renderAppDetailSection({
   enableAppDeploy?: boolean
   workflow?: AppDetailWithSite['workflow']
 } = {}) {
-  navigationState.pathname = pathname
+  testNavigation.navigate(pathname)
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient, { id: 'user-1', timezone: 'Asia/Shanghai' })
   seedSystemFeatures(queryClient, {
@@ -195,7 +193,7 @@ describe('AppDetailSection intent prefetching (workflow, deploy, access-config, 
 
       fireEvent.focus(promptEngLink)
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
+        await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
       })
       expect(api.publishWorkflow).toHaveBeenCalledTimes(1)
       expect(queryClient.getQueryData(appWorkflowQueryOptions('app-1').queryKey)).toMatchObject({
@@ -204,7 +202,7 @@ describe('AppDetailSection intent prefetching (workflow, deploy, access-config, 
 
       fireEvent.focus(deployLink)
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
+        await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
       })
       expect(api.listEnvironments).toHaveBeenCalledTimes(1)
       expect(api.listDeployments).toHaveBeenCalledTimes(1)
@@ -261,7 +259,7 @@ describe('AppDetailSection intent prefetching (workflow, deploy, access-config, 
 
       fireEvent.focus(logsLink)
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
+        await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
       })
       expect(api.completionLogs).toHaveBeenCalledTimes(1)
       expect(api.annotationsCount).toHaveBeenCalledTimes(1)

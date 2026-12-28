@@ -440,7 +440,7 @@ def test_a_401_from_the_op_raises_unauthenticated_with_its_headers() -> None:
 
 @pytest.mark.usefixtures("admitted_bearer", "in_request")
 def test_an_unsafe_path_value_is_a_tool_error() -> None:
-    result = _run(CallTool.READ, {"op": "describe.workspace", "input": {"workspace_id": "a/b"}})
+    result = _run(CallTool.READ, {"op": "describe.workspace", "input": {"workspace_id": "a#b"}})
 
     assert result.isError is True
     assert "workspace_id" in _text(result)

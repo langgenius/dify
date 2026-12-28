@@ -8,7 +8,7 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.openapi.auth.context import Caller, Context, RouteContractError
 from extensions.ext_application_services import application_services
-from models.account import Account, AccountStatus, Tenant, TenantAccountRole, TenantStatus
+from models.account import Account, Tenant, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import App, EndUser
 from services.app_service import AppService
@@ -20,6 +20,7 @@ class PathParam(StrEnum):
     APP_ID = "app_id"
     WORKSPACE_ID = "workspace_id"
     FORM_TOKEN = "form_token"
+    KNOWLEDGE_SPACE_ID = "knowledge_space_id"
 
 
 def route_has_app(ctx: Context) -> bool:
@@ -84,7 +85,7 @@ def load_workspace_role(ctx: Context) -> TenantAccountRole:
     return ctx._workspace_role
 
 
-def _path_param(ctx: Context, name: str) -> str:
+def load_path_param(ctx: Context, name: PathParam) -> str:
     try:
         return ctx.view_args[name]
     except KeyError as caught_error:
@@ -94,7 +95,7 @@ def _path_param(ctx: Context, name: str) -> str:
 
 
 def _fetch_app(ctx: Context) -> App:
-    raw = _path_param(ctx, PathParam.APP_ID)
+    raw = load_path_param(ctx, PathParam.APP_ID)
     try:
         # Canonical dashed form, so a bare-hex path parameter names the same app.
         app_id = str(uuid.UUID(raw))
@@ -141,7 +142,7 @@ def _workspace_from_request(ctx: Context) -> Tenant:
 def _fetch_workspace_role(ctx: Context) -> TenantAccountRole:
     workspace = load_workspace(ctx)
     caller = load_caller(ctx)
-    if not isinstance(caller, Account) or caller.status != AccountStatus.ACTIVE:
+    if not isinstance(caller, Account):
         raise NotFound("workspace not found")
     role = application_services().workspaces.members.get_role(str(workspace.id), str(ctx.subject.account_id))
     if role is None:

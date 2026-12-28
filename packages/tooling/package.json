@@ -36,7 +36,6 @@
     "eslint-plugin-pnpm": "catalog:",
     "eslint-plugin-regexp": "catalog:",
     "eslint-plugin-yml": "catalog:",
-    "tsrs": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },

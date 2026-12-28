@@ -129,10 +129,6 @@ class AppListResponse(PaginationEnvelope[AppListRow]):
     pass
 
 
-class PermittedExternalAppsListResponse(PaginationEnvelope[AppListRow]):
-    pass
-
-
 class AppInfo(BaseModel):
     id: str
     name: str
@@ -347,13 +343,16 @@ class AppDescribeQuery(BaseModel):
         return members
 
 
+AppTypeFilter = Annotated[SupportedAppType | None, Field(description="Only list apps of this type")]
+
+
 class AppListQuery(PageQuery):
     """mode is a closed enum of listable app types."""
 
     workspace_id: UUIDStr | None = Field(
         None, description="Only the apps of this workspace; leave it out to list the apps of every workspace"
     )
-    mode: SupportedAppType | None = None
+    mode: AppTypeFilter = None
     name: str | None = Field(
         None,
         max_length=200,
@@ -532,15 +531,6 @@ class DeviceMutateRequest(BaseModel):
     user_code: str
 
 
-class PermittedExternalAppsListQuery(PageQuery):
-    """Strict (extra='forbid')."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    mode: SupportedAppType | None = None
-    name: str | None = Field(None, max_length=200)
-
-
 # Closed enum for invite/update-role payloads. Owner is intentionally not
 # assignable through these endpoints — ownership transfer goes through the
 # console's three-step email-verification flow.
@@ -584,7 +574,7 @@ class MemberInviteResponse(BaseModel):
     email: str
     role: str
     member_id: str
-    invite_url: str
+    invite_url: str | None = Field(description="Null when the account joined at once and needs no link")
     tenant_id: str
 
 
@@ -911,13 +901,11 @@ class EnvVariableListResponse(BaseModel):
     data: list[EnvVariableRow]
 
 
+# The class docstring is published as the API schema description, so developer notes stay in comments.
+# A subset of SegmentType: what the console's environment-variable editor allows
+# (ENVIRONMENT_VARIABLE_SUPPORTED_TYPES in controllers/console/app/workflow.py).
 class EnvVariableValueType(StrEnum):
-    """Value types the draft environment-variable ``set`` op accepts.
-
-    A curated subset of ``SegmentType``: what the console's environment-variable editor
-    allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py).
-    Members reference ``SegmentType.*.value`` so the subset relationship is type-checked.
-    """
+    """Value types a draft environment variable can hold."""
 
     STRING = SegmentType.STRING.value
     NUMBER = SegmentType.NUMBER.value
@@ -1040,7 +1028,11 @@ class NodeRunPayload(BaseModel):
 
     inputs: dict[str, Any] = Field(
         default_factory=dict,
-        description="Overrides for what the last draft run saved, keyed by variable reference such as #llm.text#",
+        description="Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its "
+        "type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local "
+        "variable name such as arg1 for a template transform. An input the node does not read, or an environment "
+        "variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not "
+        "checked.",
     )
     files: UploadParts | None = Field(
         default=None,
@@ -1049,7 +1041,10 @@ class NodeRunPayload(BaseModel):
 
 
 class AdvancedChatNodeRunPayload(NodeRunPayload):
-    query: str = Field(default="", description="The user message the node sees as sys.query")
+    query: str = Field(
+        default="",
+        description="The user message the node sees as sys.query.",
+    )
 
 
 class WebApp(BaseModel):

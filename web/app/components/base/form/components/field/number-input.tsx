@@ -29,7 +29,7 @@ type NumberInputFieldProps = {
   NumberFieldProps,
   'children' | 'className' | 'id' | 'value' | 'defaultValue' | 'onValueChange'
 > &
-  Omit<NumberFieldInputProps, 'children' | 'size' | 'onBlur' | 'className' | 'onChange'>
+  Omit<NumberFieldInputProps, 'children' | 'onBlur' | 'className' | 'onChange'>
 
 const NumberInputField = ({
   label,
@@ -73,14 +73,13 @@ const NumberInputField = ({
           <NumberFieldInput
             id={field.name}
             {...inputProps}
-            size={size}
             className={inputClassName}
             onBlur={field.handleBlur}
           />
-          {Boolean(unit) && <NumberFieldUnit size={size}>{unit}</NumberFieldUnit>}
+          {Boolean(unit) && <NumberFieldUnit>{unit}</NumberFieldUnit>}
           <NumberFieldControls>
-            <NumberFieldIncrement size={size} />
-            <NumberFieldDecrement size={size} />
+            <NumberFieldIncrement />
+            <NumberFieldDecrement />
           </NumberFieldControls>
         </NumberFieldGroup>
       </NumberField>

@@ -1,7 +1,5 @@
-'use client'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FieldCollapse } from './collapse'
 import TreeIndentLine from './variable/object-child-tree-panel/tree-indent-line'
@@ -82,4 +80,4 @@ export const VarItem = ({ name, type, description, subItems, isIndent }: VarItem
     </div>
   )
 }
-export default memo(OutputVars)
+export default OutputVars
