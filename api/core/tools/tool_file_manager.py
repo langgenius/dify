@@ -4,7 +4,10 @@ import hmac
 import logging
 import os
 import time
+import urllib.parse
 from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from mimetypes import guess_extension, guess_type
 from uuid import uuid4
 
@@ -13,20 +16,53 @@ from sqlalchemy import select
 
 from configs import dify_config
 from core.db.session_factory import session_factory
-from core.helper import ssrf_proxy
+from core.file import remote_fetcher
 from core.workflow.file_reference import build_file_reference
 from extensions.ext_storage import storage
 from graphon.file import File, FileTransferMethod, get_file_type_by_mime_type
+
+# init tool_file_parser
+from graphon.file.tool_file_parser import set_tool_file_manager_factory
 from models.model import MessageFile
 from models.tools import ToolFile
 
 logger = logging.getLogger(__name__)
 
 
+_producer: ContextVar[tuple[str, str, str] | None] = ContextVar("agent_tool_file_producer", default=None)
+
+
+@contextmanager
+def bind_agent_tool_file_producer(tenant_id: str, user_id: str, run_id: str) -> Generator[None]:
+    """Mark new ToolFiles created by this already authorized operation."""
+    token = _producer.set((tenant_id, user_id, run_id))
+    try:
+        yield
+    finally:
+        _producer.reset(token)
+
+
+def _agent_producer(tenant_id: str, user_id: str) -> str | None:
+    """Keep new provenance on bytes owned by the verified tool invocation actor."""
+    producer = _producer.get()
+    return producer[2] if producer is not None and producer[:2] == (tenant_id, user_id) else None
+
+
+def _file_origin(url: str) -> str | None:
+    """Record the origin of a managed file without retaining signed URL credentials."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme in ("http", "https") and parsed.hostname:
+            return f"{parsed.scheme}://{parsed.netloc.rsplit('@', 1)[-1]}"
+    except ValueError:
+        return None
+    return None
+
+
 class ToolFileManager:
     @staticmethod
     def _build_graph_file_reference(tool_file: ToolFile) -> File:
-        extension = guess_extension(tool_file.mimetype) or ".bin"
+        extension = resolve_extension(filename=tool_file.name, mimetype=tool_file.mimetype)
         return File(
             file_type=get_file_type_by_mime_type(tool_file.mimetype),
             transfer_method=FileTransferMethod.TOOL_FILE,
@@ -51,28 +87,14 @@ class ToolFileManager:
         timestamp = str(int(time.time()))
         nonce = os.urandom(16).hex()
         data_to_sign = f"file-preview|{tool_file_id}|{timestamp}|{nonce}"
-        secret_key = dify_config.SECRET_KEY.encode() if dify_config.SECRET_KEY else b""
-        sign = hmac.new(secret_key, data_to_sign.encode(), hashlib.sha256).digest()
+        sign = hmac.new(
+            dify_config.SECRET_KEY.encode(),
+            data_to_sign.encode(),
+            hashlib.sha256,
+        ).digest()
         encoded_sign = base64.urlsafe_b64encode(sign).decode()
 
         return f"{file_preview_url}?timestamp={timestamp}&nonce={nonce}&sign={encoded_sign}"
-
-    @staticmethod
-    def verify_file(file_id: str, timestamp: str, nonce: str, sign: str) -> bool:
-        """
-        verify signature
-        """
-        data_to_sign = f"file-preview|{file_id}|{timestamp}|{nonce}"
-        secret_key = dify_config.SECRET_KEY.encode() if dify_config.SECRET_KEY else b""
-        recalculated_sign = hmac.new(secret_key, data_to_sign.encode(), hashlib.sha256).digest()
-        recalculated_encoded_sign = base64.urlsafe_b64encode(recalculated_sign).decode()
-
-        # verify signature
-        if sign != recalculated_encoded_sign:
-            return False
-
-        current_time = int(time.time())
-        return current_time - int(timestamp) <= dify_config.FILES_ACCESS_TIMEOUT
 
     def create_file_by_raw(
         self,
@@ -84,7 +106,7 @@ class ToolFileManager:
         mimetype: str,
         filename: str | None = None,
     ) -> ToolFile:
-        extension = guess_extension(mimetype) or ".bin"
+        extension = resolve_extension(filename=filename, mimetype=mimetype)
         unique_name = uuid4().hex
         unique_filename = f"{unique_name}{extension}"
         # default just as before
@@ -106,6 +128,7 @@ class ToolFileManager:
                 name=present_filename,
                 size=len(file_binary),
                 original_url=None,
+                agent_run_id=_agent_producer(tenant_id, user_id),
             )
 
             session.add(tool_file)
@@ -123,22 +146,24 @@ class ToolFileManager:
     ) -> ToolFile:
         # try to download image
         try:
-            response = ssrf_proxy.get(file_url)
+            response = remote_fetcher.make_request("GET", file_url)
             response.raise_for_status()
             blob = response.content
-        except httpx.TimeoutException:
-            raise ValueError(f"timeout when downloading file from {file_url}")
+        except httpx.TimeoutException as caught_error:
+            raise ValueError(f"timeout when downloading file from {file_url}") from caught_error
 
         mimetype = (
             guess_type(file_url)[0]
             or response.headers.get("Content-Type", "").split(";")[0].strip()
             or "application/octet-stream"
         )
-        extension = guess_extension(mimetype) or ".bin"
+        url_filename = os.path.basename(urllib.parse.urlparse(file_url).path)
+        extension = resolve_extension(filename=url_filename, mimetype=mimetype)
         unique_name = uuid4().hex
         filename = f"{unique_name}{extension}"
         filepath = f"tools/{tenant_id}/{filename}"
         storage.save(filepath, blob)
+        producer_id = _agent_producer(tenant_id, user_id)
         with session_factory.create_session() as session:
             tool_file = ToolFile(
                 user_id=user_id,
@@ -146,9 +171,10 @@ class ToolFileManager:
                 conversation_id=conversation_id,
                 file_key=filepath,
                 mimetype=mimetype,
-                original_url=file_url,
+                original_url=_file_origin(file_url) if producer_id else file_url,
                 name=filename,
                 size=len(blob),
+                agent_run_id=producer_id,
             )
 
             session.add(tool_file)
@@ -166,7 +192,9 @@ class ToolFileManager:
         :return: the binary of the file, mime type
         """
         with session_factory.create_session() as session:
-            tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == id).limit(1))
+            tool_file: ToolFile | None = session.scalar(
+                select(ToolFile).where(ToolFile.id == id, ToolFile.agent_run_id.is_(None)).limit(1)
+            )
 
         if not tool_file:
             return None
@@ -198,7 +226,9 @@ class ToolFileManager:
             else:
                 tool_file_id = None
 
-            tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == tool_file_id).limit(1))
+            tool_file: ToolFile | None = session.scalar(
+                select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.agent_run_id.is_(None)).limit(1)
+            )
 
         if not tool_file:
             return None
@@ -216,7 +246,9 @@ class ToolFileManager:
         :return: the binary of the file, mime type
         """
         with session_factory.create_session() as session:
-            tool_file: ToolFile | None = session.scalar(select(ToolFile).where(ToolFile.id == tool_file_id).limit(1))
+            tool_file: ToolFile | None = session.scalar(
+                select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.agent_run_id.is_(None)).limit(1)
+            )
 
         if not tool_file:
             return None, None
@@ -226,12 +258,15 @@ class ToolFileManager:
         return stream, self._build_graph_file_reference(tool_file)
 
 
-# init tool_file_parser
-from graphon.file.tool_file_parser import set_tool_file_manager_factory
-
-
 def _factory() -> ToolFileManager:
     return ToolFileManager()
+
+
+def resolve_extension(*, filename: str | None, mimetype: str) -> str:
+    filename_extension = os.path.splitext(filename or "")[1].lower()
+    if filename_extension:
+        return filename_extension
+    return guess_extension(mimetype) or ".bin"
 
 
 set_tool_file_manager_factory(_factory)

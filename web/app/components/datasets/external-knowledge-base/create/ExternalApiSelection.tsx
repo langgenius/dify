@@ -1,99 +1,117 @@
-'use client'
-
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiAddLine } from '@remixicon/react'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Input } from '@langgenius/dify-ui/input'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import Input from '@/app/components/base/input'
-import { useExternalKnowledgeApi } from '@/context/external-knowledge-api-context'
-import { useModalContext } from '@/context/modal-context'
-import { useRouter } from '@/next/navigation'
+import { ExternalApiDialogContent } from '@/app/components/datasets/external-api/external-api-modal/dialog-content'
+import { useSaveExternalApi } from '@/app/components/datasets/external-api/external-api-modal/use-save-external-api'
+import { consoleQuery } from '@/service/console'
 import ExternalApiSelect from './ExternalApiSelect'
 
 type ExternalApiSelectionProps = {
   external_knowledge_api_id: string
   external_knowledge_id: string
-  onChange: (data: { external_knowledge_api_id?: string, external_knowledge_id?: string }) => void
+  onChange: (data: { external_knowledge_api_id?: string; external_knowledge_id?: string }) => void
 }
 
-const ExternalApiSelection: React.FC<ExternalApiSelectionProps> = ({ external_knowledge_api_id, external_knowledge_id, onChange }) => {
-  const { t } = useTranslation()
-  const router = useRouter()
-  const { externalKnowledgeApiList } = useExternalKnowledgeApi()
-  const [selectedApiId, setSelectedApiId] = useState(external_knowledge_api_id)
-  const { setShowExternalKnowledgeAPIModal } = useModalContext()
-  const { mutateExternalKnowledgeApis } = useExternalKnowledgeApi()
+const ExternalApiSelection = ({
+  external_knowledge_api_id,
+  external_knowledge_id,
+  onChange,
+}: ExternalApiSelectionProps) => {
+  const { t } = useTranslation(['dataset'])
+  const externalKnowledgeApiQueryOptions =
+    consoleQuery.datasets.externalKnowledgeApi.get.queryOptions({ input: {} })
+  const { data } = useQuery(externalKnowledgeApiQueryOptions)
+  const externalKnowledgeApiList = data?.data ?? []
+  const externalKnowledgeApiLabelId = useId()
+  const externalKnowledgeIdInputId = useId()
+  const selectedApiId = external_knowledge_api_id || externalKnowledgeApiList[0]?.id || ''
+  const actionsRef = useRef<DialogActions>(null)
+  const save = useSaveExternalApi()
 
-  const apiItems = externalKnowledgeApiList.map(api => ({
+  const apiItems = externalKnowledgeApiList.map((api) => ({
     value: api.id,
     name: api.name,
-    url: api.settings.endpoint,
+    url: api.settings && typeof api.settings.endpoint === 'string' ? api.settings.endpoint : '',
   }))
 
   useEffect(() => {
-    if (apiItems.length > 0) {
-      const newSelectedId = external_knowledge_api_id || apiItems[0]!.value
-      setSelectedApiId(newSelectedId)
-      if (newSelectedId !== external_knowledge_api_id)
-        onChange({ external_knowledge_api_id: newSelectedId, external_knowledge_id })
-    }
-  }, [apiItems, external_knowledge_api_id, external_knowledge_id, onChange])
-
-  const handleAddNewAPI = () => {
-    setShowExternalKnowledgeAPIModal({
-      payload: { name: '', settings: { endpoint: '', api_key: '' } },
-      onSaveCallback: async () => {
-        mutateExternalKnowledgeApis()
-        router.refresh()
-      },
-      onCancelCallback: () => {
-        mutateExternalKnowledgeApis()
-      },
-      isEditMode: false,
-    })
-  }
-
-  useEffect(() => {
-    if (!external_knowledge_api_id && apiItems.length > 0)
-      onChange({ external_knowledge_api_id: apiItems[0]!.value, external_knowledge_id })
-  }, [])
+    if (!external_knowledge_api_id && selectedApiId)
+      onChange({ external_knowledge_api_id: selectedApiId, external_knowledge_id })
+  }, [selectedApiId, external_knowledge_api_id, external_knowledge_id, onChange])
 
   return (
-    <form className="flex flex-col gap-4 self-stretch">
-      <div className="flex flex-col gap-1 self-stretch">
-        <div className="flex flex-col self-stretch">
-          <label className="system-sm-semibold text-text-secondary">{t('externalAPIPanelTitle', { ns: 'dataset' })}</label>
+    <Dialog
+      actionsRef={actionsRef}
+      disablePointerDismissal
+      onOpenChange={(open, details) => {
+        if (!open && save.isPending && details.reason !== 'imperative-action') details.cancel()
+      }}
+    >
+      <form className="flex flex-col gap-4 self-stretch">
+        <div className="flex flex-col gap-1 self-stretch">
+          <div className="flex flex-col self-stretch">
+            <span
+              id={externalKnowledgeApiLabelId}
+              className="system-sm-semibold text-text-secondary"
+            >
+              {t(($) => $.externalAPIPanelTitle, { ns: 'dataset' })}
+            </span>
+          </div>
+          {apiItems.length > 0 ? (
+            <ExternalApiSelect
+              aria-labelledby={externalKnowledgeApiLabelId}
+              items={apiItems}
+              value={selectedApiId}
+              onSelect={(e) => {
+                onChange({ external_knowledge_api_id: e.value, external_knowledge_id })
+              }}
+            />
+          ) : (
+            <DialogTrigger render={<Button variant="tertiary" className="justify-start" />}>
+              <span aria-hidden="true" className="i-ri-add-line size-4 text-text-tertiary" />
+              <span className="system-sm-regular text-text-tertiary">
+                {t(($) => $.noExternalKnowledge, { ns: 'dataset' })}
+              </span>
+            </DialogTrigger>
+          )}
         </div>
-        {apiItems.length > 0
-          ? (
-              <ExternalApiSelect
-                items={apiItems}
-                value={selectedApiId}
-                onSelect={(e) => {
-                  setSelectedApiId(e.value)
-                  onChange({ external_knowledge_api_id: e.value, external_knowledge_id })
-                }}
-              />
-            )
-          : (
-              <Button variant="tertiary" onClick={handleAddNewAPI} className="justify-start gap-0.5">
-                <RiAddLine className="h-4 w-4 text-text-tertiary" />
-                <span className="system-sm-regular text-text-tertiary">{t('noExternalKnowledge', { ns: 'dataset' })}</span>
-              </Button>
-            )}
-      </div>
-      <div className="flex flex-col gap-1 self-stretch">
-        <div className="flex flex-col self-stretch">
-          <label className="system-sm-semibold text-text-secondary">{t('externalKnowledgeId', { ns: 'dataset' })}</label>
+        <div className="flex flex-col gap-1 self-stretch">
+          <div className="flex flex-col self-stretch">
+            <label
+              htmlFor={externalKnowledgeIdInputId}
+              className="system-sm-semibold text-text-secondary"
+            >
+              {t(($) => $.externalKnowledgeId, { ns: 'dataset' })}
+            </label>
+          </div>
+          <Input
+            id={externalKnowledgeIdInputId}
+            value={external_knowledge_id}
+            onValueChange={(value) =>
+              onChange({ external_knowledge_id: value, external_knowledge_api_id })
+            }
+            placeholder={t(($) => $.externalKnowledgeIdPlaceholder, { ns: 'dataset' })}
+          />
         </div>
-        <Input
-          value={external_knowledge_id}
-          onChange={e => onChange({ external_knowledge_id: e.target.value, external_knowledge_api_id })}
-          placeholder={t('externalKnowledgeIdPlaceholder', { ns: 'dataset' }) ?? ''}
-        />
-      </div>
-    </form>
+      </form>
+      <ExternalApiDialogContent
+        pending={save.isPending}
+        onSubmit={(body) =>
+          save.mutate(
+            { body },
+            {
+              onSuccess: () => {
+                actionsRef.current?.close()
+              },
+            },
+          )
+        }
+      />
+    </Dialog>
   )
 }
 

@@ -1,56 +1,51 @@
-import type { FC } from 'react'
-import type { ModelProvider } from '../declarations'
+import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import { AnthropicDark, AnthropicLight } from '@/app/components/base/icons/src/public/llm'
-import { Openai } from '@/app/components/base/icons/src/vender/other'
-import useTheme from '@/hooks/use-theme'
-import { renderI18nObject } from '@/i18n-config'
-import { Theme } from '@/types/app'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
+import { renderI18nObject } from '@/i18n/metadata'
 import { useLanguage } from '../hooks'
 
 type ProviderIconProps = {
-  provider: ModelProvider
+  provider: Pick<
+    ModelProviderSummaryResponse,
+    'provider' | 'icon_small' | 'icon_small_dark' | 'label'
+  >
   className?: string
 }
-const ProviderIcon: FC<ProviderIconProps> = ({
-  provider,
-  className,
-}) => {
-  const { theme } = useTheme()
+const ProviderIcon = ({ provider, className }: ProviderIconProps) => {
   const language = useLanguage()
+  const label = renderI18nObject(provider.label, language)
+  const lightIconUrl = provider.icon_small ? renderI18nObject(provider.icon_small, language) : ''
+  const darkIconUrl = provider.icon_small_dark
+    ? renderI18nObject(provider.icon_small_dark, language)
+    : ''
 
   if (provider.provider === 'langgenius/anthropic/anthropic') {
     return (
-      <div className={cn('py-[7px]', className)}>
-        {theme === Theme.dark && <AnthropicLight className="h-2.5 w-[90px]" />}
-        {theme === Theme.light && <AnthropicDark className="h-2.5 w-[90px]" />}
+      <div role="img" aria-label={label} className={cn('py-1.75', className)}>
+        <span
+          aria-hidden
+          className="i-custom-public-llm-anthropic-light h-2.5 w-22.5 not-dark:hidden"
+        />
+        <span aria-hidden className="i-custom-public-llm-anthropic-dark h-2.5 w-22.5 dark:hidden" />
       </div>
     )
   }
 
   if (provider.provider === 'langgenius/openai/openai') {
     return (
-      <div className={className}>
-        <Openai className="h-6 w-auto text-text-inverted-dimmed" />
+      <div role="img" aria-label={label} className={className}>
+        <span
+          aria-hidden
+          className="i-custom-vender-other-openai h-6 w-[calc(1.5rem*80/22)] text-text-inverted-dimmed"
+        />
       </div>
     )
   }
 
   return (
     <div className={cn('inline-flex items-center gap-2', className)}>
-      <img
-        alt="provider-icon"
-        src={renderI18nObject(
-          theme === Theme.dark && provider.icon_small_dark
-            ? provider.icon_small_dark
-            : provider.icon_small,
-          language,
-        )}
-        className="h-6 w-6"
-      />
-      <div className="system-md-semibold text-text-primary">
-        {renderI18nObject(provider.label, language)}
-      </div>
+      <PluginIdentityIcon size={24} src={lightIconUrl} darkSrc={darkIconUrl} category="model" />
+      <div className="system-md-semibold text-text-primary">{label}</div>
     </div>
   )
 }

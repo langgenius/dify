@@ -1,278 +1,467 @@
-import type { MutateOptions, QueryOptions } from '@tanstack/react-query'
 import type {
-  FormOption,
-  ModelProvider,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
+  GetWorkspacesCurrentPluginByCategoryListData,
+  PluginCategoryInstalledPluginResponse,
+  PluginCategoryListResponse,
+  PluginEntity,
+  PluginInstallationItemResponse,
+  PluginInstallTaskStartResponse,
+  PluginListResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { InfiniteData } from '@tanstack/react-query'
 import type {
-} from '@/app/components/plugins/marketplace/types'
-import type {
-  DebugInfo as DebugInfoTypes,
   Dependency,
   GitHubItemAndMarketPlaceDependency,
-  InstalledPluginListWithTotalResponse,
-  InstallPackageResponse,
   InstallStatusResponse,
+  MetaData,
   PackageDependency,
   Plugin,
   PluginDeclaration,
-  PluginInfoFromMarketPlace,
-  PluginsFromMarketplaceByInfoResponse,
-  PluginsFromMarketplaceResponse,
-  PluginTask,
-  ReferenceSetting,
-  uploadGitHubResponse,
+  PluginDetail,
+  PluginTaskIcon,
   VersionInfo,
-  VersionListResponse,
 } from '@/app/components/plugins/types'
+import type { Collection } from '@/app/components/tools/types'
 import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+  zAgentStrategyProviderEntity,
+  zDatasourceProviderEntity,
+  zEndpointProviderDeclarationResponse,
+} from '@dify/contracts/api/console/workspaces/zod.gen'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cloneDeep } from 'es-toolkit/object'
-import { useCallback, useEffect, useState } from 'react'
-import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
-import { getFormattedPlugin } from '@/app/components/plugins/marketplace/utils'
-import useReferenceSetting from '@/app/components/plugins/plugin-page/use-reference-setting'
-import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
-import { fetchModelProviderModelList } from '@/service/common'
-import { fetchPluginInfoFromMarketPlace, uninstallPlugin } from '@/service/plugins'
-import { get, getMarketplace, post, postMarketplace } from './base'
-import { consoleQuery } from './client'
-import { useInvalidateAllBuiltInTools } from './use-tools'
+import { useEffect, useRef } from 'react'
+import { getMarketplaceReleaseIcons } from '@/app/components/plugins/install-plugin/utils'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
+import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
+import { consoleQuery } from './console'
+import {
+  pluginTaskListInput,
+  rememberStartedTaskIcon,
+  upsertStartedPluginTask,
+} from './console/plugin-task-cache'
+import { pluginTaskListQueryOptions } from './plugin-install-queries'
+import {
+  getBoolean,
+  getRecord,
+  getRecordArray,
+  getString,
+  getStringArray,
+  isRecord,
+  normalizeI18nObject,
+  normalizeParameterOptions,
+  normalizeTriggerCredentialSchema,
+  normalizeTriggerEvent,
+  normalizeTriggerParameterSchema,
+} from './plugin-normalizers'
+import { refreshPluginList } from './plugin-refresh'
+import { invalidateQueryKeys } from './query-invalidation'
+import { keepPreviousDataForKey } from './query-placeholder'
 
-const NAME_SPACE = 'plugins'
-const useInstalledPluginListKey = [NAME_SPACE, 'installedPluginList']
+const TRIGGER_OPTION_CONFIG = { fallbackLabelToValue: true } as const
 
-export const useCheckInstalled = ({
-  pluginIds,
-  enabled,
-}: {
-  pluginIds: string[]
-  enabled: boolean
-}) => {
-  return useQuery(consoleQuery.plugins.checkInstalled.queryOptions({
-    input: { body: { plugin_ids: pluginIds } },
-    enabled,
-    staleTime: 0,
-  }))
+const normalizePluginCategory = (
+  category: PluginInstallationItemResponse['declaration']['category'],
+): PluginCategoryEnum => {
+  switch (category) {
+    case PluginCategoryEnum.tool:
+      return PluginCategoryEnum.tool
+    case PluginCategoryEnum.model:
+      return PluginCategoryEnum.model
+    case PluginCategoryEnum.datasource:
+      return PluginCategoryEnum.datasource
+    case PluginCategoryEnum.trigger:
+      return PluginCategoryEnum.trigger
+    case PluginCategoryEnum.agent:
+      return PluginCategoryEnum.agent
+    case PluginCategoryEnum.extension:
+      return PluginCategoryEnum.extension
+  }
+  return PluginCategoryEnum.extension
 }
 
-export const useInvalidateCheckInstalled = () => {
-  const queryClient = useQueryClient()
-  return () => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.plugins.checkInstalled.key(),
-    })
+const normalizePluginSource = (source: PluginInstallationItemResponse['source']): PluginSource => {
+  switch (source) {
+    case PluginSource.github:
+      return PluginSource.github
+    case PluginSource.marketplace:
+      return PluginSource.marketplace
+    case PluginSource.local:
+      return PluginSource.local
+    case PluginSource.debugging:
+      return PluginSource.debugging
+  }
+  return PluginSource.marketplace
+}
+
+const normalizePluginMeta = (meta: Record<string, unknown>): MetaData => {
+  return {
+    repo: getString(meta.repo),
+    version: getString(meta.version),
+    package: getString(meta.package),
   }
 }
 
-const useRecommendedMarketplacePluginsKey = [NAME_SPACE, 'recommendedMarketplacePlugins']
-const useRecommendedMarketplacePlugins = ({
-  collection = '__recommended-plugins-tools',
-  enabled = true,
-  limit = 15,
-}: {
-  collection?: string
+const normalizeToolCredential = (
+  credential: Record<string, unknown>,
+): NonNullable<PluginDeclaration['tool']>['credentials_schema'][number] => ({
+  name: getString(credential.name),
+  label: normalizeI18nObject(credential.label, getString(credential.name)),
+  help: credential.help === null ? null : normalizeI18nObject(credential.help),
+  placeholder: normalizeI18nObject(credential.placeholder),
+  type: getString(credential.type),
+  required: getBoolean(credential.required),
+  default: getString(credential.default),
+  options: normalizeParameterOptions(credential.options, {
+    fallbackLabelToValue: true,
+    includeIcon: false,
+  }),
+})
+
+const normalizePluginToolDeclaration = (value: unknown): PluginDeclaration['tool'] => {
+  if (!isRecord(value)) return undefined
+
+  const identity = getRecord(value, 'identity')
+  if (!identity) return undefined
+
+  const name = getString(identity.name)
+
+  return {
+    identity: {
+      author: getString(identity.author),
+      name,
+      description: normalizeI18nObject(identity.description),
+      icon: getString(identity.icon),
+      label: normalizeI18nObject(identity.label, name),
+      tags: getStringArray(identity.tags),
+    },
+    credentials_schema: getRecordArray(value, 'credentials_schema').map(normalizeToolCredential),
+  }
+}
+
+const createEmptyTrigger = (name: string): PluginDeclaration['trigger'] => ({
+  events: [],
+  identity: {
+    author: '',
+    name,
+    label: normalizeI18nObject(undefined, name),
+    description: normalizeI18nObject(undefined),
+    icon: '',
+    tags: [],
+  },
+  subscription_constructor: {
+    credentials_schema: [],
+    oauth_schema: {
+      client_schema: [],
+      credentials_schema: [],
+    },
+    parameters: [],
+  },
+  subscription_schema: [],
+})
+
+const normalizePluginTriggerDeclaration = (
+  value: unknown,
+  fallbackName: string,
+): PluginDeclaration['trigger'] => {
+  if (!isRecord(value)) return createEmptyTrigger(fallbackName)
+
+  const identity = getRecord(value, 'identity')
+  const subscriptionConstructor = getRecord(value, 'subscription_constructor')
+  const oauthSchema = getRecord(subscriptionConstructor, 'oauth_schema')
+
+  return {
+    events: getRecordArray(value, 'events').map((event) =>
+      normalizeTriggerEvent(event, TRIGGER_OPTION_CONFIG),
+    ),
+    identity: {
+      author: getString(identity?.author),
+      name: getString(identity?.name) || fallbackName,
+      label: normalizeI18nObject(identity?.label, fallbackName),
+      description: normalizeI18nObject(identity?.description),
+      icon: getString(identity?.icon),
+      tags: getStringArray(identity?.tags),
+    },
+    subscription_constructor: {
+      credentials_schema: getRecordArray(subscriptionConstructor, 'credentials_schema').map(
+        (schema) => normalizeTriggerCredentialSchema(schema, TRIGGER_OPTION_CONFIG),
+      ),
+      oauth_schema: {
+        client_schema: getRecordArray(oauthSchema, 'client_schema').map((schema) =>
+          normalizeTriggerCredentialSchema(schema, TRIGGER_OPTION_CONFIG),
+        ),
+        credentials_schema: getRecordArray(oauthSchema, 'credentials_schema').map((schema) =>
+          normalizeTriggerCredentialSchema(schema, TRIGGER_OPTION_CONFIG),
+        ),
+      },
+      parameters: getRecordArray(subscriptionConstructor, 'parameters').map((parameter) =>
+        normalizeTriggerParameterSchema(parameter, TRIGGER_OPTION_CONFIG),
+      ),
+    },
+    subscription_schema: getRecordArray(value, 'subscription_schema').map((parameter) =>
+      normalizeTriggerParameterSchema(parameter, TRIGGER_OPTION_CONFIG),
+    ),
+  }
+}
+
+type InstalledPluginResponse =
+  | PluginCategoryInstalledPluginResponse
+  | PluginEntity
+  | PluginInstallationItemResponse
+
+const normalizePluginDeclaration = (plugin: InstalledPluginResponse): PluginDeclaration => {
+  const { declaration } = plugin
+  return {
+    plugin_unique_identifier: plugin.plugin_unique_identifier,
+    version: declaration.version,
+    author: declaration.author ?? '',
+    icon: declaration.icon,
+    icon_dark: declaration.icon_dark ?? undefined,
+    name: declaration.name,
+    category: normalizePluginCategory(declaration.category),
+    label: normalizeI18nObject(declaration.label, declaration.name),
+    description: normalizeI18nObject(declaration.description, declaration.name),
+    created_at: declaration.created_at,
+    resource: declaration.resource,
+    plugins: declaration.plugins,
+    verified: declaration.verified ?? false,
+    endpoint: isRecord(declaration.endpoint)
+      ? zEndpointProviderDeclarationResponse.parse(declaration.endpoint)
+      : undefined,
+    tool: normalizePluginToolDeclaration(declaration.tool),
+    datasource:
+      declaration.datasource == null
+        ? declaration.datasource
+        : zDatasourceProviderEntity.parse(declaration.datasource),
+    model: declaration.model,
+    tags: declaration.tags ?? [],
+    agent_strategy:
+      declaration.agent_strategy == null
+        ? declaration.agent_strategy
+        : zAgentStrategyProviderEntity.parse(declaration.agent_strategy),
+    meta: {
+      version: getString(declaration.meta.version) || declaration.version,
+      minimum_dify_version: getString(declaration.meta.minimum_dify_version) || undefined,
+    },
+    trigger: normalizePluginTriggerDeclaration(declaration.trigger, declaration.name),
+  }
+}
+
+export const normalizeInstalledPluginDetail = (plugin: InstalledPluginResponse): PluginDetail => {
+  const declaration = normalizePluginDeclaration(plugin)
+
+  return {
+    id: plugin.id,
+    created_at: plugin.created_at,
+    updated_at: plugin.updated_at,
+    name: declaration.name,
+    plugin_id: plugin.plugin_id,
+    plugin_unique_identifier: plugin.plugin_unique_identifier,
+    declaration,
+    installation_id: plugin.id,
+    tenant_id: plugin.tenant_id,
+    endpoints_setups: plugin.endpoints_setups,
+    endpoints_active: plugin.endpoints_active,
+    version: plugin.version,
+    latest_version: plugin.version,
+    latest_unique_identifier: plugin.plugin_unique_identifier,
+    source: normalizePluginSource(plugin.source),
+    meta: normalizePluginMeta(plugin.meta),
+    status: 'active',
+    deprecated_reason: '',
+    alternative_plugin_id: '',
+  }
+}
+
+type UseInstalledPluginListOptions = {
+  category?: PluginCategoryEnum
   enabled?: boolean
-  limit?: number
-} = {}) => {
-  return useQuery<Plugin[]>({
-    queryKey: [...useRecommendedMarketplacePluginsKey, collection, limit],
-    queryFn: async () => {
-      const response = await postMarketplace<{ data: { plugins: Plugin[] } }>(
-        `/collections/${collection}/plugins`,
-        {
-          body: {
-            limit,
-          },
-        },
-      )
-      return response.data.plugins.map(plugin => getFormattedPlugin(plugin))
-    },
-    enabled,
-    staleTime: 60 * 1000,
-  })
+  filters?: InstalledPluginListFilters
+  gcTime?: number
+  pageSize?: number
+  staleTime?: number
 }
 
-export const useFeaturedToolsRecommendations = (enabled: boolean, limit = 15) => {
-  const {
-    data: plugins = [],
-    isLoading,
-  } = useRecommendedMarketplacePlugins({
-    collection: '__recommended-plugins-tools',
-    enabled,
-    limit,
-  })
+type PluginCategoryListLanguage = NonNullable<
+  NonNullable<GetWorkspacesCurrentPluginByCategoryListData['query']>['language']
+>
 
-  return {
-    plugins,
-    isLoading,
+type InstalledPluginListFilters = {
+  language?: PluginCategoryListLanguage
+  query?: string
+  tags?: string[]
+}
+
+export const normalizePluginCategoryListLanguage = (locale: string): PluginCategoryListLanguage => {
+  switch (locale) {
+    case 'zh_Hans':
+    case 'ja_JP':
+    case 'pt_BR':
+    case 'en_US':
+      return locale
+    default:
+      return 'en_US'
   }
 }
 
-export const useFeaturedTriggersRecommendations = (enabled: boolean, limit = 15) => {
-  const {
-    data: plugins = [],
-    isLoading,
-  } = useRecommendedMarketplacePlugins({
-    collection: '__recommended-plugins-triggers',
-    enabled,
-    limit,
-  })
-
-  return {
-    plugins,
-    isLoading,
-  }
-}
-
-export const useInstalledPluginList = (disable?: boolean, pageSize = 100) => {
-  const fetchPlugins = async ({ pageParam = 1 }) => {
-    const response = await get<InstalledPluginListWithTotalResponse>(
-      `/workspaces/current/plugin/list?page=${pageParam}&page_size=${pageSize}`,
-    )
-    return response
-  }
-
-  const {
-    data,
-    error,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isLoading,
-    isSuccess,
-  } = useInfiniteQuery({
-    enabled: !disable,
-    queryKey: useInstalledPluginListKey,
-    queryFn: fetchPlugins,
-    getNextPageParam: (lastPage, pages) => {
-      const totalItems = lastPage.total
-      const currentPage = pages.length
-      const itemsLoaded = currentPage * pageSize
-
-      if (itemsLoaded >= totalItems)
-        return
-
-      return currentPage + 1
-    },
+const getInstalledPluginCategoryListInfiniteOptions = ({
+  category,
+  filters,
+  pageSize,
+}: {
+  category: PluginCategoryEnum
+  filters?: InstalledPluginListFilters
+  pageSize: number
+}) => {
+  return consoleQuery.workspaces.current.plugin.byCategory.list.get.infiniteOptions({
+    input: (pageParam) => ({
+      params: { category },
+      query: {
+        page: Number(pageParam),
+        page_size: pageSize,
+        ...(filters?.query ? { query: filters.query } : {}),
+        ...(filters?.tags?.length ? { tags: filters.tags } : {}),
+        ...(filters?.language ? { language: filters.language } : {}),
+      },
+    }),
+    getNextPageParam: (lastPage, pages) => (lastPage.has_more ? pages.length + 1 : undefined),
     initialPageParam: 1,
   })
+}
 
-  const plugins = data?.pages.flatMap(page => page.plugins) ?? []
-  const total = data?.pages[0]!.total ?? 0
+const getInstalledPluginCategoryListQueryKey = (
+  category: PluginCategoryEnum,
+  pageSize: number,
+  filters?: InstalledPluginListFilters,
+) => {
+  return getInstalledPluginCategoryListInfiniteOptions({
+    category,
+    filters,
+    pageSize,
+  }).queryKey
+}
+
+export const useInstalledPluginList = (options: UseInstalledPluginListOptions = {}) => {
+  const { category, enabled = true, filters, gcTime, pageSize = 100, staleTime } = options
+  const queryCategory = category ?? PluginCategoryEnum.tool
+  const categoryQuery = useInfiniteQuery({
+    ...getInstalledPluginCategoryListInfiniteOptions({
+      category: queryCategory,
+      filters,
+      pageSize,
+    }),
+    enabled: enabled && !!category,
+    gcTime,
+    staleTime,
+    placeholderData: keepPreviousDataForKey(
+      consoleQuery.workspaces.current.plugin.byCategory.list.get.key({
+        input: { params: { category: queryCategory } },
+        type: 'infinite',
+      }),
+    ),
+  })
+  const legacyQuery = useInfiniteQuery({
+    ...consoleQuery.workspaces.current.plugin.list.get.infiniteOptions({
+      input: (pageParam) => ({
+        query: {
+          page: Number(pageParam),
+          page_size: pageSize,
+        },
+      }),
+      getNextPageParam: (lastPage, pages) =>
+        pages.length * pageSize < lastPage.total ? pages.length + 1 : undefined,
+      initialPageParam: 1,
+    }),
+    enabled: enabled && !category,
+    gcTime,
+    staleTime,
+  })
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    isLoading,
+    isLoadingError,
+    isPending,
+    isPlaceholderData,
+    isSuccess,
+    refetch,
+  } = category ? categoryQuery : legacyQuery
+
+  const categoryData = category
+    ? (data as InfiniteData<PluginCategoryListResponse, number> | undefined)
+    : undefined
+  const legacyData = category
+    ? undefined
+    : (data as InfiniteData<PluginListResponse, number> | undefined)
+  const plugins: PluginDetail[] = categoryData
+    ? categoryData.pages.flatMap((page) => page.plugins.map(normalizeInstalledPluginDetail))
+    : (legacyData?.pages.flatMap((page) => page.plugins.map(normalizeInstalledPluginDetail)) ?? [])
+  // The Built-in Tools panel still consumes its legacy Collection model. Keep the
+  // API-contract boundary narrow until that presentation model is migrated.
+  const builtinTools = categoryData?.pages[0]?.builtin_tools as Collection[] | undefined
+  const total = legacyData?.pages[0]?.total ?? plugins.length
 
   return {
-    data: disable
-      ? undefined
-      : {
+    data: enabled
+      ? {
           plugins,
+          builtin_tools: builtinTools ?? [],
           total,
-        },
+        }
+      : undefined,
     isLastPage: !hasNextPage,
     loadNextPage: () => {
-      fetchNextPage()
+      void fetchNextPage({ cancelRefetch: false })
     },
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
     isLoading,
-    isFetching: isFetchingNextPage,
-    error,
+    isLoadingError,
+    isPending,
+    isPlaceholderData,
     isSuccess,
+    refetch: () => {
+      void refetch()
+    },
   }
 }
 
-export const useInvalidateInstalledPluginList = () => {
+export const useRemoveFilteredInstalledPluginPageOnUnmount = (
+  category: PluginCategoryEnum | undefined,
+  pageSize: number,
+  filters?: InstalledPluginListFilters,
+) => {
   const queryClient = useQueryClient()
-  const invalidateAllBuiltInTools = useInvalidateAllBuiltInTools()
-  return () => {
-    queryClient.invalidateQueries(
-      {
-        queryKey: useInstalledPluginListKey,
-      },
-    )
-    invalidateAllBuiltInTools()
-  }
+  const hasActiveFilters = !!filters?.query || !!filters?.tags?.length
+
+  useEffect(() => {
+    if (!category || !hasActiveFilters) return
+
+    const queryKey = getInstalledPluginCategoryListQueryKey(category, pageSize, filters)
+
+    return () => queryClient.removeQueries({ queryKey, exact: true })
+  }, [category, filters, hasActiveFilters, pageSize, queryClient])
 }
 
-export const useInstallPackageFromMarketPlace = (options?: MutateOptions<InstallPackageResponse, Error, string>) => {
-  return useMutation({
-    ...options,
-    mutationFn: (uniqueIdentifier: string) => {
-      return post<InstallPackageResponse>('/workspaces/current/plugin/install/marketplace', { body: { plugin_unique_identifiers: [uniqueIdentifier] } })
-    },
-  })
-}
-
-export const useUpdatePackageFromMarketPlace = (options?: MutateOptions<InstallPackageResponse, Error, object>) => {
-  return useMutation({
-    ...options,
-    mutationFn: (body: object) => {
-      return post<InstallPackageResponse>('/workspaces/current/plugin/upgrade/marketplace', {
-        body,
-      })
-    },
-  })
-}
-
-export const usePluginDeclarationFromMarketPlace = (pluginUniqueIdentifier: string) => {
-  return useQuery({
-    queryKey: [NAME_SPACE, 'pluginDeclaration', pluginUniqueIdentifier],
-    queryFn: () => get<{ manifest: PluginDeclaration }>('/workspaces/current/plugin/marketplace/pkg', { params: { plugin_unique_identifier: pluginUniqueIdentifier } }),
-    enabled: !!pluginUniqueIdentifier,
-  })
-}
-
-export const useVersionListOfPlugin = (pluginID: string) => {
-  return useQuery<{ data: VersionListResponse }>({
-    enabled: !!pluginID,
-    queryKey: [NAME_SPACE, 'versions', pluginID],
-    queryFn: () => getMarketplace<{ data: VersionListResponse }>(`/plugins/${pluginID}/versions`, { params: { page: 1, page_size: 100 } }),
-  })
-}
-
-export const useInstallPackageFromLocal = () => {
-  return useMutation({
-    mutationFn: (uniqueIdentifier: string) => {
-      return post<InstallPackageResponse>('/workspaces/current/plugin/install/pkg', {
-        body: { plugin_unique_identifiers: [uniqueIdentifier] },
-      })
-    },
-  })
-}
-
-export const useInstallPackageFromGitHub = () => {
-  return useMutation({
-    mutationFn: ({ repoUrl, selectedVersion, selectedPackage, uniqueIdentifier }: {
-      repoUrl: string
-      selectedVersion: string
-      selectedPackage: string
-      uniqueIdentifier: string
-    }) => {
-      return post<InstallPackageResponse>('/workspaces/current/plugin/install/github', {
-        body: {
-          repo: repoUrl,
-          version: selectedVersion,
-          package: selectedPackage,
-          plugin_unique_identifier: uniqueIdentifier,
-        },
-      })
-    },
-  })
-}
-
-export const useUploadGitHub = (payload: {
-  repo: string
-  version: string
-  package: string
-}) => {
-  return useQuery({
-    queryKey: [NAME_SPACE, 'uploadGitHub', payload],
-    queryFn: () => post<uploadGitHubResponse>('/workspaces/current/plugin/upload/github', {
-      body: payload,
-    }),
-    retry: 0,
-  })
+function getBundleTaskIcon(
+  dependency: Dependency,
+  plugin: Plugin | undefined,
+  identifier: string,
+): PluginTaskIcon | undefined {
+  if (dependency.type === 'package')
+    return plugin?.from === 'package' && plugin.plugin_id === identifier
+      ? plugin
+      : (dependency as PackageDependency).value.manifest
+  if (!plugin) return undefined
+  if (dependency.type === 'github')
+    return plugin.plugin_id === identifier || plugin.latest_package_identifier === identifier
+      ? plugin
+      : undefined
+  if (plugin.plugin_id !== identifier.split(':')[0]) return undefined
+  return { category: plugin.category, ...getMarketplaceReleaseIcons(plugin, identifier) }
 }
 
 export const useInstallOrUpdate = ({
@@ -280,7 +469,25 @@ export const useInstallOrUpdate = ({
 }: {
   onSuccess?: (res: InstallStatusResponse[]) => void
 }) => {
-  const { mutateAsync: updatePackageFromMarketPlace } = useUpdatePackageFromMarketPlace()
+  const queryClient = useQueryClient()
+  const { mutateAsync: uploadFromGitHub } = useMutation(
+    consoleQuery.workspaces.current.plugin.upload.github.post.mutationOptions(),
+  )
+  const { mutateAsync: installFromGitHub } = useMutation(
+    consoleQuery.workspaces.current.plugin.install.github.post.mutationOptions(),
+  )
+  const { mutateAsync: installFromMarketplace } = useMutation(
+    consoleQuery.workspaces.current.plugin.install.marketplace.post.mutationOptions(),
+  )
+  const { mutateAsync: installFromPackage } = useMutation(
+    consoleQuery.workspaces.current.plugin.install.pkg.post.mutationOptions(),
+  )
+  const { mutateAsync: uninstallExistingPlugin } = useMutation(
+    consoleQuery.workspaces.current.plugin.uninstall.post.mutationOptions(),
+  )
+  const { mutateAsync: upgradeFromMarketplace } = useMutation(
+    consoleQuery.workspaces.current.plugin.upgrade.marketplace.post.mutationOptions(),
+  )
 
   return useMutation({
     mutationFn: (data: {
@@ -290,29 +497,60 @@ export const useInstallOrUpdate = ({
     }) => {
       const { payload, plugin, installedInfo } = data
 
-      return Promise.all(payload.map(async (item, i) => {
-        try {
-          const orgAndName = `${plugin[i]?.org || plugin[i]?.author}/${plugin[i]?.name}`
-          const installedPayload = installedInfo[orgAndName]
-          const isInstalled = !!installedPayload
-          let uniqueIdentifier = ''
-          let taskId = ''
-          let isFinishedInstallation = false
+      return Promise.all(
+        payload.map(async (item, i) => {
+          try {
+            const orgAndName = `${plugin[i]?.org || plugin[i]?.author}/${plugin[i]?.name}`
+            const installedPayload = installedInfo[orgAndName]
+            const isInstalled = !!installedPayload
+            let uniqueIdentifier = ''
+            let taskId = ''
+            let isFinishedInstallation = false
 
-          if (item.type === 'github') {
-            const data = item as GitHubItemAndMarketPlaceDependency
-            // From local bundle don't have data.value.github_plugin_unique_identifier
-            uniqueIdentifier = data.value.github_plugin_unique_identifier!
-            if (!uniqueIdentifier) {
-              const { unique_identifier } = await post<uploadGitHubResponse>('/workspaces/current/plugin/upload/github', {
-                body: {
-                  repo: data.value.repo!,
-                  version: data.value.release! || data.value.version!,
-                  package: data.value.packages! || data.value.package!,
-                },
-              })
-              uniqueIdentifier = data.value.github_plugin_unique_identifier! || unique_identifier
-              // has the same version, but not installed
+            if (item.type === 'github') {
+              const data = item as GitHubItemAndMarketPlaceDependency
+              // From local bundle don't have data.value.github_plugin_unique_identifier
+              uniqueIdentifier = data.value.github_plugin_unique_identifier!
+              if (!uniqueIdentifier) {
+                const { unique_identifier } = await uploadFromGitHub({
+                  body: {
+                    repo: data.value.repo!,
+                    version: data.value.release! || data.value.version!,
+                    package: data.value.packages! || data.value.package!,
+                  },
+                })
+                uniqueIdentifier = data.value.github_plugin_unique_identifier! || unique_identifier
+                // has the same version, but not installed
+                if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
+                  return {
+                    status: TaskStatus.success,
+                    taskId: '',
+                    uniqueIdentifier: '',
+                  }
+                }
+              }
+              if (!isInstalled) {
+                const response = await installFromGitHub({
+                  body: {
+                    repo: data.value.repo!,
+                    version: data.value.release! || data.value.version!,
+                    package: data.value.packages! || data.value.package!,
+                    plugin_unique_identifier: uniqueIdentifier,
+                  },
+                })
+                const { task_id, all_installed } = response
+                taskId = task_id
+                isFinishedInstallation = all_installed
+              }
+            }
+            if (item.type === 'marketplace') {
+              const data = item as GitHubItemAndMarketPlaceDependency
+              uniqueIdentifier =
+                plugin[i]?.plugin_unique_identifier ||
+                data.value.marketplace_plugin_unique_identifier ||
+                data.value.plugin_unique_identifier ||
+                (plugin[i]?.latest_package_identifier ?? '') ||
+                (plugin[i]?.plugin_id ?? '')
               if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
                 return {
                   status: TaskStatus.success,
@@ -320,341 +558,151 @@ export const useInstallOrUpdate = ({
                   uniqueIdentifier: '',
                 }
               }
-            }
-            if (!isInstalled) {
-              const { task_id, all_installed } = await post<InstallPackageResponse>('/workspaces/current/plugin/install/github', {
-                body: {
-                  repo: data.value.repo!,
-                  version: data.value.release! || data.value.version!,
-                  package: data.value.packages! || data.value.package!,
-                  plugin_unique_identifier: uniqueIdentifier,
-                },
-              })
-              taskId = task_id
-              isFinishedInstallation = all_installed
-            }
-          }
-          if (item.type === 'marketplace') {
-            const data = item as GitHubItemAndMarketPlaceDependency
-            uniqueIdentifier = data.value.marketplace_plugin_unique_identifier! || plugin[i]?.plugin_id!
-            if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
-              return {
-                status: TaskStatus.success,
-                taskId: '',
-                uniqueIdentifier: '',
+              if (!isInstalled) {
+                const response = await installFromMarketplace({
+                  body: {
+                    plugin_unique_identifiers: [uniqueIdentifier],
+                  },
+                })
+                const { task_id, all_installed } = response
+                taskId = task_id
+                isFinishedInstallation = all_installed
               }
             }
-            if (!isInstalled) {
-              const { task_id, all_installed } = await post<InstallPackageResponse>('/workspaces/current/plugin/install/marketplace', {
-                body: {
-                  plugin_unique_identifiers: [uniqueIdentifier],
-                },
-              })
-              taskId = task_id
-              isFinishedInstallation = all_installed
-            }
-          }
-          if (item.type === 'package') {
-            const data = item as PackageDependency
-            uniqueIdentifier = data.value.unique_identifier
-            if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
-              return {
-                status: TaskStatus.success,
-                taskId: '',
-                uniqueIdentifier: '',
-              }
-            }
-            if (!isInstalled) {
-              const { task_id, all_installed } = await post<InstallPackageResponse>('/workspaces/current/plugin/install/pkg', {
-                body: {
-                  plugin_unique_identifiers: [uniqueIdentifier],
-                },
-              })
-              taskId = task_id
-              isFinishedInstallation = all_installed
-            }
-          }
-          if (isInstalled) {
             if (item.type === 'package') {
-              await uninstallPlugin(installedPayload.installedId)
-              const { task_id, all_installed } = await post<InstallPackageResponse>('/workspaces/current/plugin/install/pkg', {
-                body: {
-                  plugin_unique_identifiers: [uniqueIdentifier],
-                },
-              })
-              taskId = task_id
-              isFinishedInstallation = all_installed
+              const data = item as PackageDependency
+              uniqueIdentifier = data.value.unique_identifier
+              if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
+                return {
+                  status: TaskStatus.success,
+                  taskId: '',
+                  uniqueIdentifier: '',
+                }
+              }
+              if (!isInstalled) {
+                const response = await installFromPackage({
+                  body: {
+                    plugin_unique_identifiers: [uniqueIdentifier],
+                  },
+                })
+                const { task_id, all_installed } = response
+                taskId = task_id
+                isFinishedInstallation = all_installed
+              }
             }
-            else {
-              const { task_id, all_installed } = await updatePackageFromMarketPlace({
-                original_plugin_unique_identifier: installedPayload?.uniqueIdentifier,
-                new_plugin_unique_identifier: uniqueIdentifier,
-              })
-              taskId = task_id
-              isFinishedInstallation = all_installed
+            if (isInstalled) {
+              if (item.type === 'package') {
+                await uninstallExistingPlugin({
+                  body: {
+                    plugin_installation_id: installedPayload.installedId,
+                    preserve_credentials: true,
+                  },
+                })
+                const response = await installFromPackage({
+                  body: {
+                    plugin_unique_identifiers: [uniqueIdentifier],
+                  },
+                })
+                const { task_id, all_installed } = response
+                taskId = task_id
+                isFinishedInstallation = all_installed
+              } else {
+                const response = await upgradeFromMarketplace({
+                  body: {
+                    original_plugin_unique_identifier: installedPayload?.uniqueIdentifier,
+                    new_plugin_unique_identifier: uniqueIdentifier,
+                  },
+                })
+                const { task_id, all_installed } = response
+                taskId = task_id
+                isFinishedInstallation = all_installed
+              }
             }
+            if (isFinishedInstallation) {
+              return {
+                status: TaskStatus.success,
+                taskId: '',
+                uniqueIdentifier: '',
+              }
+            } else {
+              const declaration = getBundleTaskIcon(item, plugin[i], uniqueIdentifier)
+              if (declaration)
+                rememberStartedTaskIcon(queryClient, taskId, uniqueIdentifier, declaration)
+              return {
+                status: TaskStatus.running,
+                taskId,
+                uniqueIdentifier,
+              }
+            }
+          } catch {
+            return Promise.resolve({ status: TaskStatus.failed, taskId: '', uniqueIdentifier: '' })
           }
-          if (isFinishedInstallation) {
-            return {
-              status: TaskStatus.success,
-              taskId: '',
-              uniqueIdentifier: '',
-            }
-          }
-          else {
-            return {
-              status: TaskStatus.running,
-              taskId,
-              uniqueIdentifier,
-            }
-          }
-        }
-        // eslint-disable-next-line unused-imports/no-unused-vars
-        catch (e) {
-          return Promise.resolve({ status: TaskStatus.failed, taskId: '', uniqueIdentifier: '' })
-        }
-      }))
+        }),
+      )
     },
     onSuccess,
   })
 }
 
-export const useDebugKey = () => {
-  return useQuery({
-    queryKey: [NAME_SPACE, 'debugKey'],
-    queryFn: () => get<DebugInfoTypes>('/workspaces/current/plugin/debugging-key'),
-  })
-}
-
-const useReferenceSettingKey = [NAME_SPACE, 'referenceSettings']
-export const useReferenceSettings = () => {
-  return useQuery({
-    queryKey: useReferenceSettingKey,
-    queryFn: () => get<ReferenceSetting>('/workspaces/current/plugin/preferences/fetch'),
-  })
-}
-
-export const useInvalidateReferenceSettings = () => {
+export const usePluginTaskList = (category?: string) => {
+  const initializedRef = useRef(false)
   const queryClient = useQueryClient()
-  return () => {
-    queryClient.invalidateQueries(
-      {
-        queryKey: useReferenceSettingKey,
-      },
-    )
-  }
-}
-
-export const useMutationReferenceSettings = ({
-  onSuccess,
-}: {
-  onSuccess?: () => void
-}) => {
-  return useMutation({
-    mutationFn: (payload: ReferenceSetting) => {
-      return post('/workspaces/current/plugin/preferences/change', { body: payload })
-    },
-    onSuccess,
-  })
-}
-
-export const useRemoveAutoUpgrade = () => {
-  return useMutation({
-    mutationFn: (payload: { plugin_id: string }) => {
-      return post('/workspaces/current/plugin/preferences/autoupgrade/exclude', { body: payload })
-    },
-  })
-}
-
-export const useFetchPluginsInMarketPlaceByIds = (unique_identifiers: string[], options?: QueryOptions<{ data: PluginsFromMarketplaceResponse }>) => {
-  return useQuery({
-    ...options,
-    queryKey: [NAME_SPACE, 'fetchPluginsInMarketPlaceByIds', unique_identifiers],
-    queryFn: () => postMarketplace<{ data: PluginsFromMarketplaceResponse }>('/plugins/identifier/batch', {
-      body: {
-        unique_identifiers,
-      },
-    }),
-    enabled: unique_identifiers?.filter(i => !!i).length > 0,
-    retry: 0,
-  })
-}
-
-export const useFetchPluginsInMarketPlaceByInfo = (infos: Record<string, any>[]) => {
-  return useQuery({
-    queryKey: [NAME_SPACE, 'fetchPluginsInMarketPlaceByInfo', infos],
-    queryFn: () => postMarketplace<{ data: PluginsFromMarketplaceByInfoResponse }>('/plugins/versions/batch', {
-      body: {
-        plugin_tuples: infos.map(info => ({
-          org: info.organization,
-          name: info.plugin,
-          version: info.version,
-        })),
-      },
-    }),
-    enabled: infos?.filter(i => !!i).length > 0,
-    retry: 0,
-  })
-}
-
-const usePluginTaskListKey = [NAME_SPACE, 'pluginTaskList']
-export const usePluginTaskList = (category?: PluginCategoryEnum | string) => {
-  const [initialized, setInitialized] = useState(false)
-  const {
-    canManagement,
-  } = useReferenceSetting()
-  const { refreshPluginList } = useRefreshPluginList()
-  const {
-    data,
-    isFetched,
-    isRefetching,
-    refetch,
-    ...rest
-  } = useQuery({
-    enabled: canManagement,
-    queryKey: usePluginTaskListKey,
-    queryFn: () => get<{ tasks: PluginTask[] }>('/workspaces/current/plugin/tasks?page=1&page_size=100'),
-    refetchInterval: (lastQuery) => {
-      const lastData = lastQuery.state.data
-      const taskDone = lastData?.tasks.every(task => task.status === TaskStatus.success || task.status === TaskStatus.failed)
-      return taskDone ? false : 5000
-    },
-  })
+  const { canInstall, canUpdate } = usePluginAccess()
+  const query = useQuery(pluginTaskListQueryOptions({ enabled: canInstall || canUpdate }))
+  const { data, isFetched, isRefetching } = query
 
   useEffect(() => {
     // After first fetch, refresh plugin list each time all tasks are done
     // Skip initialization period, because the query cache is not updated yet
-    if (!initialized || isRefetching)
+    if (!initializedRef.current) {
+      initializedRef.current = true
       return
+    }
+
+    if (isRefetching) return
 
     const lastData = cloneDeep(data)
-    const taskDone = lastData?.tasks.every(task => task.status === TaskStatus.success || task.status === TaskStatus.failed)
-    const taskAllFailed = lastData?.tasks.every(task => task.status === TaskStatus.failed)
+    const taskDone = lastData?.tasks.every(
+      (task) => task.status === TaskStatus.success || task.status === TaskStatus.failed,
+    )
+    const taskAllFailed = lastData?.tasks.every((task) => task.status === TaskStatus.failed)
     if (taskDone && lastData?.tasks.length && !taskAllFailed)
-      refreshPluginList(category ? { category } as any : undefined, !category)
-  }, [isRefetching])
+      refreshPluginList(
+        queryClient,
+        category ? { category: category as PluginCategoryEnum } : undefined,
+        !category,
+      )
+  }, [category, data, isRefetching, queryClient])
 
-  useEffect(() => {
-    setInitialized(true)
-  }, [])
+  const invalidatePluginTasks = () =>
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.plugin.tasks.get.queryKey({
+        input: pluginTaskListInput,
+      }),
+    ]).then(() => undefined)
 
-  const handleRefetch = useCallback(() => {
-    refetch()
-  }, [refetch])
+  const handleInstallTaskStart = (
+    response: PluginInstallTaskStartResponse,
+    presentation?: { identifier: string; declaration: PluginTaskIcon },
+  ) => {
+    if (response.all_installed) return
+    if (presentation)
+      rememberStartedTaskIcon(
+        queryClient,
+        response.task_id,
+        presentation.identifier,
+        presentation.declaration,
+      )
+
+    upsertStartedPluginTask(consoleQuery, queryClient, response)
+    void invalidatePluginTasks()
+  }
 
   return {
     data,
     pluginTasks: data?.tasks || [],
     isFetched,
-    handleRefetch,
-    ...rest,
+    invalidatePluginTasks,
+    handleInstallTaskStart,
   }
-}
-
-export const useMutationClearTaskPlugin = () => {
-  return useMutation({
-    mutationFn: ({ taskId, pluginId }: { taskId: string, pluginId: string }) => {
-      const encodedPluginId = encodeURIComponent(pluginId)
-      return post<{ success: boolean }>(`/workspaces/current/plugin/tasks/${taskId}/delete/${encodedPluginId}`)
-    },
-  })
-}
-
-export const usePluginManifestInfo = (pluginUID: string) => {
-  return useQuery({
-    enabled: !!pluginUID,
-    queryKey: [NAME_SPACE, 'manifest', pluginUID],
-    queryFn: () => getMarketplace<{ data: { plugin: PluginInfoFromMarketPlace, version: { version: string } } }>(`/plugins/${pluginUID}`),
-    retry: 0,
-  })
-}
-
-export const useDownloadPlugin = (info: { organization: string, pluginName: string, version: string }, needDownload: boolean) => {
-  return useQuery({
-    queryKey: [NAME_SPACE, 'downloadPlugin', info],
-    queryFn: () => getMarketplace<Blob>(`/plugins/${info.organization}/${info.pluginName}/${info.version}/download`),
-    enabled: needDownload,
-    retry: 0,
-  })
-}
-
-export const useMutationCheckDependencies = () => {
-  return useMutation({
-    mutationFn: (appId: string) => {
-      return get<{ leaked_dependencies: Dependency[] }>(`/apps/imports/${appId}/check-dependencies`)
-    },
-  })
-}
-
-export const useModelInList = (currentProvider?: ModelProvider, modelId?: string) => {
-  const provider = currentProvider?.provider
-  return useQuery({
-    queryKey: ['modelInList', provider, modelId],
-    queryFn: async () => {
-      if (!modelId || !provider)
-        return false
-      try {
-        const modelsData = await fetchModelProviderModelList(`/workspaces/current/model-providers/${provider}/models`)
-        return !!modelId && modelsData.data.some(item => item.model === modelId)
-      }
-      catch {
-        return false
-      }
-    },
-    enabled: !!modelId && !!provider,
-  })
-}
-
-export const usePluginInfo = (providerName?: string) => {
-  return useQuery({
-    queryKey: ['pluginInfo', providerName],
-    queryFn: async () => {
-      if (!providerName)
-        return null
-      const parts = providerName.split('/')
-      const org = parts[0]
-      const name = parts[1]
-      try {
-        const response = await fetchPluginInfoFromMarketPlace({ org: org!, name: name! })
-        return response.data.plugin.category === PluginCategoryEnum.model ? response.data.plugin : null
-      }
-      catch {
-        return null
-      }
-    },
-    enabled: !!providerName,
-  })
-}
-
-export const useFetchDynamicOptions = (plugin_id: string, provider: string, action: string, parameter: string, provider_type?: string, extra?: Record<string, any>) => {
-  return useMutation({
-    mutationFn: () => get<{ options: FormOption[] }>('/workspaces/current/plugin/parameters/dynamic-options', {
-      params: {
-        plugin_id,
-        provider,
-        action,
-        parameter,
-        provider_type,
-        ...extra,
-      },
-    }),
-  })
-}
-
-export const usePluginReadme = ({ plugin_unique_identifier, language }: { plugin_unique_identifier: string, language?: string }) => {
-  return useQuery({
-    queryKey: ['pluginReadme', plugin_unique_identifier, language],
-    queryFn: () => get<{ readme: string }>('/workspaces/current/plugin/readme', { params: { plugin_unique_identifier, language } }, { silent: true }),
-    enabled: !!plugin_unique_identifier,
-    retry: 0,
-  })
-}
-
-export const usePluginReadmeAsset = ({ file_name, plugin_unique_identifier }: { file_name?: string, plugin_unique_identifier?: string }) => {
-  const normalizedFileName = file_name?.replace(/(^\.\/_assets\/|^_assets\/)/, '')
-  return useQuery({
-    queryKey: ['pluginReadmeAsset', plugin_unique_identifier, normalizedFileName],
-    queryFn: () => get<Blob>('/workspaces/current/plugin/asset', { params: { plugin_unique_identifier, file_name: normalizedFileName } }, { silent: true }),
-    enabled: !!plugin_unique_identifier && !!file_name && /(^\.\/_assets|^_assets)/.test(file_name),
-  })
 }

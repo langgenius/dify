@@ -1,43 +1,40 @@
-'use client'
-import type { FC } from 'react'
-import type { DataSet } from '@/models/datasets'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback } from 'react'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import { memo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import SelectDataset from '@/app/components/app/configuration/dataset-config/select-dataset'
 
 type Props = {
   selectedIds: string[]
-  onChange: (dataSets: DataSet[]) => void
+  modal?: boolean
+  onChange: (dataSets: DatasetDetailWithPartialMembersResponse[]) => void
 }
 
-const AddDataset: FC<Props> = ({
-  selectedIds,
-  onChange,
-}) => {
-  const [isShowModal, {
-    setTrue: showModal,
-    setFalse: hideModal,
-  }] = useBoolean(false)
+const AddDataset = ({ selectedIds, modal, onChange }: Props) => {
+  const { t } = useTranslation(['common', 'workflow'])
+  const [isShowModal, setIsShowModal] = useState(false)
 
-  const handleSelect = useCallback((datasets: DataSet[]) => {
+  const handleSelect = (datasets: DatasetDetailWithPartialMembersResponse[]) => {
     onChange(datasets)
-    hideModal()
-  }, [onChange, hideModal])
+    setIsShowModal(false)
+  }
   return (
     <div>
-      <div className="cursor-pointer rounded-md p-1 select-none hover:bg-state-base-hover" onClick={showModal} data-testid="add-button">
-        <span className="i-ri-add-line h-4 w-4 text-text-tertiary" />
-      </div>
-      {isShowModal && (
-        <SelectDataset
-          isShow={isShowModal}
-          onClose={hideModal}
-          selectedIds={selectedIds}
-          onSelect={handleSelect}
-        />
-      )}
+      <button
+        type="button"
+        aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $['nodes.knowledgeRetrieval.knowledge'], { ns: 'workflow' })}`}
+        className="rounded-md border-none bg-transparent p-1 outline-hidden select-none hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+        onClick={() => setIsShowModal(true)}
+      >
+        <span aria-hidden="true" className="i-ri-add-line size-4 text-text-tertiary" />
+      </button>
+      <SelectDataset
+        isShow={isShowModal}
+        modal={modal}
+        onClose={() => setIsShowModal(false)}
+        selectedIds={selectedIds}
+        onSelect={handleSelect}
+      />
     </div>
   )
 }
-export default React.memo(AddDataset)
+export default memo(AddDataset)

@@ -1,69 +1,51 @@
 import type { FileEntity, FileUploadConfig } from '../types'
-import { toast } from '@langgenius/dify-ui/toast'
+import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
-import { fileUpload, getFileUploadErrorMessage } from '@/app/components/base/file-uploader/utils'
-import { useFileUploadConfig } from '@/service/use-common'
+import { fileUpload } from '@/app/components/base/file-uploader/file-upload'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ACCEPT_TYPES } from '../constants'
 import { useFileStore } from '../store'
-import { getFileType, getFileUploadConfig, traverseFileEntry } from '../utils'
+import { getFileType, getFileUploadConfig } from '../utils'
+
+export const useImageUploadConfig = (): FileUploadConfig => {
+  const { data } = useQuery(consoleQuery.files.upload.get.queryOptions())
+  return useMemo(() => getFileUploadConfig(data), [data])
+}
 
 export const useUpload = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'dataset', 'datasetHitTesting'])
+  const describeRequestError = useRequestErrorDescriber()
   const fileStore = useFileStore()
 
-  const [dragging, setDragging] = useState(false)
-  const uploaderRef = useRef<HTMLInputElement>(null)
-  const dragRef = useRef<HTMLDivElement>(null)
-  const dropRef = useRef<HTMLDivElement>(null)
+  const fileUploadConfig = useImageUploadConfig()
 
-  const { data: fileUploadConfigResponse } = useFileUploadConfig()
-
-  const fileUploadConfig: FileUploadConfig = useMemo(() => {
-    return getFileUploadConfig(fileUploadConfigResponse)
-  }, [fileUploadConfigResponse])
-
-  const handleDragEnter = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.target !== dragRef.current)
-      setDragging(true)
-  }
-  const handleDragOver = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-  }
-  const handleDragLeave = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.target === dragRef.current)
-      setDragging(false)
-  }
-
-  const checkFileType = useCallback((file: File) => {
-    const ext = getFileType(file)
-    return ACCEPT_TYPES.includes(ext!.toLowerCase())
-  }, [])
-
-  const checkFileSize = useCallback((file: File) => {
+  const checkFileSize = (file: File) => {
     const { size } = file
     return size <= fileUploadConfig.imageFileSizeLimit * 1024 * 1024
-  }, [fileUploadConfig])
+  }
 
-  const showErrorMessage = useCallback((type: 'type' | 'size') => {
+  const showErrorMessage = (type: 'type' | 'size') => {
     if (type === 'type')
-      toast.error(t('fileUploader.fileExtensionNotSupport', { ns: 'common' }))
+      toast.error(t(($) => $['fileUploader.fileExtensionNotSupport'], { ns: 'common' }))
     else
-      toast.error(t('imageUploader.fileSizeLimitExceeded', { ns: 'dataset', size: fileUploadConfig.imageFileSizeLimit }))
-  }, [fileUploadConfig, t])
+      toast.error(
+        t(($) => $['imageUploader.fileSizeLimitExceeded'], {
+          ns: 'dataset',
+          size: fileUploadConfig.imageFileSizeLimit,
+        }),
+      )
+  }
 
-  const getValidFiles = useCallback((files: File[]) => {
+  const getValidFiles = (files: File[]) => {
     let validType = true
     let validSize = true
     const validFiles = files.filter((file) => {
-      if (!checkFileType(file)) {
+      if (!ACCEPT_TYPES.includes(getFileType(file).toLowerCase())) {
         validType = false
         return false
       }
@@ -73,62 +55,41 @@ export const useUpload = () => {
       }
       return true
     })
-    if (!validType)
-      showErrorMessage('type')
-    else if (!validSize)
-      showErrorMessage('size')
-
+    if (!validType) showErrorMessage('type')
+    else if (!validSize) showErrorMessage('size')
     return validFiles
-  }, [checkFileType, checkFileSize, showErrorMessage])
-
-  const selectHandle = () => {
-    if (uploaderRef.current)
-      uploaderRef.current.click()
   }
 
-  const handleAddFile = useCallback((newFile: FileEntity) => {
-    const {
-      files,
-      setFiles,
-    } = fileStore.getState()
+  const handleAddFile = (newFile: FileEntity) => {
+    const { files, setFiles } = fileStore.getState()
 
     const newFiles = produce(files, (draft) => {
       draft.push(newFile)
     })
     setFiles(newFiles)
-  }, [fileStore])
+  }
 
-  const handleUpdateFile = useCallback((newFile: FileEntity) => {
-    const {
-      files,
-      setFiles,
-    } = fileStore.getState()
+  const handleUpdateFile = (newFile: FileEntity) => {
+    const { files, setFiles } = fileStore.getState()
 
     const newFiles = produce(files, (draft) => {
-      const index = draft.findIndex(file => file.id === newFile.id)
+      const index = draft.findIndex((file) => file.id === newFile.id)
 
-      if (index > -1)
-        draft[index] = newFile
+      if (index > -1) draft[index] = newFile
     })
     setFiles(newFiles)
-  }, [fileStore])
+  }
 
-  const handleRemoveFile = useCallback((fileId: string) => {
-    const {
-      files,
-      setFiles,
-    } = fileStore.getState()
+  const handleRemoveFile = (fileId: string) => {
+    const { files, setFiles } = fileStore.getState()
 
-    const newFiles = files.filter(file => file.id !== fileId)
+    const newFiles = files.filter((file) => file.id !== fileId)
     setFiles(newFiles)
-  }, [fileStore])
+  }
 
-  const handleReUploadFile = useCallback((fileId: string) => {
-    const {
-      files,
-      setFiles,
-    } = fileStore.getState()
-    const index = files.findIndex(file => file.id === fileId)
+  const handleReUploadFile = (fileId: string) => {
+    const { files, setFiles } = fileStore.getState()
+    const index = files.findIndex((file) => file.id === fileId)
 
     if (index > -1) {
       const uploadingFile = files[index]!
@@ -137,23 +98,26 @@ export const useUpload = () => {
       })
       setFiles(newFiles)
       fileUpload({
-        file: uploadingFile!.originalFile!,
+        file: uploadingFile.originalFile!,
         onProgressCallback: (progress) => {
           handleUpdateFile({ ...uploadingFile, progress })
         },
         onSuccessCallback: (res) => {
           handleUpdateFile({ ...uploadingFile, uploadedId: res.id, progress: 100 })
         },
-        onErrorCallback: (error?: any) => {
-          const errorMessage = getFileUploadErrorMessage(error, t('fileUploader.uploadFromComputerUploadError', { ns: 'common' }), t)
+        onErrorCallback: (error) => {
+          const errorMessage = describeRequestError(
+            error,
+            t(($) => $['fileUploader.uploadFromComputerUploadError'], { ns: 'common' }),
+          )
           toast.error(errorMessage)
           handleUpdateFile({ ...uploadingFile, progress: -1 })
         },
       })
     }
-  }, [fileStore, t, handleUpdateFile])
+  }
 
-  const handleLocalFileUpload = useCallback((file: File) => {
+  const handleLocalFileUpload = (file: File) => {
     const reader = new FileReader()
     const isImage = file.type.startsWith('image')
 
@@ -168,7 +132,7 @@ export const useUpload = () => {
           size: file.size,
           progress: 0,
           originalFile: file,
-          base64Url: isImage ? reader.result as string : '',
+          base64Url: isImage ? (reader.result as string) : '',
         }
         handleAddFile(uploadingFile)
         fileUpload({
@@ -186,8 +150,11 @@ export const useUpload = () => {
               progress: 100,
             })
           },
-          onErrorCallback: (error?: any) => {
-            const errorMessage = getFileUploadErrorMessage(error, t('fileUploader.uploadFromComputerUploadError', { ns: 'common' }), t)
+          onErrorCallback: (error) => {
+            const errorMessage = describeRequestError(
+              error,
+              t(($) => $['fileUploader.uploadFromComputerUploadError'], { ns: 'common' }),
+            )
             toast.error(errorMessage)
             handleUpdateFile({ ...uploadingFile, progress: -1 })
           },
@@ -198,76 +165,37 @@ export const useUpload = () => {
     reader.addEventListener(
       'error',
       () => {
-        toast.error(t('fileUploader.uploadFromComputerReadError', { ns: 'common' }))
+        toast.error(t(($) => $['fileUploader.uploadFromComputerReadError'], { ns: 'common' }))
       },
       false,
     )
     reader.readAsDataURL(file)
-  }, [t, handleAddFile, handleUpdateFile])
+  }
 
-  const handleFileUpload = useCallback((newFiles: File[]) => {
+  const handleFileUpload = (newFiles: File[]) => {
     const { files } = fileStore.getState()
     const { singleChunkAttachmentLimit } = fileUploadConfig
-    if (newFiles.length === 0)
-      return
+    if (newFiles.length === 0) return
     if (files.length + newFiles.length > singleChunkAttachmentLimit) {
-      toast.error(t('imageUploader.singleChunkAttachmentLimitTooltip', { ns: 'datasetHitTesting', limit: singleChunkAttachmentLimit }))
+      toast.error(
+        t(($) => $['imageUploader.singleChunkAttachmentLimitTooltip'], {
+          ns: 'datasetHitTesting',
+          limit: singleChunkAttachmentLimit,
+        }),
+      )
       return
     }
-    for (const file of newFiles)
-      handleLocalFileUpload(file)
-  }, [fileUploadConfig, fileStore, t, handleLocalFileUpload])
+    for (const file of newFiles) handleLocalFileUpload(file)
+  }
 
-  const fileChangeHandle = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const { imageFileBatchLimit } = fileUploadConfig
-    const files = Array.from(e.target.files ?? []).slice(0, imageFileBatchLimit)
-    const validFiles = getValidFiles(files)
-    handleFileUpload(validFiles)
-  }, [getValidFiles, handleFileUpload, fileUploadConfig])
-
-  const handleDrop = useCallback(async (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragging(false)
-    if (!e.dataTransfer)
-      return
-    const nested = await Promise.all(
-      Array.from(e.dataTransfer.items).map((it) => {
-        const entry = (it as any).webkitGetAsEntry?.()
-        if (entry)
-          return traverseFileEntry(entry)
-        const f = it.getAsFile?.()
-        return f ? Promise.resolve([f]) : Promise.resolve([])
-      }),
-    )
-    const files = nested.flat().slice(0, fileUploadConfig.imageFileBatchLimit)
-    const validFiles = getValidFiles(files)
-    handleFileUpload(validFiles)
-  }, [fileUploadConfig, handleFileUpload, getValidFiles])
-
-  useEffect(() => {
-    dropRef.current?.addEventListener('dragenter', handleDragEnter)
-    dropRef.current?.addEventListener('dragover', handleDragOver)
-    dropRef.current?.addEventListener('dragleave', handleDragLeave)
-    dropRef.current?.addEventListener('drop', handleDrop)
-    return () => {
-      dropRef.current?.removeEventListener('dragenter', handleDragEnter)
-      dropRef.current?.removeEventListener('dragover', handleDragOver)
-      dropRef.current?.removeEventListener('dragleave', handleDragLeave)
-      dropRef.current?.removeEventListener('drop', handleDrop)
-    }
-  }, [handleDrop])
+  const handleFilesSelect = (files: File[]) => {
+    handleFileUpload(getValidFiles(files.slice(0, fileUploadConfig.imageFileBatchLimit)))
+  }
 
   return {
-    dragging,
     fileUploadConfig,
-    dragRef,
-    dropRef,
-    uploaderRef,
-    fileChangeHandle,
-    selectHandle,
+    handleFilesSelect,
     handleRemoveFile,
     handleReUploadFile,
-    handleLocalFileUpload,
   }
 }

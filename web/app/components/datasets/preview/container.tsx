@@ -1,4 +1,4 @@
-import type { ComponentProps, FC, ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 
 type PreviewContainerProps = ComponentProps<'div'> & {
@@ -7,21 +7,19 @@ type PreviewContainerProps = ComponentProps<'div'> & {
   ref?: React.Ref<HTMLDivElement>
 }
 
-const PreviewContainer: FC<PreviewContainerProps> = (props) => {
+const PreviewContainer = (props: PreviewContainerProps) => {
   const { children, className, header, mainClassName, ref, ...rest } = props
   return (
     <div className={className}>
       <div
         {...rest}
         ref={ref}
-        className={cn('flex h-full w-full flex-col rounded-tl-xl border-t-[0.5px] border-l-[0.5px] border-components-panel-border bg-background-default-lighter shadow-md shadow-shadow-shadow-5')}
+        className={cn(
+          'flex h-full w-full flex-col rounded-ss-xl border-s-[0.5px] border-t-[0.5px] border-components-panel-border bg-background-default-lighter shadow-md shadow-shadow-shadow-5',
+        )}
       >
-        <header className="border-b border-divider-subtle pt-4 pr-4 pb-3 pl-5">
-          {header}
-        </header>
-        <main className={cn('w-full grow overflow-y-auto px-6 py-5', mainClassName)}>
-          {children}
-        </main>
+        <header className="border-b border-divider-subtle ps-5 pe-4 pt-4 pb-3">{header}</header>
+        <div className={cn('w-full grow overflow-y-auto px-6 py-5', mainClassName)}>{children}</div>
       </div>
     </div>
   )

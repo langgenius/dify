@@ -1,13 +1,21 @@
-'use client'
-
-import type { FC, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import type { SelectItem } from './form-input-item.helpers'
-import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from '@headlessui/react'
-import { ChevronDownIcon } from '@heroicons/react/20/solid'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiCheckLine, RiLoader4Line } from '@remixicon/react'
-import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
+import {
+  SelectItem as DifySelectItem,
+  Select,
+  SelectIcon,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
+import CodeEditor from './editor/code-editor'
 
 type MultiSelectFieldProps = {
   disabled: boolean
@@ -20,23 +28,13 @@ type MultiSelectFieldProps = {
 }
 
 const LoadingIndicator = () => (
-  <RiLoader4Line className="h-3.5 w-3.5 animate-spin text-text-secondary" />
-)
-
-const ToggleIndicator = () => (
-  <ChevronDownIcon
-    className="h-4 w-4 text-text-quaternary group-hover/simple-select:text-text-secondary"
+  <span
     aria-hidden="true"
+    className="me-1 i-ri-loader-4-line size-3.5 shrink-0 animate-spin text-text-secondary motion-reduce:animate-none"
   />
 )
 
-const SelectedMark = () => (
-  <span className="absolute inset-y-0 right-0 flex items-center pr-2 text-text-accent">
-    <RiCheckLine className="h-4 w-4" aria-hidden="true" />
-  </span>
-)
-
-export const MultiSelectField: FC<MultiSelectFieldProps> = ({
+export const MultiSelectField = ({
   disabled,
   isLoading = false,
   items,
@@ -44,77 +42,80 @@ export const MultiSelectField: FC<MultiSelectFieldProps> = ({
   placeholder,
   selectedLabel,
   value,
-}) => {
-  const textClassName = cn(
-    'block truncate text-left system-sm-regular',
-    isLoading
-      ? 'text-components-input-text-placeholder'
-      : value.length > 0
-        ? 'text-components-input-text-filled'
-        : 'text-components-input-text-placeholder',
-  )
+}: MultiSelectFieldProps) => {
+  const textClassName = isLoading
+    ? 'text-components-input-text-placeholder'
+    : value.length > 0
+      ? 'text-components-input-text-filled'
+      : 'text-components-input-text-placeholder'
 
   const renderLabel = () => {
-    if (isLoading)
-      return 'Loading...'
+    if (isLoading) return 'Loading…'
 
     return selectedLabel || placeholder || 'Select options'
   }
 
   return (
-    <Listbox multiple value={value} onChange={onChange} disabled={disabled}>
-      <div className="group/simple-select relative h-8 grow">
-        <ListboxButton className="flex h-full w-full cursor-pointer items-center rounded-lg border-0 bg-components-input-bg-normal pr-10 pl-3 group-hover/simple-select:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt focus-visible:outline-hidden sm:text-sm sm:leading-6">
-          <span className={textClassName}>
-            {renderLabel()}
-          </span>
-          <span className="absolute inset-y-0 right-0 flex items-center pr-2">
-            {isLoading ? <LoadingIndicator /> : <ToggleIndicator />}
-          </span>
-        </ListboxButton>
-        <ListboxOptions className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur px-1 py-1 text-base shadow-lg backdrop-blur-xs focus:outline-hidden sm:text-sm">
-          {items.map(item => (
-            <ListboxOption
-              key={item.value}
-              value={item.value}
-              className={({ focus }) =>
-                cn('relative cursor-pointer rounded-lg py-2 pr-9 pl-3 text-text-secondary select-none hover:bg-state-base-hover', focus && 'bg-state-base-hover')}
-            >
-              {({ selected }) => (
-                <>
-                  <div className="flex items-center">
-                    {item.icon && (
-                      <img src={item.icon} alt="" className="mr-2 h-4 w-4" />
-                    )}
-                    <span className={cn('block truncate', selected && 'font-normal')}>
-                      {item.name}
-                    </span>
-                  </div>
-                  {selected && <SelectedMark />}
-                </>
-              )}
-            </ListboxOption>
-          ))}
-        </ListboxOptions>
+    <Select multiple value={value} onValueChange={onChange} disabled={disabled || isLoading}>
+      <div className="min-w-0 grow">
+        <SelectTrigger aria-label={placeholder || selectedLabel || 'Options'}>
+          <SelectValue className={cn('flex items-center', textClassName)}>
+            {isLoading && <LoadingIndicator />}
+            <span className="min-w-0 truncate">{renderLabel()}</span>
+          </SelectValue>
+          <SelectIcon />
+        </SelectTrigger>
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup className="w-(--anchor-width) bg-components-panel-bg-blur backdrop-blur-xs">
+              <SelectList className="max-h-60">
+                {items.map((item) => (
+                  <DifySelectItem
+                    key={item.value}
+                    value={item.value}
+                    className="h-auto py-2 ps-3 pe-9"
+                  >
+                    <div className="flex min-w-0 items-center">
+                      {item.icon && (
+                        <img
+                          src={item.icon}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="me-2 size-4 shrink-0"
+                        />
+                      )}
+                      <SelectItemText>{item.name}</SelectItemText>
+                    </div>
+                    <SelectItemIndicator />
+                  </DifySelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
       </div>
-    </Listbox>
+    </Select>
   )
 }
 
 type JsonEditorFieldProps = {
+  readOnly?: boolean
   onChange: (value: string) => void
   placeholder?: ReactElement | string
   value: string
 }
 
-export const JsonEditorField: FC<JsonEditorFieldProps> = ({
+export const JsonEditorField = ({
   onChange,
   placeholder,
   value,
-}) => {
+  readOnly,
+}: JsonEditorFieldProps) => {
   return (
     <div className="mt-1 w-full">
       <CodeEditor
+        readOnly={readOnly}
         title="JSON"
         value={value}
         isExpand

@@ -1,24 +1,29 @@
-from unittest.mock import MagicMock, call
+from collections.abc import Callable, Iterable
 
 import pytest
+from pydantic_core import PydanticSerializationError
 
+from core.callback_handler.agent_tool_callback_handler import get_colored_text
 from core.callback_handler.workflow_tool_callback_handler import (
     DifyWorkflowCallbackHandler,
 )
+from core.tools.entities.tool_entities import ToolInvokeMessage
 
 
-class DummyToolInvokeMessage:
-    """Lightweight dummy to simulate ToolInvokeMessage behavior."""
+def _text_message(text: str) -> ToolInvokeMessage:
+    """Build a serializable text ``ToolInvokeMessage`` for callback execution tests.
 
-    def __init__(self, json_value: str):
-        self._json_value = json_value
-
-    def model_dump_json(self):
-        return self._json_value
+    Accepts any string ``text`` and returns a pure ``TEXT`` ``ToolInvokeMessage``
+    with ``meta=None`` and no side effects.
+    """
+    return ToolInvokeMessage(
+        type=ToolInvokeMessage.MessageType.TEXT,
+        message=ToolInvokeMessage.TextMessage(text=text),
+    )
 
 
 @pytest.fixture
-def handler():
+def handler() -> DifyWorkflowCallbackHandler:
     """Fixture to create handler instance with deterministic color."""
     instance = DifyWorkflowCallbackHandler()
     instance.color = "blue"
@@ -26,17 +31,32 @@ def handler():
 
 
 @pytest.fixture
-def mock_print_text(mocker):
-    """Mock print_text to avoid real stdout printing."""
-    return mocker.patch("core.callback_handler.workflow_tool_callback_handler.print_text")
+def enable_debug(config_overrides: Callable[..., None]) -> None:
+    """Force DEBUG on so the handler emits its verbose stdout traces."""
+    config_overrides(DEBUG=True)
+
+
+@pytest.fixture
+def unserializable_message() -> ToolInvokeMessage:
+    """Build a valid message whose metadata cannot be encoded as JSON."""
+    return ToolInvokeMessage(
+        type=ToolInvokeMessage.MessageType.TEXT,
+        message=ToolInvokeMessage.TextMessage(text="tool output"),
+        meta={"test_value": object()},
+    )
 
 
 class TestDifyWorkflowCallbackHandler:
-    def test_on_tool_execution_single_output_success(self, handler, mock_print_text):
+    def test_on_tool_execution_single_output_success(
+        self,
+        handler: DifyWorkflowCallbackHandler,
+        capsys: pytest.CaptureFixture[str],
+        enable_debug: None,
+    ) -> None:
         # Arrange
         tool_name = "test_tool"
         tool_inputs = {"a": 1}
-        message = DummyToolInvokeMessage('{"key": "value"}')
+        message = _text_message('{"key": "value"}')
 
         # Act
         results = list(
@@ -48,26 +68,26 @@ class TestDifyWorkflowCallbackHandler:
         )
 
         # Assert
+        captured = capsys.readouterr()
         assert results == [message]
-        assert mock_print_text.call_count == 4
-        mock_print_text.assert_has_calls(
-            [
-                call("\n[on_tool_execution]\n", color="blue"),
-                call("Tool: test_tool\n", color="blue"),
-                call(
-                    "Outputs: " + message.model_dump_json()[:1000] + "\n",
-                    color="blue",
-                ),
-                call("\n"),
-            ]
+        assert captured.out == (
+            get_colored_text("\n[on_tool_execution]\n", "blue")
+            + get_colored_text("Tool: test_tool\n", "blue")
+            + get_colored_text(f"Outputs: {message.model_dump_json()[:1000]}\n", "blue")
+            + "\n"
         )
 
-    def test_on_tool_execution_multiple_outputs(self, handler, mock_print_text):
+    def test_on_tool_execution_multiple_outputs(
+        self,
+        handler: DifyWorkflowCallbackHandler,
+        capsys: pytest.CaptureFixture[str],
+        enable_debug: None,
+    ) -> None:
         # Arrange
         tool_name = "multi_tool"
         outputs = [
-            DummyToolInvokeMessage('{"id": 1}'),
-            DummyToolInvokeMessage('{"id": 2}'),
+            _text_message('{"id": 1}'),
+            _text_message('{"id": 2}'),
         ]
 
         # Act
@@ -80,10 +100,17 @@ class TestDifyWorkflowCallbackHandler:
         )
 
         # Assert
+        captured = capsys.readouterr()
         assert results == outputs
-        assert mock_print_text.call_count == 4 * len(outputs)
+        assert captured.out.count("[on_tool_execution]") == len(outputs)
+        for output in outputs:
+            assert f"Outputs: {output.model_dump_json()[:1000]}\n" in captured.out
 
-    def test_on_tool_execution_empty_iterable(self, handler, mock_print_text):
+    def test_on_tool_execution_empty_iterable(
+        self,
+        handler: DifyWorkflowCallbackHandler,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
         # Arrange
         tool_name = "empty_tool"
 
@@ -98,7 +125,31 @@ class TestDifyWorkflowCallbackHandler:
 
         # Assert
         assert results == []
-        mock_print_text.assert_not_called()
+        assert capsys.readouterr().out == ""
+
+    def test_on_tool_execution_skips_print_when_debug_disabled(
+        self,
+        handler: DifyWorkflowCallbackHandler,
+        capsys: pytest.CaptureFixture[str],
+        config_overrides: Callable[..., None],
+        unserializable_message: ToolInvokeMessage,
+    ) -> None:
+        """When DEBUG is off, yield even a non-JSON-serializable message without logging."""
+        config_overrides(DEBUG=False)
+
+        # Act
+        results = list(
+            handler.on_tool_execution(
+                tool_name="quiet_tool",
+                tool_inputs={},
+                tool_outputs=[unserializable_message],
+            )
+        )
+
+        # Assert
+        assert len(results) == 1
+        assert results[0] is unserializable_message
+        assert capsys.readouterr().out == ""
 
     @pytest.mark.parametrize(
         ("invalid_outputs", "expected_exception"),
@@ -108,7 +159,13 @@ class TestDifyWorkflowCallbackHandler:
             ("not_iterable", AttributeError),
         ],
     )
-    def test_on_tool_execution_invalid_outputs_type(self, handler, invalid_outputs, expected_exception):
+    def test_on_tool_execution_invalid_outputs_type(
+        self,
+        handler: DifyWorkflowCallbackHandler,
+        invalid_outputs: Iterable[ToolInvokeMessage],
+        expected_exception: type[BaseException],
+        enable_debug: None,
+    ) -> None:
         # Arrange
         tool_name = "invalid_tool"
 
@@ -122,14 +179,19 @@ class TestDifyWorkflowCallbackHandler:
                 )
             )
 
-    def test_on_tool_execution_long_json_truncation(self, handler, mock_print_text):
+    def test_on_tool_execution_long_json_truncation(
+        self,
+        handler: DifyWorkflowCallbackHandler,
+        capsys: pytest.CaptureFixture[str],
+        enable_debug: None,
+    ) -> None:
         # Arrange
         tool_name = "long_json_tool"
         long_json = "x" * 1500
-        message = DummyToolInvokeMessage(long_json)
+        message = _text_message(long_json)
 
         # Act
-        list(
+        results = list(
             handler.on_tool_execution(
                 tool_name=tool_name,
                 tool_inputs={},
@@ -138,47 +200,31 @@ class TestDifyWorkflowCallbackHandler:
         )
 
         # Assert
-        expected_truncated = long_json[:1000]
-        mock_print_text.assert_any_call(
-            "Outputs: " + expected_truncated + "\n",
-            color="blue",
-        )
-
-    def test_on_tool_execution_model_dump_json_exception(self, handler, mock_print_text):
-        # Arrange
-        tool_name = "exception_tool"
-        bad_message = MagicMock()
-        bad_message.model_dump_json.side_effect = ValueError("JSON error")
-
-        # Act & Assert
-        with pytest.raises(ValueError):
-            list(
-                handler.on_tool_execution(
-                    tool_name=tool_name,
-                    tool_inputs={},
-                    tool_outputs=[bad_message],
-                )
-            )
-
-        # Ensure first two prints happened before failure
-        assert mock_print_text.call_count >= 2
-
-    def test_on_tool_execution_none_message_id_and_trace_manager(self, handler, mock_print_text):
-        # Arrange
-        tool_name = "optional_params_tool"
-        message = DummyToolInvokeMessage('{"data": "ok"}')
-
-        # Act
-        results = list(
-            handler.on_tool_execution(
-                tool_name=tool_name,
-                tool_inputs={},
-                tool_outputs=[message],
-                message_id=None,
-                timer=None,
-                trace_manager=None,
-            )
-        )
-
+        captured = capsys.readouterr()
+        serialized = message.model_dump_json()
+        assert len(serialized) > 1000
         assert results == [message]
-        assert mock_print_text.call_count == 4
+        assert f"Outputs: {serialized[:1000]}\n" in captured.out
+        assert serialized[:1001] not in captured.out
+
+    def test_on_tool_execution_model_dump_json_exception(
+        self,
+        handler: DifyWorkflowCallbackHandler,
+        capsys: pytest.CaptureFixture[str],
+        enable_debug: None,
+        unserializable_message: ToolInvokeMessage,
+    ) -> None:
+        stream = handler.on_tool_execution(
+            tool_name="exception_tool",
+            tool_inputs={},
+            tool_outputs=[unserializable_message],
+        )
+
+        with pytest.raises(PydanticSerializationError, match="Unable to serialize unknown type"):
+            next(stream)
+
+        captured = capsys.readouterr()
+        assert list(stream) == []
+        assert "[on_tool_execution]" in captured.out
+        assert "Tool: exception_tool\n" in captured.out
+        assert "Outputs:" not in captured.out

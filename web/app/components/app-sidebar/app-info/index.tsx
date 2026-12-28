@@ -1,75 +1,59 @@
-import * as React from 'react'
-import { useAppContext } from '@/context/app-context'
-import AppInfoDetailPanel from './app-info-detail-panel'
-import AppInfoModals from './app-info-modals'
-import AppInfoTrigger from './app-info-trigger'
-import { useAppInfoActions } from './use-app-info-actions'
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { createAppInfoDialogHandles } from './app-info-dialog-handles'
+import { AppInfoDialogs } from './app-info-dialogs'
+import { AppInfoTrigger } from './app-info-trigger'
+import { updateCachedAppMetadata } from './metadata'
 
-type IAppInfoProps = {
-  expand: boolean
-  onlyShowDetail?: boolean
-  openState?: boolean
-  onDetailExpand?: (expand: boolean) => void
-}
+type AppInfoViewProps = { appDetail: AppDetailWithSite; expand: boolean }
 
-const AppInfo = ({ expand, onlyShowDetail = false, openState = false, onDetailExpand }: IAppInfoProps) => {
-  const { isCurrentWorkspaceEditor } = useAppContext()
+export function AppInfoView({ appDetail, expand }: AppInfoViewProps) {
+  const appId = appDetail.id
+  const queryClient = useQueryClient()
+  const [handles] = useState(createAppInfoDialogHandles)
+  useEffect(() => {
+    let unsubscribe: (() => void) | null = null
+    let disposed = false
 
-  const {
-    appDetail,
-    panelOpen,
-    setPanelOpen,
-    closePanel,
-    activeModal,
-    openModal,
-    closeModal,
-    secretEnvList,
-    setSecretEnvList,
-    onEdit,
-    onCopy,
-    onExport,
-    exportCheck,
-    handleConfirmExport,
-    onConfirmDelete,
-  } = useAppInfoActions({ onDetailExpand })
+    void import('@/app/components/workflow/collaboration/core/collaboration-manager')
+      .then(({ collaborationManager }) => {
+        if (disposed) return
 
-  if (!appDetail)
-    return null
+        unsubscribe = collaborationManager.onAppMetaUpdate(async () => {
+          try {
+            const res = await consoleClient.apps.byAppId.get({ params: { app_id: appId } })
+            if (disposed) return
+            queryClient.setQueryData(
+              consoleQuery.apps.byAppId.get.queryKey({
+                input: { params: { app_id: appId } },
+              }),
+              (cachedApp) => updateCachedAppMetadata(cachedApp, res),
+            )
+            void invalidateQueryKeys(queryClient, [
+              consoleQuery.apps.get.key(),
+              consoleQuery.apps.starred.get.key(),
+              consoleQuery.apps.recent.get.key(),
+            ])
+          } catch (error) {
+            console.error('failed to refresh app detail from collaboration update:', error)
+          }
+        })
+      })
+      .catch(() => {})
+
+    return () => {
+      disposed = true
+      unsubscribe?.()
+    }
+  }, [appId, queryClient])
 
   return (
-    <div>
-      {!onlyShowDetail && (
-        <AppInfoTrigger
-          appDetail={appDetail}
-          expand={expand}
-          onClick={() => {
-            if (isCurrentWorkspaceEditor)
-              setPanelOpen(v => !v)
-          }}
-        />
-      )}
-      <AppInfoDetailPanel
-        appDetail={appDetail}
-        show={onlyShowDetail ? openState : panelOpen}
-        onClose={closePanel}
-        openModal={openModal}
-        exportCheck={exportCheck}
-      />
-      <AppInfoModals
-        appDetail={appDetail}
-        activeModal={activeModal}
-        closeModal={closeModal}
-        secretEnvList={secretEnvList}
-        setSecretEnvList={setSecretEnvList}
-        onEdit={onEdit}
-        onCopy={onCopy}
-        onExport={onExport}
-        exportCheck={exportCheck}
-        handleConfirmExport={handleConfirmExport}
-        onConfirmDelete={onConfirmDelete}
-      />
-    </div>
+    <>
+      <AppInfoTrigger appDetail={appDetail} expand={expand} handles={handles} />
+      <AppInfoDialogs appDetail={appDetail} handles={handles} />
+    </>
   )
 }
-
-export default React.memo(AppInfo)

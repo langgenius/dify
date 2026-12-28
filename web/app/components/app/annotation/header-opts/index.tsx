@@ -1,258 +1,196 @@
-'use client'
-import type { FC } from 'react'
-import type { AnnotationItemBasic } from '../type'
-import { Menu, MenuButton, MenuItems, Transition } from '@headlessui/react'
-import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
+import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
+import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
-import * as React from 'react'
-import { Fragment, useEffect, useState } from 'react'
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSubmenu,
+  MenuSubmenuTrigger,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { noop, useMutation, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  useCSVDownloader,
-} from 'react-papaparse'
-import { useLocale } from '@/context/i18n'
-
-import { LanguagesSupported } from '@/i18n-config/language'
-import { clearAllAnnotations, fetchExportAnnotationList } from '@/service/annotation'
+import { jsonToCSV } from 'react-papaparse'
+import { useLocale } from '#i18n'
+import { LanguagesSupported } from '@/i18n/language'
+import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
-import AddAnnotationModal from '../add-annotation-modal'
+import AddAnnotationDialog from '../add-annotation-modal'
 import BatchAddModal from '../batch-add-annotation-modal'
-import ClearAllAnnotationsConfirmModal from '../clear-all-annotations-confirm-modal'
+import { ClearAllAnnotationsConfirmContent } from '../clear-all-annotations-confirm-modal'
 
 const CSV_HEADER_QA_EN = ['Question', 'Answer']
 const CSV_HEADER_QA_CN = ['问题', '答案']
 
 type Props = {
   appId: string
-  onAdd: (payload: AnnotationItemBasic) => void
   onAdded: () => void
-  controlUpdateList: number
 }
 
 type OperationsMenuProps = {
-  list: AnnotationItemBasic[]
-  onClose: () => void
+  list: Annotation[]
   onBulkImport: () => void
   onClearAll: () => void
   onExportJsonl: () => void
 }
 
-const buildAnnotationJsonlRecords = (list: AnnotationItemBasic[]) => list.map(
-  (item: AnnotationItemBasic) => {
-    return `{"messages": [{"role": "system", "content": ""}, {"role": "user", "content": ${JSON.stringify(item.question)}}, {"role": "assistant", "content": ${JSON.stringify(item.answer)}}]}`
-  },
-)
+const buildAnnotationJsonlRecords = (list: Annotation[]) =>
+  list.map((item) => {
+    return `{"messages": [{"role": "system", "content": ""}, {"role": "user", "content": ${JSON.stringify(item.question ?? '')}}, {"role": "assistant", "content": ${JSON.stringify(item.answer ?? '')}}]}`
+  })
 
-const downloadAnnotationJsonl = (list: AnnotationItemBasic[], locale: string) => {
+const downloadAnnotationJsonl = (list: Annotation[], locale: string) => {
   const content = buildAnnotationJsonlRecords(list).join('\n')
   const file = new Blob([content], { type: 'application/jsonl' })
   downloadBlob({ data: file, fileName: `annotations-${locale}.jsonl` })
 }
 
-const OperationsMenu: FC<OperationsMenuProps> = ({
-  list,
-  onClose,
-  onBulkImport,
-  onClearAll,
-  onExportJsonl,
-}) => {
-  const { t } = useTranslation()
+const downloadAnnotationCsv = (list: Annotation[], locale: string) => {
+  const content = jsonToCSV([
+    locale !== LanguagesSupported[1] ? CSV_HEADER_QA_EN : CSV_HEADER_QA_CN,
+    ...list.map((item) => [item.question ?? '', item.answer ?? '']),
+  ])
+  const file = new Blob([`\uFEFF${content}`], { type: 'text/csv;charset=utf-8;' })
+  downloadBlob({ data: file, fileName: `annotations-${locale}.csv` })
+}
+
+const OperationsMenu = ({ list, onBulkImport, onClearAll, onExportJsonl }: OperationsMenuProps) => {
+  const { t } = useTranslation(['appAnnotation'])
   const locale = useLocale()
-  const { CSVDownloader, Type } = useCSVDownloader()
   const annotationUnavailable = list.length === 0
 
   return (
-    <div className="w-full py-1">
-      <button
-        type="button"
-        className="mx-1 flex h-9 w-[calc(100%-8px)] cursor-pointer items-center space-x-2 rounded-lg px-3 py-2 hover:bg-components-panel-on-panel-item-bg-hover disabled:opacity-50"
+    <>
+      <MenuItem
+        className="gap-2"
         onClick={() => {
-          onClose()
           onBulkImport()
         }}
       >
-        <span aria-hidden className="i-custom-vender-line-files-file-plus-02 h-4 w-4 text-text-tertiary" />
-        <span className="grow text-left system-sm-regular text-text-secondary">{t('table.header.bulkImport', { ns: 'appAnnotation' })}</span>
-      </button>
-      <Menu as="div" className="relative h-full w-full">
-        <MenuButton className="mx-1 flex h-9 w-[calc(100%-8px)] cursor-pointer items-center space-x-2 rounded-lg px-3 py-2 hover:bg-components-panel-on-panel-item-bg-hover disabled:opacity-50">
-          <span aria-hidden className="i-custom-vender-line-files-file-download-02 h-4 w-4 text-text-tertiary" />
-          <span className="grow text-left system-sm-regular text-text-secondary">{t('table.header.bulkExport', { ns: 'appAnnotation' })}</span>
-          <span aria-hidden className="i-custom-vender-line-arrows-chevron-right h-[14px] w-[14px] shrink-0 text-text-tertiary" />
-        </MenuButton>
-        <Transition
-          as={Fragment}
-          enter="transition ease-out duration-100"
-          enterFrom="transform opacity-0 scale-95"
-          enterTo="transform opacity-100 scale-100"
-          leave="transition ease-in duration-75"
-          leaveFrom="transform opacity-100 scale-100"
-          leaveTo="transform opacity-0 scale-95"
-        >
-          <MenuItems
-            className={cn(
-              'absolute top-px left-1 z-10 min-w-[100px] origin-top-right -translate-x-full rounded-xl border-[0.5px] border-components-panel-on-panel-item-bg bg-components-panel-bg py-1 shadow-xs',
-            )}
+        <span
+          aria-hidden
+          className="i-custom-vender-line-files-file-plus-02 size-4 shrink-0 text-text-tertiary"
+        />
+        {t(($) => $['table.header.bulkImport'], { ns: 'appAnnotation' })}
+      </MenuItem>
+      <MenuSubmenu>
+        <MenuSubmenuTrigger className="gap-2">
+          <span
+            aria-hidden
+            className="i-custom-vender-line-files-file-download-02 size-4 shrink-0 text-text-tertiary"
+          />
+          {t(($) => $['table.header.bulkExport'], { ns: 'appAnnotation' })}
+        </MenuSubmenuTrigger>
+        <MenuContent side="left" className="min-w-25">
+          <MenuItem
+            disabled={annotationUnavailable}
+            onClick={() => {
+              downloadAnnotationCsv(list, locale)
+            }}
           >
-            <CSVDownloader
-              type={Type.Link}
-              filename={`annotations-${locale}`}
-              bom={true}
-              data={[
-                locale !== LanguagesSupported[1] ? CSV_HEADER_QA_EN : CSV_HEADER_QA_CN,
-                ...list.map(item => [item.question, item.answer]),
-              ]}
-            >
-              <button
-                type="button"
-                disabled={annotationUnavailable}
-                className="mx-1 flex h-9 w-[calc(100%-8px)] cursor-pointer items-center space-x-2 rounded-lg px-3 py-2 hover:bg-components-panel-on-panel-item-bg-hover disabled:opacity-50"
-                onClick={onClose}
-              >
-                <span className="grow text-left system-sm-regular text-text-secondary">CSV</span>
-              </button>
-            </CSVDownloader>
-            <button
-              type="button"
-              disabled={annotationUnavailable}
-              className={cn('mx-1 flex h-9 w-[calc(100%-8px)] cursor-pointer items-center space-x-2 rounded-lg px-3 py-2 hover:bg-components-panel-on-panel-item-bg-hover disabled:opacity-50', 'border-0!')}
-              onClick={() => {
-                onClose()
-                onExportJsonl()
-              }}
-            >
-              <span className="grow text-left system-sm-regular text-text-secondary">JSONL</span>
-            </button>
-          </MenuItems>
-        </Transition>
-      </Menu>
-      <button
-        type="button"
+            CSV
+          </MenuItem>
+          <MenuItem
+            disabled={annotationUnavailable}
+            onClick={() => {
+              onExportJsonl()
+            }}
+          >
+            JSONL
+          </MenuItem>
+        </MenuContent>
+      </MenuSubmenu>
+      <MenuItem
+        variant="destructive"
+        className="gap-2"
         onClick={() => {
-          onClose()
           onClearAll()
         }}
-        className="mx-1 flex h-9 w-[calc(100%-8px)] cursor-pointer items-center space-x-2 rounded-lg px-3 py-2 text-red-600 hover:bg-red-50 disabled:opacity-50"
       >
-        <span aria-hidden className="i-ri-delete-bin-line h-4 w-4" />
-        <span className="grow text-left system-sm-regular">
-          {t('table.header.clearAll', { ns: 'appAnnotation' })}
-        </span>
-      </button>
-    </div>
+        <span aria-hidden className="i-ri-delete-bin-line size-4 shrink-0" />
+        {t(($) => $['table.header.clearAll'], { ns: 'appAnnotation' })}
+      </MenuItem>
+    </>
   )
 }
 
-const HeaderOptions: FC<Props> = ({
-  appId,
-  onAdd,
-  onAdded,
-  controlUpdateList,
-}) => {
-  const { t } = useTranslation()
+const HeaderOptions = ({ appId, onAdded }: Props) => {
+  const { t } = useTranslation(['appAnnotation', 'common'])
   const locale = useLocale()
-  const [list, setList] = useState<AnnotationItemBasic[]>([])
-
-  const fetchList = React.useCallback(async () => {
-    const { data }: any = await fetchExportAnnotationList(appId)
-    setList(data as AnnotationItemBasic[])
-  }, [appId])
-
-  useEffect(() => {
-    fetchList()
-  }, [fetchList])
-  useEffect(() => {
-    if (controlUpdateList)
-      fetchList()
-  }, [controlUpdateList, fetchList])
+  // The export menu is enabled only when there is something to export, so the full list
+  // stays loaded; annotation changes refresh it through the annotations key.
+  const { data: list = [] } = useQuery(
+    consoleQuery.apps.byAppId.annotations.export.get.queryOptions({
+      input: { params: { app_id: appId } },
+      // Exports must include changes made outside this client, so reload on every visit.
+      staleTime: 0,
+      select: (data) => data.data,
+    }),
+  )
 
   const [showBulkImportModal, setShowBulkImportModal] = useState(false)
   const [showClearConfirm, setShowClearConfirm] = useState(false)
-  const [isOperationsMenuOpen, setIsOperationsMenuOpen] = useState(false)
-  const handleShowBulkImportModal = React.useCallback(() => {
+  const clearAllMutation = useMutation(
+    consoleQuery.apps.byAppId.annotations.delete.mutationOptions({
+      onSuccess: () => {
+        onAdded()
+        setShowClearConfirm(false)
+      },
+    }),
+  )
+  const handleShowBulkImportModal = () => {
     setShowBulkImportModal(true)
-  }, [])
-  const handleClearAll = React.useCallback(() => {
-    setShowClearConfirm(true)
-  }, [])
-  const handleExportJsonl = React.useCallback(() => {
-    downloadAnnotationJsonl(list, locale)
-  }, [list, locale])
-  const handleConfirmed = async () => {
-    try {
-      await clearAllAnnotations(appId)
-      onAdded()
-    }
-    catch (e) {
-      console.error(`failed to clear all annotations, ${e}`)
-    }
-    finally {
-      setShowClearConfirm(false)
-    }
   }
-
-  const [showAddModal, setShowAddModal] = React.useState(false)
+  const handleClearAll = () => {
+    setShowClearConfirm(true)
+  }
+  const handleExportJsonl = () => {
+    downloadAnnotationJsonl(list, locale)
+  }
 
   return (
     <div className="flex space-x-2">
-      <Button variant="primary" onClick={() => setShowAddModal(true)}>
-        <span aria-hidden className="mr-0.5 i-ri-add-line h-4 w-4" />
-        <div>{t('table.header.addAnnotation', { ns: 'appAnnotation' })}</div>
-      </Button>
-      <DropdownMenu open={isOperationsMenuOpen} onOpenChange={setIsOperationsMenuOpen}>
-        <DropdownMenuTrigger
-          aria-label={t('operation.more', { ns: 'common' })}
-          className="mr-0 box-border inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-0 text-components-button-secondary-text shadow-xs backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover data-popup-open:border-components-button-secondary-border-hover data-popup-open:bg-components-button-secondary-bg-hover"
+      {/* A new annotation refreshes the list and export through its cache policy. */}
+      <AddAnnotationDialog appId={appId} onAdded={noop} />
+      <Menu modal={false}>
+        <MenuTrigger
+          aria-label={t(($) => $['operation.more'], { ns: 'common' })}
+          className="me-0 box-border inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-0 text-components-button-secondary-text shadow-xs backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover data-popup-open:border-components-button-secondary-border-hover data-popup-open:bg-components-button-secondary-bg-hover"
         >
-          <span aria-hidden className="i-ri-more-fill h-4 w-4" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          placement="bottom-end"
-          sideOffset={4}
-          popupClassName="w-[155px] overflow-visible py-0"
-        >
+          <span aria-hidden className="i-ri-more-fill size-4" />
+        </MenuTrigger>
+        <MenuContent align="end" className="w-38.75">
           <OperationsMenu
             list={list}
-            onClose={() => setIsOperationsMenuOpen(false)}
             onBulkImport={handleShowBulkImportModal}
             onClearAll={handleClearAll}
             onExportJsonl={handleExportJsonl}
           />
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {showAddModal && (
-        <AddAnnotationModal
-          isShow={showAddModal}
-          onHide={() => setShowAddModal(false)}
-          onAdd={onAdd}
+        </MenuContent>
+      </Menu>
+      <BatchAddModal
+        appId={appId}
+        isShow={showBulkImportModal}
+        onCancel={() => setShowBulkImportModal(false)}
+        onAdded={onAdded}
+      />
+      <AlertDialog
+        open={showClearConfirm}
+        onOpenChange={(open, details) => {
+          if (!open && clearAllMutation.isPending) {
+            details.cancel()
+            return
+          }
+          setShowClearConfirm(open)
+        }}
+      >
+        <ClearAllAnnotationsConfirmContent
+          isPending={clearAllMutation.isPending}
+          onConfirm={() => clearAllMutation.mutate({ params: { app_id: appId } })}
         />
-      )}
-
-      {
-        showBulkImportModal && (
-          <BatchAddModal
-            appId={appId}
-            isShow={showBulkImportModal}
-            onCancel={() => setShowBulkImportModal(false)}
-            onAdded={onAdded}
-          />
-        )
-      }
-      {
-        showClearConfirm && (
-          <ClearAllAnnotationsConfirmModal
-            isShow={showClearConfirm}
-            onHide={() => setShowClearConfirm(false)}
-            onConfirm={handleConfirmed}
-          />
-        )
-      }
+      </AlertDialog>
     </div>
   )
 }
-export default React.memo(HeaderOptions)
+export default HeaderOptions

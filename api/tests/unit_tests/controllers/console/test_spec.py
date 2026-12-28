@@ -1,49 +1,76 @@
-from unittest.mock import patch
+from inspect import unwrap
+from types import SimpleNamespace
+from unittest.mock import create_autospec, patch
+
+from flask import Response
 
 import controllers.console.spec as spec_module
-
-
-def unwrap(func):
-    while hasattr(func, "__wrapped__"):
-        func = func.__wrapped__
-    return func
+from dify_app import DifyApp
+from extensions import ext_login
+from machinery.context import RequestContext
+from services.schema_definition_service import SchemaDefinitionService
+from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import narrowed
 
 
 class TestSpecSchemaDefinitionsApi:
-    def test_get_success(self):
+    def test_get_success(self) -> None:
         api = spec_module.SpecSchemaDefinitionsApi()
         method = unwrap(api.get)
+        request_context = RequestContext(
+            request_id="request-1",
+            trace_id="trace-1",
+            account_id="account-1",
+            active_workspace_id="workspace-1",
+        )
 
-        schema_definitions = [{"type": "string"}]
+        schema_definitions = [
+            {
+                "name": "conversation-variable",
+                "label": "Conversation variable",
+                "schema": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string"}},
+                    "required": ["name"],
+                },
+            }
+        ]
+
+        service = create_autospec(SchemaDefinitionService, instance=True, spec_set=True)
+        service.list.return_value = tuple(schema_definitions)
 
         with patch.object(
             spec_module,
-            "SchemaManager",
-        ) as schema_manager_cls:
-            schema_manager_cls.return_value.get_all_schema_definitions.return_value = schema_definitions
+            "application_services",
+            return_value=SimpleNamespace(schema_definitions=service),
+        ):
+            resp, status = method(api, request_context)
 
-            resp, status = method(api)
-
-        assert status == 200
+        assert status == spec_module.HTTPStatus.OK
         assert resp == schema_definitions
+        service.list.assert_called_once_with()
 
-    def test_get_exception_returns_empty_list(self):
+    def test_get_rejects_unauthenticated_request_before_service_call(self) -> None:
+        """Preconditions: The request has no authenticated account.
+
+        Postconditions: The handler returns HTTP 401 without calling the schema service.
+        """
+        app = DifyApp(__name__)
+        app.config["TESTING"] = True
+        ext_login.init_app(app)
         api = spec_module.SpecSchemaDefinitionsApi()
-        method = unwrap(api.get)
+        service = create_autospec(SchemaDefinitionService, instance=True, spec_set=True)
 
         with (
+            app.test_request_context("/console/api/spec/schema-definitions"),
+            patch("controllers.console.wraps._is_setup_completed", return_value=True),
+            patch("libs.login._resolve_current_user", return_value=None),
             patch.object(
                 spec_module,
-                "SchemaManager",
-                side_effect=Exception("boom"),
+                "application_services",
+                return_value=SimpleNamespace(schema_definitions=service),
             ),
-            patch.object(
-                spec_module.logger,
-                "exception",
-            ) as log_exception,
         ):
-            resp, status = method(api)
+            response = narrowed(api.get(), Response)
 
-        assert status == 200
-        assert resp == []
-        log_exception.assert_called_once()
+        assert response.status_code == 401
+        service.list.assert_not_called()

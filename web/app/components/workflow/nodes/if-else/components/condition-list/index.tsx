@@ -1,17 +1,19 @@
-import type { CaseItem, HandleAddSubVariableCondition, HandleRemoveCondition, handleRemoveSubVariableCondition, HandleToggleConditionLogicalOperator, HandleToggleSubVariableConditionLogicalOperator, HandleUpdateCondition, HandleUpdateSubVariableCondition } from '../../types'
+import type { ReactNode } from 'react'
 import type {
-  Node,
-  NodeOutPutVar,
-  Var,
-} from '@/app/components/workflow/types'
-import { cn } from '@langgenius/dify-ui/cn'
-import { RiLoopLeftLine } from '@remixicon/react'
-import { useCallback, useMemo } from 'react'
-import {
-
-  LogicalOperator,
-
+  CaseItem,
+  HandleAddSubVariableCondition,
+  HandleRemoveCondition,
+  handleRemoveSubVariableCondition,
+  HandleToggleConditionLogicalOperator,
+  HandleToggleSubVariableConditionLogicalOperator,
+  HandleUpdateCondition,
+  HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
+import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
+import { cn } from '@langgenius/dify-ui/cn'
+import { useMemo } from 'react'
+import { LogicalOperator } from '../../types'
 import ConditionItem from './condition-item'
 
 type ConditionListProps = {
@@ -33,6 +35,7 @@ type ConditionListProps = {
   onRemoveSubVariableCondition?: handleRemoveSubVariableCondition
   onUpdateSubVariableCondition?: HandleUpdateSubVariableCondition
   onToggleSubVariableConditionLogicalOperator?: HandleToggleSubVariableConditionLogicalOperator
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionList = ({
   isSubVariable,
@@ -53,78 +56,76 @@ const ConditionList = ({
   numberVariables,
   varsIsVarFileAttribute,
   filterVar,
+  renderConditionWrap,
 }: ConditionListProps) => {
   const { conditions, logical_operator } = caseItem
 
-  const doToggleConditionLogicalOperator = useCallback(() => {
-    if (isSubVariable)
-      onToggleSubVariableConditionLogicalOperator?.(caseId!, conditionId!)
-    else
-      onToggleConditionLogicalOperator?.(caseId)
-  }, [caseId, conditionId, isSubVariable, onToggleConditionLogicalOperator, onToggleSubVariableConditionLogicalOperator])
+  const doToggleConditionLogicalOperator = () => {
+    if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId, conditionId!)
+    else onToggleConditionLogicalOperator?.(caseId)
+  }
 
   const isValueFieldShort = useMemo(() => {
-    if (isSubVariable && conditions.length > 1)
-      return true
+    if (isSubVariable && conditions.length > 1) return true
 
     return false
   }, [conditions.length, isSubVariable])
-  const conditionItemClassName = useMemo(() => {
-    if (!isSubVariable)
-      return ''
-    if (conditions.length < 2)
-      return ''
-    return logical_operator === LogicalOperator.and ? 'pl-[51px]' : 'pl-[42px]'
-  }, [conditions.length, isSubVariable, logical_operator])
 
   return (
-    <div className={cn('relative', !isSubVariable && 'pl-[60px]')}>
-      {
-        conditions.length > 1 && (
-          <div className={cn(
-            'absolute top-0 bottom-0 left-0 w-[60px]',
-            isSubVariable && logical_operator === LogicalOperator.and && 'left-[-10px]',
-            isSubVariable && logical_operator === LogicalOperator.or && 'left-[-18px]',
+    <div className={cn('relative', !isSubVariable && 'ps-15')}>
+      {conditions.length > 1 && (
+        <div
+          className={cn(
+            'absolute inset-s-0 top-0 bottom-0 w-15',
+            isSubVariable && logical_operator === LogicalOperator.and && '-inset-s-2.5',
+            isSubVariable && logical_operator === LogicalOperator.or && '-inset-s-4.5',
           )}
+        >
+          <div className="absolute inset-s-11.5 top-4 bottom-4 w-2.5 rounded-s-lg border border-e-0 border-divider-deep"></div>
+          <div className="absolute inset-e-0 top-1/2 h-7.25 w-4 -translate-y-1/2 bg-components-panel-bg"></div>
+          <button
+            type="button"
+            className="absolute inset-e-1 top-1/2 flex h-5.25 -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+            onClick={doToggleConditionLogicalOperator}
           >
-            <div className="absolute top-4 bottom-4 left-[46px] w-2.5 rounded-l-[8px] border border-r-0 border-divider-deep"></div>
-            <div className="absolute top-1/2 right-0 h-[29px] w-4 -translate-y-1/2 bg-components-panel-bg"></div>
-            <div
-              className="absolute top-1/2 right-1 flex h-[21px] -translate-y-1/2 cursor-pointer items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-[10px] font-semibold text-text-accent-secondary shadow-xs select-none"
-              onClick={doToggleConditionLogicalOperator}
-            >
-              {logical_operator.toUpperCase()}
-              <RiLoopLeftLine className="ml-0.5 h-3 w-3" />
-            </div>
-          </div>
-        )
-      }
-      {
-        caseItem.conditions.map(condition => (
-          <ConditionItem
-            key={condition.id}
-            className={conditionItemClassName}
-            disabled={disabled}
-            caseId={caseId}
-            conditionId={isSubVariable ? conditionId! : condition.id}
-            condition={condition}
-            isValueFieldShort={isValueFieldShort}
-            onUpdateCondition={onUpdateCondition}
-            onRemoveCondition={onRemoveCondition}
-            onAddSubVariableCondition={onAddSubVariableCondition}
-            onRemoveSubVariableCondition={onRemoveSubVariableCondition}
-            onUpdateSubVariableCondition={onUpdateSubVariableCondition}
-            onToggleSubVariableConditionLogicalOperator={onToggleSubVariableConditionLogicalOperator}
-            nodeId={nodeId}
-            nodesOutputVars={nodesOutputVars}
-            availableNodes={availableNodes}
-            filterVar={filterVar}
-            numberVariables={numberVariables}
-            file={varsIsVarFileAttribute[condition.id] ? { key: (condition.variable_selector || []).slice(-1)[0]! } : undefined}
-            isSubVariableKey={isSubVariable}
-          />
-        ))
-      }
+            {logical_operator.toUpperCase()}
+            <span aria-hidden="true" className="ms-0.5 i-ri-loop-left-line size-3" />
+          </button>
+        </div>
+      )}
+      {caseItem.conditions.map((condition) => (
+        <ConditionItem
+          key={condition.id}
+          className={cn(
+            isSubVariable &&
+              conditions.length > 1 &&
+              (logical_operator === LogicalOperator.and ? 'ps-[51px]' : 'ps-10.5'),
+          )}
+          disabled={disabled}
+          caseId={caseId}
+          conditionId={isSubVariable ? conditionId! : condition.id}
+          condition={condition}
+          isValueFieldShort={isValueFieldShort}
+          onUpdateCondition={onUpdateCondition}
+          onRemoveCondition={onRemoveCondition}
+          onAddSubVariableCondition={onAddSubVariableCondition}
+          onRemoveSubVariableCondition={onRemoveSubVariableCondition}
+          onUpdateSubVariableCondition={onUpdateSubVariableCondition}
+          onToggleSubVariableConditionLogicalOperator={onToggleSubVariableConditionLogicalOperator}
+          nodeId={nodeId}
+          nodesOutputVars={nodesOutputVars}
+          availableNodes={availableNodes}
+          filterVar={filterVar}
+          numberVariables={numberVariables}
+          file={
+            varsIsVarFileAttribute[condition.id]
+              ? { key: (condition.variable_selector || []).slice(-1)[0]! }
+              : undefined
+          }
+          isSubVariableKey={isSubVariable}
+          renderConditionWrap={renderConditionWrap}
+        />
+      ))}
     </div>
   )
 }
