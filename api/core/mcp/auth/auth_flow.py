@@ -143,7 +143,23 @@ def build_oauth_authorization_server_metadata_discovery_urls(auth_server_url: st
     parsed = urlparse(base_url)
     base = f"{parsed.scheme}://{parsed.netloc}"
     path = parsed.path.rstrip("/")
-    # OAuth 2.0 Authorization Server Metadata at root (MCP-03-26)
+
+    # Try issuer-scoped documents first. When the issuer carries a path (e.g. an Okta
+    # custom authorization server) the host root usually publishes a different
+    # authorization server, so taking its first 200 would send users to the wrong one.
+    if path:
+        urls.extend(
+            [
+                # OAuth 2.0 Authorization Server Metadata with path insertion
+                f"{base}/.well-known/oauth-authorization-server{path}",
+                # OpenID Connect Discovery with path insertion
+                f"{base}/.well-known/openid-configuration{path}",
+                # OpenID Connect Discovery path appending
+                f"{base}{path}/.well-known/openid-configuration",
+            ]
+        )
+
+    # Fall back to the root documents (MCP-03-26)
     urls.extend(
         [
             f"{base}/.well-known/oauth-authorization-server",
@@ -151,18 +167,6 @@ def build_oauth_authorization_server_metadata_discovery_urls(auth_server_url: st
             f"{base}/.well-known/openid-configuration",
         ]
     )
-
-    if path:
-        # OpenID Connect Discovery with path insertion
-        urls.extend(
-            [
-                f"{base}/.well-known/openid-configuration{path}",
-                # OpenID Connect Discovery path appending
-                f"{base}{path}/.well-known/openid-configuration",
-                # OAuth 2.0 Authorization Server Metadata with path insertion
-                f"{base}/.well-known/oauth-authorization-server{path}",
-            ]
-        )
 
     return urls
 
