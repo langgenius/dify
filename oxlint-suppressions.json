@@ -4338,11 +4338,6 @@
       "count": 2
     }
   },
-  "web/app/routes/auth/signin/utils/post-login-redirect.ts": {
-    "no-restricted-globals": {
-      "count": 4
-    }
-  },
   "web/app/routes/auth/signup/check-code/check-code.route.tsx": {
     "typescript/no-misused-promises": {
       "count": 1

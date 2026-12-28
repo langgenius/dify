@@ -1,11 +1,31 @@
 import { MCP_AUTHORIZATION_PARAMS } from '@/features/mcp-authorize/authorization-params'
 import { getClientLoginFallback, resolveLoginRedirectTarget } from '@/utils/login-redirect'
+import { createSessionStorageItem } from '@/utils/storage'
 import { basePath } from '@/utils/var'
 import { getEndUserSignInUrl } from './end-user-login'
 
 const REDIRECT_URL_KEY = 'redirect_url'
 const DEVICE_REDIRECT_KEY = 'dify_post_login_redirect'
 const DEVICE_TTL_MS = 15 * 60 * 1000
+
+type StoredDeviceRedirect = {
+  target: string
+  ts: number
+}
+
+const isStoredDeviceRedirect = (stored: unknown): stored is StoredDeviceRedirect =>
+  typeof stored === 'object' &&
+  stored !== null &&
+  typeof (stored as StoredDeviceRedirect).target === 'string' &&
+  typeof (stored as StoredDeviceRedirect).ts === 'number'
+
+// Persists target across full-page redirects within the same tab (social
+// OAuth, SSO IdP bounce). The storage item is tab-scoped so concurrent
+// /device tabs don't clobber each other. 15-min TTL drops stale values.
+// Same-origin + exact-path whitelist prevents open-redirect.
+const deviceRedirectStorage = createSessionStorageItem(DEVICE_REDIRECT_KEY, {
+  is: isStoredDeviceRedirect,
+})
 
 const ALLOWED: Record<string, ReadonlySet<string>> = {
   '/device': new Set(['user_code', 'sso_verified']),
@@ -47,41 +67,22 @@ function validateDeviceRedirect(target: string): string | null {
   }
 }
 
-// Persists target across full-page redirects within the same tab (social
-// OAuth, SSO IdP bounce). sessionStorage is tab-scoped so concurrent
-// /device tabs don't clobber each other. 15-min TTL drops stale values.
-// Same-origin + exact-path whitelist prevents open-redirect.
 export function setPostLoginRedirect(value: string | null) {
   if (value === null) {
-    try {
-      sessionStorage.removeItem(DEVICE_REDIRECT_KEY)
-    } catch {}
+    deviceRedirectStorage.reset()
     return
   }
   const safe = validateDeviceRedirect(value)
   if (!safe) return
-  try {
-    sessionStorage.setItem(DEVICE_REDIRECT_KEY, JSON.stringify({ target: safe, ts: Date.now() }))
-  } catch {}
+  deviceRedirectStorage.set({ target: safe, ts: Date.now() })
 }
 
 function getDeviceRedirect(): string | null {
-  let raw: string | null = null
-  try {
-    raw = sessionStorage.getItem(DEVICE_REDIRECT_KEY)
-    sessionStorage.removeItem(DEVICE_REDIRECT_KEY)
-  } catch {
-    return null
-  }
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw)
-    if (typeof parsed?.target !== 'string' || typeof parsed?.ts !== 'number') return null
-    if (Date.now() - parsed.ts > DEVICE_TTL_MS) return null
-    return validateDeviceRedirect(parsed.target)
-  } catch {
-    return null
-  }
+  const stored = deviceRedirectStorage.get()
+  deviceRedirectStorage.reset()
+  if (!stored) return null
+  if (Date.now() - stored.ts > DEVICE_TTL_MS) return null
+  return validateDeviceRedirect(stored.target)
 }
 
 export function resolvePostLoginRedirect(searchParams?: URLSearchParams) {
