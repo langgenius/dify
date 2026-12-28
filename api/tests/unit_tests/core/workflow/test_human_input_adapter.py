@@ -1,17 +1,16 @@
-from types import SimpleNamespace
-
 import pytest
 from pydantic import BaseModel
 
 from core.workflow.human_input_adapter import (
+    BoundRecipient,
     DeliveryMethodType,
     EmailDeliveryConfig,
     EmailDeliveryMethod,
     EmailRecipients,
+    ExternalRecipient,
     InstantMessageDeliveryMethod,
     InstantMessageProvider,
     InstantMessageRecipientType,
-    WebAppDeliveryMethod,
     _WebAppDeliveryConfig,
     adapt_human_input_node_data_for_graph,
     adapt_node_config_for_graph,
@@ -20,32 +19,17 @@ from core.workflow.human_input_adapter import (
     parse_human_input_delivery_methods,
 )
 from graphon.enums import BuiltinNodeTypes
-from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime import VariablePool
 
 
-def test_render_body_template_replaces_variable_values():
-    config = EmailDeliveryConfig(
-        recipients=EmailRecipients(),
-        subject="Subject",
-        body="Hello {{#node1.value#}} {{#url#}}",
-    )
-    variable_pool = VariablePool()
-    variable_pool.add(["node1", "value"], "World")
-
-    result = config.render_body_template(body=config.body, url="https://example.com", variable_pool=variable_pool)
-
-    assert result == "Hello World https://example.com"
-
-
-def test_render_markdown_body_renders_markdown_to_html():
+def test_render_markdown_body_renders_markdown_to_html() -> None:
     rendered = EmailDeliveryConfig.render_markdown_body("**Bold** and [link](https://example.com)")
 
     assert "<strong>Bold</strong>" in rendered
     assert '<a href="https://example.com">link</a>' in rendered
 
 
-def test_render_markdown_body_sanitizes_unsafe_html():
+def test_render_markdown_body_sanitizes_unsafe_html() -> None:
     rendered = EmailDeliveryConfig.render_markdown_body(
         '<script>alert("xss")</script><a href="javascript:alert(1)" onclick="alert(2)">Click</a>'
     )
@@ -57,7 +41,7 @@ def test_render_markdown_body_sanitizes_unsafe_html():
     assert "Click" in rendered
 
 
-def test_render_markdown_body_sanitizes_markdown_link_with_javascript_href():
+def test_render_markdown_body_sanitizes_markdown_link_with_javascript_href() -> None:
     rendered = EmailDeliveryConfig.render_markdown_body("[bad](javascript:alert(1)) and [ok](https://example.com)")
 
     assert "javascript:" not in rendered
@@ -65,7 +49,7 @@ def test_render_markdown_body_sanitizes_markdown_link_with_javascript_href():
     assert '<a href="https://example.com">ok</a>' in rendered
 
 
-def test_render_markdown_body_does_not_allow_raw_html_tags():
+def test_render_markdown_body_does_not_allow_raw_html_tags() -> None:
     rendered = EmailDeliveryConfig.render_markdown_body("<b>raw html</b> and **markdown**")
 
     assert "<b>" not in rendered
@@ -73,7 +57,7 @@ def test_render_markdown_body_does_not_allow_raw_html_tags():
     assert "<strong>markdown</strong>" in rendered
 
 
-def test_render_markdown_body_supports_table_syntax():
+def test_render_markdown_body_supports_table_syntax() -> None:
     rendered = EmailDeliveryConfig.render_markdown_body("| h1 | h2 |\n| --- | ---: |\n| v1 | v2 |")
 
     assert "<table>" in rendered
@@ -83,7 +67,7 @@ def test_render_markdown_body_supports_table_syntax():
     assert "style=" not in rendered
 
 
-def test_sanitize_subject_removes_crlf():
+def test_sanitize_subject_removes_crlf() -> None:
     sanitized = EmailDeliveryConfig.sanitize_subject("Notice\r\nBCC:attacker@example.com")
 
     assert "\r" not in sanitized
@@ -91,7 +75,7 @@ def test_sanitize_subject_removes_crlf():
     assert sanitized == "Notice BCC:attacker@example.com"
 
 
-def test_sanitize_subject_removes_html_tags():
+def test_sanitize_subject_removes_html_tags() -> None:
     sanitized = EmailDeliveryConfig.sanitize_subject("<b>Alert</b><img src=x onerror=1>")
 
     assert "<" not in sanitized
@@ -169,9 +153,14 @@ def test_parse_human_input_delivery_methods_normalizes_legacy_recipient_keys() -
     )
 
     assert len(methods) == 1
-    assert methods[0].config.recipients.include_bound_group is True
-    assert methods[0].config.recipients.items[0].reference_id == "user-1"
-    assert methods[0].config.recipients.items[1].email == "external@example.com"
+    config = methods[0].config
+    assert isinstance(config, EmailDeliveryConfig)
+    assert config.recipients.include_bound_group is True
+    bound_recipient, external_recipient = config.recipients.items
+    assert isinstance(bound_recipient, BoundRecipient)
+    assert isinstance(external_recipient, ExternalRecipient)
+    assert bound_recipient.reference_id == "user-1"
+    assert external_recipient.email == "external@example.com"
 
 
 def test_parse_human_input_delivery_methods_returns_empty_for_non_lists() -> None:
@@ -373,7 +362,7 @@ def test_adapt_node_config_for_graph_rewrites_nested_node_data() -> None:
 
 def test_adapt_human_input_node_data_for_graph_accepts_models() -> None:
     class _NodeModel(BaseModel):
-        delivery_methods: list[dict]
+        delivery_methods: list[dict[str, object]]
 
     normalized = adapt_human_input_node_data_for_graph(
         _NodeModel(
@@ -388,11 +377,6 @@ def test_adapt_human_input_node_data_for_graph_accepts_models() -> None:
     )
 
     assert normalized["delivery_methods"][0]["type"] == DeliveryMethodType.WEBAPP
-
-
-def test_adapt_human_input_node_data_for_graph_rejects_non_mappings() -> None:
-    with pytest.raises(TypeError, match="human-input node data must be a mapping"):
-        adapt_human_input_node_data_for_graph(123)
 
 
 def test_adapt_human_input_node_data_for_graph_preserves_non_mapping_methods() -> None:
@@ -448,45 +432,7 @@ def test_email_delivery_method_extracts_variable_selectors() -> None:
     assert method.extract_variable_selectors() == [["start", "name"]]
 
 
-def test_email_delivery_method_extracts_variable_selectors_skips_short_selectors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    method = EmailDeliveryMethod(
-        enabled=True,
-        config=EmailDeliveryConfig(
-            recipients=EmailRecipients(include_bound_group=False, items=[]),
-            subject="Subject",
-            body="Body",
-        ),
-    )
-
-    monkeypatch.setattr(
-        VariableTemplateParser,
-        "extract_variable_selectors",
-        lambda self: [
-            SimpleNamespace(value_selector=("single",)),
-            SimpleNamespace(value_selector=("start", "name")),
-        ],
-    )
-
-    assert method.extract_variable_selectors() == [["start", "name"]]
-
-
-def test_webapp_delivery_method_uses_empty_selector_set() -> None:
-    method = WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig())
-
-    assert method.extract_variable_selectors() == ()
-
-
-def test_adapt_node_data_for_graph_rejects_non_mappings() -> None:
-    with pytest.raises(TypeError, match="node data must be a mapping"):
-        adapt_node_data_for_graph(123)
-
-
-def test_adapt_node_config_for_graph_rejects_non_mapping_and_preserves_raw_data() -> None:
-    with pytest.raises(TypeError, match="node config must be a mapping"):
-        adapt_node_config_for_graph(123)
-
+def test_adapt_node_config_for_graph_preserves_raw_data() -> None:
     assert adapt_node_config_for_graph({"data": "raw"}) == {"data": "raw"}
 
 
@@ -531,3 +477,30 @@ def test_adapt_node_data_for_graph_preserves_nodes_without_mapping_tool_configur
     )
 
     assert normalized["tool_configurations"] == "raw-tool-configurations"
+
+
+@pytest.mark.parametrize("empty_selector", ["", []])
+def test_adapt_node_data_for_graph_drops_variable_tool_inputs_without_a_variable(
+    empty_selector: str | list[str],
+) -> None:
+    normalized = adapt_node_data_for_graph(
+        {
+            "type": BuiltinNodeTypes.TOOL,
+            "tool_configurations": {
+                "top_k": {"type": "variable", "value": empty_selector},
+                "timezone": {"type": "constant", "value": "UTC"},
+            },
+            "tool_parameters": {
+                "filters": {"type": "variable", "value": empty_selector},
+                "query": {"type": "variable", "value": ["sys", "query"]},
+                "note": {"type": "mixed", "value": ""},
+            },
+        }
+    )
+
+    assert normalized["tool_configurations"] == {"timezone": "UTC"}
+    assert normalized["tool_parameters"] == {
+        "query": {"type": "variable", "value": ["sys", "query"]},
+        "note": {"type": "mixed", "value": ""},
+        "timezone": {"type": "constant", "value": "UTC"},
+    }

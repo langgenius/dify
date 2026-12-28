@@ -79,7 +79,7 @@ describe.each(consumers)('%s parameter schema entry', (_name, Item) => {
       await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(trigger).toHaveFocus()
-      expect(screen.getByTestId('monaco-editor')).toHaveValue(value)
+      expect(await screen.findByTestId('monaco-editor')).toHaveValue(value)
       expect(onChange).not.toHaveBeenCalled()
     },
   )
@@ -114,7 +114,9 @@ it('keeps tool parameter descriptions linked to external documentation', () => {
     />,
     { nodes: [], edges: [], hooksStoreProps: {} },
   )
-  const link = screen.getByRole('link', { name: 'https://docs.dify.ai/tools' })
+  const link = screen.getByRole('link', {
+    name: 'https://docs.dify.ai/tools common.operation.opensInNewTab',
+  })
   expect(link).toHaveAttribute('href', 'https://docs.dify.ai/tools')
   expect(link).toHaveAttribute('target', '_blank')
   expect(link).toHaveAttribute('rel', 'noopener noreferrer')

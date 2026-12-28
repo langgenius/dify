@@ -1,9 +1,8 @@
 """Slash-menu candidates assembly (ENG-615).
 
 Pure assembly over injected loaders so the upstream-graph computation and the
-per-source mapping are unit-testable without a database. IO wiring (draft
-workflow / bindings / draft variables / datasets / workspace tools) lives in
-``AgentComposerService.get_*_candidates``.
+per-source mapping can use detached workflow, binding, variable, and dataset
+metadata together with workspace tools.
 
 ``previous_node_outputs`` entries are emitted in the stored
 ``WorkflowPreviousNodeOutputRef`` shape (``selector``/``node_id``/``output``/
@@ -21,12 +20,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from core.workflow.nodes.agent_v2.discriminator import is_dify_agent_node_data
+from domain.workflow.agent_node import is_dify_agent_node_data
 from models.agent_config_entities import (
     AgentSoulConfig,
     DeclaredOutputConfig,
 )
-from services.agent.knowledge_datasets import list_agent_soul_knowledge_dataset_ids
 
 MAX_CANDIDATES_PER_LIST = 200
 
@@ -49,9 +47,9 @@ def previous_node_output_candidates(
     system_variables_loader: SystemVariablesLoader,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Enumerate upstream node outputs for ``node_id`` as writable ref candidates."""
-    from core.workflow.graph_topology import WorkflowGraphTopology
+    from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 
-    topology = WorkflowGraphTopology.from_graph(graph)
+    topology = WorkflowGraphTopology.from_graph(parse_workflow_graph(graph))
     upstream = topology.upstream_node_ids(node_id)
 
     entries: list[dict[str, Any]] = []
@@ -141,7 +139,7 @@ def soul_candidates(
 
     cli_tools = [tool.model_dump(exclude_none=True) for tool in soul.tools.cli_tools if tool.enabled]
 
-    dataset_ids = list_agent_soul_knowledge_dataset_ids(soul)
+    dataset_ids = soul.knowledge.dataset_ids()
     dataset_rows = dataset_lookup(dataset_ids) if dataset_ids else {}
     knowledge_sets: list[dict[str, Any]] = [
         {

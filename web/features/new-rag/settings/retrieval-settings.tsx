@@ -1,7 +1,7 @@
-'use client'
-
+import type { ReactNode } from 'react'
 import type { RetrievalSettingsDraft } from './model'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -11,6 +11,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import {
   NumberField,
@@ -20,8 +21,16 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from '@langgenius/dify-ui/number-field'
-import { Slider } from '@langgenius/dify-ui/slider'
-import { Switch } from '@langgenius/dify-ui/switch'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderLabel,
+  SliderThumb,
+  SliderTrack,
+} from '@langgenius/dify-ui/slider'
+import { Switch, SwitchSkeleton } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useState } from 'react'
@@ -29,7 +38,6 @@ import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { consoleQuery } from '@/service/console'
-import { KnowledgeModelReadinessNotice } from '../components/knowledge-model-readiness-notice'
 import { RetrievalModeSegmentedControl } from '../components/retrieval-mode-segmented-control'
 import {
   modelFingerprint,
@@ -48,11 +56,141 @@ import { knowledgeSettingsInteractionLockedAtom } from './state/workflow'
 
 const REASONING_MODEL_LABEL_ID = 'knowledge-reasoning-model-label'
 const REASONING_MODEL_ERROR_ID = 'knowledge-reasoning-model-error'
-const REASONING_MODEL_WARNING_ID = 'knowledge-reasoning-model-warning'
 const EMBEDDING_MODEL_LABEL_ID = 'knowledge-embedding-model-label'
 const EMBEDDING_MODEL_ERROR_ID = 'knowledge-embedding-model-error'
 const RERANK_MODEL_LABEL_ID = 'knowledge-rerank-model-label'
 const RERANK_MODEL_ERROR_ID = 'knowledge-rerank-model-error'
+
+function RetrievalSettingsLayout({
+  embeddingModel,
+  reasoningModel,
+  rerankModel,
+  retrievalDepth,
+  scoreThreshold,
+  scoreThresholdSwitch,
+  topK,
+}: {
+  embeddingModel: ReactNode
+  reasoningModel: ReactNode
+  rerankModel: ReactNode
+  retrievalDepth: ReactNode
+  scoreThreshold: ReactNode
+  scoreThresholdSwitch: ReactNode
+  topK: ReactNode
+}) {
+  const { t } = useTranslation(['knowledgeSpace', 'knowledgeSettings'])
+  const { t: tModel } = useTranslation(['modelProvider'])
+  const { t: tAppDebug } = useTranslation(['appDebug'])
+
+  return (
+    <>
+      <div className="h-px bg-divider-subtle" />
+      <section className="flex min-w-0 flex-col gap-4 sm:flex-row sm:gap-1">
+        <div className="w-full shrink-0 sm:w-45">
+          <h2 className="flex h-8 items-center system-sm-semibold text-text-secondary">
+            {t(($) => $['settings.retrievalTitle'], { ns: 'knowledgeSettings' })}
+          </h2>
+          <p className="body-xs-regular text-text-tertiary">
+            {t(($) => $['settings.retrievalDescription'], { ns: 'knowledgeSettings' })}
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-3.5">
+          <div>
+            <RequiredFieldLabel id={REASONING_MODEL_LABEL_ID}>
+              {t(($) => $['settings.systemReasoningModelLabel'], { ns: 'knowledgeSettings' })}
+            </RequiredFieldLabel>
+            {reasoningModel}
+          </div>
+          <div>
+            <RequiredFieldLabel id={EMBEDDING_MODEL_LABEL_ID}>
+              {t(($) => $['settings.embeddingModelLabel'], { ns: 'knowledgeSettings' })}
+            </RequiredFieldLabel>
+            {embeddingModel}
+          </div>
+          <div>
+            <RequiredFieldLabel id={RERANK_MODEL_LABEL_ID}>
+              {tModel(($) => $['modelProvider.rerankModel.key'], { ns: 'modelProvider' })}
+            </RequiredFieldLabel>
+            {rerankModel}
+          </div>
+          <div>
+            <div
+              id="knowledge-retrieval-depth-label"
+              className="flex h-7 items-center system-sm-medium text-text-secondary"
+            >
+              {t(($) => $['settings.retrievalDepth'], { ns: 'knowledgeSettings' })}
+            </div>
+            {retrievalDepth}
+          </div>
+          <div className="flex flex-col gap-4 lg:flex-row">
+            <div className="min-w-0 flex-1">
+              <label
+                htmlFor="knowledge-top-k"
+                className="flex h-7 items-center system-sm-medium text-text-secondary"
+              >
+                {t(($) => $['settings.topKLabel'], { ns: 'knowledgeSpace' })}
+              </label>
+              <div className="flex items-center gap-3">{topK}</div>
+              <p className="mt-1 system-xs-regular text-text-tertiary">
+                {t(($) => $['settings.topKMinimum'], { ns: 'knowledgeSettings' })}
+              </p>
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex h-7 items-center gap-2">
+                {scoreThresholdSwitch}
+                <label
+                  htmlFor="knowledge-score-threshold"
+                  className="system-sm-medium text-text-secondary"
+                >
+                  {tAppDebug(($) => $['datasetConfig.score_threshold'])}
+                </label>
+              </div>
+              <div className="flex items-center gap-3">{scoreThreshold}</div>
+              <p className="mt-1 system-xs-regular text-text-tertiary">
+                {t(($) => $['settings.scoreRange'], { ns: 'knowledgeSettings' })}
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </>
+  )
+}
+
+function RequiredFieldLabel({ children, id }: { children: ReactNode; id: string }) {
+  return (
+    <div id={id} className="flex h-7 items-center system-sm-medium text-text-secondary">
+      {children}
+      <span aria-hidden className="ms-0.5 text-text-destructive">
+        *
+      </span>
+    </div>
+  )
+}
+
+export function RetrievalSettingsSkeleton() {
+  return (
+    <RetrievalSettingsLayout
+      reasoningModel={<Skeleton className="h-8 rounded-lg" />}
+      embeddingModel={<Skeleton className="h-8 rounded-lg" />}
+      rerankModel={<Skeleton className="h-8 rounded-lg" />}
+      retrievalDepth={<Skeleton className="h-8 w-44 rounded-lg" />}
+      topK={
+        <>
+          <Skeleton className="h-8 w-18 rounded-lg" />
+          <Skeleton className="h-1 min-w-0 flex-1 rounded-full" />
+        </>
+      }
+      scoreThresholdSwitch={<SwitchSkeleton />}
+      scoreThreshold={
+        <>
+          <Skeleton className="h-8 w-20 rounded-lg" />
+          <Skeleton className="h-1 min-w-0 flex-1 rounded-full" />
+        </>
+      }
+    />
+  )
+}
 
 export function RetrievalSettingsSection() {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSettings'])
@@ -82,19 +220,13 @@ export function RetrievalSettingsSection() {
       select: (response) => response.data,
     }),
   )
-  const [pendingEmbeddingModel, setPendingEmbeddingModel] = useState<DefaultModel>()
-  const [embeddingDialogOpen, setEmbeddingDialogOpen] = useState(false)
-  const [pendingReasoningModel, setPendingReasoningModel] = useState<DefaultModel>()
+  const [embeddingDialog] = useState(() => createAlertDialogHandle<DefaultModel>())
 
   if (!space || !settings || !current) return null
   const canEdit = space.permission_keys.includes('knowledge_space_edit') && !interactionLocked
-  const hasDocuments = (space.technical_summary?.document_count ?? 0) > 0
-  const saved = retrievalDraftFromSettings(settings)
-  const reasoningDirty =
-    modelFingerprint(current.reasoningModel) !== modelFingerprint(saved.reasoningModel)
-  const reasoningRebuildRequired = hasDocuments && Boolean(saved.reasoningModel)
   const embeddingDirty =
-    modelFingerprint(current.embeddingModel) !== modelFingerprint(saved.embeddingModel)
+    modelFingerprint(current.embeddingModel) !==
+    modelFingerprint(retrievalDraftFromSettings(settings).embeddingModel)
   const retrievalFieldsDisabled = !canEdit
   const updateRetrievalDraft = (patch: Partial<RetrievalSettingsDraft>) => {
     if (canEdit) updateDraft(patch)
@@ -112,53 +244,30 @@ export function RetrievalSettingsSection() {
     <>
       {settings.configuration_state !== 'pending-validation' &&
         settings.configuration_state !== 'active' && (
-          <KnowledgeModelReadinessNotice
+          <Alert
+            type={settings.configuration_state === 'validation-failed' ? 'error' : 'warning'}
             className="mb-3"
-            description={
-              settings.issues.length > 0
-                ? settings.issues.map(({ field }) => readinessFieldLabel(field)).join(' · ')
-                : settings.active_profile_available
-                  ? t(($) => $['overview.attention.modelReadiness.description'])
-                  : undefined
-            }
-            title={
-              settings.configuration_state === 'validation-failed'
+          >
+            <AlertTitle>
+              {settings.configuration_state === 'validation-failed'
                 ? tCommon(($) => $['api.actionFailed'])
-                : tCommon(($) => $['modelProvider.toBeConfigured'], { ns: 'modelProvider' })
-            }
-            tone={settings.configuration_state === 'validation-failed' ? 'destructive' : 'warning'}
-          />
+                : tCommon(($) => $['modelProvider.toBeConfigured'], { ns: 'modelProvider' })}
+            </AlertTitle>
+            {(settings.issues.length > 0 || settings.active_profile_available) && (
+              <AlertDescription>
+                {settings.issues.length > 0
+                  ? settings.issues.map(({ field }) => readinessFieldLabel(field)).join(' · ')
+                  : t(($) => $['overview.attention.modelReadiness.description'])}
+              </AlertDescription>
+            )}
+          </Alert>
         )}
 
-      <div className="h-px bg-divider-subtle" />
-      <section className="flex min-w-0 flex-col gap-4 sm:flex-row sm:gap-1">
-        <div className="w-full shrink-0 sm:w-45">
-          <h2 className="flex h-8 items-center system-sm-semibold text-text-secondary">
-            {t(($) => $['settings.retrievalTitle'], { ns: 'knowledgeSettings' })}
-          </h2>
-          <p className="body-xs-regular text-text-tertiary">
-            {t(($) => $['settings.retrievalDescription'], { ns: 'knowledgeSettings' })}
-          </p>
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-3.5">
-          <div>
-            <div
-              id={REASONING_MODEL_LABEL_ID}
-              className="flex h-7 items-center system-sm-medium text-text-secondary"
-            >
-              {t(($) => $['settings.systemReasoningModelLabel'], { ns: 'knowledgeSettings' })}
-              <span aria-hidden className="ms-0.5 text-text-destructive">
-                *
-              </span>
-            </div>
+      <RetrievalSettingsLayout
+        reasoningModel={
+          <>
             <ModelSelector
-              ariaDescribedBy={
-                !current.reasoningModel
-                  ? REASONING_MODEL_ERROR_ID
-                  : reasoningDirty && reasoningRebuildRequired
-                    ? REASONING_MODEL_WARNING_ID
-                    : undefined
-              }
+              ariaDescribedBy={!current.reasoningModel ? REASONING_MODEL_ERROR_ID : undefined}
               ariaInvalid={!current.reasoningModel}
               ariaLabelledBy={REASONING_MODEL_LABEL_ID}
               ariaRequired
@@ -166,18 +275,7 @@ export function RetrievalSettingsSection() {
               models={reasoningModelList}
               disabled={retrievalFieldsDisabled}
               className="w-full"
-              onValueChange={(model) => {
-                if (!canEdit) return
-                if (modelFingerprint(model) === modelFingerprint(current.reasoningModel)) return
-                if (
-                  reasoningRebuildRequired &&
-                  modelFingerprint(model) !== modelFingerprint(saved.reasoningModel)
-                ) {
-                  setPendingReasoningModel(model)
-                  return
-                }
-                updateRetrievalDraft({ reasoningModel: model })
-              }}
+              onValueChange={(reasoningModel) => updateRetrievalDraft({ reasoningModel })}
             />
             {!current.reasoningModel && (
               <p
@@ -187,27 +285,10 @@ export function RetrievalSettingsSection() {
                 {t(($) => $['settings.systemReasoningModelRequired'], { ns: 'knowledgeSettings' })}
               </p>
             )}
-            {reasoningDirty && reasoningRebuildRequired && (
-              <p
-                id={REASONING_MODEL_WARNING_ID}
-                className="mt-1 flex items-start gap-1 system-xs-regular text-text-warning-secondary"
-              >
-                <span aria-hidden className="mt-0.5 i-ri-alert-fill size-3.5 shrink-0" />
-                {t(($) => $['settings.reasoningChangeWarning'], { ns: 'knowledgeSettings' })}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <div
-              id={EMBEDDING_MODEL_LABEL_ID}
-              className="flex h-7 items-center system-sm-medium text-text-secondary"
-            >
-              {t(($) => $['settings.embeddingModelLabel'], { ns: 'knowledgeSettings' })}
-              <span aria-hidden className="ms-0.5 text-text-destructive">
-                *
-              </span>
-            </div>
+          </>
+        }
+        embeddingModel={
+          <>
             <ModelSelector
               ariaDescribedBy={!current.embeddingModel ? EMBEDDING_MODEL_ERROR_ID : undefined}
               ariaInvalid={!current.embeddingModel}
@@ -220,9 +301,8 @@ export function RetrievalSettingsSection() {
               onValueChange={(model) => {
                 if (!canEdit) return
                 if (modelFingerprint(model) === modelFingerprint(current.embeddingModel)) return
-                if (hasDocuments) {
-                  setPendingEmbeddingModel(model)
-                  setEmbeddingDialogOpen(true)
+                if ((space.technical_summary?.document_count ?? 0) > 0) {
+                  embeddingDialog.openWithPayload(model)
                   return
                 }
                 updateRetrievalDraft({ embeddingModel: model })
@@ -236,24 +316,16 @@ export function RetrievalSettingsSection() {
                 {t(($) => $['settings.embeddingModelRequired'], { ns: 'knowledgeSettings' })}
               </p>
             )}
-            {embeddingDirty && hasDocuments && (
+            {embeddingDirty && (space.technical_summary?.document_count ?? 0) > 0 && (
               <p className="mt-1 flex items-start gap-1 system-xs-regular text-text-warning-secondary">
                 <span aria-hidden className="mt-0.5 i-ri-alert-fill size-3.5 shrink-0" />
                 {t(($) => $['settings.embeddingChangeWarning'], { ns: 'knowledgeSettings' })}
               </p>
             )}
-          </div>
-
-          <div>
-            <div
-              id={RERANK_MODEL_LABEL_ID}
-              className="flex h-7 items-center system-sm-medium text-text-secondary"
-            >
-              {tCommon(($) => $['modelProvider.rerankModel.key'], { ns: 'modelProvider' })}
-              <span aria-hidden className="ms-0.5 text-text-destructive">
-                *
-              </span>
-            </div>
+          </>
+        }
+        rerankModel={
+          <>
             <ModelSelector
               ariaDescribedBy={!current.rerankModel ? RERANK_MODEL_ERROR_ID : undefined}
               ariaInvalid={!current.rerankModel}
@@ -273,198 +345,150 @@ export function RetrievalSettingsSection() {
                 {t(($) => $['settings.rerankModelRequired'], { ns: 'knowledgeSettings' })}
               </p>
             )}
-          </div>
-
-          <div>
-            <div
-              id="knowledge-retrieval-depth-label"
-              className="flex h-7 items-center system-sm-medium text-text-secondary"
-            >
-              {t(($) => $['settings.retrievalDepth'], { ns: 'knowledgeSettings' })}
-            </div>
-            <RetrievalModeSegmentedControl
-              aria-labelledby="knowledge-retrieval-depth-label"
+          </>
+        }
+        retrievalDepth={
+          <RetrievalModeSegmentedControl
+            aria-labelledby="knowledge-retrieval-depth-label"
+            disabled={retrievalFieldsDisabled}
+            value={current.retrievalMode}
+            onChange={(retrievalMode) => updateRetrievalDraft({ retrievalMode })}
+          />
+        }
+        topK={
+          <>
+            <NumberField
+              id="knowledge-top-k"
+              min={TOP_K_MIN}
+              max={TOP_K_MAX}
+              step={1}
+              value={current.topK}
               disabled={retrievalFieldsDisabled}
-              value={current.retrievalMode}
-              onChange={(retrievalMode) => updateRetrievalDraft({ retrievalMode })}
-            />
-          </div>
-
-          <div className="flex flex-col gap-4 sm:flex-row">
-            <div className="min-w-0 flex-1">
-              <label
-                htmlFor="knowledge-top-k"
-                className="flex h-7 items-center system-sm-medium text-text-secondary"
-              >
-                {t(($) => $['settings.topKLabel'], { ns: 'knowledgeSpace' })}
-              </label>
-              <div className="flex items-center gap-3">
-                <NumberField
-                  id="knowledge-top-k"
-                  min={TOP_K_MIN}
-                  max={TOP_K_MAX}
-                  step={1}
-                  value={current.topK}
-                  disabled={retrievalFieldsDisabled}
-                  onValueChange={(value) => updateRetrievalDraft({ topK: value ?? TOP_K_MIN })}
-                >
-                  <NumberFieldGroup className="w-18 shrink-0">
-                    <NumberFieldInput
-                      aria-label={t(($) => $['settings.topKLabel'], { ns: 'knowledgeSpace' })}
-                      autoComplete="off"
-                    />
-                    <NumberFieldControls>
-                      <NumberFieldIncrement />
-                      <NumberFieldDecrement />
-                    </NumberFieldControls>
-                  </NumberFieldGroup>
-                </NumberField>
-                <Slider
+              onValueChange={(value) => updateRetrievalDraft({ topK: value ?? TOP_K_MIN })}
+            >
+              <NumberFieldGroup className="w-18 shrink-0">
+                <NumberFieldInput
                   aria-label={t(($) => $['settings.topKLabel'], { ns: 'knowledgeSpace' })}
-                  min={TOP_K_MIN}
-                  max={TOP_K_MAX}
-                  value={current.topK}
-                  disabled={retrievalFieldsDisabled}
-                  onValueChange={(topK) => updateRetrievalDraft({ topK })}
+                  autoComplete="off"
                 />
-              </div>
-              <p className="mt-1 system-xs-regular text-text-tertiary">
-                {t(($) => $['settings.topKMinimum'], { ns: 'knowledgeSettings' })}
-              </p>
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex h-7 items-center gap-2">
-                <Switch
-                  aria-label={tAppDebug(($) => $['datasetConfig.score_threshold'])}
-                  checked={current.scoreThresholdEnabled}
-                  disabled={retrievalFieldsDisabled || !current.rerankModel}
-                  onCheckedChange={(scoreThresholdEnabled) => {
-                    if (current.rerankModel) updateRetrievalDraft({ scoreThresholdEnabled })
-                  }}
-                />
-                <label
-                  htmlFor="knowledge-score-threshold"
-                  className="system-sm-medium text-text-secondary"
-                >
-                  {tAppDebug(($) => $['datasetConfig.score_threshold'])}
-                </label>
-              </div>
-              <div className="flex items-center gap-3">
-                <NumberField
-                  id="knowledge-score-threshold"
-                  min={SCORE_THRESHOLD_MIN}
-                  max={SCORE_THRESHOLD_MAX}
-                  step={0.01}
-                  value={current.scoreThreshold}
-                  disabled={retrievalFieldsDisabled || !current.scoreThresholdEnabled}
-                  onValueChange={(value) => {
-                    if (current.scoreThresholdEnabled)
-                      updateRetrievalDraft({ scoreThreshold: value ?? SCORE_THRESHOLD_MIN })
-                  }}
-                >
-                  <NumberFieldGroup className="w-20 shrink-0">
-                    <NumberFieldInput
-                      aria-label={tAppDebug(($) => $['datasetConfig.score_threshold'])}
-                      autoComplete="off"
-                    />
-                    <NumberFieldControls>
-                      <NumberFieldIncrement />
-                      <NumberFieldDecrement />
-                    </NumberFieldControls>
-                  </NumberFieldGroup>
-                </NumberField>
-                <Slider
-                  aria-label={tAppDebug(($) => $['datasetConfig.score_threshold'])}
-                  min={SCORE_THRESHOLD_MIN}
-                  max={SCORE_THRESHOLD_MAX}
-                  step={0.01}
-                  value={current.scoreThreshold}
-                  disabled={retrievalFieldsDisabled || !current.scoreThresholdEnabled}
-                  onValueChange={(scoreThreshold) => {
-                    if (current.scoreThresholdEnabled) updateRetrievalDraft({ scoreThreshold })
-                  }}
-                />
-              </div>
-              <p className="mt-1 system-xs-regular text-text-tertiary">
-                {t(($) => $['settings.scoreRange'], { ns: 'knowledgeSettings' })}
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <AlertDialog
-        open={embeddingDialogOpen && canEdit}
-        onOpenChange={(open) => {
-          setEmbeddingDialogOpen(open)
-          if (!open) setPendingEmbeddingModel(undefined)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{tSettings(($) => $['form.embeddingModel'])}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['settings.embeddingChangeWarning'], { ns: 'knowledgeSettings' })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton
-              type="button"
-              onClick={() => setPendingEmbeddingModel(undefined)}
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+            <Slider
+              min={TOP_K_MIN}
+              max={TOP_K_MAX}
+              value={current.topK}
+              disabled={retrievalFieldsDisabled}
+              onValueChange={(topK) => updateRetrievalDraft({ topK })}
             >
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              type="button"
-              tone="default"
-              disabled={!canEdit}
-              onClick={() => {
-                const model = pendingEmbeddingModel
-                setEmbeddingDialogOpen(false)
-                setPendingEmbeddingModel(undefined)
-                if (!model) return
-                updateRetrievalDraft({ embeddingModel: model })
+              <SliderLabel className="sr-only w-px p-0">
+                {t(($) => $['settings.topKLabel'], { ns: 'knowledgeSpace' })}
+              </SliderLabel>
+              <SliderControl>
+                <SliderTrack>
+                  <SliderIndicator />
+                  <SliderThumb />
+                </SliderTrack>
+              </SliderControl>
+            </Slider>
+          </>
+        }
+        scoreThresholdSwitch={
+          <Switch
+            aria-label={tAppDebug(($) => $['datasetConfig.score_threshold'])}
+            checked={current.scoreThresholdEnabled}
+            disabled={retrievalFieldsDisabled || !current.rerankModel}
+            onCheckedChange={(scoreThresholdEnabled) => {
+              if (current.rerankModel) updateRetrievalDraft({ scoreThresholdEnabled })
+            }}
+          />
+        }
+        scoreThreshold={
+          <>
+            <NumberField
+              id="knowledge-score-threshold"
+              min={SCORE_THRESHOLD_MIN}
+              max={SCORE_THRESHOLD_MAX}
+              step={0.01}
+              value={current.scoreThreshold}
+              disabled={retrievalFieldsDisabled || !current.scoreThresholdEnabled}
+              onValueChange={(value) => {
+                if (current.scoreThresholdEnabled)
+                  updateRetrievalDraft({ scoreThreshold: value ?? SCORE_THRESHOLD_MIN })
               }}
             >
-              {tCommon(($) => $['operation.confirm'])}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <AlertDialog
-        open={Boolean(pendingReasoningModel) && canEdit}
-        onOpenChange={(open) => {
-          if (!open) setPendingReasoningModel(undefined)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {tCommon(($) => $['modelProvider.systemReasoningModel.key'], { ns: 'modelProvider' })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['settings.reasoningChangeWarning'], { ns: 'knowledgeSettings' })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton type="button">
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              type="button"
-              tone="default"
-              disabled={!canEdit}
-              onClick={() => {
-                if (!pendingReasoningModel) return
-                updateRetrievalDraft({ reasoningModel: pendingReasoningModel })
-                setPendingReasoningModel(undefined)
+              <NumberFieldGroup className="w-20 shrink-0">
+                <NumberFieldInput
+                  aria-label={tAppDebug(($) => $['datasetConfig.score_threshold'])}
+                  autoComplete="off"
+                />
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+            <Slider
+              min={SCORE_THRESHOLD_MIN}
+              max={SCORE_THRESHOLD_MAX}
+              step={0.01}
+              largeStep={0.1}
+              value={current.scoreThreshold}
+              disabled={retrievalFieldsDisabled || !current.scoreThresholdEnabled}
+              onValueChange={(scoreThreshold) => {
+                if (current.scoreThresholdEnabled) updateRetrievalDraft({ scoreThreshold })
               }}
             >
-              {t(($) => $['settings.reasoningChangeConfirm'], { ns: 'knowledgeSettings' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+              <SliderLabel className="sr-only w-px p-0">
+                {tAppDebug(($) => $['datasetConfig.score_threshold'])}
+              </SliderLabel>
+              <SliderControl>
+                <SliderTrack>
+                  <SliderIndicator />
+                  <SliderThumb />
+                </SliderTrack>
+              </SliderControl>
+            </Slider>
+          </>
+        }
+      />
+
+      <AlertDialog
+        handle={embeddingDialog}
+        onOpenChange={(open, details) => {
+          if (open && !canEdit) details.cancel()
+        }}
+      >
+        {({ payload }) => (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{tSettings(($) => $['form.embeddingModel'])}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {t(($) => $['settings.embeddingChangeWarning'], { ns: 'knowledgeSettings' })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton type="button">
+                {tCommon(($) => $['operation.cancel'])}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton
+                type="button"
+                tone="default"
+                disabled={!canEdit}
+                onClick={() => {
+                  embeddingDialog.close()
+                  if (!payload) return
+                  updateRetrievalDraft({ embeddingModel: payload })
+                }}
+              >
+                {tCommon(($) => $['operation.confirm'])}
+              </AlertDialogConfirmButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
       </AlertDialog>
     </>
   )

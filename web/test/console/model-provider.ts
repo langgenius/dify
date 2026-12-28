@@ -11,7 +11,8 @@ import {
   zModelProviderSummaryResponse,
   zProviderWithModelsResponse,
 } from '@dify/contracts/api/console/workspaces/zod.gen'
-import { consoleQuery } from '@/service/console'
+import { TEST_WORKSPACE_ID } from './ids'
+import { consoleQueryKey } from './operation-hooks'
 
 type ProviderResponse = Awaited<
   ReturnType<ConsoleClient['workspaces']['current']['modelProviders']['get']>
@@ -80,14 +81,14 @@ export const seedModelProviderQueries = (
   queryClient: QueryClient,
   providers: ProviderWithModelsResponse[] = [],
 ) => {
-  queryClient.setQueryData(consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(), {
+  queryClient.setQueryData(consoleQueryKey('workspaces.current.modelProviders.summary.get'), {
     data: providers.map((provider) =>
       createProviderSummaryFixture({ provider: provider.provider, label: provider.label }),
     ),
     plugins: {},
   })
   queryClient.setQueryData(
-    consoleQuery.workspaces.current.modelProviders.credits.get.queryKey(),
+    consoleQueryKey('workspaces.current.modelProviders.credits.get'),
     createModelCreditsFixture(),
   )
   for (const model_type of [
@@ -105,14 +106,14 @@ export const seedModelProviderQueries = (
       }))
       .filter((provider) => provider.models.length > 0)
     queryClient.setQueryData(
-      consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
-        input: { params: { model_type } },
+      consoleQueryKey('workspaces.current.models.modelTypes.byModelType.get', {
+        params: { model_type },
       }),
       { data: data.map((provider) => zProviderWithModelsResponse.parse(provider)) },
     )
     queryClient.setQueryData(
-      consoleQuery.workspaces.current.defaultModel.get.queryKey({
-        input: { query: { model_type } },
+      consoleQueryKey('workspaces.current.defaultModel.get', {
+        query: { model_type },
       }),
       { data: null },
     )
@@ -135,7 +136,7 @@ export const createCatalogModelFixture = (
 export const createModelCatalogFixture = (
   overrides: Partial<ProviderWithModelsResponse> = {},
 ): ProviderWithModelsResponse => ({
-  tenant_id: 'workspace-1',
+  tenant_id: TEST_WORKSPACE_ID,
   provider: 'openai',
   label: { en_US: 'OpenAI' },
   status: 'active',
@@ -158,7 +159,7 @@ export const createDefaultModelFixture = ({
       provider: 'openai',
       label: { en_US: 'OpenAI' },
       supported_model_types: [overrides.model_type ?? 'llm'],
-      tenant_id: 'workspace-1',
+      tenant_id: TEST_WORKSPACE_ID,
       ...provider,
     },
   })

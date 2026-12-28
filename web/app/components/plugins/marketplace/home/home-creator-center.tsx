@@ -1,9 +1,7 @@
-'use client'
-
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
-import Link from '@/next/link'
 import { trackMarketplaceSiteEvent } from '@/utils/marketplace-site-track'
 import { useCreatorCenterUrl } from '../creator-center-url'
 
@@ -14,7 +12,7 @@ export default function HomeCreatorCenter() {
 
   return (
     <Link
-      href={creatorCenterUrl}
+      to={creatorCenterUrl}
       target="_blank"
       rel="noopener noreferrer"
       onClick={() => {
@@ -27,7 +25,7 @@ export default function HomeCreatorCenter() {
       aria-label={label}
       className={cn(
         buttonVariants({ variant: 'ghost' }),
-        'flex items-center gap-1 px-3 py-2 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary [html[data-theme=dark]_&]:text-text-primary [html[data-theme=dark]_&]:hover:text-text-primary',
+        'flex items-center gap-1 px-3 py-2 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary dark:text-text-primary dark:hover:text-text-primary',
       )}
     >
       <span aria-hidden className="i-ri-user-star-line size-4" />

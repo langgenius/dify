@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'
 import type { DeploymentDialogRequest } from '../types'
@@ -73,7 +71,7 @@ export function DeploymentDialogContent({
     <DialogContent
       initialFocus={titleRef}
       finalFocus={finalFocus}
-      className="max-h-[min(44rem,calc(100dvh-32px))]"
+      className="max-h-[min(44rem,calc(100dvh-2rem))]"
     >
       <DeploymentDialogSession {...sessionProps} titleRef={titleRef} />
     </DialogContent>

@@ -1,3 +1,11 @@
+import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
+
+export const languageMap = {
+  [CodeLanguage.javascript]: 'javascript',
+  [CodeLanguage.python3]: 'python',
+  [CodeLanguage.json]: 'json',
+}
+
 export const serializeCodeEditorValue = (
   value?: string | object,
   isJSONStringifyBeauty?: boolean,

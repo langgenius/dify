@@ -32,6 +32,8 @@
   "noPagesFound": "Nie znaleziono stron w {{host}}",
   "noPagesFoundDescription": "Robot dotarł do witryny, ale nie znalazł stron możliwych do zindeksowania. Użyj innego adresu URL lub rozszerz opcje skanowania (podstrony, głębokość, uwzględniane ścieżki).",
   "pagesCrawled": "Liczba przeskanowanych stron w {{host}}: {{count}}",
+  "pagesCrawled_few": "Przeskanowano {{count}} strony w {{host}}",
+  "pagesCrawled_many": "Przeskanowano {{count}} stron w {{host}}",
   "pagesCrawled_one": "Przeskanowano {{count}} stronę w {{host}}",
   "pagesCrawled_other": "Przeskanowano {{count}} stron w {{host}}",
   "pagesSelected": "Wybrano: {{count}}",
