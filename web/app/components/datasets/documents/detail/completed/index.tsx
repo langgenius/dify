@@ -1,8 +1,8 @@
-import type { SegmentListContextValue } from './segment-list-context'
+import type { SegmentListSelectionContextValue } from './segment-list-context'
 import type { SegmentImportStatus } from '@/types/dataset'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Pagination,
@@ -14,7 +14,6 @@ import {
   PaginationPageSize,
   PaginationPrevious,
 } from '@/app/components/base/pagination'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { useDocumentContext } from '../context'
 import BatchAction from './common/batch-action'
 import { DrawerGroup } from './components/drawer-group'
@@ -28,7 +27,7 @@ import {
   mergeCurrentPageSelectedSegmentIds,
   useSegmentSelection,
 } from './hooks/use-segment-selection'
-import { SegmentListContext } from './segment-list-context'
+import { SegmentListCollapsedContext, SegmentListSelectionContext } from './segment-list-context'
 
 const DEFAULT_LIMIT = 10
 
@@ -52,8 +51,7 @@ const Completed = ({
   archived,
 }: ICompletedProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
-  const docForm = useDocumentContext((s) => s.docForm)
-  const canEdit = useDocumentContext((s) => s.canEdit)
+  const { docForm, canEdit } = useDocumentContext()
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1)
@@ -66,7 +64,6 @@ const Completed = ({
 
   // Modal state
   const modalState = useModalState({
-    showNewSegmentModal,
     onNewSegmentModalChange,
   })
 
@@ -85,27 +82,23 @@ const Completed = ({
     clearSelection: selectionState.clearSelection,
   })
 
-  const segmentIds = useMemo(
-    () => segmentListDataHook.segments.map((segment) => segment.id),
-    [segmentListDataHook.segments],
-  )
+  const segmentIds = segmentListDataHook.segments.map((segment) => segment.id)
   const currentPageSegmentIdSet = useMemo(() => new Set(segmentIds), [segmentIds])
   const { selectedSegmentIds, onSelectedSegmentIdsChange } = selectionState
-  const currentPageSelectedSegmentIds = useMemo(() => {
-    return selectedSegmentIds.filter((segmentId) => currentPageSegmentIdSet.has(segmentId))
-  }, [currentPageSegmentIdSet, selectedSegmentIds])
-  const handleCurrentPageSelectedSegmentIdsChange = useCallback(
-    (nextCurrentPageSelectedSegmentIds: string[]) => {
-      onSelectedSegmentIdsChange(
-        mergeCurrentPageSelectedSegmentIds({
-          selectedSegmentIds,
-          currentPageSegmentIds: segmentIds,
-          nextCurrentPageSelectedSegmentIds,
-        }),
-      )
-    },
-    [segmentIds, selectedSegmentIds, onSelectedSegmentIdsChange],
+  const currentPageSelectedSegmentIds = selectedSegmentIds.filter((segmentId) =>
+    currentPageSegmentIdSet.has(segmentId),
   )
+  const handleCurrentPageSelectedSegmentIdsChange = (
+    nextCurrentPageSelectedSegmentIds: string[],
+  ) => {
+    onSelectedSegmentIdsChange(
+      mergeCurrentPageSelectedSegmentIds({
+        selectedSegmentIds,
+        currentPageSegmentIds: segmentIds,
+        nextCurrentPageSelectedSegmentIds,
+      }),
+    )
+  }
 
   // Child segment data
   const childSegmentDataHook = useChildSegmentData({
@@ -132,148 +125,138 @@ const Completed = ({
   const totalPages = Math.max(Math.ceil(paginationTotal / limit), 1)
 
   // Handle page change
-  const handlePageChange = useCallback((page: number) => {
+  const handlePageChange = (page: number) => {
     setCurrentPage(page)
-  }, [])
+  }
 
-  // Context value
-  const contextValue = useMemo<SegmentListContextValue>(
-    () => ({
-      isCollapsed: modalState.isCollapsed,
-      fullScreen: modalState.fullScreen,
-      toggleFullScreen: modalState.toggleFullScreen,
-      currSegment: modalState.currSegment,
-      currChildChunk: modalState.currChildChunk,
-    }),
-    [
-      modalState.isCollapsed,
-      modalState.fullScreen,
-      modalState.toggleFullScreen,
-      modalState.currSegment,
-      modalState.currChildChunk,
-    ],
-  )
+  // Context values split by update slice to avoid re-rendering unrelated subtrees
+  const selectionContextValue: SegmentListSelectionContextValue = {
+    currSegment: modalState.currSegment,
+    currChildChunk: modalState.currChildChunk,
+  }
 
   return (
-    <ContextSelectorProvider context={SegmentListContext} value={contextValue}>
-      {/* Segment list */}
-      {segmentListDataHook.isFullDocMode ? (
-        <FullDocModeContent
-          segments={segmentListDataHook.segments}
-          childSegments={childSegmentDataHook.childSegments}
-          isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
-          isLoadingChildSegmentList={childSegmentDataHook.isLoadingChildSegmentList}
-          isPlaceholderChildSegmentList={childSegmentDataHook.isPlaceholderChildSegmentList}
-          currSegmentId={
-            modalState.currSegment.showModal ? modalState.currSegment.segInfo?.id : undefined
-          }
-          onClickCard={modalState.onClickCard}
-          onDeleteChildChunk={childSegmentDataHook.onDeleteChildChunk}
-          handleInputChange={searchFilter.handleInputChange}
-          handleAddNewChildChunk={modalState.handleAddNewChildChunk}
-          onClickSlice={modalState.onClickSlice}
-          archived={archived}
-          childChunkTotal={childSegmentDataHook.childChunkListData?.total || 0}
-          inputValue={searchFilter.inputValue}
-          onClearFilter={searchFilter.onClearFilter}
-        />
-      ) : (
-        <CheckboxGroup
-          aria-label={t(($) => $['segment.chunk'], { ns: 'datasetDocuments' })}
-          value={currentPageSelectedSegmentIds}
-          onValueChange={(nextSegmentIds) =>
-            handleCurrentPageSelectedSegmentIdsChange(nextSegmentIds)
-          }
-          allValues={segmentIds}
-          className="flex min-h-0 grow flex-col"
-        >
-          <MenuBar
-            hasSelectableSegments={segmentIds.length > 0}
-            isLoading={segmentListDataHook.isLoadingSegmentList}
-            totalText={segmentListDataHook.totalText}
-            statusList={searchFilter.statusList}
-            selectDefaultValue={searchFilter.selectDefaultValue}
-            onChangeStatus={searchFilter.onChangeStatus}
-            inputValue={searchFilter.inputValue}
-            onInputChange={searchFilter.handleInputChange}
-            isCollapsed={modalState.isCollapsed}
-            toggleCollapsed={modalState.toggleCollapsed}
-          />
-          <GeneralModeContent
-            segmentListRef={segmentListDataHook.segmentListRef}
-            embeddingAvailable={embeddingAvailable}
-            isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
-            isPlaceholderSegmentList={segmentListDataHook.isPlaceholderSegmentList}
+    <SegmentListCollapsedContext value={modalState.isCollapsed}>
+      <SegmentListSelectionContext value={selectionContextValue}>
+        {/* Segment list */}
+        {segmentListDataHook.isFullDocMode ? (
+          <FullDocModeContent
             segments={segmentListDataHook.segments}
-            onChangeSwitch={segmentListDataHook.onChangeSwitch}
-            onDelete={segmentListDataHook.onDelete}
+            childSegments={childSegmentDataHook.childSegments}
+            isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
+            isLoadingChildSegmentList={childSegmentDataHook.isLoadingChildSegmentList}
+            isPlaceholderChildSegmentList={childSegmentDataHook.isPlaceholderChildSegmentList}
+            currSegmentId={
+              modalState.currSegment.showModal ? modalState.currSegment.segInfo?.id : undefined
+            }
             onClickCard={modalState.onClickCard}
-            archived={archived}
             onDeleteChildChunk={childSegmentDataHook.onDeleteChildChunk}
+            handleInputChange={searchFilter.handleInputChange}
             handleAddNewChildChunk={modalState.handleAddNewChildChunk}
             onClickSlice={modalState.onClickSlice}
+            archived={archived}
+            childChunkTotal={childSegmentDataHook.childChunkListData?.total || 0}
+            inputValue={searchFilter.inputValue}
             onClearFilter={searchFilter.onClearFilter}
           />
-        </CheckboxGroup>
-      )}
+        ) : (
+          <CheckboxGroup
+            aria-label={t(($) => $['segment.chunk'], { ns: 'datasetDocuments' })}
+            value={currentPageSelectedSegmentIds}
+            onValueChange={(nextSegmentIds) =>
+              handleCurrentPageSelectedSegmentIdsChange(nextSegmentIds)
+            }
+            allValues={segmentIds}
+            className="flex min-h-0 grow flex-col"
+          >
+            <MenuBar
+              hasSelectableSegments={segmentIds.length > 0}
+              isLoading={segmentListDataHook.isLoadingSegmentList}
+              totalText={segmentListDataHook.totalText}
+              statusList={searchFilter.statusList}
+              selectDefaultValue={searchFilter.selectDefaultValue}
+              onChangeStatus={searchFilter.onChangeStatus}
+              inputValue={searchFilter.inputValue}
+              onInputChange={searchFilter.handleInputChange}
+              isCollapsed={modalState.isCollapsed}
+              toggleCollapsed={modalState.toggleCollapsed}
+            />
+            <GeneralModeContent
+              segmentListRef={segmentListDataHook.segmentListRef}
+              embeddingAvailable={embeddingAvailable}
+              isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
+              isPlaceholderSegmentList={segmentListDataHook.isPlaceholderSegmentList}
+              segments={segmentListDataHook.segments}
+              onChangeSwitch={segmentListDataHook.onChangeSwitch}
+              onDelete={segmentListDataHook.onDelete}
+              onClickCard={modalState.onClickCard}
+              archived={archived}
+              onDeleteChildChunk={childSegmentDataHook.onDeleteChildChunk}
+              handleAddNewChildChunk={modalState.handleAddNewChildChunk}
+              onClickSlice={modalState.onClickSlice}
+              onClearFilter={searchFilter.onClearFilter}
+            />
+          </CheckboxGroup>
+        )}
 
-      {/* Pagination */}
-      <Separator
-        decorative
-        orientation="horizontal"
-        className="mx-6 my-0 w-auto bg-divider-subtle"
-      />
-      <Pagination page={currentPage} totalPages={totalPages} onPageChange={handlePageChange}>
-        <PaginationContent>
-          <PaginationNavigation>
-            <PaginationPrevious />
-            <PaginationPageJump />
-            <PaginationNext />
-          </PaginationNavigation>
-          <PaginationPageList />
-          <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
-        </PaginationContent>
-      </Pagination>
-
-      {/* Drawer Group - only render when docForm is available */}
-      {docForm && (
-        <DrawerGroup
-          currSegment={modalState.currSegment}
-          onCloseSegmentDetail={modalState.onCloseSegmentDetail}
-          onSegmentDetailOpenChangeComplete={modalState.onSegmentDetailOpenChangeComplete}
-          onUpdateSegment={segmentListDataHook.handleUpdateSegment}
-          showNewSegmentModal={showNewSegmentModal}
-          onCloseNewSegmentModal={modalState.onCloseNewSegmentModal}
-          onSaveNewSegment={segmentListDataHook.resetList}
-          viewNewlyAddedChunk={segmentListDataHook.viewNewlyAddedChunk}
-          currChildChunk={modalState.currChildChunk}
-          currChunkId={modalState.currChunkId}
-          onCloseChildSegmentDetail={modalState.onCloseChildSegmentDetail}
-          onChildSegmentDetailOpenChangeComplete={modalState.onChildSegmentDetailOpenChangeComplete}
-          onNewChunkOpenChangeComplete={modalState.onNewChunkOpenChangeComplete}
-          onUpdateChildChunk={childSegmentDataHook.handleUpdateChildChunk}
-          showNewChildSegmentModal={modalState.showNewChildSegmentModal}
-          onCloseNewChildChunkModal={modalState.onCloseNewChildChunkModal}
-          onSaveNewChildChunk={childSegmentDataHook.onSaveNewChildChunk}
-          viewNewlyAddedChildChunk={childSegmentDataHook.viewNewlyAddedChildChunk}
-          fullScreen={modalState.fullScreen}
-          docForm={docForm}
+        {/* Pagination */}
+        <Separator
+          decorative
+          orientation="horizontal"
+          className="mx-6 my-0 w-auto bg-divider-subtle"
         />
-      )}
+        <Pagination page={currentPage} totalPages={totalPages} onPageChange={handlePageChange}>
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+            <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
+          </PaginationContent>
+        </Pagination>
 
-      {/* Batch Action Buttons */}
-      {selectionState.selectedSegmentIds.length > 0 && (
-        <BatchAction
-          className="absolute inset-s-0 bottom-16 z-20"
-          selectedIds={selectionState.selectedSegmentIds}
-          disabled={!canEdit}
-          onBatchEnable={() => segmentListDataHook.onChangeSwitch(true, '')}
-          onBatchDisable={() => segmentListDataHook.onChangeSwitch(false, '')}
-          onBatchDelete={() => segmentListDataHook.onDelete('')}
-          onCancel={selectionState.onCancelBatchOperation}
-        />
-      )}
-    </ContextSelectorProvider>
+        {/* Drawer Group - only render when docForm is available */}
+        {docForm && (
+          <DrawerGroup
+            currSegment={modalState.currSegment}
+            onCloseSegmentDetail={modalState.onCloseSegmentDetail}
+            onSegmentDetailOpenChangeComplete={modalState.onSegmentDetailOpenChangeComplete}
+            onUpdateSegment={segmentListDataHook.handleUpdateSegment}
+            showNewSegmentModal={showNewSegmentModal}
+            onCloseNewSegmentModal={modalState.onCloseNewSegmentModal}
+            onSaveNewSegment={segmentListDataHook.resetList}
+            viewNewlyAddedChunk={segmentListDataHook.viewNewlyAddedChunk}
+            currChildChunk={modalState.currChildChunk}
+            currChunkId={modalState.currChunkId}
+            onCloseChildSegmentDetail={modalState.onCloseChildSegmentDetail}
+            onChildSegmentDetailOpenChangeComplete={
+              modalState.onChildSegmentDetailOpenChangeComplete
+            }
+            onUpdateChildChunk={childSegmentDataHook.handleUpdateChildChunk}
+            showNewChildSegmentModal={modalState.showNewChildSegmentModal}
+            onCloseNewChildChunkModal={modalState.onCloseNewChildChunkModal}
+            onSaveNewChildChunk={childSegmentDataHook.onSaveNewChildChunk}
+            viewNewlyAddedChildChunk={childSegmentDataHook.viewNewlyAddedChildChunk}
+            docForm={docForm}
+          />
+        )}
+
+        {/* Batch Action Buttons */}
+        {selectionState.selectedSegmentIds.length > 0 && (
+          <BatchAction
+            className="absolute inset-s-0 bottom-16 z-20"
+            selectedIds={selectionState.selectedSegmentIds}
+            disabled={!canEdit}
+            onBatchEnable={() => segmentListDataHook.onChangeSwitch(true, '')}
+            onBatchDisable={() => segmentListDataHook.onChangeSwitch(false, '')}
+            onBatchDelete={() => segmentListDataHook.onDelete('')}
+            onCancel={selectionState.onCancelBatchOperation}
+          />
+        )}
+      </SegmentListSelectionContext>
+    </SegmentListCollapsedContext>
   )
 }
 

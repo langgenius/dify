@@ -22,6 +22,8 @@ export const READ_ONLY_POSTS = [
   'agent.byAgentId.audioToText.post',
   'agent.byAgentId.textToAudio.post',
   'apps.byAppId.audioToText.post',
+  'apps.byAppId.workflowDictation.post',
+  'apps.byAppId.workflowFragment.post',
   'apps.byAppId.textToAudio.post',
   'apps.byAppId.advancedChat.workflows.draft.humanInput.nodes.byNodeId.form.preview.post',
   'apps.byAppId.advancedChat.workflows.draft.humanInput.nodes.byNodeId.messageTemplate.test.post',
@@ -141,7 +143,6 @@ const namedPolicies: ConsolePolicies = {
   ruleStructuredOutputGenerate: { post: skip },
   workflowGenerate: {
     post: skip,
-    improve: { post: skip },
     stream: { post: skip },
     suggestions: { post: skip },
   },

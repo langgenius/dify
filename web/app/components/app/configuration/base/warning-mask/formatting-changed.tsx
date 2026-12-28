@@ -1,5 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import WarningMask from '.'
 
@@ -41,4 +40,4 @@ const FormattingChanged = ({ onConfirm, onCancel }: IFormattingChangedProps) => 
     />
   )
 }
-export default memo(FormattingChanged)
+export default FormattingChanged

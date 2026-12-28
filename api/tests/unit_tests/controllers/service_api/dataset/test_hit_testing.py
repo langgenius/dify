@@ -101,9 +101,17 @@ class _RuntimeApplicationServices:
     accounts: _RuntimeAccountServices
 
 
+@pytest.fixture(scope="module")
+def _hit_testing_app() -> Flask:
+    app = Flask(__name__)
+    LoginManager(app)
+    app.register_blueprint(service_api_bp)
+    return app
+
+
 @pytest.fixture
 def runtime(
-    app: Flask,
+    _hit_testing_app: Flask,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> _Runtime:
@@ -169,10 +177,8 @@ def runtime(
         return token
 
     monkeypatch.setattr(flask_admission, "validate_and_get_api_token", validate_token)
-    LoginManager(app)
-    app.register_blueprint(service_api_bp)
     return _Runtime(
-        client=app.test_client(),
+        client=_hit_testing_app.test_client(),
         service=service,
         limits=limits,
         trace_ids=admitted_trace_ids,

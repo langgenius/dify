@@ -16,7 +16,7 @@ import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox
 import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { describeRequestError } from '@/service/request-error-message'
-import { downloadUrl } from '@/utils/download'
+import { useLogExportDownload } from './download'
 import { LogExportResultRetryContent } from './result-retry-dialog'
 import {
   logExportResultApi,
@@ -26,7 +26,7 @@ import {
   useLogExportResultScope,
   visibleLogExportProgressAtom,
 } from './result-state'
-import { formatLocalizedDateTime, inclusiveAgentLogEnd, logExportDownloadHref } from './utils'
+import { addId, formatLocalizedDateTime, inclusiveAgentLogEnd, removeId } from './utils'
 
 type Result = LogExportResultResponse
 type RetryDialogPayload = {
@@ -71,20 +71,6 @@ function formatResultRange(
   return end
     ? t(($) => $['export.lastUntil'], { ns: 'appLog', end })
     : t(($) => $['filter.period.allTime'], { ns: 'appLog' })
-}
-
-function addId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  if (ids.has(id)) return ids
-  const next = new Set(ids)
-  next.add(id)
-  return next
-}
-
-function removeId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  if (!ids.has(id)) return ids
-  const next = new Set(ids)
-  next.delete(id)
-  return next
 }
 
 export default function LogExportNotifications() {
@@ -145,6 +131,12 @@ function LogExportResultTracker({
         : false,
   })
   const query = useInfiniteQuery(options)
+  const {
+    download: downloadExport,
+    cancel: cancelDownload,
+    pending: downloadingAny,
+    isPending: isDownloadPending,
+  } = useLogExportDownload()
   const { mutate: dismissResult } = useMutation(logExportResultApi.delete.mutationOptions())
   const { mutate: consumeResult } = useMutation(
     logExportResultApi.delete.mutationOptions({ meta: { errorToast: false } }),
@@ -193,21 +185,25 @@ function LogExportResultTracker({
         const result = resultsById.get(taskId)
         if (!result) return
         if (result.status === 'ready') {
-          const url = logExportDownloadHref({
-            workspaceId: scope.workspace_id,
-            kind: result.kind,
-            appId: result.app_id,
-            taskId: result.task_id,
-          })
-          if (!url) return
-          setConsumingIds((ids) => addId(ids, result.task_id))
-          consumeResult(resultInput(result, scope), {
-            onSettled: () => {
-              setConsumingIds((ids) => removeId(ids, result.task_id))
-              setDismissingIds((ids) => removeId(ids, result.task_id))
-            },
-          })
-          downloadUrl({ url })
+          if (consumingIds.has(result.task_id) || isDownloadPending(result.task_id)) return
+          void (async () => {
+            const outcome = await downloadExport({
+              kind: result.kind,
+              workspaceId: scope.workspace_id,
+              appId: result.app_id,
+              taskId: result.task_id,
+            })
+            if (!outcome.ok && outcome.aborted) return
+            if (outcome.ok || outcome.code === 'expired') {
+              setConsumingIds((ids) => addId(ids, result.task_id))
+              consumeResult(resultInput(result, scope), {
+                onSettled: () => {
+                  setConsumingIds((ids) => removeId(ids, result.task_id))
+                  setDismissingIds((ids) => removeId(ids, result.task_id))
+                },
+              })
+            }
+          })()
         } else {
           if (retryDialogOpen || retryPending || isRetryPending) return
           retryResult(resultInput(result, scope), {
@@ -223,6 +219,7 @@ function LogExportResultTracker({
       onUserClose: (taskId) => {
         if (programmatic.has(taskId)) return
         synced.delete(taskId)
+        cancelDownload(taskId)
         if (consumingIds.has(taskId) || retryingTaskId === taskId) {
           setDismissingIds((ids) => addId(ids, taskId))
           return
@@ -260,6 +257,7 @@ function LogExportResultTracker({
         : t(($) => $['export.tryAgain'], { ns: 'appLog' })
       const actionDisabled =
         consumingIds.has(result.task_id) ||
+        isDownloadPending(result.task_id) ||
         (!ready && (isRetryPending || retryPending || retryDialogOpen))
       const signature = JSON.stringify([
         result.status,
@@ -312,9 +310,12 @@ function LogExportResultTracker({
     }
   }, [
     activeCandidates,
+    cancelDownload,
     consumeResult,
     consumingIds,
     dismissResult,
+    downloadExport,
+    isDownloadPending,
     isRetryError,
     isRetryPending,
     locale,
@@ -353,6 +354,7 @@ function LogExportResultTracker({
       isError ||
       dismissingIds.size > 0 ||
       consumingIds.size > 0 ||
+      downloadingAny ||
       retryPending ||
       activeCandidates.length > 0
     )
@@ -362,6 +364,7 @@ function LogExportResultTracker({
     activeCandidates.length,
     consumingIds.size,
     dismissingIds.size,
+    downloadingAny,
     fetchNextPage,
     hasNextPage,
     isError,

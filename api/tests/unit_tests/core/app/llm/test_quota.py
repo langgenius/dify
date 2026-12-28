@@ -1,5 +1,4 @@
-from collections.abc import Callable, Generator
-from types import SimpleNamespace
+from collections.abc import Callable
 from unittest.mock import ANY, patch
 from uuid import UUID
 
@@ -141,11 +140,9 @@ def _free_provider(
 
 
 @pytest.fixture
-def quota_engine(sqlite_engine: Engine) -> Generator[Engine]:
-    """Let quota deductions open their own transactions on the test database."""
-    engine = sqlite_engine
-    with patch("core.app.llm.quota.db", SimpleNamespace(engine=engine)):
-        yield engine
+def quota_engine(sqlite_engine: Engine) -> Engine:
+    """Expose the test database engine that quota deductions open their own transactions on."""
+    return sqlite_engine
 
 
 def _provider_manager(configuration: ProviderConfiguration | None) -> ProviderManager:
@@ -515,13 +512,11 @@ def test_reserve_llm_quota_rejects_token_based_credit_pool() -> None:
     [(True, ProviderQuotaType.PAID), (True, ProviderQuotaType.FREE), (False, ProviderQuotaType.TRIAL)],
 )
 @pytest.mark.parametrize("price", [0, 1])
-@pytest.mark.parametrize("check_quota", [ensure_llm_quota_available_for_model, reserve_llm_quota_for_model])
 def test_llm_quota_requires_an_enabled_selected_bucket(
     config_overrides: Callable[..., None],
     enabled: bool,
     offered_bucket: ProviderQuotaType,
     price: int,
-    check_quota: Callable[..., object],
 ) -> None:
     """No model price grants access to a missing or disabled trial bucket."""
     config_overrides(HOSTED_MODEL_CREDIT_CONFIG=f"gpt-4o:{price}")
@@ -544,14 +539,15 @@ def test_llm_quota_requires_an_enabled_selected_bucket(
     provider_manager = _provider_manager(provider_configuration)
 
     assert not provider_configuration.get_provider_models(only_active=True)
-    with (
-        patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
-        patch("core.app.llm.quota.CreditPoolService.reserve_credits") as reserve,
-        pytest.raises(QuotaExceededError, match="Model provider openai quota exceeded."),
-    ):
-        check_quota(tenant_id="tenant-id", provider="openai", model="gpt-4o")
+    for check_quota in (ensure_llm_quota_available_for_model, reserve_llm_quota_for_model):
+        with (
+            patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
+            patch("core.app.llm.quota.CreditPoolService.reserve_credits") as reserve,
+            pytest.raises(QuotaExceededError, match="Model provider openai quota exceeded."),
+        ):
+            check_quota(tenant_id="tenant-id", provider="openai", model="gpt-4o")
 
-    reserve.assert_not_called()
+        reserve.assert_not_called()
 
 
 def test_unbounded_quota_neither_reserves_nor_deducts_credits() -> None:

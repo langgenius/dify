@@ -23,7 +23,7 @@ export function PricingDialogContent() {
             <IconButton
               variant="secondary"
               size="xl"
-              className="absolute end-5 top-6 z-1 rounded-full xl:end-[34px] xl:top-[45px]"
+              className="absolute inset-e-5 top-6 z-1 rounded-full xl:inset-e-8.5 xl:top-[45px]"
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             >
               <span aria-hidden className="i-ri-close-line size-5" />

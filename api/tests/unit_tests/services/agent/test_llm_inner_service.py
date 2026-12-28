@@ -102,16 +102,12 @@ def media_gateway(
     return _service(sqlite_session_factory), invoke
 
 
-@pytest.mark.parametrize("filename", ["chart.png", "chart.pdf"])
 @pytest.mark.parametrize("transfer_method", ["tool_file", "local_file", "datasource_file"])
-@pytest.mark.parametrize("authoritative_mime", ["image/png", "application/octet-stream", "image/jpg"])
 def test_managed_media_resolution_uses_authorized_records_and_preserves_wire_request(
     sqlite_session: Session,
     config_overrides: Callable[..., None],
     media_gateway: tuple[AgentLLMInnerService, MagicMock],
-    filename: str,
     transfer_method: str,
-    authoritative_mime: str,
 ) -> None:
     from datetime import datetime
 
@@ -121,73 +117,78 @@ def test_managed_media_resolution_uses_authorized_records_and_preserves_wire_req
     from models.enums import CreatorUserRole
 
     config_overrides(MULTIMODAL_SEND_FORMAT="url", FILES_URL="https://files.example.com")
-    request = _request()
-    _persist_app(sqlite_session, request=request)
-    requested_mime = "image/jpeg" if authoritative_mime == "image/jpg" else "image/png"
-    requested_format = "jpeg" if requested_mime == "image/jpeg" else "png"
-    if transfer_method == "tool_file":
-        record = ToolFile(
-            tenant_id=request.caller.tenant_id,
-            user_id=request.caller.user_id,
-            conversation_id=None,
-            file_key=f"tools/{filename}",
-            name=filename,
-            mimetype=authoritative_mime,
-            size=25,
-        )
-    else:
-        record = UploadFile(
-            tenant_id=request.caller.tenant_id,
-            created_by=request.caller.user_id,
-            created_by_role=CreatorUserRole.ACCOUNT,
-            storage_type=StorageType.OPENDAL,
-            key=f"uploads/{filename}",
-            name=filename,
-            size=25,
-            extension=filename.rsplit(".", 1)[1],
-            mime_type=authoritative_mime,
-            created_at=datetime.now(),
-            used=False,
-        )
-    sqlite_session.add(record)
-    sqlite_session.commit()
-    reference = build_file_reference(record_id=record.id)
-    original_url = f"dify-file://{transfer_method}/{reference}"
-    request.target.prompt_messages = [
-        UserPromptMessage(
-            content=[
-                ImagePromptMessageContent(
-                    url=original_url,
-                    mime_type=requested_mime,
-                    format=requested_format,
-                    detail=ImagePromptMessageContent.DETAIL.HIGH,
-                )
-            ]
-        ).model_dump(mode="json")
-    ]
-    original_request = request.model_dump(mode="json")
+    base_request = _request()
+    _persist_app(sqlite_session, request=base_request)
     service, invoke = media_gateway
-    prepared = service.prepare(request)
-    assert list(service.invoke(prepared)) == []
-    invoke.assert_called_once()
-    resolved = invoke.call_args.kwargs["prompt_messages"]
-    message = UserPromptMessage.model_validate(resolved[0])
-    assert isinstance(message.content, list)
-    content = message.content[0]
-    assert isinstance(content, ImagePromptMessageContent)
-    assert content.detail == ImagePromptMessageContent.DETAIL.HIGH
-    assert content.mime_type == requested_mime
-    assert content.format == requested_format
-    assert content.base64_data == ""
-    assert content.url.startswith("https://files.example.com/files/")
-    expected_path = (
-        f"/files/tools/{record.id}.{requested_format}"
-        if transfer_method == "tool_file"
-        else f"/files/{record.id}/file-preview"
-    )
-    assert urlsplit(content.url).path == expected_path
-    assert "dify-file://" not in content.url
-    assert request.model_dump(mode="json") == original_request
+    for filename in ("chart.png", "chart.pdf"):
+        for authoritative_mime in ("image/png", "application/octet-stream", "image/jpg"):
+            request = base_request.model_copy(deep=True)
+            requested_mime = "image/jpeg" if authoritative_mime == "image/jpg" else "image/png"
+            requested_format = "jpeg" if requested_mime == "image/jpeg" else "png"
+            if transfer_method == "tool_file":
+                record: ToolFile | UploadFile = ToolFile(
+                    tenant_id=request.caller.tenant_id,
+                    user_id=request.caller.user_id,
+                    conversation_id=None,
+                    file_key=f"tools/{filename}",
+                    name=filename,
+                    mimetype=authoritative_mime,
+                    size=25,
+                )
+            else:
+                record = UploadFile(
+                    tenant_id=request.caller.tenant_id,
+                    created_by=request.caller.user_id,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    storage_type=StorageType.OPENDAL,
+                    key=f"uploads/{filename}",
+                    name=filename,
+                    size=25,
+                    extension=filename.rsplit(".", 1)[1],
+                    mime_type=authoritative_mime,
+                    created_at=datetime.now(),
+                    used=False,
+                )
+            sqlite_session.add(record)
+            sqlite_session.commit()
+            reference = build_file_reference(record_id=record.id)
+            original_url = f"dify-file://{transfer_method}/{reference}"
+            request.target.prompt_messages = [
+                UserPromptMessage(
+                    content=[
+                        ImagePromptMessageContent(
+                            url=original_url,
+                            mime_type=requested_mime,
+                            format=requested_format,
+                            detail=ImagePromptMessageContent.DETAIL.HIGH,
+                        )
+                    ]
+                ).model_dump(mode="json")
+            ]
+            original_request = request.model_dump(mode="json")
+            invoke.reset_mock()
+            invoke.return_value = iter([])
+            prepared = service.prepare(request)
+            assert list(service.invoke(prepared)) == []
+            invoke.assert_called_once()
+            resolved = invoke.call_args.kwargs["prompt_messages"]
+            message = UserPromptMessage.model_validate(resolved[0])
+            assert isinstance(message.content, list)
+            content = message.content[0]
+            assert isinstance(content, ImagePromptMessageContent)
+            assert content.detail == ImagePromptMessageContent.DETAIL.HIGH
+            assert content.mime_type == requested_mime
+            assert content.format == requested_format
+            assert content.base64_data == ""
+            assert content.url.startswith("https://files.example.com/files/")
+            expected_path = (
+                f"/files/tools/{record.id}.{requested_format}"
+                if transfer_method == "tool_file"
+                else f"/files/{record.id}/file-preview"
+            )
+            assert urlsplit(content.url).path == expected_path
+            assert "dify-file://" not in content.url
+            assert request.model_dump(mode="json") == original_request
 
 
 @pytest.mark.parametrize("send_format", ["url", "base64"])

@@ -1,7 +1,7 @@
 import type { FocusEvent } from 'react'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export type AdvancedOptionsType = {
@@ -18,16 +18,13 @@ const AdvancedOptions = ({ onChange, options }: AdvancedOptionsProps) => {
   // const [showAdvancedOptions, setShowAdvancedOptions] = useState(false)
   const [enumValue, setEnumValue] = useState(options.enum)
 
-  const handleEnumChange = useCallback((value: string) => {
+  const handleEnumChange = (value: string) => {
     setEnumValue(value)
-  }, [])
+  }
 
-  const handleEnumBlur = useCallback(
-    (e: FocusEvent<HTMLTextAreaElement>) => {
-      onChange({ enum: e.target.value })
-    },
-    [onChange],
-  )
+  const handleEnumBlur = (e: FocusEvent<HTMLTextAreaElement>) => {
+    onChange({ enum: e.target.value })
+  }
 
   // const handleToggleAdvancedOptions = useCallback(() => {
   //   setShowAdvancedOptions(prev => !prev)
@@ -76,4 +73,4 @@ const AdvancedOptions = ({ onChange, options }: AdvancedOptionsProps) => {
   )
 }
 
-export default memo(AdvancedOptions)
+export default AdvancedOptions

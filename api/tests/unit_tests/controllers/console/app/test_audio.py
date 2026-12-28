@@ -5,6 +5,7 @@ import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import cache
 from http import HTTPStatus
 from uuid import UUID, uuid4
 
@@ -22,13 +23,14 @@ from controllers.console.app.audio import (
     ChatMessageAudioApi,
     ChatMessageTextApi,
     TextModesApi,
+    WorkflowDictationApi,
 )
 from controllers.console.app.error import SpeechToTextDisabledError
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums import DeploymentEdition
 from enums.agent import AgentConfigDraftType
 from extensions.ext_application_services import build_application_services
-from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
+from extensions.ext_login import DifyLoginManager, load_user_from_request, unauthorized_handler
 from extensions.ext_redis import RedisClientWrapper
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs.datetime_utils import naive_utc_now
@@ -104,11 +106,18 @@ def _record_access(
 
 
 @pytest.mark.parametrize(
-    ("scope", "exists"),
-    [(AgentScope.ROSTER, True), (AgentScope.WORKFLOW_ONLY, True), (AgentScope.WORKFLOW_ONLY, False)],
+    ("scope", "exists", "endpoint"),
+    [
+        (scope, exists, endpoint)
+        for scope, exists in (
+            (AgentScope.ROSTER, True),
+            (AgentScope.WORKFLOW_ONLY, True),
+            (AgentScope.WORKFLOW_ONLY, False),
+        )
+        for endpoint in ("audio-to-text", "text-to-audio")
+    ],
 )
 @pytest.mark.parametrize("permission", list(_RunPermission))
-@pytest.mark.parametrize("endpoint", ["audio-to-text", "text-to-audio"])
 # spec: agent-v2-authoring/ee-agent-speech-input-rejects-unauthorized-callers-without-provisioning
 # spec: agent-v2-authoring/ee-revoked-run-permission-blocks-agent-audio
 def test_agent_audio_checks_agent_before_runtime_lookup(
@@ -457,10 +466,33 @@ class _ConsoleAudioHarness:
     headers: dict[str, str]
 
 
+@cache
+def _console_audio_app() -> Flask:
+    flask_app = Flask(__name__)
+    flask_app.config.update(
+        TESTING=True,
+        RESTX_MASK_HEADER="X-Fields",
+    )
+    manager = DifyLoginManager()
+    manager.request_loader(load_user_from_request)
+    manager.unauthorized_handler(unauthorized_handler)
+    manager.init_app(flask_app)
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    api.add_resource(ChatMessageAudioApi, "/apps/<uuid:app_id>/audio-to-text")
+    api.add_resource(WorkflowDictationApi, "/apps/<uuid:app_id>/workflow-dictation")
+    api.add_resource(TextModesApi, "/apps/<uuid:app_id>/text-to-audio/voices")
+    api.add_resource(ChatMessageTextApi, "/apps/<uuid:app_id>/text-to-audio")
+    flask_app.register_blueprint(blueprint)
+    return flask_app
+
+
 class TestConsoleAudioSessionBoundary:
     @staticmethod
     @pytest.fixture
-    def console_audio_harness(sqlite_session_factory: sessionmaker[Session]) -> Iterator[_ConsoleAudioHarness]:
+    def console_audio_harness(
+        sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    ) -> Iterator[_ConsoleAudioHarness]:
         with (
             Redis() as redis_client,
             config_overrides_context(
@@ -473,11 +505,7 @@ class TestConsoleAudioSessionBoundary:
                 SERVICE_API_URL="https://api.example.test/v1",
             ),
         ):
-            flask_app = Flask(__name__)
-            flask_app.config.update(
-                TESTING=True,
-                RESTX_MASK_HEADER="X-Fields",
-            )
+            flask_app = _console_audio_app()
             redis = RedisClientWrapper()
             redis.initialize(redis_client)
             services = build_application_services(
@@ -486,18 +514,8 @@ class TestConsoleAudioSessionBoundary:
                 initialization_password="",
                 redis=redis,
             )
-            flask_app.extensions["application_services"] = services
-            bind_account_loader(flask_app, services.accounts.identity.load_user)
-            manager = DifyLoginManager()
-            manager.request_loader(load_user_from_request)
-            manager.unauthorized_handler(unauthorized_handler)
-            manager.init_app(flask_app)
-            blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-            api = ExternalApi(blueprint)
-            api.add_resource(ChatMessageAudioApi, "/apps/<uuid:app_id>/audio-to-text")
-            api.add_resource(TextModesApi, "/apps/<uuid:app_id>/text-to-audio/voices")
-            api.add_resource(ChatMessageTextApi, "/apps/<uuid:app_id>/text-to-audio")
-            flask_app.register_blueprint(blueprint)
+            monkeypatch.setitem(flask_app.extensions, "application_services", services)
+            monkeypatch.setitem(flask_app.extensions, "account_identity_loader", services.accounts.identity.load_user)
 
             now = naive_utc_now()
             with sqlite_session_factory.begin() as session:
@@ -557,6 +575,54 @@ class TestConsoleAudioSessionBoundary:
             yield observed
         finally:
             event.remove(Session, "do_orm_execute", record_orm_execute)
+
+    # spec: workflow-point-and-talk/open-voice-input-in-either-editor
+    @staticmethod
+    @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT])
+    def test_editor_dictation_before_publication(
+        console_audio_harness: _ConsoleAudioHarness,
+        sqlite_session: Session,
+        audio_runtime: AudioRuntimeObservations,
+        mode: AppMode,
+    ) -> None:
+        harness = console_audio_harness
+        app_id = str(uuid4())
+        sqlite_session.add(make_app(app_id=app_id, tenant_id=harness.tenant_id, mode=mode))
+        sqlite_session.commit()
+        audio_runtime.speech_to_text_result = "move the search node here"
+        response = harness.client.post(
+            f"/console/api/apps/{app_id}/workflow-dictation",
+            headers=harness.headers,
+            data={"file": (io.BytesIO(b"instruction"), "test.mp3", "audio/mp3")},
+        )
+        if mode == AppMode.CHAT:
+            assert response.status_code == HTTPStatus.NOT_FOUND
+            assert not audio_runtime.speech_to_text_calls
+        else:
+            assert response.status_code == HTTPStatus.OK
+            assert response.get_json() == {"text": "move the search node here"}
+
+    @staticmethod
+    @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+    # spec: workflow-point-and-talk/disable-point-and-talk-for-a-deployment
+    def test_editor_dictation_rejects_when_point_and_talk_disabled(
+        console_audio_harness: _ConsoleAudioHarness,
+        sqlite_session: Session,
+        audio_runtime: AudioRuntimeObservations,
+        mode: AppMode,
+    ) -> None:
+        harness = console_audio_harness
+        app_id = str(uuid4())
+        sqlite_session.add(make_app(app_id=app_id, tenant_id=harness.tenant_id, mode=mode))
+        sqlite_session.commit()
+        with config_overrides_context(WORKFLOW_POINT_AND_TALK_ENABLED=False):
+            response = harness.client.post(
+                f"/console/api/apps/{app_id}/workflow-dictation",
+                headers=harness.headers,
+                data={"file": (io.BytesIO(b"instruction"), "test.mp3", "audio/mp3")},
+            )
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert not audio_runtime.speech_to_text_calls
 
     @staticmethod
     def test_audio_to_text_releases_app_and_configuration_reads_before_upload(
@@ -867,8 +933,10 @@ class TestConsoleAudioSessionBoundary:
             assert audio_runtime.resolutions == []
 
     @staticmethod
-    @pytest.mark.parametrize("endpoint", ["audio-to-text", "text-to-audio"])
-    @pytest.mark.parametrize("bound", [False, True])
+    @pytest.mark.parametrize(
+        ("endpoint", "bound"),
+        [(endpoint, bound) for endpoint in ("audio-to-text", "text-to-audio") for bound in (False, True)],
+    )
     @pytest.mark.parametrize("permission", list(_RunPermission))
     def test_run_permission_for_non_maintainer(
         console_audio_harness: _ConsoleAudioHarness,
@@ -931,6 +999,7 @@ class TestConsoleAudioSessionBoundary:
     def test_app_admission_before_multipart(
         console_audio_harness: _ConsoleAudioHarness,
         sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
         case: str,
         expected: int,
         audio_runtime: AudioRuntimeObservations,
@@ -941,7 +1010,7 @@ class TestConsoleAudioSessionBoundary:
             _seed_chat_app(
                 sqlite_session, app_id=app_id, tenant_id=harness.tenant_id, speech_to_text_enabled=case == "enabled"
             )
-        harness.client.application.config["MAX_CONTENT_LENGTH"] = 1
+        monkeypatch.setitem(harness.client.application.config, "MAX_CONTENT_LENGTH", 1)
         response = harness.client.post(
             f"/console/api/apps/{app_id}/audio-to-text",
             headers=harness.headers,

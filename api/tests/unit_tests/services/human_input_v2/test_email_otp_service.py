@@ -81,8 +81,10 @@ class Context:
             raise self.mail_failure
 
 
-@pytest.fixture(params=["email", "dynamic_email", "external_contact"])
-def context(request: pytest.FixtureRequest, sqlite_engine: sa.Engine, monkeypatch: pytest.MonkeyPatch) -> Context:
+_TEMPLATE_APP = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[4] / "templates"))
+
+
+def _build_context(kind: str, sqlite_engine: sa.Engine, monkeypatch: pytest.MonkeyPatch) -> Context:
     engine = sqlite_engine
     # Explicit BEGIN keeps repository savepoints inside the caller's transaction.
 
@@ -115,7 +117,7 @@ def context(request: pytest.FixtureRequest, sqlite_engine: sa.Engine, monkeypatc
                 global_timeout_deadline=now + timedelta(hours=2),
             )
         )
-        if request.param == "external_contact":
+        if kind == "external_contact":
             contact = SQLAlchemyContactRepository(session).save_external_contact(
                 tenant,
                 ExternalContact(
@@ -135,7 +137,7 @@ def context(request: pytest.FixtureRequest, sqlite_engine: sa.Engine, monkeypatc
                     subject=subject,
                     sources=(
                         (DynamicEmail(selector=["input", "email"]),)
-                        if request.param == "dynamic_email"
+                        if kind == "dynamic_email"
                         else (OnetimeEmail(email="approver@example.com"),)
                     ),
                     name=None,
@@ -181,7 +183,27 @@ def context(request: pytest.FixtureRequest, sqlite_engine: sa.Engine, monkeypatc
     return result
 
 
-def test_send_uses_frozen_email_and_six_digit_code_without_tokens(context: Context) -> None:
+@pytest.fixture
+def context(sqlite_engine: sa.Engine, monkeypatch: pytest.MonkeyPatch) -> Context:
+    return _build_context("email", sqlite_engine, monkeypatch)
+
+
+@pytest.fixture(params=["email", "dynamic_email", "external_contact"])
+def all_kind_context(
+    request: pytest.FixtureRequest, sqlite_engine: sa.Engine, monkeypatch: pytest.MonkeyPatch
+) -> Context:
+    return _build_context(request.param, sqlite_engine, monkeypatch)
+
+
+@pytest.fixture(params=["email", "external_contact"])
+def email_and_contact_context(
+    request: pytest.FixtureRequest, sqlite_engine: sa.Engine, monkeypatch: pytest.MonkeyPatch
+) -> Context:
+    return _build_context(request.param, sqlite_engine, monkeypatch)
+
+
+def test_send_uses_frozen_email_and_six_digit_code_without_tokens(all_kind_context: Context) -> None:
+    context = all_kind_context
     response = context.service.request_access(context.token)
     address, code = context.sent_emails[-1]
     assert address == "approver@example.com"
@@ -194,35 +216,31 @@ def test_send_uses_frozen_email_and_six_digit_code_without_tokens(context: Conte
     assert response.resend_after_seconds == 60
 
 
-@pytest.mark.parametrize(
-    ("status", "reason"),
-    [
+def test_rejected_proof_persists_failure_audit(context: Context) -> None:
+    default_payload = context.redis.get.return_value
+    for status, reason in (
         (VerificationStatus.INVALID, OtpFailure.INVALID),
         (VerificationStatus.STALE, OtpFailure.STALE),
         (VerificationStatus.EXPIRED, OtpFailure.CHALLENGE_EXPIRED),
-    ],
-)
-def test_rejected_proof_persists_failure_audit(
-    context: Context, status: VerificationStatus, reason: OtpFailure
-) -> None:
-    if status == VerificationStatus.EXPIRED:
-        context.redis.get.return_value = None
-    elif status == VerificationStatus.STALE:
-        context.redis.incr_if_exists.return_value = 5
-    with pytest.raises(EmailOtpError) as error:
-        context.service.verify(
-            context.token, challenge_token="challenge-secret", otp_code="000000", ip_address="127.0.0.1"
-        )
-    assert error.value.reason == reason
-    with context.sessions() as session:
-        audit = session.scalar(sa.select(HumanInputAuditEvent))
-        assert audit is not None
-        assert isinstance(audit.payload, OtpVerificationEvent)
-        assert audit.payload.succeeded is False
-        assert audit.payload.reason == reason.value
-        assert audit.payload.recipient_id == context.delivery.recipient_id
-        assert "challenge-secret" not in audit.payload.model_dump_json()
-        assert "000000" not in audit.payload.model_dump_json()
+    ):
+        context.redis.get.return_value = None if status == VerificationStatus.EXPIRED else default_payload
+        context.redis.incr_if_exists.return_value = 5 if status == VerificationStatus.STALE else 1
+        with context.sessions.begin() as session:
+            session.execute(sa.delete(HumanInputAuditEvent))
+        with pytest.raises(EmailOtpError) as error:
+            context.service.verify(
+                context.token, challenge_token="challenge-secret", otp_code="000000", ip_address="127.0.0.1"
+            )
+        assert error.value.reason == reason
+        with context.sessions() as session:
+            audit = session.scalar(sa.select(HumanInputAuditEvent))
+            assert audit is not None
+            assert isinstance(audit.payload, OtpVerificationEvent)
+            assert audit.payload.succeeded is False
+            assert audit.payload.reason == reason.value
+            assert audit.payload.recipient_id == context.delivery.recipient_id
+            assert "challenge-secret" not in audit.payload.model_dump_json()
+            assert "000000" not in audit.payload.model_dump_json()
 
 
 def test_missing_proof_is_audited_without_spending_guesses(context: Context) -> None:
@@ -265,16 +283,16 @@ def test_storage_failure_does_not_send(context: Context, monkeypatch: pytest.Mon
     assert not context.sent_emails
 
 
-@pytest.mark.parametrize("status", [HumanInputFormStatus.SUBMITTED, HumanInputFormStatus.EXPIRED])
-def test_terminal_form_cannot_issue_or_verify_proof(context: Context, status: HumanInputFormStatus) -> None:
-    with context.sessions.begin() as session:
-        session.execute(sa.update(HumanInputForm).values(status=status))
-    with pytest.raises(EmailOtpError):
-        context.service.request_access(context.token)
-    with pytest.raises(EmailOtpError):
-        context.service.verify(context.token, challenge_token="proof", otp_code="123456", ip_address=None)
-    assert not context.sent_emails
-    context.redis.incr_if_exists.assert_not_called()
+def test_terminal_form_cannot_issue_or_verify_proof(context: Context) -> None:
+    for status in (HumanInputFormStatus.SUBMITTED, HumanInputFormStatus.EXPIRED):
+        with context.sessions.begin() as session:
+            session.execute(sa.update(HumanInputForm).values(status=status))
+        with pytest.raises(EmailOtpError):
+            context.service.request_access(context.token)
+        with pytest.raises(EmailOtpError):
+            context.service.verify(context.token, challenge_token="proof", otp_code="123456", ip_address=None)
+        assert not context.sent_emails
+        context.redis.incr_if_exists.assert_not_called()
 
 
 def test_wrong_auth_type_does_not_issue_otp(context: Context) -> None:
@@ -320,7 +338,8 @@ def test_submission_and_success_audit_commit_or_rollback_together(context: Conte
         assert audit.payload.succeeded is True
 
 
-def test_current_contact_email_change_invalidates_only_contact_proof(context: Context) -> None:
+def test_current_contact_email_change_invalidates_only_contact_proof(email_and_contact_context: Context) -> None:
+    context = email_and_contact_context
     with context.sessions.begin() as session:
         profile = session.scalar(sa.select(HumanInputExternalContactProfile))
         if profile is None:
@@ -347,7 +366,8 @@ def test_current_contact_email_change_invalidates_only_contact_proof(context: Co
         assert verified.subject.email == "approver@example.com"
 
 
-def test_recreated_contact_with_same_email_does_not_restore_old_delivery(context: Context) -> None:
+def test_recreated_contact_with_same_email_does_not_restore_old_delivery(email_and_contact_context: Context) -> None:
+    context = email_and_contact_context
     with context.sessions.begin() as session:
         profile = session.scalar(sa.select(HumanInputExternalContactProfile))
         if profile is not None:
@@ -418,16 +438,10 @@ def test_field_validation_failure_does_not_write_success_audit(context: Context)
     context.service.verify(context.token, challenge_token="proof", otp_code="123456", ip_address=None)
 
 
-@pytest.mark.parametrize(
-    ("language_code", "subject"),
-    [("en-US", "Verify your form submission"), ("ja-JP", "フォーム送信のメール確認コード")],
-)
 def test_deployment_mail_content_and_provider_failure_redaction(
     context: Context,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    language_code: str,
-    subject: str,
 ) -> None:
     monkeypatch.setattr("services.human_input_v2.email_otp_service.secrets.randbelow", lambda _bound: 1234)
     from extensions.ext_mail import Mail
@@ -440,17 +454,23 @@ def test_deployment_mail_content_and_provider_failure_redaction(
     monkeypatch.setattr(composition.session_factory, "create_session", context.sessions)
     monkeypatch.setattr(composition, "redis_client", context.redis)
     monkeypatch.setattr(composition, "RateLimiter", lambda **_kwargs: context.limiter)
-    app = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[4] / "templates"))
-    with app.app_context(), pytest.raises(EmailOtpError) as error:
-        composition.build_email_otp_service(language_code=language_code).request_access(context.token)
-    assert error.value.reason == OtpFailure.DELIVERY
-    sent = mail.send.call_args.kwargs
-    assert sent["subject"] == subject
-    assert f'<html lang="{language_code}" dir="ltr">' in sent["html"]
-    assert "001234" in sent["html"]
-    assert "otp-secret" not in caplog.text
-    assert "001234" not in caplog.text
-    assert context.token not in sent["html"]
+    with _TEMPLATE_APP.app_context():
+        for language_code, subject in (
+            ("en-US", "Verify your form submission"),
+            ("ja-JP", "フォーム送信のメール確認コード"),
+        ):
+            caplog.clear()
+            mail.send.reset_mock()
+            with pytest.raises(EmailOtpError) as error:
+                composition.build_email_otp_service(language_code=language_code).request_access(context.token)
+            assert error.value.reason == OtpFailure.DELIVERY
+            sent = mail.send.call_args.kwargs
+            assert sent["subject"] == subject
+            assert f'<html lang="{language_code}" dir="ltr">' in sent["html"]
+            assert "001234" in sent["html"]
+            assert "otp-secret" not in caplog.text
+            assert "001234" not in caplog.text
+            assert context.token not in sent["html"]
 
 
 def test_unconfigured_deployment_mail_does_not_spend_sending_budget(context: Context) -> None:
@@ -521,17 +541,18 @@ def test_mail_is_sent_after_authorization_session_closes(context: Context) -> No
     service.request_access(context.token)
 
 
-@pytest.mark.parametrize("owner", ["delivery", "app"])
-def test_cross_tenant_owner_chain_is_rejected(context: Context, owner: str) -> None:
-    with context.sessions.begin() as session:
-        if owner == "delivery":
-            session.execute(sa.update(HumanInputDelivery).values(tenant_id=str(uuid4())))
-        else:
-            session.execute(sa.update(App).values(tenant_id=str(uuid4())))
-    with pytest.raises(EmailOtpError) as error:
-        context.service.request_access(context.token)
-    assert error.value.reason == OtpFailure.NOT_FOUND
-    assert not context.sent_emails
+def test_cross_tenant_owner_chain_is_rejected(context: Context) -> None:
+    for owner in ("delivery", "app"):
+        with context.sessions.begin() as session:
+            if owner == "delivery":
+                session.execute(sa.update(HumanInputDelivery).values(tenant_id=str(uuid4())))
+            else:
+                session.execute(sa.update(HumanInputDelivery).values(tenant_id=context.form.tenant_id))
+                session.execute(sa.update(App).values(tenant_id=str(uuid4())))
+        with pytest.raises(EmailOtpError) as error:
+            context.service.request_access(context.token)
+        assert error.value.reason == OtpFailure.NOT_FOUND
+        assert not context.sent_emails
 
 
 def test_no_access_token_is_returned_if_challenge_expires_during_send(context: Context) -> None:
@@ -609,64 +630,71 @@ def test_corrupt_challenge_is_unavailable_without_disclosing_payload(context: Co
     context.redis.incr_if_exists.assert_not_called()
 
 
-@pytest.mark.parametrize("counter", [None, b"5", b"6"])
-def test_missing_or_exhausted_counter_rejects_correct_otp(context: Context, counter: bytes | None) -> None:
-    context.redis.get.side_effect = lambda key: (
-        counter if key.endswith(":failed_attempts") else context.redis.get.return_value
-    )
-    with pytest.raises(EmailOtpError) as error:
-        context.service.verify(context.token, challenge_token="proof", otp_code="123456", ip_address=None)
-    assert error.value.reason == OtpFailure.CHALLENGE_EXPIRED
-    context.redis.incr_if_exists.assert_not_called()
-
-
-@pytest.mark.parametrize("ip_address", ["192.0.2.12", None])
-def test_successful_send_persists_otp_send_audit(context: Context, ip_address: str | None) -> None:
-    response = context.service.request_access(context.token, ip_address=ip_address)
-    with context.sessions() as session:
-        audit = session.scalars(sa.select(HumanInputAuditEvent)).one()
-        assert audit.tenant_id == context.form.tenant_id
-        assert audit.form_id == context.form.id
-        assert audit.created_at is not None
-        assert audit.payload == OtpSendEvent(
-            recipient_id=context.delivery.recipient_id,
-            recipient_email="approver@example.com",
-            sender_ip_address=ip_address,
+def test_missing_or_exhausted_counter_rejects_correct_otp(context: Context) -> None:
+    for counter in (None, b"5", b"6"):
+        context.redis.incr_if_exists.reset_mock()
+        context.redis.get.side_effect = lambda key, value=counter: (
+            value if key.endswith(":failed_attempts") else context.redis.get.return_value
         )
-        stored = audit.payload.model_dump_json()
-        assert context.token not in stored
-        assert response.challenge_token not in stored
-        assert context.sent_emails
-        assert context.sent_emails[-1][1] not in stored
+        with pytest.raises(EmailOtpError) as error:
+            context.service.verify(context.token, challenge_token="proof", otp_code="123456", ip_address=None)
+        assert error.value.reason == OtpFailure.CHALLENGE_EXPIRED
+        context.redis.incr_if_exists.assert_not_called()
 
 
-@pytest.mark.parametrize("failure", ["rate_limit", "unavailable", "storage", "send"])
-def test_unsent_otp_does_not_record_a_send(context: Context, failure: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_successful_send_persists_otp_send_audit(context: Context) -> None:
+    for ip_address in ("192.0.2.12", None):
+        with context.sessions.begin() as session:
+            session.execute(sa.delete(HumanInputAuditEvent))
+        response = context.service.request_access(context.token, ip_address=ip_address)
+        with context.sessions() as session:
+            audit = session.scalars(sa.select(HumanInputAuditEvent)).one()
+            assert audit.tenant_id == context.form.tenant_id
+            assert audit.form_id == context.form.id
+            assert audit.created_at is not None
+            assert audit.payload == OtpSendEvent(
+                recipient_id=context.delivery.recipient_id,
+                recipient_email="approver@example.com",
+                sender_ip_address=ip_address,
+            )
+            stored = audit.payload.model_dump_json()
+            assert context.token not in stored
+            assert response.challenge_token not in stored
+            assert context.sent_emails
+            assert context.sent_emails[-1][1] not in stored
+
+
+def test_unsent_otp_does_not_record_a_send(context: Context, monkeypatch: pytest.MonkeyPatch) -> None:
     from redis.exceptions import RedisError
 
-    service = context.service
-    match failure:
-        case "rate_limit":
-            context.limiter.acquire.return_value = 30
-        case "unavailable":
-            service = EmailOtpService(
-                session_factory=context.sessions,
-                redis=context.redis,
-                limiter=context.limiter,
-                mail=OtpMail(available=lambda: False, send=context.send),
-            )
-        case "storage":
+    original_execute = context.redis.pipeline.return_value.execute
+    for failure in ("rate_limit", "unavailable", "storage", "send"):
+        context.limiter.acquire.return_value = 0
+        context.mail_failure = None
+        monkeypatch.setattr(context.redis.pipeline.return_value, "execute", original_execute)
+        service = context.service
+        match failure:
+            case "rate_limit":
+                context.limiter.acquire.return_value = 30
+            case "unavailable":
+                service = EmailOtpService(
+                    session_factory=context.sessions,
+                    redis=context.redis,
+                    limiter=context.limiter,
+                    mail=OtpMail(available=lambda: False, send=context.send),
+                )
+            case "storage":
 
-            def fail_execute() -> None:
-                raise RedisError()
+                def fail_execute() -> None:
+                    raise RedisError()
 
-            monkeypatch.setattr(context.redis.pipeline.return_value, "execute", fail_execute)
-        case "send":
-            context.mail_failure = EmailOtpError(OtpFailure.DELIVERY)
-    with pytest.raises(EmailOtpError):
-        service.request_access(context.token)
-    with context.sessions() as session:
-        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputAuditEvent)) == 0
+                monkeypatch.setattr(context.redis.pipeline.return_value, "execute", fail_execute)
+            case "send":
+                context.mail_failure = EmailOtpError(OtpFailure.DELIVERY)
+        with pytest.raises(EmailOtpError):
+            service.request_access(context.token)
+        with context.sessions() as session:
+            assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputAuditEvent)) == 0
 
 
 def test_sent_otp_is_audited_even_when_challenge_expires_during_send(context: Context) -> None:

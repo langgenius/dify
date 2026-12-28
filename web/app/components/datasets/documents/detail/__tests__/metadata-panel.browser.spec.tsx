@@ -7,7 +7,6 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import common from '@/i18n/locales/en-US/common.json'
 import datasetDocuments from '@/i18n/locales/en-US/dataset-documents.json'
 import datasetMessages from '@/i18n/locales/en-US/dataset.json'
@@ -101,7 +100,7 @@ const renderDocumentDetail = async () => {
     <NavigationProvider>
       <Wrapper>
         <I18nextProvider i18n={i18n}>
-          <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+          <DatasetDetailContext value={{ dataset }}>
             <EventEmitterContextProvider>
               <div className="isolate h-screen">
                 <NuqsTestingAdapter>
@@ -109,7 +108,7 @@ const renderDocumentDetail = async () => {
                 </NuqsTestingAdapter>
               </div>
             </EventEmitterContextProvider>
-          </ContextSelectorProvider>
+          </DatasetDetailContext>
         </I18nextProvider>
       </Wrapper>
     </NavigationProvider>,

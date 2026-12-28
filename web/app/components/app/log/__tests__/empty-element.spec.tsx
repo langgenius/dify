@@ -6,10 +6,8 @@ import type {
 import { screen, waitFor } from '@testing-library/react'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { installFakeApi } from '@/test/fake-api'
 import {
   createAppDetailFixture,
@@ -142,8 +140,12 @@ describe('EmptyElement', () => {
       systemFeatures: { webapp_auth: { enabled: true } },
     })
     expect(screen.getByRole('link', { name: /accessMethods/ })).toBeVisible()
-    await waitFor(() => {
-      expect(Boolean(screen.queryByRole('link', { name: /openWebApp/ }))).toBe(result)
-    })
+    // The first request in this file also loads the enterprise contract.
+    await waitFor(
+      () => {
+        expect(Boolean(screen.queryByRole('link', { name: /openWebApp/ }))).toBe(result)
+      },
+      { timeout: 4000 },
+    )
   })
 })

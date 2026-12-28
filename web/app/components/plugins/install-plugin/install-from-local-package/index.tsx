@@ -1,3 +1,4 @@
+import type { DialogActions, DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { Dependency, PluginCategoryEnum, PluginDeclaration } from '../../types'
 import {
   Dialog,
@@ -6,49 +7,59 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import { InstallStep } from '../../types'
-import useHideLogic from '../hooks/use-hide-logic'
+import createFoldAnimInto from '../hooks/create-fold-anim-into'
 import ReadyToInstallBundle from '../install-bundle/ready-to-install'
 import ReadyToInstallPackage from './ready-to-install'
 import Uploading from './steps/uploading'
 
 const i18nPrefix = 'installModal'
 
-type InstallFromLocalPackageProps = {
-  open?: boolean
-  file: File
-  installContextCategory?: PluginCategoryEnum
-  onSuccess: () => void
-  onClose: () => void
-}
-
-const InstallFromLocalPackage = ({
-  open = true,
-  file,
+/** Uploads and installs the package or bundle that `handle` is opened with. */
+export function LocalPackageInstallDialog({
+  handle,
   installContextCategory,
-  onClose,
-}: InstallFromLocalPackageProps) => {
-  const { popupRef, foldAnimInto, setIsInstalling, handleStartToInstall } = useHideLogic(onClose)
+}: {
+  handle: DialogHandle<File>
+  installContextCategory?: PluginCategoryEnum
+}) {
+  const actionsRef = useRef<DialogActions>(null)
+  const [session, setSession] = useState<ReturnType<typeof createFoldAnimInto>>()
+  useEffect(() => session?.dispose, [session])
 
   return (
     <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) foldAnimInto()
+      handle={handle}
+      actionsRef={actionsRef}
+      onOpenChange={(open, details) => {
+        if (open) {
+          setSession(createFoldAnimInto(() => actionsRef.current?.close()))
+        } else if (details.reason === 'imperative-action') {
+          session?.dispose()
+        } else if (session) {
+          // While it installs, it folds into the task list.
+          details.cancel()
+          session.requestClose()
+        }
       }}
     >
-      <DialogContent ref={popupRef} className="max-h-[calc(100dvh-3rem)] w-140">
-        <InstallFromLocalPackageContent
-          file={file}
-          installContextCategory={installContextCategory}
-          setIsInstalling={setIsInstalling}
-          handleStartToInstall={handleStartToInstall}
-          onClose={onClose}
-        />
-      </DialogContent>
+      {({ payload: file }) =>
+        file &&
+        session && (
+          <DialogContent ref={session.popupRef} className="max-h-[calc(100dvh-3rem)] w-140">
+            <InstallFromLocalPackageContent
+              file={file}
+              installContextCategory={installContextCategory}
+              setIsInstalling={session.setIsInstalling}
+              handleStartToInstall={session.startInstalling}
+              onClose={session.close}
+            />
+          </DialogContent>
+        )
+      }
     </Dialog>
   )
 }
@@ -77,7 +88,7 @@ function InstallFromLocalPackageContent({
 
   useEffect(() => () => setIsInstalling(false), [setIsInstalling])
 
-  const getTitle = useCallback(() => {
+  const getTitle = () => {
     if (step === InstallStep.uploadFailed)
       return t(($) => $[`${i18nPrefix}.uploadFailed`], { ns: 'plugin' })
     if (isBundle && step === InstallStep.installed)
@@ -88,35 +99,35 @@ function InstallFromLocalPackageContent({
       return t(($) => $[`${i18nPrefix}.installFailed`], { ns: 'plugin' })
 
     return t(($) => $[`${i18nPrefix}.installPlugin`], { ns: 'plugin' })
-  }, [isBundle, step, t])
+  }
 
   const { getIconUrl } = useGetIcon()
 
-  const handlePackageUploaded = useCallback(
-    (result: { uniqueIdentifier: string; manifest: PluginDeclaration }) => {
-      const { manifest, uniqueIdentifier } = result
-      const icon = getIconUrl(manifest.icon)
-      const iconDark = manifest.icon_dark ? getIconUrl(manifest.icon_dark) : undefined
-      setUniqueIdentifier(uniqueIdentifier)
-      setManifest({
-        ...manifest,
-        icon,
-        icon_dark: iconDark,
-      })
-      setStep(InstallStep.readyToInstall)
-    },
-    [getIconUrl],
-  )
+  const handlePackageUploaded = (result: {
+    uniqueIdentifier: string
+    manifest: PluginDeclaration
+  }) => {
+    const { manifest, uniqueIdentifier } = result
+    const icon = getIconUrl(manifest.icon)
+    const iconDark = manifest.icon_dark ? getIconUrl(manifest.icon_dark) : undefined
+    setUniqueIdentifier(uniqueIdentifier)
+    setManifest({
+      ...manifest,
+      icon,
+      icon_dark: iconDark,
+    })
+    setStep(InstallStep.readyToInstall)
+  }
 
-  const handleBundleUploaded = useCallback((result: Dependency[]) => {
+  const handleBundleUploaded = (result: Dependency[]) => {
     setDependencies(result)
     setStep(InstallStep.readyToInstall)
-  }, [])
+  }
 
-  const handleUploadFail = useCallback((errorMsg: string) => {
+  const handleUploadFail = (errorMsg: string) => {
     setErrorMsg(errorMsg)
     setStep(InstallStep.uploadFailed)
-  }, [])
+  }
 
   return (
     <>
@@ -160,5 +171,3 @@ function InstallFromLocalPackageContent({
     </>
   )
 }
-
-export default InstallFromLocalPackage

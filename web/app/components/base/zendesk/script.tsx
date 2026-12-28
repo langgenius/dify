@@ -1,4 +1,5 @@
 import type { ZendeskRuntime } from './runtime'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useEffect, useSyncExternalStore } from 'react'
 import { getAppliedLocale } from './locale'
 import { zendeskRuntime } from './runtime'
@@ -24,11 +25,8 @@ type ZendeskScriptProps = {
 }
 
 export function ZendeskScript({ nonce, runtime = zendeskRuntime, widgetKey }: ZendeskScriptProps) {
-  const { attempt, status } = useSyncExternalStore(
-    runtime.subscribe,
-    runtime.getSnapshot,
-    runtime.getServerSnapshot,
-  )
+  const { attempt, status } = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
+  const loadTimeout = useTimeout()
 
   useEffect(() => {
     if (status !== 'ready') return
@@ -56,26 +54,25 @@ export function ZendeskScript({ nonce, runtime = zendeskRuntime, widgetKey }: Ze
     script.async = true
     if (nonce) script.nonce = nonce
 
-    let timeoutId: number
     const handleLoad = () => {
-      window.clearTimeout(timeoutId)
+      loadTimeout.clear()
       runtime.markReady({
         locale: getAppliedLocale(),
         theme: getAppliedTheme(),
       })
     }
     const handleError = () => {
-      window.clearTimeout(timeoutId)
+      loadTimeout.clear()
       script.remove()
       runtime.markFailed()
     }
     script.addEventListener('load', handleLoad)
     script.addEventListener('error', handleError)
     document.body.appendChild(script)
-    timeoutId = window.setTimeout(handleError, ZENDESK_SCRIPT_LOAD_TIMEOUT)
+    loadTimeout.start(ZENDESK_SCRIPT_LOAD_TIMEOUT, handleError)
 
     return () => {
-      window.clearTimeout(timeoutId)
+      loadTimeout.clear()
       script.removeEventListener('load', handleLoad)
       script.removeEventListener('error', handleError)
       releaseLoader(runtime)
@@ -92,7 +89,7 @@ export function ZendeskScript({ nonce, runtime = zendeskRuntime, widgetKey }: Ze
         runtime.markFailed()
       })
     }
-  }, [attempt, nonce, runtime, status, widgetKey])
+  }, [attempt, loadTimeout, nonce, runtime, status, widgetKey])
 
   return null
 }

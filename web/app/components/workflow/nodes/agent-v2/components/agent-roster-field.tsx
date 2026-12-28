@@ -2,10 +2,13 @@ import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/t
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps } from 'react'
+import type { AgentDetailError } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
@@ -78,7 +81,8 @@ export type AgentRosterFieldProps = {
   agent?: AgentAppDetailWithSite
   agentId?: string
   canOpenPanel?: boolean
-  errorMessage?: string
+  readOnly?: boolean
+  error?: AgentDetailError
   isLoading?: boolean
   isInlineSetup?: boolean
   isRetrying?: ButtonProps['loading']
@@ -94,7 +98,8 @@ export function AgentRosterField({
   agent,
   agentId,
   canOpenPanel = true,
-  errorMessage,
+  readOnly = false,
+  error,
   isPending = false,
   isLoading = false,
   isInlineSetup = false,
@@ -108,6 +113,7 @@ export function AgentRosterField({
   const { t } = useTranslation(['common', 'workflow', 'workflowAgent', 'agentRoster'])
   const labelId = useId()
   const [pickerOpen, setPickerOpen] = useState(false)
+  const isUnavailable = error?.kind === 'unavailable'
   const triggerName = isInlineSetup
     ? t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })
     : (agent?.name ?? '')
@@ -125,43 +131,55 @@ export function AgentRosterField({
         >
           {t(($) => $['nodes.agent.roster.label'], { ns: 'workflow' })}
         </span>
-        <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-          <PopoverTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="sm"
-                loading={isPending}
-                className="shrink-0 text-text-tertiary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+        {!readOnly && (
+          <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+            <PopoverTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={isPending}
+                  className="shrink-0 text-text-tertiary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+                />
+              }
+            >
+              {t(($) => $['nodes.agent.roster.change'], { ns: 'workflowAgent' })}
+            </PopoverTrigger>
+            <PopoverContent
+              align="start"
+              className="w-92 max-w-[calc(100vw-2rem)] overflow-visible"
+            >
+              <PopoverTitle className="sr-only">
+                {t(($) => $['roster.nodeSelector.dialogLabel'], { ns: 'agentRoster' })}
+              </PopoverTitle>
+              <WorkflowAgentSelectorContent
+                onSelect={onChange}
+                onSelectExternal={onSelectExternal}
+                onStartFromScratch={onStartFromScratch}
+                onRequestClose={() => setPickerOpen(false)}
               />
-            }
-          >
-            {t(($) => $['nodes.agent.roster.change'], { ns: 'workflowAgent' })}
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-92 max-w-[calc(100vw-2rem)] overflow-visible">
-            <PopoverTitle className="sr-only">
-              {t(($) => $['roster.nodeSelector.dialogLabel'], { ns: 'agentRoster' })}
-            </PopoverTitle>
-            <WorkflowAgentSelectorContent
-              onSelect={onChange}
-              onSelectExternal={onSelectExternal}
-              onStartFromScratch={onStartFromScratch}
-              onRequestClose={() => setPickerOpen(false)}
-            />
-          </PopoverContent>
-        </Popover>
+            </PopoverContent>
+          </Popover>
+        )}
       </div>
-      {errorMessage ? (
+      {error ? (
         <div
           role="alert"
-          className="flex min-h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-state-destructive-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-2 text-start shadow-xs shadow-shadow-shadow-3"
+          className={cn(
+            'flex min-h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] bg-components-panel-on-panel-item-bg p-2 text-start shadow-xs shadow-shadow-shadow-3',
+            isUnavailable
+              ? 'border-components-panel-border ps-3 text-text-warning'
+              : 'border-state-destructive-border text-text-destructive',
+          )}
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-state-destructive-hover text-text-destructive">
-            <span aria-hidden className="i-ri-error-warning-line size-4" />
-          </span>
-          <span className="line-clamp-2 min-w-0 flex-1 system-xs-medium text-text-destructive">
-            {errorMessage}
-          </span>
+          {isUnavailable ? (
+            <StatusDot status="warning" />
+          ) : (
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-state-destructive-hover">
+              <span aria-hidden className="i-ri-error-warning-line size-4" />
+            </span>
+          )}
+          <span className="line-clamp-2 min-w-0 flex-1 system-xs-medium">{error.message}</span>
           {onRetry && (
             <Button
               variant="secondary"

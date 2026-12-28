@@ -18,8 +18,9 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
 import { openOAuthPopup } from '@/hooks/use-oauth'
@@ -31,22 +32,21 @@ import ToolItem, { MCPToolItemSkeleton } from './tool-item'
 
 type Props = {
   detail: ToolWithProvider
-  onUpdate: () => void
   onEdit: (providerID: string) => void
   onDeleted: (deleted: DeleteMCPDialogPayload) => void
   getAdjacentCards: (providerID: string) => HTMLElement[]
-  isTriggerAuthorize: boolean
-  onFirstCreate: () => void
+  /** Starts authorization when the content mounts, for a server that was just saved. */
+  authorizeOnOpen: boolean
+  onAuthorizeStarted: () => void
 }
 
 const MCPDetailContent = ({
   detail,
-  onUpdate,
   onEdit,
   onDeleted,
   getAdjacentCards,
-  isTriggerAuthorize,
-  onFirstCreate,
+  authorizeOnOpen,
+  onAuthorizeStarted,
 }: Props) => {
   const { t } = useTranslation(['common', 'tools'])
   const canManageMCP = useCanManageMCP()
@@ -56,23 +56,28 @@ const MCPDetailContent = ({
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteMCPDialogPayload>())
   const [isShowUpdateConfirm, setIsShowUpdateConfirm] = useState(false)
 
-  const { data, isLoading: isGettingTools } = useQuery(
+  const toolsQuery = useQuery(
     consoleQuery.workspaces.current.toolProvider.mcp.tools.byProviderId.get.queryOptions({
       input: { params: { provider_id: detail.id } },
-      enabled: !!detail.is_team_authorization && !!detail.id,
+      enabled: detail.is_team_authorization,
       select: selectToolProviderTools,
+      meta: { errorToast: false },
     }),
   )
   const { mutate: updateTools, isPending: isUpdating } = useMutation(
     consoleQuery.workspaces.current.toolProvider.mcp.update.byProviderId.get.mutationOptions({
-      onSuccess: () => {
-        setIsShowUpdateConfirm(false)
-        onUpdate()
-      },
+      onSuccess: () => setIsShowUpdateConfirm(false),
     }),
   )
-  const { mutateAsync: authorizeMcp, isPending: isAuthorizing } = useMutation(
-    consoleQuery.workspaces.current.toolProvider.mcp.auth.post.mutationOptions(),
+  const { mutate: authorizeMcp, isPending: isAuthorizing } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.mcp.auth.post.mutationOptions({
+      onSuccess: (response, { body }) => {
+        const refreshTools = () => updateTools({ params: { provider_id: body.provider_id } })
+        if (response.result === 'success') refreshTools()
+        else if (response.authorization_url)
+          openOAuthPopup(response.authorization_url, refreshTools)
+      },
+    }),
   )
   const deleteOperation = consoleQuery.workspaces.current.toolProvider.mcp.delete
   const { mutate: deleteMCP, isPending: isDeleting } = useMutation(
@@ -80,12 +85,9 @@ const MCPDetailContent = ({
   )
   const hasPendingDeletion = () =>
     queryClient.isMutating({ mutationKey: deleteOperation.mutationKey(), exact: true }) > 0
-  const toolList = data?.tools || []
+  const toolList = toolsQuery.data?.tools ?? []
 
-  const handleUpdateTools = useCallback(() => {
-    if (!canManageMCP || !detail) return
-    updateTools({ params: { provider_id: detail.id } })
-  }, [canManageMCP, detail, updateTools])
+  const handleUpdateTools = () => updateTools({ params: { provider_id: detail.id } })
 
   const handleDeleteConfirm = (payload: DeleteMCPDialogPayload) => {
     if (!canManageMCP || hasPendingDeletion()) return
@@ -103,45 +105,20 @@ const MCPDetailContent = ({
     )
   }
 
-  const hasTriggeredAuthorizeRef = useRef(false)
+  const handleAuthorize = () => {
+    onAuthorizeStarted()
+    authorizeMcp({ body: { provider_id: detail.id } })
+  }
 
-  const handleOAuthCallback = useCallback(() => {
-    if (!canManageMCP) return
-    if (!detail.id) return
-    handleUpdateTools()
-  }, [canManageMCP, detail.id, handleUpdateTools])
-
-  const handleAuthorize = useCallback(async () => {
-    if (!canManageMCP) return
-    onFirstCreate()
-    if (!detail) return
-    try {
-      const res = await authorizeMcp({ body: { provider_id: detail.id } })
-      if (res.result === 'success') handleUpdateTools()
-      else if (res.authorization_url) openOAuthPopup(res.authorization_url, handleOAuthCallback)
-    } catch {
-      // On authorization error, refresh the parent component state
-      // to update the connection status indicator
-      onUpdate()
-    }
-  }, [
-    canManageMCP,
-    onFirstCreate,
-    detail,
-    authorizeMcp,
-    handleUpdateTools,
-    handleOAuthCallback,
-    onUpdate,
-  ])
-
+  const hasAuthorizedOnOpenRef = useRef(false)
+  const authorizeOnMount = useEffectEvent(handleAuthorize)
   useEffect(() => {
-    if (!isTriggerAuthorize || hasTriggeredAuthorizeRef.current) return
+    if (!authorizeOnOpen || hasAuthorizedOnOpenRef.current) return
 
-    hasTriggeredAuthorizeRef.current = true
-    handleAuthorize()
-  }, [handleAuthorize, isTriggerAuthorize])
+    hasAuthorizedOnOpenRef.current = true
+    authorizeOnMount()
+  }, [authorizeOnOpen])
 
-  if (!detail) return null
   const identifierLabel = t(($) => $['mcp.identifier'], { ns: 'tools' })
   const serverUrlLabel = t(($) => $['mcp.modal.serverUrl'], { ns: 'tools' })
 
@@ -243,7 +220,7 @@ const MCPDetailContent = ({
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col">
-        {((detail.is_team_authorization && isGettingTools) || isUpdating) && (
+        {(toolsQuery.isLoading || isUpdating) && (
           <>
             <div className="flex shrink-0 justify-between gap-2 px-4 pt-2 pb-1">
               <div role="status" className="flex h-6 items-center">
@@ -267,7 +244,15 @@ const MCPDetailContent = ({
             </div>
           </>
         )}
-        {!isUpdating && detail.is_team_authorization && !isGettingTools && !toolList.length && (
+        {!isUpdating && detail.is_team_authorization && toolsQuery.isLoadingError && (
+          <div className="flex size-full flex-col items-center justify-center">
+            <LoadError
+              isRetrying={toolsQuery.isFetching}
+              onRetry={() => void toolsQuery.refetch()}
+            />
+          </div>
+        )}
+        {!isUpdating && detail.is_team_authorization && toolsQuery.data && !toolList.length && (
           <div className="flex size-full flex-col items-center justify-center">
             <div className="mb-3 system-sm-regular text-text-tertiary">
               {t(($) => $['mcp.toolsEmpty'], { ns: 'tools' })}
@@ -282,7 +267,7 @@ const MCPDetailContent = ({
             </Button>
           </div>
         )}
-        {!isUpdating && !isGettingTools && toolList.length > 0 && (
+        {!isUpdating && toolList.length > 0 && (
           <>
             <div className="flex shrink-0 justify-between gap-2 px-4 pt-2 pb-1">
               <div className="flex h-6 items-center">

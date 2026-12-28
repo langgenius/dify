@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react'
-import { renderWithAccountProfile } from '@/test/console/account-profile'
+import { renderWithAccountProfile } from '@/test/console/render'
 import Meta from '../meta'
 
 describe('run metadata', () => {

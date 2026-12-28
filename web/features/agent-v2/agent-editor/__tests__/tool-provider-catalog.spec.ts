@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ToolParameter } from '@/app/components/tools/types'
 import { zToolApiEntity } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { describe, expect, it } from 'vite-plus/test'

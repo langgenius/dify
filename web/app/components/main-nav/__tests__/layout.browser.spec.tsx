@@ -39,7 +39,6 @@ it.each([
         <ThemeProvider defaultPreference="light">
           <HotkeysProvider defaultOptions={{ hotkey: { platform: 'mac' } }}>
             <MainNavLayout
-              initialDetailSidebarMode="expand"
               detailSidebar={
                 <DetailSidebarFrame
                   renderTop={() => <div>Detail sidebar</div>}
@@ -80,7 +79,6 @@ it('skips navigation into main via fragment navigation without capturing pointer
           <HotkeysProvider defaultOptions={{ hotkey: { platform: 'mac' } }}>
             <div className="flex h-dvh flex-col">
               <MainNavLayout
-                initialDetailSidebarMode="expand"
                 detailSidebar={
                   <DetailSidebarFrame
                     renderTop={() => <button type="button">Sidebar action</button>}

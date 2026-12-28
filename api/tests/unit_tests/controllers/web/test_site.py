@@ -12,6 +12,22 @@ from models.model import App, EndUser
 from services.web_app_runtime_query_service import WebAppRuntimeUnavailableError
 from tests.helpers.unit.config_override import apply_config_overrides
 
+_SITE_APP: Flask | None = None
+
+
+def _get_site_app() -> Flask:
+    global _SITE_APP
+    if _SITE_APP is None:
+        app = Flask(__name__)
+        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+        bp = Blueprint("site_fixture", __name__, url_prefix="/api")
+        register_app_access_error_metadata(bp, surface="web")
+        api = ExternalApi(bp)
+        api.add_resource(site_module.AppSiteApi, "/site")
+        app.register_blueprint(bp)
+        _SITE_APP = app
+    return _SITE_APP
+
 
 @pytest.mark.parametrize(
     ("failure", "status"),
@@ -31,13 +47,7 @@ def test_site_final_response_only_reclassifies_terminal_runtime_failure(
 ) -> None:
     from controllers.web import wraps
 
-    app = Flask(__name__)
-    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-    bp = Blueprint("site_fixture", __name__, url_prefix="/api")
-    register_app_access_error_metadata(bp, surface="web")
-    api = ExternalApi(bp)
-    api.add_resource(site_module.AppSiteApi, "/site")
-    app.register_blueprint(bp)
+    app = _get_site_app()
     mocker.patch.object(account_application_services.web_app_runtime, "get_bootstrap", side_effect=failure)
     monkeypatch.setattr(site_module, "application_services", lambda: account_application_services)
     monkeypatch.setattr(

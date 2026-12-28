@@ -23,7 +23,7 @@ import { useParams } from 'react-router'
 import { replace } from 'string-ts'
 import { AudioBtn } from '@/app/components/base/audio-btn'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
-import { languages } from '@/i18n/language'
+import { contentLanguages } from '@/i18n/content-languages'
 import { consoleQuery } from '@/service/console'
 import { TtsAutoPlay } from '@/types/app'
 
@@ -39,7 +39,7 @@ type VoiceParamConfigProps = {
 const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
   const languageLabelId = useId()
 
-  const { t } = useTranslation(['appApi', 'appDebug', 'common'])
+  const { t } = useTranslation(['appDebug', 'common'])
   const params = useParams<{ appId?: string; agentId?: string }>()
   const text2speech = useFeatures((state) => state.features.text2speech)
   const featuresStore = useFeaturesStore()
@@ -51,8 +51,8 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
     return t(($) => $[key], { ns: 'common', defaultValue: item.name })
   }
 
-  let languageItem = languages.find((item) => item.value === text2speech?.language)
-  if (languages && !languageItem) languageItem = languages[0]
+  const languageItem =
+    contentLanguages.find((item) => item.value === text2speech?.language) ?? contentLanguages[0]
   const localLanguagePlaceholder =
     languageItem?.name || t(($) => $['placeholder.select'], { ns: 'common' })
 
@@ -141,7 +141,7 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
             <SelectPositioner>
               <SelectPopup>
                 <SelectList className="max-h-60">
-                  {languages.map((item) => (
+                  {contentLanguages.map((item) => (
                     <SelectItem key={item.value} value={item.value}>
                       <SelectItemText>{formatLanguageName(item)}</SelectItemText>
                       <SelectItemIndicator />
@@ -192,13 +192,12 @@ const VoiceParamConfig = ({ onClose, onChange }: VoiceParamConfigProps) => {
             </div>
           </Select>
           {languageItem?.example && (
-            <div
-              className="h-8 shrink-0 rounded-lg bg-components-button-tertiary-bg p-1"
-              role="group"
-              aria-label={t(($) => $.play, { ns: 'appApi', defaultValue: 'Play' })}
-            >
-              <AudioBtn value={languageItem?.example} isAudition voice={voiceItem?.value} />
-            </div>
+            <AudioBtn
+              variant="audition"
+              className="shrink-0"
+              value={languageItem.example}
+              voice={voiceItem?.value}
+            />
           )}
         </div>
       </div>

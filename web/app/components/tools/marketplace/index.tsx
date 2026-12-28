@@ -2,19 +2,18 @@ import type { SearchParamsFromCollection } from '@dify/contracts/marketplace'
 import type { ToolsContentInset } from '../content-inset'
 import type { useToolMarketplace } from './hooks'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
-import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { useLocale } from '#i18n'
+import { LoadError } from '@/app/components/base/load-error'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { CollectionSkeleton } from '@/app/components/plugins/marketplace/list/list-with-collection'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { PluginListDialogs } from '@/app/components/plugins/marketplace/list/plugin-list-dialogs'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { consoleQuery } from '@/service/console'
 import { toolsContentInsetClassNames, toolsUnifiedContentFrameClassName } from '../content-inset'
 
 type MarketplaceProps = {
@@ -39,16 +38,16 @@ const Marketplace = ({
   const { t } = useTranslation(['common', 'plugin'])
   const theme = useResolvedTheme()
   const navigate = useNavigate()
-  const { canInstallPlugin } = usePluginSettingsAccess()
-  const { isLoading, marketplaceCollections, marketplaceCollectionPluginsMap, plugins, page } =
-    marketplaceContext
-  // The panel requests these once it is in view; here only a failure matters.
-  const installedPluginIds = useQuery(
-    consoleQuery.workspaces.current.plugin.installedIds.get.queryOptions({
-      input: { query: { category: 'tool' } },
-      enabled: false,
-    }),
-  )
+  const { canInstall } = usePluginAccess()
+  const {
+    isLoading,
+    isLoadingError,
+    marketplaceCollections,
+    marketplaceCollectionPluginsMap,
+    plugins,
+    page,
+    retry,
+  } = marketplaceContext
   const contentPaddingClassName = toolsContentInsetClassNames[contentInset]
   const marketplaceFrameClassName = cn(contentPaddingClassName, toolsUnifiedContentFrameClassName)
   const cardContainerClassName = 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3'
@@ -63,7 +62,7 @@ const Marketplace = ({
   }
 
   return (
-    <>
+    <PluginListDialogs canInstall={canInstall}>
       <div className="sticky bottom-0 flex shrink-0 flex-col bg-background-default-subtle pt-2 pb-3.5">
         {isMarketplaceArrowVisible && (
           <IconButton
@@ -137,32 +136,22 @@ const Marketplace = ({
               showTitle={!searchPluginText && filterPluginTags.length === 0}
             />
           </div>
-        ) : installedPluginIds.isLoadingError ? (
-          <div className={cn('flex flex-col items-center gap-2 py-4', marketplaceFrameClassName)}>
-            <span className="system-sm-regular text-text-tertiary" role="alert">
-              {t(($) => $['errorBoundary.title'], { ns: 'common' })}
-            </span>
-            <Button
-              loading={installedPluginIds.isFetching}
-              onClick={() => void installedPluginIds.refetch()}
-            >
-              {t(($) => $['operation.retry'], { ns: 'common' })}
-            </Button>
-          </div>
+        ) : isLoadingError ? (
+          <LoadError className={marketplaceFrameClassName} onRetry={retry} />
         ) : (
           <div className={marketplaceFrameClassName}>
             <List
               marketplaceCollections={marketplaceCollections || []}
               marketplaceCollectionPluginsMap={marketplaceCollectionPluginsMap || {}}
               plugins={plugins}
-              showInstallButton={canInstallPlugin}
+              showInstallButton={canInstall}
               cardContainerClassName={cardContainerClassName}
               onCollectionMoreClick={handleCollectionMoreClick}
             />
           </div>
         )}
       </div>
-    </>
+    </PluginListDialogs>
   )
 }
 

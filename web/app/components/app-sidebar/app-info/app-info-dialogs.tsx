@@ -7,7 +7,8 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -19,7 +20,7 @@ import { useSwitchAppMutation } from '@/app/components/app/switch-app-dialog/use
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import UpdateDSLModal from '@/app/components/workflow/update-dsl-modal'
 import { toast } from '@/app/notifications'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
@@ -33,14 +34,9 @@ type AppInfoDialogsProps = {
 export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
   const editNameRef = useRef<HTMLInputElement>(null)
   const duplicateNameRef = useRef<HTMLInputElement>(null)
-  const editPreparingRef = useRef(false)
-  const duplicatePreparingRef = useRef(false)
   const { t } = useTranslation(['app'])
   const navigate = useNavigate()
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (data) => data.rbac_enabled,
-  })
+  const permissionContext = useAtomValue(permissionContextAtom)
   const edit = useMutation(
     consoleQuery.apps.byAppId.put.mutationOptions({
       meta: { errorToast: false },
@@ -81,6 +77,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
           />
         ) : (
           <ExportAppWarning
+            key={appDetail.id}
             appDetail={appDetail}
             onSecretsRequired={(envList) => {
               secretExport.reset()
@@ -97,12 +94,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
         handle={handles.edit}
         disablePointerDismissal
         onOpenChange={(open, details) => {
-          if (
-            !open &&
-            (edit.isPending || editPreparingRef.current) &&
-            details.reason !== 'imperative-action'
-          )
-            details.cancel()
+          if (!open && edit.isPending && details.reason !== 'imperative-action') details.cancel()
         }}
         onOpenChangeComplete={(open) => {
           if (!open) edit.reset()
@@ -114,9 +106,6 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             operation="edit"
             nameInputRef={editNameRef}
             isPending={edit.isPending}
-            onPreparingChange={(preparing) => {
-              editPreparingRef.current = preparing
-            }}
             error={getErrorMessage(edit.error)}
             onSubmit={(body) => {
               if (edit.isPending) return
@@ -144,12 +133,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
       <Dialog
         handle={handles.duplicate}
         onOpenChange={(open, details) => {
-          if (
-            !open &&
-            (copy.isPending || duplicatePreparingRef.current) &&
-            details.reason !== 'imperative-action'
-          )
-            details.cancel()
+          if (!open && copy.isPending && details.reason !== 'imperative-action') details.cancel()
         }}
         onOpenChangeComplete={(open) => {
           if (!open) copy.reset()
@@ -161,9 +145,6 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             operation="duplicate"
             nameInputRef={duplicateNameRef}
             isPending={copy.isPending}
-            onPreparingChange={(preparing) => {
-              duplicatePreparingRef.current = preparing
-            }}
             error={getErrorMessage(copy.error)}
             onSubmit={({ name, icon_type, icon, icon_background }) => {
               if (copy.isPending) return
@@ -179,7 +160,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
                       return
                     }
                     handles.duplicate.close()
-                    void navigate(getRedirectionPath(app, { isRbacEnabled }), { replace: true })
+                    void navigate(getRedirectionPath(app, permissionContext), { replace: true })
                   },
                 },
               )

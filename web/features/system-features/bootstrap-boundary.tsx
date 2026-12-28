@@ -3,15 +3,11 @@ import { Button } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { StartupPlaceholder } from '@/app/components/base/loading-placeholder'
-import { isClient } from '@/utils/client'
 import { systemFeaturesQueryOptions } from './client'
 
 export function SystemFeaturesBootstrapBoundary({ children }: { children: ReactNode }) {
   const { t } = useTranslation(['common'])
-  const { data, error, isFetching, refetch } = useQuery({
-    ...systemFeaturesQueryOptions(),
-    enabled: isClient,
-  })
+  const { data, error, isFetching, refetch } = useQuery(systemFeaturesQueryOptions())
 
   if (data) return children
   if (!error || isFetching) return <StartupPlaceholder label={t(($) => $.loading)} />

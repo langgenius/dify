@@ -1,7 +1,7 @@
 import type { IndexingType } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -33,8 +33,7 @@ const EmbeddingDetail = ({
   retrievalMethod,
 }: EmbeddingDetailProps) => {
   const { t } = useTranslation(['common'])
-  const contextDatasetId = useDocumentContext((s) => s.datasetId)
-  const contextDocumentId = useDocumentContext((s) => s.documentId)
+  const { datasetId: contextDatasetId, documentId: contextDocumentId } = useDocumentContext()
   const datasetId = dstId ?? contextDatasetId
   const documentId = docId ?? contextDocumentId
   const {
@@ -57,17 +56,14 @@ const EmbeddingDetail = ({
       enabled: !!documentId,
     }),
   )
-  const handleSuccess = useCallback(() => {
+  const handleSuccess = () => {
     toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-  }, [t])
-  const handleError = useCallback(
-    (error: unknown) => {
-      toast.error(
-        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-      )
-    },
-    [t],
-  )
+  }
+  const handleError = (error: unknown) => {
+    toast.error(
+      getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+    )
+  }
   const pauseMutation = usePauseIndexing({
     meta: { errorToast: false },
     datasetId,
@@ -89,12 +85,12 @@ const EmbeddingDetail = ({
     },
     onError: handleError,
   })
-  const handlePause = useCallback(() => {
+  const handlePause = () => {
     pauseMutation.mutate()
-  }, [pauseMutation])
-  const handleResume = useCallback(() => {
+  }
+  const handleResume = () => {
     resumeMutation.mutate()
-  }, [resumeMutation])
+  }
   return (
     <>
       <div className="flex flex-col gap-y-2 px-16 py-12">

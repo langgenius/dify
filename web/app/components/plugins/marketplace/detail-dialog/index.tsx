@@ -1,12 +1,12 @@
 import type { Plugin } from '@/app/components/plugins/types'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { use, useEffect, useState } from 'react'
 import { useLocale, useTranslation } from '#i18n'
-import { useOptionalPluginInstallPermission } from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import { marketplaceLinks } from '@/features/marketplace/links'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { installedPluginsByIdsQueryOptions } from '@/service/plugin-list-queries'
+import { MarketplaceInstallPermissionContext } from '../install-permission'
 import { MarketplaceDetailDialogSurface, MarketplaceDetailFrame } from './frame'
 import { useSilentMarketplaceInstall } from './use-silent-install'
 
@@ -34,7 +34,7 @@ type PluginDetailProps = {
 function PluginDetail({ isInstalled, plugin }: PluginDetailProps) {
   const { t } = useTranslation(['plugin'])
   const locale = useLocale()
-  const { canInstallPlugin } = useOptionalPluginInstallPermission()
+  const canInstallPlugin = use(MarketplaceInstallPermissionContext)
   const theme = useResolvedTheme()
   const {
     data: installations,

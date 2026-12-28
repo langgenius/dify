@@ -227,6 +227,13 @@ class TestOpenApiHumanInputFormPost:
         assert result == FormSubmitResponse()
 
 
+@pytest.fixture(scope="module")
+def openapi_catalog_app() -> Flask:
+    catalog_app = Flask(__name__)
+    catalog_app.register_blueprint(openapi_bp)
+    return catalog_app
+
+
 class TestSubmitFollowRunHint:
     def _submit(
         self, app: Flask, monkeypatch: pytest.MonkeyPatch, *, workflow_run_id: str | None
@@ -257,12 +264,12 @@ class TestSubmitFollowRunHint:
             "continue_on_pause": False,
         }
 
-    def test_hint_input_passes_the_events_op_input_schema(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_hint_input_passes_the_events_op_input_schema(
+        self, app: Flask, openapi_catalog_app: Flask, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         [hint] = self._submit(app, monkeypatch, workflow_run_id="run-9").hints
 
-        catalog_app = Flask(__name__)
-        catalog_app.register_blueprint(openapi_bp)
-        schema = build_catalog(catalog_app)["ops"][hint.op]["input"]
+        schema = build_catalog(openapi_catalog_app)["ops"][hint.op]["input"]
         validator = Draft202012Validator({**schema, "additionalProperties": False})
         assert [err.message for err in validator.iter_errors(hint.input)] == []
 

@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
+import type { fileUpload } from '@/app/components/base/file-uploader/file-upload'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { fileUpload } from '@/app/components/base/file-uploader/utils'
 import { zAppAgentModePayload } from '@dify/contracts/api/console/apps/zod.gen'
 import { render as rtlRenderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -19,8 +19,7 @@ const render = (ui: ReactNode) => rtlRender(ui, { wrapper: createConsoleQueryWra
 
 const mockFileUpload = vi.hoisted(() => vi.fn<typeof fileUpload>())
 
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: mockFileUpload,
 }))
 

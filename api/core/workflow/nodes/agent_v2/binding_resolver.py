@@ -49,6 +49,7 @@ class WorkflowAgentBindingResolver:
         binding_id: str | None = None,
         snapshot_id: str | None = None,
         conversation_id: str | None = None,
+        workflow_tool_invocation_id: str | None = None,
         workflow_run_id: str | None = None,
         node_execution_id: str | None = None,
         continue_agent_session: bool = True,
@@ -59,9 +60,9 @@ class WorkflowAgentBindingResolver:
 
         Pre: caller identity and policy came from the run graph or a persisted
         execution; explicit binding and snapshot must be supplied together.
-        Post: Chatflow participants pin config only within their allowed
-        conversation/run generation. Disabled runs never inherit a previous
-        message's participant. Unavailable identities fail closed.
+        Post: an active participant pins config and Home within the run or
+        conversation and its exact Iteration path. Workflow Tools only use
+        explicit pins. Unavailable identities fail closed.
         """
 
         if (binding_id is None) != (snapshot_id is None):
@@ -104,12 +105,10 @@ class WorkflowAgentBindingResolver:
                     f"Agent {binding.agent_id} is not available or has not been published.",
                 )
 
-            # Keep the participant's config/Home generation within its allowed
-            # lifetime, including sequential repeated executions in a disabled run.
-            can_resolve_participant = (
-                continue_agent_session or workflow_run_id is not None or node_execution_id is not None
+            has_session_owner = bool(workflow_run_id) or (
+                bool(conversation_id) and (continue_agent_session or node_execution_id is not None)
             )
-            if snapshot_id is None and conversation_id and can_resolve_participant:
+            if snapshot_id is None and workflow_tool_invocation_id is None and has_session_owner:
                 participant = WorkflowAgentWorkspaceStore.load_active_participant(
                     session=session,
                     scope=resolve_workflow_agent_workspace_owner_scope(
@@ -128,9 +127,10 @@ class WorkflowAgentBindingResolver:
                 )
                 if participant is not None:
                     if participant.agent_config_version_kind != AgentConfigVersionKind.SNAPSHOT:
+                        surface = "Chatflow" if conversation_id else "Workflow"
                         raise WorkflowAgentBindingError(
                             "agent_binding_generation_invalid",
-                            "Chatflow Agent participant must reference a config snapshot.",
+                            f"{surface} Agent participant must reference a config snapshot.",
                         )
                     snapshot_id = participant.agent_config_version_id
 

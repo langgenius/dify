@@ -705,31 +705,28 @@ def test_single_worker_runs_ready_task_before_delayed_plugin_batch(
     @celery.task(name="plugin-pacing-synthetic-child", queue="plugin")
     def child(tenant_id: str, *_args: object) -> None:
         order.append(tenant_id)
-        if len(order) == 22:
+        if len(order) == 21:
             done.set()
 
     @celery.task(name="plugin-pacing-synthetic-mail", queue="mail")
     def ready() -> None:
         order.append("mail")
-        if len(order) == 22:
+        if len(order) == 21:
             done.set()
 
     publisher = ModuleType("synthetic_plugin_tasks")
     publisher.__dict__["process_tenant_plugin_autoupgrade_check_task"] = child
     publisher.__dict__["COORDINATION_HEADER"] = scheduler.check_task.COORDINATION_HEADER
     monkeypatch.setattr(scheduler, "check_task", publisher)
-    # Same two-batch shape as Dev, with a 3-second delayed batch (> producer return bound).
-    monkeypatch.setattr(scheduler, "AUTO_UPGRADE_MINIMAL_CHECKING_INTERVAL", 6)
     producer = celery.tasks[scheduler.check_upgradable_plugin_task.name]
     with start_worker(celery, pool="solo", concurrency=1, queues=("plugin", "mail"), perform_ping_check=False):
-        started = time.monotonic()
-        producer.apply_async(headers={scheduler.SCHEDULE_ANCHOR_HEADER: anchor}).get(timeout=2.5)
-        # The producer returned before the 3-second delayed batch could become runnable.
-        assert time.monotonic() - started < 2.5
+        # The second batch is due minutes later, so a producer that slept until then would time out here.
+        producer.apply_async(headers={scheduler.SCHEDULE_ANCHOR_HEADER: anchor}).get(timeout=20)
         ready.apply_async()
         assert done.wait(20), order
     pool_tracker.assert_closed()
-    assert len(order) == 22
-    assert set(order) == {"mail", *(item.tenant_id for item in strategies)}
-    assert order.index("mail") < 21
+    # The mail task and the first batch ran while the last check was still waiting.
+    assert len(order) == 21
+    assert "mail" in order
+    assert len(set(order) & {item.tenant_id for item in strategies}) == 20
     assert len(coordinator.queued) == 21

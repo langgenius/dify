@@ -50,6 +50,9 @@ const providerToolsKey =
     input: { params: { provider_id: 'mcp-1' } },
   })
 const mcpToolsKey = consoleQuery.workspaces.current.tools.mcp.get.queryKey()
+const mcpProvidersKey = consoleQuery.workspaces.current.toolProviders.get.queryKey({
+  input: { query: { type: 'mcp' } },
+})
 
 const setup = ({
   props = {},
@@ -65,8 +68,8 @@ const setup = ({
   })
   if (tools) queryClient.setQueryData(providerToolsKey, tools)
   queryClient.setQueryData(mcpToolsKey, [])
-  const onUpdate = vi.fn()
-  const onFirstCreate = vi.fn()
+  queryClient.setQueryData(mcpProvidersKey, [])
+  const onAuthorizeStarted = vi.fn()
   const onEdit = vi.fn()
   const onDeleted = vi.fn()
   const onHide = vi.fn()
@@ -80,9 +83,8 @@ const setup = ({
       <SheetContent className="w-100">
         <MCPDetailContent
           detail={createMcpProviderFixture()}
-          isTriggerAuthorize={false}
-          onUpdate={onUpdate}
-          onFirstCreate={onFirstCreate}
+          authorizeOnOpen={false}
+          onAuthorizeStarted={onAuthorizeStarted}
           onEdit={onEdit}
           onDeleted={onDeleted}
           getAdjacentCards={() => []}
@@ -95,8 +97,8 @@ const setup = ({
   return {
     ...view,
     queryClient,
-    onUpdate,
-    onFirstCreate,
+    isListRefreshed: () => !!queryClient.getQueryState(mcpProvidersKey)?.isInvalidated,
+    onAuthorizeStarted,
     onEdit,
     onDeleted,
     onHide,
@@ -156,13 +158,25 @@ describe('MCP detail tools', () => {
     expect(await screen.findByRole('button', { name: 'new-tool' })).toBeInTheDocument()
   })
 
+  it('offers to retry when the tools fail to load instead of reporting none', async () => {
+    getTools.mockRejectedValueOnce(new Error('Unavailable'))
+    const { user } = setup({ tools: null })
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+    expect(screen.queryByText('tools.mcp.toolsEmpty')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'tools.mcp.getTools' })).not.toBeInTheDocument()
+    await user.click(button('common.operation.retry'))
+    expect(await screen.findByRole('button', { name: 'refreshed-tool' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(updateTools).not.toHaveBeenCalled()
+  })
+
   it('fetches tools from the authorized empty state', async () => {
-    const { user, onUpdate } = setup()
+    const { user, isListRefreshed } = setup()
     expect(screen.getByText('tools.mcp.toolsEmpty')).toBeInTheDocument()
     await user.click(button('tools.mcp.getTools'))
     expect(await screen.findByRole('button', { name: 'refreshed-tool' })).toBeInTheDocument()
     expect(updateTools).toHaveBeenCalledWith({ params: { provider_id: 'mcp-1' } })
-    expect(onUpdate).toHaveBeenCalledOnce()
+    expect(isListRefreshed()).toBe(true)
   })
 
   it('refreshes the list and invalidates the provider catalog after a confirmed update', async () => {
@@ -170,12 +184,12 @@ describe('MCP detail tools', () => {
     const refetched = createDeferred<ReturnType<typeof toolsResponse>>()
     updateTools.mockReturnValueOnce(pending.promise)
     getTools.mockReturnValueOnce(refetched.promise)
-    const { user, onUpdate, queryClient } = setup({ tools: toolsResponse('old-tool') })
+    const { user, isListRefreshed, queryClient } = setup({ tools: toolsResponse('old-tool') })
     await user.click(button('tools.mcp.update'))
     expect(updateTools).not.toHaveBeenCalled()
     await user.click(button('common.operation.confirm'))
     expect(await screen.findByText('tools.mcp.updateTools')).toBeInTheDocument()
-    expect(onUpdate).not.toHaveBeenCalled()
+    expect(isListRefreshed()).toBe(false)
     await act(async () => pending.resolve(toolsResponse('refreshed-tool')))
     await waitFor(() => expect(getTools).toHaveBeenCalledOnce())
     expect(screen.getByText('tools.mcp.updateTools')).toBeInTheDocument()
@@ -185,7 +199,7 @@ describe('MCP detail tools', () => {
     expect(screen.queryByRole('button', { name: 'old-tool' })).not.toBeInTheDocument()
     expect(updateTools).toHaveBeenCalledWith({ params: { provider_id: 'mcp-1' } })
     expect(queryClient.getQueryState(mcpToolsKey)?.isInvalidated).toBe(true)
-    expect(onUpdate).toHaveBeenCalledOnce()
+    expect(isListRefreshed()).toBe(true)
   })
 
   it('keeps the existing tools when an update is cancelled', async () => {
@@ -205,16 +219,16 @@ describe('MCP authorization', () => {
     async (authorized) => {
       const pending = createDeferred<Awaited<ReturnType<typeof authorize>>>()
       authorize.mockReturnValueOnce(pending.promise)
-      const { user, onFirstCreate, onUpdate } = setup({
+      const { user, onAuthorizeStarted, isListRefreshed } = setup({
         props: { detail: createMcpProviderFixture({ is_team_authorization: authorized }) },
       })
       await user.click(button(authorized ? 'tools.auth.authorized' : 'tools.mcp.authorize'))
       expect(await screen.findByRole('button', { name: 'tools.mcp.authorizing' })).toBeDisabled()
       expect(authorize).toHaveBeenCalledWith({ body: { provider_id: 'mcp-1' } })
-      expect(onFirstCreate).toHaveBeenCalledOnce()
+      expect(onAuthorizeStarted).toHaveBeenCalledOnce()
       expect(updateTools).not.toHaveBeenCalled()
       await act(async () => pending.resolve({ result: 'success' }))
-      await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce())
+      await waitFor(() => expect(isListRefreshed()).toBe(true))
       expect(updateTools).toHaveBeenCalledWith({ params: { provider_id: 'mcp-1' } })
       expect(
         screen.queryByRole('button', { name: 'tools.mcp.authorizing' }),
@@ -223,20 +237,45 @@ describe('MCP authorization', () => {
   )
 
   it('starts initial authorization when requested by the parent', async () => {
-    const { onFirstCreate, onUpdate } = setup({
+    const { onAuthorizeStarted, isListRefreshed } = setup({
       props: {
         detail: createMcpProviderFixture({ is_team_authorization: false }),
-        isTriggerAuthorize: true,
+        authorizeOnOpen: true,
       },
     })
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce())
+    await waitFor(() => expect(isListRefreshed()).toBe(true))
     expect(authorize).toHaveBeenCalledWith({ body: { provider_id: 'mcp-1' } })
-    expect(onFirstCreate).toHaveBeenCalledOnce()
+    expect(onAuthorizeStarted).toHaveBeenCalledOnce()
+  })
+
+  it('refreshes tools when authorization completes after the detail closes', async () => {
+    const pending = createDeferred<Awaited<ReturnType<typeof authorize>>>()
+    authorize.mockReturnValueOnce(pending.promise)
+    const { user, unmount } = setup({
+      props: { detail: createMcpProviderFixture({ is_team_authorization: false }) },
+    })
+    await user.click(button('tools.mcp.authorize'))
+    await waitFor(() => expect(authorize).toHaveBeenCalledOnce())
+    unmount()
+    await act(async () => pending.resolve({ result: 'success' }))
+    await waitFor(() =>
+      expect(updateTools).toHaveBeenCalledWith({ params: { provider_id: 'mcp-1' } }),
+    )
+  })
+
+  it('refreshes the provider list after a failed authorization', async () => {
+    authorize.mockRejectedValueOnce(new Error('Refused'))
+    const { user, isListRefreshed } = setup({
+      props: { detail: createMcpProviderFixture({ is_team_authorization: false }) },
+    })
+    await user.click(button('tools.mcp.authorize'))
+    await waitFor(() => expect(isListRefreshed()).toBe(true))
+    expect(updateTools).not.toHaveBeenCalled()
   })
 
   it('refreshes tools after the OAuth popup completes', async () => {
     authorize.mockResolvedValueOnce({ authorization_url: 'https://oauth.example.com' })
-    const { user, onUpdate } = setup({
+    const { user, isListRefreshed } = setup({
       props: { detail: createMcpProviderFixture({ is_team_authorization: false }) },
     })
     await user.click(button('tools.mcp.authorize'))
@@ -246,7 +285,7 @@ describe('MCP authorization', () => {
     expect(updateTools).not.toHaveBeenCalled()
     const [, complete] = openOAuth.mock.calls[0]!
     await act(async () => complete())
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce())
+    await waitFor(() => expect(isListRefreshed()).toBe(true))
     expect(updateTools).toHaveBeenCalledWith({ params: { provider_id: 'mcp-1' } })
   })
 

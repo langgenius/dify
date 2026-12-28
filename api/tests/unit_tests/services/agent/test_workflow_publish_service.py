@@ -1206,6 +1206,7 @@ class TestWorkflowAgentDraftBindingSync:
             "binding_type": "roster_agent",
             "agent_id": "agent-1",
             "current_snapshot_id": "snapshot-1",
+            "is_unavailable": True,
         }
         assert node_data["agent_task"] == "Summarize the upstream result."
         assert node_data["agent_declared_outputs"][0]["name"] == "summary"

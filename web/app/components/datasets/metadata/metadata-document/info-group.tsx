@@ -3,7 +3,7 @@ import type { BuiltInMetadataItem, MetadataItemWithValue } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -133,4 +133,4 @@ const InfoGroup = ({
     </div>
   )
 }
-export default memo(InfoGroup)
+export default InfoGroup

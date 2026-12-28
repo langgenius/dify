@@ -339,6 +339,49 @@ def test_update_prompt_persists_only_system_prompt_and_keeps_built_requests(
     assert (prompt.strip() if prompt else "No task prompt was provided.") in next_prompt
 
 
+@pytest.mark.parametrize("mutation", ["prose", "add", "remove", "relabel", "reorder", "malformed"])
+@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
+def test_builder_raw_prompt_push_preserves_exact_agent_tokens(mutation: str, sqlite_session: Session) -> None:
+    first, second = f"[§agent:{END_USER}:First§]", f"[§agent:{TOOL_FILE}:Second§]"
+    prompt = f"Before {first} then {second} and {first}, [§agent:§]."
+    original = AgentSoulConfig.model_validate(
+        {
+            "prompt": {"system_prompt": prompt},
+            "call_agents": [{"agent_id": END_USER, "kind": "dify"}, {"agent_id": TOOL_FILE, "kind": "external"}],
+            "allow_temporary_agents": True,
+        }
+    )
+    _persist_target(
+        sqlite_session,
+        _draft(version_id=BUILD_DRAFT, draft_type=AgentConfigDraftType.DEBUG_BUILD, account_id=USER, soul=original),
+    )
+    service = _service(sqlite_session)
+    target: _PromptTarget = {
+        "tenant_id": TENANT,
+        "agent_id": AGENT,
+        "user_id": USER,
+        "config_version_id": BUILD_DRAFT,
+        "config_version_kind": AgentConfigVersionKind.BUILD_DRAFT,
+    }
+    updates = {
+        "prose": f"New introduction {prompt} [§skill:research:Research§]",
+        "add": prompt + second,
+        "remove": prompt.replace(first, "", 1),
+        "relabel": prompt.replace(":First§]", ":Edited§]"),
+        "reorder": f"{second} {first} {first} [§agent:§]",
+        "malformed": prompt.replace("[§agent:§]", ""),
+    }
+    if mutation == "prose":
+        assert service.update_prompt(**target, prompt=updates[mutation]) == {"prompt": updates[mutation]}
+        assert service.resolve_target(**target).agent_soul.call_agents == original.call_agents
+        assert service.resolve_target(**target).agent_soul.allow_temporary_agents is True
+    else:
+        with pytest.raises(AgentConfigServiceError) as rejected:
+            service.update_prompt(**target, prompt=updates[mutation])
+        assert rejected.value.code == "builder_delegation_read_only"
+        assert service.resolve_target(**target).agent_soul == original
+
+
 @pytest.mark.parametrize("kind", [AgentConfigVersionKind.SNAPSHOT, AgentConfigVersionKind.DRAFT])
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
 def test_update_prompt_rejects_read_only_versions(kind: AgentConfigVersionKind, sqlite_session: Session) -> None:
@@ -361,12 +404,11 @@ def test_update_prompt_rejects_read_only_versions(kind: AgentConfigVersionKind, 
     assert version.config_snapshot_dict == soul.model_dump(mode="json")
 
 
-@pytest.mark.parametrize("operation", ["get_prompt", "update_prompt"])
 @pytest.mark.parametrize(
     "mismatch", ["tenant", "agent", "version_tenant", "version_agent", "account", "missing_account", "version", "kind"]
 )
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_prompt_access_requires_complete_owner_chain(operation: str, mismatch: str, sqlite_session: Session) -> None:
+def test_prompt_access_requires_complete_owner_chain(mismatch: str, sqlite_session: Session) -> None:
     version = _draft(
         version_id=BUILD_DRAFT,
         draft_type=AgentConfigDraftType.DEBUG_BUILD,
@@ -389,17 +431,18 @@ def test_prompt_access_requires_complete_owner_chain(operation: str, mismatch: s
     }
     service = _service(sqlite_session)
 
-    def call() -> dict[str, str]:
+    def call(operation: str) -> dict[str, str]:
         if operation == "get_prompt":
             return service.get_prompt(**target)
         return service.update_prompt(**target, prompt="replacement")
 
-    with pytest.raises(AgentConfigServiceError) as exc_info:
-        call()
+    for operation in ("get_prompt", "update_prompt"):
+        with pytest.raises(AgentConfigServiceError) as exc_info:
+            call(operation)
 
-    assert exc_info.value.status_code == (400 if mismatch == "missing_account" else 404)
-    sqlite_session.refresh(version)
-    assert version.config_snapshot.prompt.system_prompt == "private"
+        assert exc_info.value.status_code == (400 if mismatch == "missing_account" else 404)
+        sqlite_session.refresh(version)
+        assert version.config_snapshot.prompt.system_prompt == "private"
 
 
 def _zip_bytes(members: dict[str, bytes]) -> bytes:
@@ -1641,9 +1684,10 @@ def test_push_files_for_console_locks_parent_then_draft_and_refreshes_cached_sna
             upload_file_ids=[UPLOAD_FILE],
         )
 
-    assert len(locked_queries) == 2
+    assert len(locked_queries) == 3
     assert "FROM agents" in locked_queries[0]
     assert "FROM agent_config_drafts" in locked_queries[1]
+    assert "FROM composer_draft_revisions" in locked_queries[2]
     sqlite_session.expire_all()
     persisted = sqlite_session.get(AgentConfigDraft, DRAFT)
     assert persisted is not None

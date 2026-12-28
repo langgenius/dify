@@ -26,8 +26,16 @@ PATH = f"/inner/api/enterprise/accounts/{ACCOUNT_ID}:resetPassword"
 NEW_PASSWORD = "NewPassword123!"
 
 
+@pytest.fixture(scope="module")
+def _recovery_app() -> Flask:
+    app = Flask(__name__)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def recovery_client(
+    _recovery_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     sqlite_session_factory: sessionmaker[Session],
@@ -52,9 +60,7 @@ def recovery_client(
         session.add(account)
     monkeypatch.setattr(controller, "application_services", lambda: services)
     monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
-    app = Flask(__name__)
-    app.register_blueprint(bp)
-    return app.test_client(), state
+    return _recovery_app.test_client(), state
 
 
 @pytest.mark.parametrize(

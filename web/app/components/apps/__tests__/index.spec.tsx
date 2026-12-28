@@ -13,11 +13,9 @@ import { consoleQuery } from '@/service/console'
 import { marketplaceQuery } from '@/service/marketplace'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
-import { createTrialAppDetailFixture } from '@/test/fixtures/app'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createTrialAppDetailFixture } from '@/test/fixtures/trial-app'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { rememberCreateAppExternalAttribution } from '@/utils/create-app-tracking'
 import { Apps } from '../index'

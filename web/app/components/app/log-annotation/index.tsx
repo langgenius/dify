@@ -1,5 +1,4 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo } from 'react'
 import Annotation from '@/app/components/app/annotation'
 import Log from '@/app/components/app/log'
 import WorkflowLog from '@/app/components/app/workflow-log'
@@ -31,4 +30,4 @@ const LogAnnotation = ({ appId, pageType }: Props) => {
     </div>
   )
 }
-export default memo(LogAnnotation)
+export default LogAnnotation

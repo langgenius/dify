@@ -6,7 +6,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { memo, useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InstallStep } from '../../types'
 import useHideLogic from '../hooks/use-hide-logic'
@@ -93,14 +93,14 @@ function InstallBundleContent({
 
   useEffect(() => () => setIsInstalling(false), [setIsInstalling])
 
-  const getTitle = useCallback(() => {
+  const getTitle = () => {
     if (step === InstallStep.uploadFailed)
       return t(($) => $[`${i18nPrefix}.uploadFailed`], { ns: 'plugin' })
     if (step === InstallStep.installed)
       return t(($) => $[`${i18nPrefix}.installedSuccessfully`], { ns: 'plugin' })
 
     return t(($) => $[`${i18nPrefix}.installPlugin`], { ns: 'plugin' })
-  }, [step, t])
+  }
 
   return (
     <>
@@ -121,4 +121,4 @@ function InstallBundleContent({
   )
 }
 
-export default memo(InstallBundle)
+export default InstallBundle

@@ -1,22 +1,17 @@
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import LogoutMenuItem from '@/app/components/header/account-menu/logout-menu-item'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import { logoutFromWebAppPortal } from '@/service/webapp/portal-login'
 import { getAvatarInitial } from '@/utils/avatar'
 import { getErrorMessage } from '@/utils/error-message'
 
 export default function AccountMenu({ showProfileError = true }: { showProfileError?: boolean }) {
   const { t } = useTranslation(['app', 'common'])
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
       context: { authSession },

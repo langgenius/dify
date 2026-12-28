@@ -44,8 +44,20 @@ def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
         yield world
 
 
+@pytest.fixture(scope="module")
+def _mcp_authorize_app() -> Flask:
+    app = Flask(__name__)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
-def console(world: World, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> FlaskClient:
+def console(
+    _mcp_authorize_app: Flask,
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> FlaskClient:
     """A Console session of the world's member, in the world's workspace."""
     config_overrides(LOGIN_DISABLED=True)
     signed_in = AccountWithTenant(world.member_account, world.tenant)
@@ -54,9 +66,7 @@ def console(world: World, monkeypatch: pytest.MonkeyPatch, config_overrides: Cal
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: signed_in)
     services = world_application_services(world, FakeKnowledgeFacade())
     monkeypatch.setattr(module, "application_services", lambda: services)
-    app = Flask(__name__)
-    app.register_blueprint(bp)
-    client = app.test_client()
+    client = _mcp_authorize_app.test_client()
     client.set_cookie("access_token", "browser-session")
     return client
 
