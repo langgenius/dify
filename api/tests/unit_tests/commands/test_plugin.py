@@ -29,7 +29,8 @@ from models.account import (
 from models.oauth import DatasourceOauthParamConfig
 from models.trigger import TriggerOAuthSystemClient
 from tests.helpers.unit.plugin_auto_upgrade_fixtures import (
-    build_daemon_plugin_payload,
+    build_daemon_plugin_entity,
+    build_daemon_plugin_list_response,
     track_active_transactions,
 )
 
@@ -378,27 +379,24 @@ def test_backfill_plugin_auto_upgrade_releases_connection_before_daemon_call(
             assert pool.checkedout() == 0
             assert active_transactions() == 0
             daemon_requests.append(request.url.path)
+            response = build_daemon_plugin_list_response(
+                [
+                    build_daemon_plugin_entity(
+                        "tool-plugin",
+                        tenant_id=_BACKFILL_TENANT_1,
+                        category=TenantPluginAutoUpgradeCategory.TOOL,
+                    ),
+                    build_daemon_plugin_entity(
+                        "model-plugin",
+                        tenant_id=_BACKFILL_TENANT_1,
+                        category=TenantPluginAutoUpgradeCategory.MODEL,
+                    ),
+                ]
+            )
             return httpx.Response(
                 200,
-                json={
-                    "code": 0,
-                    "message": "",
-                    "data": {
-                        "list": [
-                            build_daemon_plugin_payload(
-                                "tool-plugin",
-                                tenant_id=_BACKFILL_TENANT_1,
-                                category=TenantPluginAutoUpgradeCategory.TOOL,
-                            ),
-                            build_daemon_plugin_payload(
-                                "model-plugin",
-                                tenant_id=_BACKFILL_TENANT_1,
-                                category=TenantPluginAutoUpgradeCategory.MODEL,
-                            ),
-                        ],
-                        "total": 2,
-                    },
-                },
+                content=response.model_dump_json(),
+                headers={"content-type": "application/json"},
             )
 
         with httpx.Client(transport=httpx.MockTransport(handler)) as client:
