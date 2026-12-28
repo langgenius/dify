@@ -69,7 +69,7 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
       ? workflowRunningData.tracing?.find(
           (trace) =>
             trace.status === NodeRunningStatus.Failed &&
-            /\bvariable(?:\s+key)?\b.+\bnot found\b/i.test(trace.error ?? ''),
+            /\bvariable(?:\s+key)?\b.+\b(?:not found|does not exist)\b/i.test(trace.error ?? ''),
         )
       : undefined
   const generatorModeLabel =

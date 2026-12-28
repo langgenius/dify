@@ -276,27 +276,29 @@ const createFailedRun = (error: string) =>
     tracing: [createNodeTracing({ title: 'Summarize', status: 'failed', error })],
   })
 
-it.each(['workflow', 'advanced-chat'] as const)(
-  'opens refine for %s with the failed node diagnostic',
-  async (mode) => {
-    const user = userEvent.setup()
-    renderPreview({
-      resource: { kind: 'app', appId: 'app-1', mode, collaborationEnabled: false },
-      initialStoreState: { workflowRunningData: createFailedRun('Variable summary not found') },
-    })
+it.each([
+  { mode: 'workflow' as const, error: 'Variable summary not found' },
+  { mode: 'advanced-chat' as const, error: 'Variable summary not found' },
+  { mode: 'workflow' as const, error: "Variable 'summary' does not exist" },
+  { mode: 'workflow' as const, error: "Variable ['upstream', 'output'] does not exist" },
+])('opens refine for $mode when failed with "$error"', async ({ mode, error }) => {
+  const user = userEvent.setup()
+  renderPreview({
+    resource: { kind: 'app', appId: 'app-1', mode, collaborationEnabled: false },
+    initialStoreState: { workflowRunningData: createFailedRun(error) },
+  })
 
-    await user.click(screen.getByRole('button', { name: /workflowGenerator\.refineTitle/i }))
+  await user.click(screen.getByRole('button', { name: /workflowGenerator\.refineTitle/i }))
 
-    expect(useWorkflowGeneratorStore.getState()).toMatchObject({
-      isOpen: true,
-      intent: 'refine',
-      mode,
-      currentAppMode: mode,
-      currentAppId: 'app-1',
-      initialInstruction: expect.stringContaining('Variable summary not found'),
-    })
-  },
-)
+  expect(useWorkflowGeneratorStore.getState()).toMatchObject({
+    isOpen: true,
+    intent: 'refine',
+    mode,
+    currentAppMode: mode,
+    currentAppId: 'app-1',
+    initialInstruction: expect.stringContaining(error),
+  })
+})
 
 it('does not offer workflow refinement for a provider failure', () => {
   renderPreview({
