@@ -1,36 +1,31 @@
-'use client'
+import type { SetStateAction } from 'react'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiAddLine } from '@remixicon/react'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import VariableModal from '@/app/components/workflow/panel/env-panel/variable-modal'
+import VariableModal from './variable-modal'
 
-type Props = Readonly<{
+type Props = {
   open: boolean
-  setOpen: (value: React.SetStateAction<boolean>) => void
+  setOpen: (value: SetStateAction<boolean>) => void
   env?: EnvironmentVariable
   onClose: () => void
   onSave: (env: EnvironmentVariable) => void
-}>
+}
 
 const VariableTrigger = ({ open, setOpen, env, onClose, onSave }: Props) => {
   const { t } = useTranslation(['workflow'])
-  const handleOpenChange = React.useCallback(
-    (nextOpen: boolean) => {
-      setOpen(nextOpen)
-      if (!nextOpen) onClose()
-    },
-    [onClose, setOpen],
-  )
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen)
+    if (!nextOpen) onClose()
+  }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         render={
           <Button variant="primary">
-            <RiAddLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-add-line size-4" />
             <span className="system-sm-medium">
               {t(($) => $['env.envPanelButton'], { ns: 'workflow' })}
             </span>

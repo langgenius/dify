@@ -2,7 +2,7 @@ import type { WorkflowStartedResponse } from '@/types/workflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
 
@@ -19,7 +19,7 @@ export const useWorkflowStarted = () => {
       const { getNodes, edges } = store.getState()
       if (workflowRunningData?.result?.status === WorkflowRunningStatus.Paused) {
         setWorkflowRunningData(
-          produce(workflowRunningData!, (draft) => {
+          produce(workflowRunningData, (draft) => {
             draft.result = {
               ...draft.result,
               status: WorkflowRunningStatus.Running,
@@ -36,6 +36,8 @@ export const useWorkflowStarted = () => {
             ...draft?.result,
             ...data,
             status: WorkflowRunningStatus.Running,
+            external_wait: false,
+            human_input_wait: false,
           }
           draft.resultText = ''
           draft.resultTextSelectorKey = undefined

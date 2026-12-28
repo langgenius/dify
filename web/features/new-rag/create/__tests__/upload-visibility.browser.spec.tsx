@@ -77,9 +77,9 @@ it('reveals the entire upload drop zone on expansion without moving the panel or
     await expect
       .element(screen.getByText('billing.upgrade.uploadMultiplePages.title'))
       .toBeInTheDocument()
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles').element() as HTMLInputElement
-    const dropzone = input.labels?.[0]
-    if (!dropzone) throw new Error('Upload input must have an associated drop zone label')
+    const dropzone = screen
+      .getByRole('button', { name: /knowledgeCreate\.uploadDropZoneTitle/ })
+      .element()
     await expect
       .poll(() => {
         const box = dropzone.getBoundingClientRect()

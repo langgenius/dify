@@ -47,6 +47,18 @@ class MetadataOperation(Protocol):
     def partial_update(self) -> bool: ...
 
 
+class MetadataInput(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def type(self) -> str: ...
+
+
+class MetadataOperationsInput(Protocol):
+    @property
+    def operation_data(self) -> Sequence[MetadataOperation]: ...
+
+
 @dataclass(frozen=True)
 class MetadataRecord:
     id: str

@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createErrorToastCaches } from '@/app/query-error-toast'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi } from '@/test/fake-api'
 import { AuthCategory, CredentialTypeEnum } from '../../types'
@@ -34,6 +35,7 @@ async function setup(
   keys = allPermissions,
 ) {
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
+    queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
     workspacePermissionKeys: keys,
   })
   onTestFinished(() => queryClient.clear())
@@ -212,7 +214,7 @@ it('cancels one deletion and confirms the new credential once after the owner ch
   await page.getByRole('button', { name: 'common.operation.delete' }).click()
   const confirm = confirmation().getByRole('button', { name: 'common.operation.confirm' })
   await confirm.click()
-  await expect.element(confirm).toBeDisabled()
+  await expect.element(confirm).toHaveAttribute('aria-disabled', 'true')
   await expect
     .poll(() => api.delete.post)
     .toHaveBeenCalledExactlyOnceWith(
@@ -366,37 +368,55 @@ it('creates a key through the dialog that outlives its credential popover', asyn
     )
 })
 
+it('allows setting the default credential when only credential.use is granted', async () => {
+  await setup({ canApiKey: true }, ['credential.use'])
+  await trigger().click()
+  const setDefault = page.getByRole('button', { name: 'plugin.auth.setDefault' })
+  await expect.element(setDefault).toBeEnabled()
+  for (const name of ['common.operation.edit', 'common.operation.delete', 'plugin.auth.useApiAuth'])
+    await expect.element(page.getByRole('button', { name })).toBeDisabled()
+  await setDefault.click()
+  await expect
+    .poll(() => api.defaultCredential.post)
+    .toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        params,
+        body: { id: 'credential-a' },
+      }),
+    )
+})
+
 it.each([
-  { keys: ['credential.use'], canUse: true, canManage: false, canCreate: false },
-  { keys: ['credential.manage'], canUse: false, canManage: true, canCreate: false },
-  { keys: ['credential.create'], canUse: false, canManage: false, canCreate: true },
-  { keys: [], canUse: false, canManage: false, canCreate: false },
+  {
+    keys: ['credential.manage'],
+    enabled: ['common.operation.edit', 'common.operation.delete'],
+    disabled: ['plugin.auth.setDefault', 'plugin.auth.useApiAuth'],
+  },
+  {
+    keys: ['credential.create'],
+    enabled: ['plugin.auth.useApiAuth'],
+    disabled: ['plugin.auth.setDefault', 'common.operation.edit', 'common.operation.delete'],
+  },
+  {
+    keys: [],
+    enabled: [],
+    disabled: [
+      'plugin.auth.setDefault',
+      'common.operation.edit',
+      'common.operation.delete',
+      'plugin.auth.useApiAuth',
+    ],
+  },
 ])(
-  'honors independently granted credential permissions: $keys',
-  async ({ keys, canUse, canManage, canCreate }) => {
+  'honors independently granted credential permissions without default access: $keys',
+  async ({ keys, enabled, disabled }) => {
     await setup({ canApiKey: true }, keys)
     await trigger().click()
-    const setDefault = page.getByRole('button', { name: 'plugin.auth.setDefault' })
-    for (const [control, allowed] of [
-      [setDefault, canUse],
-      [page.getByRole('button', { name: 'common.operation.edit' }), canManage],
-      [page.getByRole('button', { name: 'common.operation.delete' }), canManage],
-      [page.getByRole('button', { name: 'plugin.auth.useApiAuth' }), canCreate],
-    ] as const) {
-      if (allowed) await expect.element(control).toBeEnabled()
-      else await expect.element(control).toBeDisabled()
-    }
-    if (canUse) {
-      await setDefault.click()
-      await expect
-        .poll(() => api.defaultCredential.post)
-        .toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({
-            params,
-            body: { id: 'credential-a' },
-          }),
-        )
-    } else expect(api.defaultCredential.post).not.toHaveBeenCalled()
+    for (const name of enabled)
+      await expect.element(page.getByRole('button', { name })).toBeEnabled()
+    for (const name of disabled)
+      await expect.element(page.getByRole('button', { name })).toBeDisabled()
+    expect(api.defaultCredential.post).not.toHaveBeenCalled()
   },
 )
 

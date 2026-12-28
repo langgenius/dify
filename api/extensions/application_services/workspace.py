@@ -1,10 +1,16 @@
 """Compose workspace use cases with the shared account and workspace repositories."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from events.tenant_event import workspace_member_will_be_removed
+from extensions.application_services.external_agent_lifecycle import (
+    fence_external_workspace as _fence_external_workspace,
+)
 from extensions.ext_redis import RedisClientWrapper
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.app.console_repository import ConsoleAppRepository
@@ -12,7 +18,7 @@ from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.plugin_permission_repository import SQLAlchemyPluginPermissionRepository
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
-from repositories.workspace.workspace_repository import WorkspaceRepository
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
 from services.api_token_service import ApiTokenCache
 from services.file_service import FileService
@@ -21,6 +27,7 @@ from services.plugin.plugin_parameter_service import PluginParameterService, Plu
 from services.plugin.plugin_permission_settings_service import PluginPermissionSettingsService
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.trigger_subscription_builder_service import TriggerSubscriptionBuilderQuery
+from services.workspace.contracts import WorkspaceMemberRemovalRequest
 from services.workspace.gateways import (
     DeploymentWorkspaceCreationPolicy,
     DeploymentWorkspaceFeatureGateway,
@@ -38,6 +45,7 @@ from services.workspace.member_service import (
     InvitedAccountRegistration,
     WorkspaceInvitationService,
     WorkspaceMemberQueryService,
+    WorkspaceMemberRemovalStore,
     WorkspaceMemberService,
     WorkspaceOwnerTransferService,
 )
@@ -61,8 +69,24 @@ class WorkspaceServices:
     plugin_permissions: PluginPermissionSettingsService
 
 
+@contextmanager
+def member_removal_transaction(
+    session_factory: sessionmaker[Session],
+    request: WorkspaceMemberRemovalRequest,
+) -> Generator[WorkspaceMemberRemovalStore]:
+    """Run receivers after membership validation and commit their changes with the removal."""
+    with session_factory.begin() as session:
+
+        def notify_before_removal() -> None:
+            """Notify receivers after validation while the membership is present."""
+            workspace_member_will_be_removed.send(request, session=session)
+
+        yield WorkspaceMemberRemovalRepository(session, before_removal=notify_before_removal)
+
+
 def build_workspace_membership_services(
     *,
+    database_client: sessionmaker[Session],
     workspaces: WorkspaceRepository,
     accounts: SQLAlchemyAccountRepository,
     invitation_tokens: RedisInvitationTokenStore,
@@ -71,6 +95,7 @@ def build_workspace_membership_services(
     """Build the workspace prerequisites shared by account registration and invitations."""
     members = WorkspaceMemberService(
         workspaces=workspaces,
+        begin_member_removal=partial(member_removal_transaction, database_client),
         accounts=accounts,
         access=DeploymentWorkspaceMemberAccessGateway(invitations=invitation_tokens),
         invitation_links=WorkspaceInvitationGateway(tokens=invitation_tokens, redis=redis),
@@ -137,6 +162,7 @@ def build_workspace_services(
                 revoke_keys_after_commit=partial(ApiTokenCache.delete_after_commit, scope="dataset"),
             ),
             agent_resources=WorkspaceResourceCleanupRepository(session_factory=database_client),
+            external_cleanup=_fence_external_workspace,
         ),
         plugin_parameters=PluginParameterService(
             credentials=credentials,

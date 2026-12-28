@@ -3,7 +3,7 @@ import type { DeploymentEdition } from '@dify/contracts/api/console/system-featu
 import type { ReactElement } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
 import { render as renderBrowser } from 'vitest-browser-react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import LearnDifyItem from '../item'
@@ -17,7 +17,7 @@ async function render(ui: ReactElement) {
 }
 
 // boundary: card analytics stop at the telemetry adapter.
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 

@@ -34,17 +34,29 @@ from controllers.service_api.knowledge_fs.error import (
 )
 from controllers.service_api.wraps import check_knowledge_rate_limit, validate_and_get_api_token
 from core.db.session_factory import session_factory
+from fields.knowledge_fs.documents import (
+    KnowledgeFSBackgroundTaskListQuery,
+    KnowledgeFSBulkDocumentDeletePayload,
+    KnowledgeFSDocumentDeletePayload,
+    KnowledgeFSDocumentMetadataPayload,
+    KnowledgeFSDocumentReferenceQuery,
+    KnowledgeFSLogicalDocumentDeletePayload,
+)
+from fields.knowledge_fs.idempotency import KnowledgeFSIdempotencyHeader
+from fields.knowledge_fs.sources import (
+    KnowledgeFSSourceConnectionListQuery,
+    KnowledgeFSSourceConnectionRefreshPayload,
+    KnowledgeFSSourceDeletePayload,
+)
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSAnswerTraceResponse,
-    KnowledgeFSBackgroundTaskListQuery,
     KnowledgeFSBackgroundTaskListResponse,
     KnowledgeFSBackgroundTaskResponse,
     KnowledgeFSBulkDeletionAcceptedResponse,
-    KnowledgeFSBulkDocumentDeletePayload,
     KnowledgeFSBulkJobResponse,
     KnowledgeFSCrawlImportPayload,
     KnowledgeFSCrawlPreviewPageListQuery,
@@ -55,21 +67,16 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSDocumentChunkListResponse,
     KnowledgeFSDocumentChunkResponse,
     KnowledgeFSDocumentCompilationJobResponse,
-    KnowledgeFSDocumentDeletePayload,
     KnowledgeFSDocumentListResponse,
-    KnowledgeFSDocumentMetadataPayload,
     KnowledgeFSDocumentOutlineResponse,
     KnowledgeFSDocumentProcessingTaskListResponse,
     KnowledgeFSDocumentProcessingTaskResponse,
-    KnowledgeFSDocumentReferenceQuery,
     KnowledgeFSDocumentReindexPayload,
     KnowledgeFSDocumentReindexResponse,
     KnowledgeFSDocumentResponse,
     KnowledgeFSDocumentRevisionListResponse,
     KnowledgeFSDurableDeletionAcceptedResponse,
     KnowledgeFSDurableDeletionJobResponse,
-    KnowledgeFSIdempotencyHeader,
-    KnowledgeFSLogicalDocumentDeletePayload,
     KnowledgeFSLogicalDocumentListResponse,
     KnowledgeFSLogicalDocumentResponse,
     KnowledgeFSProfileMigrationResponse,
@@ -90,14 +97,11 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSettingsPayload,
     KnowledgeFSSettingsResponse,
     KnowledgeFSSettingsUpdateResponse,
-    KnowledgeFSSourceConnectionListQuery,
     KnowledgeFSSourceConnectionListResponse,
-    KnowledgeFSSourceConnectionRefreshPayload,
     KnowledgeFSSourceConnectionResponse,
     KnowledgeFSSourceCrawlResponse,
     KnowledgeFSSourceCreatePayload,
     KnowledgeFSSourceCredentialTestResponse,
-    KnowledgeFSSourceDeletePayload,
     KnowledgeFSSourceDeleteQuery,
     KnowledgeFSSourceFilesQuery,
     KnowledgeFSSourceFilesResponse,

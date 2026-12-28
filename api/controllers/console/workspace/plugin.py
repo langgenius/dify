@@ -28,7 +28,9 @@ from controllers.console.workspace.error import PluginOperationError
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
+    local_plugin_package_paid_plan_required,
     model_validate,
+    plugin_debugging_paid_plan_required,
     rbac_permission_required,
     setup_required,
     with_current_tenant_id,
@@ -58,7 +60,6 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from fields.base import ResponseModel
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.external_api import error_responses
@@ -572,6 +573,7 @@ class PluginDebuggingKeyApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_DEBUG, Workspace()))
     @plugin_permission_required(debug_required=True)
+    @plugin_debugging_paid_plan_required
     @with_current_tenant_id
     def get(self, tenant_id: str):
         try:
@@ -764,6 +766,7 @@ class PluginUploadFromPkgApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     def post(self, tenant_id: str):
         file = request.files["pkg"]
@@ -786,6 +789,7 @@ class PluginUploadFromGithubApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     @model_validate(ParserGithubUpload)
     def post(self, req_data: ParserGithubUpload, tenant_id: str):
@@ -808,6 +812,7 @@ class PluginUploadFromBundleApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     def post(self, tenant_id: str):
         file = request.files["bundle"]
@@ -830,6 +835,7 @@ class PluginInstallFromPkgApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     @model_validate(ParserPluginIdentifiers)
     def post(self, req_data: ParserPluginIdentifiers, tenant_id: str):
@@ -851,6 +857,7 @@ class PluginInstallFromGithubApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     @model_validate(ParserGithubInstall)
     def post(self, req_data: ParserGithubInstall, tenant_id: str):
@@ -1057,6 +1064,7 @@ class PluginUpgradeFromGithubApi(Resource):
     @account_initialization_required
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
     @plugin_permission_required(install_required=True)
+    @local_plugin_package_paid_plan_required
     @with_current_tenant_id
     @model_validate(ParserGithubUpgrade)
     def post(self, req_data: ParserGithubUpgrade, tenant_id: str):
@@ -1177,7 +1185,8 @@ class PluginChangeAutoUpgradeApi(Resource):
     @with_current_user
     @with_current_tenant_id
     @model_validate(ParserAutoUpgradeChange)
-    def post(self, req_data: ParserAutoUpgradeChange, tenant_id: str, user: Account):
+    @with_session
+    def post(self, session: Session, req_data: ParserAutoUpgradeChange, tenant_id: str, user: Account):
         if not dify_config.RBAC_ENABLED and not user.is_admin_or_owner:
             raise Forbidden()
 
@@ -1190,7 +1199,7 @@ class PluginChangeAutoUpgradeApi(Resource):
             auto_upgrade.exclude_plugins,
             auto_upgrade.include_plugins,
             category=req_data.category,
-            session=db.session(),
+            session=session,
         )
         if not set_auto_upgrade_strategy_result:
             return jsonable_encoder({"success": False, "message": "Failed to set auto upgrade strategy"})
@@ -1237,13 +1246,14 @@ class PluginAutoUpgradeExcludePluginApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace()))
     @with_current_tenant_id
     @model_validate(ParserExcludePlugin)
-    def post(self, req_data: ParserExcludePlugin, tenant_id: str):
+    @with_session
+    def post(self, session: Session, req_data: ParserExcludePlugin, tenant_id: str):
         # exclude one single plugin
 
         return jsonable_encoder(
             {
                 "success": PluginAutoUpgradeService.exclude_plugin(
-                    tenant_id, req_data.plugin_id, req_data.category, session=db.session()
+                    tenant_id, req_data.plugin_id, req_data.category, session=session
                 )
             }
         )

@@ -14,6 +14,9 @@ from repositories.app.upload_file_references import get_referenced_upload_file_i
 from repositories.conversation.upload_file_references import (
     get_referenced_upload_file_ids as get_message_file_reference_ids,
 )
+from repositories.external_agents.upload_file_references import (
+    get_referenced_upload_file_ids as get_external_agent_file_reference_ids,
+)
 from repositories.file.upload_file_reclamation import SQLAlchemyUploadFileReclaimer, UploadFileReferenceQuery
 from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.knowledge.upload_file_references import (
@@ -44,6 +47,7 @@ def upload_file_reference_queries(*, scan_full_chat_history: bool) -> tuple[Uplo
         get_app_file_reference_ids,
         get_agent_file_reference_ids,
         get_workspace_file_reference_ids,
+        get_external_agent_file_reference_ids,
     )
 
 

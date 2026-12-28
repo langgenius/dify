@@ -17,12 +17,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
 from events.app_event import app_draft_workflow_was_synced
+from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy, WorkflowNodeExecutionStatus
 from models import Account, AccountStatus, App, TenantStatus, Workflow
 from models.model import AppMode
 from models.workflow import WorkflowType
 from services.errors.app import WorkflowHashNotEqualError
-from services.workflow_ref_service import WorkflowRef
+from services.workflow.reference import WorkflowRef
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -36,6 +37,13 @@ class _ExecutedNode:
     title: str
     error_strategy: ErrorStrategy | None
     default_value_dict: dict[str, object]
+
+    @property
+    def node_data(self) -> BaseNodeData:
+        """Expose validated node metadata for the normal Native result path."""
+        return BaseNodeData.model_validate(
+            {"type": self.node_type, "title": self.title, "error_strategy": self.error_strategy}
+        )
 
 
 class TestWorkflowService:

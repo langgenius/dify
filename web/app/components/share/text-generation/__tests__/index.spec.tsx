@@ -6,23 +6,21 @@ import { onTestFinished } from 'vite-plus/test'
 import { useWebAppStore } from '@/context/web-app-context'
 import { AccessMode } from '@/models/access-control'
 import { AppSourceType, sendCompletionMessage, sendWorkflowMessage } from '@/service/share'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { WebAppEntryContext } from '../../webapp-entry'
 import TextGeneration from '../index'
 
-const { searchParams, acceptCSV } = vi.hoisted(() => ({
-  searchParams: new URLSearchParams(),
-  acceptCSV: { current: (_payload: { data: string[][] }) => {} },
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: () => searchParams,
-  usePathname: () => '/completion/share-code',
-  useParams: () => ({ token: 'share-code' }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
+const navigation = createTestNavigation({
+  url: '/completion/share-code',
+  params: { token: 'share-code' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 vi.mock('@/i18n/client', () => ({ changeLanguage: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({ trackWebAppEvent: vi.fn() }))
@@ -34,20 +32,8 @@ vi.mock('@/service/share', async (importOriginal) => ({
   sendWorkflowMessage: vi.fn().mockResolvedValue(undefined),
 }))
 
-// CSV parsing is an external SDK boundary; the upload wrapper, batch owner and results stay real.
-vi.mock('react-papaparse', () => ({
-  useCSVReader: () => ({
-    CSVReader: ({
-      onUploadAccepted,
-      children,
-    }: {
-      onUploadAccepted: typeof acceptCSV.current
-      children: (context: { getRootProps: () => object; acceptedFile: null }) => ReactNode
-    }) => {
-      acceptCSV.current = onUploadAccepted
-      return children({ getRootProps: () => ({}), acceptedFile: null })
-    },
-  }),
+vi.mock('react-papaparse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-papaparse')>()),
   useCSVDownloader: () => ({
     CSVDownloader: ({ children }: { children: ReactNode }) => <>{children}</>,
     Type: { Link: 'link' },
@@ -101,7 +87,7 @@ function renderGeneration({
 }
 
 beforeEach(() => {
-  searchParams.delete('mode')
+  navigation.navigate('?')
   window.history.replaceState({}, '', '/')
 })
 
@@ -119,7 +105,7 @@ describe('TextGeneration', () => {
   })
 
   it('falls back to the create tab for an unsupported mode in an installed app', async () => {
-    searchParams.set('mode', 'unsupported')
+    navigation.navigate('?mode=unsupported')
     renderGeneration({ installed: true })
     expect(
       await screen.findByRole('tab', { name: 'share.generation.tabs.create' }),
@@ -148,7 +134,7 @@ describe('TextGeneration', () => {
     const handlers = vi.mocked(sendCompletionMessage).mock.calls[0]![1]
     act(() => {
       handlers.onData?.('Hello Alice', false, { messageId: 'message-1', taskId: 'task-1' })
-      handlers.onCompleted?.()
+      void handlers.onCompleted?.()
     })
     expect(await screen.findByText('Hello Alice')).toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
@@ -156,10 +142,16 @@ describe('TextGeneration', () => {
 
   it('runs accepted CSV rows through the batch owner and renders their results', async () => {
     const user = userEvent.setup()
-    searchParams.set('mode', 'batch')
+    navigation.navigate('?mode=batch')
     renderGeneration()
     const batch = await screen.findByRole('tabpanel', { name: 'share.generation.tabs.batch' })
-    act(() => acceptCSV.current({ data: [['Name'], ['Alice']] }))
+    await user.upload(
+      batch.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['Name\nAlice'], 'rows.csv', { type: 'text/csv' }),
+    )
+    await waitFor(() =>
+      expect(within(batch).getByRole('button', { name: 'share.generation.run' })).toBeEnabled(),
+    )
     await user.click(within(batch).getByRole('button', { name: 'share.generation.run' }))
     await waitFor(() =>
       expect(sendCompletionMessage).toHaveBeenCalledWith(
@@ -176,7 +168,7 @@ describe('TextGeneration', () => {
         messageId: 'message-1',
         taskId: 'task-1',
       })
-      handlers.onCompleted?.()
+      void handlers.onCompleted?.()
     })
     expect(await screen.findByText('Batch result for Alice')).toBeInTheDocument()
     expect(within(batch).getByRole('button', { name: 'share.generation.run' })).toBeEnabled()

@@ -1,5 +1,5 @@
-import type { WorkflowRunOwner } from '../log'
-import { fetchRunDetail, fetchTracingList } from '../log'
+import type { WorkflowRunOwner } from '@/service/log'
+import { fetchRunDetail, fetchTracingList } from '@/service/log'
 
 const request = vi.hoisted(() => vi.fn<() => Promise<Response>>())
 vi.mock('@/service/base', () => ({ request }))

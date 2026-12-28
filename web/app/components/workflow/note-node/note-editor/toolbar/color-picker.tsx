@@ -1,6 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useState } from 'react'
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { THEME_MAP } from '../../constants'
 import { NoteTheme } from '../../types'
 
@@ -42,10 +41,8 @@ export type ColorPickerProps = {
   onThemeChange: (theme: NoteTheme) => void
 }
 const ColorPicker = ({ theme, onThemeChange }: ColorPickerProps) => {
-  const [open, setOpen] = useState(false)
-
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover>
       <PopoverTrigger
         nativeButton
         render={
@@ -62,15 +59,13 @@ const ColorPicker = ({ theme, onThemeChange }: ColorPickerProps) => {
       <PopoverContent side="top" sideOffset={4} className="border-none bg-transparent shadow-none">
         <div className="grid grid-cols-3 grid-rows-2 gap-0.5 rounded-lg border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-lg">
           {COLOR_LIST.map((color) => (
-            <button
-              type="button"
+            <PopoverClose
               aria-label={color.key}
               key={color.key}
-              className="group relative flex size-8 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="group relative flex size-8 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={(e) => {
                 e.stopPropagation()
                 onThemeChange(color.key)
-                setOpen(false)
               }}
             >
               <div
@@ -85,7 +80,7 @@ const ColorPicker = ({ theme, onThemeChange }: ColorPickerProps) => {
                   color.inner,
                 )}
               ></div>
-            </button>
+            </PopoverClose>
           ))}
         </div>
       </PopoverContent>
@@ -93,4 +88,4 @@ const ColorPicker = ({ theme, onThemeChange }: ColorPickerProps) => {
   )
 }
 
-export default memo(ColorPicker)
+export default ColorPicker

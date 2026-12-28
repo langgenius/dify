@@ -1,26 +1,22 @@
-'use client'
-
-import type {
-  ConnectionConfigurationResponse,
-  EndUserConnectionListResponse,
-  EndUserConnectionResponse,
-} from '@dify/contracts/api/web/types.gen'
-import type { InfiniteData } from '@tanstack/react-query'
+import type { EndUserConnectionResponse } from '@dify/contracts/api/web/types.gen'
 import type { PropsWithChildren } from 'react'
 import type { WebAppEntryState } from '../webapp-entry'
 import type { ConnectionsState } from './use-connections'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { ORPCError } from '@orpc/client'
 import {
+  infiniteQueryOptions,
+  queryOptions,
   skipToken,
   useInfiniteQuery,
   useQueries,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useState, useSyncExternalStore } from 'react'
+import { useState } from 'react'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import { useWebAppEntry } from '../webapp-entry'
 import { webAppConnectionConfigurationKey } from './connection-configuration-key'
 import { getConnectionData } from './connection-data'
@@ -84,8 +80,8 @@ function ConnectionSession({
     connectionRevision: parameters?.connection_revision,
     selectionSession,
   })
-  const list = useInfiniteQuery(
-    webAppQuery.connections.get.infiniteOptions({
+  const listOptions = infiniteQueryOptions({
+    ...webAppQuery.connections.get.infiniteOptions({
       input: enabled ? listInput : skipToken,
       initialPageParam: undefined as string | undefined,
       getNextPageParam: (lastPage, _pages, cursor, cursors) => {
@@ -93,25 +89,27 @@ function ConnectionSession({
         // Repeated cursors must not fetch the same pages indefinitely.
         return next && next !== cursor && !cursors.includes(next) ? next : undefined
       },
-      queryKey: listKey,
       context,
       meta: { errorToast: false },
       staleTime: 0,
       gcTime: 0,
       retry: false,
     }),
-  )
-  const configuration = useQuery(
-    webAppQuery.connections.configuration.get.queryOptions({
+    queryKey: listKey,
+  })
+  const configurationOptions = queryOptions({
+    ...webAppQuery.connections.configuration.get.queryOptions({
       input: enabled ? configurationInput : skipToken,
-      queryKey: configurationKey,
       context,
       meta: { errorToast: false },
       staleTime: 0,
       gcTime: 0,
       retry: false,
     }),
-  )
+    queryKey: configurationKey,
+  })
+  const list = useInfiniteQuery(listOptions)
+  const configuration = useQuery(configurationOptions)
   const scope = JSON.stringify([
     address.kind,
     address.code,
@@ -228,16 +226,16 @@ function ConnectionSession({
           ? current.confirmedIds
           : [...current.confirmedIds, connection.id],
       }))
-      void queryClient.cancelQueries({ queryKey: listKey, exact: true })
+      void queryClient.cancelQueries({ queryKey: listOptions.queryKey, exact: true })
       queryClient.setQueryData(
         connectionDetailQueryKey(address, authSession, connection.id),
         connection,
       )
     },
     onConfigurationSaved: async (saved, assertCurrent) => {
-      await queryClient.cancelQueries({ queryKey: configurationKey, exact: true })
+      await queryClient.cancelQueries({ queryKey: configurationOptions.queryKey, exact: true })
       assertCurrent()
-      queryClient.setQueryData(configurationKey, saved)
+      queryClient.setQueryData(configurationOptions.queryKey, saved)
       updateDraft((current) => ({
         ...current,
         validationRevision: current.validationRevision + 1,
@@ -260,10 +258,10 @@ function ConnectionSession({
           ),
         },
       }))
-      void queryClient.cancelQueries({ queryKey: listKey, exact: true })
-      void queryClient.cancelQueries({ queryKey: configurationKey, exact: true })
-      queryClient.setQueryData<InfiniteData<EndUserConnectionListResponse>>(
-        listKey,
+      void queryClient.cancelQueries({ queryKey: listOptions.queryKey, exact: true })
+      void queryClient.cancelQueries({ queryKey: configurationOptions.queryKey, exact: true })
+      queryClient.setQueryData(
+        listOptions.queryKey,
         (current) =>
           current && {
             ...current,
@@ -273,8 +271,8 @@ function ConnectionSession({
             })),
           },
       )
-      queryClient.setQueryData<ConnectionConfigurationResponse>(
-        configurationKey,
+      queryClient.setQueryData(
+        configurationOptions.queryKey,
         (current) =>
           current && {
             ...current,
@@ -363,11 +361,14 @@ function ConnectionSession({
           if (list.isFetchNextPageError) void list.fetchNextPage()
           else void list.refetch()
           void configuration.refetch()
-          for (const connectionId of confirmedIds)
-            void queryClient.invalidateQueries({
-              queryKey: connectionDetailQueryKey(address, authSession, connectionId),
-              exact: true,
-            })
+          if (confirmedIds.length > 0)
+            void invalidateQueryKeys(
+              queryClient,
+              confirmedIds.map((connectionId) =>
+                connectionDetailQueryKey(address, authSession, connectionId),
+              ),
+              { exact: true },
+            )
         },
       }}
     >
@@ -384,11 +385,7 @@ export function WebAppConnectionsProvider({
   children,
 }: Props) {
   const entry = useWebAppEntry()
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
 
   return (
     <ConnectionSession

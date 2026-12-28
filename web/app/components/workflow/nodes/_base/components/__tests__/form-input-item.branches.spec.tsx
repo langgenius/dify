@@ -270,7 +270,7 @@ describe('FormInputItem selections', () => {
       schema: createSchema({ type: FormTypeEnum.object }),
       value: { field: { type: VarKindType.constant, value: '{"enabled":false}' } },
     })
-    await user.clear(screen.getByTestId('monaco-editor'))
+    await user.clear(await screen.findByTestId('monaco-editor'))
     await user.paste('{"enabled":true}')
 
     expect(screen.getByTestId('monaco-editor')).toHaveValue('{"enabled":true}')
