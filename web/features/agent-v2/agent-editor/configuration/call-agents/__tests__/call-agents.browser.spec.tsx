@@ -153,6 +153,40 @@ it.each([
   await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
 })
 
+it('keeps the selected source and search term when loading the next page of agents', async () => {
+  useDebounceClock()
+  const { add, picker, onAdd } = await setup()
+  await add.click()
+  await picker.getByRole('tab', { name: 'Dify' }).click()
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+  const next = {
+    ...publishedAgent,
+    target: { ...publishedAgent.target, id: '11111111-1111-4111-8111-111111111114' },
+    name: 'Market research',
+  }
+  const list = fake.console.agent.byAgentId.composer.callAgents.get
+  list
+    .mockReturnValueOnce({ items: [publishedAgent], has_more: true, can_connect_external: true })
+    .mockReturnValueOnce({ items: [next], has_more: false, can_connect_external: true })
+  const search = picker.getByRole('searchbox')
+  await search.fill('research')
+  await vi.advanceTimersByTimeAsync(300)
+  await picker.getByRole('button', { name: 'Load more' }).click()
+  await expect.element(picker.getByText(next.name)).toBeVisible()
+  expect(list).toHaveBeenLastCalledWith({
+    params: { agent_id: TEST_AGENT_ID },
+    query: { page: 2, limit: 10, keyword: 'research', kind: 'dify' },
+  })
+  await expect.element(search).toHaveValue('research')
+  await expect
+    .element(picker.getByRole('tab', { name: 'Dify' }))
+    .toHaveAttribute('aria-selected', 'true')
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+  await expect.element(picker.getByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+  await picker.getByText(next.name).click()
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(next.target)
+})
+
 it('centers a name without a role and keeps the External badge below its name', async () => {
   fake.console.agent.inviteOptions.get.mockReturnValueOnce({
     data: [],
