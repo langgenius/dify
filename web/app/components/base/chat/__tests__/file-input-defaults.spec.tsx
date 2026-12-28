@@ -4,9 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { noop } from 'es-toolkit/function'
 import { useEffect, useRef, useState } from 'react'
 import { InputVarType } from '@/app/components/workflow/types'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { AppSourceType } from '@/service/share'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import { createRouterTestRenderer } from '@/test/navigation'
 import { ChatWithHistoryContext, useChatWithHistoryContext } from '../chat-with-history/context'
@@ -129,21 +128,15 @@ function Conversation({
   )
 
   return surface === 'published' ? (
-    <ContextSelectorProvider
-      context={ChatWithHistoryContext}
-      value={{ ...historyDefaults, ...value }}
-    >
+    <ChatWithHistoryContext value={{ ...historyDefaults, ...value }}>
       {actions}
       <HistoryInputsForm collapsed={collapsed} setCollapsed={setCollapsed} />
-    </ContextSelectorProvider>
+    </ChatWithHistoryContext>
   ) : (
-    <ContextSelectorProvider
-      context={EmbeddedChatbotContext}
-      value={{ ...embeddedDefaults, ...value }}
-    >
+    <EmbeddedChatbotContext value={{ ...embeddedDefaults, ...value }}>
       {actions}
       <EmbeddedInputsForm collapsed={collapsed} setCollapsed={setCollapsed} />
-    </ContextSelectorProvider>
+    </EmbeddedChatbotContext>
   )
 }
 

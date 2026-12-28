@@ -1,7 +1,4 @@
-import type {
-  ConversationDetail,
-  ConversationMessageDetail,
-} from '@dify/contracts/api/console/apps/types.gen'
+import type { ConversationDetail } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { consoleClient } from '@/service/console'
@@ -20,10 +17,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
@@ -183,7 +178,7 @@ const createChatDetail = (overrides: Partial<ConversationDetail> = {}): Conversa
     },
     ...overrides,
   })
-const createCompletionDetail = (answer = 'Generated output'): ConversationMessageDetail =>
+const createCompletionDetail = (answer = 'Generated output') =>
   zConversationMessageDetail.parse({
     id: 'conversation-1',
     from_source: 'console',

@@ -6,7 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
-import { useChatContext } from '@/app/components/base/chat/chat/context'
+import { useChatConfigContext } from '@/app/components/base/chat/chat/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Markdown } from '@/app/components/base/markdown'
 import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
@@ -101,7 +101,7 @@ const GenerationItem = ({
   const [childFeedback, setChildFeedback] = useState<FeedbackType>({
     rating: null,
   })
-  const { config } = useChatContext()
+  const { config } = useChatConfigContext()
 
   const handleFeedback = async (childFeedback: FeedbackType) => {
     if (!childMessageId) return

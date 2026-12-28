@@ -85,6 +85,28 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
         'Use @langgenius/dify-ui/sheet for side panels. Reserve @langgenius/dify-ui/drawer for gesture-driven bottom sheets or mobile drawers, and add an inline suppression with a reason when gestures are required.',
     },
     {
+      name: 'es-toolkit',
+      message:
+        'Import from an es-toolkit category subpath (for example, `es-toolkit/array`, `es-toolkit/function`, `es-toolkit/object`, `es-toolkit/predicate`, `es-toolkit/string`) instead of the `es-toolkit` root barrel.',
+    },
+    {
+      name: 'es-toolkit/compat',
+      message:
+        'Import individual functions from `es-toolkit/compat/<fn>` (for example, `es-toolkit/compat/debounce` or `es-toolkit/compat/get`) instead of the `es-toolkit/compat` root barrel.',
+    },
+    ...[
+      'foxact/create-local-storage-state',
+      'foxact/create-session-storage-state',
+      'foxact/create-storage-hook',
+      'foxact/create-storage-state-factory',
+      'foxact/use-local-storage',
+      'foxact/use-session-storage',
+    ].map((name) => ({
+      name,
+      message:
+        'foxact writes its default value to storage on mount. Use createLocalStorageItem or createSessionStorageItem from @/utils/storage.',
+    })),
+    {
       name: 'next',
       message: 'web is a Vite SPA. Use react-router and React APIs instead of Next.js.',
     },
@@ -130,7 +152,7 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
   ],
 }
 
-/** Disallow importing `next-themes` directly outside `@/features/theme`. */
+/** Disallow importing `next-themes` in `web/`. */
 export const nextThemesRestrictedImport: RestrictedImportOptions = {
   paths: [
     {
@@ -247,7 +269,7 @@ const storageRestrictedGlobals: RestrictedGlobal[] = [
   {
     name: 'localStorage',
     message:
-      'Do not use localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
+      'Do not use localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
 ]
 
@@ -282,13 +304,13 @@ const storageRestrictedProperties: RestrictedProperty[] = [
     object: 'window',
     property: 'localStorage',
     message:
-      'Do not use window.localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
+      'Do not use window.localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
   {
     object: 'globalThis',
     property: 'localStorage',
     message:
-      'Do not use globalThis.localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
+      'Do not use globalThis.localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
 ]
 
@@ -421,21 +443,6 @@ export const handwrittenApiPreThemeOverrides = [
         serviceRelativeRestrictedImports,
         { patterns: [rawHttpImports] },
       ),
-    },
-  },
-  {
-    files: ['web/features/theme/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': restrictImports(webBaseRestrictedImports),
-    },
-  },
-  {
-    ...handwrittenApiScope,
-    files: ['web/features/theme/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': restrictImports(webBaseRestrictedImports, {
-        patterns: [rawHttpImports],
-      }),
     },
   },
 ] satisfies OxlintOverride[]

@@ -109,6 +109,8 @@
   "role.ownerOnly": "Chỉ chủ sở hữu mới có thể chuyển nhượng không gian làm việc.",
   "role.searchPlaceholder": "Tìm kiếm vai trò...",
   "role.tab": "Vai trò",
+  "role.upgradeTip.description": "Nâng cấp gói của bạn để tạo vai trò tùy chỉnh và cấu hình quyền không gian làm việc.",
+  "role.upgradeTip.title": "Nâng cấp để quản lý vai trò và quyền hạn",
   "role.workspaceRoles.description": "Tạo vai trò và xác định những gì mỗi vai trò có thể làm trong không gian làm việc này.",
   "role.workspaceRoles.title": "Vai trò không gian làm việc",
   "startFrom.permissionSet": "Bắt đầu từ bộ quyền có sẵn",

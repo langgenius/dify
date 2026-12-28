@@ -3,10 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { DatasourceType, PipelineInputVarType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import PipelineSettings from '../index'
@@ -17,9 +15,9 @@ const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 const mockRun = vi.fn()
 const mockLog = vi.fn()
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    select: (state: { dataset: { pipeline_id: string; doc_form: string } }) => unknown,
-  ) => select({ dataset: { pipeline_id: 'pipeline-123', doc_form: 'text_model' } }),
+  useDatasetDetailContext: () => ({
+    dataset: { pipeline_id: 'pipeline-123', doc_form: 'text_model' },
+  }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

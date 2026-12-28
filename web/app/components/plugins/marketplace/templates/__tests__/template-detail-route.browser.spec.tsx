@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { createBrowserRouter, RouterProvider, useLocation, useParams } from 'react-router'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { RoutePage } from '@/app/router-helpers'
+import { ParamBoundary } from '@/app/routes/helpers'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -77,7 +77,14 @@ async function startApp() {
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
   const router = createBrowserRouter([
-    { path: '/templates/*', element: <RoutePage component={CatalogPage} /> },
+    {
+      path: '/templates/*',
+      element: (
+        <ParamBoundary>
+          <CatalogPage />
+        </ParamBoundary>
+      ),
+    },
     { path: '/apps', loader: () => appsLoading.promise, element: <h1>Apps</h1> },
   ])
   onTestFinished(() => router.dispose())
@@ -215,6 +222,8 @@ it('keeps showing the template until its closing animation has finished', async 
   const dialog = screen.getByRole('dialog', { name: /Campaign planner/ })
   await expect.element(dialog).toBeVisible()
   const popup = dialog.element()
+  // getAnimations() is also empty before the opening transition starts.
+  await expect.element(dialog).not.toHaveAttribute('data-starting-style')
   await expect.poll(() => popup.getAnimations().length).toBe(0)
   const titlesWhileClosing: (string | undefined)[] = []
   popup.addEventListener('transitionstart', (event) => {

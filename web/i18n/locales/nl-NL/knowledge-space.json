@@ -177,7 +177,7 @@
   "processingTaskState.running": "Verwerking · {{progress}}%",
   "processingTaskState.succeeded": "Voltooid",
   "processingTaskState.superseded": "Vervangen",
-  "providerLabel": "Select a provider",
+  "providerLabel": "Provider",
   "providerLoadFailed": "Providers konden niet worden geladen",
   "quality": "Kwaliteit",
   "qualityPage.evaluation.evidenceUnavailable": "Deze historische bewijs passage is niet meer beschikbaar of u hebt geen toestemming meer om deze te bekijken.",
@@ -326,7 +326,7 @@
   "uploadFiles": "Bestanden uploaden",
   "uploadFilesDescription": "Voeg bestanden toe vanaf uw computer — ze worden geïndexeerd zodra u de Agent-kennisbank maakt.",
   "view.agent": "Agent",
-  "view.beta": "Beta",
+  "view.beta": "Bèta",
   "view.classic": "Klassiek",
   "viewLabel": "Kennisweergave",
   "websiteCrawl": "Websitecrawl"

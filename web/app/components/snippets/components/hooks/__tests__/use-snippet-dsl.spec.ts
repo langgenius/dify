@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { toast } from '@/app/notifications'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { downloadBlob } from '@/utils/download'
 import { useSnippetDSL } from '../use-snippet-dsl'
 

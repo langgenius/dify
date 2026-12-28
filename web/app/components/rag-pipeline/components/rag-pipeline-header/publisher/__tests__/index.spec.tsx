@@ -120,7 +120,6 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-const DatasetProvider = DatasetDetailContext.Provider
 const icon = { icon_type: 'emoji' as const, icon: '📚', icon_background: '#fff', icon_url: '' }
 const datasetListKey = consoleQuery.datasets.get.key()
 const templateListKey = consoleQuery.rag.pipeline.templates.get.queryKey({
@@ -227,7 +226,7 @@ function renderPipeline({
   const onUrlUpdate = vi.fn()
   const view = renderWorkflowComponent(
     <NuqsTestingAdapter onUrlUpdate={onUrlUpdate}>
-      <DatasetProvider value={{ dataset }}>
+      <DatasetDetailContext value={{ dataset }}>
         <EventEmitterContextProvider>
           <WorkflowWithDefaultContext nodes={pipelineNodes} edges={initialGraph.edges}>
             <RagPipelineMain
@@ -238,7 +237,7 @@ function renderPipeline({
           </WorkflowWithDefaultContext>
           {withToaster && <AppToaster timeout={0} />}
         </EventEmitterContextProvider>
-      </DatasetProvider>
+      </DatasetDetailContext>
     </NuqsTestingAdapter>,
     {
       queryClient,

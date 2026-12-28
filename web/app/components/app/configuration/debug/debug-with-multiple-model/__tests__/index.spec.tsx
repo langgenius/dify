@@ -3,10 +3,6 @@ import type { consoleClient } from '@/service/console'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import {
-  appConfigurationToastManager,
-  toast as configurationToast,
-} from '@/app/components/app/configuration/toast'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createFeaturesStore } from '@/app/components/base/features/store'
 import { toast } from '@/app/notifications'
@@ -14,17 +10,14 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
@@ -146,7 +139,7 @@ function setup({
   })
   renderWithConsoleQuery(
     <NuqsTestingAdapter>
-      <ContextSelectorProvider context={ConfigContext} value={config}>
+      <ConfigContext value={config}>
         <FeaturesProvider features={{ ...createFeaturesStore().getState().features, ...features }}>
           <EventEmitterContextProvider>
             <Restart />
@@ -158,10 +151,9 @@ function setup({
               checkCanSend={checkCanSend}
             />
             <AppToaster />
-            <AppToaster toastManager={appConfigurationToastManager} />
           </EventEmitterContextProvider>
         </FeaturesProvider>
-      </ContextSelectorProvider>
+      </ConfigContext>
     </NuqsTestingAdapter>,
     { queryClient },
   )
@@ -195,7 +187,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   toast.dismiss()
-  configurationToast.dismiss()
 })
 
 it('sends one question to both configured models and keeps their streamed answers and conversations separate', async () => {
@@ -379,11 +370,12 @@ it.each([true, false])(
   },
 )
 
-it('shows a model transport error while another model continues answering', async () => {
+it('keeps another model answering when one model transport fails', async () => {
   const user = setup()
   await send(user)
+  expect(api.stream.mock.calls[0]?.[2]?.onNotifyError).toBeUndefined()
   await act(async () => {
-    api.stream.mock.calls[0]?.[2]?.onNotifyError?.('Model is unavailable')
+    api.stream.mock.calls[0]?.[2]?.onError?.('Model is unavailable')
     api.stream.mock.calls[1]?.[2]?.onData?.('The other model answered', true, {
       messageId: 'answer-2',
       conversationId: 'conversation-2',
@@ -391,6 +383,5 @@ it('shows a model transport error while another model continues answering', asyn
     })
     await api.stream.mock.calls[1]?.[2]?.onCompleted?.()
   })
-  expect(await screen.findByText('Model is unavailable')).toBeVisible()
   expect(screen.getByText('The other model answered')).toBeVisible()
 })

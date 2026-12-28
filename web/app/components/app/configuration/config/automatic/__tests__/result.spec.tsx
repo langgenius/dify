@@ -1,11 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { toast } from '@/app/components/app/configuration/toast'
+import { toast } from '@/app/notifications'
 import Result from '../result'
 import { GeneratorType } from '../types'
 
-vi.mock('@/app/components/app/configuration/toast', () => ({
+vi.mock('@/app/notifications', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock('@/app/components/workflow/nodes/_base/hooks/use-available-var-list', () => ({

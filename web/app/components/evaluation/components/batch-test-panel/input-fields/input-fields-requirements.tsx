@@ -31,11 +31,11 @@ const InputFieldRequirementRow = ({
       <div className="flex min-w-0 items-center">
         <div
           id={labelId}
-          className="min-w-0 rounded px-1 py-0.5 system-xs-medium break-words text-text-tertiary"
+          className="min-w-0 rounded px-1 py-0.5 system-xs-medium wrap-break-word text-text-tertiary"
         >
           {field.name}
         </div>
-        <div className="shrink-0 text-[10px] leading-3 text-text-quaternary">{field.type}</div>
+        <div className="shrink-0 text-2xs leading-3 text-text-quaternary">{field.type}</div>
       </div>
       <Infotip>
         <InfotipTrigger aria-labelledby={labelId} />

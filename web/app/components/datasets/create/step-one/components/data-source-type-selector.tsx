@@ -1,6 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ENABLE_WEBSITE_FIRECRAWL,
@@ -61,14 +61,11 @@ function DataSourceTypeSelector({
   const isWebEnabled =
     ENABLE_WEBSITE_FIRECRAWL || ENABLE_WEBSITE_JINAREADER || ENABLE_WEBSITE_WATERCRAWL
 
-  const handleTypeChange = useCallback(
-    (type: DataSourceType) => {
-      if (disabled) return
-      onChange(type)
-      onClearPreviews(type)
-    },
-    [disabled, onChange, onClearPreviews],
-  )
+  const handleTypeChange = (type: DataSourceType) => {
+    if (disabled) return
+    onChange(type)
+    onClearPreviews(type)
+  }
 
   const visibleOptions = useMemo(
     () =>

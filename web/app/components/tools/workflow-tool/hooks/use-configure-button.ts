@@ -9,7 +9,7 @@ import type {
 import type { InputVar } from '@/app/components/workflow/types'
 import type { PublishWorkflowParams } from '@/types/workflow'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { selectWorkflowToolDetail } from '@/app/components/tools/utils/query-select'
 import {
@@ -133,13 +133,9 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
 
   // Data fetching via React Query
   const queryClient = useQueryClient()
-  const detailQueryKey = useMemo(
-    () =>
-      consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
-        input: { query: { workflow_app_id: workflowAppId } },
-      }),
-    [workflowAppId],
-  )
+  const detailQueryKey = consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
+    input: { query: { workflow_app_id: workflowAppId } },
+  })
   const { data: detail, isLoading } = useQuery(
     consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryOptions({
       input:
@@ -167,8 +163,11 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
     if (enabled && detailNeedUpdate) void invalidateQueryKeys(queryClient, [detailQueryKey])
   }, [detailNeedUpdate, detailQueryKey, enabled, queryClient])
 
+  // Replaces a read already under way, which may predate the latest change.
+  const refreshDetail = () => void invalidateQueryKeys(queryClient, [detailQueryKey])
+
   // Computed values
-  const outdated = useMemo(() => isParametersOutdated(detail, inputs), [detail, inputs])
+  const outdated = isParametersOutdated(detail, inputs)
 
   const createPayload = {
     icon,
@@ -227,6 +226,7 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
   return {
     isLoading,
     outdated,
+    refreshDetail,
     isSaving: creation.isPending || update.isPending,
     createPayload,
     getUpdatePayload,

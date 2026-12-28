@@ -70,7 +70,6 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
 
   const intentHandlers = usePrefetchOnIntent({
     href,
-    enabled: !isPreviewOnly && Boolean(app.id),
     getQueries: () => [
       consoleQuery.apps.byAppId.get.queryOptions({
         input: { params: { app_id: app.id } },
@@ -137,10 +136,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
     <ContinueWorkCard>
       <Link
         to={href}
-        onPointerEnter={intentHandlers.onPointerEnter}
-        onPointerLeave={intentHandlers.onPointerLeave}
-        onFocus={intentHandlers.onFocus}
-        onBlur={intentHandlers.onBlur}
+        {...intentHandlers}
         aria-labelledby={`${appNameId} ${appModeId}`}
         aria-describedby={appMetadataId}
         className="absolute inset-0 z-10 touch-manipulation rounded-xl outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"

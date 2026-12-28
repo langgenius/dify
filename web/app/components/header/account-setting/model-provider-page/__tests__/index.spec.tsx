@@ -19,10 +19,8 @@ import {
   createModelCatalogFixture,
   createModelCreditsFixture,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlState,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlState } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import {

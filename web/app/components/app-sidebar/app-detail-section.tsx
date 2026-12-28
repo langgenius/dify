@@ -279,7 +279,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
               ['owner', 'admin', 'editor'].includes(workspaceSummary.role)))
         return [
           consoleQuery.apps.byAppId.server.get.queryOptions({ input }),
-          ...(isWorkflowApp && systemFeatures.deployment_edition === 'ENTERPRISE'
+          ...(isWorkflowApp && permissionContext.appDeployEnabled
             ? [deploymentService.listAppEnvironments.queryOptions({ input })]
             : []),
           ...(isWorkflowApp && canReadWorkflow ? [appWorkflowQueryOptions(resolvedAppId)] : []),

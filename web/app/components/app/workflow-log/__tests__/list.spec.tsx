@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { APP_PAGE_LIMIT } from '@/config'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import WorkflowAppLogList from '../list'
@@ -41,6 +41,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': () => ({ status: 'not_collected' }),
+      'apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get': () => ({
+        data: [],
+      }),
     }),
   }
 })

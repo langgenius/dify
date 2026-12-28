@@ -2,7 +2,7 @@ import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import DetailPanel from '../detail'
 import { createLogRun } from './run-fixture'
@@ -26,6 +26,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': () => ({ status: 'not_collected' }),
+      'apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get': () => ({
+        data: [],
+      }),
     }),
   }
 })

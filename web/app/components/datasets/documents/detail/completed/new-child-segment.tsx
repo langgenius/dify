@@ -5,7 +5,8 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { useMutation } from '@tanstack/react-query'
-import { memo, useRef, useState } from 'react'
+import { noop } from 'es-toolkit/function'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from '@/app/notifications'
@@ -18,13 +19,14 @@ import AddAnother from './common/add-another'
 import ChunkContent from './common/chunk-content'
 import Dot from './common/dot'
 import { SegmentIndexTag } from './common/segment-index-tag'
-import { useSegmentListContext } from './segment-list-context'
 
 type NewChildSegmentModalProps = {
   chunkId: string
   onCancel: () => void
   onSave: (ChildChunk?: ChildChunkResponse) => void
   viewNewlyAddedChildChunk?: () => void
+  fullScreen?: boolean
+  onToggleFullScreen?: () => void
 }
 
 const NewChildSegmentModal = ({
@@ -32,6 +34,8 @@ const NewChildSegmentModal = ({
   onCancel,
   onSave,
   viewNewlyAddedChildChunk,
+  fullScreen = false,
+  onToggleFullScreen = noop,
 }: NewChildSegmentModalProps) => {
   const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
@@ -39,9 +43,7 @@ const NewChildSegmentModal = ({
   const { datasetId = '', documentId = '' } = useParams<{ datasetId: string; documentId: string }>()
   const [loading, setLoading] = useState(false)
   const [addAnother, setAddAnother] = useState(true)
-  const fullScreen = useSegmentListContext((s) => s.fullScreen)
-  const toggleFullScreen = useSegmentListContext((s) => s.toggleFullScreen)
-  const parentMode = useDocumentContext((s) => s.parentMode)
+  const { parentMode } = useDocumentContext()
 
   const isFullDocMode = parentMode === 'full-doc'
 
@@ -146,7 +148,7 @@ const NewChildSegmentModal = ({
             })}
             size="lg"
             className="me-1"
-            onClick={toggleFullScreen}
+            onClick={onToggleFullScreen}
           >
             <span
               aria-hidden="true"
@@ -202,4 +204,4 @@ const NewChildSegmentModal = ({
   )
 }
 
-export default memo(NewChildSegmentModal)
+export default NewChildSegmentModal

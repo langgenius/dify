@@ -9,7 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { memo } from 'react'
 
 type Item<T extends string | number = string> = {
   value: T
@@ -120,4 +119,4 @@ const TypeSelector = <T extends string | number = string>({
     </Select>
   )
 }
-export default memo(TypeSelector) as typeof TypeSelector
+export default TypeSelector

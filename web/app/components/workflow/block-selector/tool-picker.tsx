@@ -61,9 +61,8 @@ export function ToolPickerContent({
       select: selectToolsWithProvider,
     }),
   )
-  const installedPluginIds = useMemo(
-    () => new Set(buildInTools?.map((provider) => provider.plugin_id || provider.id)),
-    [buildInTools],
+  const installedPluginIds = new Set(
+    buildInTools?.map((provider) => provider.plugin_id || provider.id),
   )
   const shouldFetchCustomTools = scope !== 'plugins' && scope !== 'workflow'
   const { data: customTools } = useQuery(

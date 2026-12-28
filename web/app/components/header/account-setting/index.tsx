@@ -150,6 +150,12 @@ function AccountSettingContent({
       activeIcon: <span className={cn('i-ri-group-2-fill', iconClassName)} />,
     },
     {
+      key: ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS,
+      name: t(($) => $['settings.rolesAndPermissions'], { ns: 'navigation' }),
+      icon: <span className={cn('i-ri-shield-user-line', iconClassName)} />,
+      activeIcon: <span className={cn('i-ri-shield-user-fill', iconClassName)} />,
+    },
+    {
       key: ACCOUNT_SETTING_TAB.IM_PLATFORM,
       name: t(($) => $['imPlatform.title'], { ns: 'contacts' }),
       description: t(($) => $['imPlatform.description'], { ns: 'contacts' }),
@@ -165,12 +171,6 @@ function AccountSettingContent({
       name: t(($) => $['settings.ipPolicies'], { ns: 'common' }),
       icon: <span className={cn('i-ri-shield-keyhole-line', iconClassName)} />,
       activeIcon: <span className={cn('i-ri-shield-keyhole-fill', iconClassName)} />,
-    },
-    {
-      key: ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS,
-      name: t(($) => $['settings.rolesAndPermissions'], { ns: 'navigation' }),
-      icon: <span className={cn('i-ri-shield-user-line', iconClassName)} />,
-      activeIcon: <span className={cn('i-ri-shield-user-fill', iconClassName)} />,
     },
     {
       key: ACCOUNT_SETTING_TAB.ACCESS_TOKEN,
@@ -218,11 +218,11 @@ function AccountSettingContent({
     const visibleTabs: AccountSettingTab[] = []
 
     visibleTabs.push(ACCOUNT_SETTING_TAB.MEMBERS)
+    if (canManageWorkspaceRoles) visibleTabs.push(ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS)
+
     if (canViewIpPolicies) visibleTabs.push(ACCOUNT_SETTING_TAB.IP_POLICIES)
 
     if (canViewContactsImPlatform) visibleTabs.push(ACCOUNT_SETTING_TAB.IM_PLATFORM)
-
-    if (canManageWorkspaceRoles) visibleTabs.push(ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS)
 
     if (canViewAccessTokens) visibleTabs.push(ACCOUNT_SETTING_TAB.ACCESS_TOKEN)
 

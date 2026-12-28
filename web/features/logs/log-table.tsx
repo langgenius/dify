@@ -122,19 +122,30 @@ export function LogCellText({ value, className }: LogCellTextProps) {
 type LogTitleButtonProps = {
   value: LogCellTextProps['value']
   fallbackId: string
+  indicator?: { label: string; icon: ReactNode }
   render: ReactElement
   className?: string
 }
 
-export function LogTitleButton({ value, fallbackId, render, className }: LogTitleButtonProps) {
+export function LogTitleButton({
+  value,
+  fallbackId,
+  indicator,
+  render,
+  className,
+}: LogTitleButtonProps) {
   const missing = value == null || value === ''
   return (
-    <Tooltip disabled={missing} onOpenChange={showOnlyWhenTruncated}>
+    <Tooltip
+      disabled={missing && !indicator}
+      onOpenChange={indicator ? undefined : showOnlyWhenTruncated}
+    >
       <TooltipTrigger
         {...logDetailTriggerProps}
         render={render}
         className={cn(
           'block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary',
+          indicator && 'flex items-center gap-1.5',
           !missing && className,
         )}
       >
@@ -143,11 +154,15 @@ export function LogTitleButton({ value, fallbackId, render, className }: LogTitl
             <LogCellPlaceholder />
             <span className="sr-only"> {fallbackId}</span>
           </>
+        ) : indicator ? (
+          <span className="truncate">{value}</span>
         ) : (
           value
         )}
+        {indicator?.icon}
       </TooltipTrigger>
       <TooltipContent>
+        {indicator && indicator.label !== value && <div>{indicator.label}</div>}
         <div className="max-h-[50dvh] overflow-y-auto wrap-anywhere">{value}</div>
       </TooltipContent>
     </Tooltip>

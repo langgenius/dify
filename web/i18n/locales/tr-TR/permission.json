@@ -109,6 +109,8 @@
   "role.ownerOnly": "Çalışma alanını yalnızca sahibi devredebilir.",
   "role.searchPlaceholder": "Rolleri ara...",
   "role.tab": "Roller",
+  "role.upgradeTip.description": "Özel roller oluşturmak ve çalışma alanı izinlerini yapılandırmak için planınızı yükseltin.",
+  "role.upgradeTip.title": "Rolleri ve izinleri yönetmek için yükseltin",
   "role.workspaceRoles.description": "Roller oluşturun ve bu çalışma alanında her rolün ne yapabileceğini tanımlayın.",
   "role.workspaceRoles.title": "Çalışma Alanı Rolleri",
   "startFrom.permissionSet": "Mevcut bir kümeden başla",

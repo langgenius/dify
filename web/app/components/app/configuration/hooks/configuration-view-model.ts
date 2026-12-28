@@ -11,7 +11,7 @@ import type ModelParameterModal from '@/app/components/header/account-setting/mo
 import type ConfigContext from '@/context/debug-configuration'
 import type { ModelConfig, PromptVariable } from '@/models/debug'
 
-export type DebugConfigurationValue = ComponentProps<typeof ConfigContext.Provider>['value']
+export type DebugConfigurationValue = ComponentProps<typeof ConfigContext>['value']
 
 export type ConfigurationViewModel = {
   appPublisherProps: ComponentProps<typeof AppPublisher>

@@ -10,7 +10,7 @@ import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { SelectorParam, TFunction } from 'i18next'
 import type { GeneratedGraph } from './types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import type { CompletionParams, ModelModeType } from '@/types/app'
+import type { CompletionParams, Model, ModelModeType } from '@/types/app'
 import { zWorkflowGraph } from '@dify/contracts/api/console/workflow-generate/zod.gen'
 import {
   AlertDialog,
@@ -44,6 +44,7 @@ import { consoleClient } from '@/service/console'
 import { generateWorkflow, generateWorkflowStream } from '@/service/workflow-generator'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
+import { useStorageValue } from '@/utils/storage'
 import {
   applyToCurrentApp,
   applyToNewApp,
@@ -53,11 +54,7 @@ import {
 import ExamplePrompts from './example-prompts'
 import GenerationPlan from './generation-plan'
 import { diffGraphs } from './graph-diff'
-import {
-  EMPTY_WORKFLOW_GENERATOR_MODEL,
-  useWorkflowGeneratorLastInstruction,
-  useWorkflowGeneratorModel,
-} from './storage'
+import { workflowGeneratorLastInstructionStorage, workflowGeneratorModelStorage } from './storage'
 import { useWorkflowGeneratorStore } from './store'
 import useGenGraph from './use-gen-graph'
 
@@ -169,53 +166,46 @@ function WorkflowGeneratorModal() {
 
   const isRefine = intent === 'refine' && !!currentAppId
 
-  const [model, setModel] = useWorkflowGeneratorModel()
-
+  const storedModel = useStorageValue(workflowGeneratorModelStorage)
   const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
 
-  // Hydrate model from defaultModel once it loads (async). We deliberately set state
-  // from an effect here because defaultModel only resolves after the workspace's model
-  // catalogue fetch completes.
-  useEffect(() => {
-    if (defaultModel && !model.name) {
-      setModel((prev) => ({
-        ...(prev ?? EMPTY_WORKFLOW_GENERATOR_MODEL),
-        name: defaultModel.model,
-        provider: defaultModel.provider.provider,
-      }))
-    }
-  }, [defaultModel, model.name, setModel])
+  // Until the user picks a model, follow the workspace default without storing it.
+  const resolveModel = (stored: Model): Model =>
+    stored.name || !defaultModel
+      ? stored
+      : { ...stored, name: defaultModel.model, provider: defaultModel.provider.provider }
+  const model = resolveModel(storedModel)
 
-  const handleModelChange = useCallback(
-    (newValue: { modelId: string; provider: string; mode?: string; features?: string[] }) => {
-      setModel((prev) => ({
-        ...(prev ?? EMPTY_WORKFLOW_GENERATOR_MODEL),
-        provider: newValue.provider,
-        name: newValue.modelId,
-        mode: newValue.mode as ModelModeType,
-      }))
-    },
-    [setModel],
-  )
+  const handleModelChange = (newValue: {
+    modelId: string
+    provider: string
+    mode?: string
+    features?: string[]
+  }) => {
+    workflowGeneratorModelStorage.set((stored) => ({
+      ...stored,
+      provider: newValue.provider,
+      name: newValue.modelId,
+      mode: newValue.mode as ModelModeType,
+    }))
+  }
 
-  const handleCompletionParamsChange = useCallback(
-    (newParams: FormValue) => {
-      setModel((prev) => ({
-        ...(prev ?? EMPTY_WORKFLOW_GENERATOR_MODEL),
-        completion_params: newParams as CompletionParams,
-      }))
-    },
-    [setModel],
-  )
+  const handleCompletionParamsChange = (newParams: FormValue) => {
+    workflowGeneratorModelStorage.set((stored) => ({
+      ...resolveModel(stored),
+      completion_params: newParams as CompletionParams,
+    }))
+  }
 
-  const [lastInstruction, setLastInstruction] = useWorkflowGeneratorLastInstruction()
   // Seed from the palette's inline-captured instruction, else the last instruction
   // generated from (persisted across opens). Captured at mount only — the modal
   // remounts on each open, so this is just the initial value.
   const instructionRef = useRef<HTMLTextAreaElement>(null)
-  const [instruction, setInstruction] = useState(initialInstruction || lastInstruction || '')
+  const [instruction, setInstruction] = useState(
+    () => initialInstruction || workflowGeneratorLastInstructionStorage.get(),
+  )
   // Planner result, streamed ahead of the graph (null until it lands).
   const [plan, setPlan] = useState<WorkflowGeneratePlanEventResponse | null>(null)
   // Structured generation errors (validation / model). Drives the actionable
@@ -256,7 +246,7 @@ function WorkflowGeneratorModal() {
   // (e.g. open the same modal from a different Studio in another tab) we
   // hide the "Apply to current" button so the wrong-mode graph never lands
   // in the wrong Studio. Captured at Generate time, not Apply time.
-  const generatedModeRef = useRef<typeof mode | null>(null)
+  const [generatedMode, setGeneratedMode] = useState<typeof mode | null>(null)
 
   const abortInFlight = useCallback(() => {
     if (abortRef.current) {
@@ -327,8 +317,8 @@ function WorkflowGeneratorModal() {
     // Cancel any previous in-flight request (double-click guard).
     abortInFlight()
 
-    generatedModeRef.current = mode
-    setLastInstruction(instruction)
+    setGeneratedMode(mode)
+    workflowGeneratorLastInstructionStorage.set(instruction)
     setGenError(null)
     setPlan(null)
     setIsLoading(true)
@@ -443,7 +433,6 @@ function WorkflowGeneratorModal() {
   // ran in this same mode — otherwise the user switched tabs mid-flight
   // and we'd be writing a workflow graph into a chatflow draft (or vice
   // versa). Falls back to "Create new app" only.
-  const generatedMode = generatedModeRef.current
   const generatedModeMatches = generatedMode === null || generatedMode === mode
   const canApplyToCurrent = !!currentAppId && currentAppMode === mode && generatedModeMatches
 

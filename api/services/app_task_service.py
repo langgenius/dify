@@ -11,7 +11,6 @@ from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
 
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import send_abort_command, set_app_task_stop_flag
@@ -19,9 +18,9 @@ from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
+from core.db.session_factory import get_session_maker
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from enums.creator import CreatorUserRole
-from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
 from libs.datetime_utils import to_utc_timestamp
@@ -36,6 +35,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     WorkflowTaskOwnerMismatchError,
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.agent_calls.contracts import PrincipalKind
 from services.file_adapters import build_file_service
 
 logger = logging.getLogger(__name__)
@@ -202,7 +202,7 @@ class AppTaskService:
         owner: tuple[CreatorUserRole, str] | None,
         redis: RedisClientWrapper,
     ) -> WorkflowStopOutcome:
-        repository = DifyAPISQLAlchemyWorkflowRunRepository(sessionmaker(bind=db.engine))
+        repository = DifyAPISQLAlchemyWorkflowRunRepository(get_session_maker())
         run = repository.get_workflow_run_by_id_and_tenant_id(tenant_id, run_id)
         if run is None:
             return WorkflowStopOutcome.NOT_FOUND
@@ -250,7 +250,7 @@ class AppTaskService:
         Omitted Redis uses the compatibility transport; injected callers supply theirs.
         """
         task_id = AppTaskService._parse_task_id(task_id)
-        repository = DifyAPISQLAlchemyWorkflowRunRepository(sessionmaker(bind=db.engine))
+        repository = DifyAPISQLAlchemyWorkflowRunRepository(get_session_maker())
         try:
             run = repository.stop_paused_workflow_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id, owner=owner)
             if run is None:
@@ -276,7 +276,16 @@ class AppTaskService:
         app_mode: AppMode,
         redis: RedisClientWrapper | None,
     ) -> bool:
-        if run is not None and run.status == WorkflowExecutionStatus.RUNNING:
+        if run is None:
+            return False
+        # The durable Workflow stop already verified app and caller. Close the
+        # exact run's delegate tree even if the graph worker is paused or gone.
+        from extensions.ext_application_services import application_agent_call_launch
+
+        launch = application_agent_call_launch()
+        if launch is not None:
+            launch.close_workflow_run(tenant_id=tenant_id, app_id=app_id, workflow_run_id=run.id)
+        if run.status == WorkflowExecutionStatus.RUNNING:
             # Resume has claimed the pause, but may not have opened its queue.
             # The repository has already checked the complete app/user owner.
             AppTaskControlService(
@@ -284,9 +293,6 @@ class AppTaskService:
             ).stop_workflow_task_no_user_check(task_id=task_id)
             AppTaskService._cancel_stopped_external_agents(tenant_id=tenant_id, app_id=app_id, workflow_run_id=run.id)
             return True
-        if run is None:
-            return False
-
         AppTaskService._persist_stopped_history(run)
 
         # The paused engine cannot execute its terminal Workspace layer. Keep
@@ -352,7 +358,7 @@ class AppTaskService:
         user = Account(name="", email="") if run.created_by_role == CreatorUserRole.ACCOUNT else EndUser()
         user.id = run.created_by
         repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
-            session_factory=sessionmaker(bind=db.engine),
+            session_factory=get_session_maker(),
             tenant_id=run.tenant_id,
             user=user,
             app_id=run.app_id,
@@ -377,7 +383,7 @@ class AppTaskService:
                 finished_at=run.finished_at,
             )
         )
-        factory = sessionmaker(bind=db.engine)
+        factory = get_session_maker()
         with factory() as session:
             scopes = session.execute(
                 select(WorkflowNodeExecutionModel.app_id, WorkflowNodeExecutionModel.triggered_from)
@@ -437,8 +443,20 @@ class AppTaskService:
                 owner=(role, user_id),
             )
             return
-        AppTaskControlService(redis_client=redis_client).stop_task(
+        accepted = AppTaskControlService(redis_client=redis_client).stop_task(
             task_id=task_id,
             invoke_from=invoke_from,
             user_id=user_id,
         )
+        if accepted and app_mode == AppMode.AGENT:
+            from extensions.ext_application_services import application_agent_call_launch
+
+            launch = application_agent_call_launch()
+            if launch is not None:
+                launch.close_app_task(
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    task_id=task_id,
+                    principal_kind=PrincipalKind.ACCOUNT if invoke_from.runs_as_account() else PrincipalKind.END_USER,
+                    principal_id=user_id,
+                )

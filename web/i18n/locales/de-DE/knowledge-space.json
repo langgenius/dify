@@ -85,7 +85,7 @@
   "agents.tokenName": "Token-Name",
   "agents.tokenNamePlaceholder": "z. B. Lokale Entwicklung",
   "agents.unavailable": "Agent-Verbindungen sind in dieser Bereitstellung nicht verfügbar.",
-  "agents.workspace": "Workspace",
+  "agents.workspace": "Arbeitsbereich",
   "agents.workspaceChangedDescription": "Laden Sie diese Seite neu, um zu prüfen, welchen Workspace der Agent verwenden wird.",
   "agents.workspaceChangedTitle": "Ihr Workspace hat sich geändert",
   "agents.workspaceDisabled": "Agent-Verbindungen sind für diesen Workspace deaktiviert. Bestehende Verbindungen funktionieren erst wieder, wenn diese Einstellung erneut aktiviert wird.",

@@ -745,6 +745,27 @@ it.each(['trigger', 'provider'] as const)(
   },
 )
 
+it('keeps the retry of a marketplace URL on screen and focused until it has an answer', async () => {
+  const user = userEvent.setup()
+  const again = createDeferred<Awaited<ReturnType<typeof api.permission>>>()
+  api.permission.mockRejectedValueOnce(new Error('Unavailable')).mockReturnValueOnce(again.promise)
+  renderPage({
+    props: { section: 'trigger' },
+    rbacEnabled: false,
+    searchParams: { 'package-ids': JSON.stringify(['test/trigger:1.0.0@package']) },
+  })
+  const retry = await screen.findByRole('button', { name: 'common.operation.retry' })
+  await user.click(retry)
+  await waitFor(() => expect(api.permission).toHaveBeenCalledTimes(2))
+  expect(screen.getByRole('alert')).toBeInTheDocument()
+  expect(retry).toHaveFocus()
+  expect(retry).toHaveAttribute('aria-disabled', 'true')
+
+  await act(async () => again.reject(new Error('Unavailable')))
+  expect(screen.getByRole('alert')).toBeInTheDocument()
+  expect(retry).toHaveFocus()
+})
+
 it('keeps a marketplace URL when the role that decides on it fails to load', async () => {
   const user = userEvent.setup()
   api.permission.mockResolvedValue({ install_permission: 'admins', debug_permission: 'everyone' })

@@ -1,11 +1,12 @@
+import asyncio
 import hashlib
 import itertools
 import json
 from collections.abc import Callable, Iterator
-from dataclasses import replace
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import cast, override
+from typing import Never, cast, override
 from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
@@ -14,6 +15,8 @@ from dify_agent.protocol import (
     DIFY_AGENT_OUTPUT_LAYER_ID,
     CancelRunRequest,
     CancelRunResponse,
+    CreateExecutionBindingRequest,
+    CreateExecutionBindingResponse,
     CreateRunRequest,
     CreateRunResponse,
     PydanticAIStreamRunEvent,
@@ -22,12 +25,15 @@ from dify_agent.protocol import (
     RunEvent,
     RunFailedEvent,
     RunFailedEventData,
+    RunLayerSpec,
     RunStartedEvent,
     RunSucceededEvent,
     RunSucceededEventData,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
+from dify_agent.runtime_backend.e2b import E2BExecutionBindingBackend, E2BSDKControlPlane
+from dify_agent.runtime_backend.protocols import ExecutionBindingCreateSpec
 from pydantic import JsonValue
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
@@ -39,8 +45,10 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.agent_call_launch import AgentCallLaunch
 from clients.agent_backend import (
     AgentBackendInternalEventType,
     AgentBackendRunCancelledInternalEvent,
@@ -54,14 +62,22 @@ from clients.agent_backend import (
 from configs import dify_config
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
+from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
+from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.llm.model_access import ModelRuntimeProfile
+from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.file_reference import build_file_reference
 from core.workflow.node_execution_process_data import AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY
 from core.workflow.nodes.agent_v2 import DifyAgentNode, tool_activity
+from core.workflow.nodes.agent_v2 import session_store as session_module
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
+from core.workflow.nodes.agent_v2.file_tenant_validator import AgentOutputFileTenantValidator
 from core.workflow.nodes.agent_v2.output_adapter import STREAM_EXHAUSTED_ERROR, WorkflowAgentOutputAdapter
+from core.workflow.nodes.agent_v2.output_file_access import WorkflowOutputFileAuthority
+from core.workflow.nodes.agent_v2.output_file_rebacker import reback_tool_file_output
+from core.workflow.nodes.agent_v2.output_type_checker import FileTenantValidator
 from core.workflow.nodes.agent_v2.runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
     WorkflowAgentRuntimeRequest,
@@ -71,7 +87,15 @@ from core.workflow.nodes.agent_v2.session_store import (
     StoredWorkflowAgentSession,
     WorkflowAgentSessionScope,
     WorkflowAgentWorkspaceStore,
+    resolve_workflow_agent_workspace_owner_scope,
 )
+from core.workflow.nodes.agent_v2.workspace_retirement_layer import WorkflowAgentWorkspaceRetirementLayer
+from core.workflow.system_variables import build_system_variables
+from enums.creator import CreatorUserRole
+from extensions.ext_storage import storage
+from graphon.engine.command import InMemoryChannel
+from graphon.engine_events import GraphRunPartialSucceededEvent, GraphRunPausedEvent
+from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorHandleMode,
@@ -82,8 +106,8 @@ from graphon.enums import (
 )
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
-from graphon.node_events import StreamChunkEvent, StreamCompletedEvent
-from graphon.runtime import InitParams, RuntimeState
+from graphon.node_events import NodeRunResult, StreamChunkEvent, StreamCompletedEvent
+from graphon.runtime import InitParams, ReadOnlyRuntimeStateWrapper, RuntimeState
 from graphon.runtime.container_state import (
     FrameRuntimeData,
     IterationFrameState,
@@ -97,18 +121,45 @@ from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegm
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
+    AgentHomeSnapshot,
     AgentScope,
     AgentSource,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from models.agent_call import AgentCall, AgentCallParentRun
 from models.agent_config_entities import (
     AgentSoulConfig,
     AgentSoulModelConfig,
     DeclaredOutputType,
     WorkflowNodeJobConfig,
 )
+from models.tools import ToolFile
+from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
+from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
+from services.agent_calls.contracts import (
+    AdmissionRequest,
+    CallStatus,
+    MessageKind,
+    ParentRegistration,
+    ParentScope,
+    ParentSurface,
+    PolicyDecision,
+    PrincipalKind,
+    QueuedCall,
+    Target,
+    TargetKind,
+    TerminalResult,
+)
+from services.agent_calls.files import RunFileOwner
+from services.agent_calls.logs import AgentCallLogs, CallLogDetail
+from services.agent_calls.service import AgentCallService
+from tasks.collect_agent_resources_task import collect_agent_resources
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -655,17 +706,25 @@ def _node(
     capture_agent_evaluation_trace: bool = False,
     continue_agent_session: bool = True,
     agent_session_generation: str = "",
+    tenant_id: str = "tenant-1",
+    file_validator: FileTenantValidator | None = None,
+    output_adapter: WorkflowAgentOutputAdapter | None = None,
+    output_file_authority: WorkflowOutputFileAuthority | None = None,
+    app_id: str = "app-1",
+    user_id: str = "user-1",
+    user_from: UserFrom = UserFrom.ACCOUNT,
     invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
+    execution_id: str | None = None,
 ) -> DifyAgentNode:
     graph_init_params = InitParams(
         workflow_id="workflow-1",
         graph_config={"nodes": [], "edges": []},
         run_context={
             DIFY_RUN_CONTEXT_KEY: DifyRunContext(
-                tenant_id="tenant-1",
-                app_id="app-1",
-                user_id="user-1",
-                user_from=UserFrom.ACCOUNT,
+                tenant_id=tenant_id,
+                app_id=app_id,
+                user_id=user_id,
+                user_from=user_from,
                 invoke_from=invoke_from,
                 workflow_tool_invocation_id=workflow_tool_invocation_id,
                 capture_agent_evaluation_trace=capture_agent_evaluation_trace,
@@ -719,12 +778,18 @@ def _node(
         runtime_request_builder=runtime_request_builder or WorkflowAgentRuntimeRequestBuilder(),
         agent_backend_client=client,
         event_adapter=AgentBackendRunEventAdapter(),
-        output_adapter=WorkflowAgentOutputAdapter(),
-        type_checker=PerOutputTypeChecker(file_validator=_AlwaysAllowFileValidator()),
+        output_adapter=output_adapter or WorkflowAgentOutputAdapter(),
+        type_checker=PerOutputTypeChecker(file_validator=file_validator or _AlwaysAllowFileValidator()),
+        output_file_authority=output_file_authority,
+        legacy_output_grants=(
+            file_validator.legacy_output_grants
+            if isinstance(file_validator, AgentOutputFileTenantValidator)
+            else lambda _tenant, _files: frozenset()
+        ),
         failure_orchestrator=OutputFailureOrchestrator(),
         session_store=cast(WorkflowAgentWorkspaceStore, session_store or FakeSessionStore()),
     )
-    node.bind_execution_id(str(uuid4()))
+    node.bind_execution_id(execution_id or str(uuid4()))
     return node
 
 
@@ -1058,9 +1123,11 @@ def test_agent_node_resume_keeps_persisted_policy_after_graph_policy_changes() -
     assert result.process_data["agent_session_generation"] == generation
 
 
-def _node_with_container_lineage(ancestors: list[tuple[str, str, int, bool]]) -> DifyAgentNode:
+def _node_with_container_lineage(
+    ancestors: list[tuple[str, str, int, bool]], *, client: FakeAgentBackendRunClient | None = None
+) -> DifyAgentNode:
     """Build real public engine ledgers for an outer-to-inner container path."""
-    node = _node()
+    node = _node(agent_backend_client=client)
     execution = GraphExecution(workflow_id="workflow-1")
     root = RuntimeState(variable_pool=VariablePool(), start_at=0, graph_execution=execution)
     parent_frame = "root"
@@ -1129,7 +1196,8 @@ def _node_with_container_lineage(ancestors: list[tuple[str, str, int, bool]]) ->
             )
         parent_frame = frame_id
     execution.node_executions[(parent_frame, "agent-node")] = NodeExecution(execution_id=node.execution_id)
-    node.runtime_state = RuntimeState(variable_pool=VariablePool(), start_at=0, graph_execution=execution)
+    pool = VariablePool.from_bootstrap(system_variables=build_system_variables(workflow_run_id="workflow-run-1"))
+    node.runtime_state = RuntimeState(variable_pool=pool, start_at=0, graph_execution=execution)
     node._root_runtime_state = root
     node._root_graph_config = {"nodes": graph_nodes, "edges": []}
     return node
@@ -1166,6 +1234,273 @@ def test_agent_parallel_scope_rejects_missing_lineage() -> None:
     node._root_runtime_state.pop_container_frame("opaque-child-0")
     with pytest.raises(ValueError, match="container lineage is unavailable"):
         node._session_branch_id()
+
+
+@pytest.fixture
+def workflow_allocations(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> list[CreateExecutionBindingRequest]:
+    """Run real owner resolution, persistence and E2B allocation up to the external SDK."""
+    rows = FakeBindingResolver()
+    rows.agent.active_config_snapshot_id = rows.snapshot.id
+    rows.binding.node_job_config = WorkflowNodeJobConfig(workflow_prompt="Summarize the report.")
+    home = AgentHomeSnapshot(id="home-1", tenant_id="tenant-1", agent_id=rows.agent.id, snapshot_ref="home-ref")
+    sqlite_session.add_all([rows.agent, rows.snapshot, rows.binding, home])
+    sqlite_session.commit()
+
+    @dataclass
+    class Sandbox:
+        sandbox_id: str
+
+        @property
+        def files(self) -> "Sandbox":
+            return self
+
+        async def make_dir(self, path: str) -> bool:
+            return True
+
+        async def list(self, path: str) -> list[object]:
+            return []
+
+        async def pause(self, *, mode: str) -> bool:
+            return True
+
+    async def create(
+        _plane: E2BSDKControlPlane, template: str, *, metadata: dict[str, str], **kwargs: object
+    ) -> Sandbox:
+        return Sandbox(sandbox_id=metadata["dify.binding_id"])
+
+    monkeypatch.setattr(E2BSDKControlPlane, "create", create)
+    backend = E2BExecutionBindingBackend(
+        E2BSDKControlPlane(api_key="unused"), template="test", active_timeout_seconds=60
+    )
+    requests: list[CreateExecutionBindingRequest] = []
+
+    def allocate(request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+        requests.append(request)
+        allocation = asyncio.run(backend.create_binding(ExecutionBindingCreateSpec(**request.model_dump())))
+        return CreateExecutionBindingResponse(
+            binding_ref=allocation.binding_ref, workspace_ref=allocation.workspace_ref
+        )
+
+    monkeypatch.setattr(session_module, "allocate_execution_binding", allocate)
+    return requests
+
+
+def _workflow_node(
+    session: Session, ancestors: list[tuple[str, str, int, bool]], client: FakeAgentBackendRunClient
+) -> DifyAgentNode:
+    """Persist a fresh node-start caller in the same Workflow run for each visit."""
+    node = _node_with_container_lineage(ancestors, client=client)
+    node._binding_resolver = WorkflowAgentBindingResolver()
+    node._session_store = WorkflowAgentWorkspaceStore()
+    session.add(
+        WorkflowNodeExecutionModel(
+            id=node.execution_id,
+            tenant_id="tenant-1",
+            app_id="app-1",
+            workflow_id="workflow-1",
+            triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            workflow_run_id="workflow-run-1",
+            index=1,
+            node_execution_id=node.execution_id,
+            node_id=node.id,
+            node_type="agent",
+            title="Agent",
+            status=WorkflowNodeExecutionStatus.RUNNING,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="user-1",
+        )
+    )
+    session.commit()
+    return node
+
+
+def _workflow_result(node: DifyAgentNode) -> NodeRunResult:
+    events = list(node._run())
+    return next(event.node_run_result for event in events if isinstance(event, StreamCompletedEvent))
+
+
+def _retirement_layer(node: DifyAgentNode) -> WorkflowAgentWorkspaceRetirementLayer:
+    layer = WorkflowAgentWorkspaceRetirementLayer(
+        dify_run_context=DifyRunContext.model_validate(node.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
+    )
+    layer.initialize(ReadOnlyRuntimeStateWrapper(node.runtime_state), InMemoryChannel())
+    return layer
+
+
+def _publish_new_roster_version(session: Session) -> str:
+    """Replace the active snapshot with a version that no longer uses the original Home."""
+    agent = session.get_one(Agent, "agent-1")
+    original = session.get_one(AgentConfigSnapshot, "snapshot-1")
+    published = AgentConfigSnapshot(
+        tenant_id=agent.tenant_id, agent_id=agent.id, version=2, config_snapshot=original.config_snapshot
+    )
+    session.add(published)
+    agent.active_config_snapshot_id = published.id
+    session.commit()
+    return published.id
+
+
+# spec: agent-v2-workflow-execution/reenter-a-workflow-agent-after-human-input
+def test_workflow_loop_keeps_participant_across_human_input_and_roster_publish(
+    sqlite_session: Session, workflow_allocations: list[CreateExecutionBindingRequest]
+) -> None:
+    first = _workflow_node(sqlite_session, [("loop", "repeat", 0, False)], FakeAgentBackendRunClient())
+    assert _workflow_result(first).status == WorkflowNodeExecutionStatus.SUCCEEDED
+    wait = ExternalWait(
+        wait_type="dify.human_input",
+        wait_id="form",
+        node_id="human",
+        node_title="Human Input",
+        node_execution_id="human-execution",
+        frame_id="opaque-child-0",
+    )
+    _retirement_layer(first).on_event(GraphRunPausedEvent(reasons=[wait]))
+    _publish_new_roster_version(sqlite_session)
+
+    client = FakeAgentBackendRunClient(run_id="after-human-input")
+    second = _workflow_node(sqlite_session, [("loop", "repeat", 1, False)], client)
+    result = _workflow_result(second)
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert result.process_data["agent_config_snapshot_id"] == "snapshot-1"
+    assert client.request is not None
+    assert client.request.session_snapshot == SessionSnapshot()
+    assert len(workflow_allocations) == 1
+    participant = sqlite_session.get_one(AgentWorkspaceBinding, workflow_allocations[0].binding_id)
+    assert participant.base_home_snapshot_id == "home-1"
+    for node in (first, second):
+        assert (
+            sqlite_session.get_one(WorkflowNodeExecutionModel, node.execution_id).agent_workspace_binding_id
+            == participant.id
+        )
+
+
+# spec: agent-v2-workflow-execution/reenter-a-workflow-agent-without-saved-history
+def test_workflow_loop_starts_another_run_after_allocation_without_a_snapshot(
+    sqlite_session: Session, workflow_allocations: list[CreateExecutionBindingRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable_model(**kwargs: object) -> Never:
+        raise ValueError("model provider unavailable")
+
+    first_client = FakeAgentBackendRunClient()
+    first = _workflow_node(sqlite_session, [("loop", "repeat", 0, False)], first_client)
+    with monkeypatch.context() as patcher:
+        patcher.setattr("core.app.llm.model_access.resolve_model_runtime_profile", unavailable_model)
+        result = _workflow_result(first)
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    assert result.error == "model provider unavailable"
+    assert first_client.request is None
+    assert sqlite_session.get_one(AgentWorkspaceBinding, workflow_allocations[0].binding_id).session_snapshot is None
+
+    client = FakeAgentBackendRunClient(run_id="second-run")
+    second = _workflow_node(sqlite_session, [("loop", "repeat", 1, False)], client)
+    assert _workflow_result(second).status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert client.request is not None
+    assert client.request.session_snapshot is None
+    assert len(workflow_allocations) == 1
+    participant = sqlite_session.get_one(AgentWorkspaceBinding, workflow_allocations[0].binding_id)
+    assert participant.session_snapshot is not None
+
+
+# spec: agent-v2-workflow-execution/isolate-workflow-iteration-items
+def test_workflow_iteration_isolates_new_items_after_failure_and_success(
+    sqlite_session: Session, workflow_allocations: list[CreateExecutionBindingRequest]
+) -> None:
+    for index in range(3):
+        client = (
+            TerminalWithoutSnapshotBackendClient(terminal_type="failed") if index == 0 else FakeAgentBackendRunClient()
+        )
+        node = _workflow_node(sqlite_session, [("iteration", "items", index, False)], client)
+        result = _workflow_result(node)
+        expected = WorkflowNodeExecutionStatus.FAILED if index == 0 else WorkflowNodeExecutionStatus.SUCCEEDED
+        assert result.status == expected
+        assert client.request is not None
+        assert client.request.session_snapshot is None
+    keys = sqlite_session.scalars(select(AgentWorkspace.owner_scope_key)).all()
+    assert len(set(keys)) == len(workflow_allocations) == 3
+    assert all(len(key) <= 255 for key in keys)
+    assert all(request.existing_workspace_ref is None for request in workflow_allocations)
+
+
+# spec: agent-v2-workflow-execution/isolate-workflow-iteration-items
+def test_workflow_nested_iteration_path_ignores_inner_and_outer_loop_steps(
+    sqlite_session: Session, workflow_allocations: list[CreateExecutionBindingRequest]
+) -> None:
+    current = "snapshot-1"
+    for outer, inner, step in [(0, 0, 0), (0, 1, 0), (1, 0, 0), (0, 0, 1)]:
+        client = FakeAgentBackendRunClient()
+        node = _workflow_node(
+            sqlite_session,
+            [
+                ("loop", "outer-loop", step, False),
+                ("iteration", "outer", outer, False),
+                ("iteration", "inner", inner, True),
+                ("loop", "inner-loop", step, False),
+            ],
+            client,
+        )
+        result = _workflow_result(node)
+        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+        assert result.process_data["agent_config_snapshot_id"] == ("snapshot-1" if step else current)
+        assert client.request is not None
+        assert client.request.session_snapshot == (SessionSnapshot() if step else None)
+        if (outer, inner, step) == (0, 0, 0):
+            current = _publish_new_roster_version(sqlite_session)
+        if step:
+            caller = sqlite_session.get_one(WorkflowNodeExecutionModel, node.execution_id)
+            assert caller.agent_workspace_binding_id == workflow_allocations[0].binding_id
+    assert len({request.workspace_id for request in workflow_allocations}) == len(workflow_allocations) == 3
+    assert all(request.existing_workspace_ref is None for request in workflow_allocations)
+
+
+def test_deep_workflow_iteration_bounds_the_key_and_keeps_outer_indexes() -> None:
+    def key(outer_index: int) -> str:
+        path = [("iteration", "outer", outer_index, False)]
+        path.extend(("iteration", f"nested-{i}", i, i % 2 == 0) for i in range(32))
+        node = _node_with_container_lineage(path)
+        return resolve_workflow_agent_workspace_owner_scope(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            workflow_run_id="workflow-run-1",
+            conversation_id=None,
+            node_id="n" * 255,
+            workflow_agent_binding_id="binding-1",
+            session_branch=node._session_branch_id(include_serial_iterations=True),
+        ).owner_scope_key
+
+    assert len(key(0)) <= 255
+    assert key(0) != key(1)
+
+
+# spec: agent-v2-workflow-execution/release-all-workflow-iteration-workspaces
+def test_workflow_iteration_retires_and_enqueues_every_item_only_at_termination(
+    sqlite_session: Session, workflow_allocations: list[CreateExecutionBindingRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queued: list[str] = []
+
+    def enqueue(*, tenant_id: str, workspace_ids: list[str], **kwargs: object) -> None:
+        assert tenant_id == "tenant-1"
+        queued.extend(workspace_ids)
+
+    monkeypatch.setattr(collect_agent_resources, "delay", enqueue)
+    nodes = [
+        _workflow_node(sqlite_session, [("iteration", "items", i, True)], FakeAgentBackendRunClient()) for i in range(3)
+    ]
+    for node in nodes:
+        assert _workflow_result(node).status == WorkflowNodeExecutionStatus.SUCCEEDED
+    layer = _retirement_layer(nodes[0])
+    layer.on_event(GraphRunPausedEvent())
+    assert not queued
+    assert sqlite_session.scalars(select(AgentWorkspace.status)).all() == [AgentWorkingResourceStatus.ACTIVE] * 3
+
+    layer.on_event(GraphRunPartialSucceededEvent(exceptions_count=1))
+    sqlite_session.expire_all()
+    assert sorted(queued) == sorted(request.workspace_id for request in workflow_allocations)
+    assert sqlite_session.scalars(select(AgentWorkspace.status)).all() == [AgentWorkingResourceStatus.RETIRED] * 3
+    assert (
+        sqlite_session.scalars(select(AgentWorkspaceBinding.status)).all() == [AgentWorkingResourceStatus.RETIRED] * 3
+    )
 
 
 def test_agent_node_workflow_tool_does_not_resolve_outer_conversation_participant(sqlite_session: Session) -> None:
@@ -2104,6 +2439,360 @@ def test_disabled_routes_continue_through_graphon_default_values():
     )
     assert ready == ["next-a", "next-b"]
     assert [event.edge_id for event in traversed] == ["next-a", "next-b"]
+
+
+class _WorkflowOutputOnlyPolicy:
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        raise AssertionError("An output-only scenario cannot admit another Call")
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        raise AssertionError("An output-only scenario cannot dispatch another Call")
+
+
+class _WorkflowFileRunRequestBuilder(WorkflowAgentRuntimeRequestBuilder):
+    def __init__(self, delegation: AgentCallLaunch) -> None:
+        super().__init__()
+        self._delegation = delegation
+
+    @override
+    def build(self, context: WorkflowAgentRuntimeBuildContext) -> WorkflowAgentRuntimeRequest:
+        return replace(super().build(context), delegation=self._delegation)
+
+
+@pytest.mark.parametrize("sqlite_session", [(ToolFile, AgentCall, AgentCallParentRun, WorkflowRun)], indirect=True)
+@pytest.mark.parametrize("foreign_is_declared", [False, True])
+def test_agent_node_only_publishes_workflow_file_grants_from_original_run(
+    sqlite_session: Session, foreign_is_declared: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id, user_id, root_run_id, parent_run_id = [str(uuid4()) for _ in range(4)]
+    parent = ParentScope(
+        tenant_id=tenant_id,
+        app_id="app-1",
+        root_run_id=root_run_id,
+        parent_run_id=parent_run_id,
+        parent_agent_id=str(uuid4()),
+        principal_kind=PrincipalKind.ACCOUNT,
+        principal_id="user-1",
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=root_run_id,
+    )
+    calls = SqlAlchemyAgentCallRepository(sessionmaker(bind=sqlite_session.get_bind()))
+    calls.register_parent(ParentRegistration(parent, datetime.now(UTC) + timedelta(minutes=5)))
+    delegation = AgentCallLaunch(
+        scope=parent,
+        calls=AgentCallService(calls, _WorkflowOutputOnlyPolicy()),
+        layer=RunLayerSpec(name="agent_call", config={}),
+        names={},
+    )
+    owned, delivered, foreign = (
+        ToolFile(
+            user_id=user_id,
+            tenant_id=tenant_id,
+            conversation_id=None,
+            file_key=f"private/{name}",
+            mimetype="application/pdf",
+            name=name,
+            size=12,
+            agent_run_id=str(uuid4()),
+        )
+        for name in ("owner.pdf", "delivered.pdf", "foreign.pdf")
+    )
+    sqlite_session.add_all((owned, delivered, foreign))
+    sqlite_session.commit()
+
+    def mapping(file: ToolFile) -> dict[str, str]:
+        return {"transfer_method": "tool_file", "reference": build_file_reference(record_id=file.id)}
+
+    outputs: dict[str, object] = {
+        "owned": {"id": owned.id},
+        "deliveries": [mapping(delivered)],
+        "foreign": mapping(foreign) if foreign_is_declared else {"id": foreign.id},
+    }
+    client = FileOutputBackendClient(output_payload=outputs)
+    client.run_id = str(uuid4())
+    expected_candidates = frozenset({owned.id, delivered.id, foreign.id})
+    recorded: list[frozenset[str]] = []
+
+    def authorize(scope: ParentScope, native_run_id: str, candidates: frozenset[str]) -> frozenset[str]:
+        assert scope == parent
+        assert native_run_id == client.run_id
+        recorded.append(candidates)
+        return frozenset({owned.id, delivered.id})
+
+    declarations: list[dict[str, object]] = [
+        {"name": "deliveries", "type": "array", "array_item": {"type": "file"}, "required": True}
+    ]
+    if foreign_is_declared:
+        declarations.append({"name": "foreign", "type": "file", "required": True})
+    node = _node(
+        tenant_id=tenant_id,
+        declared_outputs=declarations,
+        runtime_request_builder=_WorkflowFileRunRequestBuilder(delegation),
+        agent_backend_client=client,
+        output_adapter=WorkflowAgentOutputAdapter(tool_file_rebacker=reback_tool_file_output),
+        file_validator=AgentOutputFileTenantValidator(sessionmaker(bind=sqlite_session.get_bind())),
+        output_file_authority=authorize,
+    )
+
+    initial = FileAccessScope(
+        tenant_id, "user-1", UserFrom.ACCOUNT, InvokeFrom.DEBUGGER, granted_tool_file_ids=frozenset({foreign.id})
+    )
+    with bind_file_access_scope(initial):
+        execution = ExecutionContextLayer()
+        with execution.enter_context():
+            event = list(node._run())[-1]
+            assert isinstance(event, StreamCompletedEvent)
+            result = event.node_run_result
+        with execution.enter_context():
+            final_scope = get_current_file_access_scope()
+            assert final_scope is not None
+            newly_granted = final_scope.granted_tool_file_ids - initial.granted_tool_file_ids
+
+    assert recorded == [expected_candidates]
+    if foreign_is_declared:
+        assert result.status == WorkflowNodeExecutionStatus.FAILED
+        assert result.error_type == "output_type_check_failed"
+        assert not newly_granted
+    else:
+        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+        assert isinstance(result.outputs["owned"], FileSegment)
+        assert result.outputs["owned"].value.filename == "owner.pdf"
+        assert isinstance(result.outputs["deliveries"], ArrayFileSegment)
+        assert [file.filename for file in result.outputs["deliveries"].value] == ["delivered.pdf"]
+        assert result.outputs["foreign"] == {"id": foreign.id}
+        assert newly_granted == {owned.id, delivered.id}
+
+        def load_bytes(key: str, *, stream: bool) -> bytes:
+            assert not stream
+            assert key == delivered.file_key
+            return b"authorized workflow attachment"
+
+        def download_uri(owner: RunFileOwner, file_id: str) -> str:
+            assert owner == RunFileOwner(parent, client.run_id)
+            assert file_id == delivered.id
+            return "/files/agent-call/download?ticket=scoped"
+
+        monkeypatch.setattr(storage, "load", load_bytes)
+
+        class FileDownloads:
+            def workflow_output_download_uri(self, owner: RunFileOwner, file_id: str) -> str:
+                return download_uri(owner, file_id)
+
+        class FileApplicationServices:
+            agent_call_files = FileDownloads()
+
+        monkeypatch.setattr("extensions.ext_application_services.application_services", FileApplicationServices)
+
+        runtime = create_dify_workflow_file_runtime()
+        forwarded = result.outputs["deliveries"].value[0]
+        with execution.enter_context():
+            assert runtime.load_file_bytes(file=forwarded) == b"authorized workflow attachment"
+            assert runtime.resolve_file_uri(file=forwarded) == "/files/agent-call/download?ticket=scoped"
+
+        # A fresh workflow in the same tenant receives no publication grant.
+        with bind_file_access_scope(FileAccessScope(tenant_id, "user-1", UserFrom.ACCOUNT, InvokeFrom.DEBUGGER)):
+            with pytest.raises(ValueError, match="Tool file"):
+                runtime.load_file_bytes(file=forwarded)
+
+
+class _WorkflowStreamCallPolicy:
+    def check_admission(
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        assert scope.surface == ParentSurface.WORKFLOW
+        assert request.target.kind == TargetKind.DIFY
+        return PolicyDecision(True, pinned_snapshot_id)
+
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        assert scope.surface == ParentSurface.WORKFLOW
+        return PolicyDecision(True, queued.pinned_snapshot_id or str(uuid4()))
+
+
+class _WorkflowCallStreamingClient(FakeAgentBackendRunClient):
+    """Commit real ledger transitions between public backend SSE tool events."""
+
+    def __init__(self, service: AgentCallService, scope: ParentScope, target: Target) -> None:
+        super().__init__(run_id=str(uuid4()))
+        self.service = service
+        self.scope = scope
+        self.target = target
+        self.call_id: str | None = None
+
+    @override
+    def stream_events(
+        self,
+        run_id: str,
+        *,
+        after: str | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> Iterator[RunEvent]:
+        assert after is None
+        assert should_stop is not None
+        assert not should_stop()
+        now = datetime.now(UTC)
+        yield RunStartedEvent(id="1-0", run_id=run_id, created_at=now)
+        receipt = self.service.admit(
+            self.scope, AdmissionRequest(str(uuid4()), self.target, {"task": "approved handoff"})
+        )
+        self.call_id = receipt.call_id
+        yield PydanticAIStreamRunEvent(
+            id="2-0",
+            run_id=run_id,
+            created_at=now,
+            data=FunctionToolCallEvent(
+                part=ToolCallPart(
+                    tool_name="call_agent",
+                    tool_call_id="legacy-handoff",
+                    args={"input": "duplicate transport payload"},
+                )
+            ),
+        )
+
+        permit = self.service.dispatch(self.scope, receipt.call_id)
+        assert permit is not None
+        self.service.record_started(self.scope, receipt.call_id, permit.dispatch_token, str(uuid4()))
+        self.service.append_child_message(
+            self.scope,
+            receipt.call_id,
+            permit.dispatch_token,
+            "one-progress",
+            MessageKind.PROGRESS,
+            {"message": "actual child progress"},
+        )
+        yield PydanticAIStreamRunEvent(
+            id="3-0",
+            run_id=run_id,
+            created_at=now,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="call_agent",
+                    tool_call_id="legacy-handoff",
+                    content="duplicate transport result",
+                    outcome="success",
+                )
+            ),
+        )
+
+        yield PydanticAIStreamRunEvent(
+            id="4-0",
+            run_id=run_id,
+            created_at=now,
+            data=FunctionToolCallEvent(
+                part=ToolCallPart(tool_name="shell_run", tool_call_id="ordinary-tool", args={"command": "ls"})
+            ),
+        )
+        yield PydanticAIStreamRunEvent(
+            id="5-0",
+            run_id=run_id,
+            created_at=now,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="shell_run", tool_call_id="ordinary-tool", content="file.txt", outcome="success"
+                )
+            ),
+        )
+
+        self.service.finish_call(
+            self.scope,
+            receipt.call_id,
+            permit.dispatch_token,
+            TerminalResult("actual-result", CallStatus.SUCCEEDED, {"response": "child reply"}),
+        )
+        yield RunSucceededEvent(
+            id="6-0",
+            run_id=run_id,
+            created_at=now,
+            data=RunSucceededEventData(output="workflow reply", session_snapshot=SessionSnapshot()),
+        )
+
+
+@pytest.mark.parametrize(
+    ("invoke_from", "user_from", "can_show"),
+    [
+        (InvokeFrom.DEBUGGER, UserFrom.ACCOUNT, True),
+        (InvokeFrom.SERVICE_API, UserFrom.END_USER, False),
+        (InvokeFrom.SERVICE_API, UserFrom.ACCOUNT, False),
+        (InvokeFrom.DEBUGGER, UserFrom.END_USER, False),
+    ],
+)
+def test_workflow_stream_projects_direct_calls_only_for_the_authenticated_debugger(
+    sqlite_session_factory: sessionmaker[Session],
+    invoke_from: InvokeFrom,
+    user_from: UserFrom,
+    can_show: bool,
+) -> None:
+    tenant_id, app_id, user_id, root_run_id, parent_run_id, parent_agent_id, target_id = [
+        str(uuid4()) for _ in range(7)
+    ]
+    node_execution_id = str(uuid4())
+    scope = ParentScope(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        root_run_id=root_run_id,
+        parent_run_id=parent_run_id,
+        parent_agent_id=parent_agent_id,
+        principal_kind=PrincipalKind.ACCOUNT if user_from == UserFrom.ACCOUNT else PrincipalKind.END_USER,
+        principal_id=user_id,
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=root_run_id,
+        parent_node_execution_id=node_execution_id,
+    )
+    service = AgentCallService(SqlAlchemyAgentCallRepository(sqlite_session_factory), _WorkflowStreamCallPolicy())
+    service.register_parent(ParentRegistration(scope, datetime.now(UTC) + timedelta(minutes=5)))
+    launch = AgentCallLaunch(
+        scope=scope,
+        calls=service,
+        layer=RunLayerSpec(name="agent_call", config={}),
+        names={target_id: "Child"},
+        logs=AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory)),
+    )
+    client = _WorkflowCallStreamingClient(service, scope, Target(TargetKind.DIFY, target_id))
+    node = _node(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        user_id=user_id,
+        user_from=user_from,
+        invoke_from=invoke_from,
+        execution_id=node_execution_id,
+        runtime_request_builder=_WorkflowFileRunRequestBuilder(launch),
+        agent_backend_client=client,
+    )
+
+    payloads = list(node._run())
+
+    completed = payloads[-1]
+    assert isinstance(completed, StreamCompletedEvent)
+    assert completed.node_run_result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert completed.node_run_result.outputs == {"text": "workflow reply"}
+    assert client.call_id is not None
+    wire_logs: list[NodeRunAgentLogEvent] = []
+    for payload in payloads:
+        if isinstance(payload, AgentLogEvent):
+            dispatched = node._dispatch(payload)
+            assert isinstance(dispatched, NodeRunAgentLogEvent)
+            wire_logs.append(dispatched)
+    handoffs = [event for event in wire_logs if event.metadata.get("type") == "agent_call"]
+    tools = [event for event in wire_logs if event.metadata.get("kind") == "tool"]
+    assert [event.data["tool_call_id"] for event in tools] == ["ordinary-tool", "ordinary-tool"]
+    assert [event.status for event in tools] == ["running", "succeeded"]
+    assert all("duplicate transport" not in json.dumps(event.data) for event in wire_logs)
+    if not can_show:
+        assert handoffs == []
+        assert wire_logs == tools
+        return
+
+    assert [event.status for event in handoffs] == ["queued", "running", "succeeded"]
+    assert all(event.message_id == client.call_id for event in handoffs)
+    assert all(event.node_execution_id == node.execution_id for event in handoffs)
+    assert all(event.data["target_id"] == target_id for event in handoffs)
+    assert handoffs[0].data["input"] == {"task": "approved handoff"}
+    assert handoffs[0].data["reply_state"] == "pending"
+    running = CallLogDetail.model_validate(handoffs[1].data)
+    assert [item.payload for item in running.messages] == [{"message": "actual child progress"}]
+    assert handoffs[-1].data["output"] == {"response": "child reply"}
+    assert handoffs[-1].data["reply_state"] == "received"
 
 
 def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempts(

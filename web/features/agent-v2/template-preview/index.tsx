@@ -1,6 +1,6 @@
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import { noop } from 'es-toolkit/function'
-import { useId, useMemo } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { agentSoulConfigToFormState } from '../agent-composer/conversions'
 import { AgentComposerProvider } from '../agent-composer/provider'
@@ -19,7 +19,7 @@ export function AgentTemplateOrchestration({
 }) {
   const { t } = useTranslation(['explore'])
   const headingId = useId()
-  const draft = useMemo(() => agentSoulConfigToFormState(config), [config])
+  const draft = agentSoulConfigToFormState(config)
 
   return (
     <section

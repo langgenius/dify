@@ -3,6 +3,7 @@ import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import appMessages from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import explore from '@/i18n/locales/en-US/explore.json'
@@ -116,6 +117,11 @@ it('explains preview-only access through the real notification for pointer, Ente
 })
 
 it('prefetches app detail on sustained hover or focus and skips preview-only recent apps', async () => {
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ['Date', 'setTimeout', 'clearTimeout'],
+    now: new Date('2026-11-12T12:05:00Z'),
+  })
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -166,23 +172,24 @@ it('prefetches app detail on sustained hover or focus and skips preview-only rec
   // Fast sweep across the card fires 0 requests.
   link.element().dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }))
   link.element().dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))
-  await new Promise((resolve) => setTimeout(resolve, 180))
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
   expect(fake.console.apps.byAppId.get).not.toHaveBeenCalled()
 
   // Sustained hover populates the exact appDetail cache key.
   await link.hover()
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
   await expect.poll(() => fake.console.apps.byAppId.get.mock.calls.length).toBe(1)
   await expect.poll(() => queryClient.getQueryData(expectedKey)).toMatchObject({ id: TEST_APP_ID })
 
   // Repeat hover within staleTime triggers 0 extra network requests.
   await previewButton.hover()
   await link.hover()
-  await new Promise((resolve) => setTimeout(resolve, 180))
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
   expect(fake.console.apps.byAppId.get).toHaveBeenCalledTimes(1)
 
   // Preview-only card hover/focus must trigger 0 prefetch requests.
   previewButton.element().focus()
   await previewButton.hover()
-  await new Promise((resolve) => setTimeout(resolve, 180))
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
   expect(fake.console.apps.byAppId.get).toHaveBeenCalledTimes(1)
 })

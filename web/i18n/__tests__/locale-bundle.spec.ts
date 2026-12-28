@@ -5,6 +5,7 @@ import { namespaces } from '../resources'
 
 vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({ loadNamespace: vi.fn(async () => ({ default: {} })) }))
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 vi.mock('../load-resource', () => ({ loadI18nResource: mocks.loadNamespace }))
 
 it('makes every namespace ready at once and keeps it so after a language change', async () => {

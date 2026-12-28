@@ -13,11 +13,11 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/components/app/configuration/toast'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import CodeEditor from '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/code-editor'
+import { toast } from '@/app/notifications'
 import PromptRes from './prompt-res'
 import PromptResInWorkflow from './prompt-res-in-workflow'
 import PromptToast from './prompt-toast'
@@ -132,4 +132,4 @@ const Result = ({
     </div>
   )
 }
-export default memo(Result)
+export default Result

@@ -11,7 +11,7 @@ import {
 import { toast } from '@/app/notifications'
 import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
 import ErrorPluginItem from '../error-plugin-item'
 
