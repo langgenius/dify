@@ -54,7 +54,7 @@ class WorkflowAppLogQueryRepository(WorkflowAppLogQuery):
             app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
             if app is None or app.mode != AppMode.WORKFLOW:
                 raise ConsoleAppNotFoundError("Workflow app not found.")
-            return WorkflowLogScope(tenant_id=app.tenant_id, app_id=app.id)
+            return WorkflowLogScope(tenant_id=app.tenant_id, app_id=app.id, app_name=app.name)
 
     @override
     def count_log_export_rows(self, *, scope: WorkflowLogScope, filters: WorkflowLogExportFilters) -> int | None:

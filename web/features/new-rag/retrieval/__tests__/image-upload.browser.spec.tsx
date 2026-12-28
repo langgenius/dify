@@ -3,7 +3,7 @@ import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { hold, installFakeApi, networkError } from '@/test/fake-api'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { RetrievalTestPage } from '../page'
 
@@ -133,6 +133,7 @@ it('shows the selected image and its progress immediately, and waits for the ser
   await expect.element(run()).toBeEnabled()
 })
 
+// spec: knowledge-retrieval/one-upload-fails
 it('keeps successful images while offering retry for only the failed upload', async () => {
   await page.viewport(600, 720)
   const { holdUpload } = await renderPage()
@@ -164,6 +165,7 @@ it('keeps successful images while offering retry for only the failed upload', as
   await expect.element(run()).toBeEnabled()
 })
 
+// spec: knowledge-retrieval/remove-an-image-mid-upload
 it('cancels removed uploads, ignores late responses and releases previews on removal and unmount', async () => {
   const revoke = vi.spyOn(URL, 'revokeObjectURL')
   const { view, holdUpload } = await renderPage()

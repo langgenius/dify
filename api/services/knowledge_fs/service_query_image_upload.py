@@ -16,14 +16,14 @@ from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from models.enums import CreatorUserRole
 from models.model import UploadFile
+from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from services.knowledge_fs.errors import KnowledgeFSProductRequestRejectedError, KnowledgeFSQueryImageError
 from services.knowledge_fs.query_images import (
     DATASET_API_KEY_SUBJECT_PREFIX,
     QUERY_IMAGE_MAX_BYTES,
-    _assert_active_service_image_actor,
     _detect_image_mime_type,
     _validate_image_metadata,
-    validate_query_image_references,
+    assert_active_service_image_actor,
 )
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 
@@ -46,7 +46,7 @@ def validate_service_query_image_references(
 ) -> None:
     """Bind image admission to the authenticated Dataset API key, never a workspace account."""
     try:
-        validate_query_image_references(
+        SQLAlchemyQueryImageFileRepository(session_maker=session_factory.get_session_maker()).check_references(
             tenant_id=profile.tenant_id,
             account_id=f"{DATASET_API_KEY_SUBJECT_PREFIX}{profile.api_token_id}",
             upload_file_ids=upload_file_ids,
@@ -77,7 +77,7 @@ def upload_service_query_image(
     subject_id = f"{DATASET_API_KEY_SUBJECT_PREFIX}{profile.api_token_id}"
     try:
         with session_factory.create_session() as session:
-            _assert_active_service_image_actor(session, tenant_id=profile.tenant_id, account_id=subject_id)
+            assert_active_service_image_actor(session, tenant_id=profile.tenant_id, account_id=subject_id)
         body = file.stream.read(QUERY_IMAGE_MAX_BYTES + 1)
         mime_type = _validate_image_metadata(mime_type=file.mimetype, size=len(body))
         if _detect_image_mime_type(body) != mime_type:
@@ -109,7 +109,7 @@ def upload_service_query_image(
     try:
         storage.save(key, body)
         with session_factory.create_session() as session:
-            _assert_active_service_image_actor(session, tenant_id=profile.tenant_id, account_id=subject_id)
+            assert_active_service_image_actor(session, tenant_id=profile.tenant_id, account_id=subject_id)
             session.add(upload)
             session.commit()
     except Exception as error:

@@ -1,5 +1,3 @@
-'use client'
-
 import type { WebAccountPasswordPayload } from '@dify/contracts/api/web/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
@@ -11,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { ChangePasswordForm } from '@/app/components/account/change-password-form'
 import { toast } from '@/app/notifications'
 import { webAppQuery } from '@/service/webapp'
+import { getErrorMessage } from '@/utils/error-message'
 
 export default function ChangePasswordDialog({
   isPasswordSet,
@@ -70,7 +69,7 @@ export default function ChangePasswordDialog({
           isPasswordSet={isPasswordSet}
           isPending={updatePassword.isPending}
           onSave={save}
-          error={errorField ? undefined : updatePassword.error?.message}
+          error={errorField ? undefined : getErrorMessage(updatePassword.error)}
           errors={
             errorField && updatePassword.error
               ? { [errorField]: updatePassword.error.message }

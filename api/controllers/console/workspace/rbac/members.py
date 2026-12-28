@@ -4,10 +4,12 @@ from flask import request
 from flask_restx import Resource
 from werkzeug.exceptions import Forbidden
 
+from configs import dify_config
 from controllers.common.errors import InvalidArgumentError
-from controllers.common.rbac import RBACCheck, Workspace, rbac_language
+from controllers.common.rbac import RBACCheck, Workspace, enforce_cloud_paid_plan, rbac_language
 from controllers.common.schema import query_params_from_model
 from controllers.console import console_ns
+from controllers.console.error import PaidPlanRequiredError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.rbac.schemas import (
     _AccessControlLanguageQuery,
@@ -15,6 +17,7 @@ from controllers.console.workspace.rbac.schemas import (
 )
 from core.rbac import RBACPermission
 from extensions.ext_application_services import application_services
+from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from services.account_errors import AccountNotFoundError
@@ -57,6 +60,7 @@ class RBACMemberRolesApi(Resource):
             application_services().rbac.members.get(context, str(member_id), language=rbac_language()),
         )
 
+    @error_responses(PaidPlanRequiredError)
     @console_account_admission(
         rbac_checks=[
             RBACCheck(
@@ -68,6 +72,8 @@ class RBACMemberRolesApi(Resource):
     @console_ns.expect(console_ns.models[_ReplaceMemberRolesRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[dto.MemberRolesResponse.__name__])
     def put(self, context: RequestContext, member_id):
+        if dify_config.RBAC_ENABLED:
+            enforce_cloud_paid_plan(context.active_workspace_id)
         request = _ReplaceMemberRolesRequest.model_validate(console_ns.payload or {})
         try:
             result = application_services().rbac.members.replace(

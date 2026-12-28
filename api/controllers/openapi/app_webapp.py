@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from http import HTTPStatus
 from typing import Final
 
@@ -33,17 +34,21 @@ from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     SET_AGENT_WEBAPP_ACCESS_OP,
     SET_WEBAPP_ACCESS_OP,
+    CheckAppMode,
+    CheckScope,
+    CheckSubject,
     CheckWebAppAuthEnterprise,
+    CheckWorkspaceMember,
+    Requirement,
     account_settings_guards,
 )
+from controllers.openapi.auth.subjects import AccountSubject
 from models import AppMode
 
 _SITE_READ: Final = RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())
 _SITE_WRITE: Final = RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp())
 _AGENT_SITE_READ: Final = RBACCheck(RBACPermission.AGENT_ACCESS_POINT_VIEW, AgentBehindApp())
 _AGENT_SITE_WRITE: Final = RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentBehindApp())
-_ACCESS: Final = RBACCheck(RBACPermission.APP_ACCESS_CONFIG, PlainApp())
-_AGENT_ACCESS: Final = RBACCheck(RBACPermission.AGENT_ACCESS_CONFIG, AgentBehindApp())
 
 _WEBAPP_EXAMPLE: Final = Example(title="Read the web app settings", input={"app_id": "<app_id>"})
 _WEBAPP_ON_EXAMPLE: Final = Example(
@@ -54,6 +59,17 @@ _ACCESS_EXAMPLE: Final = Example(title="Read who may open the web app", input={"
 _ACCESS_SET_EXAMPLE: Final = Example(
     title="Let every member open the web app", input={"app_id": "<app_id>", "access_mode": "private_all"}
 )
+
+
+def _access_guards(scope: Scope, modes: Collection[AppMode]) -> tuple[Requirement, ...]:
+    """Who the member is. Whether they may read or change the access is the service's rule, shared with the console."""
+    return (
+        CheckSubject(allowed=(AccountSubject,)),
+        CheckWorkspaceMember(),
+        CheckAppMode(*modes),
+        CheckScope(scope),
+        CheckWebAppAuthEnterprise(),
+    )
 
 
 @openapi_ns.route("/apps/<string:app_id>/webapp/workflow")
@@ -270,10 +286,7 @@ class AgentWebAppAccessApi(Resource):
         kind=Kind.OBJECT,
         summary="Who may open an agent app's web app (Enterprise)",
         examples=(_ACCESS_EXAMPLE,),
-        requirements=(
-            *account_settings_guards(_AGENT_ACCESS, scope=Scope.APPS_READ, modes=(AppMode.AGENT,), roles=EDITOR_ROLES),
-            CheckWebAppAuthEnterprise(),
-        ),
+        requirements=_access_guards(Scope.APPS_READ, (AppMode.AGENT,)),
         returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
     )
     def get(self, ctx: Context, app_id: str):
@@ -285,12 +298,7 @@ class AgentWebAppAccessApi(Resource):
         kind=Kind.OBJECT,
         summary="Set who may open an agent app's web app (Enterprise)",
         examples=(_ACCESS_SET_EXAMPLE,),
-        requirements=(
-            *account_settings_guards(
-                _AGENT_ACCESS, scope=Scope.WORKSPACE_WRITE, modes=(AppMode.AGENT,), roles=EDITOR_ROLES
-            ),
-            CheckWebAppAuthEnterprise(),
-        ),
+        requirements=_access_guards(Scope.WORKSPACE_WRITE, (AppMode.AGENT,)),
         body=WebAppAccessPayload,
         returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
     )
@@ -324,10 +332,7 @@ class WebAppAccessApi(Resource):
         kind=Kind.OBJECT,
         summary="Who may open an app's web app (Enterprise; agent apps: describe.webapp_access.agent)",
         examples=(_ACCESS_EXAMPLE,),
-        requirements=(
-            *account_settings_guards(_ACCESS, scope=Scope.APPS_READ, modes=settings.REGULAR_MODES, roles=EDITOR_ROLES),
-            CheckWebAppAuthEnterprise(),
-        ),
+        requirements=_access_guards(Scope.APPS_READ, settings.REGULAR_MODES),
         returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
     )
     def get(self, ctx: Context, app_id: str):
@@ -339,12 +344,7 @@ class WebAppAccessApi(Resource):
         kind=Kind.OBJECT,
         summary="Set who may open an app's web app (Enterprise; agent apps: set.webapp_access.agent)",
         examples=(_ACCESS_SET_EXAMPLE,),
-        requirements=(
-            *account_settings_guards(
-                _ACCESS, scope=Scope.WORKSPACE_WRITE, modes=settings.REGULAR_MODES, roles=EDITOR_ROLES
-            ),
-            CheckWebAppAuthEnterprise(),
-        ),
+        requirements=_access_guards(Scope.WORKSPACE_WRITE, settings.REGULAR_MODES),
         body=WebAppAccessPayload,
         returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
     )

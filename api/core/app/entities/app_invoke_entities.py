@@ -352,6 +352,8 @@ class WorkflowAppGenerateEntity(AppGenerateEntity):
     # Every new execution supplies its actual role. Legacy snapshots are normalized when loaded.
     user_from: UserFrom
     workflow_execution_id: str
+    # Older pauses do not record which entry started the run.
+    root_node_id: str | None = None
     workflow_execution_timing: WorkflowExecutionTiming = Field(
         default_factory=WorkflowExecutionTiming, exclude=True, repr=False
     )
@@ -380,9 +382,10 @@ class WorkflowAppGenerateEntity(AppGenerateEntity):
 
 
 class RagPipelineGenerateEntity(WorkflowAppGenerateEntity):
-    """
-    RAG Pipeline Application Generate Entity.
-    """
+    """RAG Pipeline Application Generate Entity."""
+
+    # Older queue payloads have no evidence of interactive authorization.
+    use_account_credentials: bool = False
 
     # pipeline config
     pipeline_config: WorkflowUIBasedAppConfig

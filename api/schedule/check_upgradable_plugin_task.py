@@ -8,10 +8,10 @@ from celery import Task, shared_task
 from kombu.exceptions import OperationalError
 from redis import RedisError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from core.db.session_factory import session_factory
 from core.helper.marketplace import fetch_global_plugin_manifest
-from extensions.ext_database import db
 from models.account import TenantPluginAutoUpgradeStrategy, TenantPluginAutoUpgradeStrategySetting
 from tasks import process_tenant_plugin_autoupgrade_check_task as check_task
 from tasks.plugin_autoupgrade_coordination import MAX_CONCURRENT_CHECK_TASKS, get_upgrade_check_coordinator
@@ -43,13 +43,22 @@ def check_upgradable_plugin_task(self: Task) -> None:
     try:
         if self.request.id is not None:
             anchor = get_upgrade_check_coordinator().schedule_anchor(self.request.id, anchor)
-        _dispatch_upgrade_checks(anchor, producer_id=self.request.id)
+        _dispatch_upgrade_checks(
+            anchor,
+            producer_id=self.request.id,
+            session_maker=session_factory.get_session_maker(),
+        )
     except (RedisError, OperationalError) as exc:
         headers[SCHEDULE_ANCHOR_HEADER] = anchor
         raise self.retry(exc=exc, headers=headers) from exc
 
 
-def _dispatch_upgrade_checks(scheduled_at: float, producer_id: str | None = None) -> None:
+def _dispatch_upgrade_checks(
+    scheduled_at: float,
+    producer_id: str | None = None,
+    *,
+    session_maker: sessionmaker[Session],
+) -> None:
     """Read one anchored window and publish its eligible checks at absolute deadlines.
 
     Preconditions: scheduled_at is the original Unix timestamp of this Beat invocation.
@@ -64,7 +73,7 @@ def _dispatch_upgrade_checks(scheduled_at: float, producer_id: str | None = None
     now_seconds_of_day = scheduled_at % 86400 - 30  # we assume the tz is UTC
     click.echo(click.style(f"Now seconds of day: {now_seconds_of_day}", fg="green"))
 
-    with Session(db.engine) as session:
+    with session_maker() as session:
         strategies = session.scalars(
             select(TenantPluginAutoUpgradeStrategy).where(
                 TenantPluginAutoUpgradeStrategy.upgrade_time_of_day >= now_seconds_of_day,

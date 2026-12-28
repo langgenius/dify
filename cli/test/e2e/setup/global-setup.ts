@@ -573,10 +573,10 @@ async function provisionApps(
 
   async function setAppPublic(appId: string): Promise<void> {
     try {
-      const r = await fetch(`${consoleBase}/console/api/enterprise/webapp/app/access-mode`, {
-        method: 'POST',
+      const r = await fetch(`${consoleBase}/console/api/apps/${appId}/webapp-access`, {
+        method: 'PUT',
         headers: mkHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ appId, accessMode: 'public' }),
+        body: JSON.stringify({ access_mode: 'public' }),
         signal: AbortSignal.timeout(10_000),
       })
       if (r.ok) {

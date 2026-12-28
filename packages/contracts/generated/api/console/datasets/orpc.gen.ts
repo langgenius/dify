@@ -205,6 +205,7 @@ import {
   zPostDatasetsByDatasetIdEvaluationRunsByRunIdRetryPath,
   zPostDatasetsByDatasetIdEvaluationRunsByRunIdRetryResponse,
   zPostDatasetsByDatasetIdEvaluationTemplateDownloadPath,
+  zPostDatasetsByDatasetIdEvaluationTemplateDownloadQuery,
   zPostDatasetsByDatasetIdEvaluationTemplateDownloadResponse,
   zPostDatasetsByDatasetIdExternalHitTestingBody,
   zPostDatasetsByDatasetIdExternalHitTestingPath,
@@ -1638,7 +1639,12 @@ export const post19 = oc
     path: '/datasets/{dataset_id}/evaluation/template/download',
     tags: ['console'],
   })
-  .input(z.object({ params: zPostDatasetsByDatasetIdEvaluationTemplateDownloadPath }))
+  .input(
+    z.object({
+      params: zPostDatasetsByDatasetIdEvaluationTemplateDownloadPath,
+      query: zPostDatasetsByDatasetIdEvaluationTemplateDownloadQuery.optional(),
+    }),
+  )
   .output(zPostDatasetsByDatasetIdEvaluationTemplateDownloadResponse)
   .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 

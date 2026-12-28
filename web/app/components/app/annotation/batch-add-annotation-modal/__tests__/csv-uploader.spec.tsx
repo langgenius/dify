@@ -1,7 +1,7 @@
 import type { Props } from '../csv-uploader'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { useState } from 'react'
 import CSVUploader from '../csv-uploader'
 
 describe('CSVUploader', () => {
@@ -97,7 +97,7 @@ describe('CSVUploader', () => {
     const user = userEvent.setup()
     const file = new File(['data'], 'report.csv', { type: 'text/csv' })
     function ControlledUploader() {
-      const [selected, setSelected] = React.useState<File>()
+      const [selected, setSelected] = useState<File>()
       return (
         <CSVUploader
           file={selected}

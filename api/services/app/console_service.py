@@ -9,6 +9,8 @@ from dataclasses import replace
 from typing import BinaryIO, Literal, Protocol
 from uuid import UUID, uuid4
 
+import yaml
+
 from machinery.context import RequestContext
 from models.model import AppMode
 from services.agent.errors import InvalidRosterAgentPackageError
@@ -39,14 +41,13 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
     PackagedWorkflowTool,
+    dsl_app_mode,
+    ensure_import_listed,
 )
+from services.errors.app import ConsoleAppNotFoundError
 from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
 
 logger = logging.getLogger(__name__)
-
-
-class ConsoleAppNotFoundError(Exception):
-    pass
 
 
 class AppExportAgentNotFoundError(ConsoleAppNotFoundError):
@@ -80,8 +81,6 @@ class ConsoleAppAccess(Protocol):
 
     def imported_permissions(self, context: RequestContext, app_id: str) -> list[str]: ...
 
-    def initialize_import_access(self, app_id: str) -> None: ...
-
     def inherit_access(self, source_app_id: str, app_id: str) -> None: ...
 
     def permissions(self, context: RequestContext, *, app_id: str | None = None) -> AppPermissions: ...
@@ -93,6 +92,8 @@ class ConsoleAppAccess(Protocol):
     def access_modes(self, app_ids: list[str]) -> dict[str, str]: ...
 
     def access_mode(self, app_id: str) -> str | None: ...
+
+    def require_undeployed(self, app_id: str) -> None: ...
 
     def can_export_version(self, workspace_id: str) -> bool: ...
 
@@ -147,7 +148,7 @@ class AppTransfers(Protocol):
 
     def import_copy(self, context: RequestContext, params: AppImportParams) -> Import: ...
 
-    def confirm_import(self, context: RequestContext, import_id: str) -> tuple[Import, bool]: ...
+    def confirm_definition(self, context: RequestContext, import_id: str) -> Import: ...
 
     def import_agent_package(self, context: RequestContext, source: BinaryIO) -> ImportedAppPackage: ...
 
@@ -247,7 +248,7 @@ class ConsoleAppService:
                 raise InvalidRosterAgentPackageError(
                     "template mode requires template_id and version_id without other sources"
                 )
-            self._access.require_import(context, "agent")
+            self._require_agent_import(context, params)
             return self._import_agent_result(self._transfers.import_agent_template(context, params))
         if params.mode == "ifpkg-url":
             if (
@@ -259,7 +260,7 @@ class ConsoleAppService:
                 raise InvalidRosterAgentPackageError(
                     "ifpkg-url requires package_url and does not accept YAML or app_id"
                 )
-            self._access.require_import(context, "agent")
+            self._require_agent_import(context, params)
             return self._import_agent_result(self._transfers.import_agent_package_url(context, params))
         if params.mode == "yaml-url" and params.yaml_url:
             self._access.require_import(context, "url")
@@ -269,6 +270,10 @@ class ConsoleAppService:
                     return self._import_package(context, params, downloaded)
                 params = params.model_copy(update={"mode": "yaml-content", "yaml_content": content, "yaml_url": None})
         return self._import_dsl(context, params)
+
+    def _require_agent_import(self, context: RequestContext, params: AppImportParams) -> None:
+        self._access.require_import(context, "agent")
+        ensure_import_listed(params.list_mode, AppMode.AGENT)
 
     def _import_package(self, context: RequestContext, params: AppImportParams, source: BinaryIO) -> Import:
         package = self._transfers.read_app_package(source)
@@ -281,7 +286,7 @@ class ConsoleAppService:
                     params.model_copy(update={"mode": "yaml-content", "yaml_content": package.dsl, "yaml_url": None}),
                     package=package,
                 )
-        self._access.require_import(context, "agent")
+        self._require_agent_import(context, params)
         if params.app_id:
             raise InvalidRosterAgentPackageError("Roster Agent package import does not support overwriting an App")
         result = self._transfers.import_agent_package(context, source)
@@ -297,6 +302,8 @@ class ConsoleAppService:
         created before a failure are deleted.
         """
         self._access.require_import(context, "dsl")
+        # The root App is imported last, so reject a mismatched one before any Workflow Tool is created.
+        ensure_import_listed(params.list_mode, dsl_app_mode(yaml.safe_load(package.dsl)))
         targets = self._transfers.plan_workflow_tools(
             context, package.workflow_tools, creates_root_app=not params.app_id
         )
@@ -379,35 +386,17 @@ class ConsoleAppService:
     ) -> Import:
         self._access.require_import(context, "dsl")
         result = self._transfers.import_dsl(context, params, package=package)
-        self._set_import_permissions(context, result, created=result.app_created)
-        self._initialize_import_access(result, created=result.app_created)
+        self._set_import_permissions(context, result)
         return result
 
     def confirm_import(self, context: RequestContext, import_id: str) -> Import:
-        result, created = self._transfers.confirm_import(context, import_id)
-        self._set_import_permissions(context, result, created=created)
-        self._initialize_import_access(result, created=created)
+        result = self._transfers.confirm_definition(context, import_id)
+        self._set_import_permissions(context, result)
         return result
 
-    def _set_import_permissions(self, context: RequestContext, result: Import, *, created: bool) -> None:
-        if app_id := self._created_app_id(result, created=created):
+    def _set_import_permissions(self, context: RequestContext, result: Import) -> None:
+        if app_id := result.created_app_id:
             result.permission_keys = self._access.imported_permissions(context, app_id)
-
-    def _initialize_import_access(self, result: Import, *, created: bool) -> None:
-        # Only newly created apps get the default access mode; overwrites keep the target app's setting.
-        if app_id := self._created_app_id(result, created=created):
-            self._access.initialize_import_access(app_id)
-
-    @staticmethod
-    def _created_app_id(result: Import, *, created: bool) -> str | None:
-        """The app id when the import completed by creating a new app; None for overwrites and unfinished imports."""
-        if (
-            created
-            and result.app_id
-            and result.status in {ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS}
-        ):
-            return result.app_id
-        return None
 
     def get_reference(self, context: RequestContext, app_id: str) -> AppReference:
         """Admit an existing console app without retaining its database session."""
@@ -500,6 +489,15 @@ class ConsoleAppService:
         return result.app
 
     def delete(self, context: RequestContext, app_id: str) -> None:
+        """Delete an app of the workspace that no environment runs.
+
+        Raises:
+            ConsoleAppNotFoundError: The workspace has no such app; said before anything about its deployments.
+            AppStillDeployedError: The app is deployed, or being deployed, to an environment.
+            AppDeploymentCheckError: Whether it is deployed could not be determined; nothing is deleted.
+        """
+        self._apps.get_reference(context, app_id)
+        self._access.require_undeployed(app_id)
         deleted = self._lifecycle.delete(context, app_id)
         self._lifecycle.deleted(context, deleted)
 

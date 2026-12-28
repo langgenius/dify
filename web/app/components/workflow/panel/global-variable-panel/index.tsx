@@ -1,8 +1,6 @@
 import type { GlobalVariable } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiCloseLine } from '@remixicon/react'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -78,10 +76,10 @@ const Panel = () => {
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex size-6 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => setShowPanel(false)}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>
@@ -98,4 +96,4 @@ const Panel = () => {
   )
 }
 
-export default memo(Panel)
+export default Panel

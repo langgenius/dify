@@ -1,6 +1,5 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { RetrievalConfig } from '@/types/app'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -33,7 +32,7 @@ type ExternalRetrievalSectionProps = CommonSectionProps & {
   currentDataset: DatasetDetailWithPartialMembersResponse
 }
 
-const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
+const ExternalRetrievalSection = ({
   rowClass,
   labelClass,
   t,
@@ -42,7 +41,7 @@ const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
   scoreThresholdEnabled,
   onExternalSettingChange,
   currentDataset,
-}) => (
+}: ExternalRetrievalSectionProps) => (
   <>
     <div className={rowClass}>
       <Separator className="my-2 h-[0.5px]" />
@@ -115,7 +114,7 @@ type InternalRetrievalSectionProps = CommonSectionProps & {
   docLink: (path?: DocPathWithoutLang) => string
 }
 
-const InternalRetrievalSection: FC<InternalRetrievalSectionProps> = ({
+const InternalRetrievalSection = ({
   rowClass,
   labelClass,
   t,
@@ -124,7 +123,7 @@ const InternalRetrievalSection: FC<InternalRetrievalSectionProps> = ({
   showMultiModalTip,
   onRetrievalConfigChange,
   docLink,
-}) => (
+}: InternalRetrievalSectionProps) => (
   <div className={rowClass}>
     <div className={cn(labelClass, 'w-auto min-w-42')}>
       <div>
@@ -163,7 +162,7 @@ type RetrievalSectionProps =
   | (ExternalRetrievalSectionProps & { isExternal: true })
   | (InternalRetrievalSectionProps & { isExternal: false })
 
-export const RetrievalSection: FC<RetrievalSectionProps> = (props) => {
+export const RetrievalSection = (props: RetrievalSectionProps) => {
   if (props.isExternal) {
     const {
       rowClass,
@@ -221,17 +220,13 @@ type RetrievalChangeTipProps = {
   onDismiss: () => void
 }
 
-export const RetrievalChangeTip: FC<RetrievalChangeTipProps> = ({
-  visible,
-  message,
-  onDismiss,
-}) => {
+export const RetrievalChangeTip = ({ visible, message, onDismiss }: RetrievalChangeTipProps) => {
   const { t } = useTranslation(['common'])
 
   if (!visible) return null
 
   return (
-    <div className="absolute inset-s-7.5 inset-e-7.5 bottom-19 z-10">
+    <div className="shrink-0 px-4 pt-2">
       <Alert type="warning">
         <AlertTitle>{message}</AlertTitle>
         <AlertClose

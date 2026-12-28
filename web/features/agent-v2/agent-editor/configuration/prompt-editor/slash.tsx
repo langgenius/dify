@@ -1,5 +1,3 @@
-'use client'
-
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import type { AgentOrchestrateAddAction, AgentOrchestrateAddedItem } from '../add-actions-context'
@@ -13,6 +11,7 @@ import type {
   AgentTool,
 } from '@/features/agent-v2/agent-composer/form-state'
 import type { AgentProviderToolDefaultValue } from '@/features/agent-v2/agent-composer/store-modules/tools'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
 import { useQuery } from '@tanstack/react-query'
@@ -25,7 +24,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-editor/feature-flags'
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
@@ -402,10 +401,7 @@ function AgentPromptToolRows({
   const configuredCliTools = ENABLE_AGENT_CLI_TOOLS
     ? configuredTools.filter((tool) => tool.kind === 'cli')
     : []
-  const selectedTools = useMemo(
-    () => configuredTools.flatMap(toSelectedToolValue),
-    [configuredTools],
-  )
+  const selectedTools = configuredTools.flatMap(toSelectedToolValue)
   const availableProviders = useMemo(() => {
     let providers: ToolWithProvider[] = []
     if (activeTab === 'all')
@@ -486,7 +482,7 @@ function AgentPromptToolRows({
             type="button"
             {...agentPromptSlashMenuItemProps}
             className={cn(
-              'flex h-6 shrink-0 items-center rounded-md px-2 system-xs-medium text-text-tertiary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+              'flex h-6 shrink-0 items-center rounded-md px-2 system-xs-medium text-text-tertiary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               activeTab === tab.key && 'bg-state-base-active system-xs-semibold text-text-primary',
             )}
             onClick={() => setActiveTab(tab.key)}
@@ -674,9 +670,9 @@ function AgentPromptProviderToolRow({
             {providerLabel}
           </span>
           {selectedToolsCount > 0 && selectedToolsCount < provider.tools.length && (
-            <span className="ms-1.5 shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
+            <Badge size="xs" className="ms-1.5">
               {selectedToolsCount}
-            </span>
+            </Badge>
           )}
         </span>
         <span className="shrink-0 system-xs-regular text-text-quaternary">{typeLabel}</span>
@@ -867,8 +863,6 @@ function AgentPromptSubmenuRow({
   hasChildren?: boolean
   onClick: () => void
 }) {
-  const indent = depth === 0 ? 'pl-3' : depth === 1 ? 'pl-8' : 'pl-12'
-
   return (
     <button
       type="button"
@@ -876,7 +870,12 @@ function AgentPromptSubmenuRow({
       className="flex h-6 w-full items-center gap-1 rounded-md text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-hidden data-agent-prompt-menu-active:bg-state-base-hover"
       onClick={onClick}
     >
-      <span className={`flex min-w-0 flex-1 items-center gap-1 ${indent} pe-2`}>
+      <span
+        className={cn(
+          'flex min-w-0 flex-1 items-center gap-1 pe-2',
+          depth === 0 ? 'ps-3' : depth === 1 ? 'ps-8' : 'ps-12',
+        )}
+      >
         {typeof icon === 'string' && (
           <span aria-hidden className={`${icon} size-4 shrink-0 text-text-secondary`} />
         )}

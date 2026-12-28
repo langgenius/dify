@@ -1,6 +1,7 @@
+"""Unit coverage for datasource node event streaming."""
+
 import time
 from collections.abc import Generator
-from types import SimpleNamespace
 from typing import Never
 
 import pytest
@@ -83,9 +84,6 @@ def test_datasource_node_delegates_to_manager_stream(mocker: MockerFixture) -> N
     assert isinstance(evts[-1], StreamCompletedEvent)
 
 
-"""Unit coverage for datasource node event streaming."""
-
-
 @pytest.mark.parametrize("use_factory", [False, True])
 def test_node_integration_minimal_stream(mocker: MockerFixture, sqlite_engine: Engine, use_factory: bool) -> None:
     variable_pool = VariablePool.from_bootstrap(
@@ -143,9 +141,9 @@ def test_node_integration_minimal_stream(mocker: MockerFixture, sqlite_engine: E
     if use_factory:
         database_client = sessionmaker(sqlite_engine)
         mocker.patch("core.workflow.node_factory.get_session_maker", return_value=database_client)
-        build_credentials = mocker.patch(
-            "core.workflow.node_factory.build_data_source_credentials",
-            return_value=SimpleNamespace(providers=SimpleNamespace(get_datasource_credentials=load_credentials)),
+        mocker.patch(
+            "services.data_source.credential_gateway.ActorAwareDatasourceCredentialGateway.resolve_pipeline_node",
+            new=load_credentials,
         )
         factory = DifyNodeFactory(
             init_params=graph_init_params,
@@ -154,7 +152,6 @@ def test_node_integration_minimal_stream(mocker: MockerFixture, sqlite_engine: E
             knowledge_index_files=mocker.create_autospec(UploadFileCreator, instance=True),
         )
         node = factory.create_node({"id": "n", "data": node_data.model_dump()})
-        build_credentials.assert_called_once_with(database_client=database_client)
         assert isinstance(node, DatasourceNode)
     else:
         node = DatasourceNode(
@@ -167,7 +164,8 @@ def test_node_integration_minimal_stream(mocker: MockerFixture, sqlite_engine: E
 
     out = list(node._run())
     assert isinstance(out[-1], StreamCompletedEvent)
-    load_credentials.assert_called_once_with("t1", "p", "plug", "credential-1")
+    expected_actor = {"actor_id": "u1"} if use_factory else {}
+    load_credentials.assert_called_once_with("t1", "p", "plug", "credential-1", **expected_actor)
 
 
 @pytest.mark.parametrize(

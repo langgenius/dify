@@ -2,7 +2,6 @@ import type {
   ChildChunkResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -12,16 +11,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiDeleteBinLine, RiEditLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import ImageList from '@/app/components/datasets/common/image-list'
 import { ChunkingMode } from '@/models/datasets'
 import { formatNumber } from '@/utils/format'
@@ -33,8 +30,8 @@ import Dot from '../common/dot'
 import { SegmentIndexTag } from '../common/segment-index-tag'
 import SummaryLabel from '../common/summary-label'
 import Tag from '../common/tag'
-import ParentChunkCardSkeleton from '../skeleton/parent-chunk-card-skeleton'
 import ChunkContent from './chunk-content'
+import { ParentChunkCardSkeleton } from './skeleton'
 
 type ISegmentCardProps = {
   loading: boolean
@@ -55,8 +52,8 @@ type ISegmentCardProps = {
   }
 }
 
-const SegmentCard: FC<ISegmentCardProps> = ({
-  detail = { status: '' },
+const SegmentCard = ({
+  detail,
   onClick,
   onChangeSwitch,
   onDelete,
@@ -69,7 +66,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   archived,
   embeddingAvailable,
   focused,
-}) => {
+}: ISegmentCardProps) => {
   const { t } = useTranslation(['common', 'dataset', 'datasetDocuments'])
   const {
     id,
@@ -86,11 +83,9 @@ const SegmentCard: FC<ISegmentCardProps> = ({
     created_at,
     updated_at,
     attachments = [],
-  } = detail as Required<ISegmentCardProps>['detail']
+  } = (detail ?? {}) as Required<ISegmentCardProps>['detail']
   const [showModal, setShowModal] = useState(false)
-  const docForm = useDocumentContext((s) => s.docForm)
-  const parentMode = useDocumentContext((s) => s.parentMode)
-  const canEdit = useDocumentContext((s) => s.canEdit)
+  const { docForm, parentMode, canEdit } = useDocumentContext()
 
   const isGeneralMode = useMemo(() => {
     return docForm === ChunkingMode.text
@@ -117,31 +112,27 @@ const SegmentCard: FC<ISegmentCardProps> = ({
     return enabled || focused.segmentContent ? '' : 'opacity-50 group-hover/card:opacity-100'
   }, [enabled, focused.segmentContent])
 
-  const handleClickCard = useCallback(() => {
+  const handleClickCard = () => {
     if (docForm !== ChunkingMode.parentChild || parentMode !== 'full-doc') onClick?.()
-  }, [docForm, parentMode, onClick])
+  }
 
   const wordCountText = useMemo(() => {
     const total = formatNumber(word_count)
     return `${total} ${t(($) => $['segment.characters'], { ns: 'datasetDocuments', count: word_count })}`
   }, [word_count, t])
 
-  const labelPrefix = useMemo(() => {
-    return isParentChildMode
-      ? t(($) => $['segment.parentChunk'], { ns: 'datasetDocuments' })
-      : t(($) => $['segment.chunk'], { ns: 'datasetDocuments' })
-  }, [isParentChildMode, t])
+  const labelPrefix = isParentChildMode
+    ? t(($) => $['segment.parentChunk'], { ns: 'datasetDocuments' })
+    : t(($) => $['segment.chunk'], { ns: 'datasetDocuments' })
 
-  const images = useMemo(() => {
-    return attachments.map((attachment) => ({
-      name: attachment.name,
-      // An unknown MIME type is empty, as in File.type.
-      mimeType: attachment.mime_type ?? '',
-      sourceUrl: attachment.source_url,
-      size: attachment.size,
-      extension: attachment.extension,
-    }))
-  }, [attachments])
+  const images = attachments.map((attachment) => ({
+    name: attachment.name,
+    // An unknown MIME type is empty, as in File.type.
+    mimeType: attachment.mime_type ?? '',
+    sourceUrl: attachment.source_url,
+    size: attachment.size,
+    extension: attachment.extension,
+  }))
 
   if (loading) return <ParentChunkCardSkeleton />
 
@@ -177,7 +168,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
               <button
                 type="button"
                 aria-label={`${labelPrefix}-${String(position).padStart(2, '0')} ${t(($) => $['segment.chunkDetail'], { ns: 'datasetDocuments' })}`}
-                className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={(event) => {
                   event.stopPropagation()
                   handleClickCard()
@@ -197,11 +188,9 @@ const SegmentCard: FC<ISegmentCardProps> = ({
             {chunkEdited && (
               <>
                 <Dot />
-                <Badge
-                  text={t(($) => $['segment.edited'], { ns: 'datasetDocuments' }) as string}
-                  uppercase
-                  className={contentOpacity}
-                />
+                <Badge className={contentOpacity}>
+                  {t(($) => $['segment.edited'], { ns: 'datasetDocuments' })}
+                </Badge>
               </>
             )}
           </div>
@@ -227,7 +216,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                                 onClickEdit?.()
                               }}
                             >
-                              <RiEditLine className="size-4" aria-hidden="true" />
+                              <span aria-hidden="true" className="i-ri-edit-line size-4" />
                             </IconButton>
                           }
                         />
@@ -247,7 +236,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                                 setShowModal(true)
                               }}
                             >
-                              <RiDeleteBinLine className="size-4" aria-hidden="true" />
+                              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                             </IconButton>
                           }
                         />
@@ -343,4 +332,4 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   )
 }
 
-export default React.memo(SegmentCard)
+export default SegmentCard

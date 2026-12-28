@@ -1,6 +1,8 @@
+// @vitest-environment node
+
 import type { Query } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
-import { keepPreviousDataForKey } from '../query-placeholder'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 
 function mockQuery(queryKey: readonly unknown[]) {
   return { queryKey } as unknown as Query

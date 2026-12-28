@@ -3,10 +3,12 @@ import { act, renderHook } from '@testing-library/react'
 import { Provider } from 'jotai'
 import { beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
-  useExpandModelProviderList,
   useModelProviderListExpanded,
+  useRevealProviderModels,
   useSetModelProviderListExpanded,
 } from '../atoms'
+import { CustomConfigurationStatusEnum } from '../declarations'
+import { createCredentialProvider } from './credential-test-env'
 
 const createWrapper = () => {
   return ({ children }: { children: ReactNode }) => <Provider>{children}</Provider>
@@ -19,42 +21,62 @@ describe('atoms', () => {
     wrapper = createWrapper()
   })
 
-  describe('useExpandModelProviderList', () => {
+  describe('useRevealProviderModels', () => {
     it('should expand multiple providers independently', () => {
       const { result } = renderHook(
         () => ({
           openaiExpanded: useModelProviderListExpanded('openai'),
           anthropicExpanded: useModelProviderListExpanded('anthropic'),
-          expand: useExpandModelProviderList(),
+          expand: useRevealProviderModels(),
         }),
         { wrapper },
       )
 
       act(() => {
-        result.current.expand('openai')
+        result.current.expand(createCredentialProvider({ provider: 'openai' }))
       })
       act(() => {
-        result.current.expand('anthropic')
+        result.current.expand(createCredentialProvider({ provider: 'anthropic' }))
       })
 
       expect(result.current.openaiExpanded).toBe(true)
       expect(result.current.anthropicExpanded).toBe(true)
     })
-  })
 
-  describe('Cross-hook interaction', () => {
-    it('should allow useSetModelProviderListExpanded to collapse a provider expanded by useExpandModelProviderList', () => {
+    it('keeps a provider without its own configuration collapsed', () => {
       const { result } = renderHook(
         () => ({
           expanded: useModelProviderListExpanded('openai'),
-          expand: useExpandModelProviderList(),
+          expand: useRevealProviderModels(),
+        }),
+        { wrapper },
+      )
+
+      act(() => {
+        result.current.expand(
+          createCredentialProvider({
+            custom_configuration: { status: CustomConfigurationStatusEnum.noConfigure },
+          }),
+        )
+      })
+
+      expect(result.current.expanded).toBe(false)
+    })
+  })
+
+  describe('Cross-hook interaction', () => {
+    it('should allow useSetModelProviderListExpanded to collapse a provider expanded by useRevealProviderModels', () => {
+      const { result } = renderHook(
+        () => ({
+          expanded: useModelProviderListExpanded('openai'),
+          expand: useRevealProviderModels(),
           setExpanded: useSetModelProviderListExpanded('openai'),
         }),
         { wrapper },
       )
 
       act(() => {
-        result.current.expand('openai')
+        result.current.expand(createCredentialProvider({ provider: 'openai' }))
       })
       expect(result.current.expanded).toBe(true)
 

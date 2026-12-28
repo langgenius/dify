@@ -67,7 +67,7 @@ function PluginItem({
           darkSrc={declaration?.icon_dark ? getIconUrl(declaration.icon_dark) : undefined}
           category={declaration?.category}
         />
-        <div className="absolute -inset-e-0.5 -bottom-0.5 z-10">{statusIcon}</div>
+        <div className="absolute -inset-e-0.5 -bottom-0.5">{statusIcon}</div>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 px-1 wrap-anywhere">
         <div className="truncate system-sm-medium text-text-secondary">
@@ -84,7 +84,7 @@ function PluginItem({
         <button
           type="button"
           aria-label={`Clear ${pluginName}`}
-          className="flex size-6 shrink-0 items-center justify-center self-start rounded-md opacity-0 outline-hidden group-hover/item:opacity-100 hover:bg-state-base-hover-alt focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-state-accent-solid [@media(hover:none)]:opacity-100"
+          className="flex size-6 shrink-0 items-center justify-center self-start rounded-md opacity-0 outline-hidden group-hover/item:opacity-100 hover:bg-state-base-hover-alt focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid [@media(hover:none)]:opacity-100"
           onClick={onClear}
         >
           <span className="i-ri-close-line size-4 text-text-tertiary" />

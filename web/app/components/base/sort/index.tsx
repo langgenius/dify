@@ -20,11 +20,11 @@ export type SortValue<Field extends string | number> = {
   order: 'asc' | 'desc'
 }
 
-type SortProps<Field extends string | number> = Readonly<{
+type SortProps<Field extends string | number> = {
   value: SortValue<NoInfer<Field>>
   items: readonly SortItem<Field>[]
   onValueChange: (value: SortValue<NoInfer<Field>>) => void
-}>
+}
 
 export function Sort<const Field extends string | number>({
   value,
@@ -73,7 +73,7 @@ export function Sort<const Field extends string | number>({
                   <div className="min-w-0 grow system-sm-medium wrap-anywhere text-text-secondary">
                     {item.name}
                   </div>
-                  <MenuRadioItemIndicator className="text-util-colors-blue-light-blue-light-600 forced-colors:text-[CanvasText] forced-colors:forced-color-adjust-none" />
+                  <MenuRadioItemIndicator />
                 </MenuRadioItem>
               ))}
             </MenuRadioGroup>

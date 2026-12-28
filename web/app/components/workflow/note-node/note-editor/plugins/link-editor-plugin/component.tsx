@@ -6,9 +6,8 @@ import {
   PopoverPortal,
   PopoverPositioner,
 } from '@langgenius/dify-ui/popover'
-import { RiExternalLinkLine } from '@remixicon/react'
 import { escape } from 'es-toolkit/string'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '../../store'
 import { useLink } from './hooks'
@@ -30,17 +29,17 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
     setPrevSelectedLinkUrl(selectedLinkUrl)
     setUrl(selectedLinkUrl)
   }
-  const focusUrlInput = useCallback((node: HTMLInputElement | null) => {
+  const focusUrlInput = (node: HTMLInputElement | null) => {
     node?.focus()
-  }, [])
-  const handleCancelLinkEdit = useCallback(() => {
+  }
+  const handleCancelLinkEdit = () => {
     if (!linkOperatorShow && !selectedLinkUrl) {
       handleUnlink()
       return
     }
 
     dismissLinkEditor()
-  }, [handleUnlink, linkOperatorShow, selectedLinkUrl, dismissLinkEditor])
+  }
 
   return (
     <Popover
@@ -101,7 +100,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                 />
                 <Button
                   variant="primary"
-                  size="small"
+                  size="sm"
                   disabled={!url}
                   onClick={() => handleSaveLink(url)}
                 >
@@ -117,7 +116,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <RiExternalLinkLine className="me-1 size-3" />
+                  <span aria-hidden="true" className="me-1 i-ri-external-link-line size-3" />
                   <div className="me-1">
                     {t(($) => $['nodes.note.editor.openLink'], { ns: 'workflow' })}
                   </div>
@@ -128,7 +127,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                 <div className="mx-1 h-3.5 w-px bg-divider-regular"></div>
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   className="me-0.5 px-2 text-text-tertiary"
                   onClick={(e) => {
                     e.stopPropagation()
@@ -140,7 +139,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                 </Button>
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   className="px-2 text-text-tertiary"
                   onClick={handleUnlink}
                 >
@@ -156,4 +155,4 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
   )
 }
 
-export default memo(LinkEditorComponent)
+export default LinkEditorComponent

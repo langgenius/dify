@@ -1,9 +1,11 @@
 import type { FileDropEventDetails, FileDropProps, FileDropRejection } from '..'
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { FileDrop, FileDropTrigger } from '..'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 
 const csv = (name = 'data.csv') => new File(['a,b'], name, { type: 'text/csv' })
@@ -204,7 +206,7 @@ it('opens the picker from its trigger and keeps the hidden input out of the tab 
   await userEvent.tab()
   const trigger = screen.getByRole('button', { name: 'browse' })
   await expect.element(trigger).toHaveFocus()
-  expect(getComputedStyle(trigger.element()).boxShadow).not.toBe('none')
+  expect(getComputedStyle(trigger.element()).outlineStyle).toBe('solid')
   await userEvent.keyboard('{Enter}')
   expect(pickerOpenings).toHaveBeenCalledTimes(1)
 
@@ -600,4 +602,74 @@ it('ignores async directory expansion if unmounted or disabled before it resolve
   resolveFile(csv('late-unmounted.csv'))
   await flushAsync()
   expect(onFilesSelect).toHaveBeenCalledTimes(1)
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across section, group, default div, and disabled patterns in light and dark themes', async () => {
+    await expectA11yThemes(() => (
+      <div className="flex w-96 flex-col gap-4">
+        <FileDrop
+          accept=".csv"
+          onFileSelect={() => {}}
+          render={<section aria-label="CSV upload area" />}
+          className="rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center"
+        >
+          <p className="system-sm-regular text-text-secondary">
+            Drag and drop a CSV file here, or{' '}
+            <FileDropTrigger
+              aria-describedby="csv-hint"
+              className="rounded-sm system-sm-medium text-text-accent hover:underline"
+            >
+              browse
+            </FileDropTrigger>
+          </p>
+          <p id="csv-hint" className="system-xs-regular text-text-tertiary">
+            CSV up to 15 MB.
+          </p>
+        </FileDrop>
+
+        <FileDrop
+          accept="image/*"
+          onFileSelect={() => {}}
+          role="group"
+          aria-label="Image upload area"
+          className="rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center"
+        >
+          <p className="system-sm-regular text-text-secondary">Drop an image here to preview</p>
+          <FileDropTrigger render={<Button variant="secondary" size="sm" />}>
+            Upload image
+          </FileDropTrigger>
+        </FileDrop>
+
+        <FileDrop
+          accept=".pdf"
+          onFileSelect={() => {}}
+          className="rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center"
+        >
+          <p id="pdf-hint" className="system-sm-regular text-text-secondary">
+            Drop a PDF package here
+          </p>
+          <FileDropTrigger render={<Button size="sm" />} aria-describedby="pdf-hint">
+            Choose package
+          </FileDropTrigger>
+        </FileDrop>
+
+        <FileDrop
+          accept=".csv"
+          disabled
+          onFileSelect={() => {}}
+          role="group"
+          aria-label="Disabled upload area"
+          className="rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center"
+        >
+          <p className="system-sm-regular text-text-secondary">
+            Uploads are unavailable right now.{' '}
+            <FileDropTrigger className="rounded-sm system-sm-medium text-text-accent">
+              Browse
+            </FileDropTrigger>
+          </p>
+        </FileDrop>
+      </div>
+    ))
+  })
 })
