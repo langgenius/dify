@@ -1,14 +1,13 @@
-import type { FC } from 'react'
 import type { LoopNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect } from 'react'
+import { useEffect } from 'react'
 import { Background, useNodesInitialized, useViewport } from 'reactflow'
 import { LoopStartNodeDumb } from '../loop-start'
 import AddBlock from './add-block'
 import { useNodeLoopInteractions } from './use-interactions'
 
-const Node: FC<NodeProps<LoopNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<LoopNodeType>) => {
   const { zoom } = useViewport()
   const nodesInitialized = useNodesInitialized()
   const { handleNodeLoopRerender } = useNodeLoopInteractions()
@@ -36,4 +35,4 @@ const Node: FC<NodeProps<LoopNodeType>> = ({ id, data }) => {
   )
 }
 
-export default memo(Node)
+export default Node

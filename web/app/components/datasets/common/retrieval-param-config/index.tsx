@@ -1,12 +1,10 @@
-'use client'
-import type { FC } from 'react'
 import type { RetrievalConfig } from '@/types/app'
+import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
-import { useCallback, useId, useMemo } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import WeightedScore from '@/app/components/app/configuration/dataset-config/params-config/weighted-score'
 import ScoreThresholdItem from '@/app/components/base/param-item/score-threshold-item'
@@ -24,21 +22,21 @@ import { RETRIEVE_METHOD } from '@/types/app'
 import ProgressIndicator from '../../create/assets/progress-indicator.svg'
 import Reranking from '../../create/assets/rerank.svg'
 
-type Props = Readonly<{
+type Props = {
   type: RETRIEVE_METHOD
   value: RetrievalConfig
   showMultiModalTip?: boolean
   disabled?: boolean
   onChange: (value: RetrievalConfig) => void
-}>
+}
 
-const RetrievalParamConfig: FC<Props> = ({
+const RetrievalParamConfig = ({
   type,
   value,
   showMultiModalTip = false,
   disabled = false,
   onChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation([
     'common',
     'dataset',
@@ -57,25 +55,20 @@ const RetrievalParamConfig: FC<Props> = ({
     model: value.reranking_model?.reranking_model_name ?? '',
   })
 
-  const handleToggleRerankEnable = useCallback(
-    (enable: boolean) => {
-      if (disabled) return
-      if (enable && !currentModel)
-        toast.error(t(($) => $['errorMsg.rerankModelRequired'], { ns: 'workflow' }))
-      onChange({
-        ...value,
-        reranking_enable: enable,
-      })
-    },
-    [currentModel, disabled, onChange, t, value],
-  )
+  const handleToggleRerankEnable = (enable: boolean) => {
+    if (disabled) return
+    if (enable && !currentModel)
+      toast.error(t(($) => $['errorMsg.rerankModelRequired'], { ns: 'workflow' }))
+    onChange({
+      ...value,
+      reranking_enable: enable,
+    })
+  }
 
-  const rerankModel = useMemo(() => {
-    return {
-      provider_name: value.reranking_model.reranking_provider_name,
-      model_name: value.reranking_model.reranking_model_name,
-    }
-  }, [value.reranking_model])
+  const rerankModel = {
+    provider_name: value.reranking_model.reranking_provider_name,
+    model_name: value.reranking_model.reranking_model_name,
+  }
 
   const handleChangeRerankMode = (v: RerankingModeEnum) => {
     if (disabled) return
@@ -132,7 +125,7 @@ const RetrievalParamConfig: FC<Props> = ({
               />
             )}
             <div className="flex items-center">
-              <span id={rerankLabelId} className="mr-0.5 system-sm-semibold text-text-secondary">
+              <span id={rerankLabelId} className="me-0.5 system-sm-semibold text-text-secondary">
                 {t(($) => $['modelProvider.rerankModel.key'], { ns: 'modelProvider' })}
               </span>
               <Infotip>
@@ -166,18 +159,11 @@ const RetrievalParamConfig: FC<Props> = ({
                 disabled={disabled}
               />
               {showMultiModalTip && (
-                <div className="mt-2 flex h-10 items-center gap-x-0.5 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-2 shadow-xs backdrop-blur-[5px]">
-                  <div className="absolute inset-0 bg-dataset-warning-message-bg opacity-40" />
-                  <div className="p-1">
-                    <span
-                      aria-hidden
-                      className="i-custom-vender-solid-alertsAndFeedback-alert-triangle size-4 text-text-warning-secondary"
-                    />
-                  </div>
-                  <span className="system-xs-medium text-text-primary">
+                <Alert type="warning" className="mt-2">
+                  <AlertTitle>
                     {t(($) => $['form.retrievalSetting.multiModalTip'], { ns: 'datasetSettings' })}
-                  </span>
-                </div>
+                  </AlertTitle>
+                </Alert>
               )}
             </>
           )}
@@ -240,8 +226,8 @@ const RetrievalParamConfig: FC<Props> = ({
                   <img
                     src={
                       option.value === RerankingModeEnum.WeightedScore
-                        ? ProgressIndicator.src
-                        : Reranking.src
+                        ? ProgressIndicator
+                        : Reranking
                     }
                     alt=""
                   />
@@ -302,18 +288,11 @@ const RetrievalParamConfig: FC<Props> = ({
                 disabled={disabled}
               />
               {showMultiModalTip && (
-                <div className="mt-2 flex h-10 items-center gap-x-0.5 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-2 shadow-xs backdrop-blur-[5px]">
-                  <div className="absolute inset-0 bg-dataset-warning-message-bg opacity-40" />
-                  <div className="p-1">
-                    <span
-                      aria-hidden
-                      className="i-custom-vender-solid-alertsAndFeedback-alert-triangle size-4 text-text-warning-secondary"
-                    />
-                  </div>
-                  <span className="system-xs-medium text-text-primary">
+                <Alert type="warning" className="mt-2">
+                  <AlertTitle>
                     {t(($) => $['form.retrievalSetting.multiModalTip'], { ns: 'datasetSettings' })}
-                  </span>
-                </div>
+                  </AlertTitle>
+                </Alert>
               )}
             </>
           )}
@@ -360,4 +339,4 @@ const RetrievalParamConfig: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(RetrievalParamConfig)
+export default RetrievalParamConfig

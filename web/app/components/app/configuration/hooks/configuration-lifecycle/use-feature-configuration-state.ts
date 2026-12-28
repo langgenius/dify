@@ -5,11 +5,11 @@ import type {
   MoreLikeThisConfig,
   TextToSpeechConfig,
 } from '@/models/debug'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useFormattingChangedDispatcher } from '@/app/components/app/configuration/debug/hooks'
 import { ANNOTATION_DEFAULT } from '@/config'
 
-export function useFeatureConfigurationState() {
+export function useFeatureConfiguration() {
   const [introduction, setIntroduction] = useState('')
   const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
   const [moreLikeThisConfig, setMoreLikeThisConfig] = useState<MoreLikeThisConfig>({
@@ -46,27 +46,43 @@ export function useFeatureConfigurationState() {
     [formattingChangedDispatcher],
   )
 
-  return {
-    annotationConfig,
-    citationConfig,
-    externalDataToolsConfig,
-    formattingChangedDispatcher,
-    introduction,
-    moderationConfig,
-    moreLikeThisConfig,
-    setAnnotationConfig: updateAnnotationConfig,
-    setCitationConfig,
-    setExternalDataToolsConfig,
-    setIntroduction,
-    setModerationConfig,
-    setMoreLikeThisConfig,
-    setSpeechToTextConfig,
-    setSuggestedQuestions,
-    setSuggestedQuestionsAfterAnswerConfig,
-    setTextToSpeechConfig,
-    speechToTextConfig,
-    suggestedQuestions,
-    suggestedQuestionsAfterAnswerConfig,
-    textToSpeechConfig,
-  }
+  return useMemo(
+    () => ({
+      annotationConfig,
+      citationConfig,
+      externalDataToolsConfig,
+      formattingChangedDispatcher,
+      introduction,
+      moderationConfig,
+      moreLikeThisConfig,
+      setAnnotationConfig: updateAnnotationConfig,
+      setCitationConfig,
+      setExternalDataToolsConfig,
+      setIntroduction,
+      setModerationConfig,
+      setMoreLikeThisConfig,
+      setSpeechToTextConfig,
+      setSuggestedQuestions,
+      setSuggestedQuestionsAfterAnswerConfig,
+      setTextToSpeechConfig,
+      speechToTextConfig,
+      suggestedQuestions,
+      suggestedQuestionsAfterAnswerConfig,
+      textToSpeechConfig,
+    }),
+    [
+      annotationConfig,
+      citationConfig,
+      externalDataToolsConfig,
+      formattingChangedDispatcher,
+      introduction,
+      moderationConfig,
+      moreLikeThisConfig,
+      updateAnnotationConfig,
+      speechToTextConfig,
+      suggestedQuestions,
+      suggestedQuestionsAfterAnswerConfig,
+      textToSpeechConfig,
+    ],
+  )
 }
