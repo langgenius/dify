@@ -257,7 +257,7 @@ describe('WorkflowToolSheetContent', () => {
   })
 
   it('does not warn on duplicate names proven safe by the workflow graph', () => {
-    const outputParameters: WorkflowToolDrawerPayload['outputParameters'] = [
+    const outputParameters: WorkflowToolPayload['outputParameters'] = [
       {
         name: 'result',
         description: 'True output',
@@ -271,11 +271,10 @@ describe('WorkflowToolSheetContent', () => {
     ]
 
     render(
-      <WorkflowToolDrawer
+      <WorkflowToolSheet
         isAdd
         payload={createPayload({ outputParameters })}
         nonConflictingOutputNames={['result']}
-        onHide={vi.fn()}
         onCreate={vi.fn()}
       />,
     )
@@ -286,7 +285,7 @@ describe('WorkflowToolSheetContent', () => {
 
   it('shows the type guidance, not the unique-name warning, for a name that only clashes on type', async () => {
     const user = userEvent.setup()
-    const outputParameters: WorkflowToolDrawerPayload['outputParameters'] = [
+    const outputParameters: WorkflowToolPayload['outputParameters'] = [
       {
         name: 'result',
         description: 'True output',
@@ -300,11 +299,10 @@ describe('WorkflowToolSheetContent', () => {
     ]
 
     render(
-      <WorkflowToolDrawer
+      <WorkflowToolSheet
         isAdd
         payload={createPayload({ outputParameters })}
         outputTypeConflicts={{ result: ['object', 'string'] }}
-        onHide={vi.fn()}
         onCreate={vi.fn()}
       />,
     )
