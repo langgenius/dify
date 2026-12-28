@@ -88,11 +88,9 @@ def paginate_query(
     # slice() adds to the original OFFSET but replaces the LIMIT, so cap
     # the stop at the size of the window we just counted.
     start = (page - 1) * per_page
-    if start < total:
-        page_stmt = stmt.slice(start, min(start + per_page, total))
-        items = list(session.scalars(page_stmt).all())
-    else:
-        items = []
+    size = min(per_page, max(0, total - start))
+    page_stmt = stmt.slice(start, start + size)
+    items = list(session.scalars(page_stmt).all())
 
     return PaginatedResult(
         items=items,
