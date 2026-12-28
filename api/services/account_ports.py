@@ -1,9 +1,16 @@
-"""Persistence ports used by account application services."""
+"""Ports used by account application services."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol
 
+from services.entities.account_access_entities import (
+    AccountSessionRevocation,
+    AccountSessionSnapshot,
+    AccountWorkspaceSnapshot,
+)
 from services.entities.account_entities import (
+    AccountAuthenticationSnapshot,
     AccountCredentials,
     AccountDeletionChallenge,
     AccountEmailResetResult,
@@ -16,12 +23,29 @@ from services.entities.account_entities import (
 )
 
 
+class AccountSnapshotQuery(Protocol):
+    def get(self, account_id: str) -> AccountSnapshot | None: ...
+
+
 class AccountRepository(Protocol):
     def get(self, account_id: str) -> AccountSnapshot | None: ...
 
     def find_by_email(self, email: str) -> AccountSnapshot | None: ...
 
+    def activate_pending(self, account_id: str, *, initialized_at: datetime) -> None: ...
+
+    def activate_uninitialized(self, account_id: str, *, initialized_at: datetime) -> None:
+        """Transition an uninitialized account to active under a row lock.
+
+        Preconditions: ``initialized_at`` is a naive UTC timestamp.
+        Postconditions: an ``uninitialized`` account becomes ``active`` with
+        ``initialized_at`` set; missing accounts and all other statuses stay unchanged.
+        """
+        ...
+
     def get_credentials(self, account_id: str) -> AccountCredentials | None: ...
+
+    def find_for_authentication(self, email: str) -> AccountAuthenticationSnapshot | None: ...
 
     def update_profile(self, account_id: str, changes: AccountProfileChanges) -> AccountSnapshot | None: ...
 
@@ -36,21 +60,65 @@ class AccountRepository(Protocol):
         workspace_id: str | None,
     ) -> AccountInitializationResult: ...
 
-    def email_exists(self, email: str) -> bool: ...
+    def email_in_use(self, email: str, *, account_id: str) -> bool: ...
+
+    def has_active_email(self, email: str) -> bool: ...
 
     def reset_email(self, account_id: str, *, expected_old_email: str, new_email: str) -> AccountEmailResetResult: ...
 
 
 class AccountIntegrationRepository(Protocol):
+    def find_account_id(self, *, provider: str, open_id: str) -> str | None: ...
+
     def list_for_account(self, account_id: str) -> list[AccountIntegrationSnapshot]: ...
+
+    def link(self, account_id: str, *, provider: str, open_id: str) -> None: ...
 
 
 class AccountWorkspaceMembershipQuery(Protocol):
     def list_ids_for_account(self, account_id: str) -> Sequence[str]: ...
 
+    def has_active_membership(self, account_id: str) -> bool: ...
 
-class AccountAvatarFileGateway(Protocol):
-    def get_owned_signed_url(self, *, account_id: str, upload_file_id: str) -> str | None: ...
+
+class AccountWorkspaceSnapshotQuery(Protocol):
+    def list_account_access_workspaces(self, account_id: str) -> Sequence[AccountWorkspaceSnapshot]: ...
+
+
+class AccountSessionRepository(Protocol):
+    def list_active(
+        self,
+        *,
+        account_id: str,
+        active_at: datetime,
+        offset: int,
+        limit: int,
+    ) -> tuple[int, Sequence[AccountSessionSnapshot]]: ...
+
+    def revoke(
+        self,
+        *,
+        account_id: str,
+        token_id: str,
+        revoked_at: datetime,
+    ) -> AccountSessionRevocation: ...
+
+
+class AccountTokenCacheInvalidator(Protocol):
+    def __call__(self, token_hash: str) -> None: ...
+
+
+class AccountAvatarQuery(Protocol):
+    def get_owned_avatar_file_id(self, *, account_id: str, upload_file_id: str) -> str | None:
+        """Return the canonical ID of an eligible raster upload owned by the account, if any."""
+        ...
+
+    def get_current_avatar_references(self, *, account_ids: Sequence[str]) -> dict[str, str]:
+        """Map the supplied IDs to eligible canonical upload IDs or external URLs.
+
+        Omit accounts with missing or ineligible avatars, and apply any active file access scope to uploads.
+        """
+        ...
 
 
 class AccountPasswordHasher(Protocol):
@@ -66,7 +134,9 @@ class AccountDeletionVerificationGateway(Protocol):
 
 
 class AccountDeletionVerificationNotifier(Protocol):
-    def send(self, *, email: str, code: str) -> None: ...
+    def send(self, *, email: str, code: str, language: str) -> None:
+        """Enqueue the verification code with the recipient's selected locale."""
+        ...
 
 
 class AccountDeletionSyncGateway(Protocol):

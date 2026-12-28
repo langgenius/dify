@@ -5,8 +5,48 @@ class AccountApplicationError(Exception):
     """Base class for failures owned by account application services."""
 
 
+class AccountRegisterError(AccountApplicationError):
+    """Account registration was rejected by a lifecycle policy."""
+
+    def __init__(self, description: str = "") -> None:
+        super().__init__(description)
+        self.description = description
+
+
+class AccountLoginError(AccountApplicationError):
+    """The account cannot sign in."""
+
+
+class AccountPasswordError(AccountApplicationError):
+    """The supplied sign-in password is incorrect."""
+
+
+class SeatsLimitExceededError(AccountApplicationError):
+    """The deployment has no capacity for another account."""
+
+
 class AccountNotFoundError(AccountApplicationError):
-    """The admitted account no longer exists."""
+    """The requested account does not exist."""
+
+
+class AccountSessionNotFoundError(AccountApplicationError):
+    """The requested access session is not owned by the admitted account."""
+
+
+class InvalidInvitationError(AccountApplicationError):
+    """The invitation is invalid, stale, or missing required activation data."""
+
+
+class InvitationWorkspaceFullError(AccountApplicationError):
+    """The invited workspace reached its member limit, so the invitation cannot be accepted yet."""
+
+
+class InvitationAccountMismatchError(AccountApplicationError):
+    """An authenticated account attempted to consume another account's invitation."""
+
+
+class FrozenAccountError(AccountApplicationError):
+    """The invited account is temporarily ineligible for activation."""
 
 
 class CurrentAccountPasswordIncorrectError(AccountApplicationError):
@@ -105,15 +145,18 @@ class InvalidChangeEmailCodeError(AccountApplicationError):
     """The verification code does not match the current token."""
 
 
-class AccountEmailFrozenError(AccountApplicationError):
+class AccountEmailFrozenError(AccountRegisterError):
     """The target email is temporarily frozen by account policy."""
 
 
 class AccountEmailDomainSuspendedError(AccountEmailFrozenError):
     """The target email belongs to a suspended domain."""
 
+    def __init__(self, description: str = "This email domain has been suspended.") -> None:
+        super().__init__(description)
 
-class AccountEmailAlreadyInUseError(AccountApplicationError):
+
+class AccountEmailAlreadyInUseError(AccountRegisterError):
     """The target email already belongs to an account."""
 
 
@@ -157,12 +200,84 @@ class EmailRegistrationSeatsLimitError(AccountApplicationError):
     """The deployment has no licensed seat available for another account."""
 
 
+class EmailRegistrationWorkspaceLimitError(AccountApplicationError):
+    """The deployment has no licensed workspace available for registration."""
+
+
 class EducationDiscountPausedError(AccountApplicationError):
     """Education discount activation is temporarily paused."""
 
 
+class InvalidOAuthProviderError(AccountApplicationError):
+    """The requested Console OAuth provider is unavailable."""
+
+
+class OAuthProviderRequestError(AccountApplicationError):
+    """The remote OAuth provider could not complete the request."""
+
+
+class OAuthProviderAuthorizationError(AccountApplicationError):
+    """The remote OAuth provider rejected the authorization exchange."""
+
+    def __init__(self, description: str) -> None:
+        super().__init__(description)
+        self.description = description
+
+
+class OAuthIdentityLockUnavailableError(AccountApplicationError):
+    """The OAuth account claim could not be acquired or its lease was lost."""
+
+
+class InvalidOAuthInvitationError(AccountApplicationError):
+    """The OAuth callback references an invitation that can no longer be resolved."""
+
+
+class OAuthInvitationAccountMismatchError(AccountApplicationError):
+    """The OAuth identity does not own the account referenced by the invitation."""
+
+    def __init__(self, invite_token: str) -> None:
+        super().__init__(invite_token)
+        self.invite_token = invite_token
+
+
+class OAuthAccountBannedError(AccountApplicationError):
+    """The OAuth identity resolves to a banned Console account."""
+
+
+class OAuthAccountNotFoundError(AccountApplicationError):
+    """An account disappeared while the OAuth use case was running."""
+
+
+class OAuthWorkspaceCreationNotAllowedError(AccountApplicationError):
+    """Workspace policy prevents provisioning a workspace for the OAuth account."""
+
+
+class OAuthSeatsLimitExceededError(AccountApplicationError):
+    """Account registration would exceed the licensed seat limit."""
+
+
+class OAuthRegistrationError(AccountApplicationError):
+    """The OAuth account could not be registered."""
+
+    def __init__(self, description: str) -> None:
+        super().__init__(description)
+        self.description = description
+
+
 class EducationRateLimitExceededError(AccountApplicationError):
     """Too many education verification or activation requests were made."""
+
+
+class EducationVerificationFailedError(AccountApplicationError):
+    """The billing service could not verify the account's education identity."""
+
+
+class EducationActivationFailedError(AccountApplicationError):
+    """The billing service could not create the account's education identity."""
+
+
+class EducationRequestInProgressError(AccountApplicationError):
+    """An earlier education request for the account is still being processed."""
 
 
 class LoginRateLimitError(AccountApplicationError):
@@ -183,6 +298,14 @@ class InvalidLoginInvitationEmailError(AccountApplicationError):
 
 class LoginWorkspaceLimitError(AccountApplicationError):
     """A required workspace cannot be created because the limit was reached."""
+
+
+class LoginInvitationQuotaError(AccountApplicationError):
+    """The invitation cannot be accepted because its account or workspace quota is exhausted."""
+
+    def __init__(self, *, seats: bool) -> None:
+        super().__init__()
+        self.seats = seats
 
 
 class LoginWorkspaceCreationNotAllowedError(AccountApplicationError):

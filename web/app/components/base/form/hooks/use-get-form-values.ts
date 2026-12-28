@@ -1,17 +1,19 @@
 import type { AnyFormApi } from '@tanstack/react-form'
 import type { FormSchema, GetValuesOptions } from '../types'
 import { useCallback } from 'react'
-import { getTransformedValuesWhenSecretInputPristine } from '../utils/secret-input'
+import { getValuesKeepingSavedSecrets } from '../utils/secret-input'
 import { useCheckValidated } from './use-check-validated'
 
-export const useGetFormValues = (form: AnyFormApi, formSchemas: FormSchema[]) => {
-  const { checkValidated } = useCheckValidated(form, formSchemas)
+export const useGetFormValues = (
+  form: AnyFormApi,
+  formSchemas: FormSchema[],
+  onInvalidField?: (name: string) => void,
+  savedValues?: Record<string, unknown>,
+) => {
+  const { checkValidated } = useCheckValidated(form, formSchemas, onInvalidField)
 
   const getFormValues = useCallback(
-    ({
-      needCheckValidatedValues = true,
-      needTransformWhenSecretFieldIsPristine,
-    }: GetValuesOptions) => {
+    ({ needCheckValidatedValues = true }: GetValuesOptions) => {
       const values = form?.store.state.values || {}
       if (!needCheckValidatedValues) {
         return {
@@ -22,8 +24,8 @@ export const useGetFormValues = (form: AnyFormApi, formSchemas: FormSchema[]) =>
 
       if (checkValidated()) {
         return {
-          values: needTransformWhenSecretFieldIsPristine
-            ? getTransformedValuesWhenSecretInputPristine(formSchemas, form)
+          values: savedValues
+            ? getValuesKeepingSavedSecrets(formSchemas, form, savedValues)
             : values,
           isCheckValidated: true,
         }
@@ -34,7 +36,7 @@ export const useGetFormValues = (form: AnyFormApi, formSchemas: FormSchema[]) =>
         }
       }
     },
-    [form, checkValidated, formSchemas],
+    [form, checkValidated, formSchemas, savedValues],
   )
 
   return {

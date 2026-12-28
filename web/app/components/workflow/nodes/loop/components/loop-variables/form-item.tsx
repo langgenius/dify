@@ -1,9 +1,9 @@
 import type { LoopVariable } from '@/app/components/workflow/nodes/loop/types'
 import type { Var } from '@/app/components/workflow/types'
+import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Input from '@/app/components/base/input'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
@@ -24,39 +24,22 @@ type FormItemProps = {
   onChange: (value: any) => void
 }
 const FormItem = ({ nodeId, item, onChange }: FormItemProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'workflow', 'workflowLogic'])
   const { value_type, var_type, value } = item
-  const normalizedVarValue = useMemo(() => {
-    return Array.isArray(value) ? value : []
-  }, [value])
+  const valueLabel = item.label || t(($) => $['errorMsg.fields.variableValue'], { ns: 'workflow' })
+  const normalizedVarValue = Array.isArray(value) ? value : []
 
-  const handleInputChange = useCallback(
-    (e: any) => {
-      onChange(e.target.value)
-    },
-    [onChange],
-  )
+  const handleValueChange = (value: string) => {
+    onChange(value)
+  }
 
-  const handleValueChange = useCallback(
-    (value: string) => {
-      onChange(value)
-    },
-    [onChange],
-  )
+  const handleChange = (value: unknown) => {
+    onChange(value)
+  }
 
-  const handleChange = useCallback(
-    (value: any) => {
-      onChange(value)
-    },
-    [onChange],
-  )
-
-  const filterVar = useCallback(
-    (variable: Var) => {
-      return variable.type === var_type
-    },
-    [var_type],
-  )
+  const filterVar = (variable: Var) => {
+    return variable.type === var_type
+  }
 
   const editorMinHeight = useMemo(() => {
     if (var_type === VarType.arrayObject) return '240px'
@@ -80,19 +63,28 @@ const FormItem = ({ nodeId, item, onChange }: FormItemProps) => {
           value={normalizedVarValue}
           onChange={handleChange}
           filterVar={filterVar}
-          placeholder={t(($) => $['nodes.assigner.setParameter'], { ns: 'workflow' }) as string}
+          placeholder={
+            t(($) => $['nodes.assigner.setParameter'], { ns: 'workflowLogic' }) as string
+          }
         />
       )}
       {value_type === ValueType.constant && var_type === VarType.string && (
         <Textarea
-          aria-label={item.label}
+          aria-label={valueLabel}
           value={value}
           onValueChange={handleValueChange}
           className="min-h-12 w-full"
         />
       )}
       {value_type === ValueType.constant && var_type === VarType.number && (
-        <Input type="number" value={value} onChange={handleInputChange} className="w-full" />
+        <Input
+          aria-label={valueLabel}
+          type="number"
+          value={value}
+          onValueChange={handleValueChange}
+          placeholder={t(($) => $['placeholder.input'], { ns: 'common' })}
+          className="w-full"
+        />
       )}
       {value_type === ValueType.constant && var_type === VarType.boolean && (
         <BoolValue value={value} onChange={handleChange} />
@@ -103,7 +95,7 @@ const FormItem = ({ nodeId, item, onChange }: FormItemProps) => {
           var_type === VarType.arrayNumber ||
           var_type === VarType.arrayObject) && (
           <div
-            className="w-full rounded-[10px] bg-components-input-bg-normal py-2 pr-1 pl-3"
+            className="w-full rounded-[10px] bg-components-input-bg-normal py-2 ps-3 pe-1"
             style={{ height: editorMinHeight }}
           >
             <CodeEditor

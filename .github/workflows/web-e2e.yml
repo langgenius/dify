@@ -9,6 +9,7 @@ on:
         type: boolean
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -24,8 +25,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test Web build synchronization
+        run: node --test .github/actions/wait-e2e-web-build/*.test.cjs
+
       - name: Setup web dependencies
         uses: ./.github/actions/setup-web
+        with:
+          # Web test and style jobs already save this pnpm store; avoid duplicate uploads.
+          cache-save: 'false'
+
+      - name: Validate all active Cucumber scenarios
+        working-directory: ./e2e
+        run: vp run check:scenarios
 
       - name: Run E2E support unit tests
         working-directory: ./e2e
@@ -34,31 +45,33 @@ jobs:
       - name: Build production Web app
         working-directory: ./e2e
         env:
+          # The merge build of Web Bundle Analysis checks for unused translations.
+          DIFY_SKIP_I18N_ANALYSIS: 'true'
           E2E_FORCE_WEB_BUILD: '1'
-        run: vp run e2e:web:build
+        run: |
+          started=$SECONDS
+          vp run e2e:web:build
+          {
+            echo "### E2E Web build"
+            echo "Build: $((SECONDS - started))s"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Package Web build
         run: >-
-          tar -cf e2e-web-build.tar -C web
-          .next/BUILD_ID
-          .next/e2e-web-build.sha256
-          .next/standalone
-          .next/static
+          tar -cf e2e-web-build.tar -C web dist/client dist/server dist/e2e-web-build.sha256
 
       - name: Upload Web build
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: core-e2e-web-build
+          name: core-e2e-web-build-${{ github.run_attempt }}
           path: e2e-web-build.tar
           if-no-files-found: error
-          overwrite: true
           retention-days: 7
 
   chromium-full:
     name: Chromium Full (${{ matrix.shard }}/3)
     if: ${{ !inputs.run-external-runtime }}
-    needs: core-build
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -76,39 +89,48 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup web dependencies
+      - name: Setup web toolchain
         uses: ./.github/actions/setup-web
+        with:
+          run-install: 'false'
 
       - name: Setup UV and Python
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
-          python-version: '3.12'
+          python-version: '3.13'
           cache-dependency-glob: api/uv.lock
 
+      # API and web installs are independent, so overlap them; the browser
+      # install needs Playwright from the web dependencies.
       - name: Install API dependencies
+        id: install-api-dependencies
+        background: true
+        timeout-minutes: 15
         run: uv sync --project api --dev
 
-      - name: Download Web build
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: core-e2e-web-build
-
-      - name: Extract Web build
-        run: tar -xf e2e-web-build.tar -C web
+      - name: Install web dependencies
+        timeout-minutes: 15
+        run: vp install --frozen-lockfile
 
       - name: Install Chromium
         timeout-minutes: 15
         working-directory: ./e2e
         run: vp run e2e:install:ci:chromium
 
+      - name: Wait for API dependencies
+        wait: install-api-dependencies
+
+      # The runner prepares the backend while waiting for and downloading the build.
       - name: Run Chromium full shard
         working-directory: ./e2e
-        run: vp run e2e:full -- --shard ${{ matrix.shard }}/3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: vp run e2e:full --download-web-build -- --shard ${{ matrix.shard }}/3
 
       - name: Upload Cucumber report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cucumber-report-chromium-${{ matrix.shard }}
           path: e2e/cucumber-report
@@ -118,21 +140,19 @@ jobs:
 
       - name: Upload E2E logs
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-logs-chromium-${{ matrix.shard }}
+          name: e2e-logs-chromium-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: e2e/.logs/*.log
           if-no-files-found: ignore
           include-hidden-files: true
-          overwrite: true
           retention-days: 7
 
   webkit-smoke:
     name: WebKit Browser Smoke
     if: ${{ !inputs.run-external-runtime }}
-    needs: core-build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 45
     env:
       E2E_ADMIN_EMAIL: e2e-admin@example.com
       E2E_ADMIN_NAME: E2E Admin
@@ -146,39 +166,48 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup web dependencies
+      - name: Setup web toolchain
         uses: ./.github/actions/setup-web
+        with:
+          run-install: 'false'
 
       - name: Setup UV and Python
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
-          python-version: '3.12'
+          python-version: '3.13'
           cache-dependency-glob: api/uv.lock
 
+      # API and web installs are independent, so overlap them; the browser
+      # install needs Playwright from the web dependencies.
       - name: Install API dependencies
+        id: install-api-dependencies
+        background: true
+        timeout-minutes: 15
         run: uv sync --project api --dev
 
-      - name: Download Web build
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: core-e2e-web-build
-
-      - name: Extract Web build
-        run: tar -xf e2e-web-build.tar -C web
+      - name: Install web dependencies
+        timeout-minutes: 15
+        run: vp install --frozen-lockfile
 
       - name: Install WebKit
         timeout-minutes: 15
         working-directory: ./e2e
         run: vp run e2e:install:ci:webkit
 
+      - name: Wait for API dependencies
+        wait: install-api-dependencies
+
+      # Keep the same overlap and teardown ownership for the WebKit smoke lane.
       - name: Run WebKit browser smoke
         working-directory: ./e2e
-        run: vp run e2e:full -- --tags '@browser-smoke'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: vp run e2e:full --download-web-build -- --tags '@browser-smoke'
 
       - name: Upload Cucumber report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cucumber-report-webkit
           path: e2e/cucumber-report
@@ -188,13 +217,12 @@ jobs:
 
       - name: Upload E2E logs
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-logs-webkit
+          name: e2e-logs-webkit-attempt-${{ github.run_attempt }}
           path: e2e/.logs/*.log
           if-no-files-found: ignore
           include-hidden-files: true
-          overwrite: true
           retention-days: 7
 
   external-runtime:
@@ -209,25 +237,39 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup web dependencies
+      - name: Setup web toolchain
         uses: ./.github/actions/setup-web
+        with:
+          run-install: 'false'
 
       - name: Setup UV and Python
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
-          python-version: '3.12'
+          python-version: '3.13'
           cache-dependency-glob: |
             api/uv.lock
             dify-agent/uv.lock
 
+      # API and web installs are independent, so overlap them; the browser
+      # install needs Playwright from the web dependencies.
       - name: Install API dependencies
+        id: install-api-dependencies
+        background: true
+        timeout-minutes: 15
         run: uv sync --project api --dev
+
+      - name: Install web dependencies
+        timeout-minutes: 15
+        run: vp install --frozen-lockfile
 
       - name: Install Chromium
         timeout-minutes: 15
         working-directory: ./e2e
         run: vp run e2e:install:ci:chromium
+
+      - name: Wait for API dependencies
+        wait: install-api-dependencies
 
       - name: Run prepared and external runtime E2E tests
         working-directory: ./e2e
@@ -246,7 +288,7 @@ jobs:
           E2E_SPEECH_TO_TEXT_MODEL_NAME: ${{ vars.E2E_SPEECH_TO_TEXT_MODEL_NAME || 'gpt-4o-mini-transcribe' }}
           E2E_SPEECH_TO_TEXT_MODEL_PROVIDER: ${{ vars.E2E_SPEECH_TO_TEXT_MODEL_PROVIDER || 'openai' }}
           E2E_START_AGENT_BACKEND: ${{ vars.E2E_START_AGENT_BACKEND || '1' }}
-          E2E_STABLE_MODEL_NAME: ${{ vars.E2E_STABLE_MODEL_NAME || 'gpt-5-nano' }}
+          E2E_STABLE_MODEL_NAME: ${{ vars.E2E_STABLE_MODEL_NAME || 'gpt-6-luna' }}
           E2E_STABLE_MODEL_PROVIDER: ${{ vars.E2E_STABLE_MODEL_PROVIDER || 'openai' }}
           E2E_STABLE_MODEL_TYPE: ${{ vars.E2E_STABLE_MODEL_TYPE || 'llm' }}
         run: |
@@ -259,7 +301,7 @@ jobs:
 
       - name: Upload Cucumber report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cucumber-report
           path: e2e/cucumber-report
@@ -268,7 +310,7 @@ jobs:
 
       - name: Upload E2E logs
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-logs
           path: e2e/.logs/*.log
@@ -278,7 +320,7 @@ jobs:
 
       - name: Upload E2E seed report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-seed-report
           path: e2e/seed-report

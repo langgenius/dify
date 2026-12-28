@@ -1,15 +1,11 @@
-'use client'
-import type { FC } from 'react'
 import type { AssignerNodeOperation } from '../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import Input from '@/app/components/base/input'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ListNoDataPlaceholder from '@/app/components/workflow/nodes/_base/components/list-no-data-placeholder'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
@@ -19,7 +15,7 @@ import { VarType } from '@/app/components/workflow/types'
 import { AssignerNodeInputType, WriteMode } from '../../types'
 import OperationSelector from '../operation-selector'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   list: AssignerNodeOperation[]
@@ -32,9 +28,9 @@ type Props = Readonly<{
   writeModeTypes?: WriteMode[]
   writeModeTypesArr?: WriteMode[]
   writeModeTypesNum?: WriteMode[]
-}>
+}
 
-const VarList: FC<Props> = ({
+const VarList = ({
   readonly,
   nodeId,
   list,
@@ -47,103 +43,85 @@ const VarList: FC<Props> = ({
   writeModeTypes,
   writeModeTypesArr,
   writeModeTypesNum,
-}) => {
-  const { t } = useTranslation()
-  const handleAssignedVarChange = useCallback(
-    (index: number) => {
-      return (value: ValueSelector | string) => {
-        const newList = produce(list, (draft) => {
-          draft[index]!.variable_selector = value as ValueSelector
-          draft[index]!.operation = WriteMode.overwrite
+}: Props) => {
+  const { t } = useTranslation(['common', 'workflowLogic'])
+  const handleAssignedVarChange = (index: number) => {
+    return (value: ValueSelector | string) => {
+      const newList = produce(list, (draft) => {
+        draft[index]!.variable_selector = value as ValueSelector
+        draft[index]!.operation = WriteMode.overwrite
+        draft[index]!.input_type = AssignerNodeInputType.variable
+        draft[index]!.value = undefined
+      })
+      onChange(newList, value as ValueSelector)
+    }
+  }
+
+  const handleOperationChange = (index: number, varType: VarType) => {
+    return (item: { value: string | number }) => {
+      const newList = produce(list, (draft) => {
+        draft[index]!.operation = item.value as WriteMode
+        draft[index]!.value = '' // Clear value when operation changes
+        if (
+          item.value === WriteMode.set ||
+          item.value === WriteMode.increment ||
+          item.value === WriteMode.decrement ||
+          item.value === WriteMode.multiply ||
+          item.value === WriteMode.divide
+        ) {
+          if (varType === VarType.boolean) draft[index]!.value = false
+          draft[index]!.input_type = AssignerNodeInputType.constant
+        } else {
           draft[index]!.input_type = AssignerNodeInputType.variable
-          draft[index]!.value = undefined
-        })
-        onChange(newList, value as ValueSelector)
-      }
-    },
-    [list, onChange],
-  )
+        }
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleOperationChange = useCallback(
-    (index: number, varType: VarType) => {
-      return (item: { value: string | number }) => {
-        const newList = produce(list, (draft) => {
-          draft[index]!.operation = item.value as WriteMode
-          draft[index]!.value = '' // Clear value when operation changes
-          if (
-            item.value === WriteMode.set ||
-            item.value === WriteMode.increment ||
-            item.value === WriteMode.decrement ||
-            item.value === WriteMode.multiply ||
-            item.value === WriteMode.divide
-          ) {
-            if (varType === VarType.boolean) draft[index]!.value = false
-            draft[index]!.input_type = AssignerNodeInputType.constant
-          } else {
-            draft[index]!.input_type = AssignerNodeInputType.variable
-          }
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleToAssignedVarChange = (index: number) => {
+    return (value: ValueSelector | string | number | boolean) => {
+      const newList = produce(list, (draft) => {
+        draft[index]!.value = value
+      })
+      onChange(newList, Array.isArray(value) ? value : undefined)
+    }
+  }
 
-  const handleToAssignedVarChange = useCallback(
-    (index: number) => {
-      return (value: ValueSelector | string | number | boolean) => {
-        const newList = produce(list, (draft) => {
-          draft[index]!.value = value as ValueSelector
-        })
-        onChange(newList, value as ValueSelector)
-      }
-    },
-    [list, onChange],
-  )
+  const handleVarRemove = (index: number) => {
+    return () => {
+      const newList = produce(list, (draft) => {
+        draft.splice(index, 1)
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleVarRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newList = produce(list, (draft) => {
-          draft.splice(index, 1)
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleOpen = (index: number) => {
+    return () => onOpen(index)
+  }
 
-  const handleOpen = useCallback(
-    (index: number) => {
-      return () => onOpen(index)
-    },
-    [onOpen],
-  )
+  const handleFilterToAssignedVar = (index: number) => {
+    return (payload: Var) => {
+      const { variable_selector, operation } = list[index]!
+      if (!variable_selector || !operation || !filterToAssignedVar) return true
 
-  const handleFilterToAssignedVar = useCallback(
-    (index: number) => {
-      return (payload: Var) => {
-        const { variable_selector, operation } = list[index]!
-        if (!variable_selector || !operation || !filterToAssignedVar) return true
+      const assignedVarType = getAssignedVarType?.(variable_selector)
+      const isSameVariable =
+        Array.isArray(variable_selector) &&
+        variable_selector.join('.') === `${payload.nodeId}.${payload.variable}`
 
-        const assignedVarType = getAssignedVarType?.(variable_selector)
-        const isSameVariable =
-          Array.isArray(variable_selector) &&
-          variable_selector.join('.') === `${payload.nodeId}.${payload.variable}`
-
-        return (
-          !isSameVariable &&
-          (!assignedVarType || filterToAssignedVar(payload, assignedVarType, operation))
-        )
-      }
-    },
-    [list, filterToAssignedVar, getAssignedVarType],
-  )
+      return (
+        !isSameVariable &&
+        (!assignedVarType || filterToAssignedVar(payload, assignedVarType, operation))
+      )
+    }
+  }
 
   if (list.length === 0) {
     return (
       <ListNoDataPlaceholder>
-        {t(($) => $['nodes.assigner.noVarTip'], { ns: 'workflow' })}
+        {t(($) => $['nodes.assigner.noVarTip'], { ns: 'workflowLogic' })}
       </ListNoDataPlaceholder>
     )
   }
@@ -173,7 +151,7 @@ const VarList: FC<Props> = ({
                   filterVar={filterVar}
                   placeholder={
                     t(($) => $['nodes.assigner.selectAssignedVariable'], {
-                      ns: 'workflow',
+                      ns: 'workflowLogic',
                     }) as string
                   }
                   minWidth={352}
@@ -183,7 +161,9 @@ const VarList: FC<Props> = ({
                 <OperationSelector
                   value={item.operation}
                   placeholder="Operation"
-                  disabled={!item.variable_selector || item.variable_selector.length === 0}
+                  disabled={
+                    readonly || !item.variable_selector || item.variable_selector.length === 0
+                  }
                   onSelect={handleOperationChange(index, assignedVarType!)}
                   assignedVarType={assignedVarType}
                   writeModeTypes={writeModeTypes}
@@ -205,7 +185,7 @@ const VarList: FC<Props> = ({
                     filterVar={handleFilterToAssignedVar(index)}
                     valueTypePlaceHolder={toAssignedVarType}
                     placeholder={
-                      t(($) => $['nodes.assigner.setParameter'], { ns: 'workflow' }) as string
+                      t(($) => $['nodes.assigner.setParameter'], { ns: 'workflowLogic' }) as string
                     }
                     minWidth={352}
                     popupFor="toAssigned"
@@ -214,19 +194,12 @@ const VarList: FC<Props> = ({
                 )}
               {!!(item.operation === WriteMode.set && assignedVarType) && (
                 <>
-                  {assignedVarType === 'number' && (
-                    <Input
-                      type="number"
-                      value={item.value as number}
-                      onChange={(e) => handleToAssignedVarChange(index)(Number(e.target.value))}
-                      className="w-full"
-                    />
-                  )}
                   {assignedVarType === 'string' && (
                     <Textarea
+                      readOnly={readonly}
                       aria-label={
                         item.variable_selector?.join('.') ||
-                        t(($) => $['nodes.assigner.setParameter'], { ns: 'workflow' })
+                        t(($) => $['nodes.assigner.setParameter'], { ns: 'workflowLogic' })
                       }
                       value={item.value as string}
                       onValueChange={(value) => handleToAssignedVarChange(index)(value)}
@@ -235,6 +208,7 @@ const VarList: FC<Props> = ({
                   )}
                   {assignedVarType === 'boolean' && (
                     <BoolValue
+                      disabled={readonly}
                       value={item.value as boolean}
                       onChange={(value) => handleToAssignedVarChange(index)(value)}
                     />
@@ -250,14 +224,29 @@ const VarList: FC<Props> = ({
                   )}
                 </>
               )}
-              {writeModeTypesNum?.includes(item.operation) && (
-                <Input
-                  type="number"
-                  value={item.value as number}
-                  onChange={(e) => handleToAssignedVarChange(index)(Number(e.target.value))}
-                  placeholder="Enter number value..."
+              {((item.operation === WriteMode.set && assignedVarType === VarType.number) ||
+                writeModeTypesNum?.includes(item.operation)) && (
+                <NumberField
+                  step="any"
+                  value={typeof item.value === 'number' ? item.value : null}
+                  readOnly={readonly}
+                  onValueChange={(value) => handleToAssignedVarChange(index)(value ?? '')}
                   className="w-full"
-                />
+                >
+                  <NumberFieldGroup>
+                    <NumberFieldInput
+                      aria-label={
+                        item.variable_selector.join('.') ||
+                        t(($) => $['nodes.assigner.setParameter'], { ns: 'workflowLogic' })
+                      }
+                      placeholder={
+                        writeModeTypesNum?.includes(item.operation)
+                          ? 'Enter number value...'
+                          : undefined
+                      }
+                    />
+                  </NumberFieldGroup>
+                </NumberField>
               )}
             </div>
             <IconButton
@@ -265,6 +254,7 @@ const VarList: FC<Props> = ({
               size="lg"
               tone="destructive"
               className="shrink-0"
+              disabled={readonly}
               onClick={handleVarRemove(index)}
             >
               <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
@@ -275,4 +265,4 @@ const VarList: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(VarList)
+export default VarList
