@@ -26,7 +26,7 @@ import {
   TEST_NETWORK_ACCESS_GROUP_ID,
   TEST_WORKSPACE_ID,
   toolsEnMessages as toolsTranslations,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { act, configure, getConfig, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'

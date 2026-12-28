@@ -6,7 +6,7 @@ import {
   createRouterTestRenderer,
   KnowledgeSpaceTestProvider,
   renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { ORPCError } from '@orpc/client'
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

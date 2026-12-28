@@ -9,7 +9,7 @@ import {
   seedNetworkAccessGroups,
   TEST_NETWORK_ACCESS_GROUP_ID,
   TEST_WORKSPACE_ID,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'

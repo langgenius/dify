@@ -1,5 +1,5 @@
 import type { DatasourceParameters, DatasourceParameterSchema } from '../datasource-parameter-model'
-import { guardUnexpectedFetch } from '@dify/web-sdk/testing'
+import { guardUnexpectedFetch } from '@dify/web-test-utils'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'

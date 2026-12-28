@@ -8,7 +8,7 @@ import {
   createTestNavigation,
   KnowledgeSpaceTestProvider,
   QueryClientTestProvider,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'

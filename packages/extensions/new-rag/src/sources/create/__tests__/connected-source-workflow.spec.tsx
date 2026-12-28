@@ -24,7 +24,7 @@ import {
   createTestQueryClient,
   QueryClientTestProvider,
   renderConsole as renderWithoutRouter,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'

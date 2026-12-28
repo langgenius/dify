@@ -3,7 +3,7 @@ import {
   createConsoleQueryWrapper,
   createNetworkAccessGroupFixture,
   guardUnexpectedFetch,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import {
   createDialogHandle,

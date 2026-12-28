@@ -9,12 +9,12 @@ import {
   createTestNavigation,
   QueryTestingAdapter,
   seedModelProviderQueries,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import {
   commonEnMessages as common,
   knowledgeSpaceEnMessages as knowledgeSpace,
   modelProviderEnMessages as modelProvider,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils/browser'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'

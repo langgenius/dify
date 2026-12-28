@@ -15,7 +15,7 @@ import {
   KnowledgeSpaceTestProvider,
   QueryClientTestProvider,
   QueryTestingAdapter,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { DocumentResultsSurface } from '../results/surface'

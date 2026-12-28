@@ -1,5 +1,5 @@
 import { consoleQuery } from '@dify/web-sdk/console'
-import { apiError, pendingResponse, setupFakeApi } from '@dify/web-sdk/testing'
+import { apiError, pendingResponse, setupFakeApi } from '@dify/web-test-utils'
 import { page, userEvent } from 'vite-plus/test/browser'
 import {
   datasetsPage,

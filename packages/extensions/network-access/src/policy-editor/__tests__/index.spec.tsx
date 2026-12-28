@@ -1,4 +1,4 @@
-import { createDeferred, renderWithConsoleQuery as render } from '@dify/web-sdk/testing'
+import { createDeferred, renderWithConsoleQuery as render } from '@dify/web-test-utils'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

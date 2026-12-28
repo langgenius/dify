@@ -6,7 +6,7 @@ import {
   createErrorToastCaches,
   deploymentsEnMessages as deploymentTranslations,
   renderWithConsoleQuery,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'

@@ -7,11 +7,11 @@ import {
   seedCurrentWorkspaceQuery,
   setupFakeApi,
   TEST_WORKSPACE_ID,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import {
   logExportFixtureAppId as appId,
   logExportFixtureTaskId as taskId,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils/browser'
 import { focusManager } from '@tanstack/react-query'
 import { v4 } from 'uuid'
 import { page } from 'vite-plus/test/browser'

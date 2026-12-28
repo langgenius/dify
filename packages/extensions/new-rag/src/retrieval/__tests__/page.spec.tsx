@@ -17,7 +17,7 @@ import {
   KnowledgeSpaceTestProvider,
   QueryTestingAdapter,
   renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'

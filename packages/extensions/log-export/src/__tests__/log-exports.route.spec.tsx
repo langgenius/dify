@@ -1,5 +1,5 @@
 import { toast } from '@dify/web-sdk/notifications'
-import { apiError, createErrorToastCaches, hold, setupFakeApi } from '@dify/web-sdk/testing'
+import { apiError, createErrorToastCaches, hold, setupFakeApi } from '@dify/web-test-utils'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

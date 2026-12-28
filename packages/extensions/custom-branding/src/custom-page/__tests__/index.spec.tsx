@@ -6,7 +6,7 @@ import { consoleQuery } from '@dify/web-sdk/console'
 import {
   createConsoleQueryClient,
   renderWithConsoleQuery as renderWithoutPricing,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'

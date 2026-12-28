@@ -1,5 +1,5 @@
 import { toast } from '@dify/web-sdk/notifications'
-import { apiError, setupFakeApi } from '@dify/web-sdk/testing'
+import { apiError, setupFakeApi } from '@dify/web-test-utils'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { createElement } from 'react'

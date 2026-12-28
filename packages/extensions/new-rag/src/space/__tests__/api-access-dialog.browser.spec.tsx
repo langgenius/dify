@@ -7,8 +7,8 @@ import {
   hasPermission,
   installFakeApi,
   useDatasetApiKeyMutations,
-} from '@dify/web-sdk/testing'
-import { renderWithRouter as render } from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils'
+import { renderWithRouter as render } from '@dify/web-test-utils/browser'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'

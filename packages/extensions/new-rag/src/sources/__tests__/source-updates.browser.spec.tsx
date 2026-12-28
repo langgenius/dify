@@ -1,6 +1,6 @@
 import type { SourceSyncPolicy } from '../source-models'
 import type { SourceApi } from './source-server'
-import { apiError } from '@dify/web-sdk/testing'
+import { apiError } from '@dify/web-test-utils'
 import { page } from 'vite-plus/test/browser'
 import { SourcesPage } from '../page'
 import { clearSourceClients, renderSources as render } from './source-browser-env'

@@ -1,13 +1,9 @@
 import type { consoleClient } from '@dify/web-sdk/console'
-import {
-  createConsoleQueryWrapper,
-  createTestNavigation,
-  setupFakeApi,
-} from '@dify/web-sdk/testing'
+import { createConsoleQueryWrapper, createTestNavigation, setupFakeApi } from '@dify/web-test-utils'
 import {
   commonEnMessages as commonEn,
   commonZhHansMessages as commonZh,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils/browser'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'

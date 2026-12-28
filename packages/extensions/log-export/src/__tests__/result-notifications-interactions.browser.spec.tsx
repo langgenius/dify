@@ -1,6 +1,6 @@
 import { toast } from '@dify/web-sdk/notifications'
-import { apiError, hold, logsStateCache, setupFakeApi } from '@dify/web-sdk/testing'
-import { emulateReducedMotion } from '@dify/web-sdk/testing-browser'
+import { apiError, hold, logsStateCache, setupFakeApi } from '@dify/web-test-utils'
+import { emulateReducedMotion } from '@dify/web-test-utils/browser'
 import { focusManager } from '@tanstack/react-query'
 import { v4 } from 'uuid'
 import { page, userEvent } from 'vite-plus/test/browser'

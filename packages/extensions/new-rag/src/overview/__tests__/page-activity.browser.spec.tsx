@@ -7,7 +7,7 @@ import {
   installFakeApi,
   KnowledgeSpaceTestProvider,
   QueryTestingAdapter,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import dayjs from 'dayjs'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'

@@ -1,6 +1,6 @@
 import type { KnowledgeFsUpgradeJobResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { consoleQuery } from '@dify/web-sdk/console'
-import { apiError, createDeferred, pendingResponse, setupFakeApi } from '@dify/web-sdk/testing'
+import { apiError, createDeferred, pendingResponse, setupFakeApi } from '@dify/web-test-utils'
 import { page, userEvent } from 'vite-plus/test/browser'
 import {
   datasetsPage,

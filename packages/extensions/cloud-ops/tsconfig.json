@@ -6,8 +6,8 @@
       "@/*": ["../../../web/*"],
       "#i18n": ["../../../web/i18n/lib.client.ts"],
       "@dify/web-sdk/contracts": ["../../web-sdk/src/contracts.ts"],
-      "@dify/web-sdk/testing": ["../../../web/test/sdk-testing.ts"],
-      "@dify/web-sdk/testing-browser": ["../../../web/test/sdk-testing-browser.ts"],
+      "@dify/web-test-utils": ["../../../web/test/sdk-testing.ts"],
+      "@dify/web-test-utils/browser": ["../../../web/test/sdk-testing-browser.ts"],
       "@dify/web-sdk/*": ["../../../web/sdk/*"],
       "@dify-ext/cloud-ops": ["./src/index.ts"],
       "@dify-ext/cloud-ops/*": ["./src/*"]

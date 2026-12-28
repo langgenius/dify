@@ -13,7 +13,7 @@ import {
   setupFakeApi,
   upgradeDataset,
   upgradeJob,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { useRef } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'

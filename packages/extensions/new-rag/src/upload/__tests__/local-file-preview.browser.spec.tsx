@@ -2,7 +2,7 @@ import {
   createPreviewPdf,
   guardPreviewFetch,
   hasPaintedPdfText,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils/browser'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'

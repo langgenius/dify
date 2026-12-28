@@ -1,4 +1,4 @@
-import { apiError, createDeferred, pendingResponse, setupFakeApi } from '@dify/web-sdk/testing'
+import { apiError, createDeferred, pendingResponse, setupFakeApi } from '@dify/web-test-utils'
 import { page, userEvent } from 'vite-plus/test/browser'
 import {
   datasetsPage,

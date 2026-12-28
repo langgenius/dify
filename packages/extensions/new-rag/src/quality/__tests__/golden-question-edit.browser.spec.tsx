@@ -5,7 +5,7 @@ import {
   hold,
   KnowledgeSpaceTestProvider,
   setupFakeApi,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { render } from 'vitest-browser-react'
 import { GoldenQuestionsPanel } from '../golden-questions-panel'

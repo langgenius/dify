@@ -8,7 +8,7 @@ import {
   navigationEnMessages as navigationTranslations,
   renderConsole as render,
   toolsEnMessages as toolsTranslations,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

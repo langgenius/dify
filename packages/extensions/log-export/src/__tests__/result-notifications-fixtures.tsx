@@ -3,7 +3,7 @@ import type {
   ConversationLogExportStatusResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { LogExportResultResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FakeApi } from '@dify/web-sdk/testing'
+import type { FakeApi } from '@dify/web-test-utils'
 import {
   createConsoleQueryClient,
   createConsoleQueryWrapper,
@@ -12,7 +12,7 @@ import {
   createNuqsTestWrapper,
   createTestNavigation,
   TEST_WORKSPACE_ID,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import {
   logExportFixtureAppId as appId,
   appLogEnMessages as appLog,
@@ -21,7 +21,7 @@ import {
   logExportSampleConversation as sampleConversation,
   logExportFixtureTaskId as taskId,
   timeEnMessages as time,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils/browser'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'

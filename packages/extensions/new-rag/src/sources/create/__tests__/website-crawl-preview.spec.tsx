@@ -5,7 +5,7 @@ import {
   createRouterTestRenderer,
   createTestNavigation,
   renderWithConsoleQuery as renderWithoutRouter,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { act, waitFor as rtlWaitFor, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'

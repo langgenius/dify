@@ -13,7 +13,7 @@ import {
   renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
   seedFeatures,
   seedModelProviderQueries,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { act, fireEvent, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CreateKnowledgePage } from '../page'

@@ -2,13 +2,13 @@ import type { ReactNode } from 'react'
 import type { SyncPolicyValue } from '../sync-policy-field'
 import knowledgeSourcesEn from '@dify-ext/new-rag/locales/en-US/knowledge-sources.json'
 import knowledgeSourcesZh from '@dify-ext/new-rag/locales/zh-Hans/knowledge-sources.json'
-import { guardUnexpectedFetch } from '@dify/web-sdk/testing'
+import { guardUnexpectedFetch } from '@dify/web-test-utils'
 import {
   commonEnMessages as commonEn,
   commonZhHansMessages as commonZh,
   knowledgeSpaceEnMessages as knowledgeSpaceEn,
   knowledgeSpaceZhHansMessages as knowledgeSpaceZh,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils/browser'
 import { createInstance } from 'i18next'
 import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'

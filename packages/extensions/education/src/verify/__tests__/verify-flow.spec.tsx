@@ -6,7 +6,7 @@ import {
   createTestNavigation,
   renderConsole as renderWithoutRouter,
   seedFeatures,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { ORPCError } from '@orpc/client'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

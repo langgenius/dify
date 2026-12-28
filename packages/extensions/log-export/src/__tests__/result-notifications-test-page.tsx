@@ -5,11 +5,11 @@ import {
   ConversationLogs as Logs,
   MAIN_CONTENT_ID,
   SkipLink,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import {
   logExportFixtureAppId as appId,
   commonEnMessages as common,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils/browser'
 import { useState } from 'react'
 import LogExportNotifications from '../result-notifications'
 

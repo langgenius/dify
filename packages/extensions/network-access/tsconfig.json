@@ -5,8 +5,8 @@
     "paths": {
       "@/*": ["../../../web/*"],
       "@dify/web-sdk/contracts": ["../../web-sdk/src/contracts.ts"],
-      "@dify/web-sdk/testing": ["../../../web/test/sdk-testing.ts"],
-      "@dify/web-sdk/testing-browser": ["../../../web/test/sdk-testing-browser.ts"],
+      "@dify/web-test-utils": ["../../../web/test/sdk-testing.ts"],
+      "@dify/web-test-utils/browser": ["../../../web/test/sdk-testing-browser.ts"],
       "@dify/web-sdk/*": ["../../../web/sdk/*"],
       "@dify-ext/network-access": ["./src/index.ts"],
       "@dify-ext/network-access/*": ["./src/*"]

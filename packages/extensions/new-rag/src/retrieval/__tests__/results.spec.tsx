@@ -1,4 +1,4 @@
-import { renderConsole as render } from '@dify/web-sdk/testing'
+import { renderConsole as render } from '@dify/web-test-utils'
 import { screen } from '@testing-library/react'
 import { EvidenceCard, ResearchAnswer } from '../results'
 

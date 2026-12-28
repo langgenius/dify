@@ -14,8 +14,8 @@ const QUERY_GROUPS_VIRTUAL_ID = 'virtual:dify-extension-query-groups'
 const QUERY_GROUPS_RESOLVED_ID = `\0${QUERY_GROUPS_VIRTUAL_ID}`
 
 /**
- * Generates build-time virtual modules for the extensions enabled by `DIFY_EXTENSIONS`:
- * - `virtual:dify-extensions`: UI/slot/section extensions + unrolled static composite hooks
+ * Generates minimal static-import virtual modules for the extensions enabled by `DIFY_EXTENSIONS`:
+ * - `virtual:dify-extensions`: `activeExtensions` array only (all hooks live in `web/extensions/registry.ts`)
  * - `virtual:dify-extension-routes`: lazy route definitions only (loaded by `router.ts` without
  *   pulling extension UI into the initial `index.html` entry chunk)
  * - `virtual:dify-extension-policies`: UI-free console query policies
@@ -51,143 +51,43 @@ export function extensionsPlugin(
     load(id) {
       if (id === ROUTES_RESOLVED_ID) {
         const routeIds = enabledExtensionIds.filter((extId) => extensionPackages[extId]?.routesFile)
-        if (routeIds.length === 0) {
-          return 'export const extensionRoutesByMount = {}\n'
-        }
-        const imports = routeIds.map((extId, index) => {
-          const entry = normalizePath(extensionPackages[extId]!.routesFile!)
-          return `import * as routes_${index} from '${entry}'`
-        })
-        const standaloneExpr = routeIds
-          .map((_, index) => `...(routes_${index}.standaloneRoutes ?? [])`)
-          .join(', ')
-        const consoleExpr = routeIds
-          .map((_, index) => `...(routes_${index}.consoleRoutes ?? [])`)
-          .join(', ')
-        const consoleDatasetsExpr = routeIds
-          .map((_, index) => `...(routes_${index}.consoleDatasetsRoutes ?? [])`)
-          .join(', ')
+        if (routeIds.length === 0) return 'export const extensionRoutesByMount = {}\n'
+        const imports = routeIds.map(
+          (extId, index) =>
+            `import * as routes_${index} from '${normalizePath(extensionPackages[extId]!.routesFile!)}'`,
+        )
+        const joinMount = (exportName: string) =>
+          routeIds.map((_, index) => `...(routes_${index}.${exportName} ?? [])`).join(', ')
         return [
           ...imports,
           'export const extensionRoutesByMount = {',
-          `  standalone: [${standaloneExpr}],`,
-          `  console: [${consoleExpr}],`,
-          `  'console.datasets': [${consoleDatasetsExpr}],`,
+          `  standalone: [${joinMount('standaloneRoutes')}],`,
+          `  console: [${joinMount('consoleRoutes')}],`,
+          `  'console.datasets': [${joinMount('consoleDatasetsRoutes')}],`,
           '}',
           '',
         ].join('\n')
       }
 
       if (id === EXTENSIONS_RESOLVED_ID) {
-        if (enabledExtensionIds.length === 0) {
-          return [
-            'const NOOP_OFFER_ELIGIBILITY = { eligible: false, isError: false, refetch: () => {} }',
-            'export const activeExtensions = []',
-            'export function useIntegrationSectionEnabledMap() { return {} }',
-            'export function useIntegrationSectionNavEntries() { return [] }',
-            'export function useDatasetSettingsSectionControllers() { return [] }',
-            'export function useBillingPricingOfferEligibility() { return NOOP_OFFER_ELIGIBILITY }',
-            'export function useBillingPlanCardOffer() { return null }',
-            'export function useUploadScanFeedback() { return null }',
-            'export function useAccountSettingTabEntries() { return [] }',
-            '',
-          ].join('\n')
-        }
-        const imports = enabledExtensionIds.map((extId, index) => {
-          const pkg = extensionPackages[extId]!
-          const entry = normalizePath(pkg.entryFile)
-          return `import { extension as ext_${index} } from '${entry}'`
-        })
+        if (enabledExtensionIds.length === 0) return 'export const activeExtensions = []\n'
+        const imports = enabledExtensionIds.map(
+          (extId, index) =>
+            `import { extension as ext_${index} } from '${normalizePath(extensionPackages[extId]!.entryFile)}'`,
+        )
         const names = enabledExtensionIds.map((_, index) => `ext_${index}`)
-        const offerEligibilityCalls = names.map(
-          (name, index) =>
-            `  const elig_${index} = ${name}.billingPricingOffer?.useEligibility(params) ?? null`,
-        )
-        const offerEligibilityResult = names
-          .map((_, index) => `elig_${index}`)
-          .concat('NOOP_OFFER_ELIGIBILITY')
-          .join(' ?? ')
-        const planCardOfferCalls = names.map(
-          (name, index) =>
-            `  const offer_${index} = ${name}.billingPricingOffer?.usePlanCardOffer(params) ?? null`,
-        )
-        const planCardOfferResult = names
-          .map((_, index) => `offer_${index}`)
-          .concat('null')
-          .join(' ?? ')
-        const uploadScanCalls = names.map(
-          (name, index) =>
-            `  const scan_${index} = ${name}.uploadScanFeedback?.useFeedback() ?? null`,
-        )
-        const uploadScanResult = names
-          .map((_, index) => `scan_${index}`)
-          .concat('null')
-          .join(' ?? ')
-        return [
-          ...imports,
-          'const NOOP_OFFER_ELIGIBILITY = { eligible: false, isError: false, refetch: () => {} }',
-          `export const activeExtensions = [${names.join(', ')}]`,
-          'const allIntegrationSections = activeExtensions.flatMap((ext) => ext.integrationSections ?? [])',
-          'const allDatasetSettingsSections = activeExtensions.flatMap((ext) => ext.datasetSettingsSections ?? [])',
-          'const allAccountSettingTabs = activeExtensions.flatMap((ext) => ext.accountSettingTabs ?? [])',
-          'export function useIntegrationSectionEnabledMap() {',
-          '  const result = {}',
-          '  for (const section of allIntegrationSections) {',
-          '    result[section.id] = Boolean(section.useEnabled())',
-          '  }',
-          '  return result',
-          '}',
-          'export function useIntegrationSectionNavEntries() {',
-          '  const result = []',
-          '  for (const section of allIntegrationSections) {',
-          '    const entry = section.useNavEntry()',
-          '    if (entry) result.push({ id: section.id, entry })',
-          '  }',
-          '  return result',
-          '}',
-          'export function useDatasetSettingsSectionControllers(params) {',
-          '  const result = []',
-          '  for (const ext of allDatasetSettingsSections) {',
-          '    const controller = ext.useController(params)',
-          '    if (controller) result.push({ ext, controller })',
-          '  }',
-          '  return result',
-          '}',
-          'export function useBillingPricingOfferEligibility(params) {',
-          ...offerEligibilityCalls,
-          `  return ${offerEligibilityResult}`,
-          '}',
-          'export function useBillingPlanCardOffer(params) {',
-          ...planCardOfferCalls,
-          `  return ${planCardOfferResult}`,
-          '}',
-          'export function useUploadScanFeedback() {',
-          ...uploadScanCalls,
-          `  return ${uploadScanResult}`,
-          '}',
-          'export function useAccountSettingTabEntries() {',
-          '  const result = []',
-          '  for (const ext of allAccountSettingTabs) {',
-          '    const entry = ext.useEntry()',
-          '    if (entry) result.push({ ext, entry })',
-          '  }',
-          '  return result',
-          '}',
-          '',
-        ].join('\n')
+        return `${imports.join('\n')}\nexport const activeExtensions = [${names.join(', ')}]\n`
       }
 
       if (id === POLICIES_RESOLVED_ID) {
         const policyIds = enabledExtensionIds.filter(
           (extId) => extensionPackages[extId]?.policiesFile,
         )
-        if (policyIds.length === 0) {
-          return 'export const activeExtensionPolicies = []\n'
-        }
-        const imports = policyIds.map((extId, index) => {
-          const entry = normalizePath(extensionPackages[extId]!.policiesFile!)
-          return `import { createExtensionPolicies as policy_${index} } from '${entry}'`
-        })
+        if (policyIds.length === 0) return 'export const activeExtensionPolicies = []\n'
+        const imports = policyIds.map(
+          (extId, index) =>
+            `import { createExtensionPolicies as policy_${index} } from '${normalizePath(extensionPackages[extId]!.policiesFile!)}'`,
+        )
         const names = policyIds.map((_, index) => `policy_${index}`)
         return `${imports.join('\n')}\nexport const activeExtensionPolicies = [${names.join(', ')}]\n`
       }

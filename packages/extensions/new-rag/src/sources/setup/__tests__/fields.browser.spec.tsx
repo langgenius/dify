@@ -1,4 +1,4 @@
-import { createConsoleQueryWrapper, guardUnexpectedFetch } from '@dify/web-sdk/testing'
+import { createConsoleQueryWrapper, guardUnexpectedFetch } from '@dify/web-test-utils'
 import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'

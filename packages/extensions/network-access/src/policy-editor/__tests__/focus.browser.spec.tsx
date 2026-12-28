@@ -5,8 +5,8 @@ import {
   createConsoleQueryWrapper,
   createDeferred,
   setupFakeApi,
-} from '@dify/web-sdk/testing'
-import { commonEnMessages as common } from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils'
+import { commonEnMessages as common } from '@dify/web-test-utils/browser'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'

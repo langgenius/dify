@@ -6,13 +6,13 @@ import {
   installFakeApi,
   QueryClientTestProvider,
   seedNetworkAccessGroups,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import {
   accountSettingsEnMessages as accountSettings,
   commonEnMessages as common,
   deploymentsEnMessages as deployments,
   navigationEnMessages as navigation,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-test-utils/browser'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'

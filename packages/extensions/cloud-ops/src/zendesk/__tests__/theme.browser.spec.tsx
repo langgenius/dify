@@ -1,4 +1,4 @@
-import { ThemeProvider, ThemeSelector } from '@dify/web-sdk/testing'
+import { ThemeProvider, ThemeSelector } from '@dify/web-test-utils'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createZendeskRuntime } from '../runtime'

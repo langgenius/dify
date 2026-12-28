@@ -1,4 +1,4 @@
-import { I18nClientProvider, LOCALE_COOKIE_NAME, setLocaleOnClient } from '@dify/web-sdk/testing'
+import { I18nClientProvider, LOCALE_COOKIE_NAME, setLocaleOnClient } from '@dify/web-test-utils'
 import Cookies from 'js-cookie'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'

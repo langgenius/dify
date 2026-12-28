@@ -8,7 +8,7 @@ import {
   createDeferred,
   createHttpError,
   renderWithConsoleQuery,
-} from '@dify/web-sdk/testing'
+} from '@dify/web-test-utils'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import CustomWebAppBrand from '../index'
