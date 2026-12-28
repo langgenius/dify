@@ -1,6 +1,4 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import LargeDataAlert from '@/app/components/workflow/variable-inspect/large-data-alert'
 import CodeEditor from './code-editor'
 
@@ -15,7 +13,7 @@ type SchemaEditorProps = {
   isTruncated?: boolean
 }
 
-const SchemaEditor: FC<SchemaEditorProps> = ({
+const SchemaEditor = ({
   schema,
   onUpdate,
   hideTopMenu,
@@ -24,7 +22,7 @@ const SchemaEditor: FC<SchemaEditorProps> = ({
   onFocus,
   onBlur,
   isTruncated,
-}) => {
+}: SchemaEditorProps) => {
   return (
     <CodeEditor
       readOnly={readonly}

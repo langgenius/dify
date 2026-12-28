@@ -2,51 +2,37 @@ import pytest
 
 from core.datasource.__base.datasource_runtime import DatasourceRuntime
 from core.datasource.entities.datasource_entities import (
+    DatasourceProviderEntityWithPlugin,
     DatasourceProviderType,
 )
 from core.datasource.website_crawl.website_crawl_plugin import WebsiteCrawlDatasourcePlugin
 from core.datasource.website_crawl.website_crawl_provider import WebsiteCrawlDatasourcePluginProviderController
-from tests.unit_tests.core.datasource.factories import datasource_entity, provider_entity
+from tests.helpers.unit.core.datasource.factories import datasource_entity, provider_entity
 
 
 class TestWebsiteCrawlDatasourcePluginProviderController:
     @pytest.fixture
-    def entity(self):
+    def entity(self) -> DatasourceProviderEntityWithPlugin:
         entity = provider_entity(DatasourceProviderType.WEBSITE_CRAWL)
         entity.datasources = []
         entity.identity.icon = "test-icon"
         return entity
 
-    def test_init(self, entity):
-        # Arrange
-        plugin_id = "test-plugin-id"
-        plugin_unique_identifier = "test-unique-id"
-        tenant_id = "test-tenant-id"
-
-        # Act
+    def test_init_and_provider_type(self, entity: DatasourceProviderEntityWithPlugin) -> None:
         controller = WebsiteCrawlDatasourcePluginProviderController(
             entity=entity,
-            plugin_id=plugin_id,
-            plugin_unique_identifier=plugin_unique_identifier,
-            tenant_id=tenant_id,
+            plugin_id="test-plugin-id",
+            plugin_unique_identifier="test-unique-id",
+            tenant_id="test-tenant-id",
         )
 
-        # Assert
         assert controller.entity == entity
-        assert controller.plugin_id == plugin_id
-        assert controller.plugin_unique_identifier == plugin_unique_identifier
-        assert controller.tenant_id == tenant_id
-
-    def test_provider_type(self, entity):
-        # Arrange
-        controller = WebsiteCrawlDatasourcePluginProviderController(
-            entity=entity, plugin_id="test", plugin_unique_identifier="test", tenant_id="test"
-        )
-
-        # Act & Assert
+        assert controller.plugin_id == "test-plugin-id"
+        assert controller.plugin_unique_identifier == "test-unique-id"
+        assert controller.tenant_id == "test-tenant-id"
         assert controller.provider_type == DatasourceProviderType.WEBSITE_CRAWL
 
-    def test_get_datasource_success(self, entity):
+    def test_get_datasource_success(self, entity: DatasourceProviderEntityWithPlugin) -> None:
         # Arrange
         datasource_name = "test-datasource"
         tenant_id = "test-tenant-id"
@@ -71,7 +57,7 @@ class TestWebsiteCrawlDatasourcePluginProviderController:
         assert result.icon == "test-icon"
         assert result.plugin_unique_identifier == plugin_unique_identifier
 
-    def test_get_datasource_not_found(self, entity):
+    def test_get_datasource_not_found(self, entity: DatasourceProviderEntityWithPlugin) -> None:
         # Arrange
         datasource_name = "non-existent"
         entity.datasources = []

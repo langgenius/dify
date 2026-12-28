@@ -6,7 +6,7 @@ import type {
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { deriveModelStatus } from '@/app/components/header/account-setting/model-provider-page/derive-model-status'
-import { useCredentialPanelState } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state'
+import { useCredentialPanel } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state'
 import { consoleQuery } from '@/service/console'
 
 type UseEmbeddingModelStatusProps = {
@@ -34,25 +34,23 @@ export const useEmbeddingModelStatus = ({
     }),
   )
 
-  const modelProvider = useMemo(() => {
-    return embeddingModelList.find((provider) => provider.provider === embeddingModelProvider)
-  }, [embeddingModelList, embeddingModelProvider])
+  const modelProvider = embeddingModelList.find(
+    (provider) => provider.provider === embeddingModelProvider,
+  )
 
   const currentModel = useMemo(() => {
     return modelProvider?.models.find((model) => model.model === embeddingModel)
   }, [embeddingModel, modelProvider])
 
-  const credentialState = useCredentialPanelState(providerMeta)
+  const credentialState = useCredentialPanel(providerMeta)
 
-  const status = useMemo(() => {
-    return deriveModelStatus(
-      embeddingModel,
-      embeddingModelProvider,
-      providerMeta,
-      currentModel,
-      credentialState,
-    )
-  }, [credentialState, currentModel, embeddingModel, embeddingModelProvider, providerMeta])
+  const status = deriveModelStatus(
+    embeddingModel,
+    embeddingModelProvider,
+    providerMeta,
+    currentModel,
+    credentialState,
+  )
 
   return {
     providerMeta,

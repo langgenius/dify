@@ -1,9 +1,7 @@
-import type { FC } from 'react'
-import { memo } from 'react'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 
-export const CommentCursor: FC = memo(() => {
+export const CommentCursor = () => {
   const controlMode = useStore((s) => s.controlMode)
   const mousePosition = useStore((s) => s.mousePosition)
   const isCommentPlacing = useStore((s) => s.isCommentPlacing)
@@ -12,7 +10,7 @@ export const CommentCursor: FC = memo(() => {
 
   return (
     <div
-      className="pointer-events-none absolute z-30 flex size-6 items-center justify-center"
+      className="pointer-events-none absolute z-2 flex size-6 items-center justify-center"
       style={{
         left: mousePosition.elementX,
         top: mousePosition.elementY,
@@ -22,6 +20,6 @@ export const CommentCursor: FC = memo(() => {
       <span aria-hidden className="i-custom-public-other-comment h-3 w-3.5 text-text-primary" />
     </div>
   )
-})
+}
 
 CommentCursor.displayName = 'CommentCursor'
