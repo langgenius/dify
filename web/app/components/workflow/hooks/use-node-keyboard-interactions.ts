@@ -6,7 +6,7 @@ import { CUSTOM_ITERATION_START_NODE } from '../nodes/iteration-start/constants'
 import { getRestrictedIterationPosition } from '../nodes/iteration/use-interactions.helpers'
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { getRestrictedLoopPosition } from '../nodes/loop/use-interactions.helpers'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { BlockEnum, ControlMode } from '../types'
 import { getKeyboardMovement } from '../utils/keyboard-movement'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
@@ -21,7 +21,7 @@ export function useNodeKeyboardInteractions(onSelect: (id: string, cancel?: bool
   const { getNodesReadOnly } = useNodesReadOnly()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { saveStateToHistory } = useWorkflowHistory()
-  const { t } = useTranslation('workflow')
+  const { t } = useTranslation(['workflow'])
 
   return (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target
@@ -52,7 +52,12 @@ export function useNodeKeyboardInteractions(onSelect: (id: string, cancel?: bool
       return
 
     if (isSelectionKey) {
-      if (focusedNode) onSelect(focusedNode.id, event.key === 'Escape')
+      if (focusedNode) {
+        workflowStore
+          .getState()
+          .setPendingNodePanelFocusId(event.key === 'Escape' ? undefined : focusedNode.id)
+        onSelect(focusedNode.id, event.key === 'Escape')
+      }
       return
     }
     if (getNodesReadOnly() || !movement) return
