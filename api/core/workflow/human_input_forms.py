@@ -11,7 +11,6 @@ from collections.abc import Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import (
     FormDisposition,
     HumanInputSurface,
@@ -23,23 +22,19 @@ from models.human_input import HumanInputFormRecipient, RecipientType
 def load_form_dispositions_by_form_id(
     form_ids: Sequence[str],
     *,
-    session: Session | None = None,
+    session: Session,
     surface: HumanInputSurface,
 ) -> dict[str, FormDisposition]:
     """Read dispositions for admitted form IDs and an explicit response surface.
 
-    Use the supplied session or a short owned read session. IDs without recipients
-    are omitted; forms without allowed recipients have no token. No rows are changed.
+    Uses the caller-supplied session. IDs without recipients are omitted; forms
+    without allowed recipients have no token. No rows are changed.
     """
     unique_form_ids = list(dict.fromkeys(form_ids))
     if not unique_form_ids:
         return {}
 
-    if session is not None:
-        return _load_form_dispositions_by_form_id(session, unique_form_ids, surface=surface)
-
-    with session_factory.create_session() as new_session:
-        return _load_form_dispositions_by_form_id(new_session, unique_form_ids, surface=surface)
+    return _load_form_dispositions_by_form_id(session, unique_form_ids, surface=surface)
 
 
 def _load_form_dispositions_by_form_id(
@@ -64,7 +59,7 @@ def _load_form_dispositions_by_form_id(
 def load_form_tokens_by_form_id(
     form_ids: Sequence[str],
     *,
-    session: Session | None = None,
+    session: Session,
     surface: HumanInputSurface,
 ) -> dict[str, str]:
     """Read allowed tokens for admitted form IDs; omit forms without actionable tokens.
