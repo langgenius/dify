@@ -251,6 +251,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 tools=agent_soul.tools,
                 invoke_from=context.dify_context.invoke_from,
                 knowledge_fs_spaces=tuple(agent_soul.knowledge.spaces),
+                variable_pool=context.variable_pool,
             )
         except WorkflowAgentDifyToolsBuildError as error:
             raise WorkflowAgentRuntimeRequestBuildError(error.error_code, str(error)) from error
@@ -511,6 +512,7 @@ class WorkflowAgentRuntimeRequestBuilder:
         tools: AgentSoulToolsConfig,
         invoke_from: InvokeFrom,
         knowledge_fs_spaces: tuple[AgentKnowledgeSpaceConfig, ...],
+        variable_pool: VariablePoolReader,
     ) -> WorkflowAgentToolLayers:
         # Production workflow runs intentionally keep existing plugin configs on
         # the direct `dify.plugin.tools` route. This builder emits plugin tools
@@ -522,6 +524,7 @@ class WorkflowAgentRuntimeRequestBuilder:
             tools=tools,
             invoke_from=invoke_from,
             knowledge_fs_spaces=knowledge_fs_spaces,
+            variable_pool=variable_pool,
         )
 
     @staticmethod

@@ -27,7 +27,7 @@ from core.plugin.impl.exc import PluginDaemonError
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
 from core.tools.entities.common_entities import I18nObjectDict
-from core.tools.entities.tool_entities import EmojiIconDict, ToolProviderType, emoji_icon_adapter
+from core.tools.entities.tool_entities import EmojiIconDict, ToolParameter, ToolProviderType, emoji_icon_adapter
 from core.tools.errors import (
     BuiltinToolNotFoundError,
     ToolNotFoundError,
@@ -37,6 +37,8 @@ from core.tools.errors import (
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
+from graphon.variables.template_resolution import VARIABLE_PATTERN
+from libs.workflow_template_values import TemplateVariablePool, resolve_template_value
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDifyToolConfig, AgentSoulToolsConfig
 from models.provider_ids import ToolProviderID
 from models.tools import WorkflowToolProvider
@@ -128,6 +130,7 @@ class WorkflowAgentDifyToolLayersBuilder(Protocol):
         tools: AgentSoulToolsConfig,
         invoke_from: InvokeFrom,
         knowledge_fs_spaces: tuple[AgentKnowledgeSpaceConfig, ...] = (),
+        variable_pool: TemplateVariablePool | None = None,
     ) -> WorkflowAgentToolLayers: ...
 
 
@@ -241,6 +244,7 @@ class WorkflowAgentDifyToolsBuilder:
         tools: AgentSoulToolsConfig,
         invoke_from: InvokeFrom,
         knowledge_fs_spaces: tuple[AgentKnowledgeSpaceConfig, ...] = (),
+        variable_pool: TemplateVariablePool | None = None,
     ) -> WorkflowAgentToolLayers:
         """Resolve user-selected Dify tools into direct/core Agent backend DTOs.
 
@@ -249,14 +253,23 @@ class WorkflowAgentDifyToolsBuilder:
         be threaded through to `ToolManager` so credential quotas, rate limits,
         and audit tags match the actual call site.
 
+        When `variable_pool` is provided, workflow variable template strings in
+        each tool's `runtime_parameters` are resolved per run before tool
+        runtime preparation. `None` means no workflow execution variable pool
+        is available (for example, standalone Agent App or delegated runs), so
+        template strings are left untouched. Any parameter bound to a workflow
+        variable template is prepared as a hidden `form` parameter and removed
+        from the model-visible JSON schema, preserving static non-variable
+        parameter behavior and the original tool declaration.
+
         Requires validated Agent Soul tools. Preserves each concrete
         operation's call limit on either transport, including generated
         Knowledge Base variants, so exposing another name cannot add quota.
-        Declaration or credential failures abort request preparation.
-        Display labels and icons are detached from the resolved runtime and stay
-        outside the backend layer configs, so consumers can freeze them in
-        process logs. Icons come from the already resolved runtime, never from
-        an extra provider lookup.
+        Declaration, missing variable, or credential failures abort request
+        preparation. Display labels and icons are detached from the resolved
+        runtime and stay outside the backend layer configs, so consumers can
+        freeze them in process logs. Icons come from the already resolved
+        runtime, never from an extra provider lookup.
         """
         enabled_tools = [tool for tool in tools.dify_tools if tool.enabled]
         if not enabled_tools:
@@ -271,10 +284,19 @@ class WorkflowAgentDifyToolsBuilder:
 
         for tool_config in self._expand_provider_entries(tenant_id=tenant_id, enabled_tools=enabled_tools):
             normalized_tool_config = self._normalized_tool_config(tenant_id=tenant_id, tool_config=tool_config)
-            destination = self._tool_layer_destination(normalized_tool_config)
-            choices = self._knowledge_fs_research_choices(normalized_tool_config, knowledge_fs_spaces)
+            bound_parameter_names = frozenset(
+                name
+                for name, value in normalized_tool_config.runtime_parameters.items()
+                if isinstance(value, str) and VARIABLE_PATTERN.search(value) is not None
+            )
+            resolved_tool_config = self._resolve_tool_runtime_parameters(
+                normalized_tool_config,
+                variable_pool=variable_pool,
+            )
+            destination = self._tool_layer_destination(resolved_tool_config)
+            choices = self._knowledge_fs_research_choices(resolved_tool_config, knowledge_fs_spaces)
             for index, knowledge_space in enumerate(choices):
-                exposed_name = self._exposed_tool_name(normalized_tool_config)
+                exposed_name = self._exposed_tool_name(resolved_tool_config)
                 if knowledge_space is not None and len(choices) > 1:
                     exposed_name = f"{exposed_name}_{index + 1}"
                 if exposed_name in seen_names:
@@ -285,7 +307,7 @@ class WorkflowAgentDifyToolsBuilder:
                 seen_names.add(exposed_name)
 
                 agent_tool = self._to_agent_tool_entity(
-                    normalized_tool_config,
+                    resolved_tool_config,
                     knowledge_fs_space_id=knowledge_space.control_space_id if knowledge_space else None,
                 )
                 tool_runtime = self._fetch_tool_runtime(
@@ -294,7 +316,7 @@ class WorkflowAgentDifyToolsBuilder:
                     user_id=user_id,
                     agent_tool=agent_tool,
                     invoke_from=invoke_from,
-                    tool_config=normalized_tool_config,
+                    tool_config=resolved_tool_config,
                 )
                 tool_labels[exposed_name] = tool_runtime.entity.identity.label.to_dict()
                 runtime = tool_runtime.runtime
@@ -309,18 +331,21 @@ class WorkflowAgentDifyToolsBuilder:
                         ),
                     )
                 )
-                icon = self._tool_icon(
-                    tenant_id=tenant_id, tool_config=normalized_tool_config, tool_runtime=tool_runtime
-                )
+                icon = self._tool_icon(tenant_id=tenant_id, tool_config=resolved_tool_config, tool_runtime=tool_runtime)
                 if icon is not None:
                     tool_icons[exposed_name] = icon
 
                 if destination == "plugin":
                     prepared_plugin.append(
-                        self._to_plugin_backend_tool_config(normalized_tool_config, tool_runtime, exposed_name)
+                        self._to_plugin_backend_tool_config(
+                            resolved_tool_config,
+                            tool_runtime,
+                            exposed_name,
+                            bound_parameter_names=bound_parameter_names,
+                        )
                     )
                 else:
-                    description = self._description(normalized_tool_config, tool_runtime)
+                    description = self._description(resolved_tool_config, tool_runtime)
                     if knowledge_space is not None and len(choices) > 1:
                         description = (
                             f"{description or 'Create a research task.'} "
@@ -330,7 +355,11 @@ class WorkflowAgentDifyToolsBuilder:
                             description += f" {knowledge_space.description}"
                     prepared_core.append(
                         self._to_core_backend_tool_config(
-                            normalized_tool_config, tool_runtime, exposed_name, description=description
+                            resolved_tool_config,
+                            tool_runtime,
+                            exposed_name,
+                            description=description,
+                            bound_parameter_names=bound_parameter_names,
                         )
                     )
 
@@ -552,11 +581,41 @@ class WorkflowAgentDifyToolsBuilder:
         assert tool_config.tool_name is not None
         return tool_config.tool_name
 
+    @staticmethod
+    def _resolve_tool_runtime_parameters(
+        tool_config: AgentSoulDifyToolConfig,
+        *,
+        variable_pool: TemplateVariablePool | None,
+    ) -> AgentSoulDifyToolConfig:
+        """Resolve workflow variable templates inside ``runtime_parameters``.
+
+        Preconditions: ``tool_config`` is a validated tool config. ``variable_pool``
+        belongs to the current workflow run, or is ``None`` when no workflow pool
+        is available (in which case template strings are returned unchanged).
+
+        Postconditions: returns ``tool_config`` unchanged when no pool is given
+        or no parameter contains a variable reference; otherwise returns a copy
+        with resolved values while leaving both inputs unmutated. Whole-value
+        references preserve native booleans, numbers, strings, lists, and dicts
+        so downstream parameter validation sees the true runtime value; missing
+        variables raise ``WorkflowAgentDifyToolsBuildError``.
+        """
+        if variable_pool is None or not tool_config.runtime_parameters:
+            return tool_config
+
+        resolved_parameters = {
+            name: _resolve_parameter_value(value, variable_pool, tool_name=tool_config.tool_name, parameter_name=name)
+            for name, value in tool_config.runtime_parameters.items()
+        }
+        return tool_config.model_copy(update={"runtime_parameters": resolved_parameters})
+
     def _to_plugin_backend_tool_config(
         self,
         tool_config: AgentSoulDifyToolConfig,
         tool_runtime: Tool,
         exposed_name: str,
+        *,
+        bound_parameter_names: frozenset[str] = frozenset(),
     ) -> DifyPluginToolConfig:
         runtime = tool_runtime.runtime
         if runtime is None:
@@ -572,8 +631,13 @@ class WorkflowAgentDifyToolsBuilder:
                 "agent_tool_config_invalid",
                 f"Dify Tool {tool_config.tool_name!r} has no plugin installation identity.",
             )
-        parameters = self._prepared_parameters(tool_runtime)
-        runtime_parameters = self._runtime_parameters(tool_runtime, parameters)
+        parameters = self._prepared_parameters(tool_runtime, bound_parameter_names=bound_parameter_names)
+        runtime_parameters = self._runtime_parameters(
+            tool_runtime,
+            parameters,
+            tool_config=tool_config,
+            bound_parameter_names=bound_parameter_names,
+        )
         description = self._description(tool_config, tool_runtime)
 
         return DifyPluginToolConfig(
@@ -587,7 +651,9 @@ class WorkflowAgentDifyToolsBuilder:
             credentials=self._normalize_credentials(runtime.credentials, tool_name=exposed_name),
             runtime_parameters=runtime_parameters,
             parameters=parameters,
-            parameters_json_schema=self._plugin_parameters_json_schema(tool_runtime, parameters),
+            parameters_json_schema=self._plugin_parameters_json_schema(
+                tool_runtime, parameters, bound_parameter_names=bound_parameter_names
+            ),
             max_calls_per_run=tool_config.max_calls_per_run,
         )
 
@@ -597,8 +663,10 @@ class WorkflowAgentDifyToolsBuilder:
         tool_runtime: Tool,
         exposed_name: str,
         description: str | None = None,
+        *,
+        bound_parameter_names: frozenset[str] = frozenset(),
     ) -> DifyCoreToolConfig:
-        parameters = self._prepared_parameters(tool_runtime)
+        parameters = self._prepared_parameters(tool_runtime, bound_parameter_names=bound_parameter_names)
         return DifyCoreToolConfig(
             provider_type=_CORE_TOOL_PROVIDER_TYPES[tool_config.provider_type],
             provider_id=self._provider_id(tool_config),
@@ -606,9 +674,17 @@ class WorkflowAgentDifyToolsBuilder:
             credential_id=tool_config.credential_ref.id if tool_config.credential_ref else None,
             name=exposed_name,
             description=description or self._description(tool_config, tool_runtime),
-            runtime_parameters=self._runtime_parameters(tool_runtime, parameters),
+            runtime_parameters=self._runtime_parameters(
+                tool_runtime,
+                parameters,
+                tool_config=tool_config,
+                bound_parameter_names=bound_parameter_names,
+            ),
             parameters=parameters,
-            parameters_json_schema=tool_runtime.get_llm_parameters_json_schema(),
+            parameters_json_schema=_strip_bound_parameters_from_schema(
+                tool_runtime.get_llm_parameters_json_schema(),
+                bound_parameter_names=bound_parameter_names,
+            ),
             max_calls_per_run=tool_config.max_calls_per_run,
         )
 
@@ -622,14 +698,31 @@ class WorkflowAgentDifyToolsBuilder:
         return tool_config.credential_type
 
     @staticmethod
-    def _prepared_parameters(tool_runtime: Tool) -> list[DifyPluginToolParameter]:
-        return [
-            DifyPluginToolParameter.model_validate(parameter.model_dump(mode="json"))
-            for parameter in visible_parameters(
-                tool_runtime.get_merged_runtime_parameters(),
-                tool_runtime.runtime.runtime_parameters if tool_runtime.runtime else {},
-            )
-        ]
+    def _prepared_parameters(
+        tool_runtime: Tool,
+        *,
+        bound_parameter_names: frozenset[str] = frozenset(),
+    ) -> list[DifyPluginToolParameter]:
+        """Convert visible tool parameters to detached DTOs and hide bound ones.
+
+        Preconditions: ``tool_runtime.get_merged_runtime_parameters()`` returns
+        detached declarations.
+
+        Postconditions: returns new ``DifyPluginToolParameter`` instances without
+        mutating ``tool_runtime``. Parameters in ``bound_parameter_names`` are
+        marked ``FORM`` so downstream runtime layers treat them as authoritative
+        hidden inputs rather than model-supplied arguments.
+        """
+        prepared: list[DifyPluginToolParameter] = []
+        for parameter in visible_parameters(
+            tool_runtime.get_merged_runtime_parameters(),
+            tool_runtime.runtime.runtime_parameters if tool_runtime.runtime else {},
+        ):
+            dto = DifyPluginToolParameter.model_validate(parameter.model_dump(mode="json"))
+            if dto.name in bound_parameter_names and dto.form is DifyPluginToolParameterForm.LLM:
+                dto = dto.model_copy(update={"form": DifyPluginToolParameterForm.FORM})
+            prepared.append(dto)
+        return prepared
 
     @staticmethod
     def _description(tool_config: AgentSoulDifyToolConfig, tool_runtime: Tool) -> str | None:
@@ -642,8 +735,13 @@ class WorkflowAgentDifyToolsBuilder:
     def _plugin_parameters_json_schema(
         tool_runtime: Tool,
         parameters: list[DifyPluginToolParameter],
+        *,
+        bound_parameter_names: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
-        schema = tool_runtime.get_llm_parameters_json_schema()
+        schema = _strip_bound_parameters_from_schema(
+            tool_runtime.get_llm_parameters_json_schema(),
+            bound_parameter_names=bound_parameter_names,
+        )
         properties = schema.setdefault("properties", {})
         required = schema.setdefault("required", [])
         if not isinstance(properties, dict) or not isinstance(required, list):
@@ -677,9 +775,40 @@ class WorkflowAgentDifyToolsBuilder:
     def _runtime_parameters(
         tool_runtime: Tool,
         parameters: list[DifyPluginToolParameter],
+        *,
+        tool_config: AgentSoulDifyToolConfig | None = None,
+        bound_parameter_names: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
+        """Collect prepared hidden runtime parameters including bound LLM arguments.
+
+        Preconditions: ``tool_config`` contains already resolved
+        ``runtime_parameters`` when provided; ``bound_parameter_names`` identifies
+        parameters bound to workflow variable templates before resolution.
+
+        Postconditions: returns a fresh dict containing ``tool_runtime``'s
+        resolved form parameters plus any bound LLM-declared parameter values
+        cast according to their declared ``ToolParameter`` type. Raises
+        ``WorkflowAgentDifyToolsBuildError`` when any required non-LLM parameter
+        (including a bound LLM parameter whose variable resolved to missing) is
+        absent or when a bound value cannot be cast to its declared type.
+        """
         runtime = tool_runtime.runtime
         runtime_parameters = dict(runtime.runtime_parameters if runtime is not None else {})
+        if tool_config is not None and bound_parameter_names:
+            declared = {parameter.name: parameter for parameter in tool_runtime.get_merged_runtime_parameters()}
+            for name in bound_parameter_names:
+                parameter_decl = declared.get(name)
+                value = tool_config.runtime_parameters.get(name)
+                if (
+                    parameter_decl is not None
+                    and parameter_decl.form is ToolParameter.ToolParameterForm.LLM
+                    and value is not None
+                ):
+                    runtime_parameters[name] = _cast_bound_parameter_value(
+                        parameter_decl,
+                        value,
+                        tool_name=tool_runtime.entity.identity.name,
+                    )
         missing = [
             parameter.name
             for parameter in parameters
@@ -714,6 +843,88 @@ class WorkflowAgentDifyToolsBuilder:
                 ),
             )
         return normalized
+
+
+def _resolve_parameter_value(
+    value: Any,
+    variable_pool: TemplateVariablePool,
+    *,
+    tool_name: str | None,
+    parameter_name: str,
+) -> Any:
+    """Resolve workflow variable templates inside one tool parameter value.
+
+    Preconditions: ``variable_pool`` belongs to the current workflow run.
+    Postconditions: non-string values and strings without variable references
+    are returned unchanged. Whole-value references return the underlying
+    variable object (preserving booleans, numbers, lists, dicts, and ``None``);
+    interpolated templates delegate to ``resolve_template_value``. Missing
+    references raise ``WorkflowAgentDifyToolsBuildError``.
+    """
+    if not isinstance(value, str) or VARIABLE_PATTERN.search(value) is None:
+        return value
+    if match := VARIABLE_PATTERN.fullmatch(value):
+        selector = match.group(1)
+        segment = variable_pool.get(selector.split("."))
+        if segment is None:
+            raise WorkflowAgentDifyToolsBuildError(
+                "agent_tool_variable_not_found",
+                f"Dify Tool {tool_name!r} parameter {parameter_name!r}: workflow variable {selector} is not available.",
+            )
+        return segment.to_object()
+    try:
+        return resolve_template_value(value, variable_pool)
+    except ValueError as exc:
+        raise WorkflowAgentDifyToolsBuildError(
+            "agent_tool_variable_not_found",
+            f"Dify Tool {tool_name!r} parameter {parameter_name!r}: {exc}",
+        ) from exc
+
+
+def _cast_bound_parameter_value(
+    parameter: ToolParameter,
+    value: Any,
+    *,
+    tool_name: str,
+) -> Any:
+    """Coerce a bound parameter value according to its declared tool parameter type.
+
+    Preconditions: ``parameter`` is the declared ``ToolParameter`` and ``value``
+    is non-``None``.
+    Postconditions: returns the normalized runtime value. Raises
+    ``WorkflowAgentDifyToolsBuildError`` when coercion fails.
+    """
+    try:
+        return parameter.init_frontend_parameter(value) if parameter.multiple else parameter.type.cast_value(value)
+    except (ValueError, TypeError) as exc:
+        raise WorkflowAgentDifyToolsBuildError(
+            "agent_tool_config_invalid",
+            f"Dify Tool {tool_name!r} parameter {parameter.name!r} has an invalid bound value.",
+        ) from exc
+
+
+def _strip_bound_parameters_from_schema(
+    schema: dict[str, Any],
+    *,
+    bound_parameter_names: frozenset[str],
+) -> dict[str, Any]:
+    """Remove bound parameter names from a model-facing JSON schema copy.
+
+    Preconditions: ``schema`` is a JSON schema dict produced by the tool runtime.
+    Postconditions: returns ``schema`` with bound keys removed from
+    ``properties`` and ``required``; leaves ``schema`` unchanged when no bound
+    parameters are present.
+    """
+    if not bound_parameter_names:
+        return schema
+    updated = dict(schema)
+    properties = updated.get("properties")
+    if isinstance(properties, dict):
+        updated["properties"] = {name: prop for name, prop in properties.items() if name not in bound_parameter_names}
+    required = updated.get("required")
+    if isinstance(required, list):
+        updated["required"] = [name for name in required if name not in bound_parameter_names]
+    return updated
 
 
 def _is_plugin_provider_id(provider_id: str | None) -> bool:

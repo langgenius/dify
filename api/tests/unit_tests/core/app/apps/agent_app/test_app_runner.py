@@ -163,8 +163,9 @@ class _NoToolsBuilder:
         tools: AgentSoulToolsConfig,
         invoke_from: InvokeFrom,
         knowledge_fs_spaces: tuple[AgentKnowledgeSpaceConfig, ...] = (),
+        variable_pool: object | None = None,
     ) -> WorkflowAgentToolLayers:
-        del tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces
+        del tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces, variable_pool
         return WorkflowAgentToolLayers(tool_labels=self.tool_labels)
 
 

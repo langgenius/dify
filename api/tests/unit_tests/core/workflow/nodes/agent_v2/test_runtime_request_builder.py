@@ -124,15 +124,19 @@ class CapturingPluginLayerBuilder:
         # threaded through from ``DifyRunContext.invoke_from`` rather than
         # hard-coded to a placeholder like ``VALIDATION``.
         self.last_invoke_from: InvokeFrom | None = None
+        self.last_variable_pool: object | None = None
         self.knowledge_fs_spaces = ()
         self.tool_labels: dict[str, I18nObjectDict] = {}
         self.tool_icons: dict[str, str | EmojiIconDict] = {}
 
-    def build_layers(self, *, tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces=()):
+    def build_layers(
+        self, *, tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces=(), variable_pool=None
+    ):
         assert tenant_id == "tenant-1"
         assert app_id == "app-1"
         assert user_id == "user-1"
         self.last_invoke_from = invoke_from
+        self.last_variable_pool = variable_pool
         self.knowledge_fs_spaces = knowledge_fs_spaces
         if not tools.dify_tools:
             return WorkflowAgentToolLayers()
@@ -160,11 +164,13 @@ class CapturingPluginLayerBuilder:
 
 
 class FakeCoreLayerBuilder:
-    def build_layers(self, *, tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces=()):
+    def build_layers(
+        self, *, tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces=(), variable_pool=None
+    ):
         assert tenant_id == "tenant-1"
         assert app_id == "app-1"
         assert user_id == "user-1"
-        del tools, invoke_from
+        del tools, invoke_from, variable_pool
         return WorkflowAgentToolLayers(
             plugin_tools=None,
             core_tools=DifyCoreToolsLayerConfig(
@@ -1209,6 +1215,7 @@ def test_builds_workflow_run_request_with_dify_plugin_tools_layer(monkeypatch: p
     # quotas / rate limits / audit tags to the real call site instead of a
     # hard-coded ``VALIDATION`` placeholder.
     assert dify_tools_builder.last_invoke_from == context.dify_context.invoke_from
+    assert dify_tools_builder.last_variable_pool is context.variable_pool
     assert layers[DIFY_EXECUTION_CONTEXT_LAYER_ID]["config"]["trace_id"] == "trace-session-1"
 
 

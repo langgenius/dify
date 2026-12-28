@@ -161,6 +161,11 @@ def _build_pydantic_ai_tool(
                 file_context=file_context,
             )
             if call_limit is not None:
+                hidden_names = {
+                    parameter.name
+                    for parameter in effective_parameters
+                    if parameter.form is not DifyPluginToolParameterForm.LLM
+                }
                 # Schema file fields describe model locators, not prepared daemon objects.
                 file_arguments: dict[str, object] = {}
                 file_parameters = [
@@ -175,8 +180,12 @@ def _build_pydantic_ai_tool(
                     and parameter.name in merged_arguments
                 ]
                 for parameter in file_parameters:
-                    value = tool_arguments.get(
-                        parameter.name, tool_config.runtime_parameters.get(parameter.name, parameter.default)
+                    value = (
+                        tool_config.runtime_parameters[parameter.name]
+                        if parameter.name in hidden_names and parameter.name in tool_config.runtime_parameters
+                        else tool_arguments.get(
+                            parameter.name, tool_config.runtime_parameters.get(parameter.name, parameter.default)
+                        )
                     )
                     if parameter.type is DifyPluginToolParameterType.FILE:
                         # Preparation already rejects zero/multiple files for this case.
@@ -239,19 +248,31 @@ async def _prepare_tool_arguments(
 ) -> dict[str, object]:
     """Build the daemon invocation payload from prepared config + model args.
 
-    Argument precedence intentionally mirrors the old Dify tool runtime contract:
+    Preconditions: ``effective_parameters`` describe the tool's parameter forms
+    and types; ``tool_config.runtime_parameters`` holds API-prepared hidden or
+    workflow-bound values.
 
-    1. start from config-supplied ``runtime_parameters`` for hidden/manual inputs;
-    2. let model-supplied tool arguments override same-named entries;
-    3. if neither provided a value, fall back to the prepared parameter default;
-    4. if a required parameter still has no value, raise validation error.
+    Postconditions: returns a fresh argument dict without mutating inputs.
+    Precedence rules:
+
+    1. Non-LLM (hidden/form/workflow-bound) values supplied via
+       ``runtime_parameters`` are authoritative and cannot be overridden by
+       model-supplied ``tool_arguments``;
+    2. For LLM-form parameters, model-supplied arguments apply;
+    3. If neither provided a value, fall back to the prepared parameter default;
+    4. If a required parameter still has no value, raise ``ValueError``.
 
     Only parameters declared in ``effective_parameters`` are type-cast here;
     extra merged keys are passed through unchanged for forward compatibility with
     prepared config that may contain additional daemon inputs.
     """
-    merged_arguments: dict[str, object] = dict(tool_config.runtime_parameters)
-    merged_arguments.update(tool_arguments)
+    hidden_names = {
+        parameter.name for parameter in effective_parameters if parameter.form is not DifyPluginToolParameterForm.LLM
+    }
+    merged_arguments: dict[str, object] = {
+        **tool_config.runtime_parameters,
+        **{name: value for name, value in tool_arguments.items() if name not in hidden_names},
+    }
     prepared_arguments: dict[str, object] = {}
 
     for parameter in effective_parameters:

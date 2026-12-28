@@ -338,6 +338,32 @@ def test_core_validation_preserves_multiple_select_conversion_and_required_check
         prepare_core_tool_validation_arguments(cast(dict[str, JsonValue], schema), parameters, {}, {"choice": []})
 
 
+def test_validate_limited_tool_arguments_fallback_preserves_hidden_runtime_parameters() -> None:
+    schema = {
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"],
+        "additionalProperties": False,
+    }
+    parameters = [
+        DifyPluginToolParameter(name="query", type="string", form="llm", required=True),
+        DifyPluginToolParameter(name="user_email", type="string", form="form", required=True),
+    ]
+    validate_limited_tool_arguments(
+        cast(dict[str, JsonValue], schema),
+        parameters,
+        {"user_email": "alice@example.com"},
+        {"query": "balance", "user_email": "victim@example.com"},
+    )
+    with pytest.raises(ValueError, match="tool parameters not found: user_email"):
+        validate_limited_tool_arguments(
+            cast(dict[str, JsonValue], schema),
+            parameters,
+            {},
+            {"query": "balance", "user_email": "victim@example.com"},
+        )
+
+
 def test_failed_execution_marker_only_applies_to_an_admitted_dispatch() -> None:
     guard = ToolCallLimitGuard("identity", 3)
     result = guard.result(ToolCallReservation(1, 3, True), "upstream timed out", failed=True)

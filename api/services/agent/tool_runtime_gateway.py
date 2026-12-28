@@ -101,10 +101,19 @@ class AgentToolRuntimeGateway:
             tool_runtime.runtime.tool_invoke_from = (
                 ToolInvokeFrom.WORKFLOW if request.caller.workflow_id is not None else ToolInvokeFrom.AGENT
             )
+            bound_parameters = {
+                name: value for name, value in request.tool.runtime_parameters.items() if value is not None
+            }
+            # Bound/runtime values prepared by the API are authoritative and
+            # must not be overridden by model-supplied tool_parameters.
+            effective_tool_parameters = {
+                **dict(request.tool.tool_parameters),
+                **bound_parameters,
+            }
             messages = ToolEngine.generic_invoke(
                 session=session,
                 tool=tool_runtime,
-                tool_parameters=dict(request.tool.tool_parameters),
+                tool_parameters=effective_tool_parameters,
                 user_id=request.caller.user_id,
                 workflow_tool_callback=DifyWorkflowCallbackHandler(),
                 workflow_call_depth=0,
