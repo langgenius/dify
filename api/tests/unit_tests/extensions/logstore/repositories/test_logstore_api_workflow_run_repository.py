@@ -1,6 +1,8 @@
 import datetime
+import sqlite3
 import time
 from collections.abc import Generator
+from contextlib import closing
 from typing import cast, override
 
 import pytest
@@ -11,6 +13,7 @@ from extensions.logstore.repositories.logstore_api_workflow_run_repository impor
     _dict_to_workflow_run,
 )
 from graphon.enums import WorkflowExecutionStatus
+from libs import time_parser
 from models.enums import WorkflowRunTriggeredFrom
 from repositories.api_workflow_run_repository import AppWorkflowRunStats
 
@@ -96,6 +99,33 @@ class _RoutingLogStore(_FakeLogStore):
     def execute_sql(self, sql: str, logstore: str | None = None, **_options: object) -> list[dict[str, object]]:
         super().execute_sql(sql, logstore)
         return self.last if "MAX(started_at)" in sql else self.counts
+
+
+def test_run_counts_filter_by_start_time_before_counting_latest_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time_parser, "get_time_threshold", lambda duration: _START if duration == "7d" else None)
+    repository, client = _repository([])
+    repository.get_workflow_runs_count("tenant-1", "app-1", "debugging", time_range="7d")
+    repository.get_workflow_runs_count("tenant-1", "app-1", "debugging", status="succeeded", time_range="7d")
+    repository.get_workflow_runs_count("tenant-1", "app-1", "debugging")
+
+    # The old run finished inside the window. Only the run starting at the cutoff should count.
+    runs = f"""
+        WITH workflow_execution AS (
+            SELECT 'tenant-1' AS tenant_id, 'app-1' AS app_id, 'debugging' AS triggered_from,
+                   {int(_FINISH.timestamp())} AS __time__, column1 AS id, column2 AS started_at,
+                   column3 AS log_version, column4 AS status
+            FROM (VALUES
+                ('old', '2026-08-18T01:59:59', 1, 'succeeded'),
+                ('new', '2026-08-18T02:00:00', 1, 'running'),
+                ('new', '2026-08-18T02:00:00', 2, 'succeeded')
+            )
+        )
+    """
+    grouped, filtered, all_time = client.sql
+    with closing(sqlite3.connect(":memory:")) as db:
+        assert db.execute(runs + grouped).fetchall() == [("succeeded", 1)]
+        assert db.execute(runs + filtered).fetchone() == (1,)
+        assert db.execute(runs + all_time).fetchall() == [("succeeded", 2)]
 
 
 def test_stats_by_app_ids_dedupes_versions_and_keeps_each_apps_tenant() -> None:

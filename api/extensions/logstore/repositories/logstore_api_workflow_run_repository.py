@@ -29,6 +29,7 @@ from extensions.logstore.repositories import safe_float, safe_int
 from extensions.logstore.sql_escape import escape_identifier, escape_logstore_query_value, escape_sql_string
 from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
 from graphon.enums import WorkflowExecutionStatus
+from libs import time_parser
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from models.enums import WorkflowRunTriggeredFrom
@@ -541,10 +542,9 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
         status: str | None = None,
         time_range: str | None = None,
     ) -> dict[str, int]:
-        """
-        Get workflow runs count statistics grouped by status.
+        """Count each run's latest status within the optional window on run start time.
 
-        Optimization: Use finished_at IS NOT NULL for completed runs (10-50x faster)
+        A missing duration leaves the history unbounded. LogStore errors propagate to the caller.
         """
         logger.debug(
             "get_workflow_runs_count: tenant_id=%s, app_id=%s, triggered_from=%s, status=%s",
@@ -558,11 +558,8 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
         escaped_app_id = escape_identifier(app_id)
         escaped_triggered_from = escape_sql_string(triggered_from)
 
-        # Build time range filter
-        time_filter = ""
-        if time_range:
-            # TODO: Parse time_range and convert to from_time/to_time
-            logger.warning("time_range filter not implemented")
+        threshold = time_parser.get_time_threshold(time_range)
+        time_filter = f"AND {self._started_since_filter(threshold)}" if threshold is not None else ""
 
         latest_versions_sql = f"""
             SELECT id, status
@@ -651,6 +648,14 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
             for app_id, started_at in self._last_started_at_by_app(tenant_id_by_app_id, triggered_from).items()
         }
 
+    @staticmethod
+    def _started_since_filter(threshold: datetime) -> str:
+        """Return an inclusive SQL predicate for run starts at or after the given UTC instant."""
+        # LogStore stores started_at as a naive UTC ISO string. __time__ only prunes the scan.
+        since = ensure_naive_utc(threshold)
+        since_unix = int(since.replace(tzinfo=UTC).timestamp())
+        return f"__time__ >= {since_unix} AND started_at >= '{escape_sql_string(since.isoformat())}'"
+
     def _status_counts_by_app(
         self,
         tenant_id_by_app_id: Mapping[str, str],
@@ -664,9 +669,6 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
         written after the run starts, so __time__ prunes the scan before the
         window function picks the latest version.
         """
-        # started_at is stored as naive UTC isoformat, so string comparison orders it chronologically.
-        since = escape_sql_string(created_since.isoformat())
-        since_unix = int(created_since.replace(tzinfo=UTC).timestamp())
         sql = f"""
             SELECT tenant_id, app_id, status, COUNT(*) AS count
             FROM (
@@ -674,8 +676,7 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
                     ROW_NUMBER() OVER (PARTITION BY id ORDER BY log_version DESC) AS rn
                 FROM {AliyunLogStore.workflow_execution_logstore}
                 WHERE {self._app_run_filter(tenant_id_by_app_id, triggered_from)}
-                  AND __time__ >= {since_unix}
-                  AND started_at >= '{since}'
+                  AND {self._started_since_filter(created_since)}
             ) t
             WHERE rn = 1
             GROUP BY tenant_id, app_id, status
