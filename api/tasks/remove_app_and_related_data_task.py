@@ -9,7 +9,7 @@ import click
 import sqlalchemy as sa
 from celery import shared_task
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants.resource_access_token import ResourceAccessTokenResourceType
@@ -17,7 +17,6 @@ from core.db.session_factory import session_factory
 from enums import DeploymentEdition
 from extensions.application_services.end_user_connections import build_end_user_connection_cleanup
 from extensions.application_services.resource_access_token import build_resource_access_token_cleanup_service
-from extensions.ext_database import db
 from libs.archive_storage import ArchiveStorageNotConfiguredError, get_archive_storage
 from models import (
     ApiToken,
@@ -536,7 +535,7 @@ def _delete_workflow_agent_node_bindings(tenant_id: str, app_id: str) -> None:
 
 def _delete_app_workflow_runs(tenant_id: str, app_id: str):
     """Delete all workflow runs for an app using the service repository."""
-    session_maker = sessionmaker(bind=db.engine)
+    session_maker = session_factory.get_session_maker()
     workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
 
     deleted_count = workflow_run_repo.delete_runs_by_app(
@@ -550,7 +549,7 @@ def _delete_app_workflow_runs(tenant_id: str, app_id: str):
 
 def _delete_app_workflow_node_executions(tenant_id: str, app_id: str):
     """Delete all workflow node executions for an app using the service repository."""
-    session_maker = sessionmaker(bind=db.engine)
+    session_maker = session_factory.get_session_maker()
     node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
 
     deleted_count = node_execution_repo.delete_executions_by_app(

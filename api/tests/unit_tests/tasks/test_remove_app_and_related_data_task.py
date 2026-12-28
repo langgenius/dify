@@ -43,6 +43,8 @@ from tasks.remove_app_and_related_data_task import (
     _delete_app_connections,
     _delete_app_stars,
     _delete_app_workflow_archive_logs,
+    _delete_app_workflow_node_executions,
+    _delete_app_workflow_runs,
     _delete_archived_workflow_run_files,
     _delete_draft_variable_offload_data,
     _delete_draft_variables,
@@ -273,11 +275,6 @@ def test_app_cleanup_removes_legacy_workflow_tool_execution_before_its_owner_run
         API_WORKFLOW_RUN_REPOSITORY=(
             "repositories.sqlalchemy_api_workflow_run_repository.DifyAPISQLAlchemyWorkflowRunRepository"
         ),
-    )
-    monkeypatch.setattr(
-        type(remove_app_task_module.db),
-        "engine",
-        property(lambda _self: sqlite_session_factory.kw["bind"]),
     )
     monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", lambda *_args: None)
     for name in tuple(vars(remove_app_task_module)):
@@ -1194,3 +1191,14 @@ class TestDeleteArchivedWorkflowRunFiles:
         assert storage.listed == ["tenant-1/app_id=app-1/"]
         assert storage.deleted == ["key-1", "key-2"]
         assert "Deleted 2 archive objects for app app-1" in caplog.text
+
+
+def test_delete_app_workflow_cleanup_helpers_use_the_shared_session_factory(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO, logger="tasks.remove_app_and_related_data_task"):
+        _delete_app_workflow_runs("tenant-1", "app-1")
+        _delete_app_workflow_node_executions("tenant-1", "app-1")
+
+    assert "Deleted 0 workflow runs for app app-1" in caplog.text
+    assert "Deleted 0 workflow node executions for app app-1" in caplog.text
