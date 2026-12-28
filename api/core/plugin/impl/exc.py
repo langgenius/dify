@@ -5,6 +5,8 @@ from pydantic import TypeAdapter
 
 from extensions.ext_logging import get_request_id
 
+_MAPPING_ADAPTER: TypeAdapter[Mapping] = TypeAdapter(Mapping)
+
 # NOTE: Avoid renaming exception classes in this file, since
 # the `_handle_plugin_daemon_error` in api/core/plugin/impl/base.py
 # build exception instances based on the class name.
@@ -66,7 +68,7 @@ class PluginInvokeError(PluginDaemonClientSideError, ValueError):
 
     def _get_error_object(self) -> Mapping:
         try:
-            return TypeAdapter(Mapping).validate_json(self.description)
+            return _MAPPING_ADAPTER.validate_json(self.description)
         except Exception:
             return {}
 

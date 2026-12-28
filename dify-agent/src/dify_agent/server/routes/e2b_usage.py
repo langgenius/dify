@@ -38,8 +38,7 @@ class _CollectionOptions(BaseModel):
 
 def create_e2b_usage_router(settings: ServerSettings) -> APIRouter:
     async def require_configured_auth() -> None:
-        # Other legacy control-plane routes may permit a missing token. New
-        # collection requests must never expose the project key without auth.
+        # Preserve the collection-specific 503 detail when the token is missing.
         if not settings.api_token:
             raise HTTPException(status_code=503, detail="e2b_usage_collection_auth_unconfigured")
 

@@ -6,7 +6,7 @@ import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/compo
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useAvailableBlocks } from '../../../../../hooks/use-available-blocks'
 import { useNodesInteractions } from '../../../../../hooks/use-nodes-interactions'
-import { useToolIcon } from '../../../../../hooks/use-tool-icon'
+import { useToolIconSources } from '../../../../../hooks/use-tool-icon'
 import NextStep from '../index'
 
 vi.mock('../../../../../hooks/use-available-blocks', async (importOriginal) => {
@@ -33,13 +33,13 @@ vi.mock('../../../../../hooks/use-tool-icon', async (importOriginal) => {
 
   return {
     ...actual,
-    useToolIcon: vi.fn(),
+    useToolIconSources: vi.fn(),
   }
 })
 
 const mockUseAvailableBlocks = vi.mocked(useAvailableBlocks)
 const mockUseNodesInteractions = vi.mocked(useNodesInteractions)
-const mockUseToolIcon = vi.mocked(useToolIcon)
+const mockUseToolIcon = vi.mocked(useToolIconSources)
 
 const createAvailableBlocksResult = (): ReturnType<typeof useAvailableBlocks> => ({
   getAvailableBlocks: vi.fn(() => ({
@@ -69,7 +69,7 @@ describe('NextStep', () => {
       handleNodeSelect: vi.fn(),
       handleNodeAdd: vi.fn(),
     } as unknown as ReturnType<typeof useNodesInteractions>)
-    mockUseToolIcon.mockReturnValue('')
+    mockUseToolIcon.mockReturnValue({})
   })
 
   // NextStep should summarize linear next nodes and failure branches from the real ReactFlow graph.

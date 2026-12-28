@@ -16,7 +16,7 @@ export function workflowRunEventsRequest(
   if (isPublicAPI) {
     // Loaded on demand so console bundles do not include the WebApp contract.
     return (options) =>
-      import('./webapp-client').then(({ webAppClient }) =>
+      import('./webapp').then(({ webAppClient }) =>
         webAppClient.workflow.byTaskId.events.get(
           { params: { task_id: workflowRunId }, query: resumeQuery } as {
             params: { task_id: string }

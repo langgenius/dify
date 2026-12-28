@@ -1,0 +1,78 @@
+---
+title: Password Field
+description: A password input with a toggle that reveals the typed value.
+---
+
+import { PasswordFieldFormDemo } from './demos/form'
+import { PasswordFieldHeroDemo } from './demos/hero'
+import { PasswordFieldSizesDemo } from './demos/sizes'
+import { PasswordFieldStatesDemo } from './demos/states'
+
+<Demo preview={<PasswordFieldHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Set `autoComplete` on `PasswordFieldInput` to `current-password` for an existing password or `new-password` for a password being set, so password managers fill or suggest the right value.
+- Give `PasswordFieldToggle` an `aria-label` that stays the same in both states; `aria-pressed` reports whether the value is revealed.
+- Keep `PasswordField` for the user's own password on this site, not for other secrets: the browser treats its value as that password, fills the saved one in and offers to save whatever is typed.
+- Set `size` on `PasswordFieldGroup`; the parts inside follow it.
+- Ask for a new password once. The reveal toggle lets the user check what they typed, so a second "confirm password" input is unnecessary.
+
+## Anatomy
+
+```tsx
+import {
+  PasswordField,
+  PasswordFieldGroup,
+  PasswordFieldInput,
+  PasswordFieldToggle,
+} from '@langgenius/dify-ui/password-field'
+```
+
+```tsx
+<PasswordField>
+  <PasswordFieldGroup>
+    <PasswordFieldInput autoComplete="current-password" />
+    <PasswordFieldToggle aria-label="Show password" />
+  </PasswordFieldGroup>
+</PasswordField>
+```
+
+## Examples
+
+### Sizes
+
+Each size matches the standalone `Input` of the same size, and `PasswordFieldToggle` follows the group.
+
+<Demo preview={<PasswordFieldSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### In a form
+
+A password change form asks for the current password and one new password. A hidden `username` input tells password managers which account the new password belongs to.
+
+<Demo preview={<PasswordFieldFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
+
+### Read-only and disabled
+
+A read-only temporary password can still be revealed.
+
+<Demo preview={<PasswordFieldStatesDemo />}>
+  <include meta='title="states.tsx"'>./demos/states.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key              | Action                                                |
+| ---------------- | ----------------------------------------------------- |
+| `Tab`            | Moves focus from the input to the toggle.             |
+| `Enter`, `Space` | Reveals or masks the value when the toggle has focus. |
+
+## API reference
+
+<ApiReference module="password-field" />

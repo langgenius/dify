@@ -1,7 +1,27 @@
+import type { PluginInstallTaskStartResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ConsoleQuery, WorkspaceCurrentPolicies } from './types'
-import { upsertStartedPluginTask } from '../plugin-task-cache'
-import { invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { pluginTaskListInput, upsertStartedPluginTask } from '../plugin-task-cache'
+
+// MCP edits and deletes report a refused write in the body as `result: 'error'`.
+const isSuccessResult = (data: unknown) =>
+  typeof data === 'object' && data !== null && 'result' in data && data.result === 'success'
+
+// Model selectors list models by type, with their providers' status.
+const modelTypeLists = 'workspaces.current.models.modelTypes'
+
+const refreshesModelTypeLists = { mutationOptions: { meta: { alsoInvalidate: [modelTypeLists] } } }
+
+// Tool pickers and the tools page list custom and workflow tools from the `tools` catalogs.
+const customToolCatalog = 'workspaces.current.tools.api'
+const workflowToolCatalog = 'workspaces.current.tools.workflow'
+
+// Plugin lists show each plugin's endpoint counts.
+const endpointCountReaders = [
+  'workspaces.current.plugin.list.get',
+  'workspaces.current.plugin.byCategory.list.get',
+]
 
 export function workspacePluginPolicies(
   consoleQuery: ConsoleQuery,
@@ -9,48 +29,54 @@ export function workspacePluginPolicies(
   WorkspaceCurrentPolicies,
   'modelProviders' | 'defaultModel' | 'toolProvider' | 'plugin' | 'endpoints'
 > {
+  const mcpListKeys = () => [
+    consoleQuery.workspaces.current.toolProviders.get.key(),
+    consoleQuery.workspaces.current.tools.mcp.get.key(),
+  ]
+  const refreshMCPLists = (client: QueryClient) => invalidateQueryKeys(client, mcpListKeys())
+
   return {
-    // Switching or re-prioritizing credentials changes the provider summaries. The
-    // per-model-type lists depend on the provider's supported types, which callers own.
-    // Both wait for the provider list; summaries refresh in the background.
+    // Credentials decide which models are available, so every write to them changes the
+    // per-model-type lists. Switching or re-prioritizing also waits for the provider list.
     modelProviders: {
       byProvider: {
         preferredProviderType: {
           post: {
             mutationOptions: {
-              onSuccess: (_data, { params }, _result, { client }) => {
-                void client.invalidateQueries({
-                  queryKey:
-                    consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-                      input: { params: { provider: params.provider } },
-                    }),
-                  exact: true,
-                  refetchType: 'none',
-                })
-                void invalidateQueryKeys(client, [
-                  consoleQuery.workspaces.current.modelProviders.summary.get.key(),
-                ])
-                return invalidateQueryKeys(client, [
+              meta: { alsoInvalidate: [modelTypeLists] },
+              onSuccess: (_data, _variables, _result, { client }) =>
+                invalidateQueryKeys(client, [
                   consoleQuery.workspaces.current.modelProviders.get.key(),
-                ])
-              },
+                ]),
             },
           },
         },
         credentials: {
+          post: refreshesModelTypeLists,
+          put: refreshesModelTypeLists,
+          delete: refreshesModelTypeLists,
           switch: {
             post: {
               mutationOptions: {
-                onSuccess: (_data, _variables, _result, { client }) => {
-                  void invalidateQueryKeys(client, [
-                    consoleQuery.workspaces.current.modelProviders.summary.get.key(),
-                  ])
-                  return invalidateQueryKeys(client, [
+                meta: { alsoInvalidate: [modelTypeLists] },
+                onSuccess: (_data, _variables, _result, { client }) =>
+                  invalidateQueryKeys(client, [
                     consoleQuery.workspaces.current.modelProviders.get.key(),
-                  ])
-                },
+                  ]),
               },
             },
+          },
+        },
+        models: {
+          post: refreshesModelTypeLists,
+          delete: refreshesModelTypeLists,
+          enable: { patch: refreshesModelTypeLists },
+          disable: { patch: refreshesModelTypeLists },
+          credentials: {
+            post: refreshesModelTypeLists,
+            put: refreshesModelTypeLists,
+            delete: refreshesModelTypeLists,
+            switch: { post: refreshesModelTypeLists },
           },
         },
       },
@@ -58,6 +84,7 @@ export function workspacePluginPolicies(
     defaultModel: {
       post: {
         mutationOptions: {
+          meta: { alsoInvalidate: [modelTypeLists] },
           // Waits for the saved model types' defaults.
           onSuccess: (response, { body }, _result, { client }) => {
             if (response.result !== 'success') return
@@ -74,19 +101,56 @@ export function workspacePluginPolicies(
       },
     },
     toolProvider: {
+      api: {
+        add: { post: { mutationOptions: { meta: { alsoInvalidate: [customToolCatalog] } } } },
+        update: { post: { mutationOptions: { meta: { alsoInvalidate: [customToolCatalog] } } } },
+        delete: { post: { mutationOptions: { meta: { alsoInvalidate: [customToolCatalog] } } } },
+      },
+      workflow: {
+        create: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
+        update: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
+        delete: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
+      },
+      // The MCP list opens the created or edited provider by its id, so writes wait for the
+      // catalogs that list it. Edits and deletes report a refused write as `result: 'error'`.
       mcp: {
+        post: {
+          mutationOptions: { onSuccess: (_d, _v, _r, { client }) => refreshMCPLists(client) },
+        },
+        put: {
+          mutationOptions: {
+            onSuccess: (data, _v, _r, { client }) =>
+              isSuccessResult(data) ? refreshMCPLists(client) : undefined,
+          },
+        },
+        delete: {
+          mutationOptions: {
+            onSuccess: (data, _v, _r, { client }) =>
+              isSuccessResult(data) ? refreshMCPLists(client) : undefined,
+          },
+        },
         update: {
           byProviderId: {
             get: {
               mutationOptions: {
-                // Waits for the provider's tools and the MCP provider list it appears in.
+                // Waits for the provider's tools and the lists that show its tools and status.
                 onSuccess: (_data, { params }, _result, { client }) =>
                   invalidateQueryKeys(client, [
                     consoleQuery.workspaces.current.toolProvider.mcp.tools.byProviderId.get.queryKey(
                       { input: { params: { provider_id: params.provider_id } } },
                     ),
-                    consoleQuery.workspaces.current.tools.mcp.get.queryKey(),
+                    ...mcpListKeys(),
                   ]),
+              },
+            },
+          },
+        },
+        auth: {
+          post: {
+            mutationOptions: {
+              // A failed authorization can leave the provider disconnected.
+              onError: (_error, _variables, _result, { client }) => {
+                void refreshMCPLists(client)
               },
             },
           },
@@ -159,13 +223,73 @@ export function workspacePluginPolicies(
       },
       asset: {
         get: {
+          // README images fall back to the URL in the markdown.
           queryOptions: { meta: { errorToast: false } },
+        },
+      },
+      permission: {
+        change: {
+          post: {
+            mutationOptions: {
+              // Writes the accepted permission once saved; fallback invalidation refetches afterwards.
+              onSuccess: async (_data, { body }, _result, { client }) => {
+                const queryKey =
+                  consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey()
+                if (client.isFetching({ queryKey, exact: true }))
+                  await client.cancelQueries({ queryKey, exact: true })
+                client.setQueryData(queryKey, (previous) => {
+                  const next = { ...previous, ...body }
+                  if (next.install_permission === undefined || next.debug_permission === undefined)
+                    return previous
+                  return {
+                    install_permission: next.install_permission,
+                    debug_permission: next.debug_permission,
+                  }
+                })
+              },
+            },
+          },
         },
       },
       autoUpgrade: {
         fetch: {
           get: {
             queryOptions: { staleTime: 60 * 1000 },
+          },
+        },
+        change: {
+          post: {
+            mutationOptions: {
+              onSuccess: async (_data, { body }, _result, { client }) => {
+                const queryKey =
+                  consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryKey({
+                    input: { query: { category: body.category } },
+                  })
+                if (client.isFetching({ queryKey, exact: true }))
+                  await client.cancelQueries({ queryKey, exact: true })
+                client.setQueryData(queryKey, (previous) => {
+                  const merged = { ...previous?.auto_upgrade, ...body.auto_upgrade }
+                  if (
+                    merged.strategy_setting === undefined ||
+                    merged.upgrade_mode === undefined ||
+                    merged.upgrade_time_of_day === undefined ||
+                    merged.exclude_plugins === undefined ||
+                    merged.include_plugins === undefined
+                  )
+                    return previous
+                  return {
+                    category: body.category,
+                    auto_upgrade: {
+                      strategy_setting: merged.strategy_setting,
+                      upgrade_mode: merged.upgrade_mode,
+                      upgrade_time_of_day: merged.upgrade_time_of_day,
+                      exclude_plugins: merged.exclude_plugins,
+                      include_plugins: merged.include_plugins,
+                    },
+                  }
+                })
+              },
+            },
           },
         },
         exclude: {
@@ -184,12 +308,45 @@ export function workspacePluginPolicies(
           },
         },
       },
+      upload: {
+        github: {
+          post: {
+            // Stages a GitHub plugin before installation begins; no workspace plugin cache changes yet.
+            mutationOptions: { meta: { invalidate: false } },
+          },
+        },
+      },
+      tasks: {
+        byTaskId: {
+          delete: {
+            byIdentifier: {
+              post: {
+                mutationOptions: {
+                  onSuccess: (_data, _variables, _result, { client }) =>
+                    invalidateQueryKeys(client, [pluginTaskListKey(consoleQuery)], { exact: true }),
+                },
+              },
+            },
+          },
+        },
+      },
       install: {
         marketplace: {
           post: {
             mutationOptions: {
-              onSuccess: (response, _variables, _result, context) => {
-                upsertStartedPluginTask(consoleQuery, context.client, response)
+              onSuccess: (response, _variables, _result, { client }) => {
+                // Queued installs refresh on task completion. Immediate installs have no
+                // completion event; refresh tool discovery alongside the plugin domain.
+                if (response.all_installed)
+                  void invalidateQueryKeys(client, [
+                    consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
+                    consoleQuery.workspaces.current.toolProvider.builtin.byProvider.tools.get.key(),
+                    consoleQuery.workspaces.current.toolProviders.get.key(),
+                    consoleQuery.rag.pipelines.recommendedPlugins.get.queryKey({
+                      input: { query: { type: 'tool' } },
+                    }),
+                  ])
+                return recordStartedPluginTask(consoleQuery, client, response)
               },
             },
           },
@@ -197,18 +354,16 @@ export function workspacePluginPolicies(
         pkg: {
           post: {
             mutationOptions: {
-              onSuccess: (response, _variables, _result, context) => {
-                upsertStartedPluginTask(consoleQuery, context.client, response)
-              },
+              onSuccess: (response, _variables, _result, context) =>
+                recordStartedPluginTask(consoleQuery, context.client, response),
             },
           },
         },
         github: {
           post: {
             mutationOptions: {
-              onSuccess: (response, _variables, _result, context) => {
-                upsertStartedPluginTask(consoleQuery, context.client, response)
-              },
+              onSuccess: (response, _variables, _result, context) =>
+                recordStartedPluginTask(consoleQuery, context.client, response),
             },
           },
         },
@@ -217,52 +372,56 @@ export function workspacePluginPolicies(
         marketplace: {
           post: {
             mutationOptions: {
-              onSuccess: (response, _variables, _result, context) => {
-                upsertStartedPluginTask(consoleQuery, context.client, response)
-              },
+              onSuccess: (response, _variables, _result, context) =>
+                recordStartedPluginTask(consoleQuery, context.client, response),
             },
           },
         },
       },
     },
     // Endpoint writes change the endpoint list and the endpoint counts shown on plugin lists.
-    // Each waits for the endpoint list; plugin list counts refresh in the background.
+    // Each waits for the endpoint list, also after a failure.
     endpoints: {
       post: {
         mutationOptions: {
-          onSettled: (_data, _error, _variables, _result, { client }) =>
-            invalidateEndpointQueries(consoleQuery, client),
+          meta: { alsoInvalidate: endpointCountReaders },
+          onSettled: (_data, error, _variables, _result, { client }) =>
+            invalidateEndpointQueries(consoleQuery, client, error),
         },
       },
       byId: {
         patch: {
           mutationOptions: {
-            onSettled: (_data, _error, _variables, _result, { client }) =>
-              invalidateEndpointQueries(consoleQuery, client),
+            meta: { alsoInvalidate: endpointCountReaders },
+            onSettled: (_data, error, _variables, _result, { client }) =>
+              invalidateEndpointQueries(consoleQuery, client, error),
           },
         },
         delete: {
           mutationOptions: {
-            onSettled: (_data, _error, _variables, _result, { client }) =>
-              invalidateEndpointQueries(consoleQuery, client),
+            meta: { alsoInvalidate: endpointCountReaders },
+            onSettled: (_data, error, _variables, _result, { client }) =>
+              invalidateEndpointQueries(consoleQuery, client, error),
           },
         },
       },
       enable: {
         post: {
           mutationOptions: {
+            meta: { alsoInvalidate: endpointCountReaders },
             // The endpoint switch reads the refreshed list and stays disabled until it lands.
-            onSettled: (_data, _error, _variables, _result, { client }) =>
-              invalidateEndpointQueries(consoleQuery, client),
+            onSettled: (_data, error, _variables, _result, { client }) =>
+              invalidateEndpointQueries(consoleQuery, client, error),
           },
         },
       },
       disable: {
         post: {
           mutationOptions: {
+            meta: { alsoInvalidate: endpointCountReaders },
             // The endpoint switch reads the refreshed list and stays disabled until it lands.
-            onSettled: (_data, _error, _variables, _result, { client }) =>
-              invalidateEndpointQueries(consoleQuery, client),
+            onSettled: (_data, error, _variables, _result, { client }) =>
+              invalidateEndpointQueries(consoleQuery, client, error),
           },
         },
       },
@@ -270,12 +429,14 @@ export function workspacePluginPolicies(
   }
 }
 
-// Returns once the endpoint list has refreshed; plugin list counts refresh in the background.
-function invalidateEndpointQueries(query: ConsoleQuery, client: QueryClient) {
-  void invalidateQueryKeys(client, [
-    query.workspaces.current.plugin.list.get.key(),
-    query.workspaces.current.plugin.byCategory.list.get.key(),
-  ])
+// Returns once the endpoint list has refreshed. The fallback refreshes plugin counts after a
+// success; after a failure they refresh here.
+function invalidateEndpointQueries(query: ConsoleQuery, client: QueryClient, error: unknown) {
+  if (error)
+    void invalidateQueryKeys(client, [
+      query.workspaces.current.plugin.list.get.key(),
+      query.workspaces.current.plugin.byCategory.list.get.key(),
+    ])
   return invalidateQueryKeys(client, [query.workspaces.current.endpoints.list.key()])
 }
 
@@ -304,4 +465,22 @@ function invalidateBuiltinOAuthClientQueries(
     oauth.clientSchema.get.key(input),
     oauth.customClient.get.key(input),
   ])
+}
+
+// The task list a started install or upgrade is written into.
+function pluginTaskListKey(query: ConsoleQuery) {
+  return query.workspaces.current.plugin.tasks.get.queryKey({ input: pluginTaskListInput })
+}
+
+async function recordStartedPluginTask(
+  query: ConsoleQuery,
+  client: QueryClient,
+  response: PluginInstallTaskStartResponse,
+) {
+  if (response.task) {
+    const queryKey = pluginTaskListKey(query)
+    if (client.isFetching({ queryKey, exact: true }))
+      await client.cancelQueries({ queryKey, exact: true })
+  }
+  upsertStartedPluginTask(query, client, response)
 }

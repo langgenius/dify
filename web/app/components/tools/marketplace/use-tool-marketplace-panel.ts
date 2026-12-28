@@ -23,13 +23,13 @@ export function useToolMarketplacePanel({
   const { handleScroll } = marketplaceContext
   const [isMarketplaceArrowVisible, setIsMarketplaceArrowVisible] = useState(true)
 
-  const showMarketplacePanel = useCallback(() => {
+  const showMarketplacePanel = () => {
     setMarketplaceActivated(true)
     containerRef.current?.scrollTo({
       top: toolListTailRef.current ? toolListTailRef.current.offsetTop - 80 : 0,
       behavior: 'smooth',
     })
-  }, [containerRef])
+  }
 
   const onContainerScroll = useCallback(
     (e: Event) => {
@@ -52,17 +52,22 @@ export function useToolMarketplacePanel({
   }, [containerRef, onContainerScroll])
 
   useEffect(() => {
+    const container = containerRef.current
     const target = toolListTailRef.current
-    if (!target || marketplaceActivated) return
+    if (!container || !target || marketplaceActivated) return
 
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry?.isIntersecting) return
-      setMarketplaceActivated(true)
-      observer.disconnect()
-    })
+    const observer = new IntersectionObserver(
+      (entries) => {
+        // The initial offscreen entry and the first visible entry can arrive together.
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        setMarketplaceActivated(true)
+        observer.disconnect()
+      },
+      { root: container },
+    )
     observer.observe(target)
     return () => observer.disconnect()
-  }, [marketplaceActivated])
+  }, [containerRef, marketplaceActivated])
 
   return {
     isMarketplaceArrowVisible,

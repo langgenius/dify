@@ -26,9 +26,7 @@ const documentChunksQueryAtom = atomWithInfiniteQuery((get) => {
           document_id: get(documentDetailDocumentIdAtom),
           revision: effectiveRevision,
         },
-        query: {
-          ...(typeof pageParam === 'string' ? { cursor: pageParam } : {}),
-        },
+        query: typeof pageParam === 'string' ? { cursor: pageParam } : {},
       }),
       getNextPageParam: (lastPage) => lastPage.next_cursor,
       initialPageParam: null as string | null,
@@ -89,6 +87,7 @@ const documentOutlineQueryAtom = atomWithQuery((get) => {
             },
           }
         : skipToken,
+      // The outline is optional; the chunks render flat without it.
       meta: { errorToast: false },
       retry: false,
     },
@@ -107,6 +106,7 @@ const documentMultimodalQueryAtom = atomWithQuery((get) => {
             },
           }
         : skipToken,
+      // The media manifest is optional; the content renders without its images.
       meta: { errorToast: false },
       retry: false,
     },

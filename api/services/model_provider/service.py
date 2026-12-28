@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 from configs import dify_config
 from core.db.session_factory import session_factory
 from core.entities.model_entities import DefaultModelSetting, ModelWithProviderEntity, ProviderModelWithStatusEntity
+from core.entities.provider_configuration import configuration_for_model
 from core.entities.provider_entities import CredentialConfiguration
 from core.helper.position_helper import is_filtered
 from core.plugin.entities.plugin import PluginInstallationSource
@@ -24,10 +25,10 @@ from core.plugin.impl.model_runtime_factory import create_plugin_model_provider_
 from core.plugin.plugin_service import PluginService
 from core.provider_manager import ProviderManager
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from extensions import ext_hosting_provider
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule
-from models.enums import ProviderQuotaType
 from models.provider import (
     Provider,
     ProviderCredential,
@@ -75,8 +76,12 @@ class ModelProviderService:
     Model Provider Service
     """
 
-    @staticmethod
-    def _get_provider_manager(tenant_id: str) -> ProviderManager:
+    def __init__(self, provider_manager: ProviderManager | None = None) -> None:
+        self._provider_manager = provider_manager
+
+    def _get_provider_manager(self, tenant_id: str) -> ProviderManager:
+        if self._provider_manager is not None:
+            return self._provider_manager
         return create_plugin_provider_manager(tenant_id=tenant_id)
 
     def get_default_model_selection(
@@ -602,15 +607,26 @@ class ModelProviderService:
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
         provider_configuration.delete_provider_credential(credential_id=credential_id)
 
-    def switch_active_provider_credential(self, tenant_id: str, provider: str, credential_id: str):
-        """
-        :param tenant_id: workspace id
-        :param provider: provider name
-        :param credential_id: credential id
-        :return:
+    def switch_active_provider_credential(
+        self,
+        tenant_id: str,
+        provider: str,
+        credential_id: str,
+        *,
+        initialize_if_missing: bool = False,
+    ):
+        """Select a saved credential for the workspace provider.
+
+        The Enterprise activation endpoint can initialize a custom provider
+        for a credential that assignment has already saved.
         """
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
-        provider_configuration.switch_active_provider_credential(credential_id=credential_id)
+        if initialize_if_missing:
+            provider_configuration.switch_active_provider_credential(
+                credential_id=credential_id, initialize_if_missing=True
+            )
+        else:
+            provider_configuration.switch_active_provider_credential(credential_id=credential_id)
 
     def get_model_credential(
         self, tenant_id: str, provider: str, model_type: str, model: str, credential_id: str | None
@@ -724,7 +740,14 @@ class ModelProviderService:
         )
 
     def switch_active_custom_model_credential(
-        self, tenant_id: str, provider: str, model_type: str, model: str, credential_id: str
+        self,
+        tenant_id: str,
+        provider: str,
+        model_type: str,
+        model: str,
+        credential_id: str,
+        *,
+        initialize_if_missing: bool = False,
     ):
         """
         switch model credentials.
@@ -737,6 +760,11 @@ class ModelProviderService:
         :return:
         """
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
+        if initialize_if_missing:
+            provider_configuration.switch_custom_model_credential(
+                model_type=ModelType(model_type), model=model, credential_id=credential_id, initialize_if_missing=True
+            )
+            return
         provider_configuration.switch_custom_model_credential(
             model_type=ModelType(model_type), model=model, credential_id=credential_id
         )
@@ -761,7 +789,7 @@ class ModelProviderService:
 
     def remove_model(self, tenant_id: str, provider: str, model_type: str, model: str):
         """
-        remove model credentials.
+        Remove a custom model from the provider's model list, keeping its saved credentials.
 
         :param tenant_id: workspace id
         :param provider: provider name
@@ -833,15 +861,16 @@ class ModelProviderService:
 
     def get_model_parameter_rules(self, tenant_id: str, provider: str, model: str) -> list[ParameterRule]:
         """
-        get model parameter rules.
-        Only supports LLM.
+        Get LLM parameter rules using credentials from the same route as inference.
 
         :param tenant_id: workspace id
         :param provider: provider name
         :param model: model name
         :return:
         """
-        provider_configuration = self._get_provider_configuration(tenant_id, provider)
+        provider_configuration = configuration_for_model(
+            self._get_provider_configuration(tenant_id, provider), ModelType.LLM, model
+        )
 
         # fetch credentials
         credentials = provider_configuration.get_current_credentials(model_type=ModelType.LLM, model=model)

@@ -2,7 +2,8 @@ import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.ge
 import type { SnippetWorkflowResponse } from '@dify/contracts/api/console/snippets/types.gen'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import { mutationOptions, skipToken } from '@tanstack/react-query'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from './console'
+import { isNotFoundError } from './http-error'
 
 const WORKFLOW_VERSIONS_PAGE_SIZE = 10
 
@@ -135,29 +136,61 @@ export function workflowVersionHistoryKey(resource: EditorResource) {
   }
 }
 
-export function lastRunQueryOptions(resource: EditorResource, nodeId: string) {
+/**
+ * A node that never ran answers 404, which the panel shows as "no last run" (`null`). Any other
+ * failure is reported by the query cache.
+ */
+function withMissingLastRunAsNull<TContext, TData, TOptions extends object>(
+  options: TOptions & { queryFn: (context: TContext) => TData | Promise<TData> },
+) {
+  return {
+    ...options,
+    queryFn: async (context: TContext): Promise<TData | null> => {
+      try {
+        return await options.queryFn(context)
+      } catch (error) {
+        if (isNotFoundError(error)) return null
+        throw error
+      }
+    },
+  }
+}
+
+export function lastRunQueryOptions(
+  resource: EditorResource,
+  nodeId: string,
+  externalBindingEpoch?: string | null,
+) {
   switch (resource.kind) {
-    case 'app':
-      return consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions({
-        input: { params: { app_id: resource.appId, node_id: nodeId } },
-        retry: 0,
-        meta: { errorToast: false },
-      })
-    case 'knowledge-pipeline':
-      return consoleQuery.rag.pipelines.byPipelineId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions(
-        {
-          input: { params: { pipeline_id: resource.pipelineId, node_id: nodeId } },
+    case 'app': {
+      const operation = consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get
+      const input = { params: { app_id: resource.appId, node_id: nodeId } }
+      const queryKey = operation.queryKey({ input })
+      return withMissingLastRunAsNull(
+        operation.queryOptions({
+          input,
+          // A read started before rebinding can finish after the new binding is visible.
+          queryKey:
+            externalBindingEpoch === undefined ? queryKey : [...queryKey, { externalBindingEpoch }],
           retry: 0,
-          meta: { errorToast: false },
-        },
+        }),
+      )
+    }
+    case 'knowledge-pipeline':
+      return withMissingLastRunAsNull(
+        consoleQuery.rag.pipelines.byPipelineId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions(
+          {
+            input: { params: { pipeline_id: resource.pipelineId, node_id: nodeId } },
+            retry: 0,
+          },
+        ),
       )
     case 'snippet':
-      return consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions(
-        {
+      return withMissingLastRunAsNull(
+        consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions({
           input: { params: { snippet_id: resource.snippetId, node_id: nodeId } },
           retry: 0,
-          meta: { errorToast: false },
-        },
+        }),
       )
   }
 }

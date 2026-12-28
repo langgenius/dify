@@ -1,4 +1,3 @@
-'use client'
 import type { Ref } from 'react'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
@@ -11,6 +10,7 @@ import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAvatarInitial } from '@/utils/avatar'
 import { InvitationResultsContent } from './invitation-results-content'
 import { RoleBadges } from './role-badges'
@@ -56,6 +56,7 @@ type InvitedRowProps = {
 
 export const InvitedRow = ({ ref, invitee, canManage, onRevoke }: InvitedRowProps) => {
   const { t } = useTranslation(['common', 'workspaceMembers'])
+  const describeRequestError = useRequestErrorDescriber()
   const locale = useLocale()
   const { data: isEmailSetup } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -93,7 +94,10 @@ export const InvitedRow = ({ ref, invitee, canManage, onRevoke }: InvitedRowProp
             ? t(($) => $['members.inviteLimitExceeded'], { ns: 'workspaceMembers' })
             : code === 'invalid_role'
               ? t(($) => $['members.invalidRole'], { ns: 'workspaceMembers' })
-              : t(($) => $['api.actionFailed'], { ns: 'common' }),
+              : describeRequestError(
+                  error,
+                  t(($) => $['api.actionFailed'], { ns: 'common' }),
+                ),
         )
       },
     }),
@@ -135,7 +139,7 @@ export const InvitedRow = ({ ref, invitee, canManage, onRevoke }: InvitedRowProp
                 </IconButton>
               }
             />
-            <MenuContent align="end" className="min-w-45 rounded-xl">
+            <MenuContent align="end" className="min-w-45">
               <MenuItem
                 className="system-sm-medium text-text-secondary"
                 disabled={resend.isPending}
@@ -159,7 +163,7 @@ export const InvitedRow = ({ ref, invitee, canManage, onRevoke }: InvitedRowProp
               if (!open) resend.reset()
             }}
           >
-            <DialogContent backdropProps={{ forceRender: true }}>
+            <DialogContent>
               {resentLinks && <InvitationResultsContent invitationResults={resentLinks} />}
             </DialogContent>
           </Dialog>
