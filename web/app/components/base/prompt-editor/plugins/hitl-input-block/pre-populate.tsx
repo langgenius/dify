@@ -1,9 +1,8 @@
-'use client'
 import type { TextareaProps } from '@langgenius/dify-ui/textarea'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { VarType } from '@/app/components/workflow/types'
@@ -75,13 +74,10 @@ const PrePopulate = ({
 }: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const [onPlaceholderClicked, setOnPlaceholderClicked] = useState(false)
-  const handleTypeChange = useCallback(
-    (isVar: boolean) => {
-      setOnPlaceholderClicked(true)
-      onIsVariableChange?.(isVar)
-    },
-    [onIsVariableChange],
-  )
+  const handleTypeChange = (isVar: boolean) => {
+    setOnPlaceholderClicked(true)
+    onIsVariableChange?.(isVar)
+  }
 
   const [isFocus, setIsFocus] = useState(false)
   const staticTextareaRef = useRef<HTMLTextAreaElement>(null)
@@ -148,4 +144,4 @@ const PrePopulate = ({
     </div>
   )
 }
-export default memo(PrePopulate)
+export default PrePopulate

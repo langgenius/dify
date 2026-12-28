@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
 import services
-from configs import dify_config
 from controllers.common.fields import ChatBlockingResponse, CompletionBlockingResponse, SimpleResultResponse
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.app.wraps import with_session
@@ -43,7 +42,6 @@ from core.errors.error import (
     QuotaExceededError,
 )
 from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
-from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
@@ -53,9 +51,13 @@ from models.model import App, AppMode, EndUser
 from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
 from services.conversation_service import ConversationService
-from services.errors.app import IsDraftWorkflowError, WorkflowIdFormatError, WorkflowNotFoundError
+from services.errors.app import (
+    IsDraftWorkflowError,
+    PinnedWorkflowVersionNotAllowedError,
+    WorkflowIdFormatError,
+    WorkflowNotFoundError,
+)
 from services.errors.llm import InvokeRateLimitError
-from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
 
@@ -423,14 +425,6 @@ class ChatApi(Resource):
 
         payload = ChatRequestPayload.model_validate(omit_trace_session_id_from_payload(service_api_ns.payload) or {})
 
-        if (
-            app_mode == AppMode.ADVANCED_CHAT
-            and payload.workflow_id
-            and dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
-        ):
-            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
-                raise WorkflowVersionExecutionNotAllowedError()
-
         external_trace_id = get_external_trace_id(request)
         args = payload.model_dump(exclude_none=True)
         trace_session_id = get_trace_session_id(request)
@@ -464,6 +458,8 @@ class ChatApi(Resource):
             return helper.compact_generate_response(response)
         except ServiceApiEndUserAuthError as error:
             raise Forbidden(str(error)) from error
+        except PinnedWorkflowVersionNotAllowedError as error:
+            raise WorkflowVersionExecutionNotAllowedError() from error
         except WorkflowNotFoundError as ex:
             raise NotFound(str(ex)) from ex
         except IsDraftWorkflowError as ex:

@@ -5,6 +5,7 @@ import {
   PreviewCardContent,
   PreviewCardTrigger,
 } from '@langgenius/dify-ui/preview-card'
+import { TextLink } from '@langgenius/dify-ui/text-link'
 import * as React from 'react'
 
 type Member = {
@@ -28,9 +29,6 @@ const members: Member[] = [
   },
 ]
 
-const linkClassName =
-  'min-w-0 truncate rounded-xs py-0.5 system-sm-medium text-text-accent underline decoration-text-accent/70 decoration-1 underline-offset-2 outline-offset-2 outline-state-accent-solid transition-colors hover:decoration-current hover:decoration-2 active:opacity-80 focus-visible:outline-2 focus-visible:outline-solid data-popup-open:decoration-current data-popup-open:decoration-2'
-
 export function PreviewCardDelayDemo() {
   const [handle] = React.useState(() => createPreviewCardHandle<Member>())
 
@@ -49,7 +47,8 @@ export function PreviewCardDelayDemo() {
               closeDelay={100}
               href={`https://example.com/members/${member.id}`}
               onClick={(event) => event.preventDefault()}
-              className={linkClassName}
+              render={<TextLink />}
+              className="min-w-0 truncate py-0.5 system-sm-medium"
             >
               {member.name}
             </PreviewCardTrigger>

@@ -7,11 +7,9 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 
 from enums import WebAppAccessMode
-from services.entities.auth_audit_entities import LoginFailureReason
 from services.entities.authentication_entities import WebAppSessionRecord
 from services.web_authentication_adapters import (
     AccountWebAuthenticationSecurityGateway,
-    LoggingWebAuthenticationAuditGateway,
     PassportWebAppSessionGateway,
     TokenManagerWebAuthenticationGateway,
 )
@@ -542,24 +540,6 @@ def test_public_app_claims_reject_private_webapp_session(source: str, expected: 
     gateway, _, _ = passport_session_gateway(access_mode=WebAppAccessMode.PUBLIC)
 
     assert gateway._verify_webapp_auth_claims({"token_source": source}, "app-1") is expected
-
-
-def test_login_failure_audit_writes_structured_warning() -> None:
-    logger = MagicMock()
-    gateway = LoggingWebAuthenticationAuditGateway(logger=logger)
-
-    gateway.login_failed(
-        email="user@example.com",
-        reason=LoginFailureReason.INVALID_CREDENTIALS,
-        ip_address="203.0.113.1",
-    )
-
-    logger.warning.assert_called_once_with(
-        "Web login failed: email=%s reason=%s ip_address=%s",
-        "user@example.com",
-        LoginFailureReason.INVALID_CREDENTIALS,
-        "203.0.113.1",
-    )
 
 
 @pytest.mark.parametrize("failure_stage", ["token", "notification"])

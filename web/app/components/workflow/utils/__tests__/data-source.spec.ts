@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { DatasourceParameter } from '@dify/contracts/api/console/rag/types.gen'
 import type { DataSourceNodeType } from '../../nodes/data-source/types'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'

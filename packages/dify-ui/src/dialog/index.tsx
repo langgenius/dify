@@ -12,7 +12,11 @@ import {
   modalSurfaceClassName,
   modalTitleClassName,
 } from '../internal/overlay'
-import { OverlayModalityProvider, useOverlayModality } from '../internal/overlay-modality'
+import {
+  OverlayModalityProvider,
+  SharedBackdropProvider,
+  useOverlayModality,
+} from '../internal/overlay-modality'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const DialogPortal = BaseDialog.Portal
@@ -81,11 +85,11 @@ type DialogCloseProps = BaseDialog.Close.Props
 type DialogBackdropProps = BaseDialog.Backdrop.Props
 
 function DialogBackdrop({ className, forceRender, ...props }: DialogBackdropProps) {
-  const { modal, nestedInNonModal } = useOverlayModality()
+  const { needsBackdrop } = useOverlayModality()
 
   return (
     <BaseDialog.Backdrop
-      forceRender={forceRender ?? (modal && nestedInNonModal)}
+      forceRender={forceRender ?? needsBackdrop}
       {...props}
       className={(state) => cn(modalBackdropClassName, resolveClassName(className, state))}
     />
@@ -108,9 +112,7 @@ type DialogPopupProps = BaseDialog.Popup.Props
 function DialogPopup({ className, ...props }: DialogPopupProps) {
   return (
     <BaseDialog.Popup
-      className={(state) =>
-        cn('relative', modalPopupAnimationClassName, resolveClassName(className, state))
-      }
+      className={(state) => cn('relative outline-hidden', resolveClassName(className, state))}
       {...props}
     />
   )
@@ -121,10 +123,6 @@ type DialogContentProps = Omit<DialogPopupProps, 'children'> & {
    * The dialog content, rendered inside the popup.
    */
   children: React.ReactNode
-  /**
-   * Props for the backdrop rendered behind the popup.
-   */
-  backdropProps?: DialogBackdropProps
 }
 
 /**
@@ -133,7 +131,7 @@ type DialogContentProps = Omit<DialogPopupProps, 'children'> & {
  * `DialogPopup` for non-modal dialogs.
  * Renders a `<div>` element.
  */
-function DialogContent({ children, className, backdropProps, ...props }: DialogContentProps) {
+function DialogContent({ children, className, ...props }: DialogContentProps) {
   const { modal } = useOverlayModality()
 
   if (!modal) {
@@ -144,19 +142,20 @@ function DialogContent({ children, className, backdropProps, ...props }: DialogC
 
   return (
     <DialogPortal>
-      <DialogBackdrop {...backdropProps} />
+      <DialogBackdrop />
       <DialogPopup
         className={(state) =>
           cn(
             'fixed top-1/2 left-1/2 flex max-h-[calc(100dvh-2rem)] w-120 max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto overscroll-none',
             modalSurfaceClassName,
             modalStackClassName,
+            modalPopupAnimationClassName,
             resolveClassName(className, state),
           )
         }
         {...props}
       >
-        {children}
+        <SharedBackdropProvider>{children}</SharedBackdropProvider>
       </DialogPopup>
     </DialogPortal>
   )
@@ -173,7 +172,7 @@ function DialogHeader({ className, ...props }: DialogHeaderProps) {
   return (
     <div
       className={cn(
-        'flex shrink-0 flex-col gap-1 px-6 pt-6 pb-3 has-data-dify-dialog-header-close:pe-14',
+        'relative flex shrink-0 flex-col gap-1 px-6 pt-6 pb-3 has-data-dify-dialog-header-close:min-h-13 has-data-dify-dialog-header-close:pe-14',
         className,
       )}
       {...props}

@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetUpdatePayload } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
@@ -19,12 +18,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
@@ -186,21 +180,14 @@ function RenameDatasetForm({
             </FieldLabel>
             <div className="flex items-center gap-x-2">
               <IconPickerTrigger
+                size="lg"
                 aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $['form.nameAndIcon'], { ns: 'datasetSettings' })}`}
-                className="group/edit-icon relative shrink-0 rounded-[10px] border-0 bg-transparent p-0"
-              >
-                <IconPickerIcon size="medium" />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 hidden items-center justify-center rounded-[inherit] bg-background-overlay-alt group-hover/edit-icon:flex group-focus-visible/edit-icon:flex"
-                >
-                  <span className="i-ri-edit-line size-5.5 text-text-primary-on-surface" />
-                </span>
-              </IconPickerTrigger>
+              />
               <Input
+                size="lg"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="h-9 grow"
+                className="grow"
                 placeholder={t(($) => $['form.namePlaceholder'], { ns: 'datasetSettings' })}
               />
             </div>

@@ -3,7 +3,7 @@ import type { EditorResource } from '@/app/components/workflow/editor-resource/r
 import type { Memory, Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import MemoryConfig from '@/app/components/workflow/nodes/_base/components/memory-config'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
@@ -138,4 +138,4 @@ const PanelMemorySection = ({
   )
 }
 
-export default memo(PanelMemorySection)
+export default PanelMemorySection

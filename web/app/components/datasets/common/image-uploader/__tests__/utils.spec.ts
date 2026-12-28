@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { FileEntity } from '../types'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import {

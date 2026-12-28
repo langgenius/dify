@@ -1,27 +1,20 @@
-'use client'
-
-import type { AgentLogConversationItemResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AgentLogConversationItemResponse,
+  LogExportIdentityLabel,
+} from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentLogsSort } from './components/logs-table'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
-import {
-  createDrawerHandle,
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
+import { createSheetHandle, Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { startTransition, useState } from 'react'
+import { useQueryStates } from 'nuqs'
+import { startTransition, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
+import { agentLogLocationParsers } from '@/features/logs/agent-log-location'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
@@ -54,7 +47,6 @@ const agentIdentityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOption
 export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   const { t } = useTranslation(['agentV2', 'appLog', 'common'])
   const title = t(($) => $.title, { ns: 'appLog' })
-  useLogExportDownloadErrorNotice()
   useLogReadReceipts('agent', agentId)
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -73,8 +65,11 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   })
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(APP_PAGE_LIMIT)
-  const [logDrawer] = useState(() => createDrawerHandle<AgentLogConversationItemResponse>())
-  const [selectedLogId, setSelectedLogId] = useState<string>()
+  const [logSheet] = useState(() => createSheetHandle<AgentLogConversationItemResponse>())
+  const [location, setLocation] = useQueryStates(agentLogLocationParsers)
+  const linked = location.conversation_id !== null || location.message_id !== null
+  const [rowOpen, setRowOpen] = useState(false)
+  const popupRef = useRef<HTMLDivElement>(null)
   const periodItems = agentLogPeriods.map((period) => ({
     value: period,
     label: t(($) => $[`agentDetail.logs.filters.period.${period}`]),
@@ -115,8 +110,15 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
     }),
   )
   const logs = logsQuery.data?.data ?? []
-  const listedIdentities = logs.flatMap((log): LogIdentity[] => {
-    const identities: LogIdentity[] = []
+  const currentLogs = logsQuery.isSuccess && !logsQuery.isPlaceholderData ? logs : undefined
+  const linkedLog = linked
+    ? currentLogs?.find(
+        (log) =>
+          log.conversation_id === location.conversation_id && log.source?.type !== 'workflow',
+      )
+    : undefined
+  const listedIdentities = logs.flatMap((log): LogExportIdentityLabel[] => {
+    const identities: LogExportIdentityLabel[] = []
     const endUser = getAgentLogEndUser(log)
     if (endUser) identities.push(endUser)
     if (log.account_id)
@@ -165,8 +167,9 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
 
           <AgentLogSourcePicker
             {...sourcePicker}
+            variant="toolbar"
             value={filters.sources}
-            onChange={(sources) => updateFilters({ sources })}
+            onValueChange={(sources) => updateFilters({ sources })}
           />
 
           <LogIdentityField
@@ -175,7 +178,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             params={{ agent_id: agentId }}
             options={identityOptions}
             value={filters.identities}
-            onChange={(identities) => {
+            onValueChange={(identities) => {
               captureSnapshotIfUnfiltered(identities.length > 0)
               updateFilters({ identities })
             }}
@@ -236,36 +239,40 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
           logs={logsQuery.data}
           isPending={logsQuery.isPending}
           isPlaceholderData={logsQuery.isPlaceholderData}
-          selectedLogId={selectedLogId}
           sort={sort}
-          logDrawer={logDrawer}
-          onSelectLog={(log) => setSelectedLogId(log.id)}
+          logSheet={logSheet}
           isError={logsQuery.isError && !logsQuery.isFetching}
           onRefresh={() => void logsQuery.refetch()}
         />
       </div>
 
-      <Drawer
-        handle={logDrawer}
-        modal
-        swipeDirection="right"
+      <Sheet
+        handle={logSheet}
+        open={linked || rowOpen}
         onOpenChange={(open) => {
-          if (!open) setSelectedLogId(undefined)
+          setRowOpen(open)
+          if (!open && linked) void setLocation(null)
         }}
       >
         {({ payload }) => (
-          <DrawerPortal>
-            <DrawerBackdrop className="sm:bg-transparent" />
-            <DrawerViewport>
-              <DrawerPopup className="p-0! data-[swipe-direction=right]:top-16 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-3 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-150 data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:ring-1">
-                <DrawerContent>
-                  {payload && <AgentLogDetailPanel agentId={agentId} log={payload} />}
-                </DrawerContent>
-              </DrawerPopup>
-            </DrawerViewport>
-          </DrawerPortal>
+          <SheetContent ref={popupRef} initialFocus={popupRef} className="w-150">
+            {linked ? (
+              <AgentLogDetailPanel
+                key={JSON.stringify([agentId, location])}
+                agentId={agentId}
+                log={{
+                  conversation_id: location.conversation_id ?? '',
+                  is_sub_agent: location.surface !== 'agent_app',
+                }}
+                targetMessageId={location.message_id ?? ''}
+                linkedPage={currentLogs ? { log: linkedLog, timezone } : undefined}
+              />
+            ) : (
+              payload && <AgentLogDetailPanel agentId={agentId} log={payload} />
+            )}
+          </SheetContent>
         )}
-      </Drawer>
+      </Sheet>
 
       <LogPagination
         page={page}

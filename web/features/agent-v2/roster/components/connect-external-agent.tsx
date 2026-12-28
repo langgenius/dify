@@ -1,10 +1,13 @@
-'use client'
-
 import type {
   ExternalAgentCreatePayload,
   ExternalAgentVerificationResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
-import type { DialogActions, DialogProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
+import type {
+  DialogActions,
+  DialogContentProps,
+  DialogProps,
+  DialogTriggerProps,
+} from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'
 import type { ExternalAgentConnectionDetails } from './external-agent-details-form'
 import type { ExternalConnectionSettings } from './external-connection-verification'
@@ -22,11 +25,11 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { v4 as uuid4 } from 'uuid'
 import { useExternalAgentConnectionAnalytics } from '@/features/agent-v2/external-agent/connection-analytics'
 import { stringValue } from '@/features/agent-v2/external-agent/model'
 import { getExternalAgentOverviewPath } from '@/features/agent-v2/external-agent/routes'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
 import { ExternalAgentDetailsForm } from './external-agent-details-form'
@@ -73,12 +76,30 @@ export function ConnectExternalAgentTrigger({
 type ConnectExternalAgentProps = Required<Pick<DialogProps, 'handle'>>
 
 export function ConnectExternalAgent({ handle }: ConnectExternalAgentProps) {
-  const { identityScope } = useExternalConnectionIdentity()
-  return <ConnectExternalAgentDialog key={identityScope} handle={handle} />
+  const navigate = useNavigate()
+  return (
+    <ConnectExternalAgentDialog
+      handle={handle}
+      onConnected={(agentId) => void navigate(getExternalAgentOverviewPath(agentId))}
+    />
+  )
 }
 
-function ConnectExternalAgentDialog({ handle }: ConnectExternalAgentProps) {
-  const router = useRouter()
+type ConnectExternalAgentDialogProps = ConnectExternalAgentProps & {
+  finalFocus?: DialogContentProps['finalFocus']
+  onConnected: (agentId: string) => void
+}
+
+export function ConnectExternalAgentDialog(props: ConnectExternalAgentDialogProps) {
+  const { identityScope } = useExternalConnectionIdentity()
+  return <ConnectExternalAgentModal key={identityScope} {...props} />
+}
+
+function ConnectExternalAgentModal({
+  handle,
+  finalFocus,
+  onConnected,
+}: ConnectExternalAgentDialogProps) {
   const analytics = useExternalAgentConnectionAnalytics('create')
   const dialogActionsRef = useRef<DialogActions>(null)
   const endpointRef = useRef<HTMLInputElement>(null)
@@ -99,7 +120,7 @@ function ConnectExternalAgentDialog({ handle }: ConnectExternalAgentProps) {
           analytics.trackSaved(operation.resource_id)
           dialogActionsRef.current?.close()
           setRecovery(undefined)
-          router.push(getExternalAgentOverviewPath(operation.resource_id))
+          onConnected(operation.resource_id)
         },
         onError: (failure) => {
           if (isUnknownExternalSaveResult(failure)) {
@@ -133,7 +154,7 @@ function ConnectExternalAgentDialog({ handle }: ConnectExternalAgentProps) {
         if (!open) create.reset()
       }}
     >
-      <DialogContent className="w-150" initialFocus={endpointRef}>
+      <DialogContent className="w-150" initialFocus={endpointRef} finalFocus={finalFocus}>
         <ConnectExternalAgentSession
           endpointRef={endpointRef}
           sessionRef={sessionRef}

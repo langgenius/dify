@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "請聯絡 Agent 維護者。",
+  "nodes.agent.checklist.incomplete": "未能完成 Agent 參照檢查。請在發佈前重試。",
   "nodes.agent.clickToViewParameterSchema": "點擊查看參數架構",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> 共 {{original}} 個字元，超過單一變數 {{limit}} 個字元的上限。Agent 僅收到前 {{sent}} 個字元。",
   "nodes.agent.installPlugin.cancel": "取消",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "僅存在於此節點的一次性設定",
   "nodes.agent.roster.inlineSetup.name": "內聯設定",
   "nodes.agent.roster.inlineSetup.type": "僅在此節點中",
+  "nodes.agent.roster.loadFailed": "無法載入 Agent 詳情",
   "nodes.agent.roster.makeCopy": "建立副本",
   "nodes.agent.roster.openPanel": "開啟 {{name}} 詳情",
   "nodes.agent.roster.panelLabel": "{{name}} 詳情",
+  "nodes.agent.roster.unavailable": "Agent 無法使用",
   "nodes.agent.sessionContinuity.description": "開啟時，Agent 會保留目前聊天中的歷史。關閉時，每則使用者訊息都會開啟新的工作階段。",
   "nodes.agent.sessionContinuity.title": "延續 Agent 工作階段",
   "nodes.agent.strategy.configureTip": "請配置 agentic 策略。",

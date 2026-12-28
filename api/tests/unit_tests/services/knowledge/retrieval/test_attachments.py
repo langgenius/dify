@@ -6,7 +6,9 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import Engine, delete, event, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.dialects import mysql, postgresql
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
+from sqlalchemy.sql.selectable import Select
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
@@ -751,3 +753,50 @@ def test_workflow_retrieval_releases_owned_connections_and_preserves_caller_tran
         event.remove(engine, "checkin", track_checkin)
         for session in sessions:
             session.close()
+
+
+def test_authorize_retrieval_records_forces_primary_index_on_mysql_with_tenant_filter(
+    graph: tuple[Dataset, Document, DocumentSegment, dict[str, str]],
+    sqlite_session: Session,
+) -> None:
+    from services.knowledge.retrieval.attachments import authorize_retrieval_records
+
+    dataset, _document, segment, file_ids = graph
+    upload_statements: list[Select[tuple[UploadFile]]] = []
+
+    def capture_upload_statements(orm_execute_state: ORMExecuteState) -> None:
+        if isinstance(orm_execute_state.statement, Select):
+            normalized = " ".join(str(orm_execute_state.statement).lower().split())
+            if " from upload_files " in normalized or normalized.endswith(" from upload_files"):
+                upload_statements.append(orm_execute_state.statement)
+
+    event.listen(sqlite_session, "do_orm_execute", capture_upload_statements)
+    try:
+        authorized = authorize_retrieval_records(
+            [RetrievalSegments(segment=segment, score=1.0)],
+            matched_attachment_ids={segment.id: frozenset({file_ids["valid"]})},
+            tenant_id=dataset.tenant_id,
+            dataset_ids=[dataset.id],
+            session=sqlite_session,
+        )
+    finally:
+        event.remove(sqlite_session, "do_orm_execute", capture_upload_statements)
+
+    assert len(authorized) == 1
+    assert tuple(upload.id for upload in authorized[0][1]) == (file_ids["valid"],)
+    assert len(upload_statements) == 1
+    stmt = upload_statements[0]
+
+    mysql_sql = " ".join(str(stmt.compile(dialect=mysql.dialect())).lower().split())
+    assert "from upload_files force index (primary)" in mysql_sql
+    assert "upload_files.tenant_id =" in mysql_sql
+    assert "upload_files.id in (" in mysql_sql
+    assert "order by upload_files.id" in mysql_sql
+    assert mysql_sql.endswith(("for share", "lock in share mode"))
+
+    pg_sql = " ".join(str(stmt.compile(dialect=postgresql.dialect())).lower().split())
+    assert "force index" not in pg_sql
+    assert "upload_files.tenant_id =" in pg_sql
+    assert "upload_files.id in (" in pg_sql
+    assert "order by upload_files.id" in pg_sql
+    assert pg_sql.endswith("for share")

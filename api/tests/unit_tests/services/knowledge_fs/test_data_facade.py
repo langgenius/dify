@@ -40,7 +40,7 @@ from services.knowledge_fs.product_remote import (
 )
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from tests.helpers.unit.services.knowledge_fs_fakes import UnexpectedCapabilityIssuer
-from tests.helpers.unit.services.knowledge_fs_services_a_fakes import CallRecorder, RecordedCall
+from tests.helpers.unit.services.knowledge_fs_services_a_fakes import CallRecorder
 
 
 class _FacadeScope(TypedDict, closed=True):
@@ -147,12 +147,6 @@ def _offline_facade() -> KnowledgeFSDataFacade:
     return KnowledgeFSDataFacade(broker=UnexpectedCapabilityIssuer(), remote=FailingRemote())
 
 
-def _payload_dump(call: RecordedCall, *, exclude_none: bool = False) -> dict[str, object]:
-    payload = call.kwargs["payload"]
-    assert isinstance(payload, BaseModel)
-    return payload.model_dump(mode="json", by_alias=True, exclude_none=exclude_none)
-
-
 class RecordingBroker(UnexpectedCapabilityIssuer):
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
@@ -175,8 +169,6 @@ class RecordingBroker(UnexpectedCapabilityIssuer):
 class RecordingRemote:
     def __init__(self) -> None:
         self.requests: list[KnowledgeFSRemoteJSONRequest] = []
-        self.binary_requests: list[KnowledgeFSRemoteBinaryRequest] = []
-        self.multipart_requests: list[KnowledgeFSRemoteMultipartRequest] = []
         self.sse_requests: list[KnowledgeFSRemoteSSERequest] = []
 
     def batch_space_summaries(self, **kwargs: object) -> dict[str, KnowledgeFSTechnicalSummary]:
@@ -222,7 +214,7 @@ class RecordingRemote:
                 "resourceType": "document",
                 "targetId": "document-1",
             }
-        if request.operation_id in {"getSettings", "updateSettings"}:
+        if request.operation_id == "updateSettings":
             return {
                 "activeProfileAvailable": False,
                 "activeProfileRevisions": {},
@@ -244,36 +236,6 @@ class RecordingRemote:
                 "issues": [{"code": "missing", "field": "reasoning", "retryable": False}],
                 "revision": 2,
             }
-        if request.operation_id == "listMetadataFields":
-            return {
-                "items": [
-                    {
-                        "count": 2,
-                        "createdAt": "2030-01-01T00:00:00Z",
-                        "id": "field-1",
-                        "name": "category",
-                        "rowVersion": 3,
-                        "type": "string",
-                        "updatedAt": "2030-01-01T00:00:00Z",
-                    }
-                ],
-                "nextCursor": None,
-            }
-        if request.operation_id in {
-            "createMetadataField",
-            "updateMetadataField",
-        }:
-            return {
-                "count": 2,
-                "createdAt": "2030-01-01T00:00:00Z",
-                "id": "field-1",
-                "name": "category",
-                "rowVersion": 3,
-                "type": "string",
-                "updatedAt": "2030-01-01T00:00:00Z",
-            }
-        if request.operation_id == "deleteMetadataField":
-            return {"deleted": True}
         if request.operation_id == "listSources":
             return {
                 "items": [
@@ -326,24 +288,7 @@ class RecordingRemote:
                 ],
                 "nextCursor": None,
             }
-        if request.operation_id == "listResearchTasks":
-            return {"items": [], "nextCursor": None}
-        if request.operation_id == "createSource":
-            return {
-                "connectionId": None,
-                "createdAt": "2030-01-01T00:00:00Z",
-                "id": "source-1",
-                "knowledgeSpaceId": "space-1",
-                "metadata": {"team": "search"},
-                "name": "Docs",
-                "permissionScope": [],
-                "status": "active",
-                "type": "web",
-                "updatedAt": "2030-01-01T00:00:00Z",
-                "uri": "https://example.test/docs",
-                "version": 1,
-            }
-        if request.operation_id in {"getSource", "updateSource"}:
+        if request.operation_id == "updateSource":
             return {
                 "connectionId": None,
                 "createdAt": "2030-01-01T00:00:00Z",
@@ -358,124 +303,13 @@ class RecordingRemote:
                 "uri": "https://example.test/docs",
                 "version": 2,
             }
-        if request.operation_id == "testSource":
-            return {"valid": True}
-        if request.operation_id == "getCompilationJob":
-            return {
-                "createdAt": 1.0,
-                "documentAssetId": "document-1",
-                "id": "job-1",
-                "knowledgeSpaceId": "space-1",
-                "stage": "queued",
-                "tenantId": "tenant-1",
-                "updatedAt": 1.0,
-                "version": 1,
-            }
-        if request.operation_id in {"deleteDocument", "deleteLogicalDocument", "deleteSource"}:
-            return {
-                "job": {
-                    "checkpoint": "requested",
-                    "createdAt": "2030-01-01T00:00:00Z",
-                    "id": "00000000-0000-4000-8000-000000000001",
-                    "knowledgeSpaceId": "space-1",
-                    "runState": "queued",
-                    "targetId": "00000000-0000-4000-8000-000000000002",
-                    "targetType": (
-                        "document"
-                        if request.operation_id == "deleteDocument"
-                        else "logical_document"
-                        if request.operation_id == "deleteLogicalDocument"
-                        else "source"
-                    ),
-                    "updatedAt": "2030-01-01T00:00:00Z",
-                },
-                "statusUrl": "/deletion-jobs/job-1",
-            }
-        if request.operation_id == "createResearchTask":
-            return {
-                "id": "research-1",
-                "knowledgeSpaceId": "space-1",
-                "query": "What changed?",
-                "stage": "queued",
-                "mode": "research",
-                "topK": 5,
-                "metadata": {},
-                "cost": {"entries": [], "totalUsd": 0},
-                "createdAt": 1.0,
-                "updatedAt": 1.0,
-            }
-        if request.operation_id == "createUploadSession":
-            return {
-                "session": {
-                    "expectedSizeBytes": 12,
-                    "expiresAt": 2_060_000,
-                    "id": "session-1",
-                    "mode": "multipart",
-                    "multipartPartCount": 1,
-                    "multipartPartSizeBytes": 12,
-                    "status": "ready",
-                },
-                "upload": None,
-            }
-        if request.operation_id == "presignUploadSessionPart":
-            return {
-                "expiresAt": 2_030_000,
-                "headers": {"x-amz-checksum-sha256": "part-checksum"},
-                "method": "PUT",
-                "url": "https://storage.example/upload-part",
-            }
-        if request.operation_id in {"completeUploadSession", "abortUploadSession"}:
-            return {
-                "session": {
-                    "expectedSizeBytes": 12,
-                    "expiresAt": 2_060_000,
-                    "id": "session-1",
-                    "mode": "multipart",
-                    "status": "completed" if request.operation_id == "completeUploadSession" else "aborted",
-                }
-            }
-        return {"id": "space-1"}
+        raise AssertionError(f"unexpected JSON operation: {request.operation_id}")
 
-    def execute_binary(self, request: KnowledgeFSRemoteBinaryRequest) -> dict[str, JsonValue]:
-        self.binary_requests.append(request)
-        return {
-            "session": {
-                "compilationJobId": "compilation-1",
-                "completedAt": 2_000_000,
-                "documentAssetId": "asset-1",
-                "expectedSizeBytes": len(request.body),
-                "expiresAt": 2_060_000,
-                "id": "session-1",
-                "mode": "small_fallback",
-                "status": "completed",
-            }
-        }
+    def execute_binary(self, request: KnowledgeFSRemoteBinaryRequest) -> Never:
+        raise AssertionError(f"unexpected binary operation: {request.operation_id}")
 
-    def execute_multipart(self, request: KnowledgeFSRemoteMultipartRequest) -> dict[str, JsonValue]:
-        self.multipart_requests.append(request)
-        return {
-            "asset": {
-                "createdAt": "2030-01-01T00:00:00Z",
-                "filename": request.file.filename,
-                "id": "asset-1",
-                "knowledgeSpaceId": "space-1",
-                "metadata": {},
-                "mimeType": request.file.content_type,
-                "objectKey": "documents/asset-1/upload.md",
-                "parserStatus": "pending",
-                "sha256": "sha256",
-                "sizeBytes": len(request.file.body),
-                "sourceId": None,
-                "updatedAt": None,
-                "version": 1,
-            },
-            "assetStatusUrl": "/knowledge-spaces/space-1/documents/asset-1",
-            "compilationJob": {"id": "job-1", "stage": "queued"},
-            "documentRevision": 1,
-            "logicalDocument": {"id": "document-1", "revision": 1},
-            "logicalDocumentId": "document-1",
-            "statusUrl": "/knowledge-spaces/space-1/logical-documents/document-1/tasks/job-1",
-        }
+    def execute_multipart(self, request: KnowledgeFSRemoteMultipartRequest) -> Never:
+        raise AssertionError(f"unexpected multipart operation: {request.operation_id}")
 
     def execute_sse(self, request: KnowledgeFSRemoteSSERequest) -> KnowledgeFSRemoteSSEResponse:
         self.sse_requests.append(request)
@@ -491,19 +325,14 @@ class ActiveSettingsRemote(RecordingRemote):
     def __init__(
         self,
         *,
-        active_profile_available: bool | None = None,
-        active_profile_revisions: dict[str, int] | None = None,
+        active_profile_available: bool = True,
         configuration_state: str = "active",
         rerank_enabled: bool = True,
     ) -> None:
         super().__init__()
-        self.active_profile_available = (
-            configuration_state == "active" if active_profile_available is None else active_profile_available
-        )
-        self.active_profile_revisions = (
-            {"embedding": 3, "retrieval": 4}
-            if active_profile_revisions is None and self.active_profile_available
-            else active_profile_revisions or {}
+        self.active_profile_available = active_profile_available
+        self.active_profile_revisions: dict[str, JsonValue] = (
+            {"embedding": 3, "retrieval": 4} if active_profile_available else {}
         )
         self.configuration_state = configuration_state
         self.rerank_enabled = rerank_enabled
@@ -514,7 +343,7 @@ class ActiveSettingsRemote(RecordingRemote):
             self.requests.append(request)
             return {
                 "activeProfileAvailable": self.active_profile_available,
-                "activeProfileRevisions": dict[str, JsonValue](self.active_profile_revisions),
+                "activeProfileRevisions": self.active_profile_revisions,
                 "capabilities": {
                     "deep": self.active_profile_available,
                     "index": self.active_profile_available,
@@ -571,40 +400,6 @@ class ActiveSettingsRemote(RecordingRemote):
                 "rebuildScope": "full-vector-space",
                 "runState": "queued",
                 "updatedAt": "2026-07-28T00:00:00Z",
-            }
-        if request.operation_id == "getProfileMigration":
-            self.requests.append(request)
-            return {
-                "changedKind": "embedding",
-                "checkpoint": "activated",
-                "completedAt": "2026-07-28T00:01:00Z",
-                "createdAt": "2026-07-28T00:00:00Z",
-                "id": "migration-1",
-                "knowledgeSpaceId": "space-1",
-                "rebuildScope": "full-vector-space",
-                "runState": "succeeded",
-                "updatedAt": "2026-07-28T00:01:00Z",
-            }
-        return super().execute_json(request)
-
-
-class QueryImageRemote(RecordingRemote):
-    UPLOAD_FILE_ID = "00000000-0000-4000-8000-000000000001"
-
-    @override
-    def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> dict[str, JsonValue]:
-        if request.operation_id == "getResearchTask":
-            self.requests.append(request)
-            return {
-                "cost": {},
-                "createdAt": 1,
-                "id": "task-1",
-                "knowledgeSpaceId": "space-1",
-                "metadata": {},
-                "query": "",
-                "queryImages": [{"uploadFileId": self.UPLOAD_FILE_ID}],
-                "stage": "queued",
-                "updatedAt": 1,
             }
         return super().execute_json(request)
 
@@ -715,7 +510,7 @@ def test_knowledge_fs_commands_use_independent_manifest_operations_and_query_con
     assert cat.text == "hello"
 
 
-def test_facade_propagates_remote_io_failure() -> None:
+def test_list_sources_reads_a_source_with_its_sync_state() -> None:
     facade = KnowledgeFSDataFacade(  # type: ignore[arg-type]
         broker=RecordingBroker(),
         remote=RecordingRemote(),
@@ -728,17 +523,6 @@ def test_facade_propagates_remote_io_failure() -> None:
     )
 
     assert len(result.data) == 1
-
-    failing = KnowledgeFSDataFacade(  # type: ignore[arg-type]
-        broker=RecordingBroker(),
-        remote=FailingRemote(),
-    )
-    with pytest.raises(AssertionError, match="manifest gaps"):
-        failing.list_sources(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-        )
 
 
 def test_active_settings_revision_conflict_is_actionable_without_remote_mutation() -> None:
@@ -1001,89 +785,6 @@ def test_setup_required_settings_without_active_profile_use_product_settings_rou
     }
 
 
-def test_setup_required_settings_with_existing_profiles_use_migration_route() -> None:
-    remote = ActiveSettingsRemote(
-        active_profile_available=False,
-        active_profile_revisions={"embedding": 1, "retrieval": 1},
-        configuration_state="setup-required",
-        rerank_enabled=False,
-    )
-    facade = KnowledgeFSDataFacade(
-        broker=ServiceBroker(),
-        remote=remote,
-    )  # type: ignore[arg-type]
-
-    result = facade.update_service_settings(
-        profile=SERVICE_PROFILE,
-        payload=KnowledgeFSSettingsPayload(
-            expected_revision=9,
-            retrieval=KnowledgeFSProductRetrievalProfile(
-                default_mode="fast",
-                reasoning_model=KnowledgeFSProfileModelSelection(
-                    model="reason-v1",
-                    plugin_id="plugin-1",
-                    provider="provider-1",
-                ),
-                rerank=KnowledgeFSProductRerankProfile(
-                    enabled=True,
-                    model=KnowledgeFSProfileModelSelection(
-                        model="rerank-v1",
-                        plugin_id="plugin-1",
-                        provider="provider-1",
-                    ),
-                ),
-                score_threshold=KnowledgeFSProductScoreThreshold(
-                    enabled=False,
-                    stage="rerank",
-                    value=0.5,
-                ),
-                top_k=3,
-            ),
-        ),
-    )
-
-    assert result.migration is not None
-    assert [request.operation_id for request in remote.requests] == [
-        "getSettings",
-        "updateRetrievalProfile",
-    ]
-    payload = remote.requests[1].payload
-    assert isinstance(payload, dict)
-    assert payload["expectedRevision"] == 1
-
-
-def test_failed_candidate_with_active_profiles_uses_the_migration_route() -> None:
-    remote = ActiveSettingsRemote(
-        active_profile_available=True,
-        configuration_state="validation-failed",
-    )
-    facade = KnowledgeFSDataFacade(
-        broker=ServiceBroker(),
-        remote=remote,
-    )  # type: ignore[arg-type]
-
-    result = facade.update_service_settings(
-        profile=SERVICE_PROFILE,
-        payload=KnowledgeFSSettingsPayload(
-            embedding=KnowledgeFSProfileModelSelection(
-                model="embed-v2",
-                plugin_id="plugin-2",
-                provider="provider-2",
-            ),
-            expected_revision=9,
-        ),
-    )
-
-    assert result.settings.active_profile_available is True
-    assert result.settings.embedding is not None
-    assert result.settings.embedding.revision is None
-    assert result.migration is not None
-    assert [request.operation_id for request in remote.requests] == [
-        "getSettings",
-        "updateEmbeddingProfile",
-    ]
-
-
 def test_active_settings_reject_concurrent_profile_migrations() -> None:
     remote = ActiveSettingsRemote()
     facade = KnowledgeFSDataFacade(
@@ -1282,37 +983,8 @@ def test_facade_public_methods_preserve_the_registered_operation_and_child_bindi
     assert delegated_kwargs["operation_id"] == operation_id
     if "payload" in specific_kwargs:
         assert delegated_kwargs["payload"] is specific_kwargs["payload"]
-    if operation_id == "listBackgroundTasks":
-        expected_query = (("limit", "25"),)
-        if specific_kwargs.get("cursor"):
-            expected_query += (("cursor", specific_kwargs["cursor"]),)
-        if specific_kwargs.get("task_ids"):
-            expected_query += (("taskIds", specific_kwargs["task_ids"]),)
-        assert delegated_kwargs["query"] == expected_query
-
     if child_resource_id is not None:
         assert delegated_kwargs["resource_id"] == child_resource_id
-    if operation_id == "listLogicalDocuments":
-        assert delegated_kwargs["query"] == (
-            ("cursor", "cursor-1"),
-            ("limit", "25"),
-            ("query", "late report"),
-            ("status", "processing"),
-        )
-    if operation_id == "listDocumentRevisions":
-        assert delegated_kwargs["query"] == (("cursor", "cursor-1"), ("limit", "1"))
-    if operation_id == "getOverviewQueryOutcomes":
-        assert delegated_kwargs["query"] == (("window", "7d"),)
-    if operation_id == "cancelBackgroundTask":
-        assert delegated_kwargs["path_parameters"] == (
-            ("taskKind", "source"),
-            ("taskId", "task-1"),
-        )
-    if operation_id == "retryBackgroundTask":
-        assert delegated_kwargs["path_parameters"] == (
-            ("taskKind", "document_bulk"),
-            ("taskId", "task-1"),
-        )
     if operation_id == "importSourceWorkflow":
         assert delegated_kwargs["path_parameters"] == (("sourceId", "source-1"),)
         assert delegated_kwargs["headers"] == (("Idempotency-Key", "import-source-once"),)

@@ -12,7 +12,7 @@ const PROBE_BY_TOKEN_PREFIX: Readonly<Record<string, HttpRequest>> = {
   dfoa_: { method: 'GET', path: '/openapi/v1/account' },
   dfoe_: {
     method: 'GET',
-    path: '/openapi/v1/permitted-external-apps',
+    path: '/openapi/v1/apps',
     query: { page: '1', limit: '1' },
   },
 }

@@ -150,21 +150,20 @@ it('rejects surface, spacing, geometry, typography, pointer, and pseudo-element 
   }
 })
 
-it('allows placement, visibility, and pulsing on StatusDot and StatusDotSkeleton', () => {
+it('allows placement, visibility, and pulsing on StatusDot', () => {
   const diagnostics = lintFixture(`
-    import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
+    import { StatusDot } from '@langgenius/dify-ui/status-dot'
     const examples = <>
       <StatusDot status="success" />
       <StatusDot status="warning" size="sm" className="absolute -inset-e-px -top-px shrink-0" />
       <StatusDot status="normal" className="ms-1 me-2 hidden sm:block opacity-75 animate-pulse motion-reduce:animate-none" />
-      <StatusDotSkeleton className="mt-1.5 shrink-0 animate-pulse motion-reduce:animate-none" />
     </>
   `)
   expect(diagnostics).toEqual([])
 })
 
-it('rejects surface, geometry, non-pulse motion, display, and pseudo-element overrides on StatusDot and StatusDotSkeleton', () => {
-  const statusDotRejected = [
+it('rejects surface, geometry, non-pulse motion, display, and pseudo-element overrides on StatusDot', () => {
+  const rejected = [
     'bg-text-accent',
     'hover:bg-text-accent',
     'bg-red-500!',
@@ -189,25 +188,12 @@ it('rejects surface, geometry, non-pulse motion, display, and pseudo-element ove
     'hover:before:absolute',
     '[&::after]:absolute',
   ]
-  const skeletonRejected = [
-    'opacity-50',
-    'bg-text-accent',
-    'size-2',
-    'rounded-full',
-    'animate-spin',
-    'inline-block',
-    'hover:[width:10px]',
-    "after:content-['']",
-  ]
   const diagnostics = lintFixture(`
-    import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
-    const examples = <>
-      <StatusDot status="success" className="${statusDotRejected.join(' ')}" />
-      <StatusDotSkeleton className="${skeletonRejected.join(' ')}" />
-    </>
+    import { StatusDot } from '@langgenius/dify-ui/status-dot'
+    const example = <StatusDot status="success" className="${rejected.join(' ')}" />
   `)
-  expect(diagnostics).toHaveLength(statusDotRejected.length + skeletonRejected.length)
-  for (const className of statusDotRejected) {
+  expect(diagnostics).toHaveLength(rejected.length)
+  for (const className of rejected) {
     expect(
       diagnostics.some(
         ({ message }) =>
@@ -217,15 +203,77 @@ it('rejects surface, geometry, non-pulse motion, display, and pseudo-element ove
       `Expected StatusDot diagnostic for "${className}"`,
     ).toBe(true)
   }
-  for (const className of skeletonRejected) {
-    expect(
-      diagnostics.some(
-        ({ message }) =>
-          message.includes(`"${className}"`) &&
-          message.includes('is outside the StatusDotSkeleton styling contract.'),
-      ),
-      `Expected StatusDotSkeleton diagnostic for "${className}"`,
-    ).toBe(true)
+})
+
+it('allows size, radius, typography, and placement on the matching skeleton parts', () => {
+  const diagnostics = lintFixture(`
+    import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
+    import { PaginationSkeleton } from '@langgenius/dify-ui/pagination'
+    import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+    import { StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
+    import { SwitchSkeleton } from '@langgenius/dify-ui/switch'
+    const examples = <>
+      <Skeleton className="size-10 rounded-[10px]" />
+      <Skeleton className="h-20 w-full rounded-t-lg" />
+      <Skeleton className="mt-1 h-8 w-full max-w-60 grow rounded-lg sm:w-24" />
+      <SkeletonText className="w-3/4 system-sm-medium" />
+      <SkeletonText className="ms-1 w-36 title-2xl-semi-bold" />
+      <SkeletonText className="w-20 text-sm leading-6" />
+      <CheckboxSkeleton className="mt-0.5" />
+      <StatusDotSkeleton size="sm" className="ms-1 hidden sm:block" />
+      <SwitchSkeleton size="sm" className="ms-auto" />
+      <PaginationSkeleton className="mt-4 px-0 py-2" />
+    </>
+  `)
+  expect(diagnostics).toEqual([])
+})
+
+it('rejects color, opacity, motion, and competing geometry on skeleton parts', () => {
+  const rejected = {
+    Skeleton: [
+      'bg-state-base-hover',
+      'opacity-50',
+      'animate-pulse',
+      'animate-none',
+      '[background:red]',
+      '[--color-text-quaternary:red]',
+      'scale-50',
+      "before:content-['']",
+    ],
+    SkeletonText: [
+      'bg-text-quaternary',
+      'opacity-20',
+      'animate-pulse',
+      'h-2',
+      'size-4',
+      '[height:2px]',
+    ],
+    SwitchSkeleton: ['w-10', 'rounded-full', 'opacity-20', 'animate-pulse'],
+    PaginationSkeleton: ['bg-state-base-hover', 'opacity-20', 'animate-pulse'],
+  }
+  const diagnostics = lintFixture(`
+    import { PaginationSkeleton } from '@langgenius/dify-ui/pagination'
+    import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+    import { SwitchSkeleton } from '@langgenius/dify-ui/switch'
+    const examples = <>
+      <Skeleton className="${rejected.Skeleton.join(' ')}" />
+      <SkeletonText className="${rejected.SkeletonText.join(' ')}" />
+      <SwitchSkeleton className="${rejected.SwitchSkeleton.join(' ')}" />
+      <PaginationSkeleton className="${rejected.PaginationSkeleton.join(' ')}" />
+    </>
+  `)
+  expect(diagnostics).toHaveLength(Object.values(rejected).flat().length)
+  for (const [component, classNames] of Object.entries(rejected)) {
+    for (const className of classNames) {
+      expect(
+        diagnostics.some(
+          ({ message }) =>
+            message.includes(`"${className}"`) &&
+            message.includes(`is outside the ${component} styling contract.`),
+        ),
+        `Expected ${component} diagnostic for "${className}"`,
+      ).toBe(true)
+    }
   }
 })
 
@@ -427,8 +475,8 @@ it('enforces contracts through cn(), spreads, and wrappers while ignoring unrela
 
 it('allows valid Select, Picker, Menu, and ContextMenu part contracts', () => {
   const diagnostics = lintFixture(`
-    import { AutocompleteIcon, AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
-    import { ComboboxIcon, ComboboxSeparator } from '@langgenius/dify-ui/combobox'
+    import { AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
+    import { ComboboxSeparator } from '@langgenius/dify-ui/combobox'
     import {
       ContextMenuCheckboxItemIndicator,
       ContextMenuGroupLabel,
@@ -450,8 +498,6 @@ it('allows valid Select, Picker, Menu, and ContextMenu part contracts', () => {
     const examples = <>
       <SelectTrigger className="h-12 w-fit bg-transparent px-3 py-1.5 focus-visible:-outline-offset-2" />
       <SelectIcon />
-      <ComboboxIcon />
-      <AutocompleteIcon />
       <DatePickerIcon />
       <WebDatePickerIcon />
       <TimePickerIcon />
@@ -499,8 +545,8 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
     "before:content-['']",
   ]
   const diagnostics = lintFixture(`
-    import { AutocompleteIcon, AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
-    import { ComboboxIcon, ComboboxSeparator } from '@langgenius/dify-ui/combobox'
+    import { AutocompleteSeparator } from '@langgenius/dify-ui/autocomplete'
+    import { ComboboxSeparator } from '@langgenius/dify-ui/combobox'
     import {
       ContextMenuCheckboxItemIndicator,
       ContextMenuGroupLabel,
@@ -522,8 +568,6 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
     const examples = <>
       <SelectTrigger className="${triggerRejected.join(' ')}" />
       <SelectIcon className="${iconRejected.join(' ')}" />
-      <ComboboxIcon className="text-text-quaternary" />
-      <AutocompleteIcon className="text-text-tertiary" />
       <DatePickerIcon className="size-3" />
       <WebDatePickerIcon className="text-text-tertiary" />
       <TimePickerIcon className="text-text-secondary" />
@@ -544,8 +588,6 @@ it('rejects restyling on Picker icons, item indicators, separators, group labels
   const expected: Array<[string, string[]]> = [
     ['SelectTrigger', triggerRejected],
     ['SelectIcon', iconRejected],
-    ['ComboboxIcon', ['text-text-quaternary']],
-    ['AutocompleteIcon', ['text-text-tertiary']],
     ['DatePickerIcon', ['size-3', 'text-text-tertiary']],
     ['TimePickerIcon', ['text-text-secondary']],
     ['DateTimePickerIcon', ['opacity-50']],
