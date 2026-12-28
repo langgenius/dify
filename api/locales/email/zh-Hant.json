@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "{application_title} 登入驗證碼",
+    "logo_alt": "Dify 標誌",
+    "title": "您的 {application_title} 登入驗證碼",
+    "description": "請複製並貼上這組驗證碼。驗證碼僅在接下來 5 分鐘內有效。",
+    "tips": "如果您未要求登入，可忽略這封郵件。"
+  },
+  "invite_member": {
+    "subject": "加入 {application_title} 工作區",
+    "logo_alt": "Dify 標誌",
+    "greeting": "{to} 您好：",
+    "invitation": "{inviter_name} 邀請您加入 {application_title} 的工作區。{application_title} 是專為大型語言模型（LLM）應用程式開發打造的平台，讓您探索、建立 AI 應用程式，並與團隊協作開發及營運。",
+    "instructions": "請點選下方按鈕，登入 {application_title} 並加入工作區。",
+    "button": "前往登入",
+    "fallback": "如果按鈕無法使用，請將下方連結複製並貼到瀏覽器：",
+    "signoff": "敬祝順心",
+    "team": "{application_title} 團隊"
+  },
+  "reset_password": {
+    "subject": "設定您的 {application_title} 密碼",
+    "logo_alt": "Dify 標誌",
+    "title": "設定 {application_title} 密碼",
+    "description": "請複製並貼上這組驗證碼。驗證碼僅在接下來 5 分鐘內有效。",
+    "tips": "如果您未提出申請，可忽略這封郵件。"
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "重設您的 {application_title} 密碼",
+    "logo_alt": "Dify 標誌",
+    "title": "您似乎使用尚未註冊的電子郵件地址重設密碼",
+    "greeting": "您好：",
+    "description": "我們收到您的密碼重設申請，但這個電子郵件地址並未與任何帳號連結。",
+    "sign_up_prompt": "請點選此處註冊：",
+    "sign_up_button": "註冊",
+    "tips": "如果您未要求執行這項操作，可忽略這封郵件。",
+    "footer": "這封郵件由系統自動寄出，請勿直接回覆。"
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "重設您的 {application_title} 密碼",
+    "logo_alt": "Dify 標誌",
+    "title": "您似乎使用尚未註冊的電子郵件地址重設密碼",
+    "greeting": "您好：",
+    "description": "我們收到您的密碼重設申請，但這個電子郵件地址並未與任何帳號連結。",
+    "tips": "如果您未要求執行這項操作，可忽略這封郵件。",
+    "footer": "這封郵件由系統自動寄出，請勿直接回覆。"
+  },
+  "email_register": {
+    "subject": "註冊您的 {application_title} 帳號",
+    "logo_alt": "Dify 標誌",
+    "title": "{application_title} 註冊驗證碼",
+    "description": "您的 {application_title} 註冊驗證碼",
+    "branded_description": "您的註冊驗證碼",
+    "validity": "請複製並貼上這組驗證碼。驗證碼僅在接下來 5 分鐘內有效。",
+    "tips": "如果您未要求取得驗證碼，可忽略這封郵件。",
+    "branded_tips": "如果您未要求取得驗證碼，可忽略這封郵件。"
+  },
+  "email_register_when_account_exist": {
+    "subject": "註冊您的 {application_title} 帳號",
+    "logo_alt": "Dify 標誌",
+    "title": "這個電子郵件地址似乎已註冊",
+    "greeting": "{account_name} 您好：",
+    "description": "我們收到您的註冊申請，但這個電子郵件地址已綁定現有帳號。請點選此處登入：",
+    "button": "登入",
+    "fallback": "如果按鈕無法使用，請將下方連結複製並貼到瀏覽器：",
+    "reset_prompt": "如果您忘記密碼，可在此重設：",
+    "reset_button": "重設密碼",
+    "tips": "如果您未要求執行這項操作，可忽略這封郵件。",
+    "footer": "這封郵件由系統自動寄出，請勿直接回覆。"
+  },
+  "change_email_old": {
+    "subject": "確認您目前的電子郵件地址",
+    "logo_alt": "Dify 標誌",
+    "title": "確認電子郵件地址變更申請",
+    "details": "我們收到變更您 {application_title} 帳號所綁定的電子郵件地址的申請。\n請輸入下方的驗證碼以確認這項操作。",
+    "branded_details": "我們收到變更您帳號所綁定的電子郵件地址的申請。\n請輸入下方的驗證碼以確認這項操作。",
+    "validity": "此驗證碼在接下來 5 分鐘內有效：",
+    "tips": "如果您未提出這項申請，請忽略這封郵件或立即聯絡支援團隊。"
+  },
+  "change_email_new": {
+    "subject": "確認您的新電子郵件地址",
+    "logo_alt": "Dify 標誌",
+    "title": "請確認新的電子郵件地址",
+    "details": "您正在變更 {application_title} 帳號所綁定的電子郵件地址。\n請輸入下方的驗證碼以確認這項操作。",
+    "branded_details": "您正在變更帳號所綁定的電子郵件地址。\n請輸入下方的驗證碼以確認這項操作。",
+    "validity": "此驗證碼在接下來 5 分鐘內有效：",
+    "tips": "如果您未提出這項申請，請忽略這封郵件或立即聯絡支援團隊。"
+  },
+  "change_email_completed": {
+    "subject": "您的登入電子郵件地址已變更",
+    "logo_alt": "Dify 標誌",
+    "title": "您的登入電子郵件地址已變更",
+    "description": "您現在可以使用下方的新電子郵件地址登入 {application_title}：",
+    "support_prefix": "如果您未進行這項變更，請寄信至 ",
+    "support_suffix": "。",
+    "branded_tips": "如果您未進行這項變更，請忽略這封郵件或立即聯絡支援團隊。"
+  },
+  "owner_transfer_confirm": {
+    "subject": "確認工作區擁有權移轉申請",
+    "title": "確認工作區擁有權移轉申請",
+    "logo_alt": "Dify 標誌",
+    "request": "我們收到移轉您的「{WorkspaceName}」工作區擁有權的申請。",
+    "instructions": "請輸入下方的驗證碼以確認這項操作。",
+    "expiration": "此驗證碼在接下來 5 分鐘內有效：",
+    "warning": "請注意：",
+    "immediate": "擁有權移轉在確認後會立即生效，且無法復原。",
+    "permissions": "移轉完成後，您將失去此工作區的擁有者權限。接收移轉的成員將成為新的擁有者。",
+    "unexpected_request": "如果您未提出這項申請，請忽略這封郵件或立即聯絡支援團隊。"
+  },
+  "owner_transfer_old_notify": {
+    "subject": "工作區擁有權已移轉",
+    "logo_alt": "Dify 標誌",
+    "ownership": "您已成功將「{WorkspaceName}」工作區的擁有權移轉給 {NewOwnerEmail}。",
+    "permissions": "您已失去此工作區的擁有者權限。",
+    "support": "如果您未發起這次移轉，或對此變更有任何疑慮，請立即聯絡 support@dify.ai。",
+    "branded_support": "如果您未發起這次移轉，或對此變更有任何疑慮，請立即聯絡支援團隊。"
+  },
+  "owner_transfer_new_notify": {
+    "subject": "您已成為「{WorkspaceName}」的擁有者",
+    "logo_alt": "Dify 標誌",
+    "ownership": "您已被指定為「{WorkspaceName}」工作區的新擁有者。",
+    "permissions": "身為新擁有者，您現在擁有此工作區的完整管理權限。",
+    "support": "如有任何問題，請聯絡 support@dify.ai。",
+    "branded_support": "如有任何問題，請聯絡支援團隊。"
+  },
+  "account_deletion_success": {
+    "subject": "您的 Dify.AI 帳號已成功刪除",
+    "logo_alt": "Dify 標誌",
+    "confirmation": "您的 Dify.AI 帳號已依照您的要求刪除。您現在無法再存取該帳號，也不能使用原有的登入資料登入。如果您日後想使用 Dify.AI 的服務，請於 30 天後重新註冊。感謝您曾使用 Dify.AI，我們很遺憾您要離開。如對刪除流程有任何疑問，歡迎聯絡我們的支援團隊。",
+    "thanks": "感謝您曾是 Dify.AI 社群的一員。",
+    "signoff": "敬祝順心",
+    "team": "Dify.AI 團隊"
+  },
+  "account_deletion_verification": {
+    "subject": "Dify.AI 帳號刪除驗證",
+    "logo_alt": "Dify 標誌",
+    "instructions": "我們收到刪除您 Dify 帳號的申請。為了保障帳號安全並確認這項操作，請使用下方的驗證碼：",
+    "steps_title": "請按照以下步驟完成帳號刪除：",
+    "step_return": "回到我們網站上的帳號刪除頁面",
+    "step_enter": "輸入上方的驗證碼",
+    "step_confirm": "點選「確認刪除」",
+    "warning": "請注意：",
+    "expiration": "這組驗證碼的有效期限為 5 分鐘",
+    "workspaces": "您擁有的所有工作區都將排入佇列，等待永久刪除。",
+    "user_data": "您的所有使用者資料都將排入佇列，等待永久刪除。"
+  },
+  "workflow_comment_mention": {
+    "subject": "您在工作流程留言中被提及",
+    "logo_alt": "Dify 標誌",
+    "greeting": "{mentioned_name} 您好：",
+    "mention": "{commenter_name} 在 {app_name} 中提及了您。",
+    "reply": "請[link]開啟 {application_title}[/link] 以回覆這則留言。"
+  },
+  "log_export_ready": {
+    "subject": "日誌匯出已完成",
+    "logo_alt": "Dify 標誌",
+    "ready": "日誌已匯出為 CSV，可供下載。",
+    "app_ready": "應用程式「{app_name}」的日誌已匯出為 CSV，可供下載。",
+    "button": "下載 CSV",
+    "expiration": "有效期限為 {expires_at}。"
+  },
+  "document_clean_notify": {
+    "subject": "Dify 知識庫文件自動停用通知",
+    "logo_alt": "Dify 標誌",
+    "document_title": "文件停用通知",
+    "heading": "您知識庫中的部分文件已停用",
+    "greeting": "{userName} 您好：",
+    "reason": "很抱歉造成不便。為維持系統效能，您知識庫中 30 天內未更新或存取的文件已停用：",
+    "knowledge_detail": "知識庫 {{dataset_name}}：{{document_count}} 份文件",
+    "reenable_hint": "您可以隨時重新啟用這些文件。",
+    "button": "前往 Dify 重新啟用",
+    "signoff": "敬祝順心",
+    "team": "Dify 團隊"
+  },
+  "queue_monitor_alert": {
+    "subject": "警示：資料集佇列中待處理的工作已超過上限",
+    "logo_alt": "Dify 標誌",
+    "title": "佇列監控警示",
+    "summary": "系統偵測到佇列狀態異常，需要您處理：",
+    "alert_title": "佇列工作警示",
+    "alert_detail": "「{queue_name}」佇列中有 {queue_length} 項待處理工作（門檻值：{threshold}）",
+    "steps_title": "建議採取的措施：",
+    "step_check": "在系統儀表板查看佇列的處理狀態",
+    "step_verify": "確認是否有處理瓶頸",
+    "step_scale": "如有需要，請考慮增加工作程序的數量",
+    "additional": "其他資訊：",
+    "timestamp": "警示觸發時間：{alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "驗證您的核准表單提交",
+    "instructions": "請使用這組驗證碼提交您的核准表單：",
+    "expiration": "驗證碼在 10 分鐘後失效。"
+  }
+}

@@ -3,6 +3,11 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zDataSourceCredentialValidationFailedError,
+  zDataSourceCredentialValidationRateLimitedError,
+  zDataSourceCredentialValidationUnavailableError,
+} from './zod.gen.ts'
+import {
   zDeleteAuthPluginDatasourceByProviderIdCustomClientPath,
   zDeleteAuthPluginDatasourceByProviderIdCustomClientResponse,
   zGetAuthPluginDatasourceByProviderIdPath,
@@ -145,6 +150,20 @@ export const post4 = oc
     }),
   )
   .output(zPostAuthPluginDatasourceByProviderIdUpdateResponse)
+  .errors({
+    data_source_credential_validation_failed: {
+      status: 400,
+      data: zDataSourceCredentialValidationFailedError,
+    },
+    data_source_credential_validation_rate_limited: {
+      status: 429,
+      data: zDataSourceCredentialValidationRateLimitedError,
+    },
+    data_source_credential_validation_unavailable: {
+      status: 502,
+      data: zDataSourceCredentialValidationUnavailableError,
+    },
+  })
 
 export const update = {
   post: post4,
@@ -196,6 +215,20 @@ export const post6 = oc
     }),
   )
   .output(zPostAuthPluginDatasourceByProviderIdResponse)
+  .errors({
+    data_source_credential_validation_failed: {
+      status: 400,
+      data: zDataSourceCredentialValidationFailedError,
+    },
+    data_source_credential_validation_rate_limited: {
+      status: 429,
+      data: zDataSourceCredentialValidationRateLimitedError,
+    },
+    data_source_credential_validation_unavailable: {
+      status: 502,
+      data: zDataSourceCredentialValidationUnavailableError,
+    },
+  })
 
 export const byProviderId = {
   get: get3,

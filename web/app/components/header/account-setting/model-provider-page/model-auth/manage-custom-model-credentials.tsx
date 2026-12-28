@@ -1,84 +1,76 @@
-import type {
-  CustomConfigurationModelFixedFields,
-  ModelProvider,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback } from 'react'
+import { PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLazyModelProviderDetail } from '../hooks'
+import { preloadModelCredentialDialog } from '../model-modal/handle'
 import {
-  ConfigurationMethodEnum,
-  ModelModalModeEnum,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
-import Authorized from './authorized'
-import { useCustomModels } from './hooks'
+  CredentialMenu,
+  CredentialMenuContent,
+  CredentialMenuList,
+  CredentialMenuTitle,
+} from './credential-menu'
+import { CredentialGroup } from './credential-menu/credential-group'
+import { getCustomModels } from './hooks/get-custom-models'
 
-type ManageCustomModelCredentialsProps = {
-  provider: ModelProvider
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
-  isOpen?: boolean
-  onOpenChange?: (open: boolean) => void
-}
-const ManageCustomModelCredentials = ({
-  provider,
-  currentCustomConfigurationModelFixedFields,
-  isOpen,
-  onOpenChange,
-}: ManageCustomModelCredentialsProps) => {
-  const { t } = useTranslation(['common', 'modelProvider'])
-  const customModels = useCustomModels(provider)
-  const noModels = !customModels.length
+/** Loads the provider when pressed, then lists the credentials of its custom models. */
+export default function ManageCustomModelCredentials({ providerName }: { providerName: string }) {
+  const { t } = useTranslation(['modelProvider'])
+  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  // Nothing here can be chosen, so focus starts on the titled menu instead of an unnamed action.
+  const contentRef = useRef<HTMLDivElement>(null)
+  const {
+    providerDetail: provider,
+    loadProviderDetail,
+    isLoadingProviderDetail,
+  } = useLazyModelProviderDetail(providerName)
+  const customModels = provider ? getCustomModels(provider) : []
+  const handleOpenChange = async (open: boolean) => {
+    if (!open || provider || (await loadProviderDetail())) setIsMenuOpen(open)
+  }
 
-  const renderTrigger = useCallback(
-    (open?: boolean) => {
-      const Item = (
-        <Button
-          variant="ghost"
-          size="small"
-          className={cn('mr-0.5 text-text-tertiary', open && 'bg-components-button-ghost-bg-hover')}
-        >
-          {t(($) => $['modelProvider.auth.manageCredentials'], { ns: 'modelProvider' })}
-        </Button>
-      )
-      return Item
-    },
-    [t],
-  )
-
-  if (noModels) return null
+  if (provider && !customModels.length) return null
 
   return (
-    <Authorized
-      provider={provider}
-      configurationMethod={ConfigurationMethodEnum.customizableModel}
-      currentCustomConfigurationModelFixedFields={currentCustomConfigurationModelFixedFields}
-      items={customModels.map((model) => ({
-        model,
-        credentials: model.available_model_credentials ?? [],
-        selectedCredential: model.current_credential_id
-          ? {
-              credential_id: model.current_credential_id,
-              credential_name: model.current_credential_name,
-            }
-          : undefined,
-      }))}
-      renderTrigger={renderTrigger}
-      isOpen={isOpen}
-      onOpenChange={onOpenChange}
-      authParams={{
-        isModelCredential: true,
-        mode: ModelModalModeEnum.configModelCredential,
-      }}
-      hideAddAction
-      disableItemClick
-      popupTitle={t(($) => $['modelProvider.auth.customModelCredentials'], { ns: 'modelProvider' })}
-      showModelTitle
-      disableDeleteButShowAction
-      disableDeleteTip={t(($) => $['modelProvider.auth.customModelCredentialsDeleteTip'], {
-        ns: 'modelProvider',
-      })}
-    />
+    <CredentialMenu open={isMenuOpen} onOpenChange={(open) => void handleOpenChange(open)}>
+      <PopoverTrigger
+        onPointerEnter={preloadModelCredentialDialog}
+        onFocus={preloadModelCredentialDialog}
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={!provider && isLoadingProviderDetail}
+            className="me-0.5 text-text-tertiary data-popup-open:bg-components-button-ghost-bg-hover"
+          />
+        }
+      >
+        {t(($) => $['modelProvider.auth.manageCredentials'], { ns: 'modelProvider' })}
+      </PopoverTrigger>
+      {provider && (
+        <CredentialMenuContent ref={contentRef} initialFocus={contentRef}>
+          <CredentialMenuTitle>
+            {t(($) => $['modelProvider.auth.customModelCredentials'], { ns: 'modelProvider' })}
+          </CredentialMenuTitle>
+          <CredentialMenuList>
+            {customModels.map((model) => (
+              <CredentialGroup
+                key={`${model.model_type}/${model.model}`}
+                provider={provider}
+                model={model}
+                title={model.model}
+                credentials={model.available_model_credentials ?? []}
+                inUse={{
+                  credentialId: model.current_credential_id,
+                  reason: t(($) => $['modelProvider.auth.customModelCredentialsDeleteTip'], {
+                    ns: 'modelProvider',
+                  }),
+                }}
+              />
+            ))}
+          </CredentialMenuList>
+        </CredentialMenuContent>
+      )}
+    </CredentialMenu>
   )
 }
-
-export default memo(ManageCustomModelCredentials)
