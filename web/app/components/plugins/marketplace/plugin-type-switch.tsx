@@ -1,4 +1,3 @@
-'use client'
 import type { ActivePluginType } from './constants'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSetAtom } from 'jotai'

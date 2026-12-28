@@ -25,10 +25,10 @@ from core.plugin.impl.model_runtime_factory import create_plugin_model_provider_
 from core.plugin.plugin_service import PluginService
 from core.provider_manager import ProviderManager
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from extensions import ext_hosting_provider
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule
-from models.enums import ProviderQuotaType
 from models.provider import (
     Provider,
     ProviderCredential,
@@ -607,15 +607,26 @@ class ModelProviderService:
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
         provider_configuration.delete_provider_credential(credential_id=credential_id)
 
-    def switch_active_provider_credential(self, tenant_id: str, provider: str, credential_id: str):
-        """
-        :param tenant_id: workspace id
-        :param provider: provider name
-        :param credential_id: credential id
-        :return:
+    def switch_active_provider_credential(
+        self,
+        tenant_id: str,
+        provider: str,
+        credential_id: str,
+        *,
+        initialize_if_missing: bool = False,
+    ):
+        """Select a saved credential for the workspace provider.
+
+        The Enterprise activation endpoint can initialize a custom provider
+        for a credential that assignment has already saved.
         """
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
-        provider_configuration.switch_active_provider_credential(credential_id=credential_id)
+        if initialize_if_missing:
+            provider_configuration.switch_active_provider_credential(
+                credential_id=credential_id, initialize_if_missing=True
+            )
+        else:
+            provider_configuration.switch_active_provider_credential(credential_id=credential_id)
 
     def get_model_credential(
         self, tenant_id: str, provider: str, model_type: str, model: str, credential_id: str | None
@@ -729,7 +740,14 @@ class ModelProviderService:
         )
 
     def switch_active_custom_model_credential(
-        self, tenant_id: str, provider: str, model_type: str, model: str, credential_id: str
+        self,
+        tenant_id: str,
+        provider: str,
+        model_type: str,
+        model: str,
+        credential_id: str,
+        *,
+        initialize_if_missing: bool = False,
     ):
         """
         switch model credentials.
@@ -742,6 +760,11 @@ class ModelProviderService:
         :return:
         """
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
+        if initialize_if_missing:
+            provider_configuration.switch_custom_model_credential(
+                model_type=ModelType(model_type), model=model, credential_id=credential_id, initialize_if_missing=True
+            )
+            return
         provider_configuration.switch_custom_model_credential(
             model_type=ModelType(model_type), model=model, credential_id=credential_id
         )

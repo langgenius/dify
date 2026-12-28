@@ -10,18 +10,34 @@ from sqlalchemy.orm import Session
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from libs.uuid_utils import filter_uuid_strings
-from models.agent import Agent, AgentKind
+from models.agent import (
+    Agent,
+    AgentConfigDraft,
+    AgentConfigDraftType,
+    AgentConfigRevisionOperation,
+    AgentIconType,
+    AgentKind,
+    AgentSource,
+)
 from models.agent_config_entities import AgentSoulConfig
 from models.dataset import Dataset
-from models.model import App, UploadFile
+from models.model import App, AppModelConfig, UploadFile
 from models.tools import ToolFile
 from repositories.agent.agent_app_queries import get_app_backing_agent
 from repositories.agent.agent_drafts import find_agent_snapshot
-from repositories.agent.agent_roster_queries import find_roster_package_draft
-from repositories.agent.agent_skill_bindings import read_package_workspace_skills
+from repositories.agent.agent_roster_queries import find_roster_package_draft, unique_roster_name
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
+from repositories.agent.agent_skill_bindings import (
+    read_package_workspace_skills,
+    restore_package_workspace_skill_bindings,
+)
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot
 from repositories.file.upload_file_repository import get_upload_files_in_session
-from services.agent.dsl_entities import agent_package_metadata
+from services.agent.dsl_entities import (
+    AgentPackageMetadata,
+    AgentPackageWorkspaceSkill,
+    agent_package_metadata,
+)
 from services.agent.package_store import (
     AgentPackageExportSource,
     AgentPackageFiles,
@@ -290,3 +306,111 @@ def load_package_soul_facts(session: Session, *, tenant_id: str, soul: AgentSoul
             else frozenset()
         ),
     )
+
+
+class SQLAlchemyAgentAppYamlImportStore:
+    """Participate in the caller's App DSL transaction to stage an imported YAML Agent App."""
+
+    def __init__(self, *, session: Session, app: App, account_id: str) -> None:
+        """Bind YAML Agent App import persistence to the caller's ``session``, ``app``, and ``account_id``.
+
+        Preconditions: ``session`` is an open caller-owned transaction and ``app`` is attached to it.
+        Postconditions: performs no database I/O during construction.
+        """
+        self._session = session
+        self._app = app
+        self._account_id = account_id
+
+    def load_package_soul_facts(self, *, tenant_id: str, soul: AgentSoulConfig) -> PackageSoulFacts:
+        """Read existing tenant-owned Soul references inside ``self._session``.
+
+        Preconditions: ``tenant_id`` identifies the destination workspace.
+        Postconditions: returns detached ``PackageSoulFacts`` without mutating rows.
+        """
+        return load_package_soul_facts(self._session, tenant_id=tenant_id, soul=soul)
+
+    def stage_imported_agent_app(
+        self,
+        *,
+        metadata: AgentPackageMetadata,
+        soul: AgentSoulConfig,
+        workspace_skills: Sequence[AgentPackageWorkspaceSkill],
+    ) -> tuple[str, str, tuple[str, ...]]:
+        """Stage the backing Agent, initial unpublished draft, and workspace skill bindings.
+
+        Preconditions: ``soul`` has already been localized against destination workspace facts.
+        Postconditions: flushes ``AppModelConfig`` (when missing), backing ``Agent``, initial
+        ``AgentConfigSnapshot``, unpublished ``AgentConfigDraft``, and resolved workspace skill
+        bindings inside ``self._session`` without committing; populates missing fallback fields
+        on ``self._app`` and returns ``(agent_id, snapshot_id, missing_workspace_skill_names)``.
+        """
+        if self._app.app_model_config_with_session(session=self._session) is None:
+            model_config = AppModelConfig(
+                app_id=self._app.id,
+                created_by=self._account_id,
+                updated_by=self._account_id,
+            )
+            self._session.add(model_config)
+            self._session.flush()
+            self._app.app_model_config_id = model_config.id
+
+        icon_type = AgentIconType(self._app.icon_type) if self._app.icon_type else None
+        agent = create_backing_agent_for_app(
+            self._session,
+            tenant_id=self._app.tenant_id,
+            account_id=self._account_id,
+            app_id=self._app.id,
+            name=unique_roster_name(
+                self._session,
+                tenant_id=self._app.tenant_id,
+                requested=self._app.name or metadata.name,
+            ),
+            description=self._app.description or metadata.description,
+            role=metadata.role,
+            icon_type=icon_type,
+            icon=self._app.icon,
+            icon_background=self._app.icon_background,
+            source=AgentSource.IMPORTED,
+            initial_soul=soul,
+            revision_operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
+        )
+        snapshot = (
+            find_agent_snapshot(
+                session=self._session,
+                tenant_id=self._app.tenant_id,
+                agent_id=agent.id,
+                version_id=agent.active_config_snapshot_id,
+            )
+            if agent.active_config_snapshot_id
+            else None
+        )
+        if snapshot is None:
+            raise ValueError("Agent package source snapshot is unavailable.")
+        missing_skills = restore_package_workspace_skill_bindings(
+            self._session,
+            tenant_id=self._app.tenant_id,
+            agent_id=agent.id,
+            snapshot_id=snapshot.id,
+            workspace_skills=workspace_skills,
+            account_id=self._account_id,
+        )
+        self._session.add(
+            AgentConfigDraft(
+                tenant_id=self._app.tenant_id,
+                agent_id=agent.id,
+                draft_type=AgentConfigDraftType.DRAFT,
+                account_id=None,
+                draft_owner_key="",
+                base_snapshot_id=snapshot.id,
+                home_snapshot_id=snapshot.home_snapshot_id,
+                config_snapshot=soul,
+                created_by=self._account_id,
+                updated_by=self._account_id,
+            )
+        )
+        agent.active_config_is_published = False
+        self._app.name = self._app.name or metadata.name
+        if not self._app.description:
+            self._app.description = metadata.description
+        self._session.flush()
+        return agent.id, snapshot.id, missing_skills

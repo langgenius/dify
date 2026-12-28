@@ -1,17 +1,15 @@
-'use client'
-
 import type { AccessPoint } from '@/models/app-access-point'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
@@ -127,9 +125,9 @@ export function BuiltInAccessPoints({
           </div>
           {canReleaseAndVersion ? (
             <Link
-              href={`/app/${appId}/workflow`}
+              to={`/app/${appId}/workflow`}
               className={cn(
-                buttonVariants({ variant: 'primary', size: 'medium' }),
+                buttonVariants({ variant: 'primary', size: 'md' }),
                 'flex items-center gap-1',
               )}
             >
@@ -137,7 +135,7 @@ export function BuiltInAccessPoints({
               <span aria-hidden className="i-ri-arrow-right-line size-4" />
             </Link>
           ) : (
-            <Button variant="primary" size="medium" disabled className="flex items-center gap-1">
+            <Button variant="primary" size="md" disabled className="flex items-center gap-1">
               {t(($) => $['studio.accessPoint.goToPublish'], { ns: 'deployments' })}
               <span aria-hidden className="i-ri-arrow-right-line size-4" />
             </Button>

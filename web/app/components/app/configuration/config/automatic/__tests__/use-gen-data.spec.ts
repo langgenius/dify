@@ -37,4 +37,16 @@ describe('useGenData', () => {
     const otherGenerator = renderHook(() => useGenData({ storageKey: 'code' }))
     expect(otherGenerator.result.current.versions).toEqual([])
   })
+
+  it('selects the last version when several are added at once', () => {
+    const { result } = renderHook(() => useGenData({ storageKey: 'batch' }))
+
+    act(() => {
+      result.current.addVersion({ modified: 'first' })
+      result.current.addVersion({ modified: 'second' })
+    })
+
+    expect(result.current.versions).toHaveLength(2)
+    expect(result.current.current).toEqual({ modified: 'second' })
+  })
 })

@@ -59,7 +59,7 @@ Invitations SHALL collapse duplicate canonical emails within a batch, reject inv
 - **GIVEN** a batch containing canonically equivalent duplicate emails, an existing member, and a new email
 - **WHEN** an authorized member sends the batch
 - **THEN** canonical duplicates produce a single invitation, unknown emails create a pending account without a personal workspace, and each email is reported as `success` (with an activation link), `already_member`, or `failed`
-- **AND** invitation emails use the recipient's saved locale, falling back to the request locale and then `en-US`
+- **AND** invitation emails select the recipient's saved locale, falling back to the request locale and then `en-US`, and fall back to `en-US` when a non-empty `EMAIL_ENABLED_LOCALES` allowlist excludes the selected locale
 
 #### Scenario: Re-inviting a pending email consumes no extra seat
 
@@ -96,26 +96,11 @@ Listing pending invitations SHALL require member-add permission for the active w
 - **WHEN** an authorized member lists pending invitations
 - **THEN** neither entry is returned
 
-#### Executable Scenario
+#### Scenario: Revoking a pending invitation removes it and persists across reloads
 
-```gherkin
-@workspace @authenticated @core
-Feature: Invite and revoke a pending workspace member
-
-  Scenario: Invite a disposable member by email, confirm reload persistence, and revoke the pending invitation
-    Given I am signed in as the default E2E admin
-    When I open workspace members settings
-    And I invite a disposable email as an "editor"
-    Then the invitation link confirmation dialog should be shown
-    When I close the invitation confirmation dialog
-    Then the invited email should appear as a pending invitation
-    When I refresh the current page
-    Then the invited email should appear as a pending invitation
-    When I revoke the pending invitation for the invited email
-    Then the invited email should not appear as a pending invitation
-    When I refresh the current page
-    Then the invited email should not appear as a pending invitation
-```
+- **GIVEN** an authorized member has invited an email as a pending workspace member
+- **WHEN** the member revokes that pending invitation
+- **THEN** the pending invitation is invalidated, removed from the pending list across reloads, and releases the reserved seat
 
 #### Scenario: Revoking a nonexistent pending invitation fails as not found
 
