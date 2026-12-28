@@ -65,22 +65,24 @@ class TestTraceContextFilter:
         assert log_record.trace_id == ""
         assert log_record.req_id == ""
 
-    def test_sets_trace_id_from_context(self, log_record: _LogRecord) -> None:
-        """Test that trace_id and req_id are set from ContextVar when initialized."""
-        from core.logging.context import init_request_context
+    def test_keeps_request_id_without_span(self, log_record: _LogRecord) -> None:
+        """A request identifier must never supply either OTel identifier."""
+        from core.logging.context import get_request_id, get_trace_id, init_request_context
         from core.logging.filters import TraceContextFilter
 
-        # Initialize context (no Flask needed!)
         init_request_context()
 
-        filter = TraceContextFilter()
-        filter.filter(log_record)
+        # An empty OTel context, so that a span left by another test cannot supply the trace ID.
+        token = attach(Context())
+        try:
+            result = TraceContextFilter().filter(log_record)
+            assert get_trace_id() == ""
+        finally:
+            detach(token)
 
-        # With context initialized, IDs should be set
-        assert log_record.trace_id != ""
-        assert len(log_record.trace_id) == 32
-        assert log_record.req_id != ""
-        assert len(log_record.req_id) == 10
+        assert result is True
+        assert log_record.trace_id == log_record.span_id == ""
+        assert log_record.req_id == get_request_id() != ""
 
     def test_filter_always_returns_true(self, log_record: _LogRecord) -> None:
         from core.logging.filters import TraceContextFilter
@@ -121,10 +123,7 @@ class TestTraceContextFilter:
     def test_otel_context_span_none(self, log_record: _LogRecord) -> None:
         from core.logging.filters import TraceContextFilter
 
-        with (
-            mock.patch("opentelemetry.trace.get_current_span", return_value=None),
-            mock.patch("core.logging.filters.get_trace_id", return_value=""),
-        ):
+        with mock.patch("opentelemetry.trace.get_current_span", return_value=None):
             filter = TraceContextFilter()
             filter.filter(log_record)
             assert log_record.trace_id == ""
@@ -133,10 +132,7 @@ class TestTraceContextFilter:
         from core.logging.filters import TraceContextFilter
 
         # Trigger exception in OTEL block
-        with (
-            mock.patch("opentelemetry.trace.get_current_span", side_effect=Exception),
-            mock.patch("core.logging.filters.get_trace_id", return_value=""),
-        ):
+        with mock.patch("opentelemetry.trace.get_current_span", side_effect=Exception):
             filter = TraceContextFilter()
             filter.filter(log_record)
             assert log_record.trace_id == ""
