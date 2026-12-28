@@ -59,6 +59,18 @@ describe('Input', () => {
     expect(onFormSubmit).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { size: 'sm' as const, height: 24 },
+    { size: 'md' as const, height: 32 },
+    { size: 'lg' as const, height: 36 },
+  ])('should be $height px tall at size $size', async ({ size, height }) => {
+    const screen = await render(<Input size={size} aria-label="Name" />)
+
+    expect(
+      screen.getByRole('textbox', { name: 'Name' }).element().getBoundingClientRect().height,
+    ).toBe(height)
+  })
+
   describe('accessibility', () => {
     it('has no axe violations across filled, invalid, read-only, and disabled states in light and dark themes', async () => {
       await expectA11yThemes(() => (

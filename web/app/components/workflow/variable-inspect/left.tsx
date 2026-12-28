@@ -50,7 +50,7 @@ const Left = ({ currentNodeVar, handleVarSelect }: Props) => {
         <div className="truncate system-sm-semibold-uppercase text-text-primary">
           {t(($) => $['debug.variableInspect.title'], { ns: 'workflowDebug' })}
         </div>
-        <Button variant="ghost" size="small" className="shrink-0" onClick={handleClearAll}>
+        <Button variant="ghost" size="sm" className="shrink-0" onClick={handleClearAll}>
           {t(($) => $['debug.variableInspect.clearAll'], { ns: 'workflowDebug' })}
         </Button>
       </div>

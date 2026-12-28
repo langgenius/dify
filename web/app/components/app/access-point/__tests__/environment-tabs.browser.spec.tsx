@@ -3,7 +3,6 @@ import type { AppEnvironment } from '@dify/contracts/enterprise-app-deploy/types
 import { EnvironmentStatus } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
@@ -15,6 +14,7 @@ import { seedWorkspacePermissionsQuery } from '@/test/console/workspace-permissi
 import { setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestQueryClient } from '@/test/query-client'
+import { render } from '@/test/render-with-router'
 import { AppACLPermission } from '@/utils/permission'
 import AccessPoint from '..'
 import { seedAccessPointQueries } from './access-point-query-fixtures'
@@ -32,11 +32,18 @@ const fake = setupFakeApi({
   },
 })
 
-async function renderAccessPoint(names = ['test-1'], edition: DeploymentEdition = 'ENTERPRISE') {
+async function renderAccessPoint(
+  names = ['test-1'],
+  edition: DeploymentEdition = 'ENTERPRISE',
+  enableAppDeploy = true,
+) {
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient)
   seedCurrentWorkspaceQuery(queryClient)
-  seedSystemFeatures(queryClient, { deployment_edition: edition })
+  seedSystemFeatures(queryClient, {
+    deployment_edition: edition,
+    enable_app_deploy: enableAppDeploy,
+  })
   if (edition === 'CLOUD') {
     seedNetworkAccessGroups(queryClient)
     seedAppNetworkAccessGroup(queryClient, TEST_APP_ID)
@@ -140,10 +147,10 @@ it('focuses the first and last tabs with Home and End without activating them', 
   expect(onUrlUpdate).not.toHaveBeenCalled()
 })
 
-it.each(['CLOUD', 'COMMUNITY'] as const)(
+it.each(['CLOUD', 'COMMUNITY', 'ENTERPRISE'] as const)(
   'shows built-in access points without requesting deployment environments on %s',
   async (edition) => {
-    const { screen } = await renderAccessPoint([], edition)
+    const { screen } = await renderAccessPoint([], edition, false)
 
     await expect
       .element(screen.getByRole('region', { name: 'common.appMenus.accessPoint' }))

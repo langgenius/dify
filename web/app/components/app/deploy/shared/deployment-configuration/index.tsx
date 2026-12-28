@@ -1,4 +1,3 @@
-'use client'
 import type { RefObject } from 'react'
 import type { DeploymentDialogRequest } from '../../types'
 import type { DeploymentVersion } from '../../utils/version'
@@ -82,7 +81,7 @@ export function DeploymentConfiguration({
         {onBack && (
           <Button
             type="button"
-            size="small"
+            size="sm"
             variant="ghost-accent"
             className="-ms-1 h-6 gap-1 px-1 system-xs-semibold-uppercase"
             onClick={onBack}

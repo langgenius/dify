@@ -9,13 +9,15 @@ import { KnowledgeUpgradeProvider } from '@/features/new-rag/upgrade/knowledge-u
 import { consoleQuery } from '@/service/console'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { DatasetACLPermission } from '@/utils/permission'
 import OperationsMenu from '../operations-menu'
 
 let mockIsRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 
 const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   const queryClient = createConsoleQueryClient()
@@ -36,6 +38,7 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
     workspacePermissionKeys: [],
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
+      deployment_edition: mockDeploymentEdition,
     },
   })
 }
@@ -71,6 +74,7 @@ describe('OperationsMenu', () => {
     vi.clearAllMocks()
     localStorage.clear()
     mockIsRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
   })
 
   describe('Props', () => {
@@ -132,6 +136,20 @@ describe('OperationsMenu', () => {
     it('should hide resource access option when RBAC is disabled', async () => {
       const user = userEvent.setup()
       mockIsRbacEnabled = false
+      const dataset = createMockDataset({
+        permission_keys: [DatasetACLPermission.AccessConfig, DatasetACLPermission.Delete],
+      })
+      render(<OperationsMenu {...defaultProps} dataset={dataset} />)
+
+      await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
+
+      expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
+      expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
+    })
+
+    it('should hide resource access option on Cloud even when RBAC is enabled', async () => {
+      const user = userEvent.setup()
+      mockDeploymentEdition = 'CLOUD'
       const dataset = createMockDataset({
         permission_keys: [DatasetACLPermission.AccessConfig, DatasetACLPermission.Delete],
       })

@@ -1,14 +1,14 @@
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { IntegrationSidebarUtilityActions } from '@/app/components/integrations/sidebar-actions'
+import { IntegrationUtilityActions } from '@/app/components/integrations/sidebar-actions'
 import { consoleQuery } from '@/service/console'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 
 type DebugKey = Awaited<ReturnType<typeof consoleClient.workspaces.current.plugin.debuggingKey.get>>
 
@@ -18,21 +18,27 @@ async function setup(
 ) {
   const fake = installFakeApi({
     console: {
-      workspaces: { current: { plugin: { debuggingKey: { get: () => debugKey } } } },
+      workspaces: {
+        current: {
+          plugin: {
+            debuggingKey: { get: () => debugKey },
+          },
+        },
+      },
     },
   })
   onTestFinished(fake)
-  const { wrapper: Providers } = createConsoleQueryWrapper(options)
-  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
+  const { wrapper: Providers } = createConsoleQueryWrapper({
+    ...options,
+    workspacePermissionKeys: options.workspacePermissionKeys ?? ['plugin.debug'],
+    systemFeatures: { rbac_enabled: true, ...options.systemFeatures },
+  })
+  const onUrlUpdate = vi.fn()
   const screen = await render(
     <Providers>
-      <UrlProvider>
-        <IntegrationSidebarUtilityActions
-          canDebugger
-          showPermissionQuickPanel={false}
-          onPermissionChange={() => {}}
-        />
-      </UrlProvider>
+      <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
+        <IntegrationUtilityActions />
+      </QueryTestingAdapter>
       <button type="button">After debug info</button>
     </Providers>,
   )
@@ -78,6 +84,19 @@ it.each(['system', 'workspace', 'entitlement'])(
 )
 
 // spec: plugin-management/non-cloud-deployments-hide-unavailable-remote-debugging
+it('preserves both Debugging and Upgrade in the accessible name on Cloud at mobile width', async () => {
+  await page.viewport(390, 844)
+  const { screen, getDebugKey } = await setup(debugKey, {
+    systemFeatures: { deployment_edition: 'CLOUD' },
+    features: { plugin_debug_enabled: false },
+  })
+  const trigger = screen.getByRole('button', {
+    name: 'plugin.debugInfo.title billing.upgradeBtn.encourageShort',
+  })
+  await expect.element(trigger).toBeVisible()
+  expect(getDebugKey).not.toHaveBeenCalled()
+})
+
 it('hides debugging outside Cloud when the system switch denies access', async () => {
   const systemFeatures = { deployment_edition: 'ENTERPRISE' as const, can_debug_plugin: false }
   const { screen, getDebugKey } = await setup(debugKey, {
@@ -92,12 +111,16 @@ it('hides debugging outside Cloud when the system switch denies access', async (
   expect(getDebugKey).not.toHaveBeenCalled()
 })
 
-it('disables debugging when credentials cannot be loaded', async () => {
+it('requests the key once the popover opens and offers a retry when it fails', async () => {
   const pending = createDeferred<DebugKey>()
   const { screen, getDebugKey } = await setup(pending.promise)
   const trigger = screen.getByRole('button', { name: 'plugin.debugInfo.title' })
-  await expect.element(screen.getByRole('button', { name: 'After debug info' })).toBeVisible()
-  await expect.element(trigger).not.toBeInTheDocument()
+  await expect.element(trigger).toBeEnabled()
+  expect(getDebugKey).not.toHaveBeenCalled()
+
+  await trigger.click()
+  const popup = screen.getByRole('dialog')
+  await expect.element(popup.getByRole('status', { name: 'common.loading' })).toBeVisible()
   await expect.poll(() => getDebugKey).toHaveBeenCalledOnce()
   pending.reject(
     apiError({
@@ -106,7 +129,13 @@ it('disables debugging when credentials cannot be loaded', async () => {
       message: 'Debug credentials unavailable',
     }),
   )
-  await expect.element(trigger).toBeDisabled()
+  await expect.element(popup.getByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+
+  getDebugKey.mockResolvedValue(debugKey)
+  await popup.getByRole('button', { name: 'common.operation.retry' }).click()
+  await expect
+    .element(popup.getByRole('group', { name: 'Port' }))
+    .toMatchTextContent('127.0.0.1:5001')
 })
 
 it('opens masked debug metadata from the keyboard and returns focus after dismissal', async () => {

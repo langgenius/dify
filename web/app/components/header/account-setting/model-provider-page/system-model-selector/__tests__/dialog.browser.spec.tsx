@@ -137,7 +137,7 @@ async function renderSettings({
     <UrlState>
       <I18nextProvider i18n={i18n}>
         <ConsoleProvider>
-          <SystemModelTrigger notConfigured={false} />
+          <SystemModelTrigger />
           <SystemModelDialog />
           {children}
         </ConsoleProvider>

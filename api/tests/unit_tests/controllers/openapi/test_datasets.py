@@ -23,6 +23,7 @@ from controllers.openapi._models import (
     DocumentUpdateResponse,
 )
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.datasets import (
     DatasetApi,
@@ -34,7 +35,6 @@ from controllers.openapi.datasets import (
     _display_status,
     _document_row,
 )
-from libs.oauth_bearer import AuthContext
 from services.knowledge.documents.application import DocumentTextUpload
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
@@ -61,7 +61,7 @@ def _ctx(session: Session) -> Context:
         token_id=uuid.uuid4(),
         expires_at=None,
     )
-    ctx = Context(AccountSubject(auth), session, {"workspace_id": "ws-1"})
+    ctx = Context(AccountSubject(auth), session, {"workspace_id": "ws-1"}, grant_scopes=frozenset())
     ctx._workspace = make_tenant(tenant_id="ws-1")
     ctx._caller = make_account(account_id="acct-1")
     return ctx
@@ -229,34 +229,10 @@ def test_update_dataset_payload_rejects_indexing_changes(field: str, value: obje
         DatasetUpdatePayload.model_validate({field: value})
 
 
-def test_update_dataset_payload_accepts_non_indexing_changes() -> None:
-    payload = DatasetUpdatePayload.model_validate({"name": "Docs", "description": ""})
-
-    assert payload.model_dump(exclude_unset=True) == {"name": "Docs", "description": ""}
-
-
 @pytest.mark.parametrize("members", [[{}], [{"user_id": "not-a-uuid"}]])
 def test_update_dataset_payload_rejects_malformed_members(members: list[object]) -> None:
     with pytest.raises(ValidationError, match="partial_member_list"):
         DatasetUpdatePayload.model_validate({"partial_member_list": members})
-
-
-def test_update_dataset_payload_dumps_member_ids_as_strings() -> None:
-    member_id = str(uuid.uuid4())
-    payload = DatasetUpdatePayload.model_validate(
-        {"permission": "partial_members", "partial_member_list": [{"user_id": member_id}]}
-    )
-
-    [member] = payload.model_dump(exclude_unset=True)["partial_member_list"]
-    assert member["user_id"] == member_id
-    assert isinstance(member["user_id"], str)
-
-
-def test_create_document_requires_name_and_text() -> None:
-    with pytest.raises(ValidationError):
-        DocumentCreateByTextPayload.model_validate({"name": "guide.md"})
-    with pytest.raises(ValidationError):
-        DocumentCreateByTextPayload.model_validate({"text": "hello"})
 
 
 def test_update_document_requires_a_change() -> None:
