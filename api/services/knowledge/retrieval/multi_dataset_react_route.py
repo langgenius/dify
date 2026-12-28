@@ -95,6 +95,7 @@ class ReactMultiDatasetRouter:
         format_instructions: str = FORMAT_INSTRUCTIONS,
     ) -> tuple[str | None, LLMUsage]:
         prompt: list[ChatModelMessage] | CompletionModelPromptTemplate
+        prompt_inputs: dict[str, str] = {}
         if model_config.mode == "chat":
             prompt = self.create_chat_prompt(
                 query=query,
@@ -109,12 +110,13 @@ class ReactMultiDatasetRouter:
                 prefix=prefix,
                 format_instructions=format_instructions,
             )
+            prompt_inputs = {"query": query}
         stop = ["Observation:"]
         # handle invoke result
         prompt_transform = AdvancedPromptTransform()
         prompt_messages = prompt_transform.get_prompt(
             prompt_template=prompt,
-            inputs={},
+            inputs=prompt_inputs,
             query="",
             files=[],
             context="",
@@ -232,6 +234,9 @@ class ReactMultiDatasetRouter:
     ) -> CompletionModelPromptTemplate:
         """Create prompt in the style of the zero shot agent.
 
+        The returned template leaves a ``{{query}}`` variable for the prompt
+        transform to fill from the routing query input.
+
         Args:
             tools: List of tools the agent will have access to, used to format the
                 prompt.
@@ -241,8 +246,8 @@ class ReactMultiDatasetRouter:
             A PromptTemplate with the template assembled from the pieces here.
         """
         suffix = """Begin! Reminder to ALWAYS respond with a valid json blob of a single action. Use tools if necessary. Respond directly if appropriate. Format is Action:```$JSON_BLOB```then Observation:.
-Question: {input}
-Thought: {agent_scratchpad}
+Question: {{query}}
+Thought:
 """  # noqa: E501
 
         tool_strings = "\n".join([f"{tool.name}: {tool.description}" for tool in tools])
