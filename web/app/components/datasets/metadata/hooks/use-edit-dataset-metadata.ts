@@ -1,7 +1,7 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { BuiltInMetadataItem, MetadataItemWithValueLength } from '../types'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { consumeManageMetadataOpen, hasPendingManageMetadataOpen } from '../manage-metadata-intent'
@@ -24,8 +24,8 @@ const useEditDatasetMetadata = ({
     setPrevDatasetId(datasetId)
     if (hasPendingManageMetadataOpen(datasetId)) setIsShowEditModal(true)
   }
-  const showEditModal = useCallback(() => setIsShowEditModal(true), [])
-  const hideEditModal = useCallback(() => setIsShowEditModal(false), [])
+  const showEditModal = () => setIsShowEditModal(true)
+  const hideEditModal = () => setIsShowEditModal(false)
   useEffect(() => {
     consumeManageMetadataOpen(datasetId)
   }, [datasetId])
@@ -37,45 +37,36 @@ const useEditDatasetMetadata = ({
     consoleQuery.datasets.byDatasetId.metadata.post.mutationOptions(),
   )
   const { checkName } = useCheckMetadataName()
-  const handleAddMetaData = useCallback(
-    async (payload: BuiltInMetadataItem) => {
-      const errorMsg = checkName(payload.name).errorMsg
-      if (errorMsg) {
-        toast.error(errorMsg)
-        return Promise.reject(new Error(errorMsg))
-      }
-      await createMetaData({ params: { dataset_id: datasetId }, body: payload })
-    },
-    [checkName, createMetaData, datasetId],
-  )
+  const handleAddMetaData = async (payload: BuiltInMetadataItem) => {
+    const errorMsg = checkName(payload.name).errorMsg
+    if (errorMsg) {
+      toast.error(errorMsg)
+      return Promise.reject(new Error(errorMsg))
+    }
+    await createMetaData({ params: { dataset_id: datasetId }, body: payload })
+  }
   const { mutateAsync: renameMetaData } = useMutation(
     consoleQuery.datasets.byDatasetId.metadata.byMetadataId.patch.mutationOptions(),
   )
-  const handleRename = useCallback(
-    async (payload: MetadataItemWithValueLength) => {
-      const errorMsg = checkName(payload.name).errorMsg
-      if (errorMsg) {
-        toast.error(errorMsg)
-        return Promise.reject(new Error(errorMsg))
-      }
-      await renameMetaData({
-        params: { dataset_id: datasetId, metadata_id: payload.id },
-        body: { name: payload.name },
-      })
-      onUpdateDocList()
-    },
-    [checkName, renameMetaData, datasetId, onUpdateDocList],
-  )
+  const handleRename = async (payload: MetadataItemWithValueLength) => {
+    const errorMsg = checkName(payload.name).errorMsg
+    if (errorMsg) {
+      toast.error(errorMsg)
+      return Promise.reject(new Error(errorMsg))
+    }
+    await renameMetaData({
+      params: { dataset_id: datasetId, metadata_id: payload.id },
+      body: { name: payload.name },
+    })
+    onUpdateDocList()
+  }
   const { mutateAsync: deleteMetaData } = useMutation(
     consoleQuery.datasets.byDatasetId.metadata.byMetadataId.delete.mutationOptions(),
   )
-  const handleDeleteMetaData = useCallback(
-    async (metaDataId: string) => {
-      await deleteMetaData({ params: { dataset_id: datasetId, metadata_id: metaDataId } })
-      onUpdateDocList()
-    },
-    [deleteMetaData, datasetId, onUpdateDocList],
-  )
+  const handleDeleteMetaData = async (metaDataId: string) => {
+    await deleteMetaData({ params: { dataset_id: datasetId, metadata_id: metaDataId } })
+    onUpdateDocList()
+  }
   const { mutateAsync: updateBuiltInStatus } = useMutation(
     consoleQuery.datasets.byDatasetId.metadata.builtIn.byAction.post.mutationOptions(),
   )

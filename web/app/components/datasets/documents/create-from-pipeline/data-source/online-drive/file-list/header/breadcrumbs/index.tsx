@@ -1,5 +1,5 @@
 import { Breadcrumb, BreadcrumbList } from '@langgenius/dify-ui/breadcrumb'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDataSourceStore, useDataSourceStoreWithSelector } from '../../../../store'
 import Bucket from './bucket'
@@ -45,7 +45,7 @@ const Breadcrumbs = ({
     }
   }, [displayBreadcrumbNum, breadcrumbs])
 
-  const handleBackToBucketList = useCallback(() => {
+  const handleBackToBucketList = () => {
     const { setOnlineDriveFileList, setSelectedFileIds, setBreadcrumbs, setPrefix, setBucket } =
       dataSourceStore.getState()
     setOnlineDriveFileList([])
@@ -53,45 +53,42 @@ const Breadcrumbs = ({
     setBucket('')
     setBreadcrumbs([])
     setPrefix([])
-  }, [dataSourceStore])
+  }
 
-  const handleClickBucketName = useCallback(() => {
+  const handleClickBucketName = () => {
     const { setOnlineDriveFileList, setSelectedFileIds, setBreadcrumbs, setPrefix } =
       dataSourceStore.getState()
     setOnlineDriveFileList([])
     setSelectedFileIds([])
     setBreadcrumbs([])
     setPrefix([])
-  }, [dataSourceStore])
+  }
 
-  const handleBackToRoot = useCallback(() => {
+  const handleBackToRoot = () => {
     const { setOnlineDriveFileList, setSelectedFileIds, setBreadcrumbs, setPrefix } =
       dataSourceStore.getState()
     setOnlineDriveFileList([])
     setSelectedFileIds([])
     setBreadcrumbs([])
     setPrefix([])
-  }, [dataSourceStore])
+  }
 
-  const handleClickBreadcrumb = useCallback(
-    (index: number) => {
-      const {
-        breadcrumbs,
-        prefix,
-        setOnlineDriveFileList,
-        setSelectedFileIds,
-        setBreadcrumbs,
-        setPrefix,
-      } = dataSourceStore.getState()
-      const newBreadcrumbs = breadcrumbs.slice(0, index + 1)
-      const newPrefix = prefix.slice(0, index + 1)
-      setOnlineDriveFileList([])
-      setSelectedFileIds([])
-      setBreadcrumbs(newBreadcrumbs)
-      setPrefix(newPrefix)
-    },
-    [dataSourceStore],
-  )
+  const handleClickBreadcrumb = (index: number) => {
+    const {
+      breadcrumbs,
+      prefix,
+      setOnlineDriveFileList,
+      setSelectedFileIds,
+      setBreadcrumbs,
+      setPrefix,
+    } = dataSourceStore.getState()
+    const newBreadcrumbs = breadcrumbs.slice(0, index + 1)
+    const newPrefix = prefix.slice(0, index + 1)
+    setOnlineDriveFileList([])
+    setSelectedFileIds([])
+    setBreadcrumbs(newBreadcrumbs)
+    setPrefix(newPrefix)
+  }
 
   return (
     <div className="flex min-w-0 grow items-center">
@@ -172,4 +169,4 @@ const Breadcrumbs = ({
   )
 }
 
-export default memo(Breadcrumbs)
+export default Breadcrumbs

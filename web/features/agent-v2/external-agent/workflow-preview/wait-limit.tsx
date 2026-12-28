@@ -236,7 +236,7 @@ function WaitLimitNumberField({
             onValueChange={changeValue}
           >
             <NumberFieldGroup>
-              <NumberFieldInput aria-labelledby={labelId} className="ps-3 pe-1" />
+              <NumberFieldInput aria-labelledby={labelId} />
               <NumberFieldUnit>{unit}</NumberFieldUnit>
             </NumberFieldGroup>
           </NumberField>

@@ -2,7 +2,6 @@ import type { VariableAssignerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AddButton from '@/app/components/workflow/nodes/_base/components/add-button'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
@@ -129,4 +128,4 @@ const Panel = ({ id, data }: NodePanelProps<VariableAssignerNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

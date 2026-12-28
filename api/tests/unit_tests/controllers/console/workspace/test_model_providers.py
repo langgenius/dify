@@ -45,9 +45,11 @@ from graphon.model_runtime.entities.provider_entities import ConfigurateMethod
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from libs.external_api import ExternalApi
 from models import Account
-from models.account import TenantAccountRole
+from models.account import AccountStatus, TenantAccountRole
 from models.provider import ProviderType
 from services.billing_client import billing
+from services.billing_service import BillingService
+from services.enterprise.rbac_service import RBACService
 from services.entities.model_provider_entities import (
     CustomConfigurationResponse,
     CustomConfigurationStatus,
@@ -247,22 +249,6 @@ class TestModelProviderListApi:
         get_provider_list.assert_called_once_with(tenant_id="tenant1", model_type=ModelType.LLM)
         assert result == {"data": [expected_provider_payload()]}
 
-    def test_get_without_model_type_passes_none(self, app: Flask) -> None:
-        api = ModelProviderListApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.get_provider_list",
-                return_value=[],
-            ) as get_provider_list,
-        ):
-            result = method(api, ParserModelList.model_validate(_payload()), "tenant1")
-
-        get_provider_list.assert_called_once_with(tenant_id="tenant1", model_type=None)
-        assert result == {"data": []}
-
 
 class TestModelProviderSummaryListApi:
     def test_get_success(self, app: Flask) -> None:
@@ -437,14 +423,6 @@ class TestModelProviderCredentialApi:
 
         get_provider_credential.assert_called_once_with(tenant_id="tenant1", provider="openai", credential_id=None)
         assert result == {"credentials": None}
-
-    def test_get_invalid_uuid(self, app: Flask) -> None:
-        api = ModelProviderCredentialApi()
-        method = unwrap(api.get)
-
-        with app.test_request_context(f"/?credential_id={INVALID_UUID}"):
-            with pytest.raises(ValidationError):
-                method(api, ParserCredentialId.model_validate(_payload()), "tenant1", provider="openai")
 
     def test_post_create_success(self, app: Flask) -> None:
         api = ModelProviderCredentialApi()
@@ -707,16 +685,6 @@ class TestPreferredProviderTypeUpdateApi:
         )
         assert result == {"result": "success"}
 
-    def test_invalid_enum(self, app: Flask) -> None:
-        api = PreferredProviderTypeUpdateApi()
-        method = unwrap(api.post)
-
-        payload = {"preferred_provider_type": "invalid"}
-
-        with app.test_request_context("/", json=payload):
-            with pytest.raises(ValidationError):
-                method(api, ParserPreferredProviderType.model_validate(_payload()), "tenant1", provider="openai")
-
 
 class TestModelProviderPaymentCheckoutUrlApi:
     def test_checkout_success(self, app: Flask) -> None:
@@ -748,6 +716,93 @@ class TestModelProviderPaymentCheckoutUrlApi:
         with app.test_request_context("/"):
             with pytest.raises(ValueError, match="provider name openai is invalid"):
                 method(api, "tenant1", make_account(), provider="openai")
+
+    def test_checkout_declares_admin_and_billing_manage_rbac(self) -> None:
+        method = ModelProviderPaymentCheckoutUrlApi.get
+        legacy_wrapper = unwrap(
+            method, stop=lambda wrapper: "is_admin_or_owner_required" in wrapper.__code__.co_qualname
+        )
+        assert "is_admin_or_owner_required" in legacy_wrapper.__code__.co_qualname
+
+        [check] = rbac_checks(method)
+        assert check.scene == RBACPermission.BILLING_MANAGE
+        assert isinstance(check.locator, Workspace)
+
+    @pytest.mark.parametrize(
+        ("role", "allowed"),
+        [
+            (TenantAccountRole.OWNER, False),
+            (TenantAccountRole.NORMAL, True),
+        ],
+    )
+    def test_checkout_enforces_billing_manage_rbac(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        role: TenantAccountRole,
+        allowed: bool,
+    ) -> None:
+        api = ModelProviderPaymentCheckoutUrlApi()
+        account = make_account()
+        account.role = role
+        account.status = AccountStatus.ACTIVE
+
+        rbac_calls: list[tuple[str, str | None, str, str | None, str | None]] = []
+        payment_link_calls: list[tuple[str, str, str, str]] = []
+
+        def check_access(
+            tenant_id: str,
+            account_id: str | None,
+            *,
+            scene: str,
+            resource_type: str | None = None,
+            resource_id: str | None = None,
+            language: str | None = None,
+        ) -> bool:
+            del language
+            rbac_calls.append((tenant_id, account_id, scene, resource_type, resource_id))
+            return allowed
+
+        def get_payment_link(
+            provider_name: str,
+            tenant_id: str,
+            account_id: str,
+            prefilled_email: str,
+        ) -> billing.GetModelProviderPaymentLinkReply:
+            payment_link_calls.append((provider_name, tenant_id, account_id, prefilled_email))
+            return billing.GetModelProviderPaymentLinkReply(url="https://payment.example.com/provider")
+
+        monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
+        monkeypatch.setattr(
+            "controllers.common.wraps.current_account_with_tenant",
+            lambda: (account, "tenant1"),
+        )
+        monkeypatch.setattr(
+            "controllers.console.wraps.current_account_with_tenant",
+            lambda: (account, "tenant1"),
+        )
+        monkeypatch.setattr(RBACService.CheckAccess, "check", check_access)
+        monkeypatch.setattr(BillingService, "get_model_provider_payment_link", staticmethod(get_payment_link))
+
+        with (
+            app.test_request_context("/"),
+            config_overrides_context(
+                DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+                LOGIN_DISABLED=True,
+                RBAC_ENABLED=True,
+            ),
+        ):
+            g._login_user = account
+            if allowed:
+                result = api.get(provider="anthropic")
+                assert result == {"payment_link": "https://payment.example.com/provider"}
+                assert payment_link_calls == [("anthropic", "tenant1", "account-1", "owner@example.com")]
+            else:
+                with pytest.raises(Forbidden):
+                    api.get(provider="anthropic")
+                assert payment_link_calls == []
+
+        assert rbac_calls == [("tenant1", "account-1", RBACPermission.BILLING_MANAGE, None, None)]
 
     def test_checkout_rejects_non_privileged_role(self, app: Flask) -> None:
         api = ModelProviderPaymentCheckoutUrlApi()

@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import cache
 from http import HTTPStatus
 from typing import override
 from uuid import uuid4
@@ -241,8 +242,30 @@ class _Harness:
             return variable.id
 
 
+@pytest.fixture(scope="module")
+def _draft_variable_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
+    db.init_app(app)
+    login_manager = DifyLoginManager()
+    login_manager.request_loader(load_user_from_request)
+    login_manager.unauthorized_handler(unauthorized_handler)
+    login_manager.init_app(app)
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    for owner in _OWNERS:
+        for resource, route in owner.routes():
+            api.add_resource(resource, route)
+    app.register_blueprint(blueprint)
+    return app
+
+
 @pytest.fixture
-def harness(sqlite_session_factory: sessionmaker[Session]) -> Iterator[_Harness]:
+def harness(
+    _draft_variable_app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[_Harness]:
     with (
         Redis() as redis_client,
         config_overrides_context(
@@ -253,9 +276,10 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> Iterator[_Harness]
             SECRET_KEY="draft-variable-http-test-secret-32-bytes",
         ),
     ):
-        app = Flask(__name__)
-        app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_session_factory.kw["bind"].url))
-        db.init_app(app)
+        app = _draft_variable_app
+        engine = sqlite_session_factory.kw["bind"]
+        monkeypatch.setitem(app.config, "SQLALCHEMY_DATABASE_URI", str(engine.url))
+        monkeypatch.setitem(db._app_engines, app, {None: engine})
         redis = RedisClientWrapper()
         redis.initialize(redis_client)
         services = build_application_services(
@@ -264,18 +288,8 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> Iterator[_Harness]
             initialization_password="",
             redis=redis,
         )
-        app.extensions["application_services"] = services
+        monkeypatch.setitem(app.extensions, "application_services", services)
         bind_account_loader(app, services.accounts.identity.load_user)
-        login_manager = DifyLoginManager()
-        login_manager.request_loader(load_user_from_request)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        login_manager.init_app(app)
-        blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-        api = ExternalApi(blueprint)
-        for owner in _OWNERS:
-            for resource, route in owner.routes():
-                api.add_resource(resource, route)
-        app.register_blueprint(blueprint)
 
         now = naive_utc_now()
         with sqlite_session_factory.begin() as session:
@@ -311,7 +325,6 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> Iterator[_Harness]
             _is_setup_completed.reset_success()
             with app.app_context():
                 db.session.remove()
-                db.engine.dispose()
 
 
 def _every_operation(harness: _Harness, owner: _Owner, owner_id: str) -> list[Callable[[], TestResponse]]:
@@ -757,12 +770,18 @@ class _InMemoryRSAKeyProvider(RSAKeyProvider):
         return self.decrypt_with_decoding(encrypted_text, self.get_decrypt_decoding(tenant_id))
 
 
-def _configure_secret_key_provider(harness: _Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+@cache
+def _cached_rsa_private_key() -> tuple[RSA.RsaKey, str]:
     private_key = RSA.generate(2048)
+    return private_key, private_key.publickey().export_key().decode()
+
+
+def _configure_secret_key_provider(harness: _Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    private_key, public_key = _cached_rsa_private_key()
     with harness.session_factory.begin() as session:
         tenant = session.get(Tenant, harness.tenant_id)
         assert tenant is not None
-        tenant.encrypt_public_key = private_key.publickey().export_key().decode()
+        tenant.encrypt_public_key = public_key
     monkeypatch.setattr(key_provider_manager, "_provider", _InMemoryRSAKeyProvider(private_key))
 
 

@@ -123,7 +123,7 @@ describe('@langgenius/dify-ui/toast', () => {
               right: 200,
               zIndex: 1000,
               width: 20,
-              height: 20,
+              height: 4,
             }}
           />
           <button
@@ -138,11 +138,13 @@ describe('@langgenius/dify-ui/toast', () => {
               height: 20,
             }}
           />
-          <Toaster toastManager={manager} timeout={0} offset={{ top: 120 }} />
+          <Toaster toastManager={manager} timeout={0} />
         </React.Fragment>,
       )
 
-      toast.info('Directional notification')
+      toast.info('Directional notification', {
+        description: 'Swipe toward the top edge to dismiss this notification.',
+      })
 
       const toastDialog = screen.getByRole('dialog', { name: 'Directional notification' })
       await expect.element(toastDialog).toBeInTheDocument()
@@ -383,20 +385,263 @@ describe('@langgenius/dify-ui/toast', () => {
     localToast.dismiss()
   })
 
-  it('should apply custom positioning to the viewport', async () => {
+  it('should anchor to the bottom inline-end edge, stack upward, and avoid intercepting pointers above a collapsed stack', async () => {
     const localManager = createToastManager()
     const localToast = createToast(localManager)
-    const screen = await render(<Toaster toastManager={localManager} offset={{ top: 80 }} />)
+    const screen = await render(
+      <React.Fragment>
+        <style>{'[role="dialog"] { transition: none !important; }'}</style>
+        <button
+          type="button"
+          style={{
+            position: 'fixed',
+            bottom: 0,
+            right: 0,
+            width: 400,
+            height: 300,
+          }}
+        >
+          Underlying action
+        </button>
+        <Toaster toastManager={localManager} side="bottom" timeout={0} />
+      </React.Fragment>,
+    )
 
-    localToast.info('Positioned viewport')
+    localToast.info('Older bottom notification')
+    localToast.info('Newest bottom notification')
 
-    const viewport = screen.getByRole('region', { name: 'Notifications' })
-    await expect.element(screen.getByText('Positioned viewport')).toBeInTheDocument()
-    await vi.waitFor(() => {
-      expect(viewport.element().getBoundingClientRect().top).toBeCloseTo(80, 0)
-    })
+    const newestToast = screen.getByRole('dialog', { name: 'Newest bottom notification' })
+    const olderToast = screen.getByRole('dialog', { name: 'Older bottom notification' })
+    await expect.element(newestToast).toBeInTheDocument()
 
+    const expectedInlineEnd = window.innerWidth >= 640 ? 32 : 16
+    const newestBounds = newestToast.element().getBoundingClientRect()
+    const olderBounds = olderToast.element().getBoundingClientRect()
+    expect(window.innerHeight - newestBounds.bottom).toBeCloseTo(16, 0)
+    expect(window.innerWidth - newestBounds.right).toBeCloseTo(expectedInlineEnd, 0)
+    expect(olderBounds.top).toBeLessThan(newestBounds.top)
+
+    const toastDialogs = Array.from(document.body.querySelectorAll<HTMLElement>('[role="dialog"]'))
+    const stackTop = Math.min(...toastDialogs.map((dialog) => dialog.getBoundingClientRect().top))
+    const elementAboveStack = document.elementFromPoint(
+      newestBounds.left + newestBounds.width / 2,
+      stackTop - 4,
+    )
+    expect(elementAboveStack).toBe(
+      screen.getByRole('button', { name: 'Underlying action' }).element(),
+    )
+
+    await newestToast.hover()
+    await expect.element(olderToast).toHaveAttribute('data-expanded')
+
+    const expandedNewestBounds = newestToast.element().getBoundingClientRect()
+    const expandedOlderBounds = olderToast.element().getBoundingClientRect()
+    expect(expandedOlderBounds.bottom).toBeLessThanOrEqual(expandedNewestBounds.top)
+
+    await userEvent.unhover(document.body)
     localToast.dismiss()
+  })
+
+  it('should reject an upward swipe and dismiss downward from the bottom viewport', async () => {
+    const baseUIAnimationGlobal = globalThis as BaseUIAnimationGlobal
+    const animationState = baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED
+    baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED = false
+    const localManager = createToastManager()
+    const localToast = createToast(localManager)
+
+    try {
+      const screen = await render(
+        <React.Fragment>
+          <style>
+            {`
+            [role="dialog"]:not([data-ending-style]) {
+              transition: none !important;
+            }
+            [role="dialog"][data-ending-style] {
+              transition: opacity 10000s !important;
+            }
+          `}
+          </style>
+          <button
+            type="button"
+            aria-label="Swipe up destination"
+            style={{
+              position: 'fixed',
+              bottom: 360,
+              right: 200,
+              zIndex: 1000,
+              width: 20,
+              height: 20,
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Swipe down destination"
+            style={{
+              position: 'fixed',
+              bottom: 0,
+              right: 200,
+              zIndex: 1000,
+              width: 20,
+              height: 4,
+            }}
+          />
+          <Toaster toastManager={localManager} side="bottom" timeout={0} />
+        </React.Fragment>,
+      )
+
+      localToast.info('Bottom directional notification', {
+        description: 'Swipe toward the bottom edge to dismiss this notification.',
+      })
+
+      const toastDialog = screen.getByRole('dialog', { name: 'Bottom directional notification' })
+      await expect.element(toastDialog).toBeInTheDocument()
+      const toastElement = toastDialog.element()
+      const initialBounds = toastElement.getBoundingClientRect()
+
+      await userEvent.dragAndDrop(toastElement, screen.getByLabelText('Swipe up destination'), {
+        steps: 10,
+      })
+
+      await expect.element(toastDialog).toBeInTheDocument()
+      expect(toastElement).not.toHaveAttribute('data-ending-style')
+      expect(toastElement.getBoundingClientRect().bottom).toBeCloseTo(initialBounds.bottom, 0)
+
+      await userEvent.dragAndDrop(toastElement, screen.getByLabelText('Swipe down destination'), {
+        steps: 10,
+      })
+
+      await vi.waitFor(() => {
+        expect(toastElement).toHaveAttribute('data-ending-style')
+        expect(toastElement).toHaveAttribute('data-swipe-direction', 'down')
+      })
+      expect(toastElement.getBoundingClientRect().top).toBeGreaterThan(initialBounds.bottom)
+    } finally {
+      localToast.dismiss()
+      baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED = animationState
+    }
+  })
+
+  it('should anchor to the bottom inline-end edge and dismiss leftward in RTL when side is bottom', async () => {
+    const baseUIAnimationGlobal = globalThis as BaseUIAnimationGlobal
+    const animationState = baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED
+    baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED = false
+    const localManager = createToastManager()
+    const localToast = createToast(localManager)
+
+    try {
+      const screen = await render(
+        <React.Fragment>
+          <style>
+            {`
+            [role="dialog"]:not([data-ending-style]) {
+              transition: none !important;
+            }
+            [role="dialog"][data-ending-style] {
+              transition: opacity 10000s !important;
+            }
+          `}
+          </style>
+          <button
+            type="button"
+            aria-label="Swipe left destination"
+            style={{
+              position: 'fixed',
+              bottom: 40,
+              left: 0,
+              zIndex: 1000,
+              width: 20,
+              height: 20,
+            }}
+          />
+          <DirectionProvider direction="rtl">
+            <Toaster toastManager={localManager} side="bottom" timeout={0} />
+          </DirectionProvider>
+        </React.Fragment>,
+      )
+
+      localToast.success('تم الحفظ', {
+        description: 'تم تحديث التغييرات بنجاح.',
+      })
+
+      const viewport = screen.getByRole('region', { name: 'Notifications' })
+      const toastDialog = screen.getByRole('dialog', { name: 'تم الحفظ' })
+      await expect.element(toastDialog).toBeInTheDocument()
+
+      const expectedInlineEnd = window.innerWidth >= 640 ? 32 : 16
+      const toastElement = toastDialog.element()
+      const initialBounds = toastElement.getBoundingClientRect()
+      expect(viewport.element()).toHaveAttribute('dir', 'rtl')
+      expect(initialBounds.left).toBeCloseTo(expectedInlineEnd, 0)
+      expect(window.innerHeight - initialBounds.bottom).toBeCloseTo(16, 0)
+
+      await userEvent.dragAndDrop(toastElement, screen.getByLabelText('Swipe left destination'), {
+        steps: 10,
+      })
+
+      await vi.waitFor(() => {
+        expect(toastElement).toHaveAttribute('data-ending-style')
+        expect(toastElement).toHaveAttribute('data-swipe-direction', 'left')
+      })
+      expect(toastElement.getBoundingClientRect().right).toBeLessThan(initialBounds.left)
+      await userEvent.unhover(document.body)
+    } finally {
+      localToast.dismiss()
+      baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED = animationState
+    }
+  })
+
+  it('should slide a dismissed bottom toast downward while fading a limited toast out in place', async () => {
+    const baseUIAnimationGlobal = globalThis as BaseUIAnimationGlobal
+    const animationState = baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED
+    baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED = false
+    const localManager = createToastManager()
+    const localToast = createToast(localManager)
+
+    try {
+      const screen = await render(
+        <React.Fragment>
+          <style>
+            {`
+            [role="dialog"]:not([data-ending-style]) {
+              transition: none !important;
+            }
+            [role="dialog"][data-ending-style] {
+              transition: opacity 10000s !important;
+            }
+          `}
+          </style>
+          <Toaster toastManager={localManager} side="bottom" limit={1} timeout={0} />
+        </React.Fragment>,
+      )
+
+      const limitedId = localToast.info('Overflow toast')
+      const frontId = localToast.info('Visible bottom toast')
+
+      const frontDialog = screen.getByRole('dialog', { name: 'Visible bottom toast' })
+      await expect.element(frontDialog).toBeInTheDocument()
+      const limitedElement = document.body.querySelector<HTMLElement>('[data-limited]')
+      expect(limitedElement).not.toBeNull()
+
+      const frontElement = frontDialog.element()
+      const initialFrontBounds = frontElement.getBoundingClientRect()
+      const initialLimitedBounds = limitedElement!.getBoundingClientRect()
+
+      localToast.dismiss(limitedId)
+      await vi.waitFor(() => {
+        expect(limitedElement).toHaveAttribute('data-ending-style')
+      })
+      expect(limitedElement!.getBoundingClientRect().top).toBeCloseTo(initialLimitedBounds.top, 0)
+
+      localToast.dismiss(frontId)
+      await vi.waitFor(() => {
+        expect(frontElement).toHaveAttribute('data-ending-style')
+      })
+      expect(frontElement.getBoundingClientRect().top).toBeGreaterThan(initialFrontBounds.bottom)
+    } finally {
+      localToast.dismiss()
+      baseUIAnimationGlobal.BASE_UI_ANIMATIONS_DISABLED = animationState
+    }
   })
 
   it('should mark overflow toasts as limited when the stack exceeds the configured limit', async () => {

@@ -1,21 +1,18 @@
-import type { InvalidateOptions } from '@tanstack/react-query'
-import type { ApiKeyModalDataSource } from '../authorize/api-key-modal'
+import type { ProviderConfigListResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ConnectionActionsDataSource } from '../connections/connection-actions'
 import type { PluginPayload } from '../types'
-import type { FormSchema } from '@/app/components/base/form/types'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { consoleQuery } from '@/service/console'
 import { CredentialTypeEnum } from '../types'
 
 type WorkspaceConnectionOperationsProps = {
   pluginPayload: PluginPayload
   canApiKey: boolean
-  onUpdate: (options?: InvalidateOptions) => void | Promise<void>
+  onUpdate: () => void
 }
 
 export const useWorkspaceConnectionOperations = ({
@@ -23,11 +20,10 @@ export const useWorkspaceConnectionOperations = ({
   canApiKey,
   onUpdate,
 }: WorkspaceConnectionOperationsProps): {
-  apiKey: ApiKeyModalDataSource
+  apiKeySchema: ProviderConfigListResponse
   connectionActions: ConnectionActionsDataSource
 } => {
   const { t } = useTranslation(['common'])
-  const renderI18nObject = useRenderI18nObject()
   const { canUseCredential, canManageCredential } = useCredentialPermissions()
   const providerApi = consoleQuery.workspaces.current.toolProvider.builtin.byProvider
   const params = { provider: pluginPayload.provider }
@@ -36,58 +32,21 @@ export const useWorkspaceConnectionOperations = ({
       input: canApiKey
         ? { params: { ...params, credential_type: CredentialTypeEnum.API_KEY } }
         : skipToken,
+      // The API key dialog shows the failure where the schema is needed.
+      meta: { errorToast: false },
     }),
   )
-  const addCredential = useMutation(providerApi.add.post.mutationOptions())
-  const updateApiKey = useMutation(providerApi.update.post.mutationOptions())
   const renameCredential = useMutation(providerApi.update.post.mutationOptions())
   const setDefaultCredential = useMutation(providerApi.defaultCredential.post.mutationOptions())
   const deleteCredential = useMutation(providerApi.delete.post.mutationOptions())
   // Keep only a successful rename whose separate default-setting request still needs a retry.
   const pendingDefaultRenameRef = useRef<{ id: string; name: string } | undefined>(undefined)
-  const schemas: FormSchema[] = (schema.data ?? []).map((field) => ({
-    ...field,
-    label: field.label ? renderI18nObject(field.label) : field.name,
-    required: !!field.required,
-    help: field.help ? renderI18nObject(field.help) : undefined,
-    placeholder: field.placeholder ? renderI18nObject(field.placeholder) : undefined,
-    scope: field.scope ?? undefined,
-    url: field.url ?? undefined,
-    options: field.options?.map((option) => ({ ...option, label: renderI18nObject(option.label) })),
-  }))
-  const apiKey: ApiKeyModalDataSource = {
-    schemas,
-    isLoading: schema.isLoading,
-    save: async ({ name, credentialId, credentials, visibility }) => {
-      if (credentialId !== undefined) {
-        await updateApiKey.mutateAsync({
-          params,
-          body: { credentials, credential_id: credentialId, name },
-        })
-      } else {
-        const result = await addCredential.mutateAsync({
-          params,
-          body: { credentials, type: CredentialTypeEnum.API_KEY, name, visibility },
-        })
-        try {
-          await onUpdate({ throwOnError: true })
-        } catch {
-          // Creation succeeded. Leave selection unchanged and let the list expose its refresh error.
-          return
-        }
-        if ('id' in result && typeof result.id === 'string' && result.id)
-          return { credentialId: result.id }
-        return
-      }
-      onUpdate()
-    },
-  }
   const canManageConnection: ConnectionActionsDataSource['canManageConnection'] = (credential) =>
     canManageCredential && !credential.from_enterprise && !credential.from_other_member
   return {
-    apiKey,
+    apiKeySchema: schema.data ?? [],
     connectionActions: {
-      apiKey,
+      onApiKeyReplaced: onUpdate,
       canManageConnection,
       canEditConnection: (credential) =>
         canManageConnection(credential) && !credential.not_allowed_to_use,

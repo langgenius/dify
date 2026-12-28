@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowVersion } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { Badge } from '@langgenius/dify-ui/badge'
 import {

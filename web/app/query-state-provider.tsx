@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { QueryStateProvider as UrlStateProvider } from 'nuqs-jotai'
 import { newRagQueryGroups } from '@/features/new-rag/query-groups'

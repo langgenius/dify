@@ -1,5 +1,3 @@
-'use client'
-
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useLayoutEffect } from 'react'

@@ -56,37 +56,6 @@ describe('Dialog wrapper', () => {
         .toHaveAccessibleDescription('Dialog Description')
     })
 
-    it('should apply backdrop props to a nested dialog backdrop', async () => {
-      const screen = await render(
-        <Dialog open>
-          <DialogContent data-testid="parent-dialog">
-            <DialogTitle>Parent dialog</DialogTitle>
-            <Dialog open>
-              <DialogContent
-                backdropProps={{
-                  className: 'bg-transparent',
-                  forceRender: true,
-                  id: 'nested-dialog-backdrop',
-                }}
-              >
-                <DialogTitle>Nested dialog</DialogTitle>
-              </DialogContent>
-            </Dialog>
-          </DialogContent>
-        </Dialog>,
-      )
-
-      const backdrop = document.querySelector('#nested-dialog-backdrop')
-      expect(backdrop).toBeInstanceOf(HTMLElement)
-      expect(getComputedStyle(backdrop as HTMLElement).backgroundColor).toBe('rgba(0, 0, 0, 0)')
-      await expect
-        .element(screen.getByTestId('parent-dialog'))
-        .toHaveAttribute('data-nested-dialog-open')
-      await expect
-        .element(screen.getByRole('dialog', { name: 'Nested dialog' }))
-        .not.toHaveAttribute('id', 'nested-dialog-backdrop')
-    })
-
     it('should render the backdrop of a dialog opened from a non-modal dialog', async () => {
       const screen = await render(
         <Dialog open modal={false}>
@@ -155,7 +124,7 @@ describe('Dialog wrapper', () => {
               <DrawerPopup>
                 <DrawerTitle>Inspector</DrawerTitle>
                 <Dialog open>
-                  <DialogContent backdropProps={{ id: 'nested-dialog-backdrop' }}>
+                  <DialogContent>
                     <DialogTitle>Confirm changes</DialogTitle>
                   </DialogContent>
                 </Dialog>
@@ -166,7 +135,14 @@ describe('Dialog wrapper', () => {
       )
 
       await expect.element(screen.getByRole('dialog', { name: 'Confirm changes' })).toBeVisible()
-      await expect.poll(() => document.querySelector('#nested-dialog-backdrop')).not.toBeNull()
+      // The drawer's viewport is presentational too, so count painted backdrops only.
+      await expect
+        .poll(
+          () =>
+            document.querySelectorAll('[role="presentation"][data-open].bg-background-overlay')
+              .length,
+        )
+        .toBe(1)
     })
 
     it('should render a single backdrop when a modal dialog nests another modal dialog inside a non-modal parent', async () => {
@@ -176,13 +152,10 @@ describe('Dialog wrapper', () => {
             <DialogPopup>
               <DialogTitle>Inspector</DialogTitle>
               <Dialog open>
-                <DialogContent
-                  data-testid="middle-dialog"
-                  backdropProps={{ id: 'middle-backdrop' }}
-                >
+                <DialogContent data-testid="middle-dialog">
                   <DialogTitle>Settings</DialogTitle>
                   <Dialog open>
-                    <DialogContent backdropProps={{ id: 'inner-backdrop' }}>
+                    <DialogContent>
                       <DialogTitle>Confirm reset</DialogTitle>
                     </DialogContent>
                   </Dialog>
@@ -197,8 +170,9 @@ describe('Dialog wrapper', () => {
       await expect
         .element(screen.getByTestId('middle-dialog'))
         .toHaveAttribute('data-nested-dialog-open')
-      await expect.poll(() => document.querySelector('#middle-backdrop')).not.toBeNull()
-      expect(document.querySelector('#inner-backdrop')).toBeNull()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
     })
 
     it('should render the backdrop of a dialog opened from a trap-focus dialog', async () => {
@@ -208,7 +182,7 @@ describe('Dialog wrapper', () => {
             <DialogPopup>
               <DialogTitle>Inspector</DialogTitle>
               <Dialog open>
-                <DialogContent backdropProps={{ id: 'nested-backdrop' }}>
+                <DialogContent>
                   <DialogTitle>Confirm changes</DialogTitle>
                 </DialogContent>
               </Dialog>
@@ -218,7 +192,78 @@ describe('Dialog wrapper', () => {
       )
 
       await expect.element(screen.getByRole('dialog', { name: 'Confirm changes' })).toBeVisible()
-      await expect.poll(() => document.querySelector('#nested-backdrop')).not.toBeNull()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
+    })
+
+    it('should render the backdrop of a dialog opened from a modal DialogPopup', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Settings</DialogTitle>
+              <Dialog open>
+                <DialogContent>
+                  <DialogTitle>Edit member</DialogTitle>
+                </DialogContent>
+              </Dialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Edit member' })).toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
+    })
+
+    it('should render the backdrop of a dialog opened from a modal DialogPopup inside DialogContent', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogContent>
+            <DialogTitle>Settings</DialogTitle>
+            <Dialog open>
+              <DialogPortal>
+                <DialogPopup>
+                  <DialogTitle>Preview</DialogTitle>
+                  <Dialog open>
+                    <DialogContent>
+                      <DialogTitle>Discard changes</DialogTitle>
+                    </DialogContent>
+                  </Dialog>
+                </DialogPopup>
+              </DialogPortal>
+            </Dialog>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Discard changes' })).toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(2)
+    })
+
+    it('should render the backdrop of a dialog opened inside the root of a closed dialog', async () => {
+      const screen = await render(
+        <Dialog>
+          <DialogContent>
+            <DialogTitle>Member details</DialogTitle>
+          </DialogContent>
+          <Dialog open>
+            <DialogContent>
+              <DialogTitle>Remove member</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('dialog', { name: 'Remove member' })).toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
     })
 
     it('should let an explicit forceRender of false keep the nested backdrop hidden', async () => {
@@ -228,9 +273,12 @@ describe('Dialog wrapper', () => {
             <DialogPopup>
               <DialogTitle>Inspector</DialogTitle>
               <Dialog open>
-                <DialogContent backdropProps={{ id: 'nested-backdrop', forceRender: false }}>
-                  <DialogTitle>Confirm changes</DialogTitle>
-                </DialogContent>
+                <DialogPortal>
+                  <DialogBackdrop id="nested-backdrop" forceRender={false} />
+                  <DialogPopup>
+                    <DialogTitle>Confirm changes</DialogTitle>
+                  </DialogPopup>
+                </DialogPortal>
               </Dialog>
             </DialogPopup>
           </DialogPortal>

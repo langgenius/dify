@@ -59,7 +59,7 @@ Invitations SHALL collapse duplicate canonical emails within a batch, reject inv
 - **GIVEN** a batch containing canonically equivalent duplicate emails, an existing member, and a new email
 - **WHEN** an authorized member sends the batch
 - **THEN** canonical duplicates produce a single invitation, unknown emails create a pending account without a personal workspace, and each email is reported as `success` (with an activation link), `already_member`, or `failed`
-- **AND** invitation emails use the recipient's saved locale, falling back to the request locale and then `en-US`
+- **AND** invitation emails select the recipient's saved locale, falling back to the request locale and then `en-US`, and fall back to `en-US` when a non-empty `EMAIL_ENABLED_LOCALES` allowlist excludes the selected locale
 
 #### Scenario: Re-inviting a pending email consumes no extra seat
 

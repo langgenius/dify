@@ -4,8 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedTags } from '@/test/console/tags'
-import { renderWithNuqs } from '@/test/nuqs-testing'
+import { createRouterTestRenderer } from '@/test/navigation'
+import { renderWithNuqs as renderWithNuqsWithoutRouter } from '@/test/nuqs-testing'
 import { RosterToolbar } from '../roster-toolbar'
+
+const renderWithNuqs = createRouterTestRenderer(renderWithNuqsWithoutRouter)
 
 const permissions = vi.hoisted(() => ({ canCreate: true }))
 
@@ -42,12 +45,6 @@ vi.mock('@/features/app-creation/template-dialog', async (importOriginal) => {
     },
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-  }),
-}))
 
 const renderToolbar = ({
   canImport = true,

@@ -4,14 +4,10 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
+import { createTestNavigation } from '@/test/navigation'
 import { CreateFromDSLModalTab, useDSLImport } from '../use-dsl-import'
 
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
-}))
+const navigation = createTestNavigation()
 
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
@@ -95,7 +91,9 @@ const createWrapper = () => {
     },
   })
   return ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <navigation.NavigationProvider>{children}</navigation.NavigationProvider>
+    </QueryClientProvider>
   )
 }
 
@@ -106,7 +104,7 @@ describe('useDSLImport', () => {
     mockImportDSLConfirm.mockReset()
     getDraft.mockReset().mockResolvedValue({ graph: { nodes: [], edges: [] }, hash: 'initial' })
     saveDraft.mockReset()
-    mockPush.mockReset()
+    navigation.router.push.mockReset()
     toastMocks.record.mockReset()
     mockHandleCheckPluginDependencies.mockReset()
   })
@@ -209,7 +207,7 @@ describe('useDSLImport', () => {
           }),
         }),
       )
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
       await act(async () => saved.resolve({ hash: 'saved', updated_at: 1 }))
       await waitFor(() => {
         expect(mockImportDSL).toHaveBeenCalledExactlyOnceWith({
@@ -226,7 +224,7 @@ describe('useDSLImport', () => {
             type: 'success',
           }),
         )
-        expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
+        expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
       })
 
       vi.useRealTimers()
@@ -265,7 +263,9 @@ describe('useDSLImport', () => {
           }),
         )
       })
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline'))
+      await waitFor(() =>
+        expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-789/pipeline'),
+      )
       expect(getDraft).toHaveBeenCalledExactlyOnceWith({ params: { pipeline_id: 'pipeline-456' } })
       expect(saveDraft).not.toHaveBeenCalled()
 
@@ -442,7 +442,9 @@ describe('useDSLImport', () => {
         vi.advanceTimersByTime(400)
       })
 
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline'))
+      await waitFor(() =>
+        expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-789/pipeline'),
+      )
       expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
       expect(getDraft).not.toHaveBeenCalled()
 
@@ -551,7 +553,10 @@ describe('useDSLImport', () => {
   })
 
   describe('onDSLConfirm', () => {
-    it('opens a confirmed import even if the draft reload fails', async () => {
+    it.each([
+      ['draft reload', getDraft],
+      ['plugin check', mockHandleCheckPluginDependencies],
+    ])('opens a confirmed import even if the %s fails', async (_case, failing) => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
 
       // First, trigger pending status to get importId
@@ -567,14 +572,13 @@ describe('useDSLImport', () => {
         pipeline_id: 'pipeline-456',
         dataset_id: 'dataset-789',
       })
-      getDraft.mockRejectedValueOnce(
+      mockHandleCheckPluginDependencies.mockResolvedValue(undefined)
+      failing.mockRejectedValueOnce(
         createHttpError(
           { status: 500, statusText: '', headers: new Headers() },
-          { message: 'Draft unavailable' },
+          { message: 'Service unavailable' },
         ),
       )
-
-      mockHandleCheckPluginDependencies.mockResolvedValue(undefined)
 
       const onSuccess = vi.fn()
 
@@ -612,13 +616,13 @@ describe('useDSLImport', () => {
         expect(getDraft).toHaveBeenCalledExactlyOnceWith({
           params: { pipeline_id: 'pipeline-456' },
         })
-        expect(toastMocks.api.error).toHaveBeenCalledExactlyOnceWith('Draft unavailable')
+        expect(toastMocks.api.error).toHaveBeenCalledExactlyOnceWith('Service unavailable')
         expect(onSuccess).toHaveBeenCalledOnce()
         expect(mockHandleCheckPluginDependencies).toHaveBeenCalledExactlyOnceWith(
           'pipeline-456',
           true,
         )
-        expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
+        expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-789/pipeline')
         expect(result.current.showConfirmModal).toBe(false)
       })
 
@@ -902,7 +906,7 @@ describe('useDSLImport', () => {
 
       expect(result.current.showConfirmModal).toBe(false)
       expect(mockImportDSLConfirm).not.toHaveBeenCalled()
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
 
       vi.useRealTimers()
     })
