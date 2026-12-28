@@ -56,5 +56,7 @@ export type KnowledgeBaseNodeType = CommonNodeType & {
   _embeddingModelList?: ProviderWithModelsResponse[]
   _embeddingProviderModelList?: ModelItem[]
   _rerankModelList?: ProviderWithModelsResponse[]
+  _isEmbeddingModelListPending?: boolean
+  _isRerankModelListPending?: boolean
   summary_index_setting?: SummaryIndexSetting
 }

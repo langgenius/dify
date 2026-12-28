@@ -44,6 +44,8 @@ type KnowledgeBaseValidationPayload = Pick<
   | '_embeddingModelList'
   | '_embeddingProviderModelList'
   | '_rerankModelList'
+  | '_isEmbeddingModelListPending'
+  | '_isRerankModelListPending'
 > & {
   retrieval_model?: Pick<
     KnowledgeBaseNodeType['retrieval_model'],
@@ -63,6 +65,7 @@ const resolveEmbeddingIssue = (
     embedding_model_provider,
     _embeddingModelList,
     _embeddingProviderModelList,
+    _isEmbeddingModelListPending,
   } = payload
 
   if (!embedding_model || !embedding_model_provider)
@@ -73,6 +76,7 @@ const resolveEmbeddingIssue = (
   )
   const hasProviderScopedModelList =
     !!_embeddingProviderModelList && _embeddingProviderModelList.length > 0
+  if (_isEmbeddingModelListPending && !hasProviderScopedModelList) return null
   const embeddingModelCandidates = hasProviderScopedModelList
     ? _embeddingProviderModelList
     : currentEmbeddingModelProvider?.models
@@ -118,6 +122,7 @@ export const getKnowledgeBaseValidationIssue = (
     retrieval_model,
     index_chunk_variable_selector,
     _rerankModelList,
+    _isRerankModelListPending,
   } = payload
 
   const { search_method, reranking_enable, reranking_model } = retrieval_model || {}
@@ -144,6 +149,8 @@ export const getKnowledgeBaseValidationIssue = (
       !reranking_model.reranking_model_name
     )
       return resolveIssue(KnowledgeBaseValidationIssueCode.rerankingModelRequired)
+
+    if (_isRerankModelListPending) return null
 
     const currentRerankingModelProvider = _rerankModelList?.find(
       (provider) => provider.provider === reranking_model.reranking_provider_name,

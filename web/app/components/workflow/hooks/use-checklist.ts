@@ -573,11 +573,20 @@ export const useChecklist = (
             ? knowledgeBaseProviderModelMap[modelProviderName]
             : undefined,
           _rerankModelList: rerankModelList,
+          _isEmbeddingModelListPending: isKnowledgeBaseEmbeddingPending,
+          _isRerankModelListPending: isKnowledgeBaseRerankPending,
         } as CommonNodeType<KnowledgeBaseNodeType>
       }
       return checkData
     },
-    [datasetsDetail, embeddingModelList, knowledgeBaseProviderModelMap, rerankModelList],
+    [
+      datasetsDetail,
+      embeddingModelList,
+      isKnowledgeBaseEmbeddingPending,
+      isKnowledgeBaseRerankPending,
+      knowledgeBaseProviderModelMap,
+      rerankModelList,
+    ],
   )
 
   const { displayItems, testConnections } = useMemo(() => {
@@ -729,17 +738,7 @@ export const useChecklist = (
               errorMessages.push(t(($) => $['errorMsg.configureModel'], { ns: 'workflow' }))
           }
 
-          const kbNodeData =
-            node!.data.type === BlockEnum.KnowledgeBase
-              ? (node!.data as CommonNodeType<KnowledgeBaseNodeType>)
-              : undefined
-          const skipKnowledgeBaseValidation =
-            !!kbNodeData &&
-            ((kbNodeData.indexing_technique === IndexMethodEnum.QUALIFIED &&
-              isKnowledgeBaseEmbeddingPending) ||
-              (kbNodeData.retrieval_model?.reranking_enable === true &&
-                isKnowledgeBaseRerankPending))
-          if (validator && !skipKnowledgeBaseValidation) {
+          if (validator) {
             const validationError = validator(
               checkData,
               t,
@@ -905,8 +904,6 @@ export const useChecklist = (
     resourceKind,
     contactLookup,
     isModelProvidersPending,
-    isKnowledgeBaseEmbeddingPending,
-    isKnowledgeBaseRerankPending,
   ])
 
   // Test connections belong to Studio. Only workflow errors should block publishing or preview.
@@ -1233,6 +1230,20 @@ export const useChecklistBeforePublish = ({
       }
     }
 
+    const fetchLatestStrategyProviders = async () => {
+      if (!filteredNeeds.hasLegacyAgent) return strategyProviders
+      try {
+        return await queryClient.query(
+          consoleQuery.workspaces.current.agentProviders.get.queryOptions({
+            staleTime: 'static',
+          }),
+        )
+      } catch (error) {
+        reportRequestError(error)
+        return null
+      }
+    }
+
     const [
       embeddingProviderModelMap,
       datasets,
@@ -1243,6 +1254,7 @@ export const useChecklistBeforePublish = ({
       resolvedBuiltInTools,
       resolvedCustomTools,
       resolvedWorkflowTools,
+      resolvedStrategyProviders,
     ] = await Promise.all([
       fetchKnowledgeBaseProviderModelMap(),
       fetchLatestDatasets(),
@@ -1253,6 +1265,7 @@ export const useChecklistBeforePublish = ({
       fetchLatestBuiltInTools(),
       fetchLatestCustomTools(),
       fetchLatestWorkflowTools(),
+      fetchLatestStrategyProviders(),
     ])
 
     if (
@@ -1262,7 +1275,8 @@ export const useChecklistBeforePublish = ({
       resolvedRerankModelList === null ||
       resolvedBuiltInTools === null ||
       resolvedCustomTools === null ||
-      resolvedWorkflowTools === null
+      resolvedWorkflowTools === null ||
+      resolvedStrategyProviders === null
     )
       return false
 
@@ -1365,8 +1379,8 @@ export const useChecklistBeforePublish = ({
         !isExternalAgentWorkflowPreviewData(node!.data)
       ) {
         const data = node!.data as AgentNodeType
-        const isReadyForCheckValid = !!strategyProviders
-        const provider = strategyProviders?.find(
+        const isReadyForCheckValid = !!resolvedStrategyProviders
+        const provider = resolvedStrategyProviders?.find(
           (provider) => provider.declaration.identity.name === data.agent_strategy_provider_name,
         )
         const strategy = provider?.declaration.strategies?.find(
