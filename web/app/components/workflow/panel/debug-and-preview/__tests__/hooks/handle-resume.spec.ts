@@ -1,28 +1,63 @@
-// oxlint-disable-next-line no-restricted-imports -- The SSE boundary fixture uses the transport callback contract; it does not issue HTTP requests.
-import type { IOtherOptions } from '@/service/base'
-import { act } from '@testing-library/react'
+import type { useWorkflowRun } from '../../../../hooks/use-workflow-run'
+import type { Shape as WorkflowStoreShape } from '@/app/components/workflow/store/workflow'
+import type { NodeWithVar, VarInInspect } from '@/types/workflow'
+import { useQuery } from '@tanstack/react-query'
+import { act, waitFor } from '@testing-library/react'
+import { useLayoutEffect } from 'react'
+import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import {
   baseRunningData,
   renderWorkflowFlowHook as renderHook,
 } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { useSetWorkflowVarsWithValue as useFetchWorkflowInspectVars } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
+import {
+  BlockEnum,
+  NodeRunningStatus,
+  VarType,
+  WorkflowRunningStatus,
+} from '@/app/components/workflow/types'
+import { consoleQuery } from '@/service/console'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { seedToolProviders } from '@/test/console/tool-providers'
 import { useChat } from '../../hooks'
 
-const mockHandleRun = vi.fn()
+type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
+type RunCallbacks = NonNullable<Parameters<HandleRun>[1]>
+type ResumeCallbacks = Parameters<ReturnType<typeof useChat>['handleResume']>[2]
+
+const { fetchAllInspectVars, fetchLastRun, mockSubmitHumanInputForm } = vi.hoisted(() => ({
+  fetchAllInspectVars: vi.fn(),
+  fetchLastRun: vi.fn(),
+  mockSubmitHumanInputForm: vi.fn(),
+}))
+const mockHandleRun = vi.fn<HandleRun>()
 const mockNotify = vi.fn()
-const mockFetchInspectVars = vi.fn()
-const mockInvalidAllLastRun = vi.fn()
-const mockSubmitHumanInputForm = vi.fn()
-const mockSseGet = vi.fn()
-vi.mock('@/service/base', () => ({
-  sseGet: (...args: unknown[]) => mockSseGet(...args),
+const mockStreamEvents = vi.fn()
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: (...args: unknown[]) => mockStreamEvents(...args),
 }))
 
-vi.mock('@/service/use-workflow', () => ({
-  useInvalidateAllLastRun: () => mockInvalidAllLastRun,
+// Tags each resume request with its run id; workflow-events.spec covers the request itself.
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: (workflowRunId: string) => ({ workflowRunId }),
 }))
 
-vi.mock('@/service/workflow', () => ({
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get': (...args: unknown[]) =>
+        fetchLastRun(...args),
+    }),
+  }
+})
+
+vi.mock('@/service/workflow', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/workflow')>()),
+  fetchAllInspectVars: (...args: unknown[]) => fetchAllInspectVars(...args),
   submitHumanInputForm: (...args: unknown[]) => mockSubmitHumanInputForm(...args),
 }))
 
@@ -35,43 +70,137 @@ vi.mock('@/app/notifications', () => ({
   },
 }))
 
-vi.mock('../../../../hooks/use-workflow-run', () => ({
-  useWorkflowRun: () => ({ handleRun: mockHandleRun }),
-}))
-
-vi.mock('../../../../hooks/use-set-workflow-vars-with-value', () => ({
-  useSetWorkflowVarsWithValue: () => ({ fetchInspectVars: mockFetchInspectVars }),
-}))
-
 // Protocol fixtures supply the fields relevant to each stream transition.
 type EventFixture<T> = T extends object ? { [K in keyof T]?: EventFixture<T[K]> } : T
 type SSECallbacks = {
-  [K in keyof IOtherOptions]-?: NonNullable<IOtherOptions[K]> extends (...args: infer A) => infer R
+  [K in keyof RunCallbacks]-?: NonNullable<RunCallbacks[K]> extends (...args: infer A) => infer R
     ? (...args: { [I in keyof A]: EventFixture<A[I]> }) => R
     : never
+}
+
+const inspectNode = createNode({
+  id: 'node-1',
+  data: {
+    type: BlockEnum.Code,
+    title: 'Code',
+    outputs: { answer: { type: VarType.string } },
+    _runningStatus: NodeRunningStatus.Succeeded,
+  },
+})
+
+const inspectVar: VarInInspect = {
+  id: 'var-1',
+  type: 'node',
+  name: 'answer',
+  description: 'Answer',
+  selector: ['node-1', 'answer'],
+  value_type: VarType.string,
+  value: 'after-resume',
+  edited: false,
+  visible: true,
+  is_truncated: false,
+  full_content: null,
+}
+
+const previousInspectVar: VarInInspect = { ...inspectVar, value: 'before-resume' }
+const previousInspectorState: NodeWithVar[] = [
+  {
+    nodeId: 'node-1',
+    nodePayload: inspectNode.data,
+    nodeType: inspectNode.data.type,
+    title: inspectNode.data.title,
+    vars: [previousInspectVar],
+    isSingRunRunning: false,
+    isValueFetched: true,
+  },
+]
+
+type FetchInspectVars = ReturnType<typeof useFetchWorkflowInspectVars>['fetchInspectVars']
+
+function useChatWithRealInspector(
+  config: Parameters<typeof useChat>[0],
+  registerFetchInspectVars: (fetchInspectVars: FetchInspectVars) => void,
+) {
+  const { fetchInspectVars } = useFetchWorkflowInspectVars()
+  useQuery({
+    ...consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions({
+      input: { params: { app_id: 'app-1', node_id: 'node-1' } },
+    }),
+    staleTime: Infinity,
+  })
+  useLayoutEffect(() => {
+    registerFetchInspectVars(fetchInspectVars)
+  }, [fetchInspectVars, registerFetchInspectVars])
+  return useChat(config)
 }
 
 describe('useChat – handleResume', () => {
   let capturedResumeOptions: SSECallbacks
 
   beforeEach(() => {
-    vi.clearAllMocks()
     mockHandleRun.mockReset()
-    mockSseGet.mockReset()
+    mockStreamEvents.mockReset()
+    mockNotify.mockReset()
+    mockSubmitHumanInputForm.mockReset()
+    fetchAllInspectVars
+      .mockReset()
+      .mockResolvedValueOnce([previousInspectVar])
+      .mockResolvedValue([inspectVar])
+    fetchLastRun
+      .mockReset()
+      .mockResolvedValueOnce({ id: 'last-run-before', status: 'succeeded' })
+      .mockResolvedValue({ id: 'last-run-after', status: 'succeeded' })
   })
 
-  async function setupResumeWithTree() {
+  function renderChat(
+    config: Parameters<typeof useChat>[0] = {},
+    initialStoreState: Partial<WorkflowStoreShape> = {},
+  ) {
+    let realFetchInspectVars: FetchInspectVars = async () => undefined
+    const fetchInspectVars: FetchInspectVars = (params) => realFetchInspectVars(params)
+    const registerFetchInspectVars = (nextFetchInspectVars: FetchInspectVars) => {
+      realFetchInspectVars = nextFetchInspectVars
+    }
+    const { queryClient } = createConsoleQueryWrapper()
+    seedToolProviders(queryClient, {
+      builtInTools: [],
+      customTools: [],
+      workflowTools: [],
+      mcpTools: [],
+    })
+    queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+    const lastRunKey =
+      consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get.queryKey({
+        input: { params: { app_id: 'app-1', node_id: 'node-1' } },
+      })
+    queryClient.setQueryData(lastRunKey, { id: 'last-run-initial', status: 'succeeded' })
+
+    return {
+      ...renderHook(() => useChatWithRealInspector(config, registerFetchInspectVars), {
+        resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+        nodes: [inspectNode],
+        queryClient,
+        initialStoreState: { nodesWithInspectVars: previousInspectorState, ...initialStoreState },
+        hooksStoreProps: { handleRun: mockHandleRun, fetchInspectVars },
+      }),
+      lastRunKey,
+      queryClient,
+    }
+  }
+
+  async function runInitialSendBeforeResume(
+    config: Parameters<typeof useChat>[0] = {},
+    initialStoreState: Partial<WorkflowStoreShape> = {},
+  ) {
     let sendCallbacks: SSECallbacks
     mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
       sendCallbacks = callbacks as SSECallbacks
     })
-    mockSseGet.mockImplementation((_url: unknown, _opts: unknown, options: IOtherOptions) => {
+    mockStreamEvents.mockImplementation((_request: unknown, options: RunCallbacks) => {
       capturedResumeOptions = options as SSECallbacks
     })
 
-    const hook = renderHook(() => useChat({}), {
-      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
-    })
+    const hook = renderChat(config, initialStoreState)
 
     act(() => {
       hook.result.current.handleSend({ query: 'test' }, {})
@@ -90,80 +219,86 @@ describe('useChat – handleResume', () => {
       await sendCallbacks.onCompleted(false)
     })
 
+    return hook
+  }
+
+  async function setupResumeWithTree(
+    config: Parameters<typeof useChat>[0] = {},
+    initialStoreState: Partial<WorkflowStoreShape> = {},
+    resumeCallbacks: ResumeCallbacks = {},
+  ) {
+    const hook = await runInitialSendBeforeResume(config, initialStoreState)
+
+    await waitFor(() => expect(fetchAllInspectVars).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(hook.queryClient.getQueryData(hook.lastRunKey)).toEqual({
+        id: 'last-run-before',
+        status: 'succeeded',
+      }),
+    )
+
     act(() => {
-      hook.result.current.handleResume('msg-resume', 'wfr-1', {})
+      hook.result.current.handleResume('msg-resume', 'wfr-1', resumeCallbacks)
     })
 
     return hook
   }
 
-  it('should call sseGet with the correct URL', () => {
-    const { result } = renderHook(() => useChat({}), {
-      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+  async function setupPausedResumeWithTree(
+    config: Parameters<typeof useChat>[0] = {},
+    initialStoreState: Partial<WorkflowStoreShape> = {},
+    resumeCallbacks: ResumeCallbacks = {},
+  ) {
+    const hook = await runInitialSendBeforeResume(config, initialStoreState)
+
+    act(() => {
+      hook.result.current.handleResume('msg-resume', 'wfr-1', resumeCallbacks)
     })
+
+    return hook
+  }
+
+  it('should resume the events of the given workflow run', () => {
+    const { result } = renderChat()
 
     act(() => {
       result.current.handleResume('msg-1', 'wfr-1', {})
     })
 
-    expect(mockSseGet).toHaveBeenCalledWith(
-      '/workflow/wfr-1/events?include_state_snapshot=true&continue_on_pause=true',
-      {},
-      expect.any(Object),
-    )
+    expect(mockStreamEvents).toHaveBeenCalledWith({ workflowRunId: 'wfr-1' }, expect.any(Object))
   })
 
   it('should abort previous SSE connection when handleResume is called again', () => {
-    const mockAbortCtrl = new AbortController()
-    mockSseGet.mockImplementation((_url: unknown, _opts: unknown, options: IOtherOptions) => {
-      options.getAbortController!(mockAbortCtrl)
-    })
-
-    const { result } = renderHook(() => useChat({}), {
-      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
-    })
+    const { result } = renderChat()
 
     act(() => {
       result.current.handleResume('msg-1', 'wfr-1', {})
     })
 
-    mockSseGet.mockImplementation((_url: unknown, _opts: unknown, options: IOtherOptions) => {
-      options.getAbortController!(new AbortController())
-    })
+    const previous: RunCallbacks = mockStreamEvents.mock.lastCall![1]
+    expect(previous.ownerSignal?.aborted).toBe(false)
 
     act(() => {
       result.current.handleResume('msg-1', 'wfr-2', {})
     })
 
-    expect(mockAbortCtrl.signal.aborted).toBe(true)
+    expect(previous.ownerSignal?.aborted).toBe(true)
   })
 
-  it('should abort previous workflowEventsAbortController before sseGet', () => {
-    const abortController = new AbortController()
-    let sendCallbacks: SSECallbacks
-    mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
-      sendCallbacks = callbacks as SSECallbacks
-    })
-
-    const { result } = renderHook(() => useChat({}), {
-      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
-    })
+  it('retires the initial response before resuming a sibling', () => {
+    const { result } = renderChat()
 
     act(() => {
       result.current.handleSend({ query: 'test' }, {})
     })
 
-    act(() => {
-      sendCallbacks.getAbortController(abortController)
-    })
-
-    mockSseGet.mockImplementation(() => {})
+    const previous = mockHandleRun.mock.lastCall?.[1]?.ownerSignal
 
     act(() => {
       result.current.handleResume('msg-1', 'wfr-1', {})
     })
 
-    expect(abortController.signal.aborted).toBe(true)
+    expect(previous?.aborted).toBe(true)
   })
 
   describe('onWorkflowStarted', () => {
@@ -172,13 +307,11 @@ describe('useChat – handleResume', () => {
       mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
         sendCallbacks = callbacks as SSECallbacks
       })
-      mockSseGet.mockImplementation((_url: unknown, _opts: unknown, options: IOtherOptions) => {
+      mockStreamEvents.mockImplementation((_request: unknown, options: RunCallbacks) => {
         capturedResumeOptions = options as SSECallbacks
       })
 
-      const hook = renderHook(() => useChat({}), {
-        resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
-      })
+      const hook = renderChat()
 
       act(() => {
         hook.result.current.handleSend({ query: 'test' }, {})
@@ -331,77 +464,78 @@ describe('useChat – handleResume', () => {
   })
 
   describe('onCompleted', () => {
-    it('should set isResponding to false', async () => {
-      const { result } = await setupResumeWithTree()
+    it('refreshes inspector and last-run data after a successful resumed workflow', async () => {
+      const { lastRunKey, queryClient, result, store } = await setupResumeWithTree()
       act(() =>
         capturedResumeOptions.onWorkflowStarted({ workflow_run_id: 'wfr-1', task_id: 'task-1' }),
       )
       expect(result.current.isResponding).toBe(true)
-      mockFetchInspectVars.mockClear()
-      mockInvalidAllLastRun.mockClear()
+      expect(store.getState().nodesWithInspectVars[0]?.vars[0]?.value).toBe('before-resume')
+      expect(queryClient.getQueryData(lastRunKey)).toEqual({
+        id: 'last-run-before',
+        status: 'succeeded',
+      })
+
       await act(async () => {
         await capturedResumeOptions.onCompleted(false)
       })
+
       expect(result.current.isResponding).toBe(false)
-      expect(mockFetchInspectVars).toHaveBeenCalledExactlyOnceWith({})
-      expect(mockInvalidAllLastRun).toHaveBeenCalledTimes(1)
+      await waitFor(() =>
+        expect(store.getState().nodesWithInspectVars[0]?.vars[0]?.value).toBe('after-resume'),
+      )
+      await waitFor(() =>
+        expect(queryClient.getQueryData(lastRunKey)).toEqual({
+          id: 'last-run-after',
+          status: 'succeeded',
+        }),
+      )
     })
 
-    it('should not call fetchInspectVars when paused', async () => {
-      const { store } = await setupResumeWithTree()
-      store.setState({
-        workflowRunningData: baseRunningData({ result: { status: WorkflowRunningStatus.Paused } }),
-      })
-      mockFetchInspectVars.mockClear()
-      await act(async () => {
-        await capturedResumeOptions.onCompleted(false)
-      })
-      expect(mockFetchInspectVars).not.toHaveBeenCalled()
-    })
-
-    it('should still call fetchInspectVars on error but skip suggested questions', async () => {
-      const mockGetSuggested = vi.fn().mockResolvedValue({ data: ['s1'] })
-      let sendCallbacks: SSECallbacks
-      mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
-        sendCallbacks = callbacks as SSECallbacks
-      })
-      mockSseGet.mockImplementation((_url: unknown, _opts: unknown, options: IOtherOptions) => {
-        capturedResumeOptions = options as SSECallbacks
-      })
-
-      const hook = renderHook(
-        () => useChat({ suggested_questions_after_answer: { enabled: true } }),
-        { resource: { kind: 'app', appId: 'app-1', mode: 'workflow' } },
+    it('preserves inspector and last-run data when the workflow remains paused', async () => {
+      const { lastRunKey, queryClient, store } = await setupPausedResumeWithTree(
+        {},
+        {
+          workflowRunningData: baseRunningData({
+            result: { status: WorkflowRunningStatus.Paused },
+          }),
+        },
       )
 
-      act(() => {
-        hook.result.current.handleSend({ query: 'test' }, {})
-      })
-      act(() => {
-        sendCallbacks.onWorkflowStarted({
-          workflow_run_id: 'wfr-1',
-          task_id: 'task-1',
-          conversation_id: undefined,
-          message_id: 'msg-resume',
-        })
-      })
       await act(async () => {
-        await sendCallbacks.onCompleted(false)
+        await capturedResumeOptions.onCompleted(false)
       })
-      mockFetchInspectVars.mockClear()
-      mockInvalidAllLastRun.mockClear()
 
-      act(() => {
-        hook.result.current.handleResume('msg-resume', 'wfr-1', {
-          onGetSuggestedQuestions: mockGetSuggested,
-        })
+      expect(store.getState().nodesWithInspectVars).toEqual(previousInspectorState)
+      expect(queryClient.getQueryData(lastRunKey)).toEqual({
+        id: 'last-run-initial',
+        status: 'succeeded',
       })
+      expect(fetchAllInspectVars).not.toHaveBeenCalled()
+      expect(fetchLastRun).not.toHaveBeenCalled()
+    })
+
+    it('refreshes inspector and last-run data on error but skips suggested questions', async () => {
+      const mockGetSuggested = vi.fn().mockResolvedValue({ data: ['s1'] })
+      const { lastRunKey, queryClient, store } = await setupResumeWithTree(
+        { suggested_questions_after_answer: { enabled: true } },
+        {},
+        { onGetSuggestedQuestions: mockGetSuggested },
+      )
+
       await act(async () => {
         await capturedResumeOptions.onCompleted(true)
       })
 
-      expect(mockFetchInspectVars).toHaveBeenCalledWith({})
-      expect(mockInvalidAllLastRun).toHaveBeenCalled()
+      await waitFor(() =>
+        expect(store.getState().nodesWithInspectVars[0]?.vars[0]?.value).toBe('after-resume'),
+      )
+      await waitFor(() =>
+        expect(queryClient.getQueryData(lastRunKey)).toEqual({
+          id: 'last-run-after',
+          status: 'succeeded',
+        }),
+      )
       expect(mockGetSuggested).not.toHaveBeenCalled()
     })
 
@@ -412,41 +546,11 @@ describe('useChat – handleResume', () => {
           onCancel(vi.fn())
           return Promise.resolve({ data: ['s1'] })
         })
-      let sendCallbacks: SSECallbacks
-      mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
-        sendCallbacks = callbacks as SSECallbacks
-      })
-      mockSseGet.mockImplementation((_url: unknown, _opts: unknown, options: IOtherOptions) => {
-        capturedResumeOptions = options as SSECallbacks
-      })
-
-      const hook = renderHook(
-        () => useChat({ suggested_questions_after_answer: { enabled: true } }),
-        { resource: { kind: 'app', appId: 'app-1', mode: 'workflow' } },
+      const hook = await setupResumeWithTree(
+        { suggested_questions_after_answer: { enabled: true } },
+        {},
+        { onGetSuggestedQuestions: mockGetSuggested },
       )
-
-      act(() => {
-        hook.result.current.handleSend({ query: 'test' }, {})
-      })
-
-      act(() => {
-        sendCallbacks.onWorkflowStarted({
-          workflow_run_id: 'wfr-1',
-          task_id: 'task-1',
-          conversation_id: undefined,
-          message_id: 'msg-resume',
-        })
-      })
-
-      await act(async () => {
-        await sendCallbacks.onCompleted(false)
-      })
-
-      act(() => {
-        hook.result.current.handleResume('msg-resume', 'wfr-1', {
-          onGetSuggestedQuestions: mockGetSuggested,
-        })
-      })
 
       await act(async () => {
         await capturedResumeOptions.onCompleted(false)
@@ -458,41 +562,11 @@ describe('useChat – handleResume', () => {
 
     it('should set suggestedQuestions to empty on fetch error', async () => {
       const mockGetSuggested = vi.fn().mockRejectedValue(new Error('fail'))
-      let sendCallbacks: SSECallbacks
-      mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
-        sendCallbacks = callbacks as SSECallbacks
-      })
-      mockSseGet.mockImplementation((_url: unknown, _opts: unknown, options: IOtherOptions) => {
-        capturedResumeOptions = options as SSECallbacks
-      })
-
-      const hook = renderHook(
-        () => useChat({ suggested_questions_after_answer: { enabled: true } }),
-        { resource: { kind: 'app', appId: 'app-1', mode: 'workflow' } },
+      const hook = await setupResumeWithTree(
+        { suggested_questions_after_answer: { enabled: true } },
+        {},
+        { onGetSuggestedQuestions: mockGetSuggested },
       )
-
-      act(() => {
-        hook.result.current.handleSend({ query: 'test' }, {})
-      })
-
-      act(() => {
-        sendCallbacks.onWorkflowStarted({
-          workflow_run_id: 'wfr-1',
-          task_id: 'task-1',
-          conversation_id: undefined,
-          message_id: 'msg-resume',
-        })
-      })
-
-      await act(async () => {
-        await sendCallbacks.onCompleted(false)
-      })
-
-      act(() => {
-        hook.result.current.handleResume('msg-resume', 'wfr-1', {
-          onGetSuggestedQuestions: mockGetSuggested,
-        })
-      })
 
       await act(async () => {
         await capturedResumeOptions.onCompleted(false)
@@ -541,59 +615,33 @@ describe('useChat – handleResume', () => {
     })
   })
 
-  describe('onIterationStart / onIterationFinish', () => {
-    it('should push and update iteration tracing entries', async () => {
+  it.each([
+    [BlockEnum.Iteration, 'onIterationStart', 'onIterationFinish'],
+    [BlockEnum.Loop, 'onLoopStart', 'onLoopFinish'],
+  ] as const)(
+    'merges the %s snapshot into the live container trace',
+    async (nodeType, start, finish) => {
       const { result } = await setupResumeWithTree()
+      const container = { id: 'container', node_id: 'container', node_type: nodeType }
+      const traces = () =>
+        result.current.chatList.find((item) => item.id === 'msg-resume')!.workflowProcess!.tracing
 
       act(() => {
-        capturedResumeOptions.onIterationStart({
-          data: { id: 'iter-r1', node_id: 'n-iter-r' },
+        capturedResumeOptions[start]({ data: container })
+        capturedResumeOptions.onNodeStarted({ data: { ...container, id: 'container-execution' } })
+      })
+
+      expect(traces()).toMatchObject([{ id: 'container', status: NodeRunningStatus.Running }])
+
+      act(() => {
+        capturedResumeOptions[finish]({
+          data: { ...container, status: NodeRunningStatus.Succeeded },
         })
       })
 
-      let answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      expect(answer!.workflowProcess!.tracing).toHaveLength(1)
-      expect(answer!.workflowProcess!.tracing[0]!.id).toBe('iter-r1')
-      expect(answer!.workflowProcess!.tracing[0]!.status).toBe('running')
-
-      act(() => {
-        capturedResumeOptions.onIterationFinish({
-          data: { id: 'iter-r1', node_id: 'n-iter-r', execution_metadata: {} },
-        })
-      })
-
-      answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      expect(answer!.workflowProcess!.tracing).toHaveLength(1)
-      expect(answer!.workflowProcess!.tracing[0]!.status).toBe('succeeded')
-    })
-  })
-
-  describe('onLoopStart / onLoopFinish', () => {
-    it('should push and update loop tracing entries', async () => {
-      const { result } = await setupResumeWithTree()
-
-      act(() => {
-        capturedResumeOptions.onLoopStart({
-          data: { id: 'loop-r1', node_id: 'n-loop-r' },
-        })
-      })
-
-      let answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      expect(answer!.workflowProcess!.tracing).toHaveLength(1)
-      expect(answer!.workflowProcess!.tracing[0]!.id).toBe('loop-r1')
-      expect(answer!.workflowProcess!.tracing[0]!.status).toBe('running')
-
-      act(() => {
-        capturedResumeOptions.onLoopFinish({
-          data: { id: 'loop-r1', node_id: 'n-loop-r', execution_metadata: {} },
-        })
-      })
-
-      answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      expect(answer!.workflowProcess!.tracing).toHaveLength(1)
-      expect(answer!.workflowProcess!.tracing[0]!.status).toBe('succeeded')
-    })
-  })
+      expect(traces()).toMatchObject([{ id: 'container', status: NodeRunningStatus.Succeeded }])
+    },
+  )
 
   describe('onNodeStarted / onNodeFinished', () => {
     it('should add and update node tracing entries', async () => {
@@ -630,27 +678,30 @@ describe('useChat – handleResume', () => {
       expect(finishedTrace!.status).toBe('succeeded')
     })
 
-    it('should skip onNodeStarted when iteration_id is present', async () => {
+    it('restores iteration children and retains the input of each execution', async () => {
       const { result } = await setupResumeWithTree()
+      const child = { id: 'child-1', node_id: 'child', iteration_id: 'container' }
+      const next = { ...child, id: 'child-2' }
 
       act(() => {
-        capturedResumeOptions.onWorkflowStarted({
-          workflow_run_id: 'wfr-2',
-          task_id: 'task-2',
+        capturedResumeOptions.onNodeStarted({ data: child })
+        capturedResumeOptions.onNodeFinished({
+          data: { ...child, status: NodeRunningStatus.Succeeded, inputs: { arg1: 1 } },
         })
-      })
-
-      act(() => {
-        capturedResumeOptions.onNodeStarted({
-          data: { node_id: 'rn-child', id: 'rtrace-child', iteration_id: 'iter-parent' },
+        capturedResumeOptions.onNodeStarted({ data: next })
+        capturedResumeOptions.onNodeFinished({
+          data: { ...next, status: NodeRunningStatus.Succeeded, inputs: { arg1: 2 } },
         })
       })
 
       const answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      expect(answer!.workflowProcess!.tracing.some((t) => t.node_id === 'rn-child')).toBe(false)
+      expect(answer!.workflowProcess!.tracing).toMatchObject([
+        { id: 'child-1', status: NodeRunningStatus.Succeeded, inputs: { arg1: 1 } },
+        { id: 'child-2', status: NodeRunningStatus.Succeeded, inputs: { arg1: 2 } },
+      ])
     })
 
-    it('should update existing node in tracing on onNodeStarted', async () => {
+    it('updates the existing trace for a replayed execution', async () => {
       const { result } = await setupResumeWithTree()
 
       act(() => {
@@ -668,18 +719,19 @@ describe('useChat – handleResume', () => {
 
       act(() => {
         capturedResumeOptions.onNodeStarted({
-          data: { node_id: 'rn-1', id: 'rtrace-1-v2' },
+          data: { node_id: 'rn-1', id: 'rtrace-1', title: 'Replayed node' },
         })
       })
 
       const answer = result.current.chatList.find((item) => item.id === 'msg-resume')
       const matchingTraces = answer!.workflowProcess!.tracing.filter((t) => t.node_id === 'rn-1')
       expect(matchingTraces).toHaveLength(1)
-      expect(matchingTraces[0]!.id).toBe('rtrace-1-v2')
+      expect(matchingTraces[0]!.id).toBe('rtrace-1')
+      expect(matchingTraces[0]!.title).toBe('Replayed node')
       expect(matchingTraces[0]!.status).toBe('running')
     })
 
-    it('should match nodeFinished with parallel_id', async () => {
+    it('finishes the same execution when the snapshot supplies different parallel metadata', async () => {
       const { result } = await setupResumeWithTree()
 
       act(() => {
@@ -701,7 +753,7 @@ describe('useChat – handleResume', () => {
             node_id: 'rn-1',
             id: 'rtrace-1',
             status: 'succeeded',
-            execution_metadata: { parallel_id: 'p1' },
+            execution_metadata: { parallel_id: 'p2' },
           },
         })
       })
@@ -710,7 +762,7 @@ describe('useChat – handleResume', () => {
       const trace = answer!.workflowProcess!.tracing.find((t) => t.id === 'rtrace-1')
       expect(trace).toBeDefined()
       expect(trace!.status).toBe('succeeded')
-      expect(trace!.execution_metadata!.parallel_id).toBe('p1')
+      expect(trace!.execution_metadata!.parallel_id).toBe('p2')
     })
   })
 
@@ -746,7 +798,7 @@ describe('useChat – handleResume', () => {
       ])
     })
 
-    it('should set tracing node to Paused when tracing match is found', async () => {
+    it('pauses the execution associated with a V2 form after resume', async () => {
       const { result } = await setupResumeWithTree()
 
       act(() => {
@@ -758,19 +810,33 @@ describe('useChat – handleResume', () => {
 
       act(() => {
         capturedResumeOptions.onNodeStarted({
-          data: { node_id: 'rn-human', id: 'trace-human' },
+          data: { node_id: 'rn-human', id: 'prior-execution', loop_id: 'loop' },
+        })
+        capturedResumeOptions.onNodeFinished({
+          data: { node_id: 'rn-human', id: 'prior-execution', status: NodeRunningStatus.Succeeded },
+        })
+        capturedResumeOptions.onNodeStarted({
+          data: { node_id: 'rn-human', id: 'trace-human', loop_id: 'loop' },
         })
       })
 
       act(() => {
         capturedResumeOptions.onHumanInputRequired({
-          data: { form_id: 'form-rn-human', node_id: 'rn-human', form_token: 'rt-1' },
+          data: {
+            form_version: '2',
+            form_id: 'form-rn-human',
+            node_execution_id: 'trace-human',
+            node_id: 'rn-human',
+            form_token: 'rt-1',
+          },
         })
       })
 
       const answer = result.current.chatList.find((item) => item.id === 'msg-resume')
-      const trace = answer!.workflowProcess!.tracing.find((t) => t.node_id === 'rn-human')
-      expect(trace!.status).toBe('paused')
+      expect(answer!.workflowProcess!.tracing).toMatchObject([
+        { id: 'prior-execution', status: NodeRunningStatus.Succeeded },
+        { id: 'trace-human', status: NodeRunningStatus.Paused },
+      ])
     })
   })
 
@@ -852,7 +918,7 @@ describe('useChat – handleResume', () => {
   describe('onWorkflowPaused', () => {
     it('should keep the resumable stream and set status to Paused', async () => {
       const { result } = await setupResumeWithTree()
-      const sseGetCallsBefore = mockSseGet.mock.calls.length
+      const streamCallsBefore = mockStreamEvents.mock.calls.length
 
       act(() => {
         capturedResumeOptions.onWorkflowPaused({
@@ -860,7 +926,7 @@ describe('useChat – handleResume', () => {
         })
       })
 
-      expect(mockSseGet.mock.calls.length).toBe(sseGetCallsBefore)
+      expect(mockStreamEvents.mock.calls.length).toBe(streamCallsBefore)
       const answer = result.current.chatList.find((item) => item.id === 'msg-resume')
       expect(answer!.workflowProcess!.status).toBe('paused')
     })

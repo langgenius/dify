@@ -7,6 +7,9 @@
 !dify-agent/README.md
 !dify-agent/src/
 !dify-agent/src/**
+!skills/
+!skills/difyctl/
+!skills/difyctl/**
 **/node_modules/
 **/dist/
 **/.turbo/

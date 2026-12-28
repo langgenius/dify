@@ -1,7 +1,6 @@
 import type { LexicalCommand } from 'lexical'
 import type { ReactNode } from 'react'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { act, renderHook } from '@testing-library/react'
 import {
@@ -13,16 +12,17 @@ import {
 } from 'lexical'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import { VarType } from '@/app/components/workflow/types'
-import { INSERT_CONTEXT_BLOCK_COMMAND } from '../../context-block'
+import { TestLexicalComposer } from '@/test/lexical'
+import { INSERT_CONTEXT_BLOCK_COMMAND } from '../../context-block/commands'
 import { CustomTextNode } from '../../custom-text/node'
-import { INSERT_HISTORY_BLOCK_COMMAND } from '../../history-block'
-import { INSERT_QUERY_BLOCK_COMMAND } from '../../query-block'
-import { INSERT_REQUEST_URL_BLOCK_COMMAND } from '../../request-url-block'
-import { INSERT_VARIABLE_VALUE_BLOCK_COMMAND } from '../../variable-block'
+import { INSERT_HISTORY_BLOCK_COMMAND } from '../../history-block/commands'
+import { INSERT_QUERY_BLOCK_COMMAND } from '../../query-block/commands'
+import { INSERT_REQUEST_URL_BLOCK_COMMAND } from '../../request-url-block/commands'
+import { INSERT_VARIABLE_VALUE_BLOCK_COMMAND } from '../../variable-block/commands'
 import { useExternalToolOptions, useOptions, usePromptOptions, useVariableOptions } from '../hooks'
 
 const wrapper = ({ children }: { children: ReactNode }) => (
-  <LexicalComposer
+  <TestLexicalComposer
     initialConfig={{
       namespace: 'picker-options',
       nodes: [CustomTextNode],
@@ -35,7 +35,7 @@ const wrapper = ({ children }: { children: ReactNode }) => (
     }}
   >
     {children}
-  </LexicalComposer>
+  </TestLexicalComposer>
 )
 
 const available = { show: true, selectable: true }
@@ -87,7 +87,7 @@ describe('prompt picker options', () => {
         COMMAND_PRIORITY_EDITOR,
       ),
     )
-    act(() => result.current.options.forEach((option) => option.onSelectMenuOption()))
+    act(() => result.current.options.forEach((option) => option.onSelect()))
     expect(received).toEqual(['context', 'query', 'url', 'history'])
     unregister.forEach((remove) => remove())
   })
@@ -108,7 +108,7 @@ describe('prompt picker options', () => {
       onQuery,
       COMMAND_PRIORITY_EDITOR,
     )
-    act(() => result.current.options[0]!.onSelectMenuOption())
+    act(() => result.current.options[0]!.onSelect())
     expect(onQuery).not.toHaveBeenCalled()
     remove()
   })
@@ -144,8 +144,8 @@ describe('prompt picker options', () => {
       COMMAND_PRIORITY_EDITOR,
     )
     act(() => {
-      result.current.options.variables[0]!.onSelectMenuOption()
-      result.current.options.tools[0]!.onSelectMenuOption()
+      result.current.options.variables[0]!.onSelect()
+      result.current.options.tools[0]!.onSelect()
     })
     expect(values).toEqual(['{{alpha}}', '{{weather}}'])
     remove()
@@ -153,7 +153,7 @@ describe('prompt picker options', () => {
 
   it('adds an editable variable placeholder with the cursor between its braces', async () => {
     const { result } = renderOptions(() => useVariableOptions({ show: true, variables: [] }))
-    await act(async () => result.current.options[0]!.onSelectMenuOption())
+    await act(async () => result.current.options[0]!.onSelect())
     result.current.editor.getEditorState().read(() => {
       expect($getRoot().getTextContent()).toBe('{{}}')
       const selection = $getSelection()
@@ -171,7 +171,7 @@ describe('prompt picker options', () => {
   ])(
     'filters external tools literally for "$query" and opens the add flow',
     ({ query, expected }) => {
-      const onAddExternalTool = vi.fn()
+      const onAddExternalTool = vi.fn<(insert: (name: string) => void) => void>()
       const { result } = renderOptions(() =>
         useExternalToolOptions({ show: true, externalTools: tools, onAddExternalTool }, query),
       )
@@ -179,8 +179,14 @@ describe('prompt picker options', () => {
         ...expected,
         'common.promptEditor.variable.modal.addTool',
       ])
-      act(() => result.current.options.at(-1)!.onSelectMenuOption())
-      expect(onAddExternalTool).toHaveBeenCalledExactlyOnceWith()
+      act(() => result.current.options.at(-1)!.onSelect())
+      expect(onAddExternalTool).toHaveBeenCalledTimes(1)
+      const dispatch = vi.spyOn(result.current.editor, 'dispatchCommand')
+      act(() => onAddExternalTool.mock.calls[0]![0]('search'))
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+        INSERT_VARIABLE_VALUE_BLOCK_COMMAND,
+        '{{search}}',
+      )
     },
   )
 

@@ -1,18 +1,16 @@
 import { waitFor } from '@testing-library/react'
 import { PluginSource } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderHookWithConsoleQuery as renderHook,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { createPluginEntity } from '@/test/fixtures/plugin'
 import { usePluginInstalledCheck } from '../use-plugin-installed-check'
 
 const requests = vi.hoisted(() => ({ installed: vi.fn(), marketplace: vi.fn() }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  getMarketplace: requests.marketplace,
-}))
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), { pluginDetail: requests.marketplace })
+})
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -38,7 +36,10 @@ it('finds marketplace metadata for the requested plugin', async () => {
   expect(result.current.pluginID).toBe('org/plugin')
   expect(result.current.manifest).toMatchObject({ name: 'Test plugin' })
   expect(requests.installed).toHaveBeenCalledWith({ body: { plugin_ids: ['org/plugin'] } })
-  expect(requests.marketplace).toHaveBeenCalledWith('/plugins/org/plugin')
+  expect(requests.marketplace).toHaveBeenCalledWith(
+    { params: { organization: 'org', pluginName: 'plugin' } },
+    expect.anything(),
+  )
 })
 
 it.each([undefined, null, ''])(

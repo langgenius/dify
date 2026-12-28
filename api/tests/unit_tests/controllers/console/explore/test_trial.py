@@ -5,11 +5,11 @@ import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal
+from functools import cache
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Literal, cast, override
-from unittest.mock import Mock
+from unittest.mock import create_autospec
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
@@ -17,6 +17,7 @@ import httpx
 import pytest
 from flask import Flask, Request, got_request_exception
 from pydantic import JsonValue
+from redis import Redis
 from sqlalchemy import Connection, Engine, delete, event, func, select, text, update
 from sqlalchemy.engine import ExecutionContext
 from sqlalchemy.orm import Mapper, Session, SessionTransaction, sessionmaker
@@ -29,20 +30,16 @@ import controllers.console.explore.trial as trial_module
 import controllers.console.explore.trial_app_admission as _trial_audio_admission_module
 import controllers.console.explore.trial_app_admission as _trial_file_upload_admission_module
 import controllers.console.explore.trial_app_admission as _trial_generation_admission_module
-import controllers.console.explore.trial_app_admission as _trial_suggested_questions_admission_module
 import controllers.console.files as files_module
 import controllers.console.remote_files as remote_module
 import controllers.console.wraps as console_wraps
 import libs.login as login_module
-import services.app_service as app_module
-import services.file_service as file_module
-import services.message_service as message_module
+import services.file_adapters as file_adapters_module
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.errors import UnauthorizedError
 from controllers.console import api as console_api
 from controllers.console import console_ns
 from controllers.console.app import agent_config_inspector as inspector
-from controllers.console.app import preview_admission
 from controllers.console.app import preview_admission as _trial_preview_admission_module
 from controllers.console.app import preview_admission as _trial_preview_details_admission_module
 from controllers.console.explore import trial
@@ -57,9 +54,7 @@ from core.errors.error import (
 )
 from core.file import remote_fetcher
 from core.helper import encrypter
-from core.model_context import get_credit_usage_metadata
-from core.model_manager import ModelInstance
-from core.ops.ops_trace_manager import TraceTask
+from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import ToolParameter
@@ -67,30 +62,26 @@ from core.tools.errors import ToolSSRFError
 from core.tools.tool_manager import ToolManager
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
-from extensions.ext_database import db
+from extensions.ext_application_services import ApplicationServices, build_application_services
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
+from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import StorageType
-from graphon.model_runtime.entities import AssistantPromptMessage, PromptMessage
-from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
-from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError, InvokeError
 from graphon.variables import SecretVariable, StringVariable
 from libs.external_api import ExternalApi
 from libs.token import generate_csrf_token
 from machinery.errors import ActiveWorkspaceRequiredError
-from models import Account, AccountTrialAppRecord, Conversation, Message, Tenant, TrialApp
+from models import Account, AccountTrialAppRecord, Tenant, TrialApp
 from models import App as _trial_audio_App
 from models import App as _trial_file_upload_App
 from models import App as _trial_generation_App
 from models import App as _trial_preview_App
 from models import App as _trial_preview_details_App
-from models import App as _trial_suggested_questions_App
 from models import AppMode as _trial_audio_AppMode
 from models import AppMode as _trial_file_upload_AppMode
 from models import AppMode as _trial_generation_AppMode
 from models import AppMode as _trial_preview_AppMode
 from models import AppMode as _trial_preview_details_AppMode
-from models import AppMode as _trial_suggested_questions_AppMode
 from models import UploadFile as _trial_file_upload_UploadFile
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.agent import (
@@ -115,36 +106,29 @@ from models.tools import ToolFile, WorkflowToolProvider
 from models.workflow import Workflow
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
-from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.trial_app_repository import TrialAppRepository
 from services.account_errors import AccountNotFoundError
-from services.agent.errors import AgentVersionNotFoundError
-from services.agent_config_service import AgentConfigService
+from services.agent.app_composer import redact_published_agent_composer
+from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, SpeechRequest
 from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_query_service import AppPreviewQueryService
-from services.app_service import AppResponseView
-from services.audio_types import AudioAppRef, AudioOutput, AudioUpload
+from services.end_user_connections.revision import ConnectionRevisions
 from services.entities.feature_entities import FeatureModel
+from services.entities.message_entities import MessageAccount
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.audio import (
+    AudioTextRequiredError,
     AudioTooLargeServiceError,
     NoAudioUploadedServiceError,
-    ProviderNotSupportSpeechToTextServiceError,
-    ProviderNotSupportTextToSpeechServiceError,
     SpeechToTextDisabledServiceError,
     UnsupportedAudioTypeServiceError,
 )
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService
+from services.file_adapters import build_file_service
 from services.file_service import FileService
-from services.message_suggested_questions_adapters import MessageSuggestedQuestionsRuntime
-from services.message_suggested_questions_service import (
-    SuggestedQuestionsAccount,
-    SuggestedQuestionsActor,
-    SuggestedQuestionsActorNotFoundError,
-)
 from services.recommended_app_query_service import (
     RecommendedAppCatalogPage,
     RecommendedAppDetailRecord,
@@ -153,6 +137,67 @@ from services.recommended_app_query_service import (
 from services.remote_file_service import RemoteFileService
 from services.trial_app_access_service import TrialAppAccessService, TrialAppRef
 from services.trial_app_generation_service import GenerationResponse, TrialAppGenerationService
+from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations
+from tests.helpers.unit.model_factories import make_conversation, make_message
+
+
+@cache
+def _cached_trial_app(kind: str) -> Flask:
+    app = Flask(__name__)
+    if kind == "agent_config":
+        api = ExternalApi(app)
+        api.add_resource(trial.TrialAgentComposerApi, "/console/api/trial-apps/<uuid:app_id>/agent-composer")
+        routes = [
+            (inspector.TrialAgentConfigSkillsApi, "skills"),
+            (inspector.TrialAgentConfigFilesApi, "files"),
+            (inspector.TrialAgentConfigSkillInspectApi, "skills/<string:name>/inspect"),
+            (inspector.TrialAgentConfigSkillDownloadApi, "skills/<string:name>/download"),
+            (inspector.TrialAgentConfigSkillFilePreviewApi, "skills/<string:name>/files/preview"),
+            (inspector.TrialAgentConfigSkillFileDownloadApi, "skills/<string:name>/files/download"),
+            (inspector.TrialAgentConfigFilePreviewApi, "files/<string:name>/preview"),
+            (inspector.TrialAgentConfigFileDownloadApi, "files/<string:name>/download"),
+        ]
+        prefix = "/console/api/trial-apps/<uuid:app_id>/agent/config/"
+        for resource, suffix in routes:
+            api.add_resource(resource, prefix + suffix)
+        api.add_resource(
+            inspector.TrialAgentConfigSkillFileContentApi,
+            prefix + "skills/<string:name>/files/content",
+            endpoint="console.trial_agent_config_skill_file_content",
+        )
+        return app
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    if kind != "preview":
+        login_manager = DifyLoginManager()
+        login_manager.init_app(app)
+        login_manager.unauthorized_handler(unauthorized_handler)
+    api = ExternalApi(app)
+    if kind == "audio":
+        api.add_resource(trial_module.TrialChatAudioApi, "/trial-apps/<uuid:app_id>/audio-to-text")
+        api.add_resource(trial_module.TrialChatTextApi, "/trial-apps/<uuid:app_id>/text-to-audio")
+    elif kind == "file_upload":
+        api.add_resource(trial_module.TrialAppFileUploadApi, "/trial-apps/<uuid:app_id>/files/upload")
+        api.add_resource(trial_module.TrialAppRemoteFileUploadApi, "/trial-apps/<uuid:app_id>/remote-files/upload")
+    elif kind == "generation":
+        for resource, endpoint in (
+            (trial_module.TrialAppWorkflowRunApi, "workflows/run"),
+            (trial_module.TrialChatApi, "chat-messages"),
+            (trial_module.TrialChatTaskStopApi, "chat-messages/<string:task_id>/stop"),
+            (trial_module.TrialCompletionApi, "completion-messages"),
+            (trial_module.TrialAppWorkflowTaskStopApi, "workflows/tasks/<string:task_id>/stop"),
+        ):
+            api.add_resource(resource, f"/trial-apps/<uuid:app_id>/{endpoint}")
+    elif kind == "preview":
+        api.add_resource(trial_module.TrialAppParameterApi, "/trial-apps/<uuid:app_id>/parameters")
+        api.add_resource(trial_module.TrialSitApi, "/trial-apps/<uuid:app_id>/site")
+        api.add_resource(trial_module.DatasetListApi, "/trial-apps/<uuid:app_id>/datasets")
+    elif kind == "preview_details":
+        api.error_handlers = console_api.error_handlers.copy()
+        api.add_resource(trial_module.AppApi, "/trial-apps/<uuid:app_id>")
+        api.add_resource(trial_module.AppWorkflowApi, "/trial-apps/<uuid:app_id>/workflows")
+    else:
+        raise ValueError(f"Unknown trial app kind: {kind}")
+    return app
 
 
 class TestTrialCases:
@@ -230,8 +275,12 @@ class TestTrialAgentConfigCases:
         sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         config_overrides: Callable[..., None],
-    ) -> Harness:
-        config_overrides(SECRET_KEY="trial-config-test", FILES_URL="http://localhost")
+    ) -> Iterator[Harness]:
+        config_overrides(
+            SECRET_KEY="trial-config-test",
+            FILES_URL="http://localhost",
+            HOSTED_FETCH_APP_TEMPLATES_MODE="db",
+        )
         tenant_id, agent_id, snapshot_id, account_id = (str(uuid4()) for _ in range(4))
         source = _trial_agent_config_App(
             id=str(uuid4()),
@@ -342,40 +391,19 @@ class TestTrialAgentConfigCases:
             reads.append(key)
             return payloads[key]
 
-        monkeypatch.setattr("services.agent_config_service.storage", SimpleNamespace(load_once=load_once))
-        catalog = DatabaseRecommendedAppCatalogRepository(sqlite_session_factory, redis=Mock())
-        services = SimpleNamespace(
-            app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=sqlite_session_factory),
-                is_previewable=catalog.contains,
+        monkeypatch.setattr("services.agent.config_service.storage", SimpleNamespace(load_once=load_once))
+        app = _cached_trial_app("agent_config")
+
+        with Redis() as redis_client:
+            redis = RedisClientWrapper()
+            redis.initialize(redis_client)
+            app.extensions["application_services"] = build_application_services(
+                database_client=sqlite_session_factory,
+                deployment_edition=DeploymentEdition.COMMUNITY,
+                initialization_password="",
+                redis=redis,
             )
-        )
-        monkeypatch.setattr(preview_admission, "application_services", lambda: services)
-        monkeypatch.setattr(inspector, "application_services", lambda: services)
-        monkeypatch.setattr(trial, "application_services", lambda: services)
-        monkeypatch.setattr(inspector, "_service", lambda: AgentConfigService(session_factory=sqlite_session_factory))
-        app = Flask(__name__)
-        api = ExternalApi(app)
-        api.add_resource(trial.TrialAgentComposerApi, "/console/api/trial-apps/<uuid:app_id>/agent-composer")
-        routes = [
-            (inspector.TrialAgentConfigSkillsApi, "skills"),
-            (inspector.TrialAgentConfigFilesApi, "files"),
-            (inspector.TrialAgentConfigSkillInspectApi, "skills/<string:name>/inspect"),
-            (inspector.TrialAgentConfigSkillDownloadApi, "skills/<string:name>/download"),
-            (inspector.TrialAgentConfigSkillFilePreviewApi, "skills/<string:name>/files/preview"),
-            (inspector.TrialAgentConfigSkillFileDownloadApi, "skills/<string:name>/files/download"),
-            (inspector.TrialAgentConfigFilePreviewApi, "files/<string:name>/preview"),
-            (inspector.TrialAgentConfigFileDownloadApi, "files/<string:name>/download"),
-        ]
-        prefix = "/console/api/trial-apps/<uuid:app_id>/agent/config/"
-        for resource, suffix in routes:
-            api.add_resource(resource, prefix + suffix)
-        api.add_resource(
-            inspector.TrialAgentConfigSkillFileContentApi,
-            prefix + "skills/<string:name>/files/content",
-            endpoint="console.trial_agent_config_skill_file_content",
-        )
-        return Harness(app, sqlite_session_factory, source, agent, snapshot, upload.id, skill_id, reads)
+            yield Harness(app, sqlite_session_factory, source, agent, snapshot, upload.id, skill_id, reads)
 
     @staticmethod
     def test_published_template_configuration_is_readable_without_workspace_membership(harness: Harness) -> None:
@@ -594,13 +622,11 @@ class _TrialAudioRuntime:
         self,
         *,
         app: AudioAppRef,
-        account_id: str,
-        text: str | None,
-        voice: str | None,
-        message_id: str | None,
+        actor: MessageAccount,
+        request: SpeechRequest,
     ) -> AudioOutput | None:
         self._assert_admission_closed()
-        self.calls.append(_TtsCall(app, account_id, text, voice, message_id))
+        self.calls.append(_TtsCall(app, actor.account_id, request.text, request.voice, request.message_id))
         if self.error is not None:
             raise self.error
         return self.output
@@ -613,9 +639,14 @@ class _TrialAudioTrialappservices:
 
 
 @dataclass(frozen=True)
+class _AudioApps:
+    audio: _TrialAudioRuntime
+
+
+@dataclass(frozen=True)
 class _TrialAudioApplicationservices:
     trial_apps: _TrialAudioTrialappservices
-    app_audio: _TrialAudioRuntime
+    apps: _AudioApps
     recommended_app_queries: _TrialAudioFeaturestate
 
 
@@ -694,7 +725,7 @@ class TestTrialAudioCases:
         repository = TrialAppRepository(session_factory=repository_factory)
         services = _TrialAudioApplicationservices(
             trial_apps=_TrialAudioTrialappservices(access=TrialAppAccessService(apps=repository), usage=repository),
-            app_audio=runtime,
+            apps=_AudioApps(runtime),
             recommended_app_queries=state,
         )
 
@@ -711,15 +742,29 @@ class TestTrialAudioCases:
         monkeypatch.setattr(console_wraps, "_is_setup_completed", setup_completed)
         monkeypatch.setattr(login_module, "current_user", account)
         monkeypatch.setattr(login_module, "check_csrf_token", csrf)
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-        login_manager = DifyLoginManager()
-        login_manager.init_app(app)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        api = ExternalApi(app)
-        api.add_resource(trial_module.TrialChatAudioApi, "/trial-apps/<uuid:app_id>/audio-to-text")
-        api.add_resource(trial_module.TrialChatTextApi, "/trial-apps/<uuid:app_id>/text-to-audio")
+        app = _cached_trial_app("audio")
         return _TrialAudioHarness(app, account, target, trial, sqlite_session_factory, runtime, state)
+
+    # spec: explore-recommendations-and-trials/a-voice-cannot-enable-disabled-trial-speech
+    @staticmethod
+    @pytest.mark.parametrize("voice", [None, "", "echo"])
+    def test_trial_disabled_speech_keeps_quota(
+        harness: _TrialAudioHarness,
+        monkeypatch: pytest.MonkeyPatch,
+        application_service_graph: ApplicationServices,
+        voice: str | None,
+    ) -> None:
+        with harness.factory.begin() as session:
+            app = session.get_one(_trial_audio_App, harness.target.id)
+            config = AppModelConfig(app_id=app.id, text_to_speech='{"enabled":false}')
+            session.add(config)
+            session.flush()
+            app.app_model_config_id = config.id
+        monkeypatch.setattr(trial_module, "application_services", lambda: application_service_graph)
+        response = harness.post(_TTS, payload={"text": "hello", "voice": voice})
+        assert response.status_code == 400
+        assert response.get_json()["message"] == "TTS is not enabled"
+        assert harness.usage() is None
 
     @staticmethod
     def test_asr_upload_keeps_transcript_and_owner_tenant(harness: _TrialAudioHarness) -> None:
@@ -761,22 +806,59 @@ class TestTrialAudioCases:
         ]
         assert harness.usage() == 1
 
+    # spec: explore-recommendations-and-trials/unavailable-speech-does-not-consume-a-trial
     @staticmethod
-    @pytest.mark.parametrize("null_fields", [False, True])
-    def test_missing_message_null_response_still_records_usage(harness: _TrialAudioHarness, null_fields: bool) -> None:
-        harness.runtime.output = None
-        payload: dict[str, object] = {"text": None, "voice": None, "message_id": None} if null_fields else {}
-        response = harness.post(_TTS, payload=payload)
+    @pytest.mark.parametrize("case", ["empty", "null", "missing", "foreign", "blank"])
+    def test_no_speech_does_not_charge_usage(
+        harness: _TrialAudioHarness,
+        monkeypatch: pytest.MonkeyPatch,
+        application_service_graph: ApplicationServices,
+        audio_runtime: AudioRuntimeObservations,
+        case: str,
+    ) -> None:
+        message_id = str(uuid4())
+        with harness.factory.begin() as session:
+            app = session.get_one(_trial_audio_App, harness.target.id)
+            config = AppModelConfig(app_id=app.id, text_to_speech='{"enabled":true,"voice":"echo"}')
+            session.add(config)
+            session.flush()
+            app.app_model_config_id = config.id
+            if case in {"foreign", "blank"}:
+                owner = str(uuid4()) if case == "foreign" else harness.account.id
+                conversation = make_conversation(
+                    conversation_id=str(uuid4()),
+                    app_id=app.id,
+                    from_source=ConversationFromSource.CONSOLE,
+                    from_account_id=owner,
+                )
+                message = make_message(
+                    message_id=message_id,
+                    app_id=app.id,
+                    conversation_id=conversation.id,
+                    from_source=ConversationFromSource.CONSOLE,
+                    from_account_id=owner,
+                    query="Question",
+                    message=[],
+                    inputs={},
+                    answer="secret" if case == "foreign" else "   ",
+                )
+                session.add_all([conversation, message])
 
-        assert response.status_code == 200
-        assert response.get_json() is None
-        assert response.headers["Content-Type"] == "application/json"
-        assert harness.runtime.calls == [
-            _TtsCall(
-                AudioAppRef(harness.target.id, harness.target.tenant_id, "chat"), harness.account.id, None, None, None
-            )
-        ]
-        assert harness.usage() == 1
+        monkeypatch.setattr(trial_module, "application_services", lambda: application_service_graph)
+        payload: dict[str, object] = {"message_id": message_id, "text": "do not fall back"}
+        if case == "empty":
+            payload = {}
+        elif case == "null":
+            payload = {"text": None, "voice": None, "message_id": None}
+        response = harness.post(_TTS, payload=payload)
+        if case in {"empty", "null"}:
+            _trial_audio_assert_error(response, 400, "invalid_param")
+        else:
+            assert response.status_code == 200
+            assert response.is_json
+            assert response.get_json() is None
+        assert not audio_runtime.resolutions
+        assert harness.usage() is None
 
     @staticmethod
     def test_missing_upload_passes_none_and_does_not_record_usage(harness: _TrialAudioHarness) -> None:
@@ -789,8 +871,10 @@ class TestTrialAudioCases:
         assert harness.usage() is None
 
     @staticmethod
-    def test_oversized_multipart_request_keeps_transport_error(harness: _TrialAudioHarness) -> None:
-        harness.app.config["MAX_CONTENT_LENGTH"] = 1
+    def test_oversized_multipart_request_keeps_transport_error(
+        harness: _TrialAudioHarness, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setitem(harness.app.config, "MAX_CONTENT_LENGTH", 1)
 
         response = harness.post(_ASR)
 
@@ -809,9 +893,8 @@ class TestTrialAudioCases:
             (QuotaExceededError(), 400, "provider_quota_exceeded"),
             (ModelCurrentlyNotSupportError(), 400, "model_currently_not_support"),
             (InvokeError("provider rejected audio"), 400, "completion_request_error"),
-            (ValueError("Text is required"), 400, "invalid_param"),
+            (AudioTextRequiredError(), 400, "invalid_param"),
             (UnauthorizedError("session expired"), 401, "unauthorized"),
-            (AgentVersionNotFoundError(), 404, "agent_version_not_found_error"),
             (RuntimeError("private provider failure"), 500, "internal_server_error"),
             (Forbidden("private provider failure"), 500, "internal_server_error"),
         ],
@@ -824,14 +907,13 @@ class TestTrialAudioCases:
 
         body = _trial_audio_assert_error(response, status, code)
         if isinstance(error, (ProviderTokenNotInitError, InvokeError)):
-            assert body["message"] == error.description
+            assert error.description
+            assert error.description not in str(body["message"])
         elif code in {"audio_too_large", "invalid_param"}:
             assert str(error) in str(body["message"])
         elif status == 401:
             assert body["message"] == "session expired"
             assert response.headers["WWW-Authenticate"] == 'Bearer realm="api"'
-        elif status == 404:
-            assert body["message"] == "Agent config version not found."
         elif status == 500:
             assert body["message"] == (
                 "The server encountered an internal error and was unable to complete your request. "
@@ -846,7 +928,6 @@ class TestTrialAudioCases:
             (NoAudioUploadedServiceError(), 400, "no_audio_uploaded"),
             (AudioTooLargeServiceError("Audio size larger than 30 mb"), 413, "audio_too_large"),
             (UnsupportedAudioTypeServiceError(), 415, "unsupported_audio_type"),
-            (ProviderNotSupportSpeechToTextServiceError(), 400, "provider_not_support_speech_to_text"),
             (SpeechToTextDisabledServiceError(), 400, "speech_to_text_disabled"),
         ],
     )
@@ -858,13 +939,6 @@ class TestTrialAudioCases:
         body = _trial_audio_assert_error(harness.post(_ASR), status, code)
         if code == "audio_too_large":
             assert str(error) in str(body["message"])
-        assert harness.usage() is None
-
-    @staticmethod
-    def test_unsupported_tts_provider_has_specific_error(harness: _TrialAudioHarness) -> None:
-        harness.runtime.error = ProviderNotSupportTextToSpeechServiceError()
-
-        _trial_audio_assert_error(harness.post(_TTS), 400, "provider_not_support_text_to_speech")
         assert harness.usage() is None
 
     @staticmethod
@@ -965,7 +1039,7 @@ class TestTrialAudioCases:
             )
 
     @staticmethod
-    @pytest.mark.parametrize("failure", ["mime", "first-chunk"])
+    @pytest.mark.parametrize("failure", ["mime", "first-chunk", "empty", "empty-chunks"])
     def test_stream_preparation_failure_closes_provider_without_consuming_trial(
         harness: _TrialAudioHarness, failure: str
     ) -> None:
@@ -973,22 +1047,52 @@ class TestTrialAudioCases:
             raise InvokeBadRequestError("first audio chunk failed")
             yield b"unreachable"
 
-        stream = _TrialAudioStream(chunks=iter([_WAV]) if failure == "mime" else broken_chunks())
+        chunks = {"mime": [_WAV], "empty": [], "empty-chunks": [b"", b""]}
+        stream = _TrialAudioStream(chunks=broken_chunks() if failure == "first-chunk" else iter(chunks[failure]))
         harness.runtime.output = AudioOutput(data=stream, mime_type="audio/mpeg")
         response = harness.post(_TTS)
 
         body = _trial_audio_assert_error(response, 400, "completion_request_error")
-        assert ("MIME" if failure == "mime" else "first audio chunk failed") in str(body["message"])
+        assert body["message"] == "Completion request failed."
         assert stream.close_calls == 1
         assert harness.usage() is None
 
     @staticmethod
-    @pytest.mark.parametrize("cleanup_fails", [False, True])
-    def test_usage_write_failure_closes_stream_without_hiding_database_error(
-        harness: _TrialAudioHarness, cleanup_fails: bool, caplog: pytest.LogCaptureFixture
+    # spec: explore-recommendations-and-trials/leading-empty-chunks-precede-valid-speech
+    def test_empty_chunks_before_audio_preserve_payload_and_charge_once(harness: _TrialAudioHarness) -> None:
+        stream = _TrialAudioStream(chunks=iter([b"", b"", _WAV]))
+        harness.runtime.output = AudioOutput(data=stream, mime_type="audio/wav")
+        with harness.post(_TTS) as response:
+            assert response.status_code == 200
+            assert response.data == _WAV
+        assert stream.close_calls == 1
+        assert harness.usage() == 1
+
+    @staticmethod
+    @pytest.mark.parametrize("endpoint", [_ASR, _TTS])
+    def test_trial_exhausted_between_admission_and_reservation(
+        harness: _TrialAudioHarness, monkeypatch: pytest.MonkeyPatch, endpoint: str
     ) -> None:
-        stream = _TrialAudioStream(close_error=RuntimeError("cleanup failed") if cleanup_fails else None)
-        harness.runtime.output = AudioOutput(data=stream, mime_type="audio/mpeg")
+        get_access = TrialAppAccessService.get_access
+
+        def admit_then_exhaust(
+            service: TrialAppAccessService, *, app_id: str, account_id: str, check_usage: bool
+        ) -> TrialAppRef:
+            app = get_access(service, app_id=app_id, account_id=account_id, check_usage=check_usage)
+            with harness.factory.begin() as session:
+                session.add(
+                    AccountTrialAppRecord(app_id=app_id, account_id=account_id, count=harness.trial.trial_limit)
+                )
+            return app
+
+        monkeypatch.setattr(TrialAppAccessService, "get_access", admit_then_exhaust)
+        _trial_audio_assert_error(harness.post(endpoint), 403, "trial_app_limit_exceeded")
+        assert harness.runtime.calls == []
+        assert harness.usage() == harness.trial.trial_limit
+
+    @staticmethod
+    def test_reservation_failure_prevents_audio(harness: _TrialAudioHarness, caplog: pytest.LogCaptureFixture) -> None:
+        """Stop before entering the runtime if the reservation cannot commit."""
         failure = RuntimeError("usage database unavailable")
 
         def reject_usage_insert(
@@ -1003,10 +1107,10 @@ class TestTrialAudioCases:
             event.remove(AccountTrialAppRecord, "before_insert", reject_usage_insert)
 
         _trial_audio_assert_error(response, 500, "internal_server_error")
-        assert stream.reads == 1
-        assert stream.close_calls == 1
+        assert harness.runtime.calls == []
         assert harness.usage() is None
-        assert any(record.exc_info is not None and record.exc_info[1] is failure for record in caplog.records)
+        assert "Audio operation failed" in caplog.text
+        assert str(failure) not in caplog.text
 
     @staticmethod
     def test_partial_http_consumption_closes_provider_stream(harness: _TrialAudioHarness) -> None:
@@ -1155,7 +1259,7 @@ class TestTrialFileUploadCases:
             LOGIN_DISABLED=False,
             RBAC_ENABLED=False,
             UPLOAD_FILE_SIZE_LIMIT=1,
-            inner_UPLOAD_FILE_EXTENSION_BLACKLIST="exe",
+            inner_upload_file_extension_blacklist="exe",
         )
         features = _TrialFileUploadFeatures()
         account = Account(name="Trial viewer", email="trial@example.com")
@@ -1181,7 +1285,9 @@ class TestTrialFileUploadCases:
             sessions.append(session)
 
         io = _TrialFileUploadExternalio(sessions)
-        files = FileService(session_factory=sqlite_session_factory)
+        monkeypatch.setattr(file_adapters_module.storage, "save", io.save)
+        monkeypatch.setattr(file_adapters_module, "naive_utc_now", lambda: _TRIAL_FILE_UPLOAD_CREATED_AT)
+        files = build_file_service(session_factory=sqlite_session_factory)
         services = _TrialFileUploadApplicationservices(
             trial_apps=_TrialFileUploadTrialappservices(
                 access=TrialAppAccessService(apps=TrialAppRepository(session_factory=repository_factory))
@@ -1204,18 +1310,9 @@ class TestTrialFileUploadCases:
         monkeypatch.setattr(console_wraps, "_is_setup_completed", setup_completed)
         monkeypatch.setattr(login_module, "current_user", account)
         monkeypatch.setattr(login_module, "check_csrf_token", csrf)
-        monkeypatch.setattr(file_module.storage, "save", io.save)
-        monkeypatch.setattr(file_module, "naive_utc_now", lambda: _TRIAL_FILE_UPLOAD_CREATED_AT)
         monkeypatch.setattr(remote_fetcher, "make_request", io.request)
 
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-        login_manager = DifyLoginManager()
-        login_manager.init_app(app)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        api = ExternalApi(app)
-        api.add_resource(trial_module.TrialAppFileUploadApi, "/trial-apps/<uuid:app_id>/files/upload")
-        api.add_resource(trial_module.TrialAppRemoteFileUploadApi, "/trial-apps/<uuid:app_id>/remote-files/upload")
+        app = _cached_trial_app("file_upload")
         return _TrialFileUploadHarness(app, account, target, trial, sqlite_session_factory, features, io)
 
     @staticmethod
@@ -1297,8 +1394,19 @@ class TestTrialFileUploadCases:
         assert file.created_by_role == CreatorUserRole.ACCOUNT
         assert harness.io.saved == {file.key: _CONTENT}
         assert harness.io.requests == [
-            ("HEAD", _REMOTE_URL, {}),
-            ("GET", _REMOTE_URL, {} if head_status == 200 else {"timeout": 3, "follow_redirects": True}),
+            ("HEAD", _REMOTE_URL, {"headers": IDENTITY_ENCODING_HEADERS}),
+            (
+                "GET",
+                _REMOTE_URL,
+                {"headers": IDENTITY_ENCODING_HEADERS, "follow_redirects": True, "stream_response": True}
+                if head_status == 200
+                else {
+                    "headers": IDENTITY_ENCODING_HEADERS,
+                    "timeout": 3,
+                    "follow_redirects": True,
+                    "stream_response": True,
+                },
+            ),
         ]
         assert harness.usage() is None
 
@@ -1391,7 +1499,13 @@ class TestTrialFileUploadCases:
     @staticmethod
     @pytest.mark.parametrize(
         ("query_source", "form_source", "status"),
-        [("datasets", "unknown", 403), ("unknown", "datasets", 201), ("", "datasets", 403)],
+        [
+            ("datasets", "unknown", 403),
+            ("unknown", "datasets", 201),
+            ("", "datasets", 403),
+            ("knowledge_pipeline", "unknown", 403),
+            ("", "knowledge_pipeline", 403),
+        ],
     )
     def test_query_source_takes_precedence_over_form_before_active_workspace_permission(
         harness: _TrialFileUploadHarness, query_source: str, form_source: str, status: int
@@ -1464,9 +1578,23 @@ class TestTrialFileUploadCases:
         assert harness.usage() is None
 
     @staticmethod
-    def test_dataset_file_size_limit_comes_from_app_owner_tenant(
-        harness: _TrialFileUploadHarness, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+    @pytest.mark.parametrize(
+        ("source", "filename", "expected_message"),
+        [
+            ("datasets", "trial.txt", "File size exceeded. The limit is 0 MiB."),
+            # The pipeline rejects the bounded read before the shared upload policy runs.
+            ("knowledge_pipeline", "trial.png", "File size exceeded."),
+        ],
+    )
+    def test_knowledge_file_size_limit_comes_from_app_owner_tenant(
+        harness: _TrialFileUploadHarness,
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        source: str,
+        filename: str,
+        expected_message: str,
     ) -> None:
+        """Both upload paths must enforce the owner's zero limit before writing any file."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         quota_tenants: list[str] = []
         size_limit_tenants: list[str | None] = []
@@ -1483,10 +1611,13 @@ class TestTrialFileUploadCases:
         monkeypatch.setattr(FeatureService, "get_features", get_features)
         monkeypatch.setattr(FeatureService, "get_knowledge_file_size_limit", get_size_limit)
 
-        response = harness.post("files/upload", query="?source=datasets")
+        response = harness.app.test_client().post(
+            harness.url("files/upload") + f"?source={source}",
+            data={"file": (BytesIO(_CONTENT), filename)},
+        )
 
         _trial_file_upload_assert_error(response, 413, "file_too_large")
-        assert response.get_json()["message"] == "File size exceeded."
+        assert response.get_json()["message"] == expected_message
         assert quota_tenants == [harness.account.current_tenant_id]
         assert size_limit_tenants == [harness.target.tenant_id]
         assert harness.io.saved == {}
@@ -1797,20 +1928,7 @@ class TestTrialGenerationCases:
         monkeypatch.setattr(login_module, "current_user", account)
         monkeypatch.setattr(login_module, "check_csrf_token", csrf)
 
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-        login_manager = DifyLoginManager()
-        login_manager.init_app(app)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        api = ExternalApi(app)
-        for resource, endpoint in (
-            (trial_module.TrialAppWorkflowRunApi, "workflows/run"),
-            (trial_module.TrialChatApi, "chat-messages"),
-            (trial_module.TrialChatTaskStopApi, "chat-messages/<string:task_id>/stop"),
-            (trial_module.TrialCompletionApi, "completion-messages"),
-            (trial_module.TrialAppWorkflowTaskStopApi, "workflows/tasks/<string:task_id>/stop"),
-        ):
-            api.add_resource(resource, f"/trial-apps/<uuid:app_id>/{endpoint}")
+        app = _cached_trial_app("generation")
         return _TrialGenerationHarness(app, account, target, trial, sqlite_session_factory, services, runtime, state)
 
     @staticmethod
@@ -1854,13 +1972,13 @@ class TestTrialGenerationCases:
             ("completion-messages", _trial_generation_AppMode.COMPLETION, {"inputs": {}, "response_mode": "streaming"}),
         ],
     )
-    def test_stream_records_usage_after_runtime_returns_before_consumption(
+    def test_stream_reserves_usage_before_generation_and_keeps_it_during_consumption(
         harness: _TrialGenerationHarness, endpoint: str, mode: _trial_generation_AppMode, payload: Mapping[str, object]
     ) -> None:
         harness.set_mode(mode)
 
         def before_generate() -> None:
-            assert harness.usage() is None
+            assert harness.usage() == 1
 
         def before_read() -> None:
             assert harness.usage() == 1
@@ -2136,19 +2254,20 @@ class TestTrialGenerationCases:
         assert harness.usage() is None
 
     @staticmethod
-    def test_stop_retains_trial_quota_admission_without_recording_usage(harness: _TrialGenerationHarness) -> None:
+    # spec: explore-recommendations-and-trials/a-member-can-stop-their-last-trial-workflow
+    def test_last_trial_workflow_can_still_be_stopped(harness: _TrialGenerationHarness) -> None:
         harness.set_mode(_trial_generation_AppMode.WORKFLOW)
+        with harness.factory.begin() as session:
+            session.add(AccountTrialAppRecord(app_id=harness.target.id, account_id=harness.account.id, count=2))
+        assert harness.post("workflows/run", payload={"inputs": {}}).status_code == 200
+        assert harness.usage() == 3
         response = harness.post("workflows/tasks/task-123/stop")
-
         assert response.status_code == 200
         assert response.get_json() == {"result": "success"}
         assert harness.services.app_tasks.calls == ["task-123"]
-        assert harness.usage() is None
-        with harness.factory.begin() as session:
-            session.add(AccountTrialAppRecord(app_id=harness.target.id, account_id=harness.account.id, count=3))
-        blocked = harness.post("workflows/tasks/task-456/stop")
+        blocked = harness.post("workflows/run", payload={"inputs": {}})
         _trial_generation_assert_error(blocked, 403, "trial_app_limit_exceeded")
-        assert harness.services.app_tasks.calls == ["task-123"]
+        assert harness.usage() == 3
 
     @staticmethod
     def test_unauthenticated_account_cannot_enter_trial(
@@ -2191,7 +2310,6 @@ class TestTrialGenerationCases:
         assert harness.usage() is None
 
     @staticmethod
-    @pytest.mark.parametrize("cleanup_fails", [False, True])
     @pytest.mark.parametrize(
         ("endpoint", "mode"),
         [
@@ -2200,16 +2318,14 @@ class TestTrialGenerationCases:
             ("workflows/run", _trial_generation_AppMode.WORKFLOW),
         ],
     )
-    def test_usage_write_failure_closes_unconsumed_stream_without_hiding_database_error(
+    def test_reservation_failure_prevents_generation(
         harness: _TrialGenerationHarness,
         endpoint: str,
         mode: _trial_generation_AppMode,
-        cleanup_fails: bool,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
+        """Stop before entering the runtime if the reservation cannot commit."""
         harness.set_mode(mode)
-        stream = _TrialGenerationStream(close_error=RuntimeError("cleanup failed") if cleanup_fails else None)
-        harness.runtime.response = stream
         failure = RuntimeError("usage database unavailable")
 
         def reject_usage_insert(
@@ -2226,10 +2342,9 @@ class TestTrialGenerationCases:
             event.remove(AccountTrialAppRecord, "before_insert", reject_usage_insert)
 
         _trial_generation_assert_error(response, 500, "internal_server_error")
-        assert stream.close_calls == 1
-        assert stream.reads == 0
+        assert harness.runtime.calls == []
         assert harness.usage() is None
-        assert any(record.exc_info is not None and record.exc_info[1] is failure for record in caplog.records)
+        assert any(isinstance(record.exc_info, tuple) and record.exc_info[1] is failure for record in caplog.records)
 
     @staticmethod
     def test_later_stream_failure_does_not_refund_trial_usage(harness: _TrialGenerationHarness) -> None:
@@ -2416,10 +2531,17 @@ class TestTrialPreviewCases:
         )
         services = _TrialPreviewApplicationservices(
             app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=factory), is_previewable=recommendations.is_previewable
+                apps=AppPreviewQueryRepository(session_factory=factory),
+                is_previewable=recommendations.is_previewable,
+                redact_agent_composer=redact_published_agent_composer,
             ),
             app_definitions=AppDefinitionQueryService(
-                definitions=AppDefinitionQueryRepository(session_factory=factory), builtin_icon_url_prefix="/tools/"
+                definitions=AppDefinitionQueryRepository(session_factory=factory),
+                plugin_verified=lambda *_args: False,
+                plugin_readme=lambda *_args: "",
+                plugin_asset=lambda *_args: b"",
+                builtin_icon_url_prefix="/tools/",
+                connection_revisions=create_autospec(ConnectionRevisions, instance=True, spec_set=True),
             ),
             recommended_app_queries=recommendations,
         )
@@ -2436,12 +2558,7 @@ class TestTrialPreviewCases:
         monkeypatch.setattr(login_module, "current_user", None)
         monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: False)
         monkeypatch.setattr(fields_module.file_helpers, "get_signed_file_url", sign_icon)
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-        api = ExternalApi(app)
-        api.add_resource(trial_module.TrialAppParameterApi, "/trial-apps/<uuid:app_id>/parameters")
-        api.add_resource(trial_module.TrialSitApi, "/trial-apps/<uuid:app_id>/site")
-        api.add_resource(trial_module.DatasetListApi, "/trial-apps/<uuid:app_id>/datasets")
+        app = _cached_trial_app("preview")
         return _TrialPreviewHarness(
             app,
             owner,
@@ -2508,6 +2625,7 @@ class TestTrialPreviewCases:
             "retriever_resource": {"enabled": False},
             "annotation_reply": {"enabled": False},
             "more_like_this": {"enabled": False},
+            "show_thoughts": {"enabled": False},
             "user_input_form": _INPUT_FORM,
             "sensitive_word_avoidance": {"enabled": False, "type": "", "configs": []},
             "file_upload": {"enabled": False, "number_limits": 0},
@@ -2798,15 +2916,6 @@ class _TrialPreviewDetailsHarness:
         assert self.io.tool_calls == []
         assert self.io.decryptions == []
 
-    def legacy_detail(self) -> dict[str, object]:
-        """The unchanged ORM response view is the pre-migration serialization oracle."""
-        with self.app.test_request_context(f"/trial-apps/{self.target.id}"), self.factory() as session:
-            app = session.get(_trial_preview_details_App, self.target.id)
-            assert app is not None
-            return trial_module.TrialAppDetailResponse.model_validate(
-                AppResponseView(app, session=session, account=self.viewer), from_attributes=True
-            ).model_dump(mode="json")
-
 
 def _trial_preview_details_assert_error(response: TestResponse, status: int, code: str) -> None:
     assert response.status_code == status, response.get_json()
@@ -2951,7 +3060,9 @@ class TestTrialPreviewDetailsCases:
         )
         services = _TrialPreviewDetailsApplicationservices(
             app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=factory), is_previewable=recommendations.is_previewable
+                apps=AppPreviewQueryRepository(session_factory=factory),
+                is_previewable=recommendations.is_previewable,
+                redact_agent_composer=redact_published_agent_composer,
             ),
             app_preview_details=AppPreviewDetailsRuntime(details=AppPreviewQueryRepository(session_factory=factory)),
             recommended_app_queries=recommendations,
@@ -2959,17 +3070,8 @@ class TestTrialPreviewDetailsCases:
         for module in (trial_module, _trial_preview_details_admission_module):
             monkeypatch.setattr(module, "application_services", lambda: services)
         monkeypatch.setattr(login_module, "current_user", viewer)
-        monkeypatch.setattr(app_module, "current_user", viewer)
         monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-        login_manager = DifyLoginManager()
-        login_manager.init_app(app)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        api = ExternalApi(app)
-        api.error_handlers = console_api.error_handlers.copy()
-        api.add_resource(trial_module.AppApi, "/trial-apps/<uuid:app_id>")
-        api.add_resource(trial_module.AppWorkflowApi, "/trial-apps/<uuid:app_id>/workflows")
+        app = _cached_trial_app("preview_details")
         return _TrialPreviewDetailsHarness(
             app,
             owner,
@@ -3009,19 +3111,12 @@ class TestTrialPreviewDetailsCases:
                 .where(_trial_preview_details_App.id == harness.target.id)
                 .values(mode=mode)
             )
-        expected = harness.legacy_detail()
-        if mode == _trial_preview_details_AppMode.AGENT_CHAT:
-            expected_config = expected["model_config"]
-            assert isinstance(expected_config, dict)
-            # Legacy masking could autoflush a response-only config mutation and bump
-            # this timestamp. A read-only preview returns the actual stored audit value.
-            expected_config["updated_at"] = int(_UPDATED_AT.timestamp())
-
         response = harness.get()
-
         assert response.status_code == 200, response.get_json()
-        assert response.get_json() == expected
         body = response.get_json()
+        assert body["id"] == harness.target.id
+        assert body["mode"] == mode.value
+        assert body["model_config"]["updated_at"] == int(_UPDATED_AT.timestamp())
         assert body["max_active_requests"] == 0
         assert body["enable_site"] is False
         assert body["tags"] == [{"id": harness.tag.id, "name": "Owner tag", "type": "app"}]
@@ -3492,583 +3587,3 @@ class TestTrialPreviewDetailsCases:
                 )
         _trial_preview_details_assert_error(harness.get(endpoint), 400, "app_unavailable")
         assert harness.io.decryptions == []
-
-
-"""Trial suggested questions through HTTP, real ownership queries, and SQLite."""
-
-
-@dataclass
-class _TrialSuggestedQuestionsFeatures:
-    enabled: bool = True
-    setup_completed: bool = True
-    events: list[str] = field(default_factory=list)
-
-    def is_trial_enabled(self) -> bool:
-        self.events.append("feature")
-        return self.enabled
-
-
-@dataclass
-class _Provider:
-    read_sessions: list[Session]
-    app_id: str
-    model_sessions: list[Session] = field(default_factory=list)
-    token_calls: int = 0
-    tenant_ids: list[str] = field(default_factory=list)
-    prompts: list[str] = field(default_factory=list)
-    traces: list[TraceTask] = field(default_factory=list)
-    questions: list[str] = field(default_factory=lambda: ["Next question?", "Another question?"])
-    failure: Exception | None = None
-    missing_model: bool = False
-    app_type: str = "chatbot"
-
-    def get_default_model_instance(self, *, tenant_id: str, model_type: ModelType) -> ModelInstance:
-        assert model_type == ModelType.LLM
-        self.tenant_ids.append(tenant_id)
-        session = db.session()
-        assert session.get(_trial_suggested_questions_App, self.app_id) is not None
-        self.model_sessions.append(session)
-        if self.missing_model:
-            raise ProviderTokenNotInitError("No default model")
-        return cast(ModelInstance, self)
-
-    def assert_queries_closed(self) -> None:
-        assert all(
-            not session.in_transaction() and not session.identity_map
-            for session in self.read_sessions + self.model_sessions
-        )
-
-    def get_llm_num_tokens(self, prompt_messages: Sequence[PromptMessage]) -> int:
-        self.assert_queries_closed()
-        self.token_calls += 1
-        if self.failure is not None:
-            raise self.failure
-        return len(prompt_messages)
-
-    def get_model_schema(self) -> AIModelEntity:
-        self.assert_queries_closed()
-        return AIModelEntity.model_construct(parameter_rules=[])
-
-    def invoke_llm(
-        self,
-        *,
-        prompt_messages: list[PromptMessage],
-        model_parameters: Mapping[str, object],
-        stop: list[str],
-        stream: bool,
-    ) -> LLMResult:
-        self.assert_queries_closed()
-        assert self.tenant_ids == [self.tenant_ids[0]] * 2
-        assert get_credit_usage_metadata() == {"app_type": self.app_type, "created_by": "suggested_questions"}
-        assert model_parameters == {"max_tokens": 256, "temperature": 0.0}
-        assert stop == []
-        assert stream is False
-        prompt = prompt_messages[0].get_text_content()
-        assert "Suggest concise follow-ups" in prompt
-        self.prompts.append(prompt)
-        return LLMResult(
-            model="question-model",
-            message=AssistantPromptMessage(content=json.dumps(self.questions)),
-            usage=LLMUsage.empty_usage(),
-        )
-
-    def add_trace_task(self, task: TraceTask) -> None:
-        self.traces.append(task)
-
-
-@dataclass(frozen=True)
-class _TrialSuggestedQuestionsTrialappservices:
-    access: TrialAppAccessService
-
-
-@dataclass(frozen=True)
-class _TrialSuggestedQuestionsApplicationservices:
-    trial_apps: _TrialSuggestedQuestionsTrialappservices
-    recommended_app_queries: _TrialSuggestedQuestionsFeatures
-    message_suggested_questions: MessageSuggestedQuestionsRuntime
-
-
-@dataclass(frozen=True)
-class _TrialSuggestedQuestionsHarness:
-    app: Flask
-    account: Account
-    target: _trial_suggested_questions_App
-    trial: TrialApp
-    conversation: Conversation
-    message: Message
-    config: AppModelConfig
-    factory: sessionmaker[Session]
-    features: _TrialSuggestedQuestionsFeatures
-    provider: _Provider
-    legacy_sessions: list[Session]
-
-    def get(self, *, app_id: str | None = None, message_id: str | None = None) -> TestResponse:
-        return self.app.test_client().get(
-            f"/trial-apps/{app_id or self.target.id}/messages/{message_id or self.message.id}/suggested-questions"
-        )
-
-    def assert_closed(self) -> None:
-        assert all(
-            not session.in_transaction() and not session.identity_map
-            for session in self.provider.read_sessions + self.legacy_sessions
-        )
-
-    def usage(self) -> int | None:
-        with self.factory() as session:
-            return session.scalar(
-                select(AccountTrialAppRecord.count).where(
-                    AccountTrialAppRecord.app_id == self.target.id,
-                    AccountTrialAppRecord.account_id == self.account.id,
-                )
-            )
-
-
-def _trial_suggested_questions_assert_error(
-    response: TestResponse, status: int, code: str, message: str | None = None
-) -> None:
-    assert response.status_code == status, response.get_json()
-    body = response.get_json()
-    assert body["code"] == code
-    assert body["status"] == status
-    assert body["message"]
-    if message is not None:
-        assert body["message"] == message
-    assert response.headers["Content-Type"] == "application/json"
-
-
-class TestTrialSuggestedQuestionsCases:
-    @staticmethod
-    @pytest.fixture
-    def harness(
-        monkeypatch: pytest.MonkeyPatch,
-        config_overrides: Callable[..., None],
-        sqlite_session_factory: sessionmaker[Session],
-        sqlite_engine: Engine,
-    ) -> Iterator[_TrialSuggestedQuestionsHarness]:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD="", LOGIN_DISABLED=False)
-        features = _TrialSuggestedQuestionsFeatures()
-        account = Account(name="Trial viewer", email="trial@example.com")
-        account._current_tenant = Tenant(name="Viewer workspace")
-        target = _trial_suggested_questions_App(
-            tenant_id=str(uuid4()),
-            name="Trial app",
-            mode=_trial_suggested_questions_AppMode.CHAT,
-            enable_site=True,
-            enable_api=False,
-        )
-        target.id = str(uuid4())
-        trial = TrialApp(app_id=target.id, tenant_id=str(uuid4()), trial_limit=3)
-        config = AppModelConfig(
-            app_id=target.id,
-            suggested_questions_after_answer='{"enabled":true,"prompt":"Suggest concise follow-ups"}',
-        )
-        with sqlite_session_factory.begin() as session:
-            session.add_all([account, target, trial, config])
-            session.flush()
-            target.app_model_config_id = config.id
-            conversation = Conversation(
-                app_id=target.id,
-                app_model_config_id=config.id,
-                mode=_trial_suggested_questions_AppMode.CHAT,
-                name="Trial conversation",
-                _inputs={},
-                from_source=ConversationFromSource.CONSOLE,
-                from_account_id=account.id,
-            )
-            session.add(conversation)
-            session.flush()
-            message = Message(
-                app_id=target.id,
-                conversation_id=conversation.id,
-                _inputs={},
-                query="What is a trial?",
-                message={},
-                message_unit_price=Decimal(0),
-                answer="A way to try an app.",
-                answer_unit_price=Decimal(0),
-                currency="USD",
-                from_source=ConversationFromSource.CONSOLE,
-                from_account_id=account.id,
-            )
-            session.add(message)
-
-        read_sessions: list[Session] = []
-        read_factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-
-        @event.listens_for(read_factory, "after_begin")
-        def track_read(session: Session, _transaction: SessionTransaction, _connection: Connection) -> None:
-            read_sessions.append(session)
-
-        provider = _Provider(read_sessions, target.id)
-        services = _TrialSuggestedQuestionsApplicationservices(
-            trial_apps=_TrialSuggestedQuestionsTrialappservices(
-                access=TrialAppAccessService(apps=TrialAppRepository(session_factory=read_factory))
-            ),
-            recommended_app_queries=features,
-            message_suggested_questions=MessageSuggestedQuestionsRuntime(session_factory=read_factory),
-        )
-
-        def setup_completed() -> bool:
-            features.events.append("setup")
-            return features.setup_completed
-
-        def csrf(_request: Request, account_id: str) -> None:
-            assert account_id == account.id
-            features.events.append("csrf")
-
-        for module in (trial_module, _trial_suggested_questions_admission_module):
-            monkeypatch.setattr(module, "application_services", lambda: services)
-        monkeypatch.setattr(console_wraps, "_is_setup_completed", setup_completed)
-        monkeypatch.setattr(login_module, "current_user", account)
-        monkeypatch.setattr(login_module, "check_csrf_token", csrf)
-
-        def model_manager(*, tenant_id: str) -> _Provider:
-            assert tenant_id == target.tenant_id
-            return provider
-
-        def trace_manager(*, app_id: str) -> _Provider:
-            assert app_id == target.id
-            return provider
-
-        monkeypatch.setattr(message_module.ModelManager, "for_tenant", model_manager)
-        monkeypatch.setattr(message_module, "TraceQueueManager", trace_manager)
-
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
-        db.init_app(app)
-        legacy_sessions: list[Session] = []
-
-        def track_legacy(session: Session, _transaction: SessionTransaction, _connection: Connection) -> None:
-            legacy_sessions.append(session)
-
-        event.listen(db.session.session_factory, "after_begin", track_legacy)
-        login_manager = DifyLoginManager()
-        login_manager.init_app(app)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        api = ExternalApi(app)
-        api.add_resource(
-            trial_module.TrialMessageSuggestedQuestionApi,
-            "/trial-apps/<uuid:app_id>/messages/<uuid:message_id>/suggested-questions",
-        )
-        yield _TrialSuggestedQuestionsHarness(
-            app,
-            account,
-            target,
-            trial,
-            conversation,
-            message,
-            config,
-            sqlite_session_factory,
-            features,
-            provider,
-            legacy_sessions,
-        )
-        event.remove(db.session.session_factory, "after_begin", track_legacy)
-        with app.app_context():
-            db.session.remove()
-            db.engine.dispose()
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        "mode",
-        [
-            _trial_suggested_questions_AppMode.CHAT,
-            _trial_suggested_questions_AppMode.AGENT_CHAT,
-            _trial_suggested_questions_AppMode.AGENT,
-        ],
-    )
-    @pytest.mark.parametrize("questions", [["Next question?", "Another question?"], []])
-    def test_questions_keep_response_history_owner_and_usage(
-        harness: _TrialSuggestedQuestionsHarness, questions: list[str], mode: _trial_suggested_questions_AppMode
-    ) -> None:
-        harness.provider.questions = questions
-        harness.provider.app_type = {
-            _trial_suggested_questions_AppMode.CHAT: "chatbot",
-            _trial_suggested_questions_AppMode.AGENT_CHAT: "agent",
-            _trial_suggested_questions_AppMode.AGENT: "agent_v2",
-        }[mode]
-        with harness.factory.begin() as session:
-            session.execute(
-                update(_trial_suggested_questions_App)
-                .where(_trial_suggested_questions_App.id == harness.target.id)
-                .values(mode=mode)
-            )
-            session.execute(update(Conversation).where(Conversation.id == harness.conversation.id).values(mode=mode))
-        with harness.factory.begin() as session:
-            session.add_all(
-                [
-                    AccountTrialAppRecord(app_id=harness.target.id, account_id=harness.account.id, count=1),
-                    AccountTrialAppRecord(app_id=harness.target.id, account_id=str(uuid4()), count=3),
-                ]
-            )
-
-        response = harness.get()
-
-        assert response.status_code == 200, response.get_json()
-        assert response.get_json() == {"data": questions}
-        assert response.headers["Content-Type"] == "application/json"
-        assert int(response.headers["Content-Length"]) == len(response.data)
-        assert len(harness.provider.prompts) == 1
-        assert "Human: What is a trial?\nAssistant: A way to try an app." in harness.provider.prompts[0]
-        assert harness.provider.tenant_ids == [harness.target.tenant_id] * 2
-        assert harness.target.tenant_id not in {harness.trial.tenant_id, harness.account.current_tenant_id}
-        assert len(harness.provider.traces) == 1
-        assert harness.features.events == ["setup", "csrf", "feature"]
-        assert harness.usage() == 1
-        assert len(harness.provider.model_sessions) == 2
-        harness.assert_closed()
-
-    @staticmethod
-    @pytest.mark.parametrize("entity", ["message", "conversation"])
-    @pytest.mark.parametrize("mismatch", ["missing", "app", "account", "source", "end-user"])
-    def test_message_and_conversation_require_complete_owner_chain(
-        harness: _TrialSuggestedQuestionsHarness, entity: str, mismatch: str
-    ) -> None:
-        message_id = harness.message.id
-        with harness.factory.begin() as session:
-            record = (
-                session.get(Message, harness.message.id)
-                if entity == "message"
-                else session.get(Conversation, harness.conversation.id)
-            )
-            assert record is not None
-            match mismatch:
-                case "missing":
-                    if entity == "message":
-                        message_id = str(uuid4())
-                    else:
-                        session.delete(record)
-                case "app":
-                    record.app_id = str(uuid4())
-                case "account":
-                    record.from_account_id = str(uuid4())
-                case "source":
-                    record.from_source = ConversationFromSource.API
-                case "end-user":
-                    record.from_end_user_id = str(uuid4())
-
-        response = harness.get(message_id=message_id)
-
-        _trial_suggested_questions_assert_error(
-            response, 404, "not_found", "Message not found" if entity == "message" else "Conversation not found"
-        )
-        assert harness.provider.prompts == []
-        assert harness.usage() is None
-        harness.assert_closed()
-
-    @staticmethod
-    def test_deleted_conversation_is_not_visible(harness: _TrialSuggestedQuestionsHarness) -> None:
-        with harness.factory.begin() as session:
-            session.execute(
-                update(Conversation).where(Conversation.id == harness.conversation.id).values(is_deleted=True)
-            )
-        _trial_suggested_questions_assert_error(harness.get(), 404, "not_found", "Conversation not found")
-        assert harness.provider.prompts == []
-        harness.assert_closed()
-
-    @staticmethod
-    @pytest.mark.parametrize("config", [None, '{"enabled":false}'])
-    def test_disabled_or_unset_suggestions_have_specific_error(
-        harness: _TrialSuggestedQuestionsHarness, config: str | None
-    ) -> None:
-        with harness.factory.begin() as session:
-            session.execute(
-                update(AppModelConfig)
-                .where(AppModelConfig.id == harness.config.id)
-                .values(suggested_questions_after_answer=config)
-            )
-        _trial_suggested_questions_assert_error(harness.get(), 403, "app_suggested_questions_after_answer_disabled")
-        assert harness.provider.prompts == []
-        harness.assert_closed()
-
-    @staticmethod
-    def test_absent_default_model_keeps_empty_success(harness: _TrialSuggestedQuestionsHarness) -> None:
-        harness.provider.missing_model = True
-        response = harness.get()
-        assert response.status_code == 200
-        assert response.get_json() == {"data": []}
-        assert harness.provider.prompts == []
-        assert harness.provider.traces == []
-        harness.assert_closed()
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        "mode", [_trial_suggested_questions_AppMode.COMPLETION, _trial_suggested_questions_AppMode.WORKFLOW]
-    )
-    def test_unsupported_app_modes_fail_before_runtime(
-        harness: _TrialSuggestedQuestionsHarness, mode: _trial_suggested_questions_AppMode
-    ) -> None:
-        with harness.factory.begin() as session:
-            session.execute(
-                update(_trial_suggested_questions_App)
-                .where(_trial_suggested_questions_App.id == harness.target.id)
-                .values(mode=mode)
-            )
-        _trial_suggested_questions_assert_error(harness.get(), 400, "not_chat_app")
-        assert len(harness.provider.read_sessions) == 1
-        assert harness.legacy_sessions == []
-        harness.assert_closed()
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        ("denial", "status", "code"),
-        [
-            ("setup", 401, "not_setup"),
-            ("feature", 403, "trial_app_feature_disabled"),
-            ("missing_trial", 403, "trial_app_not_allowed"),
-            ("missing_app", 403, "trial_app_not_allowed"),
-            ("quota", 403, "trial_app_limit_exceeded"),
-            ("uninitialized", 400, "account_not_initialized"),
-            ("unauthenticated", 401, "unauthorized"),
-        ],
-    )
-    def test_admission_blocks_before_runtime(
-        harness: _TrialSuggestedQuestionsHarness, monkeypatch: pytest.MonkeyPatch, denial: str, status: int, code: str
-    ) -> None:
-        if denial == "setup":
-            harness.features.setup_completed = False
-        elif denial == "feature":
-            harness.features.enabled = False
-        elif denial == "uninitialized":
-            harness.account.status = AccountStatus.UNINITIALIZED
-        elif denial == "unauthenticated":
-            monkeypatch.setattr(login_module, "current_user", None)
-        else:
-            with harness.factory.begin() as session:
-                if denial == "missing_trial":
-                    session.execute(delete(TrialApp).where(TrialApp.app_id == harness.target.id))
-                elif denial == "missing_app":
-                    session.execute(
-                        delete(_trial_suggested_questions_App).where(
-                            _trial_suggested_questions_App.id == harness.target.id
-                        )
-                    )
-                else:
-                    session.add(AccountTrialAppRecord(app_id=harness.target.id, account_id=harness.account.id, count=3))
-        response = harness.get()
-        if denial == "unauthenticated":
-            assert response.status_code == 401
-            assert response.get_json() == {"code": "unauthorized", "message": "Unauthorized.", "status": 401}
-        else:
-            _trial_suggested_questions_assert_error(response, status, code)
-        assert harness.legacy_sessions == []
-        assert harness.provider.prompts == []
-        harness.assert_closed()
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        ("failure", "code", "message"),
-        [
-            (
-                ProviderTokenNotInitError("Missing tenant credentials"),
-                "provider_not_initialize",
-                "Missing tenant credentials",
-            ),
-            (QuotaExceededError(), "provider_quota_exceeded", None),
-            (ModelCurrentlyNotSupportError(), "model_currently_not_support", None),
-            (InvokeError("Provider unavailable"), "completion_request_error", "Provider unavailable"),
-        ],
-    )
-    def test_token_count_failures_preserve_specific_errors_and_close_session(
-        harness: _TrialSuggestedQuestionsHarness, failure: Exception, code: str, message: str | None
-    ) -> None:
-        harness.provider.failure = failure
-        _trial_suggested_questions_assert_error(harness.get(), 400, code, message)
-        assert harness.provider.token_calls == 1
-        assert harness.provider.prompts == []
-        assert harness.provider.traces == []
-        assert harness.usage() is None
-        harness.assert_closed()
-
-    @staticmethod
-    @pytest.mark.parametrize("failure", [None, InvokeError("Provider unavailable")])
-    def test_runtime_preserves_outer_request_session(
-        harness: _TrialSuggestedQuestionsHarness, failure: Exception | None
-    ) -> None:
-        harness.provider.failure = failure
-        with harness.app.app_context():
-            outer_session = db.session()
-            app_model = outer_session.get(_trial_suggested_questions_App, harness.target.id)
-            assert app_model is not None
-            app_model.name = "Pending caller change"
-
-            response = harness.get()
-
-            assert response.status_code == (200 if failure is None else 400)
-            assert db.session() is outer_session
-            assert outer_session.in_transaction()
-            assert app_model in outer_session.dirty
-            assert app_model.name == "Pending caller change"
-            assert harness.provider.model_sessions
-            for inner_session in harness.provider.model_sessions:
-                assert inner_session is not outer_session
-                assert not inner_session.in_transaction()
-                assert not inner_session.identity_map
-        harness.assert_closed()
-        with harness.factory() as session:
-            saved_app = session.get(_trial_suggested_questions_App, harness.target.id)
-            assert saved_app is not None
-            assert saved_app.name == "Trial app"
-
-    @staticmethod
-    def test_advanced_chat_without_published_workflow_keeps_empty_success(
-        harness: _TrialSuggestedQuestionsHarness,
-    ) -> None:
-        with harness.factory.begin() as session:
-            session.execute(
-                update(_trial_suggested_questions_App)
-                .where(_trial_suggested_questions_App.id == harness.target.id)
-                .values(mode=_trial_suggested_questions_AppMode.ADVANCED_CHAT)
-            )
-        response = harness.get()
-        assert response.status_code == 200
-        assert response.get_json() == {"data": []}
-        assert len(harness.provider.read_sessions) == 2
-        assert harness.provider.prompts == []
-        assert harness.usage() is None
-        harness.assert_closed()
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        ("failure", "status", "code", "message"),
-        [
-            (AppDefinitionUnavailableError("App changed after admission"), 400, "app_unavailable", None),
-            (
-                SuggestedQuestionsActorNotFoundError("Account disappeared"),
-                401,
-                "unauthorized",
-                "Account no longer exists.",
-            ),
-        ],
-    )
-    def test_reload_errors_have_explicit_http_mapping(
-        harness: _TrialSuggestedQuestionsHarness,
-        monkeypatch: pytest.MonkeyPatch,
-        failure: Exception,
-        status: int,
-        code: str,
-        message: str | None,
-    ) -> None:
-        def reject_reload(
-            _self: MessageSuggestedQuestionsRuntime,
-            *,
-            app_id: str,
-            app_owner_tenant_id: str,
-            expected_app_mode: str,
-            actor: SuggestedQuestionsActor,
-            message_id: str,
-        ) -> list[str]:
-            assert (app_id, app_owner_tenant_id, expected_app_mode, message_id) == (
-                harness.target.id,
-                harness.target.tenant_id,
-                harness.target.mode,
-                harness.message.id,
-            )
-            assert actor == SuggestedQuestionsAccount(account_id=harness.account.id, invoke_from="explore")
-            raise failure
-
-        monkeypatch.setattr(MessageSuggestedQuestionsRuntime, "get_suggested_questions", reject_reload)
-        _trial_suggested_questions_assert_error(harness.get(), status, code, message)
-        assert harness.provider.prompts == []
-        assert harness.usage() is None
-        harness.assert_closed()

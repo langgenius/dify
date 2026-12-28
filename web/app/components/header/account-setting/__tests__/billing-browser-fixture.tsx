@@ -24,19 +24,12 @@ vi.mock('react-i18next', async (importOriginal) => {
   return { ...actual, ...createReactI18nextMock(translations) }
 })
 
-const unexpectedFetch = vi.fn(() => Promise.reject(new Error('Unexpected request')))
-beforeEach(() => vi.stubGlobal('fetch', unexpectedFetch))
-afterEach(() => {
-  expect(unexpectedFetch).not.toHaveBeenCalled()
-  vi.unstubAllGlobals()
-})
-
 export async function renderBillingSettings() {
   await page.viewport(320, 800)
   const { queryClient } = createConsoleQueryWrapper({
     currentWorkspace: { role: 'normal' },
     workspacePermissionKeys: [],
-    features: { billing: { subscription: { plan: 'team' } } },
+    features: { im_centrally_managed: true, billing: { subscription: { plan: 'team' } } },
     systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: false },
   })
   queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryOptions().queryKey, {

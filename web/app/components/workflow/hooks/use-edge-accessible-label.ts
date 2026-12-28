@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from 'reactflow'
 import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
+import { HUMAN_INPUT_TIMEOUT_HANDLE } from '@/app/components/workflow/nodes/human-input/shared/constants'
 import { ErrorHandleTypeEnum } from '../nodes/_base/components/error-handle/types'
 import { BlockEnum } from '../types'
 
@@ -41,7 +42,7 @@ export const useEdgeAccessibleLabel = (
     }
     if (sourceData.type === BlockEnum.HumanInput) {
       branchName =
-        sourceHandleId === '__timeout'
+        sourceHandleId === HUMAN_INPUT_TIMEOUT_HANDLE
           ? t(($) => $['nodes.humanInput.timeout.title'], { ns: 'workflow' })
           : (sourceData as HumanInputNodeType).user_actions?.find(
               (action) => action.id === sourceHandleId,
@@ -65,10 +66,11 @@ export const useEdgeAccessibleLabel = (
 
   useLayoutEffect(() => {
     // React Flow 11 owns the focusable wrapper and has no wrapper slot. Keep its
-    // accessible name in the rendered SVG, out of persisted graph edge data.
+    // accessible name in the rendered SVG, out of persisted graph edge data. It also rewrites the
+    // attribute when the endpoints change, so restore the name after every commit.
     const edgeWrapper = edgeRef.current?.closest('.react-flow__edge')
     if (edgeWrapper && label) edgeWrapper.setAttribute('aria-label', label)
-  }, [label, source, target])
+  })
 
   return edgeRef
 }

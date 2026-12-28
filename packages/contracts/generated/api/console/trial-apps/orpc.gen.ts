@@ -22,8 +22,6 @@ import {
   zNotCompletionAppError,
   zNotWorkflowAppError,
   zProviderNotInitializeError,
-  zProviderNotSupportSpeechToTextError,
-  zProviderNotSupportTextToSpeechError,
   zProviderQuotaExceededError,
   zRateLimitError,
   zRecommendedAppNotFoundError,
@@ -88,6 +86,7 @@ import {
   zGetTrialAppsByAppIdSiteResponse,
   zGetTrialAppsByAppIdWorkflowsPath,
   zGetTrialAppsByAppIdWorkflowsResponse,
+  zPostTrialAppsByAppIdAudioToTextBody,
   zPostTrialAppsByAppIdAudioToTextPath,
   zPostTrialAppsByAppIdAudioToTextResponse,
   zPostTrialAppsByAppIdChatMessagesBody,
@@ -385,20 +384,20 @@ export const post = oc
     path: '/trial-apps/{app_id}/audio-to-text',
     tags: ['console'],
   })
-  .input(z.object({ params: zPostTrialAppsByAppIdAudioToTextPath }))
+  .input(
+    z.object({
+      body: zPostTrialAppsByAppIdAudioToTextBody,
+      params: zPostTrialAppsByAppIdAudioToTextPath,
+    }),
+  )
   .output(zPostTrialAppsByAppIdAudioToTextResponse)
   .errors({
-    agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     audio_too_large: { status: 413, data: zAudioTooLargeError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-    provider_not_support_speech_to_text: {
-      status: 400,
-      data: zProviderNotSupportSpeechToTextError,
-    },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
     trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
@@ -596,6 +595,7 @@ export const get13 = oc
   .input(z.object({ params: zGetTrialAppsByAppIdMessagesByMessageIdSuggestedQuestionsPath }))
   .output(zGetTrialAppsByAppIdMessagesByMessageIdSuggestedQuestionsResponse)
   .errors({
+    agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
     app_suggested_questions_after_answer_disabled: {
       status: 403,
       data: zAppSuggestedQuestionsAfterAnswerDisabledError,
@@ -733,15 +733,10 @@ export const post7 = oc
   )
   .output(zPostTrialAppsByAppIdTextToAudioResponse)
   .errors({
-    agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-    provider_not_support_text_to_speech: {
-      status: 400,
-      data: zProviderNotSupportTextToSpeechError,
-    },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
     trial_app_limit_exceeded: { status: 403, data: zTrialAppLimitExceededError },
@@ -805,7 +800,6 @@ export const post9 = oc
   .errors({
     not_workflow_app: { status: 400, data: zNotWorkflowAppError },
     trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
-    trial_app_limit_exceeded: { status: 403, data: zTrialAppLimitExceededError },
     trial_app_not_allowed: { status: 403, data: zTrialAppNotAllowedError },
   })
 
