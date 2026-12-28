@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal, overload
 from flask import Flask, current_app
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
 import contexts
@@ -40,9 +41,9 @@ from core.app.entities.task_entities import (
     ChatbotAppStreamResponse,
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
+from core.db.session_factory import sessionmaker_for
 from core.helper.trace_id_helper import extract_external_trace_id_from_args, extract_trace_session_id_from_args
 from core.prompt.utils.get_thread_messages_length import get_thread_messages_length
-from extensions.ext_database import db
 from extensions.tracing import create_trace_scope
 from factories import file_factory
 from graphon.engine.filter import ResponseStreamFilter
@@ -56,6 +57,7 @@ from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app.file_input_defaults import grant_file_default_access
 from services.conversation_service import ConversationService
 from services.errors.conversation import ConversationNotExistsError
+from services.errors.message import MessageNotExistsError
 from services.file_adapters import build_file_service
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import (
@@ -256,7 +258,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             # Create repositories
             #
             # Create session factory
-            session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
+            session_factory = sessionmaker_for(session)
             # Create workflow execution(aka workflow run) repository
             if invoke_from == InvokeFrom.DEBUGGER:
                 workflow_triggered_from = WorkflowRunTriggeredFrom.DEBUGGING
@@ -405,7 +407,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         # Create repositories
         #
         # Create session factory
-        session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_factory = sessionmaker_for(session)
         # Create workflow execution(aka workflow run) repository
         workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
             session_factory=session_factory,
@@ -423,8 +425,9 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
             files=build_file_service(session_factory=session_factory),
         )
+        bind = session.get_bind()
         var_loader = DraftVarLoader(
-            engine=db.engine,
+            engine=bind.engine if isinstance(bind, Connection) else bind,
             app_id=application_generate_entity.app_config.app_id,
             tenant_id=application_generate_entity.app_config.tenant_id,
             user_id=user.id,
@@ -499,7 +502,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         # Create repositories
         #
         # Create session factory
-        session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_factory = sessionmaker_for(session)
         # Create workflow execution(aka workflow run) repository
         workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
             session_factory=session_factory,
@@ -517,8 +520,9 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
             files=build_file_service(session_factory=session_factory),
         )
+        bind = session.get_bind()
         var_loader = DraftVarLoader(
-            engine=db.engine,
+            engine=bind.engine if isinstance(bind, Connection) else bind,
             app_id=application_generate_entity.app_config.app_id,
             tenant_id=application_generate_entity.app_config.tenant_id,
             user_id=user.id,
@@ -634,6 +638,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
 
             # new thread with request context and contextvars
             context = contextvars.copy_context()
+            workflow_session_maker = sessionmaker_for(session)
 
             worker_thread = threading.Thread(
                 target=self._generate_worker,
@@ -647,6 +652,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                     "variable_loader": variable_loader,
                     "workflow_execution_repository": workflow_execution_repository,
                     "workflow_node_execution_repository": workflow_node_execution_repository,
+                    "workflow_session_maker": workflow_session_maker,
                     "pause_state_config": pause_state_config,
                     "graph_runtime_state": graph_runtime_state,
                     "response_stream_filter": response_stream_filter,
@@ -709,6 +715,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         variable_loader: VariableLoader,
         workflow_execution_repository: WorkflowExecutionRepository,
         workflow_node_execution_repository: WorkflowNodeExecutionRepository,
+        workflow_session_maker: sessionmaker[Session],
         graph_runtime_state: RuntimeState | None = None,
         response_stream_filter: ResponseStreamFilter | None = None,
         pause_state_config: PauseStateLayerConfig | None = None,
@@ -730,11 +737,13 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             # The caller blocks on the queue until this worker publishes an event, so a
             # failure while preparing the run must be published like a failure during it.
             try:
-                # get conversation and message
-                conversation = self._get_conversation(conversation_id)
-                message = self._get_message(message_id)
-
-                with Session(db.engine, expire_on_commit=False) as session:
+                with workflow_session_maker() as session:
+                    conversation = session.scalar(select(Conversation).where(Conversation.id == conversation_id))
+                    if conversation is None:
+                        raise ConversationNotExistsError("Conversation not exists")
+                    message = session.scalar(select(Message).where(Message.id == message_id))
+                    if message is None:
+                        raise MessageNotExistsError("Message not exists")
                     workflow = session.scalar(
                         select(Workflow).where(
                             Workflow.tenant_id == application_generate_entity.app_config.tenant_id,
@@ -789,7 +798,6 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             except Exception as e:
                 logger.exception("Failed to prepare the chatflow run")
                 queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
-                db.session.close()
                 return
 
             try:
@@ -813,8 +821,6 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             except Exception as e:
                 logger.exception("Unknown Error when generating")
                 queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
-            finally:
-                db.session.close()
 
     def _handle_advanced_chat_response(
         self,
