@@ -72,10 +72,14 @@ export function extensionsPlugin(
       if (id === EXTENSIONS_RESOLVED_ID) {
         if (enabledExtensionIds.length === 0) {
           return [
+            'const NOOP_OFFER_ELIGIBILITY = { eligible: false, isError: false, refetch: () => {} }',
             'export const activeExtensions = []',
             'export function useIntegrationSectionEnabledMap() { return {} }',
             'export function useIntegrationSectionNavEntries() { return [] }',
             'export function useDatasetSettingsSectionControllers() { return [] }',
+            'export function useBillingPricingOfferEligibility() { return NOOP_OFFER_ELIGIBILITY }',
+            'export function useBillingPlanCardOffer() { return null }',
+            'export function useUploadScanFeedback() { return null }',
             '',
           ].join('\n')
         }
@@ -109,8 +113,33 @@ export function extensionsPlugin(
           (name, index) =>
             `  if (${name}.datasetSettingsSections?.[0] && ds_${index}) result.push({ ext: ${name}.datasetSettingsSections[0], controller: ds_${index} })`,
         )
+        const offerEligibilityCalls = names.map(
+          (name, index) =>
+            `  const elig_${index} = ${name}.billingPricingOffer?.useEligibility(params) ?? null`,
+        )
+        const offerEligibilityResult = names
+          .map((_, index) => `elig_${index}`)
+          .concat('NOOP_OFFER_ELIGIBILITY')
+          .join(' ?? ')
+        const planCardOfferCalls = names.map(
+          (name, index) =>
+            `  const offer_${index} = ${name}.billingPricingOffer?.usePlanCardOffer(params) ?? null`,
+        )
+        const planCardOfferResult = names
+          .map((_, index) => `offer_${index}`)
+          .concat('null')
+          .join(' ?? ')
+        const uploadScanCalls = names.map(
+          (name, index) =>
+            `  const scan_${index} = ${name}.uploadScanFeedback?.useFeedback() ?? null`,
+        )
+        const uploadScanResult = names
+          .map((_, index) => `scan_${index}`)
+          .concat('null')
+          .join(' ?? ')
         return [
           ...imports,
+          'const NOOP_OFFER_ELIGIBILITY = { eligible: false, isError: false, refetch: () => {} }',
           `export const activeExtensions = [${names.join(', ')}]`,
           'export function useIntegrationSectionEnabledMap() {',
           ...enabledCalls,
@@ -129,6 +158,18 @@ export function extensionsPlugin(
           '  const result = []',
           ...datasetEntries,
           '  return result',
+          '}',
+          'export function useBillingPricingOfferEligibility(params) {',
+          ...offerEligibilityCalls,
+          `  return ${offerEligibilityResult}`,
+          '}',
+          'export function useBillingPlanCardOffer(params) {',
+          ...planCardOfferCalls,
+          `  return ${planCardOfferResult}`,
+          '}',
+          'export function useUploadScanFeedback() {',
+          ...uploadScanCalls,
+          `  return ${uploadScanResult}`,
           '}',
           '',
         ].join('\n')

@@ -1,16 +1,18 @@
 import type { ComponentType } from 'react'
-import type { DifyExtensionId } from './catalog'
-import type { ExtensionSlotMap, IntegrationSectionExtension } from './types'
+import type {
+  DatasetSettingsSectionParams,
+  ExtensionSlotMap,
+  IntegrationSectionExtension,
+} from './types'
 import {
   activeExtensions,
+  useBillingPlanCardOffer as useActiveBillingPlanCardOffer,
+  useBillingPricingOfferEligibility as useActiveBillingPricingOfferEligibility,
   useDatasetSettingsSectionControllers as useActiveDatasetSettingsSectionControllers,
   useIntegrationSectionEnabledMap as useActiveIntegrationSectionEnabledMap,
   useIntegrationSectionNavEntries as useActiveIntegrationSectionNavEntries,
+  useUploadScanFeedback as useActiveUploadScanFeedback,
 } from 'virtual:dify-extensions'
-
-export function hasExtension(id: DifyExtensionId): boolean {
-  return activeExtensions.some((extension) => extension.id === id)
-}
 
 export function getExtensionSlotComponents<K extends keyof ExtensionSlotMap>(
   slot: K,
@@ -33,11 +35,7 @@ export function getIntegrationSectionExtension(
   return undefined
 }
 
-export function useDatasetSettingsSectionControllers(params: {
-  datasetId: string
-  isExternalProvider: boolean
-  readonly: boolean
-}) {
+export function useDatasetSettingsSectionControllers(params: DatasetSettingsSectionParams) {
   return useActiveDatasetSettingsSectionControllers(params)
 }
 
@@ -47,4 +45,25 @@ export function useIntegrationSectionEnabledMap() {
 
 export function useIntegrationSectionNavEntries() {
   return useActiveIntegrationSectionNavEntries()
+}
+
+export function useBillingPricingOfferEligibility(params: {
+  canChangePlan: boolean
+  currentCloudPlan: string | undefined
+}) {
+  return useActiveBillingPricingOfferEligibility(params)
+}
+
+export function useBillingPlanCardOffer(params: {
+  eligible: boolean | undefined
+  plan: 'sandbox' | 'professional' | 'team'
+  planName: string
+  billingInterval: 'month' | 'year'
+  billingCycleLabel: string
+}) {
+  return useActiveBillingPlanCardOffer(params)
+}
+
+export function useUploadScanFeedback() {
+  return useActiveUploadScanFeedback()
 }

@@ -1,16 +1,10 @@
-import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
-import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { UsageInfo } from '@/app/components/billing/usage-info'
-import { hasExtension } from '@/extensions/registry'
+import { ExtensionSlot } from '@/extensions/slot'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { canChangePlanAtom } from '../permissions'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
 import { VectorSpaceInfo } from '../usage-info/vector-space-info'
@@ -23,16 +17,6 @@ type Props = {
   loc: string
 }
 
-const selectEducationPlanStatus = ({
-  allow_refresh,
-  can_redeem_discount,
-  is_student,
-}: EducationStatusResponse) => ({
-  isAboutToExpire: allow_refresh,
-  canRedeemEducationDiscount: can_redeem_discount,
-  isEducationAccount: is_student,
-})
-
 export function PlanLoading() {
   return (
     <LoadingPlaceholder className="rounded-2xl border-[0.5px] border-effects-highlight-lightmode-off bg-background-section-burn" />
@@ -40,37 +24,14 @@ export function PlanLoading() {
 }
 
 export function PlanComp({ loc }: Props) {
-  const educationAvailable = hasExtension('education')
-  const { t } = useTranslation(['billing', 'education'])
+  const { t } = useTranslation(['billing'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
   })
   const isCloudEdition = deploymentEdition === 'CLOUD'
-  const canChangePlan = useAtomValue(canChangePlanAtom)
   const { data: features } = useSuspenseQuery(consoleQuery.features.get.queryOptions())
-  const enableEducationPlan = educationAvailable && features.education.enabled
-  const { data: educationStatus } = useQuery(
-    consoleQuery.account.education.get.queryOptions({
-      enabled: enableEducationPlan,
-      select: selectEducationPlanStatus,
-    }),
-  )
-  const {
-    isAboutToExpire = false,
-    canRedeemEducationDiscount = false,
-    isEducationAccount = false,
-  } = educationStatus ?? {}
   const type = features.billing.subscription.plan
-
-  const educationCheckout = useMutation(
-    consoleQuery.billing.subscription.get.mutationOptions({
-      onSuccess: ({ url }) => {
-        window.location.href = url
-      },
-    }),
-  )
-  const isEducationDiscountLoading = educationCheckout.isPending || educationCheckout.isSuccess
 
   return (
     <div className="@container/plan relative min-w-0 rounded-2xl border-[0.5px] border-effects-highlight-lightmode-off bg-background-section-burn">
@@ -90,42 +51,7 @@ export function PlanComp({ loc }: Props) {
             </div>
           </div>
           <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
-            {isCloudEdition && enableEducationPlan && (!isEducationAccount || isAboutToExpire) && (
-              <Link
-                className={cn(
-                  buttonVariants({ variant: 'ghost' }),
-                  'h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal',
-                )}
-                to="/education/verify"
-              >
-                <span className="i-ri-graduation-cap-line size-4 shrink-0" aria-hidden="true" />
-                {t(($) => $.toVerified, { ns: 'education' })}
-              </Link>
-            )}
-            {isCloudEdition &&
-              enableEducationPlan &&
-              isEducationAccount &&
-              canRedeemEducationDiscount &&
-              type === 'sandbox' &&
-              canChangePlan && (
-                <Button
-                  variant="ghost"
-                  className="h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal"
-                  onClick={() =>
-                    educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
-                  }
-                  disabled={isEducationDiscountLoading}
-                >
-                  <span className="i-ri-graduation-cap-line size-4 shrink-0" aria-hidden="true" />
-                  {t(($) => $.useEducationDiscount, { ns: 'education' })}
-                  {isEducationDiscountLoading && (
-                    <span
-                      aria-hidden
-                      className="i-custom-public-thought-loading h-3 w-3 animate-spin-slow"
-                    />
-                  )}
-                </Button>
-              )}
+            <ExtensionSlot name="billing.plan.actions" />
             {isCloudEdition && (
               <UpgradeBtn
                 className="max-w-full shrink-0"

@@ -18,6 +18,7 @@ import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { useBillingPlanCardOffer } from '@/extensions/registry'
 import { consoleQuery } from '@/service/console'
 import { ALL_PLANS } from '../../config'
 import { canChangePlanAtom, canManageBillingPortalAtom } from '../../permissions'
@@ -38,8 +39,8 @@ type CloudPlanCardProps = {
 
 export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardProps) {
   const currentPlan = billing?.currentPlan
-  const isEducationDiscountEligible = billing?.isEducationDiscountEligible
-  const { t } = useTranslation(['billing', 'common', 'education'])
+  const isOfferEligible = billing?.isEducationDiscountEligible
+  const { t } = useTranslation(['billing', 'common'])
   const canChangePlan = useAtomValue(canChangePlanAtom)
   const canManageBillingPortal = useAtomValue(canManageBillingPortalAtom)
   const permissionNoteId = useId()
@@ -76,11 +77,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
     isCurrentPaidPlan && billingInterval === billing?.currentBillingInterval
   const isPlanDisabled =
     !billing || (!isCurrentPaidPlan && planInfo.level <= ALL_PLANS[billing.currentPlan].level)
-  const isEligibilityPending = !isCurrentPaidPlan && isEducationDiscountEligible === undefined
-  const isEducationDiscountSupportedPlan = plan === 'professional' && isYearly
-  const educationOffer = isEducationDiscountEligible && isEducationDiscountSupportedPlan
-  const needsEducationNotice =
-    isEducationDiscountEligible && !isFreePlan && !isEducationDiscountSupportedPlan
+  const isEligibilityPending = !isCurrentPaidPlan && isOfferEligible === undefined
   const needsCycleNotice =
     canChangePlan &&
     isCurrentPaidPlan &&
@@ -96,25 +93,35 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const planName = t(($) => $[`${i18nPrefix}.name`], { ns: 'billing' })
   const cycleName = (yearly: boolean) =>
     t(($) => $[yearly ? 'pricing.cycle.annual' : 'pricing.cycle.monthly'], { ns: 'billing' })
+  const planCardOffer = useBillingPlanCardOffer({
+    billingCycleLabel: cycleName(isYearly),
+    billingInterval,
+    eligible: isOfferEligible,
+    plan,
+    planName,
+  })
+  const needsOfferNotice = Boolean(planCardOffer?.confirmDialog)
   const [confirmationOpen, setConfirmationOpen] = useState(false)
 
   const showPlanButton =
     !isFreePlan &&
     billing !== undefined &&
     (isCurrentPaidPlan ? canManageBilling : planInfo.level > ALL_PLANS[billing.currentPlan].level)
-  const buttonLabel = educationOffer
-    ? t(($) => $.useEducationDiscount, { ns: 'education' })
-    : isCurrentPaidPlan
+  const buttonLabel =
+    planCardOffer?.primaryButtonLabel ??
+    (isCurrentPaidPlan
       ? t(($) => $['plansCommon.manageSubscription'], { ns: 'billing' })
       : plan === 'team'
         ? t(($) => $['plansCommon.upgradeToTeam'], { ns: 'billing' })
-        : t(($) => $['plansCommon.upgradeToProfessional'], { ns: 'billing' })
+        : t(($) => $['plansCommon.upgradeToProfessional'], { ns: 'billing' }))
 
   const runPlanAction = (action: 'plan' | 'education') => {
     if (pendingAction || isPlanDisabled || plan === 'sandbox') return
     if (action === 'education') {
       if (!canChangePlan) return
-      educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
+      const targetPlan = planCardOffer?.confirmDialog?.offerPlan ?? 'professional'
+      const targetInterval = planCardOffer?.confirmDialog?.offerInterval ?? 'year'
+      educationCheckout.mutate({ query: { plan: targetPlan, interval: targetInterval } })
     } else if (isPortalAction) {
       if (!canManageBillingPortal) return
       billingPortal.mutate(undefined)
@@ -139,7 +146,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         (isPlanDisabled || !canManageBilling) &&
           'data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-components-button-tertiary-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled',
       )}
-      onClick={needsEducationNotice || needsCycleNotice ? undefined : () => runPlanAction('plan')}
+      onClick={needsOfferNotice || needsCycleNotice ? undefined : () => runPlanAction('plan')}
     >
       <span className="min-w-0">{buttonLabel}</span>
     </Button>
@@ -196,14 +203,14 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
           <div className="relative min-h-15">
             {showPlanButton && (
               <>
-                {needsEducationNotice || needsCycleNotice ? (
+                {needsOfferNotice || needsCycleNotice ? (
                   <DialogTrigger render={planButton} />
                 ) : (
                   planButton
                 )}
-                {needsEducationNotice && (
+                {planCardOffer?.unsupportedNotice && (
                   <div className="mt-1.5 text-start system-2xs-medium text-text-tertiary">
-                    {t(($) => $.planNotSupportEducationDiscount, { ns: 'education' })}
+                    {planCardOffer.unsupportedNotice}
                   </div>
                 )}
                 {!canManageBilling && (
@@ -229,7 +236,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                     plan_name: planName,
                     current_billing_cycle: cycleName(billing?.currentBillingInterval === 'year'),
                   })
-                : t(($) => $['educationPricingConfirm.title'], { ns: 'education' })}
+                : planCardOffer?.confirmDialog?.title}
             </DialogTitle>
             <DialogDescription>
               {needsCycleNotice
@@ -237,11 +244,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                     ns: 'billing',
                     target_billing_cycle: cycleName(isYearly),
                   })
-                : t(($) => $['educationPricingConfirm.description'], {
-                    ns: 'education',
-                    selected_plan_name: planName,
-                    selected_billing_cycle: cycleName(isYearly),
-                  })}
+                : planCardOffer?.confirmDialog?.description}
             </DialogDescription>
             <DialogHeaderCloseButton
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
@@ -271,7 +274,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                   loading={pendingAction === 'plan'}
                   className="h-auto min-h-9 w-full whitespace-normal sm:w-auto sm:min-w-38"
                 >
-                  {t(($) => $['educationPricingConfirm.cancel'], { ns: 'education' })}
+                  {planCardOffer?.confirmDialog?.proceedWithSelectedLabel}
                 </Button>
                 <Button
                   variant="primary"
@@ -281,7 +284,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                   loading={pendingAction === 'education'}
                   className="h-auto min-h-9 w-full whitespace-normal sm:w-auto sm:min-w-61"
                 >
-                  {t(($) => $['educationPricingConfirm.continue'], { ns: 'education' })}
+                  {planCardOffer?.confirmDialog?.switchToOfferLabel}
                 </Button>
               </>
             )}

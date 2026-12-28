@@ -6,7 +6,7 @@ import { useAtomValue } from 'jotai'
 import { motion, useReducedMotion } from 'motion/react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { hasExtension } from '@/extensions/registry'
+import { useBillingPricingOfferEligibility } from '@/extensions/registry'
 import { consoleQuery } from '@/service/console'
 import { canChangePlanAtom } from '../permissions'
 import { PricingFooter } from './footer'
@@ -26,23 +26,13 @@ export function PricingContent() {
   const { data: features } = featuresQuery
   const canChangePlan = useAtomValue(canChangePlanAtom)
   const currentCloudPlan = features?.billing.subscription.plan
-  const checkEducationEligibility =
-    hasExtension('education') &&
-    canChangePlan &&
-    currentCloudPlan === 'sandbox' &&
-    features?.education.enabled === true &&
-    !features.education.activated
-  const educationQuery = useQuery(
-    consoleQuery.account.education.get.queryOptions({
-      enabled: checkEducationEligibility,
-      select: ({ can_redeem_discount }) => can_redeem_discount,
-    }),
-  )
-  const isEducationDiscountEligible = checkEducationEligibility ? educationQuery.data : false
+  const offerEligibility = useBillingPricingOfferEligibility({
+    canChangePlan,
+    currentCloudPlan,
+  })
+  const isEducationDiscountEligible = offerEligibility.eligible
   const isCheckoutReady = features !== undefined && isEducationDiscountEligible !== undefined
-  const pricingError =
-    (!features && featuresQuery.isError) ||
-    (checkEducationEligibility && educationQuery.data === undefined && educationQuery.isError)
+  const pricingError = (!features && featuresQuery.isError) || offerEligibility.isError
   const paidInterval =
     currentCloudPlan !== 'sandbox' ? features?.billing.subscription.interval : undefined
   const defaultBillingInterval: BillingInterval =
@@ -105,7 +95,7 @@ export function PricingContent() {
             <Button
               onClick={() => {
                 if (!features) void featuresQuery.refetch()
-                else void educationQuery.refetch()
+                else offerEligibility.refetch()
               }}
             >
               {t(($) => $['operation.retry'], { ns: 'common' })}

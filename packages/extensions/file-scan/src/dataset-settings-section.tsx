@@ -17,27 +17,33 @@ type DatasetFileScanController = DatasetSettingsSectionController & {
 }
 
 function useDatasetFileScanController({
+  active,
   datasetId,
   isExternalProvider,
+  product = 'dataset',
   readonly,
 }: {
+  active?: boolean
   datasetId: string
   isExternalProvider: boolean
+  product?: 'dataset' | 'knowledge-fs'
   readonly: boolean
 }): DatasetFileScanController {
   const { t } = useTranslation(['fileScan'])
   const raw = useFileScanPolicyController({
     // An external knowledge base stores no uploaded files, so there is nothing to scan.
-    active: !isExternalProvider,
-    product: 'dataset',
+    active: active ?? !isExternalProvider,
+    product,
     readonly,
     resourceId: datasetId,
   })
 
   return {
     active: raw.active,
+    dirty: raw.dirty,
     isSaving: raw.isSaving,
     raw,
+    reset: raw.reset,
     save: async () => {
       const result = await raw.save()
       if (result.status === 'invalid') {

@@ -9,6 +9,8 @@ export type RouteMountPoint = 'standalone' | 'console' | 'console.datasets'
 export type ExtensionSlotMap = {
   /** Overlay/modal content mounted at the top of the Apps list page. */
   'apps.list.overlay': Record<never, never>
+  /** Extra action buttons rendered in the billing plan summary card header. */
+  'billing.plan.actions': Record<never, never>
 }
 
 export type IntegrationSectionLayoutRenderer = (slots: {
@@ -35,23 +37,84 @@ export type IntegrationSectionExtension = {
   }>
 }
 
+export type DatasetSettingsSectionParams = {
+  active?: boolean
+  datasetId: string
+  isExternalProvider: boolean
+  product?: 'dataset' | 'knowledge-fs'
+  readonly: boolean
+}
+
 export type DatasetSettingsSectionController = {
   active: boolean
+  dirty: boolean
   isSaving: boolean
+  reset: () => void
   /** Saves this section before the host form submits. Return `false` to abort host save. */
   save: () => Promise<boolean>
 }
 
 export type DatasetSettingsSectionExtension = {
   id: string
-  useController: (params: {
-    datasetId: string
-    isExternalProvider: boolean
-    readonly: boolean
-  }) => DatasetSettingsSectionController
+  useController: (params: DatasetSettingsSectionParams) => DatasetSettingsSectionController
   Component: ComponentType<{
     controller: DatasetSettingsSectionController
   }>
+}
+
+export type BillingPricingOfferEligibility = {
+  /** Whether the workspace is eligible for an alternate discount offer (`undefined` while loading). */
+  eligible: boolean | undefined
+  isError: boolean
+  refetch: () => void
+}
+
+export type BillingPlanCardOffer = {
+  /** Replaces the plan button label when this plan/interval directly applies the offer. */
+  primaryButtonLabel?: string
+  /** Notice shown beneath the plan button when this plan/interval does not support the offer. */
+  unsupportedNotice?: string
+  /** Confirmation dialog shown when the user picks a plan that does not support the offer. */
+  confirmDialog?: {
+    title: string
+    description: string
+    proceedWithSelectedLabel: string
+    switchToOfferLabel: string
+    offerPlan: 'professional' | 'team'
+    offerInterval: 'month' | 'year'
+  }
+}
+
+export type BillingPricingOfferExtension = {
+  useEligibility: (params: {
+    canChangePlan: boolean
+    currentCloudPlan: string | undefined
+  }) => BillingPricingOfferEligibility
+  usePlanCardOffer: (params: {
+    eligible: boolean | undefined
+    plan: 'sandbox' | 'professional' | 'team'
+    planName: string
+    billingInterval: 'month' | 'year'
+    billingCycleLabel: string
+  }) => BillingPlanCardOffer | null
+}
+
+export type UploadScanFailureInfo = {
+  code: string
+  fileName: string
+  retryable: boolean
+  threats: readonly string[]
+}
+
+export type UploadScanFeedback = {
+  scanningLabel: string
+  someFilesNotAddedLabel: string
+  formatFailure: (failure: UploadScanFailureInfo) => string
+  retryFileLabel: (fileName: string) => string
+}
+
+export type UploadScanFeedbackExtension = {
+  useFeedback: () => UploadScanFeedback
 }
 
 export type DifyWebExtension = {
@@ -62,5 +125,7 @@ export type DifyWebExtension = {
   }
   integrationSections?: readonly IntegrationSectionExtension[]
   datasetSettingsSections?: readonly DatasetSettingsSectionExtension[]
+  billingPricingOffer?: BillingPricingOfferExtension
+  uploadScanFeedback?: UploadScanFeedbackExtension
   queryPolicies?: (query: ConsoleQuery) => Partial<ConsolePolicies>
 }

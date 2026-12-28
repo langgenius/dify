@@ -1,13 +1,12 @@
 import type { FileScanFailure } from '@dify-ext/file-scan/scan-failure'
 import type { KnowledgeFsUploadPhase } from './knowledge-fs-upload'
 import type { DocumentUploadIssue } from './policy'
-import { fileScanFailureMessage } from '@dify-ext/file-scan/scan-failure'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { hasExtension } from '@/extensions/registry'
+import { useUploadScanFeedback } from '@/extensions/registry'
 import { LocalFilePreviewContent } from './local-file-preview'
 import { canPreviewLocalFile } from './local-file-preview-policy'
 import { documentUploadFileExtension, documentUploadIssue } from './policy'
@@ -68,8 +67,7 @@ export function DocumentUploadFileList({
 }) {
   const { i18n, t } = useTranslation(['knowledgeSpace', 'knowledgeCreate'])
   const { t: tCommon } = useTranslation(['common'])
-  const { t: tFileScan } = useTranslation(['fileScan'])
-  const fileScanAvailable = hasExtension('file-scan')
+  const scanFeedback = useUploadScanFeedback()
   const [previewDialog] = useState(() => createDialogHandle<File>())
 
   return (
@@ -83,8 +81,8 @@ export function DocumentUploadFileList({
           const fileUploading = phase === 'pending' || phase === 'scanning'
           const scanFailure = fileUploading ? undefined : uploadFailures.get(item.file)
           const status = fileUploading
-            ? phase === 'scanning' && fileScanAvailable
-              ? tFileScan(($) => $['upload.scanning'])
+            ? phase === 'scanning' && scanFeedback
+              ? scanFeedback.scanningLabel
               : t(($) => $.uploadingFiles, { ns: 'knowledgeCreate' })
             : phase === 'completed'
               ? t(($) => $.uploadCompleted, { ns: 'knowledgeCreate' })
@@ -194,17 +192,15 @@ export function DocumentUploadFileList({
               {scanFailure && (
                 <div className="flex items-start gap-2 px-3 pb-2">
                   <p className="min-w-0 flex-1 system-xs-regular wrap-break-word text-text-destructive">
-                    {fileScanAvailable
-                      ? fileScanFailureMessage(tFileScan, scanFailure)
+                    {scanFeedback
+                      ? scanFeedback.formatFailure(scanFailure)
                       : tCommon(($) => $['api.actionFailed'])}
                   </p>
                   {scanFailure.retryable && onRetry && (
                     <Button
                       aria-label={
-                        fileScanAvailable
-                          ? tFileScan(($) => $['upload.retryFile'], {
-                              file: item.file.name,
-                            })
+                        scanFeedback
+                          ? scanFeedback.retryFileLabel(item.file.name)
                           : tCommon(($) => $['operation.retry'])
                       }
                       className="shrink-0"

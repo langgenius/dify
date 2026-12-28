@@ -1,9 +1,13 @@
 declare module 'virtual:dify-extensions' {
   import type {
+    BillingPlanCardOffer,
+    BillingPricingOfferEligibility,
     DatasetSettingsSectionController,
     DatasetSettingsSectionExtension,
+    DatasetSettingsSectionParams,
     DifyWebExtension,
     IntegrationSectionNavEntry,
+    UploadScanFeedback,
   } from '@/extensions/types'
   export const activeExtensions: readonly DifyWebExtension[]
   export function useIntegrationSectionEnabledMap(): Record<string, boolean>
@@ -11,14 +15,24 @@ declare module 'virtual:dify-extensions' {
     id: string
     entry: IntegrationSectionNavEntry
   }>
-  export function useDatasetSettingsSectionControllers(params: {
-    datasetId: string
-    isExternalProvider: boolean
-    readonly: boolean
-  }): Array<{
+  export function useDatasetSettingsSectionControllers(
+    params: DatasetSettingsSectionParams,
+  ): Array<{
     ext: DatasetSettingsSectionExtension
     controller: DatasetSettingsSectionController
   }>
+  export function useBillingPricingOfferEligibility(params: {
+    canChangePlan: boolean
+    currentCloudPlan: string | undefined
+  }): BillingPricingOfferEligibility
+  export function useBillingPlanCardOffer(params: {
+    eligible: boolean | undefined
+    plan: 'sandbox' | 'professional' | 'team'
+    planName: string
+    billingInterval: 'month' | 'year'
+    billingCycleLabel: string
+  }): BillingPlanCardOffer | null
+  export function useUploadScanFeedback(): UploadScanFeedback | null
 }
 
 declare module 'virtual:dify-extension-routes' {
