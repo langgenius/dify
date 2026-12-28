@@ -8,9 +8,19 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { FeaturesProvider } from '../../context'
 import NewFeaturePanel from '../index'
+
+const navigation = createTestNavigation({ url: '/app/test-app-id/configuration' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
+const defaultModelGet = vi.hoisted(() => vi.fn())
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -19,14 +29,13 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'codeBasedExtension.get': async () => undefined,
+      'workspaces.current.defaultModel.get': async (input) => {
+        defaultModelGet(input)
+        return { data: null }
+      },
     }),
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/app/test-app-id/configuration',
-}))
 
 const defaultFeatures: Features = {
   moreLikeThis: { enabled: false },
@@ -104,6 +113,20 @@ describe('NewFeaturePanel', () => {
       renderPanel({ show: false })
 
       expect(screen.queryByText(/common\.features/)).not.toBeInTheDocument()
+    })
+
+    it('does not fetch voice default models while closed', () => {
+      const queryClient = createConsoleQueryClient()
+      renderWithConsoleQuery(
+        <NuqsTestingAdapter>
+          <FeaturesProvider features={defaultFeatures}>
+            <NewFeaturePanel show={false} isChatMode disabled={false} onClose={vi.fn()} />
+          </FeaturesProvider>
+        </NuqsTestingAdapter>,
+        { queryClient },
+      )
+
+      expect(defaultModelGet).not.toHaveBeenCalled()
     })
   })
 

@@ -7,12 +7,12 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import { DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../commands'
 import {
+  DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
   INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
-  WorkflowVariableBlock,
-  WorkflowVariableBlockNode,
-} from '../index'
+} from '../commands'
+import { WorkflowVariableBlock } from '../index'
+import { WorkflowVariableBlockNode } from '../node'
 
 it('inserts a workflow variable into the real editor and forwards deletion notifications', async () => {
   const onInsert = vi.fn()

@@ -7,11 +7,12 @@ import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import deploymentTranslations from '@/i18n/locales/en-US/deployments.json'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { AccessControlEntry } from '..'
 
 vi.unmock('react-i18next')
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 
 const statusPath = '/apps/app-1/network-access-group/status'

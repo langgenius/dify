@@ -7,6 +7,14 @@ import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { VarType } from '@/app/components/workflow/types'
 
+const isBooleanDefaultChecked = (value: unknown) => {
+  try {
+    return (typeof value === 'string' ? JSON.parse(value) : value) === true
+  } catch {
+    return false
+  }
+}
+
 type DefaultValueProps = {
   forms: DefaultValueForm[]
   onFormChange: (form: DefaultValueForm) => void
@@ -60,7 +68,7 @@ const DefaultValue = ({ forms, onFormChange }: DefaultValueProps) => {
                 <Switch
                   id={inputId}
                   aria-labelledby={labelId}
-                  checked={form.value === true}
+                  checked={isBooleanDefaultChecked(form.value)}
                   onCheckedChange={(value) =>
                     onFormChange({ key: form.key, type: form.type, value })
                   }

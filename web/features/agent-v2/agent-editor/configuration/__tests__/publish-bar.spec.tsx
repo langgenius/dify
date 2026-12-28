@@ -8,7 +8,14 @@ import type { ComponentProps } from 'react'
 import type { Mock } from 'vite-plus/test'
 import { zAgentAppComposerResponse } from '@dify/contracts/api/console/agent/zod.gen'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { defaultAgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
@@ -24,8 +31,11 @@ import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppSiteFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentConfigurePublishBar } from '../publish-bar'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 type PublishHandler = NonNullable<ComponentProps<typeof AgentConfigurePublishBar>['onPublish']>
 type PublishMock = Mock<PublishHandler>
@@ -67,7 +77,7 @@ const workflowReferences = vi.hoisted(() => ({
   fetchCount: 0,
   data: [] as AgentReferencingWorkflowResponse[],
   shouldFail: false,
-  failure: undefined as unknown,
+  failure: undefined as Error | undefined,
 }))
 const agentDetail = vi.hoisted(() => ({ data: {} as Partial<AgentAppDetailWithSite> }))
 
@@ -1105,40 +1115,55 @@ describe('AgentConfigurePublishBar', () => {
       },
     )
 
-    it.each(['dismiss', 'openWebApp', 'accessMethods'] as const)(
-      'consumes the guidance after %s and allows the next publication to show it again',
+    async function publishAndTriggerGuidanceAction(
+      user: ReturnType<typeof userEvent.setup>,
+      action: 'dismiss' | 'openWebApp' | 'accessMethods',
+    ) {
+      renderPublishBar({ agent: readyAgent })
+      await user.click(screen.getByRole('button', { name: /agentV2\.agentDetail\.publish/ }))
+      await screen.findByText(`${successKey}updateTitle`, { selector: 'p' })
+      const bar = document.activeElement as HTMLElement
+      expect(bar).toContainElement(screen.getByText(`${successKey}updateTitle`, { selector: 'p' }))
+      const focus = vi.spyOn(bar, 'focus')
+      const control = screen.getByRole(action === 'dismiss' ? 'button' : 'link', {
+        name: successKey + action,
+      })
+      // Navigation is verified in Chrome; this test exercises the guidance lifetime.
+      if (action !== 'dismiss') control.addEventListener('click', (event) => event.preventDefault())
+      await user.click(control)
+      return { bar, focus }
+    }
+
+    async function expectGuidanceConsumedAndRepublishable(
+      user: ReturnType<typeof userEvent.setup>,
+    ) {
+      expect(
+        screen.queryByText(`${successKey}updateTitle`, { selector: 'p' }),
+      ).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /agentV2\.agentDetail\.publish/ })).toBeVisible()
+      await user.click(screen.getByRole('button', { name: /agentV2\.agentDetail\.publish/ }))
+      expect(await screen.findByText(`${successKey}updateTitle`, { selector: 'p' })).toBeVisible()
+    }
+
+    it.each(['dismiss', 'openWebApp'] as const)(
+      'consumes the guidance after %s, refocuses the bar, and allows the next publication to show it again',
       async (action) => {
         const user = userEvent.setup()
-        renderPublishBar({ agent: readyAgent })
-        await user.click(screen.getByRole('button', { name: /agentV2\.agentDetail\.publish/ }))
-        await screen.findByText(`${successKey}updateTitle`, { selector: 'p' })
-        const bar = document.activeElement as HTMLElement
-        expect(bar).toContainElement(
-          screen.getByText(`${successKey}updateTitle`, { selector: 'p' }),
-        )
-        const focus = vi.spyOn(bar, 'focus')
-        const control = screen.getByRole(action === 'dismiss' ? 'button' : 'link', {
-          name: successKey + action,
-        })
-        // Navigation is verified in Chrome; this test exercises the guidance lifetime.
-        if (action !== 'dismiss')
-          control.addEventListener('click', (event) => event.preventDefault())
-        await user.click(control)
-        if (action === 'accessMethods') {
-          expect(focus).not.toHaveBeenCalled()
-        } else {
-          expect(bar).toHaveFocus()
-          expect(focus).toHaveBeenCalledWith({ preventScroll: true })
-        }
+        const { bar, focus } = await publishAndTriggerGuidanceAction(user, action)
+        expect(bar).toHaveFocus()
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true })
         focus.mockRestore()
-        expect(
-          screen.queryByText(`${successKey}updateTitle`, { selector: 'p' }),
-        ).not.toBeInTheDocument()
-        expect(screen.getByRole('button', { name: /agentV2\.agentDetail\.publish/ })).toBeVisible()
-        await user.click(screen.getByRole('button', { name: /agentV2\.agentDetail\.publish/ }))
-        expect(await screen.findByText(`${successKey}updateTitle`, { selector: 'p' })).toBeVisible()
+        await expectGuidanceConsumedAndRepublishable(user)
       },
     )
+
+    it('consumes the guidance after accessMethods without refocusing the bar and allows the next publication to show it again', async () => {
+      const user = userEvent.setup()
+      const { focus } = await publishAndTriggerGuidanceAction(user, 'accessMethods')
+      expect(focus).not.toHaveBeenCalled()
+      focus.mockRestore()
+      await expectGuidanceConsumedAndRepublishable(user)
+    })
 
     it('does not steal focus moved outside the bar while publishing', async () => {
       const user = userEvent.setup()

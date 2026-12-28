@@ -4,8 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import starmap
-from typing import Any
-from uuid import UUID
+from typing import Any, NotRequired, TypedDict
 
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -16,19 +15,21 @@ from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin
 from models.agent import Agent, AgentIconType, AgentKind, AgentScope, AgentSource, AgentStatus, WorkflowAgentNodeBinding
+from models.agent_config_entities import AgentCallCandidateKind
 from models.enums import AppStatus, TagType
 from models.external_agent import (
     ExternalAgentConnectionRevision,
     ExternalAgentContextSlot,
-    ExternalAgentFileLease,
     ExternalAgentHead,
     ExternalAgentInvocation,
     ExternalAgentOperation,
     ExternalAgentVerification,
 )
 from models.external_agent_trace import ExternalAgentDataTombstone
-from models.model import App, Tag, TagBinding, UploadFile
+from models.model import App, Tag, TagBinding
 from models.workflow import Workflow
+from repositories.agent.agent_app_references import load_calling_apps
+from repositories.file.icon_uploads import owned_icon_file_ids
 from repositories.tag_repository import TagRepository
 from services.external_agents.contracts import (
     AssetPage,
@@ -60,6 +61,17 @@ def utc_time(value: datetime) -> datetime:
 
 def now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+class _AppReferenceGroup(TypedDict):
+    app_id: str
+    agent_id: NotRequired[str]
+    name: str
+    mode: str
+    node_ids: list[str]
+    icon_type: str | None
+    icon: str | None
+    icon_background: str | None
 
 
 class ExternalAssetRepository:
@@ -212,6 +224,7 @@ class ExternalAssetRepository:
                     tenant_id=tenant_id,
                     agent_ids=tuple(asset.id for asset in assets),
                     app_ids=reference_app_ids,
+                    visible_ids=visible_ids,
                 )
                 if reference_app_ids is not None
                 else {}
@@ -277,58 +290,45 @@ class ExternalAssetRepository:
 
     @classmethod
     def _reference_counts(
-        cls, session: Session, *, tenant_id: str, agent_ids: Sequence[str], app_ids: frozenset[str]
+        cls,
+        session: Session,
+        *,
+        tenant_id: str,
+        agent_ids: Sequence[str],
+        app_ids: frozenset[str],
+        visible_ids: frozenset[str] | None = None,
     ) -> Mapping[str, int]:
         if not agent_ids or not app_ids:
             return {}
         stmt = (
             cls._reference_statement(tenant_id, agent_ids)
-            .with_only_columns(WorkflowAgentNodeBinding.agent_id, func.count(func.distinct(App.id)))
+            .with_only_columns(WorkflowAgentNodeBinding.agent_id, App.id)
             .where(App.id.in_(app_ids))
-            .group_by(WorkflowAgentNodeBinding.agent_id)
+            .distinct()
         )
-        return {str(agent_id): int(count) for agent_id, count in session.execute(stmt)}
-
-    @staticmethod
-    def _icon_file_ids(session: Session, tenant_id: str, file_ids: Sequence[str]) -> frozenset[str]:
-        def is_id(value: str) -> bool:
-            try:
-                UUID(value)
-            except ValueError:
-                return False
-            return True
-
-        ids = tuple(identifier for identifier in dict.fromkeys(file_ids) if is_id(identifier))
-        if not ids:
-            return frozenset()
-        temporary_origin = (
-            select(ExternalAgentFileLease.id)
-            .where(
-                ExternalAgentFileLease.file_id == UploadFile.id,
-                or_(ExternalAgentFileLease.temporary_copy.is_(True), ExternalAgentFileLease.purpose == "output"),
-            )
-            .exists()
+        parents = load_calling_apps(
+            session,
+            tenant_id=tenant_id,
+            agent_ids=agent_ids,
+            kind=AgentCallCandidateKind.EXTERNAL,
+            accessible_agent_ids=visible_ids,
+            app_ids=app_ids,
         )
-        return frozenset(
-            session.scalars(
-                select(UploadFile.id).where(
-                    UploadFile.tenant_id == tenant_id,
-                    UploadFile.id.in_(ids),
-                    UploadFile.mime_type.like("image/%"),
-                    ~temporary_origin,
-                )
-            )
-        )
+        usage = {target: {app["app_id"] for app in apps} for target, apps in parents.items()}
+        for target, identifier in session.execute(stmt):
+            if target is not None:
+                usage.setdefault(target, set()).add(identifier)
+        return {target: len(ids) for target, ids in usage.items()}
 
     def owned_icon_file_ids(self, *, tenant_id: str, file_ids: Sequence[str]) -> frozenset[str]:
         """Admit ordinary image uploads in one query; never renew a temporary BYOA file."""
         with self._sessions() as session:
-            return self._icon_file_ids(session, tenant_id, file_ids)
+            return owned_icon_file_ids(session, tenant_id=tenant_id, file_ids=file_ids)
 
-    @classmethod
-    def _validate_icon(cls, session: Session, tenant_id: str, icon_type: object, icon: object) -> None:
+    @staticmethod
+    def _validate_icon(session: Session, tenant_id: str, icon_type: object, icon: object) -> None:
         if icon_type == "image" and (
-            not isinstance(icon, str) or icon not in cls._icon_file_ids(session, tenant_id, (icon,))
+            not isinstance(icon, str) or icon not in owned_icon_file_ids(session, tenant_id=tenant_id, file_ids=(icon,))
         ):
             raise ExternalAgentInvalidInputError(
                 "Image icon must reference an available image uploaded in this workspace."
@@ -770,7 +770,14 @@ class ExternalAssetRepository:
                 raise ExternalAgentNotFoundError("Operation not found.")
             return self._operation_result(op)
 
-    def references(self, *, tenant_id: str, agent_id: str, app_ids: frozenset[str] | None) -> ExternalAssetReferences:
+    def references(
+        self,
+        *,
+        tenant_id: str,
+        agent_id: str,
+        app_ids: frozenset[str] | None,
+        visible_ids: frozenset[str] | None = None,
+    ) -> ExternalAssetReferences:
         """Read active graph references and a conservative, identity-free warning.
 
         All statements use the validated tenant/asset. App rows additionally
@@ -793,7 +800,27 @@ class ExternalAssetRepository:
             )
             if app_ids is not None:
                 stmt = stmt.where(App.id.in_(app_ids))
-            grouped: dict[str, dict[str, Any]] = {}
+            callers = load_calling_apps(
+                session,
+                tenant_id=tenant_id,
+                agent_ids=[agent_id],
+                kind=AgentCallCandidateKind.EXTERNAL,
+                accessible_agent_ids=visible_ids,
+                app_ids=app_ids,
+            )
+            grouped: dict[str, _AppReferenceGroup] = {
+                parent["app_id"]: {
+                    "app_id": parent["app_id"],
+                    "agent_id": parent["agent_id"],
+                    "name": parent["app_name"],
+                    "mode": "agent",
+                    "node_ids": [],
+                    "icon_type": parent["app_icon_type"],
+                    "icon": parent["app_icon"],
+                    "icon_background": parent["app_icon_background"],
+                }
+                for parent in callers.get(agent_id, [])
+            }
             for id, name, mode, node, icon_type, icon, icon_background in session.execute(stmt):
                 item = grouped.setdefault(
                     id,
@@ -846,6 +873,7 @@ class ExternalAssetRepository:
                 apps=tuple(
                     ExternalAssetAppReference(
                         app_id=item["app_id"],
+                        agent_id=item.get("agent_id"),
                         name=item["name"],
                         mode=item["mode"],
                         node_ids=tuple(sorted(item["node_ids"])),

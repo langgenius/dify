@@ -6,7 +6,7 @@ import type {
 } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 
 type SuggestedActionButton = {
   ariaLabel: string
@@ -52,9 +52,10 @@ const SuggestedAction = ({
       ? cn(
           'cursor-not-allowed',
           !actionButton && 'opacity-30',
-          focusableWhenDisabled && 'focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          focusableWhenDisabled &&
+            'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         )
-      : 'hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+      : 'hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
     !actionButton && className,
   )
   const content = (
@@ -150,7 +151,7 @@ const SuggestedAction = ({
   } else {
     mainAction = (
       <Link
-        href={link}
+        to={link}
         target="_blank"
         rel="noreferrer"
         className={interactiveClassName}
@@ -178,10 +179,10 @@ const SuggestedAction = ({
         aria-label={actionButton.ariaLabel}
         disabled={disabled}
         className={cn(
-          'flex w-9 shrink-0 items-center justify-center rounded-e-lg border-s-[0.5px] border-divider-subtle text-text-tertiary outline-hidden transition-colors',
+          'flex w-9 shrink-0 items-center justify-center rounded-e-lg border-s-[0.5px] border-divider-subtle text-text-tertiary outline-hidden outline-offset-0 outline-state-accent-solid transition-colors',
           disabled
             ? 'cursor-not-allowed'
-            : 'hover:bg-state-base-hover hover:text-text-accent focus-visible:bg-state-base-hover focus-visible:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+            : 'hover:bg-state-base-hover hover:text-text-accent focus-visible:bg-state-base-hover focus-visible:text-text-accent focus-visible:outline-2 focus-visible:outline-solid',
         )}
         onClick={actionButton.onClick}
       >

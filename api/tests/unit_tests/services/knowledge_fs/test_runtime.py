@@ -50,10 +50,8 @@ def test_runtime_wires_one_shared_authorization_and_remote_graph(monkeypatch: py
         "KnowledgeFSBatchCapabilityBroker",
         "KnowledgeFSCapabilityBroker",
         "KnowledgeFSControlPlaneService",
-        "KnowledgeFSControlSpaceCommandService",
         "KnowledgeFSServiceApiAuthorizationService",
         "KnowledgeFSDataFacade",
-        "KnowledgeFSProductApplicationService",
         "KnowledgeFSProductService",
         "KnowledgeFSRevocationCommandProducer",
         "KnowledgeFSWorkspaceCutoverService",
@@ -74,7 +72,6 @@ def test_runtime_wires_one_shared_authorization_and_remote_graph(monkeypatch: py
     session_maker = sessionmaker()
     result = runtime.create_knowledge_fs_runtime(session_maker)
 
-    assert result.application is factories["KnowledgeFSProductApplicationService"].return_value
     assert result.app_admission is factories["KnowledgeFSAppAdmissionService"].return_value
     assert result.app_bindings is factories["KnowledgeFSAppBindingManagementService"].return_value
     assert result.app_capabilities is factories["KnowledgeFSAppExecutionCapabilityService"].return_value
@@ -82,6 +79,8 @@ def test_runtime_wires_one_shared_authorization_and_remote_graph(monkeypatch: py
     assert result.control_plane is factories["KnowledgeFSControlPlaneService"].return_value
     assert result.service_api_authorization is factories["KnowledgeFSServiceApiAuthorizationService"].return_value
     assert result.facade is factories["KnowledgeFSDataFacade"].return_value
+    assert result.product is factories["KnowledgeFSProductService"].return_value
+    assert result.remote is factories["HTTPKnowledgeFSProductRemoteClient"].return_value
 
     factories["HTTPKnowledgeFSProductRemoteClient"].assert_called_once_with(
         base_url="https://knowledge-fs.test",
@@ -109,7 +108,7 @@ def test_runtime_wires_one_shared_authorization_and_remote_graph(monkeypatch: py
         initializer=factories["KnowledgeFSWorkspaceGreenfieldInitializer"].return_value,
     )
     assert (
-        factories["KnowledgeFSProductApplicationService"].last_call.kwargs["rbac"]
+        factories["KnowledgeFSProductService"].last_call.kwargs["rbac"]
         is factories["DifyKnowledgeFSProductRBACPort"].return_value
     )
     assert factories["KnowledgeFSAppExecutionCapabilityService"].last_call.kwargs["admission"] is result.app_admission

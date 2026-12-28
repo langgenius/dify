@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SkillDraftMutationCoordinator } from './mutations'
 import { useMutation } from '@tanstack/react-query'
@@ -125,7 +123,7 @@ export function SkillDisplayNameEditor({
         aria-label={tCommon(($) => $['operation.rename'])}
         value={draftName}
         disabled={saving}
-        className="h-6 w-full rounded-md border border-components-input-border-active bg-components-input-bg-active px-1 py-0.5 system-md-semibold text-text-secondary caret-primary-600 shadow-xs outline-hidden focus:ring-0 disabled:cursor-wait"
+        className="h-6 w-full rounded-md border border-components-input-border-active bg-components-input-bg-active px-1 py-0.5 system-md-semibold text-text-secondary caret-primary-600 shadow-xs outline-hidden disabled:cursor-wait"
         onBlur={() => {
           if (draftName.trim()) void saveDisplayName()
           else cancelEditing()
@@ -149,7 +147,7 @@ export function SkillDisplayNameEditor({
     <button
       type="button"
       aria-label={tCommon(($) => $['operation.rename'])}
-      className="w-full cursor-text truncate rounded-md px-1 py-0.5 text-start system-md-semibold text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+      className="w-full cursor-text truncate rounded-md px-1 py-0.5 text-start system-md-semibold text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       onClick={() => {
         setDraftName(displayName)
         onEditingChange(true)

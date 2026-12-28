@@ -12,8 +12,7 @@ import type {
 import type { ConditionWrapProps } from '../condition-wrap'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiLoopLeftLine } from '@remixicon/react'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { LogicalOperator } from '../../types'
 import ConditionItem from './condition-item'
 
@@ -55,24 +54,16 @@ const ConditionList = ({
   availableVars,
   renderConditionWrap,
 }: ConditionListProps) => {
-  const doToggleConditionLogicalOperator = useCallback(
-    (conditionId?: string) => {
-      if (isSubVariable && conditionId) onToggleSubVariableConditionLogicalOperator?.(conditionId)
-      else onToggleConditionLogicalOperator?.()
-    },
-    [isSubVariable, onToggleConditionLogicalOperator, onToggleSubVariableConditionLogicalOperator],
-  )
+  const doToggleConditionLogicalOperator = (conditionId?: string) => {
+    if (isSubVariable && conditionId) onToggleSubVariableConditionLogicalOperator?.(conditionId)
+    else onToggleConditionLogicalOperator?.()
+  }
 
   const isValueFieldShort = useMemo(() => {
     if (isSubVariable && conditions.length > 1) return true
 
     return false
   }, [conditions.length, isSubVariable])
-  const conditionItemClassName = useMemo(() => {
-    if (!isSubVariable) return ''
-    if (conditions.length < 2) return ''
-    return logicalOperator === LogicalOperator.and ? 'pl-[51px]' : 'pl-[42px]'
-  }, [conditions.length, isSubVariable, logicalOperator])
 
   return (
     <div className={cn('relative', conditions.length > 1 && !isSubVariable && 'ps-15')}>
@@ -88,18 +79,22 @@ const ConditionList = ({
           <div className="absolute inset-e-0 top-1/2 h-7.25 w-4 -translate-y-1/2 bg-components-panel-bg"></div>
           <button
             type="button"
-            className="absolute inset-e-1 top-1/2 flex h-5.25 -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="absolute inset-e-1 top-1/2 flex h-5.25 -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => doToggleConditionLogicalOperator(conditionId)}
           >
             {!!logicalOperator && logicalOperator.toUpperCase()}
-            <RiLoopLeftLine className="ms-0.5 size-3" aria-hidden />
+            <span aria-hidden="true" className="ms-0.5 i-ri-loop-left-line size-3" />
           </button>
         </div>
       )}
       {conditions.map((condition) => (
         <ConditionItem
           key={condition.id}
-          className={conditionItemClassName}
+          className={cn(
+            isSubVariable &&
+              conditions.length > 1 &&
+              (logicalOperator === LogicalOperator.and ? 'ps-[51px]' : 'ps-10.5'),
+          )}
           disabled={disabled}
           conditionId={isSubVariable ? conditionId! : condition.id}
           condition={condition}

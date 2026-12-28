@@ -2,37 +2,47 @@ import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import {
   act,
   fireEvent,
-  render as renderWithoutUrlState,
+  render as renderWithoutUrlStateWithoutRouter,
   screen,
   waitFor,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createHttpError } from '@/service/http-error'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { sleep } from '@/utils'
 // Component Import (after mocks)
 import FireCrawl from '../index'
+
+const navigation = createTestNavigation()
+const renderWithoutUrlState = createRouterTestRenderer(
+  renderWithoutUrlStateWithoutRouter,
+  navigation,
+)
 
 // Mock Setup - Only mock API calls and context
 
 // Mock API service
 const mockCreateFirecrawlTask = vi.fn()
 const mockCheckFirecrawlTaskStatus = vi.fn()
-const { mockRouterPush } = vi.hoisted(() => ({
-  mockRouterPush: vi.fn(),
-}))
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockRouterPush,
-  }),
-}))
+const statusInput = (jobId: string) => ({
+  params: { job_id: jobId },
+  query: { provider: 'firecrawl' },
+})
 
-vi.mock('@/service/datasets', () => ({
-  createFirecrawlTask: (...args: unknown[]) => mockCreateFirecrawlTask(...args),
-  checkFirecrawlTaskStatus: (...args: unknown[]) => mockCheckFirecrawlTaskStatus(...args),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'website.crawl.post': (input: unknown) => mockCreateFirecrawlTask(input),
+      'website.crawl.status.byJobId.get': (input: unknown) => mockCheckFirecrawlTaskStatus(input),
+    }),
+  }
+})
 
 // Mock sleep utility to speed up tests
 vi.mock('@/utils', () => ({
@@ -124,7 +134,7 @@ describe('FireCrawl', () => {
       await waitFor(() =>
         expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('data-source'),
       )
-      expect(mockRouterPush).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     })
   })
 
@@ -221,10 +231,13 @@ describe('FireCrawl', () => {
 
       await waitFor(() => {
         expect(mockOnJobIdChange).toHaveBeenCalledWith('test-job-id')
-        expect(mockCheckFirecrawlTaskStatus).toHaveBeenCalledWith('test-job-id')
+        expect(mockCheckFirecrawlTaskStatus).toHaveBeenCalledWith(statusInput('test-job-id'))
         expect(mockCreateFirecrawlTask).toHaveBeenCalledWith({
-          url: 'https://example.com',
-          options: createMockCrawlOptions(),
+          body: {
+            url: 'https://example.com',
+            options: createMockCrawlOptions(),
+            provider: 'firecrawl',
+          },
         })
       })
 
@@ -258,10 +271,13 @@ describe('FireCrawl', () => {
 
       await waitFor(() => {
         expect(mockCreateFirecrawlTask).toHaveBeenCalledWith({
-          url: 'https://example.com',
-          options: expect.not.objectContaining({
-            max_depth: '',
-          }),
+          body: {
+            url: 'https://example.com',
+            options: expect.not.objectContaining({
+              max_depth: '',
+            }),
+            provider: 'firecrawl',
+          },
         })
       })
 
@@ -328,7 +344,7 @@ describe('FireCrawl', () => {
       await user.click(runButton)
 
       await waitFor(() => {
-        expect(screen.getByText(/exceptionErrorTitle/i))!.toBeInTheDocument()
+        expect(screen.getByText(/exceptionErrorTitle/i)).toBeInTheDocument()
       })
     })
 
@@ -364,7 +380,7 @@ describe('FireCrawl', () => {
       expect(mockCheckFirecrawlTaskStatus).toHaveBeenCalledTimes(1)
       await act(async () => pollDelay.resolve())
       await waitFor(() => expect(mockCheckFirecrawlTaskStatus).toHaveBeenCalledTimes(2))
-      expect(mockCheckFirecrawlTaskStatus).toHaveBeenNthCalledWith(2, 'test-job')
+      expect(mockCheckFirecrawlTaskStatus).toHaveBeenNthCalledWith(2, statusInput('test-job'))
       expect(await screen.findByText('Page 1')).toBeInTheDocument()
     })
   })
@@ -384,7 +400,7 @@ describe('FireCrawl', () => {
       await user.click(runButton)
 
       await waitFor(() => {
-        expect(screen.getByText(/exceptionErrorTitle/i))!.toBeInTheDocument()
+        expect(screen.getByText(/exceptionErrorTitle/i)).toBeInTheDocument()
       })
       expect(screen.getByText(/unknownError/i)).toBeInTheDocument()
       expect(screen.queryByText('Network error')).not.toBeInTheDocument()
@@ -424,7 +440,7 @@ describe('FireCrawl', () => {
       await user.click(runButton)
 
       await waitFor(() => {
-        expect(screen.getByText(/exceptionErrorTitle/i))!.toBeInTheDocument()
+        expect(screen.getByText(/exceptionErrorTitle/i)).toBeInTheDocument()
       })
       expect(screen.getByText('Status check failed')).toBeInTheDocument()
     })
@@ -447,7 +463,7 @@ describe('FireCrawl', () => {
       await user.click(runButton)
 
       await waitFor(() => {
-        expect(screen.getByText('Custom error message'))!.toBeInTheDocument()
+        expect(screen.getByText('Custom error message')).toBeInTheDocument()
       })
     })
 
@@ -469,7 +485,7 @@ describe('FireCrawl', () => {
       await user.click(runButton)
 
       await waitFor(() => {
-        expect(screen.getByText(/unknownError/i))!.toBeInTheDocument()
+        expect(screen.getByText(/unknownError/i)).toBeInTheDocument()
       })
     })
   })
@@ -525,8 +541,8 @@ describe('FireCrawl', () => {
 
       await waitFor(() => {
         expect(mockOnCheckedCrawlResultChange).toHaveBeenLastCalledWith(mockResults)
-        expect(screen.getByText('Result Page 1'))!.toBeInTheDocument()
-        expect(screen.getByText('Result Page 2'))!.toBeInTheDocument()
+        expect(screen.getByText('Result Page 1')).toBeInTheDocument()
+        expect(screen.getByText('Result Page 2')).toBeInTheDocument()
       })
     })
   })

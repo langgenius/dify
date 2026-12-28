@@ -10,7 +10,7 @@ from core.workflow.system_variables import SystemVariableKey, get_system_text
 from graphon.engine.command.entities import AbortCommand
 from graphon.engine.layer import Layer
 from graphon.engine_events import GraphRunPausedEvent
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.nodes.base.node import Node
 from services.external_agents.runtime_contracts import ExecutionIdentity
 
@@ -66,6 +66,7 @@ class ExternalWorkflowBudgetLayer(Layer):
     @override
     def on_event(self, event) -> None:
         if isinstance(event, GraphRunPausedEvent) and self._scope is not None and self._identity is not None:
+            # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             human_only = bool(event.reasons) and all(isinstance(reason, HitlRequired) for reason in event.reasons)
             self._repository.pause_budget(self._scope, self._identity, human_only=human_only, now=datetime.now(UTC))
 

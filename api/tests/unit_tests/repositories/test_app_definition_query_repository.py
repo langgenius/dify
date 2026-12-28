@@ -34,6 +34,7 @@ from repositories.app_definition_query_repository import (
 from services.app_definition_query_service import (
     AppDefinitionSummary,
     AppParameterConfig,
+    AppRuntimeIdentity,
     AppSiteConfiguration,
     AppToolIconSource,
     ServiceApiAppRecord,
@@ -169,6 +170,21 @@ def test_get_service_api_owner_id_requires_an_existing_owner_in_the_active_works
     assert service_api_repository.get_service_api_owner_id(_stable_uuid("missing-service-api-tenant")) is None
 
 
+@pytest.mark.parametrize("mode", [AppMode.AGENT, AppMode.WORKFLOW])
+def test_get_runtime_identity_returns_detached_owner_and_mode(
+    sqlite_session_factory: sessionmaker[Session], mode: AppMode
+) -> None:
+    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
+    assert repository.get_runtime_identity(_APP_ID) is None
+
+    # Runtime lookup intentionally has no public API or workspace-status filter.
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session, mode=mode)
+        app.enable_api = False
+
+    assert repository.get_runtime_identity(_APP_ID) == AppRuntimeIdentity(tenant_id=_TENANT_ID, mode=mode.value)
+
+
 def test_get_mode_returns_none_for_missing_app(sqlite_session_factory: sessionmaker[Session]) -> None:
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
@@ -177,7 +193,7 @@ def test_get_mode_returns_none_for_missing_app(sqlite_session_factory: sessionma
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT])
 @pytest.mark.parametrize("publication", ["owned", "foreign_app", "foreign_tenant", "draft", "missing", "unset"])
-def test_get_published_workflow_graph_only_reads_the_selected_owned_publication(
+def test_end_user_admission_only_reads_the_selected_owned_publication(
     sqlite_session_factory: sessionmaker[Session],
     service_api_repository: AppDefinitionQueryRepository,
     mode: AppMode,
@@ -202,11 +218,16 @@ def test_get_published_workflow_graph_only_reads_the_selected_owned_publication(
                 )
             )
 
-    assert service_api_repository.get_published_workflow_graph(_TENANT_ID, _APP_ID) == (
-        graph if publication == "owned" and mode != AppMode.CHAT else None
+    record = service_api_repository.get_service_api_record(_APP_ID, tenant_id=_TENANT_ID, for_end_user=True)
+    assert record is not None
+    assert (record.workflow_id, record.workflow_graph) == (
+        (_WORKFLOW_ID, json.dumps(graph)) if publication == "owned" and mode != AppMode.CHAT else (None, None)
     )
-    assert service_api_repository.get_published_workflow_graph(_OTHER_TENANT_ID, _APP_ID) is None
-    assert service_api_repository.get_published_workflow_graph(_TENANT_ID, _MISSING_PROVIDER_ID) is None
+    assert service_api_repository.get_service_api_record(_APP_ID, tenant_id=_OTHER_TENANT_ID, for_end_user=True) is None
+    assert (
+        service_api_repository.get_service_api_record(_MISSING_PROVIDER_ID, tenant_id=_TENANT_ID, for_end_user=True)
+        is None
+    )
 
 
 def test_get_mode_returns_app_mode(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -323,18 +344,6 @@ def test_get_published_parameter_config_returns_workflow_features_and_legacy_inp
     )
 
 
-def test_get_published_parameter_config_returns_none_for_workflow_without_published_workflow(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    with sqlite_session_factory() as session:
-        _persist_app(session, mode=AppMode.WORKFLOW)
-        session.commit()
-
-    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
-
-    assert repository.get_published_parameter_config(_APP_ID) is None
-
-
 def test_get_published_parameter_config_returns_model_config_and_annotation_projection(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -359,18 +368,6 @@ def test_get_published_parameter_config_returns_model_config_and_annotation_proj
     assert result.features_dict["opening_statement"] == "Hello from model config"
     assert result.features_dict["annotation_reply"] == {"enabled": False}
     assert result.user_input_form == user_input_form
-
-
-def test_get_published_parameter_config_returns_none_for_app_without_published_model_config(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    with sqlite_session_factory() as session:
-        _persist_app(session)
-        session.commit()
-
-    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
-
-    assert repository.get_published_parameter_config(_APP_ID) is None
 
 
 def test_get_published_parameter_config_preserves_legacy_agent_model_config(

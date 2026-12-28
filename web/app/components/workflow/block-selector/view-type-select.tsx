@@ -1,13 +1,11 @@
-'use client'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ViewType } from './types'
 
-type Props = Readonly<{
+type Props = {
   viewType: ViewType
   onChange: (viewType: ViewType) => void
-}>
+}
 
 function ViewTypeSelect({ viewType, onChange }: Props) {
   const { t } = useTranslation(['common', 'workflow'])
@@ -36,4 +34,4 @@ function ViewTypeSelect({ viewType, onChange }: Props) {
     </SegmentedControl>
   )
 }
-export default memo(ViewTypeSelect)
+export default ViewTypeSelect

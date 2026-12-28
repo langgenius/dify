@@ -1,12 +1,11 @@
-'use client'
-
 import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { RosterFilterValue } from './roster-filter'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
+import { FilterCheckbox } from '@/app/components/base/filter-checkbox'
 import { SearchInput } from '@/app/components/base/search-input'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import {
@@ -24,6 +23,7 @@ type RosterToolbarProps = {
   tagIds: string[]
   onTagIdsChange: (tagIds: string[]) => void
   onOpenTagManagement: () => void
+  onImportDSL?: () => void
 }
 
 type RosterFilterItemProps = {
@@ -41,11 +41,7 @@ function RosterFilterItem({ count, label, ref, value }: RosterFilterItemProps) {
       className="gap-1 data-checked:text-text-secondary"
     >
       <span>{label}</span>
-      {count !== undefined && (
-        <span className="flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary tabular-nums">
-          <span className="min-w-px flex-1 text-center">{count}</span>
-        </span>
-      )}
+      {count !== undefined && <Badge size="xs">{count}</Badge>}
     </SegmentedControlItem>
   )
 }
@@ -93,7 +89,7 @@ function RosterSearchFilter() {
   return (
     <SearchInput
       aria-label={t(($) => $['roster.searchLabel'], { ns: 'agentRoster' })}
-      className="h-8 w-full min-w-0 sm:w-50"
+      className="w-full min-w-0 sm:w-50"
       placeholder={t(($) => $['roster.searchPlaceholder'], { ns: 'agentRoster' })}
       value={keyword}
       onValueChange={(value) => {
@@ -111,17 +107,14 @@ function RosterCreatedByMeFilter() {
   )
 
   return (
-    <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-components-input-bg-normal px-2 py-1 whitespace-nowrap">
-      <Checkbox
-        checked={createdByMe}
-        onCheckedChange={(checked) => {
-          void setCreatedByMe(checked === true)
-        }}
-      />
-      <span className="p-1 system-sm-regular text-text-tertiary">
-        {t(($) => $['roster.filters.createdByMe'], { ns: 'agentRoster' })}
-      </span>
-    </label>
+    <FilterCheckbox
+      checked={createdByMe}
+      onCheckedChange={(checked) => {
+        void setCreatedByMe(checked)
+      }}
+    >
+      {t(($) => $['roster.filters.createdByMe'], { ns: 'agentRoster' })}
+    </FilterCheckbox>
   )
 }
 
@@ -131,6 +124,7 @@ export function RosterToolbar({
   tagIds,
   onTagIdsChange,
   onOpenTagManagement,
+  onImportDSL,
 }: RosterToolbarProps) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -150,7 +144,7 @@ export function RosterToolbar({
       </div>
       <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
         <RosterSortSelect />
-        <RosterCreateMenu />
+        <RosterCreateMenu onImportDSL={onImportDSL} />
       </div>
     </div>
   )

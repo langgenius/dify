@@ -1,3 +1,4 @@
+import type { AgentV2NodeType } from '@/app/components/workflow/nodes/agent-v2/types'
 import type { HumanInputV2NodeType } from '@/app/components/workflow/nodes/human-input-v2/types'
 import type { ExternalAgentWorkflowPreviewNodeData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { ORPCError } from '@orpc/client'
@@ -33,7 +34,7 @@ vi.mock('@/config', async (importOriginal) => ({
   },
 }))
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -108,6 +109,59 @@ describe('useOneStepRun single-run input vars', () => {
     window.history.replaceState(null, '', originalUrl)
     vi.restoreAllMocks()
     await act(async () => toast.dismiss())
+  })
+
+  it('retains the native Agent POST result of the first single run', async () => {
+    const data: AgentV2NodeType = {
+      type: BlockEnum.AgentV2,
+      title: 'Agent',
+      desc: '',
+      version: '2',
+      agent_node_kind: 'dify_agent',
+    }
+    const execution = {
+      id: 'first-execution',
+      node_id: 'agent',
+      node_type: BlockEnum.Agent,
+      status: NodeRunningStatus.Succeeded,
+      execution_metadata: {
+        agent_log: {
+          input_text_truncations: [
+            {
+              selector: ['start', 'body'],
+              original_characters: 4001,
+              limit: 4000,
+              sent_characters: 4000,
+            },
+          ],
+        },
+      },
+    }
+    runExternal.mockResolvedValueOnce(execution)
+    const resource = {
+      kind: 'app',
+      appId: 'app-id',
+      mode: 'workflow',
+      collaborationEnabled: false,
+    } as const
+    const { result } = renderHook(
+      () =>
+        useOneStepRun({
+          id: 'agent',
+          resource,
+          data,
+          defaultRunInputData: {},
+          isRunAfterSingleRun: false,
+          isPaused: false,
+        }),
+      { resource, nodes: [createNode({ id: 'agent', data })] },
+    )
+
+    await act(async () => {
+      await result.current.handleRun({})
+    })
+
+    expect(result.current.runResult).toMatchObject(execution)
   })
 
   it('preserves the asynchronous external execution status and never pretends local Stop cancelled the remote task', async () => {
@@ -247,6 +301,77 @@ describe('useOneStepRun single-run input vars', () => {
     })
   })
 
+  it('ignores a late single-run response after the graph has already changed bindings', async () => {
+    const resource = {
+      kind: 'app',
+      appId: 'app-id',
+      mode: 'workflow',
+      collaborationEnabled: false,
+    } as const
+    const data: ExternalAgentWorkflowPreviewNodeData = {
+      type: BlockEnum.AgentV2,
+      title: 'External agent',
+      desc: '',
+      version: '2',
+      agent_node_kind: 'external_a2a',
+      agent_binding: {
+        binding_type: 'roster_agent',
+        agent_id: 'agent-1',
+        binding_epoch: 'epoch-1',
+      },
+    }
+    const response = createDeferred<Awaited<ReturnType<typeof runExternal>>>()
+    runExternal.mockReset().mockReturnValueOnce(response.promise)
+    const { result } = renderHook(
+      () => ({
+        run: useOneStepRun({
+          id: 'external',
+          resource,
+          data,
+          defaultRunInputData: {},
+          isRunAfterSingleRun: true,
+          isPaused: false,
+        }),
+        flow: useReactFlow(),
+        ...useNodeDataUpdate(),
+      }),
+      { resource, nodes: [createNode({ id: 'external', data })] },
+    )
+
+    let pendingRun: Promise<unknown> | undefined
+    act(() => {
+      pendingRun = result.current.run.handleRun({})
+    })
+    expect(runExternal).toHaveBeenCalledOnce()
+    expect(result.current.flow.getNode('external')?.data._singleRunningStatus).toBe(
+      NodeRunningStatus.Running,
+    )
+
+    const newBinding = {
+      binding_type: 'roster_agent',
+      agent_id: 'agent-2',
+      binding_epoch: 'epoch-2',
+    }
+    await act(async () => {
+      result.current.handleNodeDataUpdate({
+        id: 'external',
+        data: { agent_binding: newBinding, _singleRunningStatus: undefined },
+      })
+      response.resolve({
+        id: 'execution-1',
+        status: 'paused',
+        process_data: { external_invocation_id: 'invocation-1' },
+      })
+      await pendingRun
+    })
+
+    const currentData = result.current.flow.getNode('external')?.data
+    expect(currentData).toMatchObject({ agent_binding: newBinding })
+    expect(currentData?._singleRunningStatus).toBeUndefined()
+    expect(currentData?._externalSingleRunExecutionId).toBeUndefined()
+    expect(result.current.run.runResult).toBeNull()
+  })
+
   it('uses value_type when the variable cannot be resolved from output vars', () => {
     const { result } = renderUseOneStepRun()
 
@@ -275,23 +400,32 @@ describe('useOneStepRun single-run input vars', () => {
     )
   })
 
-  it.each([BlockEnum.TriggerSchedule, BlockEnum.TriggerWebhook, BlockEnum.TriggerPlugin])(
+  async function runTriggerNode(type: BlockEnum) {
+    const run = vi.mocked(
+      consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.trigger.run.post,
+    )
+    run.mockResolvedValueOnce({ id: 'execution-1', status: 'succeeded' })
+    const { result } = renderUseOneStepRun(type)
+    await act(async () => {
+      await result.current.handleRun({})
+    })
+    expect(run.mock.calls[0]?.[0]).toEqual({
+      params: { app_id: 'app-id', node_id: 'if-else-node' },
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    return run
+  }
+
+  it('runs TriggerSchedule with the app identity', async () => {
+    const run = await runTriggerNode(BlockEnum.TriggerSchedule)
+    expect(run.mock.calls[0]?.[1]?.signal).toBeUndefined()
+  })
+
+  it.each([BlockEnum.TriggerWebhook, BlockEnum.TriggerPlugin])(
     'runs %s with the app identity and supports aborting polling requests',
     async (type) => {
-      const run = vi.mocked(
-        consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.trigger.run.post,
-      )
-      run.mockResolvedValueOnce({ id: 'execution-1', status: 'succeeded' })
-      const { result } = renderUseOneStepRun(type)
-      await act(async () => {
-        await result.current.handleRun({})
-      })
-      expect(run.mock.calls[0]?.[0]).toEqual({
-        params: { app_id: 'app-id', node_id: 'if-else-node' },
-      })
-      if (type !== BlockEnum.TriggerSchedule)
-        expect(run.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal)
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      const run = await runTriggerNode(type)
+      expect(run.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal)
     },
   )
 

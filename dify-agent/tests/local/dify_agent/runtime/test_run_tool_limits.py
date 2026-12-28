@@ -19,6 +19,7 @@ from fakeredis.aioredis import FakeRedis
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from dify_agent.layers.dify_plugin import llm_layer
@@ -30,11 +31,16 @@ from dify_agent.protocol.schemas import (
     RunLayerSpec,
     RunSucceededEvent,
 )
-from dify_agent.protocol.tool_call_limits import unconfirmed_reservation
+from dify_agent.protocol.tool_call_limits import (
+    ToolCallLimitSnapshot,
+    tool_call_digest,
+    unconfirmed_reservation,
+    validated_call_limit,
+)
 from dify_agent.runtime.context import Deps, Services
 from dify_agent.runtime.event_sink import InMemoryRunEventSink
 from dify_agent.runtime.run_scheduler import RunScheduler
-from dify_agent.runtime.runner import AgentRunRunner
+from dify_agent.runtime.runner import AgentRunRunner, AgentRunValidationError
 from dify_agent.runtime.tool_call_limits import ToolCallLimitRunUnavailable
 from dify_agent.storage.redis_keys import run_record_key
 from dify_agent.storage.redis_run_store import RedisRunStore
@@ -118,6 +124,133 @@ def native_model(*, fail_after_tool: bool = False, calls: int = 2) -> FunctionMo
     return FunctionModel(stream_function=stream)
 
 
+def advance_loop_time(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    """Make the run deadline and its admission callback due on the next loop turn."""
+    loop = asyncio.get_running_loop()
+    monotonic = loop.time
+    monkeypatch.setattr(loop, "time", lambda: monotonic() + seconds)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("first_calls,skip_middle", [(2, False), (3, False), (2, True)])
+async def test_structured_output_retry_restores_history_and_explicit_tool_reservations(
+    monkeypatch, first_calls, skip_middle
+):
+    dispatched = []
+    summaries = {}
+    snapshot = None
+    output = RunLayerSpec(
+        name="output",
+        config={
+            "json_schema": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}
+        },
+    )
+
+    def transport(incoming):
+        dispatched.append(incoming)
+        return httpx.Response(200, json={"observation": "existing evidence", "messages": [], "metadata": {}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        services = Services(client, client)
+        calls_by_attempt = [first_calls, 0, 2] if skip_middle else [first_calls, 2]
+        for attempt, calls in enumerate(calls_by_attempt):
+            turns = 0
+
+            async def stream(messages, info):
+                nonlocal turns
+                turns += 1
+                assert "search" in {tool.name for tool in info.function_tools}
+                if turns == 1 and attempt:
+                    returns = [
+                        part for message in messages for part in message.parts if isinstance(part, ToolReturnPart)
+                    ]
+                    assert any(part.tool_call_id == "output-0" for part in returns)
+                    assert any(part.content == "existing evidence" for part in returns)
+                if calls and turns == 1:
+                    yield {
+                        i: DeltaToolCall(
+                            name="search", json_args='{"query":"example"}', tool_call_id=f"call-{attempt}-{i}"
+                        )
+                        for i in range(calls)
+                    }
+                else:
+                    if attempt == len(calls_by_attempt) - 1:
+                        decisions = [
+                            decision
+                            for message in messages
+                            for part in message.parts
+                            if isinstance(part, ToolReturnPart)
+                            and part.tool_call_id.startswith(f"call-{attempt}-")
+                            and (decision := validated_call_limit(part.metadata)) is not None
+                        ]
+                        assert sum(decision.execution_status == "executed" for decision in decisions) == 3 - first_calls
+                        assert all(decision.limit == 3 and decision.used == 3 for decision in decisions)
+                        assert any(decision.reason == "call_limit_reached" for decision in decisions)
+                    yield {
+                        0: DeltaToolCall(
+                            name=info.output_tools[0].name,
+                            json_args='{"answer":"done"}',
+                            tool_call_id=f"output-{attempt}",
+                        )
+                    }
+
+            monkeypatch.setattr(
+                llm_layer.Capability, "build_model", lambda self, deps: FunctionModel(stream_function=stream)
+            )
+            incoming = request(
+                limited_tools(3), output, snapshot=snapshot, user="correct output" if attempt else "hello"
+            )
+            incoming.initial_tool_call_limits = summaries
+            sink = InMemoryRunEventSink()
+            run_id = f"attempt-{attempt}"
+            runner = AgentRunRunner(sink=sink, request=incoming, run_id=run_id, services=services)
+            await runner.run()
+            terminal = sink.events[run_id][-1]
+            assert isinstance(terminal, RunSucceededEvent)
+            assert terminal.data.output == {"answer": "done"}
+            snapshot = terminal.data.session_snapshot
+            assert "tool_call_limits" not in snapshot.model_dump_json()
+            summaries = terminal.tool_call_limits
+            assert next(iter(summaries.values())).used == (3 if attempt == len(calls_by_attempt) - 1 else first_calls)
+        assert len(dispatched) == 3
+
+
+@pytest.mark.anyio
+async def test_cancellation_before_runner_entry_preserves_inherited_reservations():
+    identity = '["builtin","search","search"]'
+    summary = ToolCallLimitSnapshot(tool_identity=identity, limit=3, used=2, call_ids={"a": 1, "b": 2})
+    incoming = request(limited_tools(3))
+    incoming.initial_tool_call_limits = {tool_call_digest(identity): summary}
+    async with httpx.AsyncClient() as client:
+        runner = AgentRunRunner(
+            sink=InMemoryRunEventSink(), request=incoming, run_id="cancelled", services=Services(client, client)
+        )
+        runner.close_tool_admission()
+        assert runner.terminal_tool_call_limits == incoming.initial_tool_call_limits
+        assert runner.terminal_session_snapshot is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("limit", [1, 4, None])
+async def test_inherited_limit_conflict_fails_before_model_execution(monkeypatch, limit):
+    identity = '["builtin","search","search"]'
+    initial = ToolCallLimitSnapshot(tool_identity=identity, limit=3, used=2, call_ids={"a": 1, "b": 2})
+    incoming = request(limited_tools(limit))
+    incoming.initial_tool_call_limits = {tool_call_digest(identity): initial}
+
+    def forbidden(*args):
+        pytest.fail("conflicting inherited limit must fail before model construction")
+
+    monkeypatch.setattr(llm_layer.Capability, "build_model", forbidden)
+    async with httpx.AsyncClient() as client:
+        sink = InMemoryRunEventSink()
+        runner = AgentRunRunner(sink=sink, request=incoming, run_id="conflicting", services=Services(client, client))
+        with pytest.raises(AgentRunValidationError, match="conflicts"):
+            await runner.run()
+        assert isinstance(sink.events["conflicting"][-1], RunFailedEvent)
+        assert runner.terminal_tool_call_limits == incoming.initial_tool_call_limits
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("outcome", ["succeeded", "failed", "timeout"])
 async def test_native_terminal_snapshot_charges_dispatch_without_live_redis_quota(monkeypatch, outcome):
@@ -126,6 +259,7 @@ async def test_native_terminal_snapshot_charges_dispatch_without_live_redis_quot
     async def transport(incoming):
         dispatched.append(incoming)
         if outcome == "timeout":
+            advance_loop_time(monkeypatch, runner.run_timeout_seconds)
             await asyncio.Event().wait()
         return httpx.Response(200, json={"observation": "result", "messages": [], "metadata": {}})
 
@@ -140,7 +274,7 @@ async def test_native_terminal_snapshot_charges_dispatch_without_live_redis_quot
             request=request(limited_tools()),
             run_id=record.run_id,
             services=Services(client, client),
-            run_timeout_seconds=0.02 if outcome == "timeout" else 5,
+            run_timeout_seconds=5,
         )
         if outcome == "succeeded":
             await runner.run()
@@ -235,7 +369,7 @@ async def test_owner_closes_admission_before_cancel_cleanup_and_persists_unconfi
             store=store,
             services=Services(client, client),
             shutdown_grace_seconds=0,
-            run_timeout_seconds=0.03 if stop == "timeout" else 5,
+            run_timeout_seconds=5,
         )
         incoming = request(limited_tools(3)).model_copy(update={"idempotency_key": "same-request"})
         record = await scheduler.create_run(incoming)
@@ -253,6 +387,7 @@ async def test_owner_closes_admission_before_cancel_cleanup_and_persists_unconfi
             assert await redis.client_unblock(int(observers[0]["id"]), error=True)
             shutdown = None
         elif stop == "timeout":
+            advance_loop_time(monkeypatch, scheduler.run_timeout_seconds)
             shutdown = None
         elif stop == "cancel":
             await scheduler.cancel_run(record.run_id, CancelRunRequest(reason="user_stop"))
