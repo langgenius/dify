@@ -1,13 +1,11 @@
-'use client'
 import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import {
-  useMultimodalRetrievalGuidanceDismissedValue,
-  useSetMultimodalRetrievalGuidanceDismissed,
-} from './storage'
+import { useStorageValue } from '@/utils/storage'
+import { multimodalRetrievalGuidanceDismissedStorage } from './storage'
 import { TipCard } from './tip-card'
 
 type MultimodalRetrievalGuidanceVariant = 'create' | 'settings' | 'pipeline'
@@ -74,16 +72,11 @@ export const MultimodalRetrievalGuidanceLearnMore = ({ className }: { className?
 
   return (
     <div className={cn('flex items-center body-xs-regular text-text-tertiary', className)}>
-      <a
-        target="_blank"
-        rel="noopener noreferrer"
-        href={MULTIMODAL_RETRIEVAL_DOC_URL}
-        className="text-text-accent"
-      >
+      <TextLink target="_blank" href={MULTIMODAL_RETRIEVAL_DOC_URL}>
         {t(($) => $['form.multimodalRetrievalGuidance.helpLink'], {
           ns: 'datasetSettings',
         })}
-      </a>
+      </TextLink>
       &nbsp;
       {t(($) => $['form.multimodalRetrievalGuidance.helpDescription'], {
         ns: 'datasetSettings',
@@ -103,8 +96,7 @@ export const MultimodalRetrievalGuidance = ({
   const dismissLabel = t(($) => $['form.multimodalRetrievalGuidance.dismiss'], {
     ns: 'datasetSettings',
   })
-  const dismissed = useMultimodalRetrievalGuidanceDismissedValue()
-  const setDismissed = useSetMultimodalRetrievalGuidanceDismissed()
+  const dismissed = useStorageValue(multimodalRetrievalGuidanceDismissedStorage)
 
   if (dismissed || isVisionEmbeddingModel(embeddingModel, embeddingModelList)) return null
 
@@ -114,7 +106,7 @@ export const MultimodalRetrievalGuidance = ({
         title={title}
         description={description}
         dismissLabel={dismissLabel}
-        onDismiss={() => setDismissed(true)}
+        onDismiss={() => multimodalRetrievalGuidanceDismissedStorage.set(true)}
       />
     </div>
   )

@@ -1,6 +1,7 @@
 import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VariableTag from '@/app/components/workflow/nodes/_base/components/variable-tag'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
@@ -25,13 +26,10 @@ const ConditionVariableSelector = ({
   const { t } = useTranslation(['workflowModels'])
   const [open, setOpen] = useState(false)
 
-  const handleChange = useCallback(
-    (nextValueSelector: ValueSelector, varItem: Var) => {
-      onChange(nextValueSelector, varItem)
-      setOpen(false)
-    },
-    [onChange],
-  )
+  const handleChange = (nextValueSelector: ValueSelector, varItem: Var) => {
+    onChange(nextValueSelector, varItem)
+    setOpen(false)
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -52,15 +50,13 @@ const ConditionVariableSelector = ({
                 <div className="flex grow items-center system-sm-regular text-components-input-text-placeholder">
                   <span
                     aria-hidden
-                    className="mr-1 i-custom-vender-solid-development-variable-02 size-4"
+                    className="me-1 i-custom-vender-solid-development-variable-02 size-4"
                   />
                   {t(($) => $['nodes.knowledgeRetrieval.metadata.panel.select'], {
                     ns: 'workflowModels',
                   })}
                 </div>
-                <div className="flex h-5 shrink-0 items-center rounded-[5px] border border-divider-deep px-1.25 system-2xs-medium text-text-tertiary">
-                  {varType}
-                </div>
+                <Badge>{varType}</Badge>
               </>
             )}
           </div>

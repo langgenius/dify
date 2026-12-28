@@ -4,6 +4,7 @@ from enum import StrEnum, auto
 class WorkflowKind(StrEnum):
     STANDARD = "standard"
     SNIPPET = "snippet"
+    EVALUATION = "evaluation"
 
     @classmethod
     def value_of(cls, value: str) -> "WorkflowKind":
@@ -37,6 +38,14 @@ class DeploymentEdition(StrEnum):
     COMMUNITY = "COMMUNITY"
     ENTERPRISE = "ENTERPRISE"
     CLOUD = "CLOUD"
+
+
+class IconType(StrEnum):
+    """Supported App and Site icon representations."""
+
+    IMAGE = auto()
+    EMOJI = auto()
+    LINK = auto()
 
 
 class WebAppAccessMode(StrEnum):

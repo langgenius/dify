@@ -3,8 +3,15 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
-import { renderWithAccountProfile as render } from '@/test/console/account-profile'
+import { renderWithAccountProfile as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Conversion from '../conversion'
+
+const navigation = createTestNavigation({
+  url: '/datasets/ds-123',
+  params: { datasetId: 'ds-123' },
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const mockConvert = vi.fn()
 const datasetDetailKey = consoleQuery.datasets.byDatasetId.get.queryKey({
@@ -17,10 +24,6 @@ vi.mock('@/context/workspace-state', async () => {
   }))
 })
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ datasetId: 'ds-123' }),
-}))
-
 let mockDatasetDetailState = {
   dataset: {
     permission_keys: ['dataset.acl.edit'],
@@ -28,9 +31,7 @@ let mockDatasetDetailState = {
   },
 }
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: typeof mockDatasetDetailState) => unknown,
-  ) => selector(mockDatasetDetailState),
+  useDatasetDetailContext: () => mockDatasetDetailState,
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -168,9 +169,7 @@ describe('Conversion', () => {
     await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.convert' }))
     await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
 
-    await waitFor(() =>
-      expect(mockToast.error).toHaveBeenCalledWith('datasetPipeline.conversion.errorMessage'),
-    )
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith('Request failed'))
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
     expect(QueryClient.prototype.invalidateQueries).not.toHaveBeenCalled()
   })

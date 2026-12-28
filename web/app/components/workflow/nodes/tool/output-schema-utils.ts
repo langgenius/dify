@@ -1,6 +1,6 @@
 import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
 import { VarType } from '@/app/components/workflow/types'
-import { getMatchedSchemaType } from '../_base/components/variable/use-match-schema-type'
+import { getMatchedSchemaType } from '../_base/components/variable/match-schema-type'
 
 /**
  * Workflow-as-tool and some internal APIs store Dify VarType strings (e.g. `array[string]`)

@@ -1,57 +1,44 @@
-'use client'
-import type { FC } from 'react'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import ListNoDataPlaceholder from '../../../_base/components/list-no-data-placeholder'
 import RemoveButton from '../../../_base/components/remove-button'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   list: ValueSelector[]
   onChange: (list: ValueSelector[], value?: ValueSelector) => void
   onOpen?: (index: number) => void
   filterVar?: (payload: Var, valueSelector: ValueSelector) => boolean
-}>
+}
 
-const VarList: FC<Props> = ({ readonly, nodeId, list, onChange, onOpen = noop, filterVar }) => {
+const VarList = ({ readonly, nodeId, list, onChange, onOpen = noop, filterVar }: Props) => {
   const { t } = useTranslation(['workflowLogic'])
-  const handleVarReferenceChange = useCallback(
-    (index: number) => {
-      return (value: ValueSelector | string) => {
-        const newList = produce(list, (draft) => {
-          draft[index] = value as ValueSelector
-        })
-        onChange(newList, value as ValueSelector)
-      }
-    },
-    [list, onChange],
-  )
+  const handleVarReferenceChange = (index: number) => {
+    return (value: ValueSelector | string) => {
+      const newList = produce(list, (draft) => {
+        draft[index] = value as ValueSelector
+      })
+      onChange(newList, value as ValueSelector)
+    }
+  }
 
-  const handleVarRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newList = produce(list, (draft) => {
-          draft.splice(index, 1)
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleVarRemove = (index: number) => {
+    return () => {
+      const newList = produce(list, (draft) => {
+        draft.splice(index, 1)
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleOpen = useCallback(
-    (index: number) => {
-      return () => onOpen(index)
-    },
-    [onOpen],
-  )
+  const handleOpen = (index: number) => {
+    return () => onOpen(index)
+  }
 
   if (list.length === 0) {
     return (
@@ -82,4 +69,4 @@ const VarList: FC<Props> = ({ readonly, nodeId, list, onChange, onOpen = noop, f
     </div>
   )
 }
-export default React.memo(VarList)
+export default VarList
