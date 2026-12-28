@@ -16,11 +16,12 @@ import {
   useLanguage,
 } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { modelParameterRulesQueryOptions } from '@/app/components/header/account-setting/model-provider-page/query-options'
-import { useEffort } from './preference'
+import { useStorageValue } from '@/utils/storage'
+import { effortStorage } from './preference'
 
 export default function EffortSelect({ className }: { className?: string }) {
   const id = useId()
-  const [effort, setEffort] = useEffort()
+  const effort = useStorageValue(effortStorage)
   const language = useLanguage()
   const { data: model } = useDefaultModel(ModelTypeEnum.textGeneration)
   const { data } = useQuery(
@@ -33,20 +34,19 @@ export default function EffortSelect({ className }: { className?: string }) {
   const options = rule?.options
   if (!rule || !options || options.length < 2) return null
   const label = rule.label[language] || rule.label.en_US
-  const value =
-    effort && options.includes(effort)
-      ? effort
-      : options.includes('low')
-        ? 'low'
-        : typeof rule.default === 'string'
-          ? rule.default
-          : null
+  const value = options.includes(effort)
+    ? effort
+    : options.includes('low')
+      ? 'low'
+      : typeof rule.default === 'string'
+        ? rule.default
+        : null
   return (
     <Select
       items={options.map((value) => ({ label: value, value }))}
       value={value}
       onValueChange={(next) => {
-        if (next) setEffort(next)
+        if (next) effortStorage.set(next)
       }}
     >
       <SelectTrigger size="sm" aria-labelledby={`${id}-label ${id}-value`} className={className}>

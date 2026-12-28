@@ -20,7 +20,7 @@ const mockGenerateRule = vi.fn()
 const mockToastError = vi.fn()
 
 let mockInstructionTemplate: { data: string } | undefined
-vi.mock('@/app/components/app/configuration/toast', () => ({
+vi.mock('@/app/notifications', () => ({
   toast: {
     error: (...args: unknown[]) => mockToastError(...args),
   },

@@ -21,6 +21,7 @@ const gap = {
 
 it.each([
   { icon_type: 'emoji', icon: '🚚', icon_background: '#D8E9FC' },
+  { icon_type: 'emoji', icon: 'face:f000:teal', icon_background: '#ECF2F9' },
   { icon_type: 'image', icon: null, icon_url: '/files/icon?signature=example' },
   { icon_type: 'link', icon: 'https://example.com/icon.png', icon_url: null },
 ])('retains the recorded $icon_type icon and name without unrelated fields', (icon) => {
@@ -81,6 +82,7 @@ it('skips invalid calls and discards malformed optional fields without losing th
 it.each([
   { icon_type: 'image', icon_url: 'javascript:alert(1)' },
   { icon_type: 'emoji', icon: '📦', icon_url: 'javascript:alert(1)' },
+  { icon_type: 'emoji', icon: '📦', icon_background: '#F37200/#ECF2F9' },
   { icon_type: 'link', icon: 'https://example.com/[redacted]' },
   { icon_type: 'link', icon: 'https://user@example.com/icon.png' },
   { icon_type: 'link', icon: 'https://example.com/icon.png?token=private' },
