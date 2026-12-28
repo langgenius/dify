@@ -123,20 +123,13 @@ export function extensionsPlugin(
           .map((_, index) => `scan_${index}`)
           .concat('null')
           .join(' ?? ')
-        const settingsTabCalls = names.map(
-          (name, index) =>
-            `  const tab_${index} = ${name}.accountSettingTabs?.[0]?.useEntry() ?? null`,
-        )
-        const settingsTabEntries = names.map(
-          (name, index) =>
-            `  if (${name}.accountSettingTabs?.[0] && tab_${index}) result.push({ ext: ${name}.accountSettingTabs[0], entry: tab_${index} })`,
-        )
         return [
           ...imports,
           'const NOOP_OFFER_ELIGIBILITY = { eligible: false, isError: false, refetch: () => {} }',
           `export const activeExtensions = [${names.join(', ')}]`,
           'const allIntegrationSections = activeExtensions.flatMap((ext) => ext.integrationSections ?? [])',
           'const allDatasetSettingsSections = activeExtensions.flatMap((ext) => ext.datasetSettingsSections ?? [])',
+          'const allAccountSettingTabs = activeExtensions.flatMap((ext) => ext.accountSettingTabs ?? [])',
           'export function useIntegrationSectionEnabledMap() {',
           '  const result = {}',
           '  for (const section of allIntegrationSections) {',
@@ -173,9 +166,11 @@ export function extensionsPlugin(
           `  return ${uploadScanResult}`,
           '}',
           'export function useAccountSettingTabEntries() {',
-          ...settingsTabCalls,
           '  const result = []',
-          ...settingsTabEntries,
+          '  for (const ext of allAccountSettingTabs) {',
+          '    const entry = ext.useEntry()',
+          '    if (entry) result.push({ ext, entry })',
+          '  }',
           '  return result',
           '}',
           '',
