@@ -5,13 +5,16 @@ import type {
 import type { ReactElement, ReactNode } from 'react'
 import type { AgentMessageSource } from './agent-call-attachments'
 import type { AppIconProps } from '@/app/components/base/app-icon'
-import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { isEqual } from 'es-toolkit/predicate'
 import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
+import {
+  CallAgentAvatar,
+  ExternalCallAgentBadge,
+} from '@/app/components/base/chat/call-agent-identity'
+import { isActiveCall, isRunningCall } from '@/app/components/base/chat/call-status'
 import styles from './agent-activity.module.css'
 import { AgentCallAuthorization } from './agent-call-authorization'
 import { renderExchangeMarkdown } from './agent-call-exchange-markdown'
@@ -229,8 +232,8 @@ export function AgentCallActivity({
       t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
     : targetName || visibleName || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
   const status = latestCall.status
-  const isRunning = status === 'dispatching' || status === 'running'
-  const isPending = status === 'queued' || isRunning
+  const isRunning = isRunningCall(status)
+  const isPending = isActiveCall(status)
   const runningLabel = () => t(($) => $['common.running'], { ns: 'workflow' })
   const statusLabels = {
     authorization_required: () =>
@@ -256,29 +259,17 @@ export function AgentCallActivity({
             {isTemporary ? (
               <span aria-hidden className="i-ri-robot-2-line size-4 shrink-0" />
             ) : (
-              <AppIcon
+              <CallAgentAvatar
+                kind={firstCall.target_kind}
                 icon={targetIcon ?? (forbidden ? undefined : icon)}
-                shape="circle"
                 size="xs"
-                className="shrink-0"
-                fallback={
-                  isExternal
-                    ? { content: '🔗', background: 'var(--color-components-icon-bg-midnight-soft)' }
-                    : { content: '🤖', background: 'var(--color-components-icon-bg-violet-soft)' }
-                }
               />
             )}
             <span className="min-w-0 wrap-break-word">{displayName}</span>
             {!unstarted && !forbidden && !targetName && !visibleName && !isTemporary && (
               <span className="sr-only">{firstCall.target_id}</span>
             )}
-            {isExternal && (
-              <Badge>
-                <span className="uppercase">
-                  {t(($) => $['roster.nodeSelector.source.external'], { ns: 'agentRoster' })}
-                </span>
-              </Badge>
-            )}
+            {isExternal && <ExternalCallAgentBadge />}
           </span>
           {statusLabel && (
             <span

@@ -1,6 +1,7 @@
 import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import { zCallLogExchange, zCallTargetIcon } from '@dify/contracts/api/console/agent/zod.gen'
 import { z } from 'zod'
+import { isActiveCall } from '@/app/components/base/chat/call-status'
 
 // Keep URL restrictions at the untrusted history boundary.
 const targetIcon = zCallTargetIcon
@@ -67,7 +68,7 @@ export function readHistoryAgentCalls(message: unknown) {
 
 export function isPendingAgentCall(call: ConsoleCallLogDetail) {
   const lifecycle = call.status_details.lifecycle_status
-  return lifecycle === 'queued' || lifecycle === 'dispatching' || lifecycle === 'running'
+  return isActiveCall(lifecycle)
 }
 
 // This is a display fallback only. The recorded lifecycle and stop evidence remain untouched.

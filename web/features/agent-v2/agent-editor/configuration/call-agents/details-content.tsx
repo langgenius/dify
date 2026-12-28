@@ -6,7 +6,7 @@ import { buttonVariants } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import AppIcon from '@/app/components/base/app-icon'
+import { CallAgentAvatar } from '@/app/components/base/chat/call-agent-identity'
 import { AgentAbout } from '@/features/agent-v2/external-agent/overview/agent-about'
 import { ExternalAgentSkills } from '@/features/agent-v2/external-agent/overview/agent-skills'
 import styles from './details-layout.module.css'
@@ -35,17 +35,7 @@ export function CallAgentDetailsContent({ details }: { details: CallAgentDetails
   return (
     <div className="pt-3 pb-9">
       <div className="flex flex-wrap items-center gap-4 pb-6">
-        <AppIcon
-          icon={details.icon}
-          shape="circle"
-          size="xl"
-          className="shrink-0"
-          fallback={
-            isExternal
-              ? { content: '🔗', background: 'var(--color-components-icon-bg-midnight-soft)' }
-              : { content: '🤖', background: 'var(--color-components-icon-bg-violet-soft)' }
-          }
-        />
+        <CallAgentAvatar kind={details.kind} icon={details.icon} size="xl" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="title-2xl-semi-bold font-bold wrap-break-word text-text-primary">
