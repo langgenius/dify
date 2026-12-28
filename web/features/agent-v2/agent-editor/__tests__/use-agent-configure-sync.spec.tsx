@@ -529,6 +529,58 @@ describe('useAgentConfigureSync', () => {
     expect(composerPutMutationFn).toHaveBeenNthCalledWith(2, original)
   })
 
+  it('retries an Add once with a fresh key and revision after a file upload', async () => {
+    const { result } = renderUseAgentConfigureSync({ composerState: createComposerState({}, 'r1') })
+    const target = { id: previousCallableAgent.agent_id, kind: previousCallableAgent.kind }
+    const afterUpload = createComposerState(
+      {
+        config_files: [{ name: 'notes.md', file_kind: 'upload_file' }],
+      },
+      'r2',
+    )
+    const unavailable = new TypeError('Response lost')
+    composerGetQueryFn.mockResolvedValueOnce(afterUpload)
+    composerPutMutationFn
+      .mockRejectedValueOnce(createHttpError(new Response(null, { status: 409 })))
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValueOnce(createComposerState({ call_agents: [previousCallableAgent] }, 'r3'))
+    await act(async () => {
+      await expect(result.current.addCallAgent(target)).rejects.toBe(unavailable)
+      await expect(result.current.addCallAgent(target)).resolves.toBe(true)
+    })
+    const [initial, retry, replay] = composerPutMutationFn.mock.calls
+    expect(initial?.[0].body).toMatchObject({ expected_config_revision: 'r1' })
+    expect(retry?.[0].body).toMatchObject({ expected_config_revision: 'r2' })
+    expect(retry?.[0].body).toHaveProperty('idempotency_key', expect.any(String))
+    expect(retry?.[0].body).not.toEqual({ ...initial?.[0].body, expected_config_revision: 'r2' })
+    expect(replay).toEqual(retry)
+  })
+
+  it('preserves a newly uploaded Skill when retrying removal and stops after a second conflict', async () => {
+    const composerState = createComposerState({ call_agents: [previousCallableAgent] }, 'r1')
+    const { result } = renderUseAgentConfigureSync({ composerState })
+    const afterUpload = createComposerState(
+      {
+        ...composerState.agent_soul,
+        config_skills: [
+          { name: 'Review', description: 'Check work', file_kind: 'tool_file', file_id: 'file-1' },
+        ],
+      },
+      'r2',
+    )
+    const conflict = createHttpError(new Response(null, { status: 409 }))
+    composerGetQueryFn.mockResolvedValueOnce(afterUpload).mockResolvedValueOnce(afterUpload)
+    composerPutMutationFn.mockRejectedValueOnce(conflict).mockRejectedValueOnce(conflict)
+    await act(async () => {
+      await expect(result.current.removeCallAgent(previousCallableAgent)).rejects.toBe(conflict)
+    })
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
+    expect(composerPutMutationFn.mock.calls[1]?.[0].body).toMatchObject({
+      expected_config_revision: 'r2',
+      agent_soul: { call_agents: [], config_skills: afterUpload.agent_soul.config_skills },
+    })
+  })
+
   it('rejects a replayed Add if another editor already removed the candidate', async () => {
     const { result } = renderUseAgentConfigureSync({ composerState: createComposerState({}, 'r1') })
     const target = { id: 'agent-2', kind: 'dify' } as const

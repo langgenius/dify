@@ -316,11 +316,15 @@ export function useAgentConfigureSync({
     [observedComposerRef, setSavedDraft],
   )
 
-  const saveAgentCall = async (command: AgentCallCommand, flushed?: ComposerDraftBaseline) => {
+  const saveAgentCall = async (
+    command: AgentCallCommand,
+    baseline?: ComposerDraftBaseline,
+    canRetry = true,
+  ): Promise<boolean> => {
     if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
 
     const composer =
-      flushed ??
+      baseline ??
       (command.type === 'replace'
         ? undefined
         : queryClient.getQueryData(composerOptions.queryKey)) ??
@@ -403,6 +407,21 @@ export function useAgentConfigureSync({
       if (command.type === 'add' && !uncertain) pendingCallAdditionsRef.current.delete(candidateKey)
       if (status === 409 || (uncertain && replacedCandidates)) {
         const latest = await readLatestComposer().catch(() => undefined)
+        // Uploads can advance the revision before the editor refreshes. A rejected
+        // Add needs a new key for the new revision, unlike an ambiguous replay.
+        if (
+          status === 409 &&
+          canRetry &&
+          !pendingAddition &&
+          latest?.config_revision &&
+          latest.config_revision !== revision &&
+          isEqual(
+            omit(composer.agent_soul, ['config_files', 'config_skills']),
+            omit(latest.agent_soul, ['config_files', 'config_skills']),
+          )
+        )
+          return saveAgentCall(command, latest, false)
+
         if (uncertain && latest && isEqual(latest.agent_soul.call_agents, replacedCandidates)) {
           pendingCallAdditionsRef.current.delete(candidateKey)
           advanceComposerBaseline(latest, getAgentSoulDraft())
