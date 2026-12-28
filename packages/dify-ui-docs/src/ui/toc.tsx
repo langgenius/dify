@@ -72,7 +72,7 @@ function useActiveHeading(ids: string[]) {
   const releaseRef = React.useRef<(() => void) | null>(null)
   React.useEffect(() => () => releaseRef.current?.(), [])
 
-  const lock = (id: string) => {
+  const lock = React.useCallback((id: string) => {
     releaseRef.current?.()
     lockedRef.current = id
     setActive(id)
@@ -86,9 +86,9 @@ function useActiveHeading(ids: string[]) {
     timeout = setTimeout(release, 1000)
     window.addEventListener('scrollend', release, { once: true })
     releaseRef.current = release
-  }
+  }, [])
 
-  return { active, lock }
+  return React.useMemo(() => ({ active, lock }), [active, lock])
 }
 
 function nestEntries(entries: TocEntry[]) {
@@ -104,7 +104,8 @@ function nestEntries(entries: TocEntry[]) {
 function Toc({ entries, className }: { entries: TocEntry[]; className?: string }) {
   const titleId = React.useId()
   const viewportRef = React.useRef<HTMLDivElement>(null)
-  const { active, lock } = useActiveHeading(entries.map((entry) => entry.id))
+  const context = useActiveHeading(entries.map((entry) => entry.id))
+  const { active } = context
 
   React.useEffect(() => {
     if (active) revealCurrent(viewportRef.current, `a[href="#${CSS.escape(active)}"]`)
@@ -113,7 +114,7 @@ function Toc({ entries, className }: { entries: TocEntry[]; className?: string }
   if (entries.length < 2) return null
 
   return (
-    <TocContext value={{ active, lock }}>
+    <TocContext value={context}>
       <TocTitleIdContext value={titleId}>
         <nav aria-labelledby={titleId} className={cn('flex min-h-0 flex-col', className)}>
           <TocTitle>On this page</TocTitle>

@@ -103,7 +103,10 @@ type PickerFieldProps = Pick<PopoverProps, 'open' | 'defaultOpen'> & {
   children: React.ReactNode
 }
 
-type PickerContextValue = Omit<PickerFieldProps, 'children'> & {
+type PickerContextValue = Pick<
+  PickerFieldProps,
+  'disabled' | 'invalid' | 'placeholder' | 'readOnly' | 'required'
+> & {
   displayValue: string
   serializedValue: string
   triggerId: string | undefined
@@ -331,42 +334,63 @@ function PickerRoot({
     }
   }, [props.form, formElementRef, resetPicker, resetTimeout])
 
+  const clear = useStableCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+    if (!canEdit()) return
+    const details = createChangeEventDetails('clear-press', event.nativeEvent, event.currentTarget)
+    if (!onClear(details)) return
+    triggerRef.current?.focus()
+    actionsRef.current?.close()
+  })
+  const { placeholder, readOnly, required } = props
+  const context = React.useMemo<PickerContextValue>(
+    () => ({
+      placeholder,
+      readOnly,
+      required,
+      disabled,
+      invalid,
+      displayValue,
+      serializedValue,
+      triggerId,
+      valueId: `${id}-value`,
+      labelId: Array.from(new Set([fieldLabelId, labelId].filter(Boolean))).join(' ') || undefined,
+      setLabelId,
+      errorId: errorMessage ? `${id}-error` : '',
+      requiredId: `${id}-required`,
+      triggerRef,
+      clearRef,
+      popupRef,
+      canEdit,
+      focus,
+      releaseFocus,
+      blur,
+      clear,
+      close: () => actionsRef.current?.close(),
+    }),
+    [
+      blur,
+      canEdit,
+      clear,
+      disabled,
+      displayValue,
+      errorMessage,
+      fieldLabelId,
+      focus,
+      id,
+      invalid,
+      labelId,
+      placeholder,
+      readOnly,
+      releaseFocus,
+      required,
+      serializedValue,
+      setLabelId,
+      triggerId,
+    ],
+  )
+
   return (
-    <PickerContext
-      value={{
-        ...props,
-        disabled,
-        invalid,
-        displayValue,
-        serializedValue,
-        triggerId,
-        valueId: `${id}-value`,
-        labelId:
-          Array.from(new Set([fieldLabelId, labelId].filter(Boolean))).join(' ') || undefined,
-        setLabelId,
-        errorId: errorMessage ? `${id}-error` : '',
-        requiredId: `${id}-required`,
-        triggerRef,
-        clearRef,
-        popupRef,
-        canEdit,
-        focus,
-        releaseFocus,
-        blur,
-        clear: (event) => {
-          if (!canEdit()) return
-          const details = createChangeEventDetails(
-            'clear-press',
-            event.nativeEvent,
-            event.currentTarget,
-          )
-          if (!onClear(details)) return
-          triggerRef.current?.focus()
-          actionsRef.current?.close()
-        },
-        close: () => actionsRef.current?.close(),
-      }}
-    >
+    <PickerContext value={context}>
       {props.required && (
         <span id={`${id}-required`} style={visuallyHidden}>
           {props.requiredLabel ?? 'Required'}

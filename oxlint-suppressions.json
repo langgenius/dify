@@ -14,31 +14,6 @@
       "count": 1
     }
   },
-  "packages/dify-ui-docs/src/ui/toc.tsx": {
-    "react/jsx-no-constructed-context-values": {
-      "count": 1
-    }
-  },
-  "packages/dify-ui/src/date-time/date-picker/index.tsx": {
-    "react/jsx-no-constructed-context-values": {
-      "count": 1
-    }
-  },
-  "packages/dify-ui/src/date-time/date-time-picker/index.tsx": {
-    "react/jsx-no-constructed-context-values": {
-      "count": 1
-    }
-  },
-  "packages/dify-ui/src/date-time/internal/picker-parts.tsx": {
-    "react/jsx-no-constructed-context-values": {
-      "count": 1
-    }
-  },
-  "packages/dify-ui/src/date-time/time-picker/index.tsx": {
-    "react/jsx-no-constructed-context-values": {
-      "count": 1
-    }
-  },
   "packages/dify-ui/src/file-tree/__tests__/types.tsx": {
     "react/button-has-type": {
       "count": 3

@@ -16,6 +16,7 @@ import type {
   PickerChangeEventReason,
 } from '../internal/use-picker-value'
 import { createChangeEventDetails } from '@base-ui/react/internals/createBaseUIEventDetails'
+import { useStableCallback } from '@base-ui/utils/useStableCallback'
 import { TZDate } from '@date-fns/tz'
 import * as React from 'react'
 import { Button } from '../../button'
@@ -80,9 +81,9 @@ type TimePickerProps = PickerFieldProps &
      */
     labels?: Partial<TimePickerLabels>
   }
-type ContextValue = Omit<
+type ContextValue = Pick<
   TimePickerProps,
-  'value' | 'defaultValue' | 'onValueChange' | 'children' | 'labels'
+  'isTimeUnavailable' | 'locale' | 'hourCycle' | 'timeZone' | 'minuteStep'
 > & {
   labels: TimePickerLabels
   value: Exclude<TimePickerProps['value'], undefined>
@@ -118,10 +119,16 @@ function TimePicker({
   value: valueProp,
   defaultValue = null,
   onValueChange,
+  labels: labelsProp,
+  isTimeUnavailable,
+  locale,
+  hourCycle,
+  timeZone,
+  minuteStep,
   children,
   ...props
 }: TimePickerProps) {
-  const { value, commit } = usePickerValue<string>({
+  const { value, commit: commitValue } = usePickerValue<string>({
     value: valueProp,
     defaultValue,
     onValueChange,
@@ -131,14 +138,18 @@ function TimePicker({
   })
   requireTimeValue(value)
   const unavailable = Boolean(
-    value &&
-    (props.isTimeUnavailable?.(value) || Number(value.slice(3)) % (props.minuteStep ?? 1) !== 0),
+    value && (isTimeUnavailable?.(value) || Number(value.slice(3)) % (minuteStep ?? 1) !== 0),
   )
 
-  const labels = { ...defaultLabels, ...props.labels }
+  const commit = useStableCallback(commitValue)
+  const labels = React.useMemo(() => ({ ...defaultLabels, ...labelsProp }), [labelsProp])
+  const context = React.useMemo<ContextValue>(
+    () => ({ value, commit, labels, isTimeUnavailable, locale, hourCycle, timeZone, minuteStep }),
+    [commit, hourCycle, isTimeUnavailable, labels, locale, minuteStep, timeZone, value],
+  )
 
   return (
-    <Context value={{ ...props, value, commit, labels }}>
+    <Context value={context}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -146,10 +157,10 @@ function TimePicker({
         placeholder={props.placeholder ?? 'Select time'}
         displayValue={
           value
-            ? new Intl.DateTimeFormat(props.locale ?? 'en-US', {
+            ? new Intl.DateTimeFormat(locale ?? 'en-US', {
                 hour: 'numeric',
                 minute: '2-digit',
-                hour12: props.hourCycle !== 24,
+                hour12: hourCycle !== 24,
                 timeZone: 'UTC',
               }).format(new Date(`2025-01-01T${value}:00Z`))
             : ''

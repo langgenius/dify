@@ -19,6 +19,7 @@ import type {
 import type { ZonedWallTime } from './zoned-value'
 import { createChangeEventDetails } from '@base-ui/react/internals/createBaseUIEventDetails'
 import { useValueChanged } from '@base-ui/react/internals/useValueChanged'
+import { useStableCallback } from '@base-ui/utils/useStableCallback'
 import { enUS } from '@daypicker/react/locale/en-US'
 import * as React from 'react'
 import { Button } from '../../button'
@@ -77,9 +78,15 @@ type DateTimePickerProps = PickerFieldProps &
      */
     labels?: Partial<DateTimePickerLabels>
   }
-type ContextValue = Omit<
+type ContextValue = Pick<
   DateTimePickerProps,
-  'value' | 'defaultValue' | 'onValueChange' | 'children' | 'labels'
+  | 'timeZone'
+  | 'locale'
+  | 'minDate'
+  | 'maxDate'
+  | 'isDateUnavailable'
+  | 'isTimeUnavailable'
+  | 'hourCycle'
 > & {
   labels: DateTimePickerLabels
   value: Exclude<DateTimePickerProps['value'], undefined>
@@ -122,10 +129,18 @@ function DateTimePicker({
   value: valueProp,
   defaultValue = null,
   onValueChange,
+  labels: labelsProp,
+  timeZone,
+  locale,
+  minDate,
+  maxDate,
+  isDateUnavailable,
+  isTimeUnavailable,
+  hourCycle,
   children,
   ...props
 }: DateTimePickerProps) {
-  const { value, commit } = usePickerValue<Date>({
+  const { value, commit: commitValue } = usePickerValue<Date>({
     value: valueProp,
     defaultValue,
     onValueChange,
@@ -134,23 +149,49 @@ function DateTimePicker({
     name: 'DateTimePicker',
   })
   if (value && Number.isNaN(value.getTime())) throw new RangeError('Invalid DateTimePicker value')
-  if (props.minDate) requireDateValue(props.minDate)
-  if (props.maxDate) requireDateValue(props.maxDate)
-  if (props.minDate && props.maxDate && props.minDate > props.maxDate)
-    throw new RangeError('minDate exceeds maxDate')
-  const wall = value ? getZonedWallTime(value, props.timeZone) : null
+  if (minDate) requireDateValue(minDate)
+  if (maxDate) requireDateValue(maxDate)
+  if (minDate && maxDate && minDate > maxDate) throw new RangeError('minDate exceeds maxDate')
+  const wall = value ? getZonedWallTime(value, timeZone) : null
   const unavailable = Boolean(
     wall &&
-    ((props.minDate && wall.date < props.minDate) ||
-      (props.maxDate && wall.date > props.maxDate) ||
-      props.isDateUnavailable?.(wall.date) ||
-      props.isTimeUnavailable?.(wall)),
+    ((minDate && wall.date < minDate) ||
+      (maxDate && wall.date > maxDate) ||
+      isDateUnavailable?.(wall.date) ||
+      isTimeUnavailable?.(wall)),
   )
 
-  const labels = { ...defaultLabels, ...props.labels }
+  const commit = useStableCallback(commitValue)
+  const labels = React.useMemo(() => ({ ...defaultLabels, ...labelsProp }), [labelsProp])
+  const context = React.useMemo<ContextValue>(
+    () => ({
+      value,
+      commit,
+      labels,
+      timeZone,
+      locale,
+      minDate,
+      maxDate,
+      isDateUnavailable,
+      isTimeUnavailable,
+      hourCycle,
+    }),
+    [
+      commit,
+      hourCycle,
+      isDateUnavailable,
+      isTimeUnavailable,
+      labels,
+      locale,
+      maxDate,
+      minDate,
+      timeZone,
+      value,
+    ],
+  )
 
   return (
-    <Context value={{ ...props, value, commit, labels }}>
+    <Context value={context}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -158,15 +199,15 @@ function DateTimePicker({
         placeholder={props.placeholder ?? 'Select date and time'}
         displayValue={
           value
-            ? new Intl.DateTimeFormat(props.locale?.code ?? 'en-US', {
+            ? new Intl.DateTimeFormat(locale?.code ?? 'en-US', {
                 year: 'numeric',
                 calendar: 'gregory',
                 month: 'short',
                 day: 'numeric',
                 hour: 'numeric',
                 minute: '2-digit',
-                timeZone: props.timeZone,
-                hour12: props.hourCycle !== 24,
+                timeZone,
+                hour12: hourCycle !== 24,
               }).format(value)
             : ''
         }

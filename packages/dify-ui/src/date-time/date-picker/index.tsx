@@ -16,6 +16,7 @@ import type {
   PickerChangeEventReason,
 } from '../internal/use-picker-value'
 import { createChangeEventDetails } from '@base-ui/react/internals/createBaseUIEventDetails'
+import { useStableCallback } from '@base-ui/utils/useStableCallback'
 import { enUS } from '@daypicker/react/locale/en-US'
 import * as React from 'react'
 import { CalendarPanel } from '../internal/calendar-panel'
@@ -61,9 +62,9 @@ type DatePickerProps = PickerFieldProps &
      */
     labels?: Partial<DatePickerLabels>
   }
-type ContextValue = Omit<
+type ContextValue = Pick<
   DatePickerProps,
-  'value' | 'defaultValue' | 'onValueChange' | 'children' | 'labels'
+  'locale' | 'minDate' | 'maxDate' | 'isDateUnavailable'
 > & {
   labels: DatePickerLabels
   value: Exclude<DatePickerProps['value'], undefined>
@@ -98,10 +99,15 @@ function DatePicker({
   value: valueProp,
   defaultValue = null,
   onValueChange,
+  labels: labelsProp,
+  locale,
+  minDate,
+  maxDate,
+  isDateUnavailable,
   children,
   ...props
 }: DatePickerProps) {
-  const { value, commit } = usePickerValue<string>({
+  const { value, commit: commitValue } = usePickerValue<string>({
     value: valueProp,
     defaultValue,
     onValueChange,
@@ -110,21 +116,23 @@ function DatePicker({
     name: 'DatePicker',
   })
   const parsedValue = requireDateValue(value)
-  if (props.minDate) requireDateValue(props.minDate)
-  if (props.maxDate) requireDateValue(props.maxDate)
-  if (props.minDate && props.maxDate && props.minDate > props.maxDate)
-    throw new RangeError('minDate exceeds maxDate')
+  if (minDate) requireDateValue(minDate)
+  if (maxDate) requireDateValue(maxDate)
+  if (minDate && maxDate && minDate > maxDate) throw new RangeError('minDate exceeds maxDate')
   const unavailable = Boolean(
     value &&
-    ((props.minDate && value < props.minDate) ||
-      (props.maxDate && value > props.maxDate) ||
-      props.isDateUnavailable?.(value)),
+    ((minDate && value < minDate) || (maxDate && value > maxDate) || isDateUnavailable?.(value)),
   )
 
-  const labels = { ...defaultLabels, ...props.labels }
+  const commit = useStableCallback(commitValue)
+  const labels = React.useMemo(() => ({ ...defaultLabels, ...labelsProp }), [labelsProp])
+  const context = React.useMemo<ContextValue>(
+    () => ({ value, commit, labels, locale, minDate, maxDate, isDateUnavailable }),
+    [commit, isDateUnavailable, labels, locale, maxDate, minDate, value],
+  )
 
   return (
-    <Context value={{ ...props, value, commit, labels }}>
+    <Context value={context}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -132,7 +140,7 @@ function DatePicker({
         placeholder={props.placeholder ?? 'Select date'}
         displayValue={
           parsedValue
-            ? new Intl.DateTimeFormat(props.locale?.code ?? 'en-US', {
+            ? new Intl.DateTimeFormat(locale?.code ?? 'en-US', {
                 year: 'numeric',
                 calendar: 'gregory',
                 month: 'short',
