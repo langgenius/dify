@@ -11,7 +11,7 @@ vi.mock('../../hooks/use-tool-icon', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../hooks/use-tool-icon')>()
   return {
     ...actual,
-    useToolIcon: () => mockUseToolIcon(),
+    useToolIconSources: () => ({ toolIcon: mockUseToolIcon() }),
   }
 })
 

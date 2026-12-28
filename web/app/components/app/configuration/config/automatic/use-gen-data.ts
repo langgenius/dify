@@ -1,44 +1,46 @@
 import type { GenRes } from '@/service/debug'
-import { useSessionStorageState } from 'ahooks'
-import { useCallback } from 'react'
+import { isNumber, isPlainObject } from 'es-toolkit/predicate'
+import { createSessionStorageItem, createStorageItemFamily, useStorageValue } from '@/utils/storage'
 
 type Params = {
   storageKey: string
 }
-const keyPrefix = 'gen-data-'
+
+const isGenResList = (stored: unknown): stored is GenRes[] =>
+  Array.isArray(stored) &&
+  stored.every((version) => isPlainObject(version) && typeof version.modified === 'string')
+
+const versionsStorage = createStorageItemFamily((storageKey: string) =>
+  createSessionStorageItem(`gen-data-${storageKey}-versions`, {
+    is: isGenResList,
+    defaultValue: [],
+  }),
+)
+
+const versionIndexStorage = createStorageItemFamily((storageKey: string) =>
+  createSessionStorageItem(`gen-data-${storageKey}-version-index`, {
+    is: isNumber,
+    defaultValue: 0,
+  }),
+)
+
 const useGenData = ({ storageKey }: Params) => {
-  const [versions, setVersions] = useSessionStorageState<GenRes[]>(
-    `${keyPrefix}${storageKey}-versions`,
-    {
-      defaultValue: [],
-    },
-  )
+  const versionsItem = versionsStorage(storageKey)
+  const versionIndexItem = versionIndexStorage(storageKey)
+  const versions = useStorageValue(versionsItem)
+  const currentVersionIndex = useStorageValue(versionIndexItem)
 
-  const [currentVersionIndex, setCurrentVersionIndex] = useSessionStorageState<number>(
-    `${keyPrefix}${storageKey}-version-index`,
-    {
-      defaultValue: 0,
-    },
-  )
-
-  const current = versions?.[currentVersionIndex || 0]
-
-  const addVersion = useCallback(
-    (version: GenRes) => {
-      setCurrentVersionIndex(() => versions?.length || 0)
-      setVersions((prev) => {
-        return [...prev!, version]
-      })
-    },
-    [setVersions, setCurrentVersionIndex, versions?.length],
-  )
+  const addVersion = (version: GenRes) => {
+    versionsItem.set((current) => [...current, version])
+    versionIndexItem.set(versionsItem.get().length - 1)
+  }
 
   return {
     versions,
     addVersion,
     currentVersionIndex,
-    setCurrentVersionIndex,
-    current,
+    setCurrentVersionIndex: versionIndexItem.set,
+    current: versions[currentVersionIndex],
   }
 }
 

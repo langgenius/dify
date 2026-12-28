@@ -30,7 +30,7 @@ function renderPrompt(initialValue = 'Hello') {
     const [type, setType] = useState<PromptRole>(PromptRole.user)
     return (
       <EventEmitterContextProvider>
-        <ConfigContext.Provider
+        <ConfigContext
           value={createDebugConfigurationFixture({
             modelConfig,
             setModelConfig,
@@ -56,7 +56,7 @@ function renderPrompt(initialValue = 'Hello') {
             isContextMissing={false}
             onHideContextMissingTip={vi.fn()}
           />
-        </ConfigContext.Provider>
+        </ConfigContext>
       </EventEmitterContextProvider>
     )
   }

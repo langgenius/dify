@@ -6,9 +6,9 @@ import type { CollectionPluginsResponse } from '@dify/contracts/marketplace'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { mutationOptions, skipToken } from '@tanstack/react-query'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
-import { consoleClient, consoleQuery } from '@/service/console'
-import { marketplaceQuery } from '@/service/marketplace'
-import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
+import { consoleClient, consoleQuery } from './console'
+import { marketplaceQuery } from './marketplace'
+import { normalizeInstalledPluginDetail } from './use-plugins'
 
 // Module scope keeps each projection stable so selected data is only rebuilt when the cache changes.
 const selectInstalledPlugins = (response: PluginInstallationsResponse) => ({
@@ -27,6 +27,16 @@ export function installedPluginsByIdsQueryOptions({
     enabled,
     staleTime: 0,
     select: selectInstalledPlugins,
+  })
+}
+
+/** The installed plugin that a package belongs to. Its identifier reads `<plugin id>:<version>@<hash>`. */
+export function installedPluginOfPackageQueryOptions(uniqueIdentifier: string) {
+  const pluginId = uniqueIdentifier.split(':')[0]!
+  return consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryOptions({
+    input: pluginId ? { body: { plugin_ids: [pluginId] } } : skipToken,
+    staleTime: 0,
+    select: ({ plugins }) => plugins.find((plugin) => plugin.plugin_id === pluginId) ?? null,
   })
 }
 
@@ -63,28 +73,23 @@ const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOpt
   show_on: [],
 })
 
-export function pluginDynamicOptionsMutationOptions(
-  plugin_id: string,
-  provider: string,
-  action: string,
-  parameter: string,
-  // The backend requires a provider type; callers without one render tool options.
-  provider_type: 'tool' | 'trigger' = 'tool',
-  extra?: Record<string, unknown>,
-) {
+export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
+  options.map(toDynamicOption)
+
+type PluginDynamicOptionsInput = {
+  plugin_id: string
+  provider: string
+  action: string
+  parameter: string
+  provider_type: 'tool' | 'trigger'
+  extra?: Record<string, unknown>
+}
+
+export function pluginDynamicOptionsMutationOptions() {
   return mutationOptions({
-    mutationFn: () =>
+    mutationFn: ({ extra, ...query }: PluginDynamicOptionsInput) =>
       consoleClient.workspaces.current.plugin.parameters.dynamicOptions
-        .get({
-          query: {
-            plugin_id,
-            provider,
-            action,
-            parameter,
-            provider_type,
-            ...extra,
-          },
-        })
+        .get({ query: { ...query, ...extra } })
         .then(({ options }) => ({ options: options.map(toDynamicOption) })),
   })
 }

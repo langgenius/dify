@@ -3,13 +3,17 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sqlite3
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from json import JSONDecodeError
-from typing import Any, override
+from typing import Any, Self, override
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from psycopg2.errors import UniqueViolation
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, model_validator
+from pymysql.err import IntegrityError as MySQLIntegrityError
 from sqlalchemy import String, func, literal, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import BindParameter
 
@@ -26,7 +30,7 @@ from core.entities.provider_entities import (
     SystemConfigurationStatus,
     current_quota_configuration,
 )
-from core.errors.error import ModelCurrentlyNotSupportError, QuotaExceededError
+from core.errors.error import CredentialActivationConflictError, ModelCurrentlyNotSupportError, QuotaExceededError
 from core.helper import encrypter
 from core.helper.model_provider_cache import (
     ProviderCredentialsCache,
@@ -61,6 +65,56 @@ from models.provider_ids import ModelProviderID
 logger = logging.getLogger(__name__)
 
 original_provider_configurate_methods: dict[str, list[ConfigurateMethod]] = {}
+
+
+def _is_activation_insert_conflict(
+    error: IntegrityError, *, table: str, constraint: str, columns: tuple[str, ...]
+) -> bool:
+    """Match the target's unique constraint in a failed initialization write."""
+    original = error.orig
+    if isinstance(original, UniqueViolation):
+        return original.diag.constraint_name == constraint
+    if isinstance(original, MySQLIntegrityError):
+        if len(original.args) != 2 or original.args[0] != 1062 or not isinstance(original.args[1], str):
+            return False
+        key = original.args[1].rsplit(" for key ", 1)[-1].strip("'`")
+        return key in (constraint, f"{table}.{constraint}")
+    if isinstance(original, sqlite3.IntegrityError):
+        qualified_columns = ", ".join(f"{table}.{column}" for column in columns)
+        return (
+            original.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+            and str(original) == f"UNIQUE constraint failed: {qualified_columns}"
+        )
+    return False
+
+
+class ProviderConfigurateMethodsRegistry:
+    """Keep the first provider configurate-method snapshot for each provider ID.
+
+    Production validation uses the module registry to preserve the existing catalog-level snapshot,
+    while callers can supply an isolated registry through Pydantic validation context.
+    """
+
+    def __init__(self, methods_by_provider: dict[str, list[ConfigurateMethod]] | None = None) -> None:
+        """Use ``methods_by_provider`` as backing storage, or create a fresh isolated mapping.
+
+        Preconditions: supplied entries map provider IDs to their original configurate methods.
+        Postconditions: the registry keeps the mapping by reference so production can preserve its
+        module-level storage and tests can own a fresh mapping.
+        """
+        self.methods_by_provider: dict[str, list[ConfigurateMethod]] = (
+            methods_by_provider if methods_by_provider is not None else {}
+        )
+
+    def register_initial_methods(self, *, provider_id: str, methods: Sequence[ConfigurateMethod]) -> None:
+        """Record the first method snapshot for ``provider_id`` without replacing it.
+
+        Preconditions: ``methods`` is the provider's original configure-method sequence.
+        Postconditions: the mapping contains a copy of that sequence only if this provider has not
+        already been registered; later tenant/request configurations cannot overwrite the snapshot.
+        """
+        if provider_id not in self.methods_by_provider:
+            self.methods_by_provider[provider_id] = list(methods)
 
 
 def _model_type_db_values(model_type: ModelType) -> tuple[str, ...]:
@@ -143,6 +197,11 @@ class ProviderConfiguration(BaseModel):
     lookups instead of refetching the full provider catalog from the runtime on
     every request-scoped lookup.
 
+    Original configurate methods are snapshotted per instance before schema
+    normalization. Their first provider-level snapshot is retained in the
+    production registry by default; explicit validation context can supply an
+    isolated registry without changing the Pydantic fields or schema.
+
     TODO: lots of logic in a BaseModel entity should be separated, the exceptions should be classified
     """
 
@@ -161,14 +220,47 @@ class ProviderConfiguration(BaseModel):
     _original_provider_configurate_methods: tuple[ConfigurateMethod, ...] = PrivateAttr(default_factory=tuple)
     _policy_checked_credential_ids: set[str] = PrivateAttr(default_factory=set)
 
+    @classmethod
+    def model_validate_with_configurate_methods_registry(
+        cls,
+        *,
+        registry: ProviderConfigurateMethodsRegistry,
+        tenant_id: str,
+        provider: ProviderEntity,
+        preferred_provider_type: ProviderType,
+        using_provider_type: ProviderType,
+        system_configuration: SystemConfiguration,
+        custom_configuration: CustomConfiguration,
+        model_settings: list[ModelSettings],
+    ) -> Self:
+        """Validate the configuration fields with a caller-owned snapshot registry."""
+        return cls.model_validate(
+            {
+                "tenant_id": tenant_id,
+                "provider": provider,
+                "preferred_provider_type": preferred_provider_type,
+                "using_provider_type": using_provider_type,
+                "system_configuration": system_configuration,
+                "custom_configuration": custom_configuration,
+                "model_settings": model_settings,
+            },
+            context=registry,
+        )
+
     @model_validator(mode="after")
-    def _(self):
+    def _record_original_provider_configurate_methods(self, info: ValidationInfo) -> Self:
+        """Snapshot provider methods per instance and register the provider's first global snapshot.
+
+        The configuration's snapshot is taken before normalization. A registry supplied as
+        validation context receives the first snapshot for each provider; otherwise the module
+        registry retains the existing production behavior.
+        """
         self._original_provider_configurate_methods = tuple(self.provider.configurate_methods)
 
-        if self.provider.provider not in original_provider_configurate_methods:
-            original_provider_configurate_methods[self.provider.provider] = []
-            for configurate_method in self.provider.configurate_methods:
-                original_provider_configurate_methods[self.provider.provider].append(configurate_method)
+        registry = info.context
+        if not isinstance(registry, ProviderConfigurateMethodsRegistry):
+            registry = ProviderConfigurateMethodsRegistry(original_provider_configurate_methods)
+        registry.register_initial_methods(provider_id=self.provider.provider, methods=self.provider.configurate_methods)
 
         if list(self._original_provider_configurate_methods) == [ConfigurateMethod.CUSTOMIZABLE_MODEL]:
             if (
@@ -852,12 +944,14 @@ class ProviderConfiguration(BaseModel):
             provider_load_balancing_configs=load_balancing_configs_changed,
         )
 
-    def switch_active_provider_credential(self, credential_id: str):
-        """
-        Switch active provider credential (copy the selected one into current active snapshot).
+    def switch_active_provider_credential(self, credential_id: str, *, initialize_if_missing: bool = False):
+        """Select a credential owned by this workspace and provider.
 
-        :param credential_id: credential id
-        :return:
+        Enterprise assignment can save a credential before a custom provider
+        record exists. Allow the trusted activation path to initialize it.
+        An unknown credential fails before any provider state is written.
+        Accept an equivalent concurrent initialization or report a retryable
+        conflict while preserving the committed selection.
         """
         preferred_model_providers_changed = False
         with Session(db.engine) as session:
@@ -871,28 +965,72 @@ class ProviderConfiguration(BaseModel):
                 raise ValueError("Credential record not found.")
 
             provider_record = self._get_provider_record(session)
-            if not provider_record:
-                raise ValueError("Provider record not found.")
+            initializing = provider_record is None
+            if provider_record is None:
+                if not initialize_if_missing:
+                    raise ValueError("Provider record not found.")
+                provider_record = Provider(
+                    tenant_id=self.tenant_id,
+                    provider_name=self.provider.provider,
+                    provider_type=ProviderType.CUSTOM,
+                    is_valid=True,
+                )
+                session.add(provider_record)
 
             try:
                 provider_record.credential_id = credential_record.id
                 provider_record.updated_at = naive_utc_now()
-                session.commit()
-
-                provider_model_credentials_cache = ProviderCredentialsCache(
-                    tenant_id=self.tenant_id,
-                    identity_id=provider_record.id,
-                    cache_type=ProviderCredentialsCacheType.PROVIDER,
-                )
-                provider_model_credentials_cache.delete()
+                if initialize_if_missing:
+                    provider_record.is_valid = True
                 preferred_model_providers_changed = self.switch_preferred_provider_type(
                     ProviderType.CUSTOM, session=session
                 )
-            except Exception:
+                session.commit()
+                provider_record_id = provider_record.id
+            except Exception as exc:
                 session.rollback()
-                raise
-        if preferred_model_providers_changed:
-            self._invalidate_provider_configuration_cache(preferred_model_providers=True)
+                if (
+                    not initializing
+                    or not isinstance(exc, IntegrityError)
+                    or not _is_activation_insert_conflict(
+                        exc,
+                        table="providers",
+                        constraint="unique_provider_name_type_quota",
+                        columns=("tenant_id", "provider_name", "provider_type", "quota_type"),
+                    )
+                ):
+                    raise
+
+                provider_record = self._get_provider_record(session)
+                preferences = set(
+                    session.scalars(
+                        select(TenantPreferredModelProvider.preferred_provider_type).where(
+                            TenantPreferredModelProvider.tenant_id == self.tenant_id,
+                            TenantPreferredModelProvider.provider_name.in_(self._get_provider_names()),
+                        )
+                    )
+                )
+                prefers_custom = preferences == {ProviderType.CUSTOM} or (
+                    not preferences and not self.system_configuration.enabled
+                )
+                if (
+                    provider_record is None
+                    or provider_record.credential_id != credential_id
+                    or not provider_record.is_valid
+                    or not prefers_custom
+                ):
+                    raise CredentialActivationConflictError() from exc
+                provider_record_id = provider_record.id
+
+        ProviderCredentialsCache(
+            tenant_id=self.tenant_id,
+            identity_id=provider_record_id,
+            cache_type=ProviderCredentialsCacheType.PROVIDER,
+        ).delete()
+        if preferred_model_providers_changed or initialize_if_missing:
+            self._invalidate_provider_configuration_cache(
+                preferred_model_providers=True, provider_credentials=initialize_if_missing
+            )
 
     def _get_custom_model_record(
         self,
@@ -1388,14 +1526,14 @@ class ProviderConfiguration(BaseModel):
             session.commit()
         self._invalidate_provider_configuration_cache(provider_models=True)
 
-    def switch_custom_model_credential(self, model_type: ModelType, model: str, credential_id: str):
-        """
-        switch the custom model credential.
+    def switch_custom_model_credential(
+        self, model_type: ModelType, model: str, credential_id: str, *, initialize_if_missing: bool = False
+    ):
+        """Select a saved credential scoped to this workspace, provider, and model.
 
-        :param model_type: model type
-        :param model: model name
-        :param credential_id: credential id
-        :return:
+        Enterprise activation may initialize a missing model. If another writer
+        initializes it first, accept an identical active selection or raise a
+        retryable conflict while preserving the committed selection.
         """
         with Session(db.engine) as session:
             stmt = select(ProviderModelCredential).where(
@@ -1410,21 +1548,51 @@ class ProviderConfiguration(BaseModel):
                 raise ValueError("Credential record not found.")
 
             provider_model_record = self._get_custom_model_record(model_type=model_type, model=model, session=session)
-            if not provider_model_record:
-                raise ValueError("The custom model record not found.")
+            initializing = provider_model_record is None
+            if provider_model_record is None:
+                if not initialize_if_missing:
+                    raise ValueError("The custom model record not found.")
+                provider_model_record = ProviderModel(
+                    tenant_id=self.tenant_id,
+                    provider_name=self.provider.provider,
+                    model_name=model,
+                    model_type=model_type,
+                    is_valid=True,
+                )
 
             provider_model_record.credential_id = credential_record.id
+            if initialize_if_missing:
+                provider_model_record.is_valid = True
             provider_model_record.updated_at = naive_utc_now()
             session.add(provider_model_record)
-            session.commit()
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                if not initializing or not _is_activation_insert_conflict(
+                    exc,
+                    table="provider_models",
+                    constraint="unique_provider_model_name",
+                    columns=("tenant_id", "provider_name", "model_name", "model_type"),
+                ):
+                    raise
 
-            # clear cache
-            provider_model_credentials_cache = ProviderCredentialsCache(
-                tenant_id=self.tenant_id,
-                identity_id=provider_model_record.id,
-                cache_type=ProviderCredentialsCacheType.MODEL,
-            )
-            provider_model_credentials_cache.delete()
+                provider_model_record = self._get_custom_model_record(
+                    model_type=model_type, model=model, session=session
+                )
+                if (
+                    provider_model_record is None
+                    or provider_model_record.credential_id != credential_id
+                    or not provider_model_record.is_valid
+                ):
+                    raise CredentialActivationConflictError() from exc
+            provider_model_record_id = provider_model_record.id
+
+        ProviderCredentialsCache(
+            tenant_id=self.tenant_id,
+            identity_id=provider_model_record_id,
+            cache_type=ProviderCredentialsCacheType.MODEL,
+        ).delete()
         self._invalidate_provider_configuration_cache(provider_models=True)
 
     def delete_custom_model(self, model_type: ModelType, model: str):

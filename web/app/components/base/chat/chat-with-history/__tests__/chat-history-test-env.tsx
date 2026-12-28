@@ -5,7 +5,9 @@ import type { AppData, ConversationItem } from '@/models/share'
 import { useWebAppStore } from '@/context/web-app-context'
 import { AppSourceType } from '@/service/share'
 import { shareQueryKeys } from '@/service/share-queries'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { resolveWebAppAddress } from '@/service/webapp-address'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import { CONVERSATION_ID_INFO, TAB_CONVERSATION_ID_INFO } from '../../constants'
 import { ChatWithHistoryContext } from '../context'
@@ -31,6 +33,7 @@ export function createChatHistoryTestEnvironment({
   appParams = createChatConfigFixture(),
   sidebarCollapsed = true,
   ownerProps = {},
+  url = '/',
 }: {
   currentConversationId?: string
   conversations?: ConversationItem[]
@@ -40,8 +43,9 @@ export function createChatHistoryTestEnvironment({
   sidebarCollapsed?: boolean
   // These are caller-owned display inputs; all conversation commands come from the real owner.
   ownerProps?: Pick<Partial<ChatWithHistoryContextValue>, 'isBelowSm' | 'isResponding'>
+  url?: string
 } = {}) {
-  window.history.replaceState({}, '', '/')
+  window.history.replaceState({}, '', url)
   const selection = JSON.stringify({
     [appInfo.app_id]: { [appInfo.end_user_id || 'DEFAULT']: currentConversationId },
   })
@@ -51,7 +55,7 @@ export function createChatHistoryTestEnvironment({
   useWebAppStore.setState({ appInfo, appParams, appMeta: { tool_icons: {} } })
   const queryClient = createConsoleQueryClient()
   const listKey = (pinned: boolean) =>
-    shareQueryKeys.conversationList(null, {
+    shareQueryKeys.conversationList(resolveWebAppAddress(), {
       appSourceType: AppSourceType.webApp,
       appId: appInfo.app_id,
       pinned,
@@ -72,9 +76,9 @@ export function createChatHistoryTestEnvironment({
   }) {
     const value = useChatWithHistory()
     return (
-      <ChatWithHistoryContext.Provider value={{ ...value, isBelowSm: false, ...displayProps }}>
+      <ChatWithHistoryContext value={{ ...value, isBelowSm: false, ...displayProps }}>
         {children}
-      </ChatWithHistoryContext.Provider>
+      </ChatWithHistoryContext>
     )
   }
   return {

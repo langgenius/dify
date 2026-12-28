@@ -20,7 +20,7 @@ type ResponsePage<Item> = {
 function paginatedResponses<Item>() {
   return {
     data: undefined as { pages: ResponsePage<Item>[] } | undefined,
-    error: null as unknown,
+    error: null as Error | null,
 
     pending: false,
     nextPageError: false,

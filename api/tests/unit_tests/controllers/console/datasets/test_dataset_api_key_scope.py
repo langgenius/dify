@@ -24,8 +24,19 @@ class ApiKeyRoutes:
     keys: Mock
 
 
+@pytest.fixture(scope="module")
+def _api_key_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
+    api = ExternalApi(app)
+    api.models.update(controller.console_ns.models)
+    api.add_resource(controller.DatasetApiKeyApi, "/datasets/api-keys")
+    return app
+
+
 @pytest.fixture
 def api_key_routes(
+    _api_key_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     account_application_services: ApplicationServices,
@@ -44,12 +55,7 @@ def api_key_routes(
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
     monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: identity)
 
-    app = Flask(__name__)
-    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
-    api = ExternalApi(app)
-    api.models.update(controller.console_ns.models)
-    api.add_resource(controller.DatasetApiKeyApi, "/datasets/api-keys")
-    return ApiKeyRoutes(app.test_client(), keys)
+    return ApiKeyRoutes(_api_key_app.test_client(), keys)
 
 
 @pytest.mark.parametrize("dataset_ids", [False, "", 0, None, {}, "dataset-1", [123], [False]])

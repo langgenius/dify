@@ -6,9 +6,12 @@ from constants import (
     HEADER_NAME_APP_CODE,
     HEADER_NAME_CATALOG,
     HEADER_NAME_CSRF_TOKEN,
+    HEADER_NAME_FILE_RESULT,
     HEADER_NAME_IDEMPOTENCY_KEY,
+    HEADER_NAME_JOB_WAIT_SECONDS,
     HEADER_NAME_PASSPORT,
     HEADER_NAME_REQUEST_ID,
+    HEADER_NAME_STREAM_RESULT,
 )
 from dify_app import DifyApp
 
@@ -24,7 +27,16 @@ AUTHENTICATED_HEADERS: tuple[str, ...] = (
 FILES_HEADERS: tuple[str, ...] = (*BASE_CORS_HEADERS, HEADER_NAME_CSRF_TOKEN)
 EMBED_HEADERS: tuple[str, ...] = ("Content-Type", HEADER_NAME_APP_CODE)
 EXPOSED_HEADERS: tuple[str, ...] = ("X-Version", "X-Env", "X-Trace-Id", "Content-Disposition", HEADER_NAME_CATALOG)
-OPENAPI_HEADERS: tuple[str, ...] = ("Authorization", "Content-Type", HEADER_NAME_CSRF_TOKEN, HEADER_NAME_CATALOG)
+OPENAPI_HEADERS: tuple[str, ...] = (
+    "Authorization",
+    "Content-Type",
+    HEADER_NAME_CSRF_TOKEN,
+    HEADER_NAME_CATALOG,
+    HEADER_NAME_STREAM_RESULT,
+    HEADER_NAME_JOB_WAIT_SECONDS,
+    HEADER_NAME_IDEMPOTENCY_KEY,
+    HEADER_NAME_FILE_RESULT,
+)
 OPENAPI_MAX_AGE_SECONDS: int = 600
 
 
@@ -55,6 +67,7 @@ def init_app(app: DifyApp):
     from controllers.files import bp as files_bp
     from controllers.inner_api import bp as inner_api_bp
     from controllers.mcp import bp as mcp_bp
+    from controllers.mcp import shared_bp as mcp_shared_bp
     from controllers.openapi import bp as openapi_bp
     from controllers.service_api import bp as service_api_bp
     from controllers.trigger import bp as trigger_bp
@@ -134,7 +147,9 @@ def init_app(app: DifyApp):
 
     app.register_blueprint(inner_api_bp)
     app.register_blueprint(mcp_bp)
-    # OAuth discovery for the knowledge MCP endpoint lives at the API root (`/.well-known/...`).
+    # MCP sign-in stays reachable at its canonical `/openapi/v1/...` URLs while openapi is off.
+    app.register_blueprint(mcp_shared_bp)
+    # OAuth discovery for the MCP servers lives at the API root (`/.well-known/...`).
     app.register_blueprint(well_known_bp)
 
     # Register trigger blueprint with CORS for webhook calls

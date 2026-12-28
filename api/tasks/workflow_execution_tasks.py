@@ -57,7 +57,8 @@ def save_workflow_execution_task(
             existing_run = session.scalar(select(WorkflowRun).where(WorkflowRun.id == execution.id_).with_for_update())
 
             if existing_run:
-                previous_payloads = (existing_run.graph, existing_run.inputs, existing_run.outputs)
+                previous_payloads = (existing_run.graph, existing_run.inputs)
+                previous_outputs = existing_run.outputs
                 if existing_run.tenant_id != tenant_id or existing_run.app_id != app_id:
                     raise ValueError("Unauthorized access to workflow run")
                 if execution.connection_context is not None and (
@@ -71,7 +72,9 @@ def save_workflow_execution_task(
                     session,
                     tenant_id=tenant_id,
                     previous_payloads=previous_payloads,
-                    current_payloads=(existing_run.graph, existing_run.inputs, existing_run.outputs),
+                    current_payloads=(existing_run.graph, existing_run.inputs),
+                    previous_result_payloads=(previous_outputs,),
+                    current_result_payloads=(existing_run.outputs,),
                 )
                 logger.debug("Updated existing workflow run: %s", execution.id_)
             else:
@@ -87,7 +90,8 @@ def save_workflow_execution_task(
                 lock_new_workflow_upload_file_references(
                     session,
                     tenant_id=tenant_id,
-                    current_payloads=(workflow_run.graph, workflow_run.inputs, workflow_run.outputs),
+                    current_payloads=(workflow_run.graph, workflow_run.inputs),
+                    current_result_payloads=(workflow_run.outputs,),
                 )
                 session.add(workflow_run)
                 logger.debug("Created new workflow run: %s", execution.id_)

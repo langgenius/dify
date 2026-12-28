@@ -15,7 +15,7 @@ const renderToolItem = (item: ReactElement) => {
 
 let mcpAllowed = true
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: mcpAllowed,
   }),
@@ -27,12 +27,14 @@ vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-not-support-t
 
 vi.mock('@/app/components/workflow/nodes/_base/components/install-plugin-button', () => ({
   InstallPluginButton: ({ onSuccess }: { onSuccess: () => void }) => (
-    <button onClick={onSuccess}>install plugin</button>
+    <button type="button" onClick={onSuccess}>
+      install plugin
+    </button>
   ),
 }))
 
 vi.mock('@/app/components/workflow/nodes/_base/components/switch-plugin-version', () => ({
-  SwitchPluginVersion: () => <button>switch version</button>,
+  SwitchPluginVersion: () => <button type="button">switch version</button>,
 }))
 
 describe('ToolItem', () => {

@@ -1,5 +1,4 @@
 import type { BaseConfiguration } from '../types'
-import { useMemo } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
@@ -44,11 +43,10 @@ const initialData: Record<string, unknown> = {
 }
 function Form() {
   const form = useAppForm({ defaultValues: initialData })
-  const fields = useMemo(() => configs.map((config) => BaseField({ initialData, config })), [])
   return (
     <>
-      {fields.map((Field, index) => (
-        <Field key={configs[index]!.variable} form={form} />
+      {configs.map((config) => (
+        <BaseField key={config.variable} form={form} config={config} />
       ))}
       <form.Subscribe selector={(state) => state.values}>
         {(values) => <output aria-label="Form values">{JSON.stringify(values)}</output>}

@@ -1,8 +1,6 @@
 import type { KnowledgeAgentGrantResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { KnowledgeBaseOption } from './knowledge-base-options'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { consoleQuery } from '@/service/console'
 import { agentAccessErrorCode, rejectedKnowledgeBaseIds } from './agent-access'
 
 export function grantName(grant: KnowledgeAgentGrantResponse) {
@@ -23,10 +21,4 @@ export function useGrantError() {
     if (code === 'agent_access_disabled') return t(($) => $['agents.workspaceDisabled'])
     return t(($) => $['agents.errorGeneric'])
   }
-}
-
-export function useInvalidateAgentAccess() {
-  const queryClient = useQueryClient()
-  return () =>
-    queryClient.invalidateQueries({ queryKey: consoleQuery.knowledgeFs.agentAccess.key() })
 }

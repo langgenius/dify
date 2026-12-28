@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessControlAssignment } from './chip-status'
 import type { AccessControlAppIcon } from './index'
 import type { AccessPoint } from '@/models/app-access-point'
@@ -67,7 +65,11 @@ export function AccessControlDowngradePanel({
                       size="tiny"
                       decorative
                       icon={appIcon}
-                      className="rounded-sm bg-util-colors-orange-orange-100"
+                      fallback={{
+                        content: '🤖',
+                        background: 'var(--color-util-colors-orange-orange-100)',
+                      }}
+                      className="rounded-sm"
                     />
                   ) : (
                     <span
@@ -97,7 +99,7 @@ export function AccessControlDowngradePanel({
             </Button>
             <span
               aria-hidden
-              className="pointer-events-none absolute inset-e-2 top-1.75 inline-flex h-[18px] items-center gap-px overflow-hidden rounded-[5px] border-[0.5px] border-components-premium-badge-blue-stroke-stop-0 px-1 py-[3px] shadow-xs"
+              className="pointer-events-none absolute inset-e-2 top-1.75 inline-flex h-4.5 items-center gap-px overflow-hidden rounded-[5px] border-[0.5px] border-components-premium-badge-blue-stroke-stop-0 px-1 py-[3px] shadow-xs"
               style={{
                 backgroundImage:
                   'linear-gradient(101.6deg, var(--color-components-premium-badge-blue-stroke-stop-0) 0%, var(--color-components-premium-badge-blue-text-stop-0) 105.58%), linear-gradient(90deg, #a0bdff, #a0bdff)',

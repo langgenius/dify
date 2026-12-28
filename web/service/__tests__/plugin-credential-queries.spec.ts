@@ -1,14 +1,14 @@
 import type { CredentialTypeEnum as CredentialType } from '@/app/components/plugins/plugin-auth/types'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { AuthCategory, CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { consoleQuery } from '@/service/console'
 import {
   pluginCredentialInfoQueryOptions,
   pluginCredentialSchemaQueryOptions,
   pluginOAuthClientSchemaQueryOptions,
-} from '../plugin-credential-queries'
-import { useSetPluginOAuthCustomClient } from '../use-plugins-auth'
+} from '@/service/plugin-credential-queries'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 
 const request = vi.hoisted(() => vi.fn<typeof import('../base').request>())
 vi.mock('@/service/base', () => ({ request }))
@@ -101,7 +101,9 @@ it('defers OAuth schema loading until enabled and refreshes it after saving conf
   const { result, rerender, unmount } = renderHook(
     ({ enabled }) => ({
       query: useQuery(pluginOAuthClientSchemaQueryOptions(payload, enabled)),
-      save: useSetPluginOAuthCustomClient(payload),
+      save: useMutation(
+        consoleQuery.workspaces.current.toolProvider.builtin.byProvider.oauth.customClient.post.mutationOptions(),
+      ),
     }),
     { wrapper, initialProps: { enabled: false } },
   )
@@ -112,7 +114,10 @@ it('defers OAuth schema loading until enabled and refreshes it after saving conf
     expect(result.current.query.data?.client_params).toBeUndefined()
     expect(result.current.query.data?.is_oauth_custom_client_enabled).toBe(false)
     await act(async () => {
-      await result.current.save.mutateAsync({ client_params: {}, enable_oauth_custom_client: true })
+      await result.current.save.mutateAsync({
+        params: { provider: payload.provider },
+        body: { client_params: {}, enable_oauth_custom_client: true },
+      })
     })
     await waitFor(() =>
       expect(result.current.query.data?.is_oauth_custom_client_enabled).toBe(true),

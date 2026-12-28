@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
 import { mergePolicies } from '../policies/merge'
@@ -43,6 +45,17 @@ describe('freshness policies', () => {
         input: { params: { provider: 'openai' }, query: {} },
       })
     expect(options).toMatchObject({ staleTime: 0, gcTime: 0 })
+  })
+
+  it('revalidates document segments whenever the chunk list mounts', () => {
+    const options =
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.queryOptions({
+        input: {
+          params: { dataset_id: 'dataset-1', document_id: 'document-1' },
+          query: { page: 1, limit: 10, keyword: '', enabled: 'all' },
+        },
+      })
+    expect(options).toMatchObject({ refetchOnMount: 'always' })
   })
 
   it('lets a call site override the shared freshness', () => {

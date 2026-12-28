@@ -1,6 +1,5 @@
 import type { ChangeEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type SearchInputProps = {
@@ -10,9 +9,9 @@ type SearchInputProps = {
 const SearchInput = ({ value, onChange }: SearchInputProps) => {
   const { t } = useTranslation(['common'])
 
-  const handleClear = useCallback(() => {
+  const handleClear = () => {
     onChange('')
-  }, [onChange])
+  }
 
   const placeholderText = t(($) => $['dataSource.notion.selector.searchPages'], { ns: 'common' })
   /* v8 ignore next -- i18n test mock always returns a non-empty string; runtime fallback is defensive. -- @preserve */
@@ -32,7 +31,7 @@ const SearchInput = ({ value, onChange }: SearchInputProps) => {
         <button
           type="button"
           aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-          className="flex size-4 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-components-input-border-active"
+          className="flex size-4 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           onClick={handleClear}
         >
           <span

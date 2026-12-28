@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplacePlugin, MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type {
   CreatorCreation,
@@ -172,7 +170,7 @@ export default function CreatorContent({
               <span className="system-sm-medium text-text-secondary">{selectedSort.label}</span>
               <span aria-hidden className="ms-1 i-ri-arrow-down-s-line size-4 text-text-tertiary" />
             </MenuTrigger>
-            <MenuContent className="min-w-[176px]">
+            <MenuContent>
               <MenuRadioGroup<CreatorSortField>
                 value={sortField}
                 onValueChange={(nextField) => {
@@ -203,7 +201,7 @@ export default function CreatorContent({
             title={t(($) => $[`marketplace.creatorProfile.sort.${nextSortOrder}`], {
               ns: 'plugin',
             })}
-            className="flex size-8 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex size-8 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => {
               void setSort({ sort_by: sortField, sort_order: nextSortOrder })
             }}
@@ -240,7 +238,7 @@ export default function CreatorContent({
             type="button"
             aria-busy={isLoadingMore || undefined}
             disabled={isLoadingMore}
-            className="flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:opacity-50"
+            className="flex h-8 items-center rounded-lg px-3 system-sm-medium text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:opacity-50"
             onClick={() => {
               void loadMore()
             }}
