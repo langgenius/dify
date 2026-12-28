@@ -13,10 +13,11 @@ Workflow Agent tasks also carry frontend workflow variable markers:
     {{#<node-id>.<output>[.<child>...]#}}
 
 Those frontend markers are a separate path from slash-reference expansion. They
-are parsed here only to derive ``previous_node_output_refs`` from the current
-task text. The markers remain literal in the workflow task prompt, while their
-resolved values appear under the workflow context prompt's ``Previous node
-outputs:`` section. Legacy ``[§node_output:...§]`` mention syntax is not part
+are parsed by ``core.agent.workflow_references``, re-exported here to derive
+``previous_node_output_refs`` from the current task text. The markers remain
+literal in the workflow task prompt, while their resolved values appear under
+the workflow context prompt's ``Previous node outputs:`` section. Legacy
+``[§node_output:...§]`` mention syntax is not part
 of that derivation path.
 
 Frontend output blocks still accept a legacy bare ``§output:...§`` form during
@@ -29,7 +30,15 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from uuid import UUID
 
+from core.agent.workflow_references import (
+    WORKFLOW_NODE_OUTPUT_RESERVED_PREFIXES,
+    extract_workflow_node_output_selectors,
+    extract_workflow_variable_selectors,
+    workflow_previous_node_output_refs_from_selectors,
+)
+from libs.agent_prompt_tokens import MAX_MENTION_LABEL_LENGTH, agent_mention_tokens, is_uuid_agent_output_alias
 from models.agent_config_entities import (
     AgentHumanContactConfig,
     AgentSoulConfig,
@@ -48,6 +57,7 @@ class MentionKind(StrEnum):
     CLI_TOOL = "cli_tool"
     KNOWLEDGE = "knowledge"
     HUMAN = "human"
+    AGENT = "agent"
     NODE_OUTPUT = "node_output"
     OUTPUT = "output"
 
@@ -55,7 +65,7 @@ class MentionKind(StrEnum):
 MENTION_PATTERN = re.compile(
     r"(?:\[§(?P<reversed_output_id>[^:§]+?):(?P<reversed_output_label>[^:§]*?):(?P<reversed_output_kind>output)§\])"
     r"|"
-    r"(?:\[§(?P<bracket_kind>skill|file|tool|cli_tool|knowledge|human|node_output|output):"
+    r"(?:\[§(?P<bracket_kind>skill|file|tool|cli_tool|knowledge|human|agent|node_output|output):"
     r"(?P<bracket_id>[^:§]+?)(?::(?P<bracket_label>[^§]*?))?§\])"
     r"|(?:§(?P<legacy_kind>output):(?P<legacy_id>[^:§]+?)(?::(?P<legacy_label>[^§]*?))?§)"
 )
@@ -64,12 +74,10 @@ MENTION_PATTERN = re.compile(
 # requirement keeps legacy ``{{#histories#}}`` / ``{{var}}`` template forms and
 # ordinary bracketed text out of scope.
 _RESIDUAL_MENTION_PATTERN = re.compile(r"\[§([A-Za-z_][A-Za-z0-9_]*:[^§]*?)§\]")
-WORKFLOW_VARIABLE_PATTERN = re.compile(r"\{\{#([^{}#]+?\.[^{}#]+?)#\}\}")
 
 MAX_MENTIONS_PER_PROMPT = 200
 # Mention ids are bounded independently of their owning configuration schema.
 MAX_MENTION_REF_ID_LENGTH = 6144
-MAX_MENTION_LABEL_LENGTH = 255
 
 # Reserved ``tool`` mention id suffix: ``<provider>/*`` means "every tool of this
 # provider" (a provider hosts many tools, like an MCP server). Single tools use
@@ -90,12 +98,10 @@ SOUL_PROMPT_ALLOWED_KINDS = frozenset(
         MentionKind.CLI_TOOL,
         MentionKind.KNOWLEDGE,
         MentionKind.HUMAN,
+        MentionKind.AGENT,
     }
 )
 NODE_JOB_PROMPT_ALLOWED_KINDS = frozenset({MentionKind.NODE_OUTPUT, MentionKind.OUTPUT, MentionKind.HUMAN})
-WORKFLOW_NODE_OUTPUT_RESERVED_PREFIXES = frozenset(
-    {"sys", "env", "conversation", "rag", "current", "last_run", "error_message", "$output"}
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,8 +120,18 @@ MentionResolver = Callable[[PromptMention], str | None]
 
 
 def _mention_groups(match: re.Match[str]) -> tuple[str, str, str | None]:
+    """Resolve the legacy Output overlap while retaining UUID-based Agent references.
+
+    A current Agent token whose label is ``output`` matches the legacy regex
+    branch too. Only a valid UUID in its ID slot selects the Agent meaning;
+    legacy Output names such as ``agent:Legacy title:output`` keep working.
+    """
     if match.group("reversed_output_kind"):
-        return MentionKind.OUTPUT.value, match.group("reversed_output_id"), match.group("reversed_output_label")
+        ref_id = match.group("reversed_output_id")
+        label = match.group("reversed_output_label")
+        if is_uuid_agent_output_alias(ref_id, label):
+            return MentionKind.AGENT.value, label, MentionKind.OUTPUT.value
+        return MentionKind.OUTPUT.value, ref_id, label
     kind = match.group("bracket_kind") or match.group("legacy_kind")
     ref_id = match.group("bracket_id") or match.group("legacy_id")
     label = match.group("bracket_label") or match.group("legacy_label")
@@ -141,6 +157,39 @@ def parse_prompt_mentions(prompt: str) -> list[PromptMention]:
             )
         )
     return mentions
+
+
+def agent_mention_ids(prompt: str) -> tuple[str, ...]:
+    """Return Agent IDs in textual order, retaining repeated and unresolved references.
+
+    Valid UUID spellings share a canonical identity. Invalid IDs remain literal
+    so callers can report a missing reference without changing the saved text.
+    Other mention kinds and their legacy grammar are unaffected.
+    """
+
+    def _canonical_id(ref_id: str) -> str:
+        try:
+            return str(UUID(ref_id))
+        except ValueError:
+            return ref_id
+
+    return tuple(
+        _canonical_id(mention.ref_id) for mention in parse_prompt_mentions(prompt) if mention.kind == MentionKind.AGENT
+    )
+
+
+def invalid_agent_mention_ids(agent_soul: AgentSoulConfig) -> list[str]:
+    """Return absent candidate IDs once in first-mention order without mutating the Soul.
+
+    This is membership validation only; target visibility and availability are
+    resolved separately. Removing a candidate never deletes its prompt tokens.
+    """
+    candidate_ids = {candidate.agent_id for candidate in agent_soul.call_agents}
+    return list(
+        dict.fromkeys(
+            ref_id for ref_id in agent_mention_ids(agent_soul.prompt.system_prompt) if ref_id not in candidate_ids
+        )
+    )
 
 
 def expand_prompt_mentions(prompt: str, resolver: MentionResolver) -> str:
@@ -180,48 +229,6 @@ def find_malformed_mention_markers(prompt: str) -> list[str]:
         return []
     parsed_spans = {(mention.start, mention.end) for mention in parse_prompt_mentions(prompt)}
     return [match.group(0) for match in _RESIDUAL_MENTION_PATTERN.finditer(prompt) if match.span() not in parsed_spans]
-
-
-def extract_workflow_variable_selectors(prompt: str) -> list[tuple[str, ...]]:
-    """Extract ``{{#node.output#}}``-style selectors from workflow prompts."""
-    selectors: list[tuple[str, ...]] = []
-    for match in WORKFLOW_VARIABLE_PATTERN.finditer(prompt or ""):
-        parts = tuple(part.strip() for part in match.group(1).split(".") if part.strip())
-        if len(parts) >= 2:
-            selectors.append(parts)
-    return selectors
-
-
-def extract_workflow_node_output_selectors(prompt: str) -> list[tuple[str, ...]]:
-    """Extract previous-node selectors from frontend workflow variable markers.
-
-    Reserved Dify namespaces such as ``sys`` are excluded because they are not
-    previous nodes.
-    """
-    selectors: list[tuple[str, ...]] = []
-    seen: set[tuple[str, ...]] = set()
-    for selector in extract_workflow_variable_selectors(prompt):
-        if selector[0] in WORKFLOW_NODE_OUTPUT_RESERVED_PREFIXES:
-            continue
-        if selector in seen:
-            continue
-        selectors.append(selector)
-        seen.add(selector)
-    return selectors
-
-
-def workflow_previous_node_output_refs_from_selectors(
-    selectors: list[tuple[str, ...]],
-) -> list[WorkflowPreviousNodeOutputRef]:
-    """Materialize persisted previous-node refs from parsed frontend selectors."""
-    return [
-        WorkflowPreviousNodeOutputRef(
-            selector=list(selector),
-            node_id=selector[0],
-            output=selector[1],
-        )
-        for selector in selectors
-    ]
 
 
 def scrub_mention_markers(text: str) -> str:
@@ -274,11 +281,18 @@ def build_soul_mention_resolver(agent_soul: AgentSoulConfig) -> MentionResolver:
                     if mention.ref_id in (cli_tool.id, cli_tool.name):
                         return cli_tool.name or cli_tool.id
             case MentionKind.KNOWLEDGE:
+                for space in agent_soul.knowledge.spaces:
+                    if mention.ref_id == space.id:
+                        return space.name
                 for knowledge_set in agent_soul.knowledge.sets:
                     if mention.ref_id == knowledge_set.id:
                         return knowledge_set.name or knowledge_set.id
             case MentionKind.HUMAN:
                 return _resolve_human_contact(agent_soul.human.contacts, mention.ref_id)
+            case MentionKind.AGENT:
+                mention_ids = agent_mention_ids(mention.raw)
+                if any(candidate.agent_id in mention_ids for candidate in agent_soul.call_agents):
+                    return mention.label or mention.ref_id
             case _:
                 return None
         return None
@@ -301,7 +315,7 @@ def build_node_job_mention_resolver(node_job: WorkflowNodeJobConfig) -> MentionR
                     if selector and f"{selector[0]}.{selector[1]}" == mention.ref_id:
                         return ref.name or mention.label or mention.ref_id
             case MentionKind.OUTPUT:
-                for output in effective_declared_outputs(node_job.declared_outputs):
+                for output in effective_declared_outputs(node_job.declared_outputs, node_job.output_routes):
                     if output.name == mention.ref_id:
                         return _format_output_mention(output)
             case MentionKind.HUMAN:
@@ -382,12 +396,15 @@ __all__ = [
     "MentionKind",
     "MentionResolver",
     "PromptMention",
+    "agent_mention_ids",
+    "agent_mention_tokens",
     "build_node_job_mention_resolver",
     "build_soul_mention_resolver",
     "expand_prompt_mentions",
     "extract_workflow_node_output_selectors",
     "extract_workflow_variable_selectors",
     "find_malformed_mention_markers",
+    "invalid_agent_mention_ids",
     "normalize_previous_node_output_selector",
     "parse_prompt_mentions",
     "scrub_mention_markers",

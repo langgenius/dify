@@ -1,21 +1,18 @@
-'use client'
-import type { FC } from 'react'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ModelConfig } from '../../../types'
 import type { MultipleRetrievalConfig, SingleRetrievalConfig } from '../types'
 import type { ModelParameterModalProps } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
-import type { DataSet } from '@/models/datasets'
 import type { DatasetConfigs } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiEqualizer2Line } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigRetrievalContent from '@/app/components/app/configuration/dataset-config/params-config/config-content'
 import { DATASET_DEFAULT } from '@/config'
 import { RETRIEVE_TYPE } from '@/types/app'
 
-type Props = Readonly<{
+type Props = Pick<PopoverProps, 'modal'> & {
   payload: {
     retrieval_mode: RETRIEVE_TYPE
     multiple_retrieval_config?: MultipleRetrievalConfig
@@ -27,13 +24,13 @@ type Props = Readonly<{
   onSingleRetrievalModelChange?: ModelParameterModalProps['setModel']
   onSingleRetrievalModelParamsChange?: ModelParameterModalProps['onCompletionParamsChange']
   readonly?: boolean
-  modal?: boolean
-  rerankModalOpen: boolean
-  onRerankModelOpenChange: (open: boolean) => void
-  selectedDatasets: DataSet[]
-}>
+  preserveRetrievalMode?: boolean
+  rerankModalOpen: NonNullable<PopoverProps['open']>
+  onRerankModelOpenChange: NonNullable<PopoverProps['onOpenChange']>
+  selectedDatasets: DatasetDetailWithPartialMembersResponse[]
+}
 
-const RetrievalConfig: FC<Props> = ({
+const RetrievalConfig = ({
   payload,
   onRetrievalModeChange,
   onMultipleRetrievalConfigChange,
@@ -41,20 +38,14 @@ const RetrievalConfig: FC<Props> = ({
   onSingleRetrievalModelChange,
   onSingleRetrievalModelParamsChange,
   readonly,
+  preserveRetrievalMode,
   modal,
   rerankModalOpen,
   onRerankModelOpenChange,
   selectedDatasets,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['dataset'])
   const { retrieval_mode, multiple_retrieval_config } = payload
-
-  const handleOpen = useCallback(
-    (newOpen: boolean) => {
-      onRerankModelOpenChange(newOpen)
-    },
-    [onRerankModelOpenChange],
-  )
 
   const datasetConfigs = useMemo(() => {
     const { reranking_model, top_k, score_threshold, reranking_mode, weights, reranking_enable } =
@@ -84,59 +75,56 @@ const RetrievalConfig: FC<Props> = ({
     }
   }, [retrieval_mode, multiple_retrieval_config])
 
-  const handleChange = useCallback(
-    (configs: DatasetConfigs, isRetrievalModeChange?: boolean) => {
-      // Legacy code, for compatibility, have to keep it
-      if (isRetrievalModeChange) {
-        onRetrievalModeChange(configs.retrieval_model)
-        return
-      }
-      onMultipleRetrievalConfigChange({
-        top_k: configs.top_k,
-        score_threshold: configs.score_threshold_enabled
-          ? (configs.score_threshold ?? DATASET_DEFAULT.score_threshold)
-          : null,
-        reranking_model:
-          retrieval_mode === RETRIEVE_TYPE.oneWay
+  const handleChange = (configs: DatasetConfigs, isRetrievalModeChange?: boolean) => {
+    // Legacy code, for compatibility, have to keep it
+    if (isRetrievalModeChange) {
+      onRetrievalModeChange(configs.retrieval_model)
+      return
+    }
+    onMultipleRetrievalConfigChange({
+      top_k: configs.top_k,
+      score_threshold: configs.score_threshold_enabled
+        ? (configs.score_threshold ?? DATASET_DEFAULT.score_threshold)
+        : null,
+      reranking_model:
+        retrieval_mode === RETRIEVE_TYPE.oneWay
+          ? undefined
+          : !configs.reranking_model?.reranking_provider_name
             ? undefined
-            : !configs.reranking_model?.reranking_provider_name
-              ? undefined
-              : {
-                  provider: configs.reranking_model?.reranking_provider_name,
-                  model: configs.reranking_model?.reranking_model_name,
-                },
-        reranking_mode: configs.reranking_mode,
-        weights: configs.weights,
-        reranking_enable: configs.reranking_enable,
-      })
-    },
-    [onMultipleRetrievalConfigChange, retrieval_mode, onRetrievalModeChange],
-  )
+            : {
+                provider: configs.reranking_model?.reranking_provider_name,
+                model: configs.reranking_model?.reranking_model_name,
+              },
+      reranking_mode: configs.reranking_mode,
+      weights: configs.weights,
+      reranking_enable: configs.reranking_enable,
+    })
+  }
 
   return (
     <Popover
       modal={modal}
       open={rerankModalOpen}
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, eventDetails) => {
         if (readonly) return
-        handleOpen(nextOpen)
+        onRerankModelOpenChange(nextOpen, eventDetails)
       }}
     >
       <PopoverTrigger
         render={
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             disabled={readonly}
             className="data-popup-open:bg-components-button-ghost-bg-hover"
           >
-            <RiEqualizer2Line className="size-3.5" />
+            <span aria-hidden="true" className="i-ri-equalizer-2-line size-3.5" />
             {t(($) => $.retrievalSettings, { ns: 'dataset' })}
           </Button>
         }
       />
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         sideOffset={0}
         alignOffset={-2}
         className="border-none bg-transparent shadow-none"
@@ -147,6 +135,7 @@ const RetrievalConfig: FC<Props> = ({
             onChange={handleChange}
             selectedDatasets={selectedDatasets}
             isInWorkflow
+            preserveRetrievalMode={preserveRetrievalMode}
             singleRetrievalModelConfig={singleRetrievalModelConfig}
             onSingleRetrievalModelChange={onSingleRetrievalModelChange}
             onSingleRetrievalModelParamsChange={onSingleRetrievalModelParamsChange}
@@ -156,4 +145,4 @@ const RetrievalConfig: FC<Props> = ({
     </Popover>
   )
 }
-export default React.memo(RetrievalConfig)
+export default RetrievalConfig

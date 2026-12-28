@@ -1,6 +1,5 @@
 import contextlib
 import json
-import time
 from collections.abc import Callable
 from functools import wraps
 from typing import Any, Concatenate, Protocol, cast, overload
@@ -8,29 +7,30 @@ from typing import Any, Concatenate, Protocol, cast, overload
 from flask import abort, request
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
-from werkzeug.exceptions import Forbidden, UnprocessableEntity
+from werkzeug.exceptions import Forbidden, ServiceUnavailable, UnprocessableEntity
 
 from configs import dify_config
-from controllers.common.wraps import (
-    RBACPermission,
-    RBACResourceScope,
-    rbac_permission_required,
-)
+from controllers.common.rbac import RBACPermission, RBACResourceScope
+from controllers.common.wraps import rbac_permission_required
 from controllers.console.auth.error import AuthenticationFailedError, EmailCodeError
+from controllers.console.error import PaidPlanRequiredError
+from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.workspace.error import AccountNotInitializedError
+from core.db.session_factory import session_factory
 from enums import CloudPlan, DeploymentEdition
-from extensions.ext_database import db
-from extensions.ext_redis import redis_client
+from extensions.ext_application_services import application_services
 from libs.encryption import FieldEncryption
+from libs.external_api import document_errors
 from libs.login import current_account_with_tenant
 from models import Account
 from models.account import AccountStatus
-from models.dataset import RateLimitLog
 from models.model import DifySetup
-from services.billing_service import BillingService
 from services.entities.feature_entities import LicenseStatus
+from services.errors.billing import BillingError
 from services.feature_service import FeatureService
+from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 from services.operation_service import OperationService, UtmInfo
+from services.system_feature_service import SystemFeatureService
 
 from .error import NotInitValidateError, NotSetupError, UnauthorizedAndForceLogout
 
@@ -97,8 +97,12 @@ def _is_setup_completed() -> bool:
     """Check whether setup exists, caching only successful observations.
 
     Use `once_true` instead of `@cache` because a pre-setup False result must not be memoized.
+    The read uses its own short session, closed before returning, so this check
+    never leaves a request-scoped transaction open for the wrappers and view
+    that follow (nor touches one the request already holds).
     """
-    return db.session.scalar(select(DifySetup).limit(1)) is not None
+    with session_factory.create_session() as session:
+        return session.scalar(select(DifySetup).limit(1)) is not None
 
 
 @overload
@@ -159,16 +163,123 @@ def only_edition_self_hosted[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     return decorated
 
 
+def is_cloud_edition_billing_paid_plan(tenant_id: str) -> bool:
+    """Return whether a Cloud workspace has a paid subscription.
+
+    Keep this predicate shared with the mutation decorator so read endpoints can
+    expose an entitlement flag without rejecting Sandbox workspaces that need to
+    render an upgrade state.
+    """
+
+    try:
+        plan = FeatureService.get_workspace_plan(tenant_id)
+    except BillingError as exc:
+        raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+    return plan is not None and plan.is_paid
+
+
+def evaluation_edition_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Run the view only when Evaluation is available on this deployment, or return 404."""
+
+    @wraps(view)
+    def decorated(*args: P.args, **kwargs: P.kwargs):
+        if not FeatureService.is_evaluation_supported():
+            abort(404)
+
+        return view(*args, **kwargs)
+
+    return decorated
+
+
+def workflow_point_and_talk_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Run the view only when Point and Talk is enabled on this deployment, or return 404."""
+
+    @wraps(view)
+    def decorated(*args: P.args, **kwargs: P.kwargs):
+        if not FeatureService.is_workflow_point_and_talk_enabled():
+            abort(404)
+
+        return view(*args, **kwargs)
+
+    return decorated
+
+
+def evaluation_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Admit an authenticated Evaluation request only when the workspace may use Evaluation.
+
+    Shares ``FeatureService.can_use_evaluation`` with the ``evaluation_enabled`` feature flag.
+    The caller must authenticate and initialize the account first. On success the
+    view runs unchanged; Cloud Sandbox raises 403, and billing failures raise 503.
+    """
+
+    @wraps(view)
+    def evaluation_plan_decorated(*args: P.args, **kwargs: P.kwargs):
+        _, tenant_id = current_account_with_tenant()
+        try:
+            allowed = FeatureService.can_use_evaluation(tenant_id)
+        except BillingError as exc:
+            raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+        if not allowed:
+            raise PaidPlanRequiredError()
+        return view(*args, **kwargs)
+
+    return document_errors(evaluation_plan_decorated, PaidPlanRequiredError)
+
+
+def _require_workspace_paid_plan(entitlement_check: Callable[[str], bool]) -> None:
+    _, tenant_id = current_account_with_tenant()
+    try:
+        allowed = entitlement_check(tenant_id)
+    except BillingError as exc:
+        raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+    if not allowed:
+        raise PaidPlanRequiredError()
+
+
+def local_plugin_package_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Admit a non-marketplace plugin package upload, install, or upgrade only when entitled.
+
+    Covers local package/bundle and GitHub release package paths.
+
+    Preconditions: the caller has authenticated and initialized an active workspace.
+    Postconditions: outside Cloud and on Cloud paid plans, delegates to ``view`` unchanged;
+    on Cloud Sandbox raises ``PaidPlanRequiredError`` (403) before reading uploads, downloading
+    packages, or contacting the plugin daemon; on ``BillingError`` raises ``ServiceUnavailable``
+    (503) so the check fails closed without mutating state.
+    """
+
+    @wraps(view)
+    def local_plugin_package_plan_decorated(*args: P.args, **kwargs: P.kwargs):
+        _require_workspace_paid_plan(FeatureService.can_install_local_plugin_package)
+        return view(*args, **kwargs)
+
+    return document_errors(local_plugin_package_plan_decorated, PaidPlanRequiredError)
+
+
+def plugin_debugging_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Admit a plugin remote-debugging key request only when the workspace is entitled.
+
+    Preconditions: the caller has authenticated and initialized an active workspace.
+    Postconditions: outside Cloud and on Cloud paid plans, delegates to ``view`` unchanged;
+    on Cloud Sandbox raises ``PaidPlanRequiredError`` (403) before requesting a debugging key
+    from the plugin daemon; on ``BillingError`` raises ``ServiceUnavailable`` (503) so the
+    check fails closed without mutating state.
+    """
+
+    @wraps(view)
+    def plugin_debugging_plan_decorated(*args: P.args, **kwargs: P.kwargs):
+        _require_workspace_paid_plan(FeatureService.can_debug_plugin)
+        return view(*args, **kwargs)
+
+    return document_errors(plugin_debugging_plan_decorated, PaidPlanRequiredError)
+
+
 def cloud_edition_billing_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs):
         _, current_tenant_id = current_account_with_tenant()
-        billing_info = BillingService.get_info(current_tenant_id, exclude_vector_space=True)
-        if not billing_info["enabled"] or billing_info["subscription"]["plan"] not in (
-            CloudPlan.PROFESSIONAL,
-            CloudPlan.TEAM,
-        ):
-            abort(403, "This feature requires a paid plan.")
+        if not is_cloud_edition_billing_paid_plan(current_tenant_id):
+            raise PaidPlanRequiredError()
         return view(*args, **kwargs)
 
     return decorated
@@ -179,11 +290,11 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
         @wraps(view)
         def decorated(*args: P.args, **kwargs: P.kwargs):
             _, current_tenant_id = current_account_with_tenant()
-            if resource == "vector_space":
-                if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
-                    return view(*args, **kwargs)
+            if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+                return view(*args, **kwargs)
 
-                vector_space = FeatureService.get_vector_space(current_tenant_id)
+            if resource == "vector_space":
+                vector_space = application_services().feature_queries.get_workspace_vector_space(current_tenant_id)
                 if 0 < vector_space.limit <= vector_space.size:
                     abort(
                         403,
@@ -192,30 +303,22 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
                 return view(*args, **kwargs)
 
             features = FeatureService.get_features(current_tenant_id, exclude_vector_space=True)
-            if features.billing.enabled:
-                members = features.members
-                apps = features.apps
-                documents_upload_quota = features.documents_upload_quota
-                annotation_quota_limit = features.annotation_quota_limit
-                if resource == "members" and 0 < members.limit <= members.size:
-                    abort(403, "The number of members has reached the limit of your subscription.")
-                elif resource == "apps" and 0 < apps.limit <= apps.size:
-                    abort(403, "The number of apps has reached the limit of your subscription.")
-                elif resource == "documents" and 0 < documents_upload_quota.limit <= documents_upload_quota.size:
-                    # The api of file upload is used in the multiple places,
-                    # so we need to check the source of the request from datasets
-                    source = request.args.get("source") or request.form.get("source")
-                    if source == "datasets":
-                        abort(403, "The number of documents has reached the limit of your subscription.")
-                    else:
-                        return view(*args, **kwargs)
-                elif resource == "workspace_custom" and not features.can_replace_logo:
-                    abort(403, "The workspace custom feature has reached the limit of your subscription.")
-                elif resource == "annotation" and 0 < annotation_quota_limit.limit < annotation_quota_limit.size:
-                    abort(403, "The annotation quota has reached the limit of your subscription.")
-                else:
-                    return view(*args, **kwargs)
-
+            members = features.members
+            apps = features.apps
+            documents_upload_quota = features.documents_upload_quota
+            annotation_quota_limit = features.annotation_quota_limit
+            if resource == "members" and 0 < members.limit <= members.size:
+                abort(403, "The number of members has reached the limit of your subscription.")
+            elif resource == "apps" and 0 < apps.limit <= apps.size:
+                abort(403, "The number of apps has reached the limit of your subscription.")
+            elif resource == "documents" and 0 < documents_upload_quota.limit <= documents_upload_quota.size:
+                # Shared upload routes charge only uploads for knowledge ingestion.
+                if FileUploadSource.from_request() is not None:
+                    abort(403, "The number of documents has reached the limit of your subscription.")
+            elif resource == "workspace_custom" and not features.can_replace_logo:
+                abort(403, "The workspace custom feature has reached the limit of your subscription.")
+            elif resource == "annotation" and 0 < annotation_quota_limit.limit < annotation_quota_limit.size:
+                abort(403, "The annotation quota has reached the limit of your subscription.")
             return view(*args, **kwargs)
 
         return decorated
@@ -230,16 +333,14 @@ def cloud_edition_billing_knowledge_limit_check[**P, R](
         @wraps(view)
         def decorated(*args: P.args, **kwargs: P.kwargs):
             _, current_tenant_id = current_account_with_tenant()
-            features = FeatureService.get_features(current_tenant_id, exclude_vector_space=True)
-            if features.billing.enabled:
-                if resource == "add_segment":
-                    if features.billing.subscription.plan == CloudPlan.SANDBOX:
-                        abort(
-                            403,
-                            "To unlock this feature and elevate your Dify experience, please upgrade to a paid plan.",
-                        )
-                else:
-                    return view(*args, **kwargs)
+            if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD or resource != "add_segment":
+                return view(*args, **kwargs)
+
+            if FeatureService.get_workspace_plan(current_tenant_id) == CloudPlan.SANDBOX:
+                abort(
+                    403,
+                    "To unlock this feature and elevate your Dify experience, please upgrade to a paid plan.",
+                )
 
             return view(*args, **kwargs)
 
@@ -248,27 +349,12 @@ def cloud_edition_billing_knowledge_limit_check[**P, R](
     return interceptor
 
 
-def check_knowledge_rate_limit() -> None:
+def check_knowledge_rate_limit(enforce: Callable[[str], None] = enforce_knowledge_rate_limit) -> None:
     _, current_tenant_id = current_account_with_tenant()
-    knowledge_rate_limit = FeatureService.get_knowledge_rate_limit(current_tenant_id)
-    if not knowledge_rate_limit.enabled:
-        return
-
-    current_time = int(time.time() * 1000)
-    key = f"rate_limit_{current_tenant_id}"
-    redis_client.zadd(key, {current_time: current_time})
-    redis_client.zremrangebyscore(key, 0, current_time - 60000)
-
-    if redis_client.zcard(key) > knowledge_rate_limit.limit:
-        db.session.add(  # guard-ignore: no-new-controller-sqlalchemy -- existing decorator audit write
-            RateLimitLog(
-                tenant_id=current_tenant_id,
-                subscription_plan=knowledge_rate_limit.subscription_plan,
-                operation="knowledge",
-            )
-        )
-        db.session.commit()
-        abort(403, "Sorry, you have reached the knowledge base request rate limit of your subscription.")
+    try:
+        enforce(current_tenant_id)
+    except KnowledgeRateLimitExceededError as error:
+        abort(403, str(error))
 
 
 def cloud_edition_billing_rate_limit_check[**P, R](resource: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
@@ -330,8 +416,11 @@ def setup_required[R](view: Callable[..., R]) -> Callable[..., R]:
 def enterprise_license_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs):
-        settings = FeatureService.get_system_features()
-        if settings.license.status in [LicenseStatus.INACTIVE, LicenseStatus.EXPIRED, LicenseStatus.LOST]:
+        if SystemFeatureService.get_license_status() in [
+            LicenseStatus.INACTIVE,
+            LicenseStatus.EXPIRED,
+            LicenseStatus.LOST,
+        ]:
             raise UnauthorizedAndForceLogout("Your license is invalid. Please contact your administrator.")
 
         return view(*args, **kwargs)
@@ -339,28 +428,30 @@ def enterprise_license_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     return decorated
 
 
-def email_password_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+def _login_method_required[**P, R](view: Callable[P, R], is_enabled: Callable[[], bool]) -> Callable[P, R]:
     @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs):
-        features = FeatureService.get_system_features()
-        if features.enable_email_password_login:
-            return view(*args, **kwargs)
-
-        # otherwise, return 403
-        abort(403)
+    def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
+        if not is_enabled():
+            abort(403)
+        return view(*args, **kwargs)
 
     return decorated
 
 
-def email_register_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+def email_password_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    return _login_method_required(view, lambda: SystemFeatureService.is_email_password_login_enabled())
+
+
+def email_code_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    return _login_method_required(view, lambda: SystemFeatureService.is_email_code_login_enabled())
+
+
+def social_oauth_login_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs):
-        features = FeatureService.get_system_features()
-        if features.is_allow_register:
-            return view(*args, **kwargs)
-
-        # otherwise, return 403
-        abort(403)
+        if not dify_config.ENABLE_SOCIAL_OAUTH_LOGIN:
+            abort(403)
+        return view(*args, **kwargs)
 
     return decorated
 
@@ -368,8 +459,7 @@ def email_register_enabled[**P, R](view: Callable[P, R]) -> Callable[P, R]:
 def enable_change_email[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs):
-        features = FeatureService.get_system_features()
-        if features.enable_change_email:
+        if SystemFeatureService.is_change_email_enabled():
             return view(*args, **kwargs)
 
         # otherwise, return 403
@@ -385,7 +475,11 @@ def is_allow_transfer_owner[**P, R](view: Callable[P, R]) -> Callable[P, R]:
 
         _, current_tenant_id = current_account_with_tenant()
         # Check both billing/plan level and workspace policy level permissions
-        check_workspace_owner_transfer_permission(current_tenant_id)
+        features = application_services().feature_queries.get_workspace_features(current_tenant_id)
+        check_workspace_owner_transfer_permission(
+            current_tenant_id,
+            owner_transfer_allowed=features.is_allow_transfer_workspace,
+        )
         return view(*args, **kwargs)
 
     return decorated
@@ -406,7 +500,6 @@ def knowledge_pipeline_publish_enabled[**P, R](view: Callable[P, R]) -> Callable
 def edit_permission_required[**P, R](f: Callable[P, R]) -> Callable[P, R]:
     @wraps(f)
     def decorated_function(*args: P.args, **kwargs: P.kwargs):
-
         from libs.login import current_user
 
         if not dify_config.RBAC_ENABLED:
@@ -423,7 +516,6 @@ def edit_permission_required[**P, R](f: Callable[P, R]) -> Callable[P, R]:
 def is_admin_or_owner_required[**P, R](f: Callable[P, R]) -> Callable[P, R]:
     @wraps(f)
     def decorated_function(*args: P.args, **kwargs: P.kwargs):
-
         from libs.login import current_user
 
         if not dify_config.RBAC_ENABLED:
@@ -433,94 +525,6 @@ def is_admin_or_owner_required[**P, R](f: Callable[P, R]) -> Callable[P, R]:
         return f(*args, **kwargs)
 
     return decorated_function
-
-
-def annotation_import_rate_limit[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    """
-    Rate limiting decorator for annotation import operations.
-
-    Implements sliding window rate limiting with two tiers:
-    - Short-term: Configurable requests per minute (default: 5)
-    - Long-term: Configurable requests per hour (default: 20)
-
-    Uses Redis ZSET for distributed rate limiting across multiple instances.
-    """
-
-    @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs):
-        _, current_tenant_id = current_account_with_tenant()
-        current_time = int(time.time() * 1000)
-
-        # Check per-minute rate limit
-        minute_key = f"annotation_import_rate_limit:{current_tenant_id}:1min"
-        redis_client.zadd(minute_key, {current_time: current_time})
-        redis_client.zremrangebyscore(minute_key, 0, current_time - 60000)
-        minute_count = redis_client.zcard(minute_key)
-        redis_client.expire(minute_key, 120)  # 2 minutes TTL
-
-        if minute_count > dify_config.ANNOTATION_IMPORT_RATE_LIMIT_PER_MINUTE:
-            abort(
-                429,
-                f"Too many annotation import requests. Maximum {dify_config.ANNOTATION_IMPORT_RATE_LIMIT_PER_MINUTE} "
-                f"requests per minute allowed. Please try again later.",
-            )
-
-        # Check per-hour rate limit
-        hour_key = f"annotation_import_rate_limit:{current_tenant_id}:1hour"
-        redis_client.zadd(hour_key, {current_time: current_time})
-        redis_client.zremrangebyscore(hour_key, 0, current_time - 3600000)
-        hour_count = redis_client.zcard(hour_key)
-        redis_client.expire(hour_key, 7200)  # 2 hours TTL
-
-        if hour_count > dify_config.ANNOTATION_IMPORT_RATE_LIMIT_PER_HOUR:
-            abort(
-                429,
-                f"Too many annotation import requests. Maximum {dify_config.ANNOTATION_IMPORT_RATE_LIMIT_PER_HOUR} "
-                f"requests per hour allowed. Please try again later.",
-            )
-
-        return view(*args, **kwargs)
-
-    return decorated
-
-
-def annotation_import_concurrency_limit[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    """
-    Concurrency control decorator for annotation import operations.
-
-    Limits the number of concurrent import tasks per tenant to prevent
-    resource exhaustion and ensure fair resource allocation.
-
-    Uses Redis ZSET to track active import jobs with automatic cleanup
-    of stale entries (jobs older than 2 minutes).
-    """
-
-    @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs):
-        _, current_tenant_id = current_account_with_tenant()
-        current_time = int(time.time() * 1000)
-
-        active_jobs_key = f"annotation_import_active:{current_tenant_id}"
-
-        # Clean up stale entries (jobs that should have completed or timed out)
-        stale_threshold = current_time - 120000  # 2 minutes ago
-        redis_client.zremrangebyscore(active_jobs_key, 0, stale_threshold)
-
-        # Check current active job count
-        active_count = redis_client.zcard(active_jobs_key)
-
-        if active_count >= dify_config.ANNOTATION_IMPORT_MAX_CONCURRENT:
-            abort(
-                429,
-                f"Too many concurrent import tasks. Maximum {dify_config.ANNOTATION_IMPORT_MAX_CONCURRENT} "
-                f"concurrent imports allowed per workspace. Please wait for existing imports to complete.",
-            )
-
-        # Allow the request to proceed
-        # The actual job registration will happen in the service layer
-        return view(*args, **kwargs)
-
-    return decorated
 
 
 def _decrypt_field(field_name: str, error_class: type[Exception], error_message: str) -> None:
@@ -652,6 +656,32 @@ def with_current_user_id[T, **P, R](
     return decorated
 
 
+def validate_request[M: BaseModel](model: type[M]) -> M:
+    """Parse and validate the current request without exposing submitted values."""
+
+    # TODO: Standardize request parsing and structured validation errors after
+    # auditing callers. Malformed or falsy JSON currently becomes {}, allowing
+    # optional payloads to succeed as no-ops; validation details currently travel
+    # as a JSON string in the error message.
+    if request.method == "GET":
+        raw = request.args.to_dict(flat=True)
+    elif request.method == "DELETE":
+        raw = request.args.to_dict(flat=True) or (request.get_json(silent=True) or {})
+    else:
+        raw = request.get_json(silent=True) or {}
+
+    return validate_payload(model, raw)
+
+
+def validate_payload[M: BaseModel](model: type[M], raw: object) -> M:
+    """Serialize only public validation details for request data."""
+    try:
+        return model.model_validate(raw)
+    except ValidationError as exc:
+        errors = exc.errors(include_url=False, include_input=False, include_context=False)
+        raise UnprocessableEntity(json.dumps(errors)) from None
+
+
 def model_validate[T, M: BaseModel, **P, R](
     model: type[M],
 ) -> Callable[
@@ -671,19 +701,7 @@ def model_validate[T, M: BaseModel, **P, R](
     ) -> Callable[Concatenate[T, P], R]:
         @wraps(view)
         def wrapper(self: T, *args: P.args, **kwargs: P.kwargs) -> R:
-            if request.method == "GET":
-                raw = request.args.to_dict(flat=True)
-            elif request.method == "DELETE":
-                raw = request.args.to_dict(flat=True) or (request.get_json(silent=True) or {})
-            else:
-                raw = request.get_json(silent=True) or {}
-
-            try:
-                validated = model.model_validate(raw)
-            except ValidationError as exc:
-                raise UnprocessableEntity(exc.json())
-
-            return view(self, validated, *args, **kwargs)
+            return view(self, validate_request(model), *args, **kwargs)
 
         return wrapper
 
