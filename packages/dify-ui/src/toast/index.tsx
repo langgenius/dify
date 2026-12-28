@@ -247,13 +247,13 @@ function ToastCard({
   return (
     <BaseToast.Root
       toast={toastItem}
+      data-side={side}
       swipeDirection={[verticalSwipeDirection, inlineSwipeDirection]}
       className={cn(
         focusRingClassName,
         'group/toast pointer-events-auto absolute inset-s-0 w-full cursor-default rounded-xl select-none',
-        side === 'bottom'
-          ? 'bottom-0 origin-bottom [--toast-direction:-1] after:top-full'
-          : 'top-0 origin-top [--toast-direction:1] after:bottom-full',
+        'data-[side=top]:top-0 data-[side=top]:origin-top data-[side=top]:[--toast-direction:1] data-[side=top]:after:bottom-full',
+        'data-[side=bottom]:bottom-0 data-[side=bottom]:origin-bottom data-[side=bottom]:[--toast-direction:-1] data-[side=bottom]:after:top-full',
         '[--toast-current-height:var(--toast-frontmost-height,var(--toast-height))] [--toast-expanded-offset-y:calc(var(--toast-swipe-movement-y)+(var(--toast-direction)*(var(--toast-offset-y)+(var(--toast-index)*var(--toast-gap)))))] [--toast-gap:8px] [--toast-peek:5px] [--toast-scale:calc(1-(var(--toast-index)*0.0225))] [--toast-shrink:calc(1-var(--toast-scale))]',
         'z-[calc(100-var(--toast-index))] h-(--toast-current-height)',
         '[transition:transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms,height_150ms] motion-reduce:transition-none',
@@ -365,10 +365,8 @@ function Toaster({ toastManager, timeout, limit, side = 'top', labels }: Toaster
         <BaseToast.Viewport
           aria-label={resolvedLabels.notifications}
           dir={direction === 'rtl' ? 'rtl' : undefined}
-          className={cn(
-            'pointer-events-none fixed inset-e-4 z-50 w-90 max-w-[calc(100vw-2rem)] overflow-visible sm:inset-e-8',
-            side === 'bottom' ? 'bottom-[max(1rem,env(safe-area-inset-bottom))]' : 'top-4',
-          )}
+          data-side={side}
+          className="pointer-events-none fixed inset-e-4 z-50 w-90 max-w-[calc(100vw-2rem)] overflow-visible data-[side=bottom]:bottom-[max(1rem,env(safe-area-inset-bottom))] data-[side=top]:top-4 sm:inset-e-8"
         >
           <ToastList direction={direction} side={side} closeLabel={resolvedLabels.close} />
         </BaseToast.Viewport>

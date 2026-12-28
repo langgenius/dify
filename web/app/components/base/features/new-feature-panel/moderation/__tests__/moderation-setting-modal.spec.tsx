@@ -42,6 +42,7 @@ const mockNotify = vi.fn()
 vi.mock('@/app/notifications', () => ({
   toast: {
     error: (message: string) => mockNotify({ type: 'error', message }),
+    success: (message: string) => mockNotify({ type: 'success', message }),
   },
 }))
 
