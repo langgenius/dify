@@ -1,7 +1,10 @@
 import type { TestNavigation } from '@/test/navigation'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
+import {
+  COUNT_DOWN_TIME_MS,
+  verificationCodeResendAtStorage,
+} from '@/app/components/signin/storage'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/navigation'
@@ -27,14 +30,15 @@ const fake = setupFakeApi(() => ({
 }))
 
 beforeEach(() => {
-  localStorage.removeItem(COUNT_DOWN_KEY)
+  verificationCodeResendAtStorage.reset()
 })
 
 afterEach(() => {
-  localStorage.removeItem(COUNT_DOWN_KEY)
+  verificationCodeResendAtStorage.reset()
 })
 
 it('submits the labelled email form with Enter and preserves the reset session', async () => {
+  const before = Date.now()
   const screen = await renderPage()
   const email = screen.getByRole('textbox', { name: 'login.email' })
 
@@ -48,7 +52,11 @@ it('submits the labelled email form with Enter and preserves the reset session',
     }),
   )
   await vi.waitFor(() => expect(navigation.router.push).toHaveBeenCalled())
-  expect(localStorage.getItem(COUNT_DOWN_KEY)).toBe(String(COUNT_DOWN_TIME_MS))
+  const after = Date.now()
+  const resendAt = verificationCodeResendAtStorage.get()
+  expect(resendAt).not.toBeNull()
+  expect(resendAt!).toBeGreaterThanOrEqual(before + COUNT_DOWN_TIME_MS)
+  expect(resendAt!).toBeLessThanOrEqual(after + COUNT_DOWN_TIME_MS)
   expect(navigation.router.push).toHaveBeenCalledWith(
     '/reset-password/check-code?token=reset-token&email=user%2540example.com',
   )

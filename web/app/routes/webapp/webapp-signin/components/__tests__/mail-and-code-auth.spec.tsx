@@ -1,7 +1,10 @@
 import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
+import {
+  COUNT_DOWN_TIME_MS,
+  verificationCodeResendAtStorage,
+} from '@/app/components/signin/storage'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import MailAndCodeAuth from '../mail-and-code-auth'
 
@@ -27,13 +30,19 @@ function MailAndCodeAuthHost() {
 
 describe('MailAndCodeAuth', () => {
   beforeEach(() => {
+    verificationCodeResendAtStorage.reset()
     sendWebAppEMailLoginCodeMock
       .mockReset()
       .mockResolvedValue({ result: 'success', data: 'token-abc' })
   })
 
+  afterEach(() => {
+    verificationCodeResendAtStorage.reset()
+  })
+
   it('submits from the email field through the native form', async () => {
     const user = userEvent.setup()
+    const before = Date.now()
     render(<MailAndCodeAuthHost />)
 
     const emailInput = screen.getByRole('textbox', { name: 'login.email' })
@@ -46,7 +55,11 @@ describe('MailAndCodeAuth', () => {
     expect(sendWebAppEMailLoginCodeMock).toHaveBeenCalledWith({
       body: { email: 'user@example.com', language: 'en-US' },
     })
-    expect(localStorage.getItem(COUNT_DOWN_KEY)).toBe(String(COUNT_DOWN_TIME_MS))
+    const after = Date.now()
+    const resendAt = verificationCodeResendAtStorage.get()
+    expect(resendAt).not.toBeNull()
+    expect(resendAt!).toBeGreaterThanOrEqual(before + COUNT_DOWN_TIME_MS)
+    expect(resendAt!).toBeLessThanOrEqual(after + COUNT_DOWN_TIME_MS)
     const destination = new URL(navigation.router.push.mock.calls[0]![0], window.location.origin)
     expect(destination.pathname).toBe('/webapp-signin/check-code')
     expect(decodeURIComponent(destination.searchParams.get('email')!)).toBe('user@example.com')
