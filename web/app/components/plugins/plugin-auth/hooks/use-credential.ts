@@ -122,7 +122,11 @@ export const useAddPluginCredentialHook = ({ category, provider }: PluginPayload
           onDatasource: (providerId) =>
             addDatasourceCredential({
               params: { provider_id: providerId },
-              body: { credentials: body.credentials, name: body.name },
+              body: {
+                credentials: body.credentials,
+                name: body.name,
+                visibility: body.visibility,
+              },
             }),
         },
       ),

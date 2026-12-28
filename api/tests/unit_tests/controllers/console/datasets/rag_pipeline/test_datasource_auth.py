@@ -241,6 +241,18 @@ def test_writes_admit_then_call_one_use_case(
     assert len(operations[operation].calls) == 1
 
 
+def test_create_api_key_forwards_visibility(routes: Routes) -> None:
+    client, operations, _ = routes
+    response = client.post(
+        f"{_AUTH}/{_PROVIDER}",
+        json={"credentials": {"key": "secret"}, "name": "Private", "visibility": "only_me"},
+    )
+    assert (response.status_code, response.json) == (200, {"result": "success"})
+    call = operations["create_api_key"].only_call
+    assert call.args[2:4] == ({"key": "secret"}, "Private")
+    assert call.kwargs == {"visibility": "only_me"}
+
+
 @pytest.mark.parametrize(
     ("suffix", "payload"),
     [

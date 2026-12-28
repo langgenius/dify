@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
-from enums.credentials import CredentialType
+from enums.credentials import CredentialType, PermissionEnum
 from machinery.context import RequestContext
 from services.credentials.query import CredentialQuery, DatasourceCredentialListItem
 from services.data_source.entities.credential import DatasourceCredentialRecord, DatasourceOAuthClientConfigRecord
@@ -18,6 +18,7 @@ from services.data_source.entities.provider_auth import (
     DatasourceOAuthState,
     DatasourceScope,
     NewDatasourceCredential,
+    api_key_visibility,
     oauth_visibility,
 )
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
@@ -192,13 +193,27 @@ class DatasourceAuthService:
             )
 
     def create_api_key(
-        self, context: RequestContext, provider_id: str, credentials: Mapping[str, object], name: str | None
+        self,
+        context: RequestContext,
+        provider_id: str,
+        credentials: Mapping[str, object],
+        name: str | None,
+        *,
+        visibility: str | None = None,
     ) -> None:
         """Validate under the admitted actor and persist only encrypted credentials."""
         scope = DatasourceScope.parse(context.active_workspace_id, provider_id)
         encrypted = self._plugins.load_for_validation(scope).prepare_credentials(context.account_id, credentials, None)
+        permission = api_key_visibility(visibility)
         self._store.create(
-            scope, NewDatasourceCredential(auth_type=CredentialType.API_KEY, encrypted_credentials=encrypted, name=name)
+            scope,
+            NewDatasourceCredential(
+                auth_type=CredentialType.API_KEY,
+                encrypted_credentials=encrypted,
+                name=name,
+                owner_id=context.account_id if permission == PermissionEnum.ONLY_ME else None,
+                visibility=permission,
+            ),
         )
 
     def update(

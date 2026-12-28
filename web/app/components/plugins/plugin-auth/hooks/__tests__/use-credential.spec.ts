@@ -338,9 +338,8 @@ describe('use-credential hooks', () => {
               expectedBody: {
                 credentials: { api_key: 'test-key' },
                 name: 'New credential',
-                ...(category === AuthCategory.tool
-                  ? { type: 'api-key', visibility: 'only_me' }
-                  : {}),
+                ...(category === AuthCategory.tool ? { type: 'api-key' } : {}),
+                visibility: 'only_me',
               },
             },
             {

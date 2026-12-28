@@ -25,7 +25,7 @@ import { pluginCredentialSchemaQueryOptions } from '@/service/plugin-credential-
 import { ReadmeEntrance } from '../../readme-panel/entrance'
 import { useAddPluginCredentialHook, useUpdatePluginCredentialHook } from '../hooks/use-credential'
 import { saveApiKeyMutationKey } from '../hooks/use-credential-saving'
-import { CredentialTypeEnum } from '../types'
+import { AuthCategory, CredentialTypeEnum } from '../types'
 import { DeleteCredentialDialog } from './delete-credential-dialog'
 import PermissionSelector from './permission-selector'
 
@@ -120,9 +120,11 @@ function ApiKeySession({
     <>
       <DialogHeader>
         <DialogTitle>{t(($) => $['auth.useApiAuth'], { ns: 'plugin' })}</DialogTitle>
-        <DialogDescription>
-          {t(($) => $['auth.useApiAuthDesc'], { ns: 'plugin' })}
-        </DialogDescription>
+        {pluginPayload.category !== AuthCategory.datasource && (
+          <DialogDescription>
+            {t(($) => $['auth.useApiAuthDesc'], { ns: 'plugin' })}
+          </DialogDescription>
+        )}
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </DialogHeader>
       <DialogBody>

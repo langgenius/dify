@@ -98,6 +98,13 @@ class DatasourceCredentialPayload(BaseModel):
     credentials: dict[str, Any] = Field(
         description="Plugin-defined credential parameters. The schema is declared by the datasource provider."
     )
+    visibility: str | None = Field(
+        default=None,
+        description=(
+            "Visibility for the credential to be created. Accepts 'only_me' or 'all_team_members'; "
+            "when omitted, credentials are shared with the workspace. Any other value falls back to 'only_me'."
+        ),
+    )
 
 
 class DatasourceCredentialDeletePayload(BaseModel):
@@ -282,7 +289,11 @@ class DatasourceAuth(Resource):
     def post(self, req_data: DatasourceCredentialPayload, request_context: RequestContext, provider_id: str):
         try:
             application_services().data_sources.auth.create_api_key(
-                request_context, provider_id, req_data.credentials, req_data.name
+                request_context,
+                provider_id,
+                req_data.credentials,
+                req_data.name,
+                visibility=req_data.visibility,
             )
         except DatasourceCredentialValidationError as error:
             raise _credential_validation_http_error(error, request_context.request_id or None) from error
