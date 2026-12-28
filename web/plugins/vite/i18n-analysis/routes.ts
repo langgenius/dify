@@ -122,7 +122,7 @@ export function analyzeRouteNamespaces(
   for (const file of usage.keys()) {
     if (options.entries && !options.entries.has(file)) continue
     const rel = path.posix.relative(normalizedRoot, sourcePath(file))
-    if (rel.startsWith('..')) continue
+    if (rel.startsWith('..') && !rel.startsWith('../packages/extensions/')) continue
     const list = byRelativePath.get(rel) ?? []
     list.push(file)
     byRelativePath.set(rel, list)

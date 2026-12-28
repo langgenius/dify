@@ -4,6 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
+import { resolveLogicalDocumentCitation } from '../document-citation'
 import { newKnowledgeDocumentDetailPath } from '../routes'
 
 export function ChatCitationKnowledgeFsActionSlot({
@@ -43,7 +44,6 @@ export function ChatCitationKnowledgeFsActionSlot({
     if (isResolving) return
     setIsResolving(true)
     try {
-      const { resolveLogicalDocumentCitation } = await import('../document-citation')
       const citation = await resolveLogicalDocumentCitation({
         documentAssetId: source.document_asset_id ?? source.document_id,
         documentVersion: source.document_version ?? undefined,
