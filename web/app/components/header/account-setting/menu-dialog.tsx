@@ -12,27 +12,28 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
 
 type MenuDialogProps = {
+  open?: boolean
   children: ReactNode
   title: string
   onClose: () => void
 }
 
-const MenuDialog = ({ children, title, onClose }: MenuDialogProps) => {
+const MenuDialog = ({ open = true, children, title, onClose }: MenuDialogProps) => {
   const { t } = useTranslation(['common'])
 
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose()
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
       }}
     >
       <DialogPortal>
         <DialogBackdrop className="bg-transparent" />
         <DialogViewport>
-          <DialogPopup className="pointer-events-none relative isolate h-full w-full scale-100 overflow-visible rounded-none border-none bg-transparent shadow-none transition-opacity data-ending-style:scale-100 data-starting-style:scale-100">
+          <DialogPopup className="pointer-events-none isolate h-full w-full">
             <DialogTitle className="sr-only">{title}</DialogTitle>
-            <div className="pointer-events-auto absolute top-6 right-6 z-10 flex shrink-0 flex-col items-center">
+            <div className="pointer-events-auto absolute inset-e-6 top-6 z-10 flex shrink-0 flex-col items-center">
               <DialogClose
                 render={
                   <IconButton
@@ -48,7 +49,7 @@ const MenuDialog = ({ children, title, onClose }: MenuDialogProps) => {
                 ESC
               </div>
             </div>
-            <div className="pointer-events-auto relative z-0 h-full w-full overflow-hidden bg-background-sidenav-bg backdrop-blur-md">
+            <div className="pointer-events-auto relative z-0 h-full w-full overflow-clip bg-background-sidenav-bg backdrop-blur-md">
               {children}
             </div>
           </DialogPopup>

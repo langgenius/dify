@@ -1,5 +1,4 @@
-import type { PluginStatus } from '../../types'
-import { checkTaskStatus as fetchCheckTaskStatus } from '@/service/plugins'
+import { consoleClient } from '@/service/console'
 import { sleep } from '@/utils'
 import { TaskStatus } from '../../types'
 
@@ -22,11 +21,11 @@ function checkTaskStatus() {
         status: TaskStatus.success,
       }
     }
-    const res = await fetchCheckTaskStatus(taskId)
+    const res = await consoleClient.workspaces.current.plugin.tasks.byTaskId.get({
+      params: { task_id: taskId },
+    })
     const { plugins } = res.task
-    const plugin = plugins.find(
-      (p: PluginStatus) => p.plugin_unique_identifier === pluginUniqueIdentifier,
-    )
+    const plugin = plugins.find((p) => p.plugin_unique_identifier === pluginUniqueIdentifier)
     if (!plugin) {
       nextStatus = TaskStatus.failed
       return {
