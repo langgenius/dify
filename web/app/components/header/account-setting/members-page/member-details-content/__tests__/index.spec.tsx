@@ -6,8 +6,10 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
-import MemberDetailsContent from '../index'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { MemberDetailsContent } from '../index'
 
 const { mockWorkspaceRoleListHook, mockRolesOfMemberHook } = vi.hoisted(() => ({
   mockWorkspaceRoleListHook: vi.fn(),
@@ -51,8 +53,10 @@ const member: AccountWithRoleResponse = {
   created_at: 1731000000,
   status: 'active',
 }
+const submitRoles = vi.fn()
 const render = (ui: ReactElement) => {
   const { queryClient } = createConsoleQueryWrapper()
+  const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper()
   const response = mockRolesOfMemberHook().data
   if (response)
     queryClient.setQueryData(
@@ -61,12 +65,24 @@ const render = (ui: ReactElement) => {
       }),
       response,
     )
-  return renderWithConsoleQuery(
-    <Dialog open>
-      <DialogContent>{ui}</DialogContent>
-    </Dialog>,
+  const view = renderWithConsoleQuery(
+    <UrlProvider>
+      <Dialog open>
+        <DialogContent>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              submitRoles(new FormData(event.currentTarget).getAll('roleId'))
+            }}
+          >
+            {ui}
+          </form>
+        </DialogContent>
+      </Dialog>
+    </UrlProvider>,
     { queryClient },
   )
+  return { ...view, onUrlUpdate }
 }
 
 describe('MemberDetailsContent', () => {
@@ -107,15 +123,7 @@ describe('MemberDetailsContent', () => {
 
   describe('Rendering', () => {
     it('should render edit role action when multiple roles are disabled', () => {
-      render(
-        <MemberDetailsContent
-          member={member}
-          canAssignRoles
-          allowMultipleRoles={false}
-          onClose={vi.fn()}
-          onAssignSubmit={vi.fn()}
-        />,
-      )
+      render(<MemberDetailsContent member={member} canAssignRoles roleAssignment="single" />)
 
       const editButton = screen.getByRole('button', { name: /common\.operation\.edit/i })
 
@@ -126,14 +134,7 @@ describe('MemberDetailsContent', () => {
     })
 
     it('should render singular assigned role label when there is one role', () => {
-      render(
-        <MemberDetailsContent
-          member={member}
-          canAssignRoles
-          onClose={vi.fn()}
-          onAssignSubmit={vi.fn()}
-        />,
-      )
+      render(<MemberDetailsContent member={member} canAssignRoles />)
 
       expect(
         screen.getByText(/workspaceMembers\.members\.memberDetails\.assignedRole:/i),
@@ -149,15 +150,9 @@ describe('MemberDetailsContent', () => {
         isLoading: true,
       })
 
-      render(
-        <MemberDetailsContent
-          member={member}
-          canAssignRoles
-          onClose={vi.fn()}
-          onAssignSubmit={vi.fn()}
-        />,
-      )
+      render(<MemberDetailsContent member={member} canAssignRoles />)
 
+      expect(screen.getByRole('button', { name: /common\.operation\.save/i })).toBeDisabled()
       expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
       expect(
         screen.getByRole('button', { name: /members\.memberDetails\.assign/i }),
@@ -171,15 +166,7 @@ describe('MemberDetailsContent', () => {
     it('should keep role chips readonly when multiple roles are disabled', async () => {
       const user = userEvent.setup()
 
-      render(
-        <MemberDetailsContent
-          member={member}
-          canAssignRoles
-          allowMultipleRoles={false}
-          onClose={vi.fn()}
-          onAssignSubmit={vi.fn()}
-        />,
-      )
+      render(<MemberDetailsContent member={member} canAssignRoles roleAssignment="single" />)
 
       expect(screen.getByRole('button', { name: /^Custom role$/i })).toBeInTheDocument()
 
@@ -191,14 +178,7 @@ describe('MemberDetailsContent', () => {
     })
 
     it('should not show role removal controls when role assignment is not allowed', () => {
-      render(
-        <MemberDetailsContent
-          member={member}
-          canAssignRoles={false}
-          onClose={vi.fn()}
-          onAssignSubmit={vi.fn()}
-        />,
-      )
+      render(<MemberDetailsContent member={member} canAssignRoles={false} />)
 
       expect(
         screen.queryByRole('button', { name: /members\.memberDetails\.assign/i }),
@@ -210,7 +190,6 @@ describe('MemberDetailsContent', () => {
 
     it('should submit pending role changes only after save is clicked', async () => {
       const user = userEvent.setup()
-      const handleAssignSubmit = vi.fn()
 
       vi.mocked(mockRolesOfMemberHook).mockReturnValue({
         data: {
@@ -222,77 +201,61 @@ describe('MemberDetailsContent', () => {
         },
       })
 
-      render(
-        <MemberDetailsContent
-          member={member}
-          canAssignRoles
-          onClose={vi.fn()}
-          onAssignSubmit={handleAssignSubmit}
-        />,
-      )
+      render(<MemberDetailsContent member={member} canAssignRoles />)
 
       await user.click(
         screen.getByRole('button', { name: /common\.operation\.remove.*Custom role/i }),
       )
 
-      expect(handleAssignSubmit).not.toHaveBeenCalled()
+      expect(submitRoles).not.toHaveBeenCalled()
 
       await user.click(screen.getByRole('button', { name: /common\.operation\.save/i }))
 
-      expect(handleAssignSubmit).toHaveBeenCalledWith([
-        expect.objectContaining({ id: 'role-2', name: 'Second role' }),
-      ])
+      expect(submitRoles).toHaveBeenCalledWith(['role-2'])
     })
 
     it('should keep assigned role selections pending until save is clicked', async () => {
       const user = userEvent.setup()
-      const handleAssignSubmit = vi.fn()
 
-      render(
-        <MemberDetailsContent
-          member={member}
-          canAssignRoles
-          onClose={vi.fn()}
-          onAssignSubmit={handleAssignSubmit}
-        />,
-      )
+      render(<MemberDetailsContent member={member} canAssignRoles />)
 
       await user.click(screen.getByRole('button', { name: /members\.memberDetails\.assign/i }))
       await user.click(await screen.findByRole('option', { name: /Second role/i }))
       await user.click(screen.getByRole('button', { name: /common\.operation\.confirm/i }))
 
-      expect(handleAssignSubmit).not.toHaveBeenCalled()
+      expect(submitRoles).not.toHaveBeenCalled()
 
       await user.click(screen.getByRole('button', { name: /common\.operation\.save/i }))
 
-      expect(handleAssignSubmit).toHaveBeenCalledWith([
-        expect.objectContaining({ id: 'role-1', name: 'Custom role' }),
-        expect.objectContaining({ id: 'role-2', name: 'Second role' }),
-      ])
+      expect(submitRoles).toHaveBeenCalledWith(['role-1', 'role-2'])
     })
 
     it('should replace the selected role when multiple roles are not allowed', async () => {
       const user = userEvent.setup()
-      const handleAssignSubmit = vi.fn()
 
-      render(
-        <MemberDetailsContent
-          member={member}
-          canAssignRoles
-          allowMultipleRoles={false}
-          onClose={vi.fn()}
-          onAssignSubmit={handleAssignSubmit}
-        />,
-      )
+      render(<MemberDetailsContent member={member} canAssignRoles roleAssignment="single" />)
 
       await user.click(screen.getByRole('button', { name: /common\.operation\.edit/i }))
       await user.click(await screen.findByRole('option', { name: /Second role/i }))
       await user.click(screen.getByRole('button', { name: /common\.operation\.confirm/i }))
       await user.click(screen.getByRole('button', { name: /common\.operation\.save/i }))
 
-      expect(handleAssignSubmit).toHaveBeenCalledWith([
-        expect.objectContaining({ id: 'role-2', name: 'Second role' }),
-      ])
+      expect(submitRoles).toHaveBeenCalledWith(['role-2'])
+    })
+
+    it('should open pricing and hide the footer when roleAssignment is upgrade', async () => {
+      const user = userEvent.setup()
+      const { onUrlUpdate } = render(
+        <MemberDetailsContent member={member} canAssignRoles roleAssignment="upgrade" />,
+      )
+
+      expect(
+        screen.queryByRole('button', { name: /common\.operation\.save/i }),
+      ).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /common\.operation\.edit/i }))
+
+      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+      expect(submitRoles).not.toHaveBeenCalled()
     })
   })
 })

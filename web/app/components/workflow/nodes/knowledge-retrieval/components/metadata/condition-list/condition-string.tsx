@@ -1,7 +1,6 @@
 import type { ConditionValueMethodProps } from './condition-value-method'
 import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
 import { Input } from '@langgenius/dify-ui/input'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
 import ConditionCommonVariableSelector from './condition-common-variable-selector'
@@ -27,27 +26,21 @@ const ConditionString = ({
   commonVariables,
 }: ConditionStringProps) => {
   const { t } = useTranslation(['workflowModels'])
-  const handleVariableValueChange = useCallback(
-    (v: ValueSelector) => {
-      onChange(`{{#${v.join('.')}#}}`)
-    },
-    [onChange],
-  )
+  const handleVariableValueChange = (v: ValueSelector) => {
+    onChange(`{{#${v.join('.')}#}}`)
+  }
 
-  const handleCommonVariableValueChange = useCallback(
-    (v: string) => {
-      onChange(`{{${v}}}`)
-    },
-    [onChange],
-  )
+  const handleCommonVariableValueChange = (v: string) => {
+    onChange(`{{${v}}}`)
+  }
 
   return (
-    <div className="flex h-8 items-center pr-2 pl-1">
+    <div className="flex h-8 items-center ps-1 pe-2">
       <ConditionValueMethod valueMethod={valueMethod} onValueMethodChange={onValueMethodChange} />
-      <div className="mr-1.5 ml-1 h-4 w-px bg-divider-regular"></div>
+      <div className="ms-1 me-1.5 h-4 w-px bg-divider-regular"></div>
       {valueMethod === 'variable' && !isCommonVariable && (
         <ConditionVariableSelector
-          valueSelector={value ? value!.split('.') : []}
+          valueSelector={value ? value.split('.') : []}
           onChange={handleVariableValueChange}
           nodesOutputVars={nodesOutputVars}
           availableNodes={availableNodes}

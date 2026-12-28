@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { EditorResource } from './resource'
 import { ScopeProvider } from 'jotai-scope'
@@ -11,7 +9,7 @@ export function EditorResourceScope({
   children,
 }: {
   resource: EditorResource
-  children: ReactNode
+  children?: ReactNode
 }) {
   return (
     <ScopeProvider

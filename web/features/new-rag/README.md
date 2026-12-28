@@ -8,16 +8,16 @@ This feature owns the KnowledgeFS-backed knowledge list, creation flows, sources
 - `create/`, `sources/create/`, and source editing own their distinct submission lifecycles; setup modules do not submit those workflows.
 - `sources/connections/` owns provider identity matching and connection ranking across source flows.
 - `documents/` owns document list and detail behavior, query options, permission recovery, task recovery, and metadata editing.
-- Shared KnowledgeFS read contracts used by other features live under `service/knowledge-fs/`; feature-specific editing policy remains here.
+- Shared KnowledgeFS read contracts used by other features live under `service/knowledge-fs/`, including `document-citation.ts` for resolving document references; feature-specific editing policy remains here.
 - Document query modules own server-state configuration. View components consume those options and coordinate only workflows that require one consistent page snapshot.
 - Document processing events live with `documents/tasks/`; retrieval event streams live with `retrieval/services/`.
 - Creation and processing overlays are feature compositions of Dify UI Dialog, AlertDialog, Drawer, and Popover primitives.
 
 Files in this directory remain feature-owned; direct consumers do not become their owners. Keep shared dataset APIs and permission policy in their existing owners rather than copying them into this feature.
 
-## Translation loading
+## Translation namespaces
 
-`knowledgeSpace` contains list and shell copy, shared status labels, model readiness guidance, and labels reused across routes. Page and action owners request additional namespaces through their own translation hooks:
+`knowledgeSpace` holds list and shell copy, navigation labels, shared status labels, model readiness guidance, and labels reused across routes. Other copy belongs to its page or action:
 
 | Namespace            | Owner                                                    |
 | -------------------- | -------------------------------------------------------- |
@@ -32,7 +32,3 @@ Files in this directory remain feature-owned; direct consumers do not become the
 | `knowledgeUpgrade`   | Legacy knowledge upgrade actions and dialog              |
 | `knowledgeErrors`    | Structured task failures and settings mutation errors    |
 | `knowledgeCitation`  | Citation resolution errors shared with chat              |
-
-Keep shell navigation labels in `knowledgeSpace`: referencing a label from a page namespace loads the whole dictionary. Successful document and source rows do not request `knowledgeErrors`; conditional error surfaces have their own Suspense and translation boundary. The API Access dialog first mounts when requested and remains mounted afterwards to preserve closing transitions and its API Key handoff.
-
-Server rendering and client navigation use the same component-owned namespace declarations. Server metadata requests its explicit namespace separately; SSR streams only the resources requested by rendered owners for hydration. A mounted provider retains visited namespaces, so switching language reloads previously requested namespaces as well as those on the current screen.
