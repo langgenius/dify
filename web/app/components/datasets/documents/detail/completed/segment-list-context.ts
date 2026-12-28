@@ -1,34 +1,33 @@
-import type { ChildChunkDetail, SegmentDetailModel } from '@/models/datasets'
-import { noop } from 'es-toolkit/function'
-import { createContext, useContextSelector } from 'use-context-selector'
+import type {
+  ChildChunkResponse,
+  SegmentResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
+import { createContext, use } from 'react'
 
 type CurrSegmentType = {
-  segInfo?: SegmentDetailModel
+  segInfo?: SegmentResponse
   showModal: boolean
   isEditMode?: boolean
 }
 
 type CurrChildChunkType = {
-  childChunkInfo?: ChildChunkDetail
+  childChunkInfo?: ChildChunkResponse
   showModal: boolean
 }
 
-export type SegmentListContextValue = {
-  isCollapsed: boolean
-  fullScreen: boolean
-  toggleFullScreen: () => void
+export type SegmentListSelectionContextValue = {
   currSegment: CurrSegmentType
   currChildChunk: CurrChildChunkType
 }
 
-export const SegmentListContext = createContext<SegmentListContextValue>({
-  isCollapsed: true,
-  fullScreen: false,
-  toggleFullScreen: noop,
+export const SegmentListCollapsedContext = createContext<boolean>(true)
+
+export const SegmentListSelectionContext = createContext<SegmentListSelectionContextValue>({
   currSegment: { showModal: false },
   currChildChunk: { showModal: false },
 })
 
-export const useSegmentListContext = <T>(selector: (value: SegmentListContextValue) => T): T => {
-  return useContextSelector(SegmentListContext, selector)
-}
+export const useSegmentListCollapsed = (): boolean => use(SegmentListCollapsedContext)
+
+export const useSegmentListSelection = (): SegmentListSelectionContextValue =>
+  use(SegmentListSelectionContext)

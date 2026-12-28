@@ -1,10 +1,8 @@
-'use client'
-
 import Cookies from 'js-cookie'
 import { useEffect } from 'react'
-import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { useSearchParams } from '@/next/navigation'
+import { useSearchParams } from 'react-router'
 import { rememberCreateAppExternalAttribution } from '@/utils/create-app-tracking'
+import { useAnalyticsConsent } from './base/analytics-consent/consent-store'
 
 const UTM_INFO_COOKIE = 'utm_info'
 const UTM_INFO_COOKIE_EXPIRES_DAYS = 1
@@ -56,7 +54,8 @@ const resolveAttributionSearchParams = (
 /**
  * Captures external-campaign params (utm_* + blog `slug`) from the landing URL.
  *
- * Blog links point straight at cloud.dify.ai (e.g. `/apps?utm_source=dify_blog&slug=…`),
+ * Blog links point straight at cloud.dify.ai (e.g. `/apps?utm_source=dify_blog&slug=…`
+ * or `/agents?utm_source=dify_blog&slug=…`),
  * bypassing the marketing site that normally seeds the `utm_info` cookie. A new visitor
  * is bounced to sign-up, and the URL params are lost on that redirect — so we persist
  * them here, on the landing render, before the redirect happens:
@@ -70,7 +69,7 @@ const resolveAttributionSearchParams = (
  */
 const ExternalAttributionRecorder = () => {
   const analyticsConsent = useAnalyticsConsent()
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
 
   useEffect(() => {
     if (analyticsConsent !== 'granted') return

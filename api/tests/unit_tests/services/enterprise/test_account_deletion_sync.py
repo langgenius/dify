@@ -1,4 +1,4 @@
-"""Unit tests for account deletion synchronization with SQLite memberships.
+"""Unit tests for account deletion synchronization.
 
 Verifies enterprise account deletion sync functionality including
 Redis queuing, error handling, and community vs enterprise behavior.
@@ -6,167 +6,120 @@ Redis queuing, error handling, and community vs enterprise behavior.
 
 from __future__ import annotations
 
-from unittest.mock import patch
-from uuid import uuid4
+import json
+import logging
+from collections.abc import Callable
+from datetime import UTC, datetime
+from uuid import UUID
 
 import pytest
 from redis import RedisError
-from sqlalchemy.orm import Session
 
-from models.account import TenantAccountJoin
+from enums import DeploymentEdition
+from services.enterprise import account_deletion_sync
 from services.enterprise.account_deletion_sync import (
-    _queue_task,
-    sync_account_deletion,
+    sync_account_deletion_memberships,
     sync_workspace_member_removal,
 )
 
 
-class TestQueueTask:
-    def test_queue_task_redis_error(self, caplog: pytest.LogCaptureFixture):
-        with patch("services.enterprise.account_deletion_sync.redis_client") as mock_redis:
-            mock_redis.lpush.side_effect = RedisError("Connection failed")
+class _Queue:
+    """Stores the pushed tasks and refuses those of the workspaces in ``failures``."""
 
-            result = _queue_task(workspace_id="ws-123", member_id="member-456", source="test_source")
+    def __init__(self) -> None:
+        self.tasks: list[dict[str, object]] = []
+        self.failures: dict[str, Exception] = {}
 
-            assert result is False
-            assert "Failed to queue account deletion sync" in caplog.text
+    def lpush(self, name: str, value: str) -> int:
+        assert name == "enterprise:member:sync:queue"
+        task: dict[str, object] = json.loads(value)
+        failure = self.failures.get(str(task["workspace_id"]))
+        if failure is not None:
+            raise failure
+        self.tasks.append(task)
+        return len(self.tasks)
 
-    def test_queue_task_type_error(self, caplog: pytest.LogCaptureFixture):
-        with patch("services.enterprise.account_deletion_sync.redis_client") as mock_redis:
-            mock_redis.lpush.side_effect = TypeError("Cannot serialize")
 
-            result = _queue_task(workspace_id="ws-123", member_id="member-456", source="test_source")
+@pytest.fixture
+def queue(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> _Queue:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    queue = _Queue()
+    monkeypatch.setattr(account_deletion_sync, "redis_client", queue)
+    return queue
 
-            assert result is False
-            assert "Failed to queue account deletion sync" in caplog.text
+
+def _identities(queue: _Queue) -> list[tuple[object, object, object]]:
+    return [(task["workspace_id"], task["member_id"], task["source"]) for task in queue.tasks]
 
 
 class TestSyncWorkspaceMemberRemoval:
-    @pytest.fixture
-    def mock_queue_task(self):
-        with patch("services.enterprise.account_deletion_sync._queue_task") as mock_queue:
-            mock_queue.return_value = True
-            yield mock_queue
+    def test_enterprise_edition_queues_the_task(self, queue: _Queue) -> None:
+        before = datetime.now(UTC)
+        assert sync_workspace_member_removal(workspace_id="ws-1", member_id="member-1", source="removed") is True
+        after = datetime.now(UTC)
 
-    def test_sync_workspace_member_removal_enterprise_enabled(self, mock_queue_task):
-        workspace_id = str(uuid4())
-        member_id = str(uuid4())
+        [task] = queue.tasks
+        assert UUID(str(task.pop("task_id"))).version == 4
+        created_at = datetime.fromisoformat(str(task.pop("created_at")))
+        assert created_at.tzinfo is not None
+        assert before <= created_at <= after
+        assert task == {
+            "workspace_id": "ws-1",
+            "member_id": "member-1",
+            "retry_count": 0,
+            "source": "removed",
+            "type": "sync_member_deletion_from_workspace",
+        }
 
-        with patch("services.enterprise.account_deletion_sync.dify_config") as mock_config:
-            mock_config.ENTERPRISE_ENABLED = True
+    def test_other_editions_queue_nothing(self, queue: _Queue, config_overrides: Callable[..., None]) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
 
-            result = sync_workspace_member_removal(workspace_id=workspace_id, member_id=member_id, source="removed")
+        assert sync_workspace_member_removal(workspace_id="ws-1", member_id="member-1", source="removed") is True
 
-            assert result is True
-            mock_queue_task.assert_called_once_with(workspace_id=workspace_id, member_id=member_id, source="removed")
+        assert not queue.tasks
 
-    def test_sync_workspace_member_removal_enterprise_disabled(self, mock_queue_task):
-        with patch("services.enterprise.account_deletion_sync.dify_config") as mock_config:
-            mock_config.ENTERPRISE_ENABLED = False
+    @pytest.mark.parametrize("error", [RedisError("Connection failed"), TypeError("Cannot serialize")])
+    def test_queue_failure_is_logged_and_reported(
+        self, queue: _Queue, caplog: pytest.LogCaptureFixture, error: Exception
+    ) -> None:
+        queue.failures["ws-2"] = error
 
-            result = sync_workspace_member_removal(
-                workspace_id=str(uuid4()), member_id=str(uuid4()), source="test_source"
+        assert sync_workspace_member_removal(workspace_id="ws-2", member_id="member-2", source="left") is False
+
+        assert caplog.record_tuples == [
+            (
+                "services.enterprise.account_deletion_sync",
+                logging.ERROR,
+                f"Failed to queue account deletion sync for workspace ws-2, member member-2: {error}",
             )
-
-            assert result is True
-            mock_queue_task.assert_not_called()
-
-    def test_sync_workspace_member_removal_queue_failure(self, mock_queue_task):
-        mock_queue_task.return_value = False
-
-        with patch("services.enterprise.account_deletion_sync.dify_config") as mock_config:
-            mock_config.ENTERPRISE_ENABLED = True
-
-            result = sync_workspace_member_removal(
-                workspace_id=str(uuid4()), member_id=str(uuid4()), source="test_source"
-            )
-
-            assert result is False
+        ]
 
 
-@pytest.mark.parametrize("sqlite_session", [(TenantAccountJoin,)], indirect=True)
-class TestSyncAccountDeletion:
-    @pytest.fixture
-    def mock_queue_task(self):
-        with patch("services.enterprise.account_deletion_sync._queue_task") as mock_queue:
-            mock_queue.return_value = True
-            yield mock_queue
+class TestSyncAccountDeletionMemberships:
+    def test_queues_every_workspace(self, queue: _Queue) -> None:
+        result = sync_account_deletion_memberships(
+            account_id="account-1", workspace_ids=("workspace-1", "workspace-2"), source="account_deleted"
+        )
 
-    def test_sync_account_deletion_enterprise_disabled(self, mock_queue_task, sqlite_session: Session) -> None:
-        with patch("services.enterprise.account_deletion_sync.dify_config") as mock_config:
-            mock_config.ENTERPRISE_ENABLED = False
+        assert result is True
+        assert _identities(queue) == [
+            ("workspace-1", "account-1", "account_deleted"),
+            ("workspace-2", "account-1", "account_deleted"),
+        ]
 
-            result = sync_account_deletion(account_id=str(uuid4()), source="account_deleted", session=sqlite_session)
+    def test_continues_after_a_failed_workspace(self, queue: _Queue) -> None:
+        queue.failures["workspace-1"] = RedisError("Connection failed")
 
-            assert result is True
-            mock_queue_task.assert_not_called()
+        result = sync_account_deletion_memberships(
+            account_id="account-1", workspace_ids=("workspace-1", "workspace-2"), source="account_deleted"
+        )
 
-    def test_sync_account_deletion_multiple_workspaces(self, sqlite_session: Session, mock_queue_task) -> None:
-        account_id = str(uuid4())
-        tenant_ids = [str(uuid4()) for _ in range(3)]
+        assert result is False
+        assert _identities(queue) == [("workspace-2", "account-1", "account_deleted")]
 
-        for tenant_id in tenant_ids:
-            join = TenantAccountJoin(tenant_id=tenant_id, account_id=account_id)
-            sqlite_session.add(join)
-        sqlite_session.commit()
+    def test_other_editions_queue_nothing(self, queue: _Queue, config_overrides: Callable[..., None]) -> None:
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
 
-        with patch("services.enterprise.account_deletion_sync.dify_config") as mock_config:
-            mock_config.ENTERPRISE_ENABLED = True
+        assert sync_account_deletion_memberships("account-1", ["workspace-1"], source="account_deleted") is True
 
-            result = sync_account_deletion(account_id=account_id, source="account_deleted", session=sqlite_session)
-
-            assert result is True
-            assert mock_queue_task.call_count == 3
-
-            queued_workspace_ids = {call.kwargs["workspace_id"] for call in mock_queue_task.call_args_list}
-            assert queued_workspace_ids == set(tenant_ids)
-
-    def test_sync_account_deletion_no_workspaces(self, sqlite_session: Session, mock_queue_task) -> None:
-        with patch("services.enterprise.account_deletion_sync.dify_config") as mock_config:
-            mock_config.ENTERPRISE_ENABLED = True
-
-            result = sync_account_deletion(account_id=str(uuid4()), source="account_deleted", session=sqlite_session)
-
-            assert result is True
-            mock_queue_task.assert_not_called()
-
-    def test_sync_account_deletion_partial_failure(self, sqlite_session: Session, mock_queue_task) -> None:
-        account_id = str(uuid4())
-        tenant_ids = [str(uuid4()) for _ in range(3)]
-        fail_tenant = tenant_ids[1]
-
-        for tenant_id in tenant_ids:
-            join = TenantAccountJoin(tenant_id=tenant_id, account_id=account_id)
-            sqlite_session.add(join)
-        sqlite_session.commit()
-
-        def queue_side_effect(workspace_id, member_id, source):
-            return workspace_id != fail_tenant
-
-        mock_queue_task.side_effect = queue_side_effect
-
-        with patch("services.enterprise.account_deletion_sync.dify_config") as mock_config:
-            mock_config.ENTERPRISE_ENABLED = True
-
-            result = sync_account_deletion(account_id=account_id, source="account_deleted", session=sqlite_session)
-
-            assert result is False
-            assert mock_queue_task.call_count == 3
-
-    def test_sync_account_deletion_all_failures(self, sqlite_session: Session, mock_queue_task) -> None:
-        account_id = str(uuid4())
-        tenant_id = str(uuid4())
-
-        join = TenantAccountJoin(tenant_id=tenant_id, account_id=account_id)
-        sqlite_session.add(join)
-        sqlite_session.commit()
-
-        mock_queue_task.return_value = False
-
-        with patch("services.enterprise.account_deletion_sync.dify_config") as mock_config:
-            mock_config.ENTERPRISE_ENABLED = True
-
-            result = sync_account_deletion(account_id=account_id, source="account_deleted", session=sqlite_session)
-
-            assert result is False
-            mock_queue_task.assert_called_once()
+        assert not queue.tasks

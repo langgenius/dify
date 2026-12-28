@@ -1,11 +1,10 @@
 import type { ReactElement } from 'react'
-import type { App } from '@/types/app'
-import { toast } from '@langgenius/dify-ui/toast'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import useAccessControlStore from '@/context/access-control-store'
+import { toast } from '@/app/notifications'
 import { AccessMode } from '@/models/access-control'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
+import { createAppDetailFixture } from '@/test/fixtures/app'
 import AccessControl from '../index'
 
 let mockWebappAuth = {
@@ -21,38 +20,23 @@ const render = (ui: ReactElement) =>
     systemFeatures: { webapp_auth: mockWebappAuth },
   })
 
-const { mockMutateAsync } = vi.hoisted(() => ({
+const { mockMutateAsync, mockGetSubjects } = vi.hoisted(() => ({
   mockMutateAsync: vi.fn(),
-}))
-const mockUseAppWhiteListSubjects = vi.fn()
-const mockUseSearchForWhiteListCandidates = vi.fn()
-
-vi.mock('@/service/access-control', () => ({
-  useAppWhiteListSubjects: (...args: unknown[]) => mockUseAppWhiteListSubjects(...args),
-  useSearchForWhiteListCandidates: (...args: unknown[]) =>
-    mockUseSearchForWhiteListCandidates(...args),
+  mockGetSubjects: vi.fn(),
 }))
 
-vi.mock('@/service/client', () => ({
-  consoleQuery: {
-    systemFeatures: {
-      get: {
-        queryKey: () => ['system-features'],
-        queryOptions: (options: Record<string, unknown> = {}) => ({
-          queryKey: ['system-features'],
-          ...options,
-        }),
-      },
-    },
-    enterprise: {
-      webAppAuth: {
-        updateWebAppWhitelistSubjects: {
-          mutationOptions: () => ({ mutationFn: mockMutateAsync }),
-        },
-      },
-    },
-  },
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.webappAccess.put': (input) => mockMutateAsync(input),
+      'apps.byAppId.webappAccess.subjects.get': (input) => mockGetSubjects(input),
+      'enterprise.webAppAuth.searchForWhilteListCandidates': () => ({ subjects: [] }),
+    }),
+  }
+})
 
 describe('AccessControl', () => {
   beforeEach(() => {
@@ -64,60 +48,88 @@ describe('AccessControl', () => {
       allow_email_code_login: false,
       allow_public_access: true,
     }
-    useAccessControlStore.setState({
-      appId: '',
-      specificGroups: [],
-      specificMembers: [],
-      currentMenu: AccessMode.SPECIFIC_GROUPS_MEMBERS,
-      selectedGroupsForBreadcrumb: [],
-    })
     mockMutateAsync.mockResolvedValue(undefined)
-    mockUseAppWhiteListSubjects.mockReturnValue({
-      isPending: false,
-      data: {
-        groups: [],
-        members: [],
-      },
-    })
-    mockUseSearchForWhiteListCandidates.mockReturnValue({
-      isLoading: false,
-      isFetchingNextPage: false,
-      fetchNextPage: vi.fn(),
-      data: { pages: [] },
-    })
+    mockGetSubjects.mockResolvedValue({ groups: [], members: [] })
   })
 
-  it('should initialize menu from the app and update access mode on confirm', async () => {
-    const onClose = vi.fn()
+  it('should initialize the mode from the app and update it on confirm', async () => {
+    const user = userEvent.setup()
     const onConfirm = vi.fn()
     const toastSpy = vi.spyOn(toast, 'success').mockReturnValue('toast-success')
-    const app = {
+    const app = createAppDetailFixture({
       id: 'app-id-1',
       access_mode: AccessMode.PUBLIC,
-    } as App
-
-    render(<AccessControl app={app} onClose={onClose} onConfirm={onConfirm} />)
-
-    await waitFor(() => {
-      expect(useAccessControlStore.getState().appId).toBe(app.id)
-      expect(useAccessControlStore.getState().currentMenu).toBe(AccessMode.PUBLIC)
     })
 
-    fireEvent.click(screen.getByText('common.operation.confirm'))
+    render(<AccessControl app={app} onClose={vi.fn()} onConfirm={onConfirm} />)
+    await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
 
     await waitFor(() => {
       expect(mockMutateAsync.mock.calls[0]?.[0]).toEqual({
-        body: {
-          appId: app.id,
-          accessMode: AccessMode.PUBLIC,
-        },
+        params: { app_id: app.id },
+        body: { access_mode: AccessMode.PUBLIC },
       })
       expect(toastSpy).toHaveBeenCalledWith('app.accessControlDialog.updateSuccess')
       expect(onConfirm).toHaveBeenCalledTimes(1)
     })
   })
 
-  it('should show the external-members option when SSO tip is visible', () => {
+  it('should submit the successfully loaded specific subjects', async () => {
+    const user = userEvent.setup()
+    mockGetSubjects.mockResolvedValue({
+      groups: [
+        { id: 'group-1', name: 'Group', size: 2 },
+        { id: 'empty-group', name: 'Empty', size: 0 },
+      ],
+      members: [
+        { id: 'member-1', name: 'Member', email: 'member@example.com', avatar: '' },
+        { id: 'member-2', name: 'No Email', email: '', avatar: '' },
+      ],
+    })
+
+    render(
+      <AccessControl
+        app={{ id: 'app-id-2', access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS }}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(mockGetSubjects).toHaveBeenCalledWith({ params: { app_id: 'app-id-2' } })
+    await user.click(await screen.findByRole('button', { name: 'common.operation.confirm' }))
+
+    await waitFor(() => {
+      expect(mockMutateAsync.mock.calls[0]?.[0]).toEqual({
+        params: { app_id: 'app-id-2' },
+        body: {
+          access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
+          group_ids: ['group-1', 'empty-group'],
+          member_ids: ['member-1', 'member-2'],
+        },
+      })
+    })
+  })
+
+  it('should disable confirmation and preserve the error when specific subjects fail to load', async () => {
+    const user = userEvent.setup()
+    mockGetSubjects.mockRejectedValue(new Error('subjects failed'))
+
+    render(
+      <AccessControl
+        app={{ id: 'app-id-3', access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.dynamicSelect.error')
+    expect(screen.queryByText('app.accessControlDialog.noGroupsOrMembers')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'common.operation.confirm' })).toBeDisabled()
+    expect(mockMutateAsync).not.toHaveBeenCalled()
+
+    expect(mockGetSubjects).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    await waitFor(() => expect(mockGetSubjects).toHaveBeenCalledTimes(2))
+  })
+
+  it('should show the external-members option when the SSO tip is visible', () => {
     mockWebappAuth = {
       enabled: false,
       allow_sso: false,
@@ -128,7 +140,7 @@ describe('AccessControl', () => {
 
     render(
       <AccessControl
-        app={{ id: 'app-id-2', access_mode: AccessMode.PUBLIC } as App}
+        app={createAppDetailFixture({ id: 'app-id-4', access_mode: AccessMode.PUBLIC })}
         onClose={vi.fn()}
       />,
     )
@@ -139,7 +151,7 @@ describe('AccessControl', () => {
 
   it('should preserve an unfinished selection when the parent rerenders', async () => {
     const user = userEvent.setup()
-    const app = { id: 'app-id-3', access_mode: AccessMode.PUBLIC } as App
+    const app = createAppDetailFixture({ id: 'app-id-5', access_mode: AccessMode.PUBLIC })
     const { rerender } = render(<AccessControl app={app} onClose={vi.fn()} />)
 
     const organization = screen.getByRole('radio', {
@@ -149,51 +161,34 @@ describe('AccessControl', () => {
     expect(organization).toBeChecked()
 
     rerender(<AccessControl app={{ ...app }} onClose={vi.fn()} />)
-
     expect(organization).toBeChecked()
   })
 
-  describe('public access control', () => {
-    it('should render the public option enabled without a tooltip when public access is allowed', () => {
-      render(
-        <AccessControl
-          app={{ id: 'app-id-4', access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS } as App}
-          onClose={vi.fn()}
-        />,
-      )
+  it('should disable public access and explain why when it is disabled by the system', () => {
+    mockWebappAuth = {
+      enabled: true,
+      allow_sso: true,
+      allow_email_password_login: false,
+      allow_email_code_login: false,
+      allow_public_access: false,
+    }
 
-      const publicOption = screen.getByRole('radio', {
-        name: /app\.accessControlDialog\.accessItems\.anyone/,
-      })
-      expect(publicOption).not.toHaveAttribute('data-disabled')
-      expect(
-        screen.queryByLabelText('app.accessControlDialog.webAppPublicAccessDisabledTip'),
-      ).not.toBeInTheDocument()
+    render(
+      <AccessControl
+        app={createAppDetailFixture({
+          id: 'app-id-6',
+          access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
+        })}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const publicOption = screen.getByRole('radio', {
+      name: /app\.accessControlDialog\.accessItems\.anyone/,
     })
-
-    it('should render the public option disabled with a tooltip when public access is disabled', () => {
-      mockWebappAuth = {
-        enabled: true,
-        allow_sso: true,
-        allow_email_password_login: false,
-        allow_email_code_login: false,
-        allow_public_access: false,
-      }
-
-      render(
-        <AccessControl
-          app={{ id: 'app-id-5', access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS } as App}
-          onClose={vi.fn()}
-        />,
-      )
-
-      const publicOption = screen.getByRole('radio', {
-        name: /app\.accessControlDialog\.accessItems\.anyone/,
-      })
-      expect(publicOption).toHaveAttribute('aria-disabled', 'true')
-      expect(
-        screen.getByLabelText('app.accessControlDialog.webAppPublicAccessDisabledTip'),
-      ).toBeInTheDocument()
-    })
+    expect(publicOption).toHaveAttribute('aria-disabled', 'true')
+    expect(
+      screen.getByRole('button', { name: 'app.accessControlDialog.accessItems.anyone' }),
+    ).toBeInTheDocument()
   })
 })

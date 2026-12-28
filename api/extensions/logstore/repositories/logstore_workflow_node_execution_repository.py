@@ -7,18 +7,19 @@ using Aliyun SLS LogStore with append-only writes and version control.
 
 import json
 import logging
-import os
 import time
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, override
 
+from pydantic import TypeAdapter
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.ops.utils import JSON_DICT_ADAPTER
+from configs import dify_config
 from core.repositories import SQLAlchemyWorkflowNodeExecutionRepository
-from core.repositories.factory import OrderConfig, WorkflowNodeExecutionRepository
+from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
+from enums.creator import CreatorUserRole
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.repositories import safe_float, safe_int
 from extensions.logstore.sql_escape import escape_identifier
@@ -28,12 +29,16 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from models import (
     Account,
-    CreatorUserRole,
     EndUser,
     WorkflowNodeExecutionTriggeredFrom,
 )
+from repositories.workflow_run_control import apply_workflow_stop_to_node, get_stopped_workflow_run
+from services.file_service import UploadFileCreator
+from services.workflow.persistence import WorkflowNodeExecutionRepository
 
 logger = logging.getLogger(__name__)
+
+_JSON_DICT_ADAPTER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
 
 
 def _dict_to_workflow_node_execution(data: dict[str, Any]) -> WorkflowNodeExecution:
@@ -48,10 +53,10 @@ def _dict_to_workflow_node_execution(data: dict[str, Any]) -> WorkflowNodeExecut
     """
     logger.debug("_dict_to_workflow_node_execution: data keys=%s", list(data.keys())[:5])
     # Parse JSON fields
-    inputs = JSON_DICT_ADAPTER.validate_json(data.get("inputs") or "{}")
-    process_data = JSON_DICT_ADAPTER.validate_json(data.get("process_data") or "{}")
-    outputs = JSON_DICT_ADAPTER.validate_json(data.get("outputs") or "{}")
-    metadata = JSON_DICT_ADAPTER.validate_json(data.get("execution_metadata") or "{}")
+    inputs = _JSON_DICT_ADAPTER.validate_json(data.get("inputs") or "{}")
+    process_data = _JSON_DICT_ADAPTER.validate_json(data.get("process_data") or "{}")
+    outputs = _JSON_DICT_ADAPTER.validate_json(data.get("outputs") or "{}")
+    metadata = _JSON_DICT_ADAPTER.validate_json(data.get("execution_metadata") or "{}")
 
     # Convert metadata to domain enum keys
     domain_metadata = {}
@@ -69,10 +74,12 @@ def _dict_to_workflow_node_execution(data: dict[str, Any]) -> WorkflowNodeExecut
     created_at = datetime.fromisoformat(data.get("created_at", "")) if data.get("created_at") else datetime.now()
     finished_at = datetime.fromisoformat(data.get("finished_at", "")) if data.get("finished_at") else None
 
-    return WorkflowNodeExecution(
+    return DifyWorkflowNodeExecution(
         id=data.get("id", ""),
         node_execution_id=data.get("node_execution_id"),
         workflow_id=data.get("workflow_id", ""),
+        triggered_from_workflow_id=data.get("triggered_from_workflow_id") or None,
+        triggered_from_node_execution_id=data.get("triggered_from_node_execution_id") or None,
         workflow_execution_id=data.get("workflow_run_id"),
         index=safe_int(data.get("index", 0)),
         predecessor_node_id=data.get("predecessor_node_id"),
@@ -112,6 +119,7 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
         user: Account | EndUser,
         app_id: str | None,
         triggered_from: WorkflowNodeExecutionTriggeredFrom | None,
+        files: UploadFileCreator,
     ):
         """
         Initialize the repository with a SQLAlchemy sessionmaker or engine and context information.
@@ -122,6 +130,7 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
             user: Account or EndUser used for creator attribution
             app_id: App ID for filtering by application (can be None)
             triggered_from: Source of the execution trigger (SINGLE_STEP or WORKFLOW_RUN)
+            files: Upload capability reused by the SQL dual-write repository
         """
         logger.debug(
             "LogstoreWorkflowNodeExecutionRepository.__init__: app_id=%s, triggered_from=%s", app_id, triggered_from
@@ -139,9 +148,14 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
         # Extract user context
         self._triggered_from = triggered_from
         self._creator_user_id = user.id
+        self._user = user
+        self._session_factory = (
+            sessionmaker(bind=session_factory) if isinstance(session_factory, Engine) else session_factory
+        )
 
         # Determine user role based on user type
         self._creator_user_role = CreatorUserRole.ACCOUNT if isinstance(user, Account) else CreatorUserRole.END_USER
+        self._files = files
 
         # Initialize SQL repository for dual-write support
         self.sql_repository = SQLAlchemyWorkflowNodeExecutionRepository(
@@ -150,13 +164,25 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
             user=user,
             app_id=app_id,
             triggered_from=triggered_from,
+            files=files,
         )
 
-        # Control flag for dual-write (write to both LogStore and SQL database)
-        # Set to True to enable dual-write for safe migration, False to use LogStore only
-        self._enable_dual_write = os.environ.get("LOGSTORE_DUAL_WRITE_ENABLED", "false").lower() == "true"
+        # Keep the migration switch on the typed application config so callers
+        # and tests share the same validated source.
+        self._enable_dual_write = dify_config.LOGSTORE_DUAL_WRITE_ENABLED
 
-    def _to_logstore_model(self, domain_model: WorkflowNodeExecution) -> Sequence[tuple[str, str]]:
+    @override
+    def for_workflow_tool(self, app_id: str) -> "LogstoreWorkflowNodeExecutionRepository":
+        return LogstoreWorkflowNodeExecutionRepository(
+            session_factory=self._session_factory,
+            tenant_id=self._tenant_id,
+            user=self._user,
+            app_id=app_id,
+            triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            files=self._files,
+        )
+
+    def _to_logstore_model(self, domain_model: WorkflowNodeExecution, *, log_version: int) -> Sequence[tuple[str, str]]:
         logger.debug(
             "_to_logstore_model: id=%s, node_id=%s, status=%s",
             domain_model.id,
@@ -170,17 +196,22 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
         if not self._creator_user_role:
             raise ValueError("created_by_role is required in repository constructor")
 
-        # Generate log_version as nanosecond timestamp for record versioning
-        log_version = str(time.time_ns())
+        version = str(log_version)
 
         json_converter = WorkflowRuntimeTypeConverter()
+        triggered_from_workflow_id = triggered_from_node_execution_id = None
+        if isinstance(domain_model, DifyWorkflowNodeExecution):
+            triggered_from_workflow_id = domain_model.triggered_from_workflow_id
+            triggered_from_node_execution_id = domain_model.triggered_from_node_execution_id
 
         logstore_model = [
             ("id", domain_model.id),
-            ("log_version", log_version),  # Add log_version field for append-only writes
+            ("log_version", version),  # Add log_version field for append-only writes
             ("tenant_id", self._tenant_id),
             ("app_id", self._app_id or ""),
             ("workflow_id", domain_model.workflow_id),
+            ("triggered_from_workflow_id", triggered_from_workflow_id or ""),
+            ("triggered_from_node_execution_id", triggered_from_node_execution_id or ""),
             (
                 "triggered_from",
                 self._triggered_from.value if hasattr(self._triggered_from, "value") else str(self._triggered_from),
@@ -250,8 +281,21 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
             execution.node_execution_id,
             execution.status.value,
         )
+        execution = self._save_to_logstore(execution)
+
+        # Dual-write to SQL database if enabled (for safe migration)
+        if self._enable_dual_write:
+            try:
+                self.sql_repository.save(execution)
+                logger.debug("Dual-write: saved node execution to SQL database: id=%s", execution.id)
+            except Exception:
+                logger.exception("Failed to dual-write node execution to SQL database: id=%s", execution.id)
+                # Don't raise - LogStore write succeeded, SQL is just a backup
+
+    def _save_to_logstore(self, execution: WorkflowNodeExecution) -> WorkflowNodeExecution:
+        execution, version = self._prepare_controlled_write(execution)
         try:
-            logstore_model = self._to_logstore_model(execution)
+            logstore_model = self._to_logstore_model(execution, log_version=version)
             self.logstore_client.put_log(AliyunLogStore.workflow_node_execution_logstore, logstore_model)
 
             logger.debug(
@@ -267,15 +311,44 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
                 execution.node_execution_id,
             )
             raise
+        return execution
 
-        # Dual-write to SQL database if enabled (for safe migration)
+    def _prepare_controlled_write(self, execution: WorkflowNodeExecution) -> tuple[WorkflowNodeExecution, int]:
+        # Assign ordering before checking SQL so an in-flight pause cannot sort
+        # after a stop that commits while the LogStore upload is pending.
+        version = time.time_ns()
+        if execution.status in (
+            WorkflowNodeExecutionStatus.RUNNING,
+            WorkflowNodeExecutionStatus.PAUSED,
+            WorkflowNodeExecutionStatus.RETRY,
+        ):
+            execution = execution.model_copy()
+            with self._session_factory() as session:
+                apply_workflow_stop_to_node(
+                    execution,
+                    get_stopped_workflow_run(
+                        session, tenant_id=self._tenant_id, workflow_run_id=execution.workflow_execution_id
+                    ),
+                )
+        return execution, version
+
+    @override
+    def save_many(self, executions: Sequence[WorkflowNodeExecution]) -> None:
+        """Append each record through the existing writer and batch the SQL backup."""
+        if not executions:
+            return
+        controlled_executions = []
+        for execution in executions:
+            execution, version = self._prepare_controlled_write(execution)
+            controlled_executions.append(execution)
+            self.logstore_client.put_log(
+                AliyunLogStore.workflow_node_execution_logstore, self._to_logstore_model(execution, log_version=version)
+            )
         if self._enable_dual_write:
             try:
-                self.sql_repository.save(execution)
-                logger.debug("Dual-write: saved node execution to SQL database: id=%s", execution.id)
+                self.sql_repository.save_many(controlled_executions)
             except Exception:
-                logger.exception("Failed to dual-write node execution to SQL database: id=%s", execution.id)
-                # Don't raise - LogStore write succeeded, SQL is just a backup
+                logger.exception("Failed to dual-write workflow node execution batch: %s", [e.id for e in executions])
 
     @override
     def save_synchronously(self, execution: WorkflowNodeExecution) -> None:
@@ -284,56 +357,36 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
         self.sql_repository.save_synchronously(execution)
 
     @override
-    def save_execution_data(self, execution: WorkflowNodeExecution) -> None:
-        """
-        Save or update the inputs, process_data, or outputs associated with a specific
-        node_execution record.
-
-        For LogStore implementation, this is a no-op for the LogStore write because save()
-        already writes all fields including inputs, process_data, and outputs. The caller
-        typically calls save() first to persist status/metadata, then calls save_execution_data()
-        to persist data fields. Since LogStore writes complete records atomically, we don't
-        need a separate write here to avoid duplicate records.
-
-        However, if dual-write is enabled, we still need to call the SQL repository's
-        save_execution_data() method to properly update the SQL database.
-
-        Args:
-            execution: The NodeExecution instance with data to save
-        """
+    def save_with_execution_data(self, execution: WorkflowNodeExecution) -> None:
+        """Write the record to LogStore, and dual-write with execution data to SQL if enabled."""
         logger.debug(
-            "save_execution_data: no-op for LogStore (data already saved by save()): id=%s, node_execution_id=%s",
+            "save_with_execution_data: id=%s, node_execution_id=%s, status=%s",
             execution.id,
             execution.node_execution_id,
+            execution.status.value,
         )
-        # No-op for LogStore: save() already writes all fields including inputs, process_data, and outputs
-        # Calling save() again would create a duplicate record in the append-only LogStore
-
-        # Dual-write to SQL database if enabled (for safe migration)
+        execution = self._save_to_logstore(execution)
         if self._enable_dual_write:
             try:
-                self.sql_repository.save_execution_data(execution)
+                self.sql_repository.save_with_execution_data(execution)
                 logger.debug("Dual-write: saved node execution data to SQL database: id=%s", execution.id)
             except Exception:
                 logger.exception("Failed to dual-write node execution data to SQL database: id=%s", execution.id)
-                # Don't raise - LogStore write succeeded, SQL is just a backup
 
     @override
     def get_by_workflow_execution(
         self,
         workflow_execution_id: str,
-        order_config: OrderConfig | None = None,
+        *,
+        include_paused: bool = False,
     ) -> Sequence[WorkflowNodeExecution]:
         """
         Retrieve all node executions for a workflow execution.
+        Paused nodes are always included; include_paused accepts the shared resume-read contract.
         Uses LogStore SQL query with window function to get the latest version of each node execution.
         This ensures we only get the most recent version of each node execution record.
         Args:
             workflow_execution_id: The workflow execution identifier
-            order_config: Optional configuration for ordering results
-                order_config.order_by: List of fields to order by (e.g., ["index", "created_at"])
-                order_config.order_direction: Direction to order ("asc" or "desc")
-
         Returns:
             A list of workflow node execution instances
 
@@ -341,11 +394,7 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
             This method uses ROW_NUMBER() window function partitioned by node_execution_id
             to get the latest version (highest log_version) of each node execution.
         """
-        logger.debug(
-            "get_by_workflow_execution: workflow_execution_id=%s, order_config=%s",
-            workflow_execution_id,
-            order_config,
-        )
+        logger.debug("get_by_workflow_execution: workflow_execution_id=%s", workflow_execution_id)
         # Build SQL query with deduplication using window function
         # ROW_NUMBER() OVER (PARTITION BY node_execution_id ORDER BY log_version DESC)
         # ensures we get the latest version of each node execution
@@ -353,20 +402,13 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
         # Escape parameters to prevent SQL injection
         escaped_workflow_execution_id = escape_identifier(workflow_execution_id)
         escaped_tenant_id = escape_identifier(self._tenant_id)
-
-        # Build ORDER BY clause for outer query
-        order_clause = ""
-        if order_config and order_config.order_by:
-            order_fields = []
-            for field in order_config.order_by:
-                # Map domain field names to logstore field names if needed
-                field_name = field
-                if order_config.order_direction == "desc":
-                    order_fields.append(f"{field_name} DESC")
-                else:
-                    order_fields.append(f"{field_name} ASC")
-            if order_fields:
-                order_clause = "ORDER BY " + ", ".join(order_fields)
+        # Legacy root records may omit their origin; exclude only new hidden tool records.
+        tool_origin = WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL.value
+        origin_filter = (
+            f"triggered_from='{tool_origin}'"
+            if self._triggered_from == WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL
+            else f"(triggered_from IS NULL OR triggered_from!='{tool_origin}')"
+        )
 
         # Build app_id filter for subquery
         app_id_filter = ""
@@ -381,13 +423,11 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
                 FROM {AliyunLogStore.workflow_node_execution_logstore}
                 WHERE workflow_run_id='{escaped_workflow_execution_id}'
                   AND tenant_id='{escaped_tenant_id}'
+                  AND {origin_filter}
                   {app_id_filter}
             ) t
             WHERE rn = 1
         """
-
-        if order_clause:
-            sql += f" {order_clause}"
 
         try:
             # Execute SQL query
@@ -407,6 +447,12 @@ class LogstoreWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
                     logger.warning("Failed to convert row to WorkflowNodeExecution: %s, row=%s", e, row)
                     continue
 
+            with self._session_factory() as session:
+                stopped = get_stopped_workflow_run(
+                    session, tenant_id=self._tenant_id, workflow_run_id=workflow_execution_id
+                )
+                for execution in executions:
+                    apply_workflow_stop_to_node(execution, stopped)
             return executions
 
         except Exception:

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 import logging
+import ssl
 from typing import Protocol
 
 from dify_agent.adapters.shell.protocols import CompleteShellCommandResult, ShellCommandProtocol
@@ -11,10 +13,14 @@ from dify_agent.adapters.shell.shellctl import (
     ShellctlClientFactory,
     ShellctlClientProtocol,
     ShellctlCommands,
-    ShellctlFileTransfer,
     create_default_shellctl_client_factory,
 )
-from dify_agent.runtime_backend.protocols import FileSystem, RuntimeLayout
+from dify_agent.agent_stub.tunnel.types import (
+    AgentStubTunnelTarget,
+    TunnelDialConfig,
+    derive_tunnel_ws_base_url,
+)
+from dify_agent.runtime_backend.protocols import RuntimeLayout
 
 _CONTROL_COMMAND_OUTPUT_LIMIT = 256 * 1024
 logger = logging.getLogger(__name__)
@@ -32,9 +38,15 @@ class ShellctlRuntimeLease:
     layout: RuntimeLayout
     client: ShellctlClientProtocol
     commands: ShellCommandProtocol
-    files: FileSystem
     owned_transport: AsyncCloseable | None = None
+    tunnel_dial_config: TunnelDialConfig | None = None
     _closed: bool = field(default=False, init=False)
+
+    @property
+    def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
+        if self.tunnel_dial_config is None:
+            return None
+        return AgentStubTunnelTarget(client=self.client, dial_config=self.tunnel_dial_config)
 
     async def close(self) -> None:
         if self._closed:
@@ -56,6 +68,30 @@ class ShellctlRuntimeLease:
             raise client_error
 
 
+def build_tunnel_dial_config(
+    *,
+    entrypoint: str,
+    token: str,
+    tunnel_base_url: str | None = None,
+    tunnel_headers: Mapping[str, str] | None = None,
+    tunnel_ssl_context: ssl.SSLContext | None = None,
+    tunnel_use_env_proxy: bool = True,
+) -> TunnelDialConfig:
+    """Derive a default WebSocket tunnel dial configuration from a shellctl endpoint."""
+    ws_base_url = derive_tunnel_ws_base_url(tunnel_base_url or entrypoint)
+    headers: dict[str, str] = {}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if tunnel_headers:
+        headers.update(tunnel_headers)
+    return TunnelDialConfig(
+        ws_base_url=ws_base_url,
+        headers=headers,
+        ssl_context=tunnel_ssl_context,
+        use_env_proxy=tunnel_use_env_proxy,
+    )
+
+
 def create_shellctl_lease(
     *,
     handle: str,
@@ -64,10 +100,22 @@ def create_shellctl_lease(
     token: str,
     client_factory: ShellctlClientFactory | None = None,
     owned_transport: AsyncCloseable | None = None,
+    tunnel_base_url: str | None = None,
+    tunnel_headers: Mapping[str, str] | None = None,
+    tunnel_ssl_context: ssl.SSLContext | None = None,
+    tunnel_use_env_proxy: bool = True,
 ) -> ShellctlRuntimeLease:
     """Create adapters around one new shellctl client without owning control-plane lifecycle."""
     factory = client_factory or create_default_shellctl_client_factory(entrypoint=entrypoint, token=token)
     client = factory()
+    tunnel_dial_config = build_tunnel_dial_config(
+        entrypoint=entrypoint,
+        token=token,
+        tunnel_base_url=tunnel_base_url,
+        tunnel_headers=tunnel_headers,
+        tunnel_ssl_context=tunnel_ssl_context,
+        tunnel_use_env_proxy=tunnel_use_env_proxy,
+    )
     return ShellctlRuntimeLease(
         handle=handle,
         layout=layout,
@@ -77,12 +125,8 @@ def create_shellctl_lease(
             home_dir=layout.home_dir,
             workspace_dir=layout.workspace_dir,
         ),
-        files=ShellctlFileTransfer(
-            client=client,
-            cwd=layout.workspace_dir,
-            home_dir=layout.home_dir,
-        ),
         owned_transport=owned_transport,
+        tunnel_dial_config=tunnel_dial_config,
     )
 
 
@@ -94,6 +138,10 @@ async def create_owned_shellctl_lease(
     token: str,
     client_factory: ShellctlClientFactory,
     owned_transport: AsyncCloseable,
+    tunnel_base_url: str | None = None,
+    tunnel_headers: Mapping[str, str] | None = None,
+    tunnel_ssl_context: ssl.SSLContext | None = None,
+    tunnel_use_env_proxy: bool = True,
 ) -> ShellctlRuntimeLease:
     """Create a lease that owns an injected transport, closing it if construction fails."""
     try:
@@ -104,6 +152,10 @@ async def create_owned_shellctl_lease(
             token=token,
             client_factory=client_factory,
             owned_transport=owned_transport,
+            tunnel_base_url=tunnel_base_url,
+            tunnel_headers=tunnel_headers,
+            tunnel_ssl_context=tunnel_ssl_context,
+            tunnel_use_env_proxy=tunnel_use_env_proxy,
         )
     except BaseException:
         try:
@@ -119,8 +171,14 @@ async def run_shellctl_control_command(
     *,
     timeout: float = 30.0,
 ) -> CompleteShellCommandResult:
-    """Run one bounded driver control command and always delete its transient job."""
-    result = await commands.run(script, cwd=None, env=None, timeout=timeout)
+    """Run a bounded POSIX sh snippet and delete its transient job.
+
+    ``script`` must not start with a shebang: the prepended ``exec 2>&1``
+    makes the runner select sh. This in-shell redirection preserves stderr
+    diagnostics in the stdout-only result before transient job cleanup.
+    Ordinary stdio callers retain separate stdout and stderr streams.
+    """
+    result = await commands.run("exec 2>&1\n" + script, cwd=None, env=None, timeout=timeout, mode="stdio")
     job_id = result.job_id
     output_parts = [result.output]
     try:
@@ -150,6 +208,7 @@ async def run_shellctl_control_command(
 __all__ = [
     "AsyncCloseable",
     "ShellctlRuntimeLease",
+    "build_tunnel_dial_config",
     "create_owned_shellctl_lease",
     "create_shellctl_lease",
     "run_shellctl_control_command",

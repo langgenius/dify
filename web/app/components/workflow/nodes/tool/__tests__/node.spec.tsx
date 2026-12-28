@@ -1,29 +1,18 @@
+import type { RefObject } from 'react'
+import type { ReactFlowInstance } from 'reactflow'
 import type { ToolNodeType } from '../types'
-import { render, screen } from '@testing-library/react'
+import type { Node as WorkflowNode } from '@/app/components/workflow/types'
+import { act, screen } from '@testing-library/react'
+import { createRef, useImperativeHandle } from 'react'
+import ReactFlow, { ReactFlowProvider, useReactFlow } from 'reactflow'
 import { CollectionType } from '@/app/components/tools/types'
+import { createNode } from '@/app/components/workflow/__tests__/fixtures'
+import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
+import { seedToolProviders } from '@/test/console/tool-providers'
 import Node from '../node'
-
-const mockUseNodePluginInstallation = vi.hoisted(() => vi.fn())
-const mockUseCurrentToolCollection = vi.hoisted(() => vi.fn())
-const mockUseNodes = vi.hoisted(() => vi.fn())
-
-vi.mock('reactflow', () => ({
-  useNodes: mockUseNodes,
-}))
-
-vi.mock('../../../hooks/use-node-plugin-installation', () => ({
-  useNodePluginInstallation: mockUseNodePluginInstallation,
-}))
-
-vi.mock('../hooks/use-current-tool-collection', () => ({
-  __esModule: true,
-  default: mockUseCurrentToolCollection,
-}))
-
-vi.mock('@/app/components/workflow/nodes/_base/components/install-plugin-button', () => ({
-  InstallPluginButton: () => <button type="button">Install Plugin</button>,
-}))
 
 const createNodeData = (overrides: Partial<ToolNodeType> = {}): ToolNodeType => ({
   title: 'Google Search',
@@ -39,81 +28,73 @@ const createNodeData = (overrides: Partial<ToolNodeType> = {}): ToolNodeType => 
   ...overrides,
 })
 
+function GraphApi({ graphRef }: { graphRef: RefObject<ReactFlowInstance | null> }) {
+  const graph = useReactFlow()
+  useImperativeHandle(graphRef, () => graph, [graph])
+  return null
+}
+
+function renderTool(
+  data: ToolNodeType,
+  {
+    authorized = true,
+    nodes = [],
+    providerIds = [data.provider_id],
+  }: { authorized?: boolean; nodes?: WorkflowNode[]; providerIds?: string[] } = {},
+) {
+  const { queryClient } = createConsoleQueryWrapper()
+  seedToolProviders(queryClient, {
+    builtInTools: providerIds.map((id) =>
+      createToolProviderFixture({
+        id,
+        name: id,
+        allow_delete: true,
+        is_team_authorization: authorized,
+      }),
+    ),
+    customTools: [],
+    workflowTools: [],
+    mcpTools: [],
+  })
+  const graph = createRef<ReactFlowInstance>()
+  const content = (nodeData: ToolNodeType) => (
+    <ReactFlowProvider>
+      <ReactFlow defaultNodes={nodes} />
+      <GraphApi graphRef={graph} />
+      <Node id="tool-node-1" data={nodeData} />
+    </ReactFlowProvider>
+  )
+  const view = renderWorkflowComponent(content(data), { queryClient })
+  return { ...view, graph, update: (nodeData: ToolNodeType) => view.rerender(content(nodeData)) }
+}
+
 describe('ToolNode', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockUseNodePluginInstallation.mockReturnValue({
-      isChecking: false,
-      isMissing: false,
-      uniqueIdentifier: undefined,
-      canInstall: false,
-      onInstallSuccess: vi.fn(),
-      shouldDim: false,
-    })
-    mockUseCurrentToolCollection.mockReturnValue({
-      currentTools: [],
-      currCollection: undefined,
-    })
-    mockUseNodes.mockReset()
-    mockUseNodes.mockReturnValue([])
+  it('keeps configuration rows visible for a provider that requires authorization', () => {
+    renderTool(
+      createNodeData({
+        tool_configurations: { region: { value: 'us' } },
+      }),
+      { authorized: false },
+    )
+
+    expect(screen.getByText('region')).toBeInTheDocument()
+    expect(screen.getByText('us')).toBeInTheDocument()
+    expect(screen.getByText('workflow.nodes.tool.authorizationRequired')).toBeInTheDocument()
   })
 
-  describe('Authorization Warning', () => {
-    it('should render the authorization warning when the tool requires authorization and is not authorized', () => {
-      mockUseCurrentToolCollection.mockReturnValue({
-        currentTools: [],
-        currCollection: {
-          allow_delete: true,
-          is_team_authorization: false,
-        },
-      })
+  it('renders multi-select configuration values', () => {
+    renderTool(
+      createNodeData({
+        tool_configurations: { formats: { type: 'constant', value: ['png', 'svg'] } },
+      }),
+    )
 
-      render(<Node id="tool-node-1" data={createNodeData()} />)
-
-      expect(screen.getByText('workflow.nodes.tool.authorizationRequired')).toBeInTheDocument()
-    })
-
-    it('should keep configuration rows visible when the authorization warning is shown', () => {
-      mockUseCurrentToolCollection.mockReturnValue({
-        currentTools: [],
-        currCollection: {
-          allow_delete: true,
-          is_team_authorization: false,
-        },
-      })
-
-      render(
-        <Node
-          id="tool-node-1"
-          data={createNodeData({
-            tool_configurations: {
-              region: { value: 'us' },
-            },
-          })}
-        />,
-      )
-
-      expect(screen.getByText('region')).toBeInTheDocument()
-      expect(screen.getByText('workflow.nodes.tool.authorizationRequired')).toBeInTheDocument()
-    })
-
-    it('should render nothing when there are no configs, no install action and no authorization warning', () => {
-      const { container } = render(<Node id="tool-node-1" data={createNodeData()} />)
-
-      expect(container).toBeEmptyDOMElement()
-    })
+    expect(screen.getByText('png, svg')).toBeInTheDocument()
   })
 
   describe('Configuration summaries', () => {
-    it('subscribes to real React Flow node updates for the rendered canvas summary', async () => {
-      const {
-        ReactFlowProvider,
-        useNodes,
-        useReactFlow,
-        default: ReactFlow,
-      } = await vi.importActual<typeof import('reactflow')>('reactflow')
-      mockUseNodes.mockImplementation(useNodes)
-      const upstream = { id: 'upload', position: { x: 0, y: 0 }, data: { title: 'Upload' } }
+    it('subscribes to real React Flow node updates for the rendered canvas summary', () => {
+      const upstream = createNode({ id: 'upload', data: { title: 'Upload' } })
       const data = createNodeData({
         tool_configurations: {
           file: { type: 'variable', value: ['upload', 'files'] },
@@ -123,129 +104,168 @@ describe('ToolNode', () => {
           },
         },
       })
-      const Canvas = () => {
-        const { setNodes } = useReactFlow()
-        return (
-          <>
-            <button type="button" onClick={() => setNodes([upstream])}>
-              Load nodes
-            </button>
-            <button
-              type="button"
-              onClick={() => setNodes([{ ...upstream, data: { title: 'Renamed upload' } }])}
-            >
-              Rename node
-            </button>
-            <button type="button" onClick={() => setNodes([])}>
-              Remove node
-            </button>
-            <Node id="tool-node-1" data={data} />
-          </>
-        )
-      }
-      const { default: userEvent } = await import('@testing-library/user-event')
-      const user = userEvent.setup()
-      render(
-        <ReactFlowProvider>
-          <ReactFlow defaultNodes={[]} defaultEdges={[]} />
-          <Canvas />
-        </ReactFlowProvider>,
-      )
+      const { graph } = renderTool(data)
       expect(screen.getByText('upload, files')).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'Load nodes' }))
+      act(() => graph.current?.setNodes([upstream]))
       expect(screen.getByText('Upload / files')).toBeInTheDocument()
       expect(screen.getByText('gpt-4o')).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'Rename node' }))
+      act(() =>
+        graph.current?.setNodes([
+          { ...upstream, data: { ...upstream.data, title: 'Renamed upload' } },
+        ]),
+      )
       expect(screen.getByText('Renamed upload / files')).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'Remove node' }))
+      act(() => graph.current?.setNodes([]))
       expect(screen.getByText('upload, files')).toBeInTheDocument()
-      mockUseNodes.mockReset()
     })
+
     it('resolves a file variable to its upstream node title and nested variable path', () => {
-      mockUseNodes.mockReturnValue([{ id: '1730000000', data: { title: 'Uploaded documents' } }])
-      render(
-        <Node
-          id="tool-node-1"
-          data={createNodeData({
-            tool_configurations: {
-              file: { type: 'variable', value: ['1730000000', 'files', 'document'] },
-            },
-          })}
-        />,
+      renderTool(
+        createNodeData({
+          tool_configurations: {
+            file: { type: 'variable', value: ['1730000000', 'files', 'document'] },
+          },
+        }),
+        {
+          nodes: [createNode({ id: '1730000000', data: { title: 'Uploaded documents' } })],
+        },
       )
       expect(screen.getByText('Uploaded documents / files.document')).toBeInTheDocument()
       expect(screen.queryByText('1730000000, files, document')).not.toBeInTheDocument()
     })
 
     it('keeps an unresolved variable selector readable', () => {
-      render(
-        <Node
-          id="tool-node-1"
-          data={createNodeData({
-            tool_configurations: { file: { type: 'variable', value: ['deleted-node', 'files'] } },
-          })}
-        />,
+      renderTool(
+        createNodeData({
+          tool_configurations: { file: { type: 'variable', value: ['deleted-node', 'files'] } },
+        }),
       )
       expect(screen.getByText('deleted-node, files')).toBeInTheDocument()
     })
 
     it('does not resolve constant multi-select choices as node identifiers', () => {
-      mockUseNodes.mockReturnValue([{ id: 'png', data: { title: 'Unrelated node' } }])
-      render(
-        <Node
-          id="tool-node-1"
-          data={createNodeData({
-            tool_configurations: { formats: { type: 'constant', value: ['png', 'svg'] } },
-          })}
-        />,
+      renderTool(
+        createNodeData({
+          tool_configurations: { formats: { type: 'constant', value: ['png', 'svg'] } },
+        }),
+        {
+          nodes: [createNode({ id: 'png', data: { title: 'Unrelated node' } })],
+        },
       )
       expect(screen.getByText('png, svg')).toBeInTheDocument()
       expect(screen.queryByText('Unrelated node / svg')).not.toBeInTheDocument()
     })
 
     it('renders the selected model from a constant model-selector value', () => {
-      render(
-        <Node
-          id="tool-node-1"
-          data={createNodeData({
-            tool_configurations: {
-              model: {
-                type: 'constant',
-                value: { provider: 'openai', model: 'gpt-4o', model_type: 'llm' },
-              },
+      renderTool(
+        createNodeData({
+          tool_configurations: {
+            model: {
+              type: 'constant',
+              value: { provider: 'openai', model: 'gpt-4o', model_type: 'llm' },
             },
-          })}
-        />,
+          },
+        }),
       )
       expect(screen.getByText('gpt-4o')).toBeInTheDocument()
     })
 
     it('updates the variable summary when the upstream node is renamed', () => {
+      const upstream = createNode({ id: 'source', data: { title: 'Original title' } })
       const data = createNodeData({
         tool_configurations: { file: { type: 'variable', value: ['source', 'files'] } },
       })
-      mockUseNodes.mockReturnValue([{ id: 'source', data: { title: 'Original title' } }])
-      const { rerender } = render(<Node id="tool-node-1" data={data} />)
+      const { graph, update } = renderTool(data, { nodes: [upstream] })
       expect(screen.getByText('Original title / files')).toBeInTheDocument()
-      mockUseNodes.mockReturnValue([{ id: 'source', data: { title: 'Renamed source' } }])
-      rerender(<Node id="tool-node-1" data={{ ...data }} />)
+      act(() =>
+        graph.current?.setNodes([
+          { ...upstream, data: { ...upstream.data, title: 'Renamed source' } },
+        ]),
+      )
+      update({ ...data })
       expect(screen.getByText('Renamed source / files')).toBeInTheDocument()
       expect(screen.queryByText('Original title / files')).not.toBeInTheDocument()
     })
   })
 
-  it('should render multi-select configuration values', () => {
-    render(
-      <Node
-        id="tool-node-1"
-        data={createNodeData({
-          tool_configurations: {
-            formats: { type: 'constant', value: ['png', 'svg'] },
-          },
-        })}
-      />,
-    )
+  it('updates App user errors on the canvas from saved node data', () => {
+    const data = createNodeData()
+    const { update } = renderTool(data, { authorized: false })
+    expect(screen.getByText('workflow.nodes.tool.authorizationRequired')).toBeInTheDocument()
+    const appUser = createNodeData({
+      credential_source: 'end_user',
+      end_user_auth: { allowed_credential_types: ['oauth2', 'api-key'], purpose: '' },
+    })
+    update(appUser)
+    expect(screen.getByText('plugin.auth.appUser.clientRequired')).toBeInTheDocument()
+    expect(screen.getByText('plugin.auth.appUser.descriptionRequired')).toBeInTheDocument()
+    expect(screen.queryByText('workflow.nodes.tool.authorizationRequired')).not.toBeInTheDocument()
 
-    expect(screen.getByTitle('png, svg')).toHaveTextContent('png, svg')
+    update({ ...appUser, end_user_auth: { allowed_credential_types: ['api-key'], purpose: '' } })
+    expect(screen.queryByText('plugin.auth.appUser.clientRequired')).not.toBeInTheDocument()
+    expect(screen.getByText('plugin.auth.appUser.descriptionRequired')).toBeInTheDocument()
+
+    update({
+      ...appUser,
+      end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Find repositories' },
+    })
+    expect(screen.queryByText('plugin.auth.appUser.descriptionRequired')).not.toBeInTheDocument()
+    expect(screen.queryByText('workflow.nodes.tool.authorizationRequired')).not.toBeInTheDocument()
+
+    update({ ...appUser, end_user_auth: { allowed_credential_types: [], purpose: ' ' } })
+    expect(screen.getByText('plugin.auth.appUser.selectMethod')).toBeInTheDocument()
+    expect(screen.getByText('plugin.auth.appUser.descriptionRequired')).toBeInTheDocument()
+    expect(screen.queryByText('plugin.auth.appUser.clientRequired')).not.toBeInTheDocument()
+
+    update(data)
+    expect(screen.getByText('workflow.nodes.tool.authorizationRequired')).toBeInTheDocument()
+    expect(screen.queryByText('plugin.auth.appUser.selectMethod')).not.toBeInTheDocument()
+    expect(screen.queryByText('plugin.auth.appUser.descriptionRequired')).not.toBeInTheDocument()
   })
+})
+
+it('does not repeat its Reuse source App user or Workspace authorization errors on the canvas', () => {
+  const data = createNodeData({ credential_source: 'reuse_node', reuse_node_id: 'auth-source' })
+  const source = createNode({
+    id: 'auth-source',
+    data: createNodeData({
+      credential_source: 'end_user',
+      end_user_auth: { allowed_credential_types: ['oauth2', 'api-key'], purpose: '' },
+    }),
+  })
+  const { graph } = renderTool(data, { authorized: false, nodes: [source] })
+  expect(screen.queryByText('plugin.auth.appUser.clientRequired')).not.toBeInTheDocument()
+  expect(screen.queryByText('plugin.auth.appUser.descriptionRequired')).not.toBeInTheDocument()
+  expect(screen.queryByText('workflow.nodes.tool.authorizationRequired')).not.toBeInTheDocument()
+  act(() =>
+    graph.current?.setNodes([
+      {
+        ...source,
+        data: {
+          ...source.data,
+          end_user_auth: { allowed_credential_types: [], purpose: 'Find repositories' },
+        },
+      },
+    ]),
+  )
+  expect(screen.queryByText('plugin.auth.appUser.descriptionRequired')).not.toBeInTheDocument()
+  expect(screen.queryByText('plugin.auth.appUser.selectMethod')).not.toBeInTheDocument()
+  expect(screen.queryByText('workflow.nodes.tool.authorizationRequired')).not.toBeInTheDocument()
+  act(() =>
+    graph.current?.setNodes([
+      {
+        ...source,
+        data: { ...source.data, credential_source: 'workspace', end_user_auth: undefined },
+      },
+    ]),
+  )
+  expect(screen.queryByText('workflow.nodes.tool.authorizationRequired')).not.toBeInTheDocument()
+})
+
+it('shows the invalid Reuse reference on the canvas instead of a Workspace authorization error', () => {
+  renderTool(createNodeData({ credential_source: 'reuse_node', reuse_node_id: 'removed' }), {
+    authorized: false,
+  })
+  expect(screen.getByText('workflow.panel.selectReuseNode')).toBeVisible()
+  expect(screen.queryByText('workflow.nodes.tool.authorizationRequired')).not.toBeInTheDocument()
 })

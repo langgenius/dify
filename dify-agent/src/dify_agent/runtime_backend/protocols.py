@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from dify_agent.adapters.shell.protocols import ShellCommandProtocol
+from dify_agent.agent_stub.tunnel.types import AgentStubTunnelTarget
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,51 +29,6 @@ class RuntimeLayout:
     workspace_dir: str
 
 
-@dataclass(frozen=True, slots=True)
-class WorkspaceFileEntry:
-    name: str
-    type: str
-    size: int | None
-    mtime: int | None
-
-
-@dataclass(frozen=True, slots=True)
-class WorkspaceListResult:
-    path: str
-    entries: tuple[WorkspaceFileEntry, ...]
-    truncated: bool
-
-
-@dataclass(frozen=True, slots=True)
-class WorkspaceReadResult:
-    path: str
-    size: int
-    truncated: bool
-    binary: bool
-    text: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class WorkspaceFileContent:
-    path: str
-    size: int
-    content: bytes
-
-
-class FileSystem(Protocol):
-    """File operations interpreted in the current RuntimeLease namespace."""
-
-    async def list_directory(self, *, path: str, limit: int) -> WorkspaceListResult: ...
-
-    async def read_file(self, *, path: str, max_bytes: int) -> WorkspaceReadResult: ...
-
-    async def read_bytes(self, *, path: str, max_bytes: int) -> WorkspaceFileContent: ...
-
-    async def upload(self, *, content: bytes, remote_path: str, cwd: str | None = None) -> None: ...
-
-    async def download(self, *, remote_path: str, cwd: str | None = None) -> bytes: ...
-
-
 class RuntimeLease(Protocol):
     """Invocation-local data-plane access to one persistent Binding."""
 
@@ -83,7 +39,8 @@ class RuntimeLease(Protocol):
     def commands(self) -> ShellCommandProtocol: ...
 
     @property
-    def files(self) -> FileSystem: ...
+    def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,11 +76,14 @@ class ExecutionBindingBackend(Protocol):
     async def create_binding(self, spec: ExecutionBindingCreateSpec) -> ExecutionBindingAllocation:
         """Materialize a mutable Home and make the requested Workspace ready.
 
-        With a non-null ``home_snapshot_ref``, implementations must initialize
-        the Home from that exact immutable snapshot and must fail rather than
-        fall back when it is unavailable. With ``None``, implementations must
-        create an independent mutable Home from their deployment default without
-        implicitly creating an immutable snapshot.
+        With a non-null ``home_snapshot_ref``, snapshot-capable implementations
+        must initialize the Home from that exact immutable snapshot and must
+        fail rather than fall back when it is unavailable. An implementation
+        without snapshot capability — one whose ``HomeSnapshotBackend`` reports
+        unsupported — ignores the ref and materializes image-fresh. With
+        ``None``, implementations must create an independent mutable Home from
+        their deployment default without implicitly creating an immutable
+        snapshot.
 
         Implementations must return stable opaque refs only after Home and
         Workspace are usable. With an ``existing_workspace_ref``, they must
@@ -170,13 +130,17 @@ class ExecutionBindingBackend(Protocol):
 class HomeSnapshotBackend(Protocol):
     """Manage immutable backend-native Home resources."""
 
-    async def create_from_runtime(self, *, spec: HomeSnapshotCreateSpec, source: RuntimeLease) -> str:
+    async def create_from_runtime(self, *, spec: HomeSnapshotCreateSpec, source: RuntimeLease) -> str | None:
         """Capture the source lease's current Home as a new immutable snapshot.
 
         Implementations must not mutate or release ``source``. Workspace content
         is not logically part of a Home Snapshot; if a provider can only snapshot
         a coupled runtime, later materialization must prevent captured Workspace
         state from becoming the new Binding's Workspace.
+
+        Returns the opaque ref of the exact snapshot captured, or ``None`` when
+        the backend cannot snapshot at all — ``None`` means no snapshot exists,
+        never a fallback reference.
         """
         ...
 
@@ -203,14 +167,9 @@ __all__ = [
     "ExecutionBindingBackend",
     "ExecutionBindingCreateSpec",
     "ExecutionBindingDestroySpec",
-    "FileSystem",
     "HomeSnapshotBackend",
     "HomeSnapshotCreateSpec",
     "RuntimeBackendProfile",
     "RuntimeLayout",
     "RuntimeLease",
-    "WorkspaceFileContent",
-    "WorkspaceFileEntry",
-    "WorkspaceListResult",
-    "WorkspaceReadResult",
 ]

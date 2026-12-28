@@ -1,10 +1,10 @@
 #!/usr/bin/env sh
 set -eu
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-project_dir=$(CDPATH= cd -- "$script_dir/../../../.." && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+project_dir=$(CDPATH='' cd -- "$script_dir/../../../.." && pwd)
 container_name="dify-agent-runtime-backend-integration-$$"
-image="${DIFY_AGENT_TEST_LOCAL_SANDBOX_IMAGE:-langgenius/dify-agent-local-sandbox:1.16.0}"
+image="${DIFY_AGENT_TEST_LOCAL_SANDBOX_IMAGE:?set DIFY_AGENT_TEST_LOCAL_SANDBOX_IMAGE to a Local Sandbox image built from the same commit}"
 token="${DIFY_AGENT_TEST_LOCAL_SHELLCTL_AUTH_TOKEN:-runtime-backend-integration}"
 
 cleanup() {
@@ -35,6 +35,6 @@ cd "$project_dir"
 NO_PROXY=127.0.0.1,localhost \
   DIFY_AGENT_TEST_LOCAL_SHELLCTL_ENDPOINT="$endpoint" \
   DIFY_AGENT_TEST_LOCAL_SHELLCTL_AUTH_TOKEN="$token" \
-  pdm run pytest --import-mode=importlib \
-    tests/integration/dify_agent/runtime_backend/test_runtime_backend_lifecycle.py \
+  uv run --project . --extra server python -m pytest --import-mode=importlib \
+    tests/integration/dify_agent/runtime_backend/test_working_environment.py \
     -k local -q -rs "$@"

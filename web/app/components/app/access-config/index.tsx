@@ -1,31 +1,16 @@
-'use client'
-
-import type { ResourceOpenScope } from '@/models/access-control'
-import {
-  ScrollArea,
-  ScrollAreaContent,
-  ScrollAreaScrollbar,
-  ScrollAreaThumb,
-  ScrollAreaViewport,
-} from '@langgenius/dify-ui/scroll-area'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { AccessPolicyMemberBindingRemoval } from '@/app/components/access-rules-editor'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
 import AccessRulesEditor from '@/app/components/access-rules-editor'
-import { useStore } from '@/app/components/app/store'
-import { userProfileIdAtom } from '@/context/account-state'
-import { useLocale } from '@/context/i18n'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { getAccessControlTemplateLanguage } from '@/i18n-config/language'
-import {
-  useAppAccessRules,
-  useAppUserAccessSettings,
-  useRemoveAppAccessPolicyMemberBindings,
-  useUpdateAppOpenScope,
-  useUpdateAppUserAccessSettings,
-} from '@/service/access-control/use-app-access-config'
+import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/app/components/access-rules-editor/constants'
+import { permissionContextAtom } from '@/context/permission-state'
+import { getAccessControlTemplateLanguage } from '@/i18n/language'
+import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { getAppACLCapabilities } from '@/utils/permission'
 
 type AppAccessConfigPageProps = {
@@ -34,128 +19,225 @@ type AppAccessConfigPageProps = {
 
 type AppAccessConfigContentProps = {
   appId: string
-  maintainerId?: string | null
+  maintainerId: AppDetailWithSite['maintainer']
 }
 
 const AppAccessConfigContent = ({ appId, maintainerId }: AppAccessConfigContentProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['permission', 'navigation'])
   const locale = useLocale()
   const language = useMemo(() => getAccessControlTemplateLanguage(locale), [locale])
-  const { data: appAccessRulesResponse, isLoading: isLoadingAppAccessRules } = useAppAccessRules(
-    appId,
-    language,
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState<number>(RESOURCE_ACCESS_SETTINGS_PAGE_SIZE)
+  const resource = consoleQuery.workspaces.current.rbac.apps.byAppId
+  const params = { app_id: appId }
+  const { data: appAccessRulesResponse, isLoading: isLoadingAppAccessRules } = useQuery(
+    resource.accessPolicy.get.queryOptions({ input: { params, query: { language } } }),
   )
-  const { data: appUserAccessSettingsResponse, isLoading: isLoadingAppUserAccessSettings } =
-    useAppUserAccessSettings(appId, language)
-  const { mutate: updateAppOpenScope, isPending: isUpdatingAppOpenScope } =
-    useUpdateAppOpenScope(appId)
-  const { mutate: updateAppUserAccessSettings } = useUpdateAppUserAccessSettings(appId)
-  const { mutate: removeAppAccessPolicyMemberBindings } =
-    useRemoveAppAccessPolicyMemberBindings(appId)
-  const [optimisticOpenScope, setOptimisticOpenScope] = useState<ResourceOpenScope | null>(null)
+  const {
+    data: appUserAccessSettingsResponse,
+    isLoading: isLoadingAppUserAccessSettings,
+    isPlaceholderData: isChangingAppUserAccessSettingsPage,
+  } = useQuery(
+    resource.userAccessPolicies.get.queryOptions({
+      input: { params, query: { language, limit: pageSize, page: currentPage, reverse: false } },
+      placeholderData: keepPreviousDataForKey(
+        resource.userAccessPolicies.get.key({ input: { params }, type: 'query' }),
+      ),
+    }),
+  )
+  const { data: appResourceWhitelist } = useQuery(
+    resource.whitelist.get.queryOptions({ input: { params } }),
+  )
+  const { data: appResourceWhitelistConfig } = useQuery(
+    resource.whitelistConfig.get.queryOptions({ input: { params } }),
+  )
+  const {
+    mutate: updateAppAutomaticIncludeWorkspaceMembers,
+    isPending: isUpdatingAppAutomaticIncludeWorkspaceMembers,
+  } = useMutation(resource.whitelist.put.mutationOptions())
+  const { mutate: updateAppUserAccessSettings } = useMutation(
+    resource.users.byTargetAccountId.accessPolicies.put.mutationOptions(),
+  )
+  const {
+    mutate: removeAppAccessPolicyMemberBinding,
+    mutateAsync: removeAppAccessPolicyMemberBindingAsync,
+  } = useMutation(resource.accessPolicies.byPolicyId.memberBindings.delete.mutationOptions())
+  const [
+    optimisticAutomaticIncludeWorkspaceMembers,
+    setOptimisticAutomaticIncludeWorkspaceMembers,
+  ] = useState<boolean | null>(null)
   const [updatingAccountId, setUpdatingAccountId] = useState<string | null>(null)
 
   const appAccessRules = appAccessRulesResponse?.items || []
-  const appUserAccessSettings = appUserAccessSettingsResponse?.data || []
-  const openScope = optimisticOpenScope || appUserAccessSettingsResponse?.scope
+  const appUserAccessSettings = appUserAccessSettingsResponse?.data ?? []
+  const appUserAccessSettingsPagination = appUserAccessSettingsResponse?.pagination
+  const isLoadingEmptyPage =
+    appUserAccessSettings.length === 0 &&
+    (isChangingAppUserAccessSettingsPage ||
+      (currentPage > 1 &&
+        currentPage > (appUserAccessSettingsPagination?.total_pages ?? currentPage)))
+  const automaticIncludeWorkspaceMembers =
+    optimisticAutomaticIncludeWorkspaceMembers ??
+    appResourceWhitelistConfig?.automatic_include_workspace_members
 
-  const handleOpenScopeChange = useCallback(
-    (nextOpenScope: ResourceOpenScope) => {
-      if (nextOpenScope === openScope) return
+  const handleAutomaticIncludeWorkspaceMembersChange = (nextValue: boolean) => {
+    if (nextValue === automaticIncludeWorkspaceMembers) return
 
-      const previousOptimisticOpenScope = optimisticOpenScope
-      setOptimisticOpenScope(nextOpenScope)
-      updateAppOpenScope(nextOpenScope, {
-        onError: () => setOptimisticOpenScope(previousOptimisticOpenScope),
-      })
-    },
-    [openScope, optimisticOpenScope, updateAppOpenScope],
-  )
+    if (!nextValue) setCurrentPage(1)
+    setOptimisticAutomaticIncludeWorkspaceMembers(nextValue)
+    updateAppAutomaticIncludeWorkspaceMembers(
+      {
+        params: { app_id: appId },
+        body: { automatic_include_workspace_members: nextValue },
+      },
+      {
+        onError: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
+        onSuccess: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
+      },
+    )
+  }
 
-  const handleUserAccessPoliciesChange = useCallback(
-    (accountId: string, accessPolicyIds: string[]) => {
-      setUpdatingAccountId(accountId)
-      updateAppUserAccessSettings(
-        { accountId, accessPolicyIds },
-        { onSettled: () => setUpdatingAccountId(null) },
-      )
-    },
-    [updateAppUserAccessSettings],
-  )
+  const handleUserAccessPoliciesChange = (accountId: string, accessPolicyIds: string[]) => {
+    setUpdatingAccountId(accountId)
+    updateAppUserAccessSettings(
+      {
+        params: { app_id: appId, target_account_id: accountId },
+        body: { access_policy_ids: accessPolicyIds },
+      },
+      { onSettled: () => setUpdatingAccountId(null) },
+    )
+  }
 
-  const handleRemoveAccessPolicyMemberBinding = useCallback(
-    (accountId: string, accessPolicyId: string) => {
-      setUpdatingAccountId(accountId)
-      removeAppAccessPolicyMemberBindings(
-        { accessPolicyId, accountIds: [accountId] },
-        { onSettled: () => setUpdatingAccountId(null) },
-      )
-    },
-    [removeAppAccessPolicyMemberBindings],
-  )
+  const handleAddAccessSubject = (accountId: string, accessPolicyIds: string[]) => {
+    if (automaticIncludeWorkspaceMembers) return
+
+    const existingAccountCount =
+      appUserAccessSettingsPagination?.total_count ?? appResourceWhitelist?.account_ids?.length ?? 0
+    const lastPageAfterAdd = Math.max(Math.ceil((existingAccountCount + 1) / pageSize), 1)
+
+    setUpdatingAccountId(accountId)
+    updateAppUserAccessSettings(
+      {
+        params: { app_id: appId, target_account_id: accountId },
+        body: { access_policy_ids: accessPolicyIds },
+      },
+      {
+        onSuccess: () => setCurrentPage(lastPageAfterAdd),
+        onSettled: () => setUpdatingAccountId(null),
+      },
+    )
+  }
+
+  const handlePageSizeChange = (nextPageSize: number) => {
+    setCurrentPage(1)
+    setPageSize(nextPageSize)
+  }
+
+  const handleRemoveAccessPolicyMemberBinding = (accountId: string, accessPolicyId: string) => {
+    if (automaticIncludeWorkspaceMembers) return
+
+    const shouldReturnToPreviousPage =
+      currentPage > 1 &&
+      currentPage === appUserAccessSettingsPagination?.total_pages &&
+      appUserAccessSettings.length === 1
+
+    setUpdatingAccountId(accountId)
+    removeAppAccessPolicyMemberBinding(
+      {
+        params: { app_id: appId, policy_id: accessPolicyId },
+        body: { account_ids: [accountId] },
+      },
+      {
+        onSuccess: () => {
+          if (shouldReturnToPreviousPage) {
+            setCurrentPage((page) => (page === currentPage ? page - 1 : page))
+          }
+        },
+        onSettled: () => setUpdatingAccountId(null),
+      },
+    )
+  }
+
+  const handleBatchRemoveAccessPolicyMemberBindings = async (
+    removals: AccessPolicyMemberBindingRemoval[],
+  ) => {
+    if (automaticIncludeWorkspaceMembers) return
+
+    const removedAccountCount = removals.reduce(
+      (count, removal) => count + removal.accountIds.length,
+      0,
+    )
+    const shouldReturnToPreviousPage =
+      currentPage > 1 &&
+      currentPage === appUserAccessSettingsPagination?.total_pages &&
+      removedAccountCount >= appUserAccessSettings.length
+
+    await Promise.all(
+      removals.map(({ accessPolicyId, accountIds }) =>
+        removeAppAccessPolicyMemberBindingAsync({
+          params: { app_id: appId, policy_id: accessPolicyId },
+          body: { account_ids: accountIds },
+        }),
+      ),
+    )
+    if (shouldReturnToPreviousPage) {
+      setCurrentPage((page) => (page === currentPage ? page - 1 : page))
+    }
+  }
 
   return (
-    <ScrollArea className="h-full bg-background-default-subtle">
-      <ScrollAreaViewport className="overscroll-contain">
-        <ScrollAreaContent>
-          <header className="flex min-h-15.5 flex-col justify-center px-6 py-3">
-            <h1 className="system-xl-semibold text-text-primary">
-              {t(($) => $['settings.resourceAccess'], { ns: 'common' })}
-            </h1>
-            <p className="mt-0.5 system-sm-regular text-text-tertiary">
-              {t(($) => $['accessRule.appDescription'], { ns: 'permission' })}
-            </p>
-          </header>
-          <main className="w-full px-6 pt-8 pb-10">
-            <AccessRulesEditor
-              className="w-full max-w-200"
-              rules={appAccessRules}
-              userAccessSettings={appUserAccessSettings}
-              isLoadingRules={isLoadingAppAccessRules}
-              isLoadingUserAccessSettings={isLoadingAppUserAccessSettings}
-              openScope={openScope}
-              isUpdatingOpenScope={isLoadingAppUserAccessSettings || isUpdatingAppOpenScope}
-              updatingAccountId={updatingAccountId}
-              maintainerId={maintainerId}
-              onOpenScopeChange={handleOpenScopeChange}
-              onUserAccessPoliciesChange={handleUserAccessPoliciesChange}
-              onRemoveAccessPolicyMemberBinding={handleRemoveAccessPolicyMemberBinding}
-              onAddAccessSubject={handleUserAccessPoliciesChange}
-            />
-          </main>
-        </ScrollAreaContent>
-      </ScrollAreaViewport>
-      <ScrollAreaScrollbar>
-        <ScrollAreaThumb />
-      </ScrollAreaScrollbar>
-    </ScrollArea>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background-default-subtle">
+      <header className="flex min-h-15.5 shrink-0 flex-col justify-center px-6 py-3">
+        <h1 className="system-xl-semibold text-text-primary">
+          {t(($) => $['settings.resourceAccess'], { ns: 'navigation' })}
+        </h1>
+        <p className="mt-0.5 system-sm-regular text-text-tertiary">
+          {t(($) => $['accessRule.appDescription'], { ns: 'permission' })}
+        </p>
+      </header>
+      <div className="flex min-h-0 w-full max-w-240 flex-1 flex-col px-6 pt-8 pb-10 sm:ps-12.5 sm:pe-20">
+        <AccessRulesEditor
+          className="min-h-0 w-full flex-1"
+          rules={appAccessRules}
+          userAccessSettings={appUserAccessSettings}
+          isLoadingRules={isLoadingAppAccessRules}
+          isLoadingUserAccessSettings={isLoadingAppUserAccessSettings || isLoadingEmptyPage}
+          automaticIncludeWorkspaceMembers={automaticIncludeWorkspaceMembers}
+          isUpdatingAutomaticIncludeWorkspaceMembers={isUpdatingAppAutomaticIncludeWorkspaceMembers}
+          existingAccountIds={appResourceWhitelist?.account_ids}
+          currentPage={appUserAccessSettingsPagination?.current_page ?? currentPage}
+          pageSize={pageSize}
+          totalCount={appUserAccessSettingsPagination?.total_count}
+          totalPages={appUserAccessSettingsPagination?.total_pages ?? 0}
+          isChangingPage={isChangingAppUserAccessSettingsPage}
+          updatingAccountId={updatingAccountId}
+          maintainerId={maintainerId}
+          onAutomaticIncludeWorkspaceMembersChange={handleAutomaticIncludeWorkspaceMembersChange}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={handlePageSizeChange}
+          onUserAccessPoliciesChange={handleUserAccessPoliciesChange}
+          onRemoveAccessPolicyMemberBinding={handleRemoveAccessPolicyMemberBinding}
+          onBatchRemoveAccessPolicyMemberBindings={handleBatchRemoveAccessPolicyMemberBindings}
+          onAddAccessSubject={handleAddAccessSubject}
+        />
+      </div>
+    </div>
   )
 }
 
 const AppAccessConfigPage = ({ appId }: AppAccessConfigPageProps) => {
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const currentUserId = useAtomValue(userProfileIdAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const appDetail = useStore((state) => state.appDetail)
+  const { data: appDetail } = useSuspenseQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({
+      input: { params: { app_id: appId } },
+    }),
+  )
+  const permissionContext = useAtomValue(permissionContextAtom)
   const appACLCapabilities = useMemo(
-    () =>
-      getAppACLCapabilities(appDetail?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: appDetail?.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      }),
-    [
-      appDetail?.maintainer,
-      appDetail?.permission_keys,
-      currentUserId,
-      isRbacEnabled,
-      workspacePermissionKeys,
-    ],
+    () => getAppACLCapabilities(appDetail, permissionContext),
+    [appDetail, permissionContext],
   )
 
-  if (!appDetail || appDetail.id !== appId || !appACLCapabilities.canAccessConfig) return null
+  if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return null
 
   return <AppAccessConfigContent appId={appId} maintainerId={appDetail.maintainer} />
 }

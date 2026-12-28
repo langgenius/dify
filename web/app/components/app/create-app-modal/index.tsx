@@ -1,97 +1,119 @@
-'use client'
-
-import type { Hotkey } from '@tanstack/react-hotkeys'
-import type { AppIconSelection } from '../../base/app-icon-picker'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
+import type { HotkeyChord } from '@tanstack/react-hotkeys'
+import type { AppType } from '@/app/components/apps/app-type'
+import type { IconPickerValue } from '@/app/components/base/icon-picker'
+import { zPostAppsBody } from '@dify/contracts/api/console/apps/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogClose } from '@langgenius/dify-ui/dialog'
+import { Field } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
+import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { toast } from '@langgenius/dify-ui/toast'
-import { RiArrowRightLine, RiArrowRightSLine, RiExchange2Fill } from '@remixicon/react'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSetNeedRefreshAppList } from '@/app/components/apps/storage'
-import AppIcon from '@/app/components/base/app-icon'
-import Divider from '@/app/components/base/divider'
-import {
-  BubbleTextMod,
-  ChatBot,
-  ListSparkle,
-  Logic,
-} from '@/app/components/base/icons/src/vender/solid/communication'
+import { useNavigate } from 'react-router'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
-import { userProfileIdAtom } from '@/context/account-state'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { useProviderContext } from '@/context/provider-context'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import useTheme from '@/hooks/use-theme'
-import { useRouter } from '@/next/navigation'
-import { createApp } from '@/service/apps'
-import { useInvalidateAppList } from '@/service/use-apps'
-import { AppModeEnum } from '@/types/app'
-import { getRedirection } from '@/utils/app-redirection'
+import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
+import { toast } from '@/app/notifications'
+import { permissionContextAtom } from '@/context/permission-state'
+import { CreateAppDialogShell } from '@/features/app-creation/dialog-shell'
+import { useResolvedTheme } from '@/features/theme/hooks'
+import { consoleQuery } from '@/service/console'
+import { getRedirectionPath } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
+import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
-import AppIconPicker from '../../base/app-icon-picker'
-import { CreateAppDialogShell } from '../create-app-dialog-shell'
 
 type CreateAppProps = {
-  onSuccess: () => void
-  onClose: () => void
   onCreateFromTemplate?: () => void
-  defaultAppMode?: AppModeEnum
+  defaultAppMode?: AppType
 }
 
-const CREATE_APP_HOTKEY = 'Mod+Enter' satisfies Hotkey
-
-const shouldExpandBeginnerAppTypes = (appMode?: AppModeEnum) => {
-  return (
-    appMode === AppModeEnum.CHAT ||
-    appMode === AppModeEnum.AGENT_CHAT ||
-    appMode === AppModeEnum.COMPLETION
-  )
+type CreateAppInnerProps = CreateAppProps & {
+  onCreatingChange?: (creating: boolean) => void
 }
 
-function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
-  const { t } = useTranslation()
-  const { push } = useRouter()
+const CREATE_APP_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
-  const [appMode, setAppMode] = useState<AppModeEnum>(defaultAppMode || AppModeEnum.ADVANCED_CHAT)
-  const [appIcon, setAppIcon] = useState<AppIconSelection>({
+const shouldExpandBeginnerAppTypes = (appMode?: AppType) => {
+  return appMode === 'chat' || appMode === 'agent-chat' || appMode === 'completion'
+}
+
+function CreateApp({
+  onCreateFromTemplate,
+  defaultAppMode,
+  onCreatingChange,
+}: CreateAppInnerProps) {
+  const formatForDisplay = useFormatForDisplay()
+  const { t } = useTranslation(['app'])
+  const navigate = useNavigate()
+  const descriptionInputId = useId()
+  const contentRef = useRef<HTMLDivElement>(null)
+
+  const [appMode, setAppMode] = useState<AppType>(defaultAppMode || 'advanced-chat')
+  const [appIcon, setAppIcon] = useState<IconPickerValue>({
     type: 'emoji',
     icon: '🤖',
     background: '#FFEAD5',
   })
-  const [showAppIconPicker, setShowAppIconPicker] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [isAppTypeExpanded, setIsAppTypeExpanded] = useState(() =>
     shouldExpandBeginnerAppTypes(defaultAppMode),
   )
 
-  const { plan, enableBilling } = useProviderContext()
-  const isAppsFull = enableBilling && plan.usage.buildApps >= plan.total.buildApps
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const currentUserId = useAtomValue(userProfileIdAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
-  const invalidateAppList = useInvalidateAppList()
+  const { data: appQuota } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      select: (data) => getCountQuota(data.apps),
+    }),
+  )
+  const isAppQuotaUnavailable = appQuota === undefined
+  const isAppsFull = appQuota !== undefined && isQuotaReached(appQuota)
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const canCreateApp = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'app.create_and_management',
+  )
+  const { mutateAsync: createApp } = useMutation(
+    consoleQuery.apps.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const creatingRef = useRef(false)
+  const mountedRef = useRef(true)
+  const onCreatingChangeRef = useRef(onCreatingChange)
+  const [isCreating, setIsCreating] = useState(false)
 
-  const isCreatingRef = useRef(false)
+  useEffect(() => {
+    onCreatingChangeRef.current = onCreatingChange
+  }, [onCreatingChange])
 
-  const setNeedRefresh = useSetNeedRefreshAppList()
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      onCreatingChangeRef.current?.(false)
+    }
+  }, [])
 
   const onCreate = useCallback(async () => {
-    if (!canCreateApp) return
+    if (isAppQuotaUnavailable || isAppsFull || !canCreateApp) return
 
     if (!appMode) {
+      toast.error(t(($) => $['newApp.appTypeRequired'], { ns: 'app' }))
+      return
+    }
+    const appModeResult = zPostAppsBody.shape.mode.safeParse(appMode)
+    if (!appModeResult.success) {
       toast.error(t(($) => $['newApp.appTypeRequired'], { ns: 'app' }))
       return
     }
@@ -99,74 +121,88 @@ function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }:
       toast.error(t(($) => $['newApp.nameNotEmpty'], { ns: 'app' }))
       return
     }
-    if (isCreatingRef.current) return
-    isCreatingRef.current = true
+    if (creatingRef.current) return
+    creatingRef.current = true
+    setIsCreating(true)
+    onCreatingChangeRef.current?.(true)
     try {
       const app = await createApp({
-        name,
-        description,
-        icon_type: appIcon.type,
-        icon: appIcon.type === 'emoji' ? appIcon.icon : appIcon.fileId,
-        icon_background: appIcon.type === 'emoji' ? appIcon.background : undefined,
-        mode: appMode,
+        body: {
+          name,
+          description,
+          icon_type: appIcon.type,
+          icon: appIcon.type === 'emoji' ? appIcon.icon : appIcon.fileId,
+          icon_background: appIcon.type === 'emoji' ? appIcon.background : undefined,
+          mode: appModeResult.data,
+        },
       })
 
       try {
-        await trackCreateApp({ source: 'studio_blank', appMode: app.mode })
+        await trackCreateApp({ source: 'studio_blank', appMode })
       } catch {
         // Analytics should not turn a successful app creation into a failed flow.
       }
 
-      toast.success(t(($) => $['newApp.appCreated'], { ns: 'app' }))
-      onSuccess()
-      onClose()
-      setNeedRefresh('1')
-      invalidateAppList()
-      getRedirection(app, push, {
-        currentUserId,
-        resourceMaintainer: app.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      })
+      // Keep the dialog open until the new app replaces this page; closing first
+      // shows the list underneath while the new app loads.
+      void navigate(getRedirectionPath(app, permissionContext))
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['newApp.appCreateFailed'], { ns: 'app' }),
-      )
+      // Only a failure re-enables the form; after success it stays busy so it cannot submit twice.
+      creatingRef.current = false
+      onCreatingChangeRef.current?.(false)
+      if (!mountedRef.current) return
+      setIsCreating(false)
+      toast.error(getErrorMessage(error) ?? t(($) => $['newApp.appCreateFailed'], { ns: 'app' }))
     }
-    isCreatingRef.current = false
   }, [
+    isAppQuotaUnavailable,
+    isAppsFull,
     canCreateApp,
-    currentUserId,
     name,
     t,
     appMode,
     appIcon,
     description,
-    onSuccess,
-    onClose,
-    push,
-    workspacePermissionKeys,
-    isRbacEnabled,
-    setNeedRefresh,
-    invalidateAppList,
+    navigate,
+    permissionContext,
+    createApp,
   ])
 
-  const { run: handleCreateApp } = useDebounceFn(onCreate, { wait: 300 })
+  const onCreateRef = useRef(onCreate)
+  useEffect(() => {
+    onCreateRef.current = onCreate
+  }, [onCreate])
+
+  const createAppTimeout = useTimeout()
+  const handleCreateApp = () => {
+    createAppTimeout.start(300, () => {
+      void onCreateRef.current()
+    })
+  }
+  const createDisabled = isAppQuotaUnavailable || isAppsFull || !canCreateApp || !name.trim()
   useHotkey(
     CREATE_APP_HOTKEY,
-    () => {
-      if (isAppsFull || !canCreateApp) return
+    (event) => {
+      if (event.defaultPrevented || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.repeat) return
       handleCreateApp()
     },
     {
+      target: contentRef,
+      enabled: !createDisabled && !isCreating,
       ignoreInputs: false,
+      preventDefault: false,
+      stopPropagation: false,
     },
   )
   return (
     <>
-      <div className="flex h-full justify-center overflow-x-hidden overflow-y-auto">
+      <div
+        ref={contentRef}
+        className="flex h-full justify-center overflow-x-hidden overflow-y-auto"
+      >
         <div className="flex flex-1 shrink-0 justify-end">
           <div className="px-10">
             <div className="h-6 w-full 2xl:h-34.75" />
@@ -184,29 +220,35 @@ function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }:
               <div>
                 <div className="flex flex-row gap-2">
                   <AppTypeCard
-                    active={appMode === AppModeEnum.WORKFLOW}
+                    active={appMode === 'workflow'}
                     title={t(($) => $['types.workflow'], { ns: 'app' })}
                     description={t(($) => $['newApp.workflowShortDescription'], { ns: 'app' })}
                     icon={
                       <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-indigo-solid">
-                        <RiExchange2Fill className="size-4 text-components-avatar-shape-fill-stop-100" />
+                        <span
+                          aria-hidden
+                          className="i-ri-exchange-2-fill size-4 text-components-avatar-shape-fill-stop-100"
+                        />
                       </div>
                     }
                     onClick={() => {
-                      setAppMode(AppModeEnum.WORKFLOW)
+                      setAppMode('workflow')
                     }}
                   />
                   <AppTypeCard
-                    active={appMode === AppModeEnum.ADVANCED_CHAT}
+                    active={appMode === 'advanced-chat'}
                     title={t(($) => $['types.advanced'], { ns: 'app' })}
                     description={t(($) => $['newApp.advancedShortDescription'], { ns: 'app' })}
                     icon={
                       <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-blue-light-solid">
-                        <BubbleTextMod className="size-4 text-components-avatar-shape-fill-stop-100" />
+                        <span
+                          aria-hidden
+                          className="i-custom-vender-solid-communication-bubble-text-mod size-4 text-components-avatar-shape-fill-stop-100"
+                        />
                       </div>
                     }
                     onClick={() => {
-                      setAppMode(AppModeEnum.ADVANCED_CHAT)
+                      setAppMode('advanced-chat')
                     }}
                   />
                 </div>
@@ -215,115 +257,110 @@ function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }:
                 <div className="mb-2 flex items-center">
                   <button
                     type="button"
-                    className="flex cursor-pointer items-center border-0 bg-transparent p-0 text-left focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                    className="flex items-center border-0 bg-transparent p-0 text-start focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                     onClick={() => setIsAppTypeExpanded(!isAppTypeExpanded)}
                   >
                     <span className="system-2xs-medium-uppercase text-text-tertiary">
                       {t(($) => $['newApp.forBeginners'], { ns: 'app' })}
                     </span>
-                    <RiArrowRightSLine
-                      className={`ml-1 size-4 text-text-tertiary transition-transform ${isAppTypeExpanded ? 'rotate-90' : ''}`}
-                      aria-hidden="true"
+                    <span
+                      aria-hidden
+                      className={`ms-1 i-ri-arrow-right-s-line size-4 text-text-tertiary transition-transform ${isAppTypeExpanded ? 'rotate-90' : ''}`}
                     />
                   </button>
                 </div>
                 {isAppTypeExpanded && (
                   <div className="flex flex-row gap-2">
                     <AppTypeCard
-                      active={appMode === AppModeEnum.CHAT}
+                      active={appMode === 'chat'}
                       title={t(($) => $['types.chatbot'], { ns: 'app' })}
                       description={t(($) => $['newApp.chatbotShortDescription'], { ns: 'app' })}
                       icon={
                         <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-blue-solid">
-                          <ChatBot className="size-4 text-components-avatar-shape-fill-stop-100" />
+                          <span
+                            aria-hidden
+                            className="i-custom-vender-solid-communication-chat-bot size-4 text-components-avatar-shape-fill-stop-100"
+                          />
                         </div>
                       }
                       onClick={() => {
-                        setAppMode(AppModeEnum.CHAT)
+                        setAppMode('chat')
                       }}
                     />
                     <AppTypeCard
-                      active={appMode === AppModeEnum.AGENT_CHAT}
+                      active={appMode === 'agent-chat'}
                       title={t(($) => $['types.agent'], { ns: 'app' })}
                       description={t(($) => $['newApp.agentShortDescription'], { ns: 'app' })}
                       icon={
                         <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-violet-solid">
-                          <Logic className="size-4 text-components-avatar-shape-fill-stop-100" />
+                          <span
+                            aria-hidden
+                            className="i-custom-vender-solid-communication-logic size-4 text-components-avatar-shape-fill-stop-100"
+                          />
                         </div>
                       }
                       onClick={() => {
-                        setAppMode(AppModeEnum.AGENT_CHAT)
+                        setAppMode('agent-chat')
                       }}
                     />
                     <AppTypeCard
-                      active={appMode === AppModeEnum.COMPLETION}
+                      active={appMode === 'completion'}
                       title={t(($) => $['newApp.completeApp'], { ns: 'app' })}
                       description={t(($) => $['newApp.completionShortDescription'], { ns: 'app' })}
                       icon={
                         <div className="flex size-6 items-center justify-center rounded-md bg-components-icon-bg-teal-solid">
-                          <ListSparkle className="size-4 text-components-avatar-shape-fill-stop-100" />
+                          <span
+                            aria-hidden
+                            className="i-custom-vender-solid-communication-list-sparkle size-4 text-components-avatar-shape-fill-stop-100"
+                          />
                         </div>
                       }
                       onClick={() => {
-                        setAppMode(AppModeEnum.COMPLETION)
+                        setAppMode('completion')
                       }}
                     />
                   </div>
                 )}
               </div>
-              <Divider style={{ margin: 0 }} />
-              <div className="flex items-center space-x-3">
+              <Separator />
+              <Fieldset className="flex items-center space-x-3">
                 <div className="flex-1">
-                  <div className="mb-1 flex h-6 items-center">
-                    <label className="system-sm-semibold text-text-secondary">
-                      {t(($) => $['newApp.captionName'], { ns: 'app' })}
-                    </label>
-                  </div>
-                  <Input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t(($) => $['newApp.appNamePlaceholder'], { ns: 'app' }) || ''}
-                  />
+                  <FieldsetLegend className="mb-1 flex h-6 items-center system-sm-semibold">
+                    {t(($) => $['newApp.captionName'], { ns: 'app' })}
+                  </FieldsetLegend>
+                  <Field name="name">
+                    <Input
+                      aria-label={t(($) => $['newApp.name'], { ns: 'app' })}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={t(($) => $['newApp.appNamePlaceholder'], { ns: 'app' })}
+                    />
+                  </Field>
                 </div>
-                <AppIcon
-                  iconType={appIcon.type}
-                  icon={appIcon.type === 'emoji' ? appIcon.icon : appIcon.fileId}
-                  background={appIcon.type === 'emoji' ? appIcon.background : undefined}
-                  imageUrl={appIcon.type === 'image' ? appIcon.url : undefined}
-                  size="xxl"
-                  className="cursor-pointer rounded-2xl"
-                  onClick={() => {
-                    setShowAppIconPicker(true)
-                  }}
-                />
-                {showAppIconPicker && (
-                  <AppIconPicker
-                    open={showAppIconPicker}
-                    initialEmoji={
-                      appIcon.type === 'emoji'
-                        ? { icon: appIcon.icon, background: appIcon.background }
-                        : undefined
-                    }
-                    onOpenChange={setShowAppIconPicker}
-                    onSelect={(payload) => {
-                      setAppIcon(payload)
-                    }}
+                <IconPicker value={appIcon} onValueChange={setAppIcon}>
+                  <IconPickerTrigger
+                    size="2xl"
+                    aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
                   />
-                )}
-              </div>
+                  <IconPickerContent />
+                </IconPicker>
+              </Fieldset>
               <div>
                 <div className="mb-1 flex h-6 items-center">
-                  <label className="system-sm-semibold text-text-secondary">
+                  <label
+                    htmlFor={descriptionInputId}
+                    className="system-sm-semibold text-text-secondary"
+                  >
                     {t(($) => $['newApp.captionDescription'], { ns: 'app' })}
                   </label>
-                  <span className="ml-1 system-xs-regular text-text-tertiary">
+                  <span className="ms-1 system-xs-regular text-text-tertiary">
                     ({t(($) => $['newApp.optional'], { ns: 'app' })})
                   </span>
                 </div>
                 <Textarea
-                  aria-label={t(($) => $['newApp.captionDescription'], { ns: 'app' })}
+                  id={descriptionInputId}
                   className="resize-none"
-                  placeholder={t(($) => $['newApp.appDescriptionPlaceholder'], { ns: 'app' }) || ''}
+                  placeholder={t(($) => $['newApp.appDescriptionPlaceholder'], { ns: 'app' })}
                   value={description}
                   onValueChange={(value) => setDescription(value)}
                 />
@@ -333,27 +370,30 @@ function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }:
             <div className="flex items-center justify-between pt-5 pb-10">
               <button
                 type="button"
-                className="flex cursor-pointer items-center gap-1 border-none bg-transparent p-0 text-left system-xs-regular text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                disabled={isCreating}
+                className="flex items-center gap-1 border-none bg-transparent p-0 text-start system-xs-regular text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                 onClick={onCreateFromTemplate}
               >
                 <span>{t(($) => $['newApp.noIdeaTip'], { ns: 'app' })}</span>
                 <div className="p-px">
-                  <RiArrowRightLine className="size-3.5" aria-hidden="true" />
+                  <span aria-hidden className="i-ri-arrow-right-line size-3.5" />
                 </div>
               </button>
               <div className="flex gap-2">
-                <Button onClick={onClose}>{t(($) => $['newApp.Cancel'], { ns: 'app' })}</Button>
+                <DialogClose disabled={isCreating} render={<Button />}>
+                  {t(($) => $['newApp.Cancel'], { ns: 'app' })}
+                </DialogClose>
                 <Button
-                  disabled={!canCreateApp || isAppsFull || !name}
-
+                  disabled={createDisabled}
+                  loading={isCreating}
                   variant="primary"
                   onClick={handleCreateApp}
                 >
                   <span>{t(($) => $['newApp.Create'], { ns: 'app' })}</span>
                   <KbdGroup>
-                    {CREATE_APP_HOTKEY.split('+').map((key) => (
+                    {formatForDisplay(CREATE_APP_HOTKEY, { parts: true }).map((key) => (
                       <Kbd key={key} color="white">
-                        {formatForDisplay(key)}
+                        {key}
                       </Kbd>
                     ))}
                   </KbdGroup>
@@ -363,7 +403,7 @@ function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }:
           </div>
         </div>
         <div className="relative flex h-full flex-1 shrink justify-start overflow-hidden">
-          <div className="absolute top-0 right-0 left-0 h-6 border-b border-b-divider-subtle 2xl:h-34.75"></div>
+          <div className="absolute inset-s-0 inset-e-0 top-0 h-6 border-b border-b-divider-subtle 2xl:h-34.75"></div>
           <div className="max-w-190 border-x border-x-divider-subtle">
             <div className="h-6 2xl:h-34.75" />
             <AppPreview mode={appMode} />
@@ -375,20 +415,11 @@ function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }:
                   'repeating-linear-gradient(135deg, transparent, transparent 2px, rgba(16,24,40,0.04) 4px,transparent 3px, transparent 6px)',
               }}
             >
-              <AppScreenShot show={appMode === AppModeEnum.CHAT} mode={AppModeEnum.CHAT} />
-              <AppScreenShot
-                show={appMode === AppModeEnum.ADVANCED_CHAT}
-                mode={AppModeEnum.ADVANCED_CHAT}
-              />
-              <AppScreenShot
-                show={appMode === AppModeEnum.AGENT_CHAT}
-                mode={AppModeEnum.AGENT_CHAT}
-              />
-              <AppScreenShot
-                show={appMode === AppModeEnum.COMPLETION}
-                mode={AppModeEnum.COMPLETION}
-              />
-              <AppScreenShot show={appMode === AppModeEnum.WORKFLOW} mode={AppModeEnum.WORKFLOW} />
+              <AppScreenShot show={appMode === 'chat'} mode={'chat'} />
+              <AppScreenShot show={appMode === 'advanced-chat'} mode={'advanced-chat'} />
+              <AppScreenShot show={appMode === 'agent-chat'} mode={'agent-chat'} />
+              <AppScreenShot show={appMode === 'completion'} mode={'completion'} />
+              <AppScreenShot show={appMode === 'workflow'} mode={'workflow'} />
             </div>
             <div className="absolute inset-x-0 border-b border-b-divider-subtle"></div>
           </div>
@@ -397,30 +428,35 @@ function CreateApp({ onClose, onSuccess, onCreateFromTemplate, defaultAppMode }:
     </>
   )
 }
-type CreateAppDialogProps = CreateAppProps & {
-  show: boolean
-}
+type CreateAppDialogProps = CreateAppProps & Pick<DialogProps, 'open' | 'onOpenChange'>
 const CreateAppModal = ({
-  show,
-  onClose,
-  onSuccess,
+  open,
+  onOpenChange,
   onCreateFromTemplate,
   defaultAppMode,
 }: CreateAppDialogProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app'])
+  const creatingRef = useRef(false)
+  const handleCreatingChange = (creating: boolean) => {
+    creatingRef.current = creating
+  }
 
   return (
     <CreateAppDialogShell
-      show={show}
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason !== 'imperative-action' && creatingRef.current) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(nextOpen, details)
+      }}
       title={t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
-      contentClassName="overflow-visible"
-      onClose={onClose}
     >
       <CreateApp
-        onClose={onClose}
-        onSuccess={onSuccess}
         onCreateFromTemplate={onCreateFromTemplate}
         defaultAppMode={defaultAppMode}
+        onCreatingChange={handleCreatingChange}
       />
     </CreateAppDialogShell>
   )
@@ -440,7 +476,7 @@ function AppTypeCard({ icon, title, description, active, onClick }: AppTypeCardP
     <button
       type="button"
       className={cn(
-        'relative box-content h-21 w-47.75 cursor-pointer rounded-xl border-[0.5px] border-components-option-card-option-border bg-components-panel-on-panel-item-bg p-3 text-left shadow-xs outline-hidden hover:shadow-md focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'relative box-content h-21 w-47.75 rounded-xl border-[0.5px] border-components-option-card-option-border bg-components-panel-on-panel-item-bg p-3 text-start shadow-xs outline-hidden hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         active
           ? 'shadow-md outline-[1.5px] outline-components-option-card-option-selected-border outline-solid'
           : '',
@@ -456,31 +492,31 @@ function AppTypeCard({ icon, title, description, active, onClick }: AppTypeCardP
   )
 }
 
-function AppPreview({ mode }: { mode: AppModeEnum }) {
-  const { t } = useTranslation()
+function AppPreview({ mode }: { mode: AppType }) {
+  const { t } = useTranslation(['app'])
   const previewInfo = (() => {
     switch (mode) {
-      case AppModeEnum.CHAT:
+      case 'chat':
         return {
           title: t(($) => $['types.chatbot'], { ns: 'app' }),
           description: t(($) => $['newApp.chatbotUserDescription'], { ns: 'app' }),
         }
-      case AppModeEnum.ADVANCED_CHAT:
+      case 'advanced-chat':
         return {
           title: t(($) => $['types.advanced'], { ns: 'app' }),
           description: t(($) => $['newApp.advancedUserDescription'], { ns: 'app' }),
         }
-      case AppModeEnum.AGENT_CHAT:
+      case 'agent-chat':
         return {
           title: t(($) => $['types.agent'], { ns: 'app' }),
           description: t(($) => $['newApp.agentUserDescription'], { ns: 'app' }),
         }
-      case AppModeEnum.COMPLETION:
+      case 'completion':
         return {
           title: t(($) => $['newApp.completeApp'], { ns: 'app' }),
           description: t(($) => $['newApp.completionUserDescription'], { ns: 'app' }),
         }
-      case AppModeEnum.WORKFLOW:
+      case 'workflow':
         return {
           title: t(($) => $['types.workflow'], { ns: 'app' }),
           description: t(($) => $['newApp.workflowUserDescription'], { ns: 'app' }),
@@ -502,14 +538,14 @@ function AppPreview({ mode }: { mode: AppModeEnum }) {
   )
 }
 
-function AppScreenShot({ mode, show }: { mode: AppModeEnum; show: boolean }) {
-  const { theme } = useTheme()
+function AppScreenShot({ mode, show }: { mode: AppType; show: boolean }) {
+  const theme = useResolvedTheme()
   const modeToImageMap = {
-    [AppModeEnum.CHAT]: 'Chatbot',
-    [AppModeEnum.ADVANCED_CHAT]: 'Chatflow',
-    [AppModeEnum.AGENT_CHAT]: 'Agent',
-    [AppModeEnum.COMPLETION]: 'TextGenerator',
-    [AppModeEnum.WORKFLOW]: 'Workflow',
+    chat: 'Chatbot',
+    'advanced-chat': 'Chatflow',
+    'agent-chat': 'Agent',
+    completion: 'TextGenerator',
+    workflow: 'Workflow',
   }
   return (
     <picture>

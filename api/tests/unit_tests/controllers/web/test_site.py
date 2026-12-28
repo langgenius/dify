@@ -1,102 +1,73 @@
-from unittest.mock import MagicMock, patch
+import pytest
+from flask import Blueprint, Flask
+from pytest_mock import MockerFixture
+from werkzeug.exceptions import Forbidden, ServiceUnavailable
 
-from configs import dify_config
+from controllers.common.app_access_error import register_app_access_error_metadata
 from controllers.web import site as site_module
-from extensions.storage.storage_type import StorageType
-from models.model import AppMode, IconType, Site
-from services.feature_service import FeatureModel
+from extensions.ext_application_services import ApplicationServices
+from libs.external_api import ExternalApi
+from models.enums import EndUserType
+from models.model import App, EndUser
+from services.web_app_runtime_query_service import WebAppRuntimeUnavailableError
+from tests.helpers.unit.config_override import apply_config_overrides
+
+_SITE_APP: Flask | None = None
 
 
-def test_app_site_api_returns_legacy_agent_compatible_mode() -> None:
-    app_model = MagicMock()
-    app_model.id = "app-id"
-    app_model.tenant_id = "tenant-id"
-    app_model.tenant = MagicMock(id="tenant-id", status="normal")
-    app_model.mode_compatible_with_agent_with_session.return_value = AppMode.AGENT_CHAT
-    end_user = MagicMock(id="end-user-id")
-    site = MagicMock(spec=Site)
-    response = MagicMock()
-    response.model_dump.return_value = {"mode": AppMode.AGENT_CHAT}
+def _get_site_app() -> Flask:
+    global _SITE_APP
+    if _SITE_APP is None:
+        app = Flask(__name__)
+        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+        bp = Blueprint("site_fixture", __name__, url_prefix="/api")
+        register_app_access_error_metadata(bp, surface="web")
+        api = ExternalApi(bp)
+        api.add_resource(site_module.AppSiteApi, "/site")
+        app.register_blueprint(bp)
+        _SITE_APP = app
+    return _SITE_APP
 
-    with (
-        patch.object(site_module, "db") as mock_db,
-        patch.object(site_module.FeatureService, "get_features", return_value=FeatureModel(can_replace_logo=False)),
-        patch.object(site_module, "_build_site_icon_url", return_value=None),
-        patch.object(site_module.WebAppSiteResponse, "from_app_site", return_value=response) as mock_from_app_site,
-    ):
-        mock_db.session.scalar.return_value = site
-        result = site_module.AppSiteApi().get(app_model, end_user)
 
-    assert result["mode"] == AppMode.AGENT_CHAT
-    app_model.mode_compatible_with_agent_with_session.assert_called_once_with(session=mock_db.session())
-    mock_from_app_site.assert_called_once_with(
-        tenant=app_model.tenant,
-        app_model=app_model,
-        mode=AppMode.AGENT_CHAT,
-        site=site,
-        end_user_id=end_user.id,
-        features=FeatureModel(can_replace_logo=False),
-        can_replace_logo=False,
-        icon_url=None,
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [
+        (WebAppRuntimeUnavailableError("Site not found"), 404),
+        (ServiceUnavailable("dependency unavailable"), 503),
+        (Forbidden("business permission denied"), 403),
+        (RuntimeError("programming bug"), 500),
+    ],
+)
+def test_site_final_response_only_reclassifies_terminal_runtime_failure(
+    failure: Exception,
+    status: int,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    account_application_services: ApplicationServices,
+) -> None:
+    from controllers.web import wraps
+
+    app = _get_site_app()
+    mocker.patch.object(account_application_services.web_app_runtime, "get_bootstrap", side_effect=failure)
+    monkeypatch.setattr(site_module, "application_services", lambda: account_application_services)
+    monkeypatch.setattr(
+        wraps,
+        "decode_jwt_token",
+        lambda: (
+            App(id="fixture-app"),
+            EndUser(id="fixture-user", tenant_id="fixture-tenant", type=EndUserType.BROWSER),
+        ),
     )
-
-
-def test_build_site_icon_url_uses_s3_presigned_url() -> None:
-    site = MagicMock(spec=Site)
-    site.icon_type = IconType.IMAGE
-    site.icon = "11111111-1111-4111-8111-111111111111"
-
-    with (
-        patch.object(dify_config, "EDITION", "CLOUD"),
-        patch.object(dify_config, "STORAGE_TYPE", StorageType.S3),
-        patch.object(site_module, "db") as mock_db,
-        patch.object(site_module, "FileService") as mock_file_service,
-        patch.object(site_module, "build_icon_url") as mock_build_icon_url,
-    ):
-        mock_file_service.return_value.get_file_presigned_url.return_value = (
-            "https://s3.example.com/icon.png?signature=test"
+    apply_config_overrides(monkeypatch, NETWORK_ACCESS_TRUSTED_PROXY_CIDRS="172.18.0.0/16")
+    response = app.test_client().get("/api/site", environ_overrides={"REMOTE_ADDR": "203.0.113.42"})
+    assert response.status_code == status
+    if status == 404:
+        assert (
+            response.data
+            == b'{"client_ip":"203.0.113.42","code":"app_not_found","message":"App not found.","status":404}'
         )
-
-        result = site_module._build_site_icon_url(site=site, tenant_id="tenant-id")
-
-    assert result == "https://s3.example.com/icon.png?signature=test"
-    mock_file_service.assert_called_once_with(mock_db.engine)
-    mock_file_service.return_value.get_file_presigned_url.assert_called_once_with(
-        file_id="11111111-1111-4111-8111-111111111111",
-        tenant_id="tenant-id",
-    )
-    mock_build_icon_url.assert_not_called()
-
-
-def test_build_site_icon_url_keeps_preview_url_for_self_hosted_s3() -> None:
-    site = MagicMock(spec=Site)
-    site.icon_type = IconType.IMAGE
-    site.icon = "11111111-1111-4111-8111-111111111111"
-
-    with (
-        patch.object(dify_config, "EDITION", "SELF_HOSTED"),
-        patch.object(dify_config, "STORAGE_TYPE", StorageType.S3),
-        patch.object(site_module, "FileService") as mock_file_service,
-        patch.object(site_module, "build_icon_url", return_value="https://api.example.com/files/icon/file-preview"),
-    ):
-        result = site_module._build_site_icon_url(site=site, tenant_id="tenant-id")
-
-    assert result == "https://api.example.com/files/icon/file-preview"
-    mock_file_service.assert_not_called()
-
-
-def test_build_site_icon_url_keeps_preview_url_for_non_s3_storage() -> None:
-    site = MagicMock(spec=Site)
-    site.icon_type = IconType.IMAGE
-    site.icon = "11111111-1111-4111-8111-111111111111"
-
-    with (
-        patch.object(dify_config, "EDITION", "CLOUD"),
-        patch.object(dify_config, "STORAGE_TYPE", StorageType.LOCAL),
-        patch.object(site_module, "FileService") as mock_file_service,
-        patch.object(site_module, "build_icon_url", return_value="https://api.example.com/files/icon/file-preview"),
-    ):
-        result = site_module._build_site_icon_url(site=site, tenant_id="tenant-id")
-
-    assert result == "https://api.example.com/files/icon/file-preview"
-    mock_file_service.assert_not_called()
+        assert response.headers["Content-Type"] == "application/json"
+        assert response.headers["Cache-Control"] == "no-store"
+    else:
+        assert response.get_json()["code"] != "app_not_found"
+        assert "client_ip" not in response.get_json()

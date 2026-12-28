@@ -7,7 +7,9 @@ import type {
 } from '../form-state'
 import type { DraftFieldUpdate } from './utils'
 import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
+import isEqual from 'fast-deep-equal'
 import { atom } from 'jotai'
+import { selectAtom } from 'jotai/utils'
 import { syncCliToolReferenceLabels } from '../reference-labels'
 import { agentComposerDraftAtom } from '../store'
 import { resolveDraftFieldUpdate } from './utils'
@@ -35,6 +37,26 @@ export const agentComposerToolsAtom = atom(
       tools,
     })
   },
+)
+
+export const agentComposerToolPresentationIdentitiesAtom = selectAtom(
+  agentComposerToolsAtom,
+  (tools) =>
+    tools.flatMap((tool) => {
+      if (tool.kind !== 'provider') return []
+
+      return [
+        {
+          kind: tool.kind,
+          id: tool.id,
+          name: tool.name,
+          displayName: tool.displayName,
+          pluginId: tool.pluginId,
+          providerType: tool.providerType,
+        },
+      ]
+    }),
+  isEqual,
 )
 
 const toProviderToolAction = (tool: AgentProviderToolDefaultValue) => ({
@@ -259,5 +281,42 @@ export const saveProviderToolActionSettingsAtom = atom(
       ...toolSettings,
       [actionId]: value,
     }))
+  },
+)
+
+export const setProviderToolCallLimitAtom = atom(
+  null,
+  (
+    _get,
+    set,
+    {
+      toolId,
+      actionId,
+      maxCallsPerRun,
+    }: {
+      toolId: string
+      actionId: string
+      maxCallsPerRun: number | null
+    },
+  ) => {
+    set(agentComposerToolsAtom, (tools) =>
+      tools.map((tool) =>
+        tool.kind === 'provider' && tool.id === toolId
+          ? {
+              ...tool,
+              actions: tool.actions.map((action) =>
+                action.id === actionId
+                  ? {
+                      ...action,
+                      maxCallsPerRun,
+                      lastMaxCallsPerRun:
+                        maxCallsPerRun ?? action.maxCallsPerRun ?? action.lastMaxCallsPerRun,
+                    }
+                  : action,
+              ),
+            }
+          : tool,
+      ),
+    )
   },
 )

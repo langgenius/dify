@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { CollectionType } from '@/app/components/tools/types'
 import { isToolAuthorizationRequired } from '../auth'
 

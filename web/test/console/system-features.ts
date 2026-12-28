@@ -15,15 +15,16 @@ export type DeepPartial<T> =
       : T
 
 const baseSystemFeatures = {
+  agent_tracing_api_collection_enabled: false,
   deployment_edition: 'COMMUNITY',
+  webapp_url: '',
   enable_app_deploy: false,
   sso_enforced_for_signin: false,
-  sso_enforced_for_signin_protocol: '',
+  sso_enforced_for_signin_protocol: null,
   enable_marketplace: false,
   enable_email_code_login: false,
   enable_email_password_login: true,
   enable_social_oauth_login: false,
-  enable_collaboration_mode: true,
   is_allow_register: false,
   is_email_setup: false,
   enable_change_email: true,
@@ -41,7 +42,7 @@ const baseSystemFeatures = {
     enabled: false,
     allow_sso: false,
     sso_config: {
-      protocol: '',
+      protocol: null,
     },
     allow_email_code_login: false,
     allow_email_password_login: false,
@@ -56,11 +57,11 @@ const baseSystemFeatures = {
   enable_explore_banner: false,
   enable_learn_app: true,
   enable_step_by_step_tour: false,
-  knowledge_fs_enabled: false,
 } satisfies GetSystemFeaturesResponse
 
 const baseSystemFeaturesLicense = {
   status: zLicenseStatus.enum.none,
+  license_expiry_notice_enabled: false,
   expired_at: '',
   workspaces: {
     enabled: false,

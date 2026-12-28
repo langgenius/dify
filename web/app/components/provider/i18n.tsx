@@ -1,20 +1,17 @@
-'use client'
-
-import type { Resource } from 'i18next'
-import type { Locale } from '@/i18n-config'
+import type { i18n as I18nInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
-import { createI18nextInstance } from '@/i18n-config/client'
+import { I18nDirectionProvider } from './i18n-direction'
 
-export function I18nClientProvider({
-  locale,
-  resource,
+export function I18nProvider({
+  i18n,
   children,
 }: {
-  locale: Locale
-  resource: Resource
+  i18n: I18nInstance
   children: React.ReactNode
 }) {
-  const i18n = createI18nextInstance(locale, resource)
-
-  return <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
+  return (
+    <I18nextProvider i18n={i18n}>
+      <I18nDirectionProvider syncDocument>{children}</I18nDirectionProvider>
+    </I18nextProvider>
+  )
 }

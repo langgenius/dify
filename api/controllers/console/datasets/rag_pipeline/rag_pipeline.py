@@ -1,12 +1,7 @@
-import logging
 from typing import Any
 
-from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import NotFound
 
 from controllers.common.fields import SimpleDataResponse
 from controllers.common.schema import (
@@ -16,25 +11,20 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
-from controllers.console.app.wraps import with_session
-from controllers.console.wraps import (
-    account_initialization_required,
-    enterprise_license_required,
-    knowledge_pipeline_publish_enabled,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user,
+from controllers.console.datasets.error import DatasetConcurrentUpdateError
+from controllers.console.datasets.rag_pipeline.workflow_admission import (
+    pipeline_template_release,
+    workflow_errors,
+    workspace_template_access,
 )
-from extensions.ext_database import db
+from controllers.console.wraps import knowledge_pipeline_publish_enabled, validate_request
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from libs.external_api import error_responses
 from libs.helper import dump_response
-from libs.login import login_required
-from models.account import Account
-from models.dataset import PipelineCustomizedTemplate
-from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, PipelineTemplateInfoEntity
-from services.rag_pipeline.rag_pipeline import RagPipelineService
-
-logger: logging.Logger = logging.getLogger(__name__)
+from machinery.context import RequestContext
+from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo
+from services.rag_pipeline.entity.workflow import PipelineScope
 
 
 class PipelineTemplateListQuery(BaseModel):
@@ -98,20 +88,11 @@ register_response_schema_models(
 class PipelineTemplateListApi(Resource):
     @console_ns.doc(params=query_params_from_model(PipelineTemplateListQuery))
     @console_ns.response(200, "Pipeline templates", console_ns.models[PipelineTemplateListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
-    @with_current_tenant_id
-    @with_session
-    def get(self, session: Session, current_tenant_id: str) -> JsonResponseWithStatus:
-        query = PipelineTemplateListQuery.model_validate(request.args.to_dict(flat=True))
-        # get pipeline templates
-        pipeline_templates = RagPipelineService.get_pipeline_templates(
-            type=query.type,
-            language=query.language,
-            current_tenant_id=current_tenant_id,
-            session=session,
+    @workspace_template_access
+    def get(self, context: RequestContext) -> JsonResponseWithStatus:
+        query = validate_request(PipelineTemplateListQuery)
+        pipeline_templates = application_services().knowledge.pipeline.templates.list_templates(
+            context, query.type, query.language
         )
         return dump_response(PipelineTemplateListResponse, pipeline_templates), 200
 
@@ -120,82 +101,61 @@ class PipelineTemplateListApi(Resource):
 class PipelineTemplateDetailApi(Resource):
     @console_ns.doc(params=query_params_from_model(PipelineTemplateDetailQuery))
     @console_ns.response(200, "Pipeline template", console_ns.models[PipelineTemplateDetailResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
-    @with_session
-    def get(self, session: Session, template_id: str) -> JsonResponseWithStatus:
-        query = PipelineTemplateDetailQuery.model_validate(request.args.to_dict(flat=True))
-        pipeline_template = RagPipelineService.get_pipeline_template_detail(
-            template_id,
-            type=query.type,
-            session=session,
-        )
-        if pipeline_template is None:
-            raise NotFound("Pipeline template not found from upstream service.")
+    @console_ns.response(404, "Pipeline template not found")
+    @workflow_errors
+    @workspace_template_access
+    def get(self, context: RequestContext, template_id: str) -> JsonResponseWithStatus:
+        query = validate_request(PipelineTemplateDetailQuery)
+        pipeline_template = application_services().knowledge.pipeline.templates.detail(context, template_id, query.type)
         return dump_response(PipelineTemplateDetailResponse, pipeline_template), 200
 
 
 @console_ns.route("/rag/pipeline/customized/templates/<string:template_id>")
 class CustomizedPipelineTemplateApi(Resource):
+    method_decorators = [workflow_errors]
+
     @console_ns.expect(console_ns.models[CustomizedPipelineTemplatePayload.__name__])
     @console_ns.response(204, "Pipeline template updated")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
-    @with_current_user
-    @with_current_tenant_id
-    def patch(self, current_tenant_id: str, current_user: Account, template_id: str) -> tuple[str, int]:
-        payload = CustomizedPipelineTemplatePayload.model_validate(console_ns.payload or {})
-        pipeline_template_info = PipelineTemplateInfoEntity.model_validate(payload.model_dump())
-        RagPipelineService.update_customized_pipeline_template(
-            template_id, pipeline_template_info, current_user, current_tenant_id, session=db.session()
+    @console_ns.response(404, "Customized pipeline template not found")
+    @workspace_template_access
+    def patch(self, context: RequestContext, template_id: str) -> tuple[str, int]:
+        payload = validate_request(CustomizedPipelineTemplatePayload)
+        application_services().knowledge.pipeline.templates.update(
+            context,
+            template_id,
+            name=payload.name,
+            description=payload.description,
+            icon=IconInfo.model_validate(payload.icon_info),
         )
         return "", 204
 
     @console_ns.response(204, "Pipeline template deleted")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
-    @with_current_tenant_id
-    def delete(self, current_tenant_id: str, template_id: str) -> tuple[str, int]:
-        RagPipelineService.delete_customized_pipeline_template(template_id, current_tenant_id, session=db.session())
+    @console_ns.response(404, "Customized pipeline template not found")
+    @workspace_template_access
+    def delete(self, context: RequestContext, template_id: str) -> tuple[str, int]:
+        application_services().knowledge.pipeline.templates.delete(context, template_id)
         return "", 204
 
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
     @console_ns.response(200, "Success", console_ns.models[SimpleDataResponse.__name__])
-    def post(self, template_id: str) -> JsonResponseWithStatus:
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
-            template = session.scalar(
-                select(PipelineCustomizedTemplate).where(PipelineCustomizedTemplate.id == template_id).limit(1)
-            )
-            if not template:
-                raise ValueError("Customized pipeline template not found.")
-
-        return dump_response(SimpleDataResponse, {"data": template.yaml_content}), 200
+    @console_ns.response(404, "Customized pipeline template not found")
+    @workspace_template_access
+    def post(self, context: RequestContext, template_id: str) -> JsonResponseWithStatus:
+        detail = application_services().knowledge.pipeline.templates.detail(context, template_id, "customized")
+        return dump_response(SimpleDataResponse, {"data": detail["export_data"]}), 200
 
 
 @console_ns.route("/rag/pipelines/<string:pipeline_id>/customized/publish")
 class PublishCustomizedPipelineTemplateApi(Resource):
     @console_ns.expect(console_ns.models[CustomizedPipelineTemplatePayload.__name__])
     @console_ns.response(204, "Pipeline template published")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
+    @console_ns.response(404, "Pipeline, workflow, or dataset not found")
+    @workflow_errors
+    @error_responses(DatasetConcurrentUpdateError)
+    @pipeline_template_release
     @knowledge_pipeline_publish_enabled
-    @with_current_user
-    @with_current_tenant_id
-    def post(self, current_tenant_id: str, current_user: Account, pipeline_id: str) -> tuple[str, int]:
-        payload = CustomizedPipelineTemplatePayload.model_validate(console_ns.payload or {})
-        rag_pipeline_service = RagPipelineService(db.session())
-        rag_pipeline_service.publish_customized_pipeline_template(
-            pipeline_id, payload.model_dump(), current_user, current_tenant_id, session=db.session()
+    def post(self, scope: PipelineScope) -> tuple[str, int]:
+        payload = validate_request(CustomizedPipelineTemplatePayload)
+        application_services().knowledge.pipeline.templates.publish(
+            scope, name=payload.name, description=payload.description, icon=payload.icon_info
         )
         return "", 204

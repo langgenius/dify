@@ -1,16 +1,16 @@
-import type { RefObject } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { LLMNodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, PromptItem, Var, Variable } from '@/app/components/workflow/types'
 import { noop } from 'es-toolkit/function'
-import { useCallback } from 'react'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
-import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import {
+  editorResourceKindAtom,
+  isChatflowAtom,
+} from '@/app/components/workflow/editor-resource/state'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
-import { AppModeEnum } from '@/types/app'
-import { FlowType } from '@/types/common'
 import useConfigVision from '../../hooks/use-config-vision'
-import { useIsChatMode } from '../../hooks/use-workflow'
 import { EditionType } from '../../types'
 import useAvailableVarList from '../_base/hooks/use-available-var-list'
 import useNodeCrud from '../_base/hooks/use-node-crud'
@@ -25,53 +25,39 @@ type Params = {
   id: string
   payload: LLMNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, any>) => void
+  setRunInputData: Dispatch<SetStateAction<Record<string, any>>>
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
 const useSingleRunFormParams = ({
   id,
   payload,
   runInputData,
-  runInputDataRef,
   getInputVars,
   setRunInputData,
   toVarInputs,
 }: Params) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflowModels'])
   const { inputs } = useNodeCrud<LLMNodeType>(id, payload)
   const getVarInputs = getInputVars
-  const isChatMode = useIsChatMode()
-  const flowType = useHooksStore((s) => s.configsMap?.flowType)
-  const isSnippetFlow = flowType === FlowType.snippet
+  const isChatflow = useAtomValue(isChatflowAtom)
+  const resourceKind = useAtomValue(editorResourceKindAtom)
+  const isSnippetFlow = resourceKind === 'snippet'
 
   const contexts = runInputData['#context#']
-  const setContexts = useCallback(
-    (newContexts: string[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#context#': newContexts,
-      })
-    },
-    [runInputDataRef, setRunInputData],
-  )
+  const setContexts = (newContexts: string[]) => {
+    setRunInputData?.((previous) => ({ ...previous, '#context#': newContexts }))
+  }
 
   const visionFiles = runInputData['#files#']
-  const setVisionFiles = useCallback(
-    (newFiles: any[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#files#': newFiles,
-      })
-    },
-    [runInputDataRef, setRunInputData],
-  )
+  const setVisionFiles = (newFiles: any[]) => {
+    setRunInputData?.((previous) => ({ ...previous, '#files#': newFiles }))
+  }
 
   // model
   const model = inputs.model
   const modelMode = inputs.model?.mode
-  const isChatModel = modelMode === AppModeEnum.CHAT
+  const isChatModel = modelMode === 'chat'
   const { isVisionModel } = useConfigVision(model, {
     payload: inputs.vision,
     onChange: noop,
@@ -86,8 +72,8 @@ const useSingleRunFormParams = ({
     return (inputs.prompt_template as PromptItem).edition_type === EditionType.jinja2
   })()
 
-  const filterMemoryPromptVar = useCallback((varPayload: Var) => {
-    return [
+  const filterMemoryPromptVar = (varPayload: Var) => {
+    const supportedVariableTypes: readonly VarType[] = [
       VarType.arrayObject,
       VarType.array,
       VarType.number,
@@ -97,8 +83,10 @@ const useSingleRunFormParams = ({
       VarType.arrayNumber,
       VarType.file,
       VarType.arrayFile,
-    ].includes(varPayload.type)
-  }, [])
+    ]
+
+    return supportedVariableTypes.includes(varPayload.type)
+  }
 
   const { availableVars } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
@@ -111,9 +99,9 @@ const useSingleRunFormParams = ({
           .filter((item) => item.edition_type !== EditionType.jinja2)
           .map((item) => item.text)
       : [(inputs.prompt_template as PromptItem).text]
-    if (!isSnippetFlow && isChatMode && isChatModel && !!inputs.memory) arr.push('{{#sys.query#}}')
+    if (!isSnippetFlow && isChatflow && isChatModel && !!inputs.memory) arr.push('{{#sys.query#}}')
 
-    if (isChatMode && isChatModel && !!inputs.memory) arr.push(inputs.memory.query_prompt_template)
+    if (isChatflow && isChatModel && !!inputs.memory) arr.push(inputs.memory.query_prompt_template)
 
     return arr
   })()
@@ -140,24 +128,20 @@ const useSingleRunFormParams = ({
     return vars
   })()
 
-  const setInputVarValues = useCallback(
-    (newPayload: Record<string, any>) => {
-      const newVars = {
-        ...newPayload,
-        '#context#': runInputDataRef.current['#context#'],
-        '#files#': runInputDataRef.current['#files#'],
-      }
-      setRunInputData?.(newVars)
-    },
-    [runInputDataRef, setRunInputData],
-  )
+  const setInputVarValues = (newPayload: Record<string, any>) => {
+    setRunInputData?.((previous) => ({
+      ...newPayload,
+      '#context#': previous['#context#'],
+      '#files#': previous['#files#'],
+    }))
+  }
 
   const forms = (() => {
     const forms: FormProps[] = []
 
     if (varInputs.length > 0) {
       forms.push({
-        label: t(($) => $[`${i18nPrefix}.singleRun.variable`], { ns: 'workflow' })!,
+        label: t(($) => $[`${i18nPrefix}.singleRun.variable`], { ns: 'workflowModels' }),
         inputs: varInputs,
         values: inputVarValues,
         onChange: setInputVarValues,
@@ -166,7 +150,7 @@ const useSingleRunFormParams = ({
 
     if (inputs.context?.variable_selector && inputs.context?.variable_selector.length > 0) {
       forms.push({
-        label: t(($) => $[`${i18nPrefix}.context`], { ns: 'workflow' })!,
+        label: t(($) => $[`${i18nPrefix}.context`], { ns: 'workflowModels' }),
         inputs: [
           {
             label: '',
@@ -186,7 +170,7 @@ const useSingleRunFormParams = ({
       )
 
       forms.push({
-        label: t(($) => $[`${i18nPrefix}.vision`], { ns: 'workflow' })!,
+        label: t(($) => $[`${i18nPrefix}.vision`], { ns: 'workflowModels' }),
         inputs: [
           {
             label: currentVariable?.variable as any,

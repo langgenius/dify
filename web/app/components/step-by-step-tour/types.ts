@@ -9,7 +9,7 @@ type StepByStepTourTaskStatus = 'completed' | 'current' | 'pending' | 'disabled'
 
 export type StepByStepTourGuideGroup =
   | 'homeNoCreate'
-  | 'studioEmpty'
+  | 'studioEmptyLegacy'
   | 'studioWithApps'
   | 'studioNoCreateEmpty'
   | 'studioNoCreateWithApps'
@@ -45,7 +45,6 @@ export type StepByStepTourTaskView = {
   status: StepByStepTourTaskStatus
   primaryActionLabel: string
   disabledReason?: string
-  canToggleCompletion?: boolean
   learnMoreLabel?: string
   learnMoreHref?: string
 }
