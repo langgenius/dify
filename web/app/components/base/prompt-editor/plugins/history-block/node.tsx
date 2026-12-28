@@ -30,9 +30,9 @@ export class HistoryBlockNode extends DecoratorNode<React.JSX.Element> {
   }
 
   override createDOM(): HTMLElement {
-    const div = document.createElement('div')
-    div.classList.add('inline-flex', 'items-center', 'align-middle')
-    return div
+    const span = document.createElement('span')
+    span.classList.add('inline-flex', 'items-center', 'align-middle')
+    return span
   }
 
   override updateDOM(): false {

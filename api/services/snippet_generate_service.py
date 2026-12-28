@@ -230,6 +230,7 @@ class SnippetGenerateService:
             invoke_from=invoke_from,
             streaming=streaming,
             call_depth=0,
+            allow_human_input=False,
         )
 
         return WorkflowAppGenerator.convert_to_event_stream(self._filter_virtual_start_events(response))
@@ -285,6 +286,7 @@ class SnippetGenerateService:
             call_depth=0,
             task_id=task_id,
             capture_agent_evaluation_trace=capture_agent_evaluation_trace,
+            allow_human_input=False,
         )
         return response
 

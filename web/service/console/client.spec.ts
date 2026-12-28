@@ -1892,6 +1892,71 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(queryClient.getQueryData(composerQueryKey)).toEqual(savedComposerState)
   })
 
+  it.each([
+    { scenario: 'an added candidate', changed: true },
+    { scenario: 'a prompt-only edit', changed: false },
+  ])(
+    'refreshes exact Call agent references only if the candidate list changed ($scenario)',
+    async ({ changed }) => {
+      const consoleQuery = await loadConsoleQuery()
+      const queryClient = createQueryClient()
+      const params = { agent_id: 'agent-1' }
+      const composer = consoleQuery.agent.byAgentId.composer
+      const composerKey = composer.get.queryKey({ input: { params } })
+      const references = composer.callAgents.references.get
+      const referencesKey = references.queryKey({ input: { params } })
+      const otherReferencesKey = references.queryKey({ input: { params: { agent_id: 'agent-3' } } })
+      const existing = { kind: 'dify', agent_id: 'agent-2' } as const
+      const added = { kind: 'external', agent_id: 'agent-4' } as const
+      const initialReferences = {
+        items: [
+          { target: { kind: existing.kind, id: existing.agent_id }, state: 'available' as const },
+        ],
+      }
+      const refreshedReferences = {
+        items: [
+          ...initialReferences.items,
+          { target: { kind: added.kind, id: added.agent_id }, state: 'available' as const },
+        ],
+      }
+      const loadReferences = vi.fn(async () => refreshedReferences)
+      queryClient.setQueryData(referencesKey, initialReferences)
+      queryClient.setQueryData(otherReferencesKey, { items: [] })
+      const originalSoul = { ...createComposerState().agent_soul, call_agents: [existing] }
+      queryClient.setQueryData(composerKey, createComposerState({ agent_soul: originalSoul }))
+      const observer = new QueryObserver(queryClient, {
+        ...references.queryOptions({ input: { params } }),
+        staleTime: Infinity,
+        queryFn: loadReferences,
+      })
+      onTestFinished(observer.subscribe(() => {}))
+
+      const saved = createComposerState({
+        agent_soul: {
+          ...originalSoul,
+          prompt: { system_prompt: 'New prompt' },
+          call_agents: changed ? [existing, added] : [{ ...existing }],
+        },
+      })
+      await composer.put.mutationOptions().onSuccess!(
+        saved,
+        {
+          params,
+          body: { variant: 'agent_app', save_strategy: 'save_to_current_version', agent_soul: {} },
+        },
+        undefined,
+        createMutationContext(queryClient),
+      )
+
+      expect(queryClient.getQueryData(composerKey)).toEqual(saved)
+      expect(queryClient.getQueryState(otherReferencesKey)?.isInvalidated).toBe(false)
+      await expect
+        .poll(() => queryClient.getQueryData(referencesKey))
+        .toEqual(changed ? refreshedReferences : initialReferences)
+      expect(loadReferences).toHaveBeenCalledTimes(changed ? 1 : 0)
+    },
+  )
+
   it('should clear deleted agent queries and declare tag catalogs and log export results for the fallback', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = createQueryClient()
@@ -1957,15 +2022,12 @@ describe('consoleQuery Web app access mutation defaults', () => {
     const queryClient = createQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
 
-    const mutationOptions =
-      consoleQuery.enterprise.webAppAuth.updateWebAppWhitelistSubjects.mutationOptions()
+    const mutationOptions = consoleQuery.apps.byAppId.webappAccess.put.mutationOptions()
     await mutationOptions.onSuccess!(
-      { message: 'updated' },
+      { result: 'success' },
       {
-        body: {
-          appId: 'app-1',
-          accessMode: 'private',
-        },
+        params: { app_id: 'app-1' },
+        body: { access_mode: 'private' },
       },
       undefined,
       createMutationContext(queryClient),
@@ -1975,7 +2037,7 @@ describe('consoleQuery Web app access mutation defaults', () => {
       queryKey: consoleQuery.enterprise.webAppAuth.getWebAppAccessMode.key(),
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.key(),
+      queryKey: consoleQuery.apps.byAppId.webappAccess.subjects.get.key(),
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.byAppId.get.key(),
@@ -1983,11 +2045,10 @@ describe('consoleQuery Web app access mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.byAgentId.get.key(),
     })
-    // App lists refresh through the fallback for the declared apps domain.
+    // App lists refresh through the fallback for the mutation's own domain.
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.get.key(),
     })
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['apps'])
   })
 
   it('should wait for the app detail before finishing a Web app access update', async () => {
@@ -2005,9 +2066,9 @@ describe('consoleQuery Web app access mutation defaults', () => {
 
     let finished = false
     const update = Promise.resolve(
-      consoleQuery.enterprise.webAppAuth.updateWebAppWhitelistSubjects.mutationOptions().onSuccess!(
-        { message: 'updated' },
-        { body: { appId: 'app-1', accessMode: 'private' } },
+      consoleQuery.apps.byAppId.webappAccess.put.mutationOptions().onSuccess!(
+        { result: 'success' },
+        { params: { app_id: 'app-1' }, body: { access_mode: 'private' } },
         undefined,
         createMutationContext(queryClient),
       ),

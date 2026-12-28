@@ -1,5 +1,3 @@
-'use client'
-
 import type { KeyboardEvent, SubmitEvent } from 'react'
 import type { GoldenQuestionDraft, GoldenQuestionEvidenceOption } from './types'
 import { Button } from '@langgenius/dify-ui/button'

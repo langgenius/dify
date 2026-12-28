@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { PageFileDropProps } from '@/app/components/base/page-file-drop'
 import { cn } from '@langgenius/dify-ui/cn'

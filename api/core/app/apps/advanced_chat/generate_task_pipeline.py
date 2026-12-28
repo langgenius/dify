@@ -3,7 +3,7 @@ import logging
 import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from threading import Thread
 from typing import Any
@@ -578,9 +578,7 @@ class AdvancedChatAppGenerateTaskPipeline(GraphRuntimeStateSupport):
         # Only publish tts message at text chunk streaming
         if tts_publisher and queue_message:
             tts_publisher.publish(
-                queue_message
-                if handler is None
-                else queue_message.model_copy(update={"event": event.model_copy(update={"text": delta_text})})
+                queue_message if handler is None else replace(queue_message, event=replace(event, text=delta_text))
             )
 
         self._task_state.answer += delta_text
@@ -845,9 +843,7 @@ class AdvancedChatAppGenerateTaskPipeline(GraphRuntimeStateSupport):
                 if output_moderation_answer.startswith(delivered_answer):
                     tail = output_moderation_answer[len(delivered_answer) :]
                     if tts_publisher and queue_message:
-                        tts_publisher.publish(
-                            queue_message.model_copy(update={"event": QueueTextChunkEvent(text=tail)})
-                        )
+                        tts_publisher.publish(replace(queue_message, event=QueueTextChunkEvent(text=tail)))
                     yield self._message_cycle_manager.message_to_stream_response(
                         answer=tail, message_id=self._message_id
                     )

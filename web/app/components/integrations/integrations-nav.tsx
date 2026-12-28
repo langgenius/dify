@@ -1,32 +1,25 @@
-'use client'
-
 import type { IntegrationSection } from './routes'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { IntegrationsDesktopNav } from './desktop-nav'
-import { useIntegrationPermissions } from './hooks/use-integration-permissions'
 import { IntegrationsMobileNav } from './mobile-nav-bar'
 import { IntegrationInstallActions, IntegrationUtilityActions } from './sidebar-actions'
 
 type IntegrationsNavigationProps = {
   onSectionChange?: (section: IntegrationSection) => void
-  onSwitchToMarketplace: () => void
   section: IntegrationSection
 }
 
-export function IntegrationsNavigation({
-  onSectionChange,
-  onSwitchToMarketplace,
-  section,
-}: IntegrationsNavigationProps) {
+export function IntegrationsNavigation({ onSectionChange, section }: IntegrationsNavigationProps) {
   const { t } = useTranslation(['navigation'])
   const desktopTitleId = useId()
   const isAtLeastMd = useMediaQuery('(width >= 48rem)', { defaultMatches: true })
-  const { canInstallPlugin, isReferenceSettingLoading } = useIntegrationPermissions(section)
-  const reserveInstallActionSlot = canInstallPlugin || isReferenceSettingLoading
+  const { canInstall, isInstallPending } = usePluginAccess()
+  const reserveInstallActionSlot = canInstall || isInstallPending
 
   return (
     <div
@@ -50,12 +43,8 @@ export function IntegrationsNavigation({
           </div>
         </div>
       </div>
-      <IntegrationInstallActions
-        isAtLeastMd={isAtLeastMd}
-        onSwitchToMarketplace={onSwitchToMarketplace}
-        section={section}
-      />
-      {!canInstallPlugin && reserveInstallActionSlot && (
+      <IntegrationInstallActions isAtLeastMd={isAtLeastMd} section={section} />
+      {!canInstall && reserveInstallActionSlot && (
         <div aria-hidden="true" className="hidden h-8 w-46 shrink-0 md:mt-0.5 md:block" />
       )}
       <IntegrationsDesktopNav
@@ -64,7 +53,7 @@ export function IntegrationsNavigation({
         section={section}
         titleId={desktopTitleId}
       />
-      <IntegrationUtilityActions isAtLeastMd={isAtLeastMd} section={section} />
+      <IntegrationUtilityActions isAtLeastMd={isAtLeastMd} />
     </div>
   )
 }

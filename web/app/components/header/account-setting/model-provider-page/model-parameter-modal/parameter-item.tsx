@@ -25,13 +25,14 @@ import {
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import PromptEditor from '@/app/components/base/prompt-editor'
 import TagInput from '@/app/components/base/tag-input'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useLanguage } from '../hooks'
 import { isNullOrUndefined } from '../utils'
+
+const PromptEditor = lazy(() => import('@/app/components/base/prompt-editor'))
 
 export type ParameterValue = number | string | string[] | boolean | undefined
 
@@ -173,7 +174,7 @@ function ParameterItem({
         typeof renderValue === 'number' || typeof renderValue === 'string'
           ? String(renderValue)
           : ''
-  }, [value, parameterRule.type, renderValue])
+  }, [parameterRule.type, renderValue])
 
   const renderInput = () => {
     const numberInputWithSlide =
@@ -326,22 +327,24 @@ function ParameterItem({
       if (isInWorkflow && nodesOutputVars) {
         return (
           <div className="ms-4 w-50 rounded-lg bg-components-input-bg-normal px-2 py-1">
-            <PromptEditor
-              aria-labelledby={labelId}
-              compact
-              className="min-h-5.5 text-[13px]"
-              placeholderClassName="truncate"
-              value={renderValue as string}
-              onChange={(text) => {
-                handleInputChange(text)
-              }}
-              workflowVariableBlock={{
-                show: true,
-                variables: nodesOutputVars,
-                workflowNodesMap,
-              }}
-              editable
-            />
+            <Suspense fallback={<div aria-hidden className="min-h-5.5" />}>
+              <PromptEditor
+                aria-labelledby={labelId}
+                compact
+                className="min-h-5.5 text-[13px]"
+                placeholderClassName="truncate"
+                value={renderValue as string}
+                onChange={(text) => {
+                  handleInputChange(text)
+                }}
+                workflowVariableBlock={{
+                  show: true,
+                  variables: nodesOutputVars,
+                  workflowNodesMap,
+                }}
+                editable
+              />
+            </Suspense>
           </div>
         )
       }
@@ -363,23 +366,25 @@ function ParameterItem({
       if (isInWorkflow && nodesOutputVars) {
         return (
           <div className="ms-4 w-full rounded-lg bg-components-input-bg-normal px-2 py-1">
-            <PromptEditor
-              aria-labelledby={labelId}
-              aria-multiline
-              compact
-              className="min-h-14 text-[13px]"
-              placeholderClassName="line-clamp-2 h-auto"
-              value={renderValue as string}
-              onChange={(text) => {
-                handleInputChange(text)
-              }}
-              workflowVariableBlock={{
-                show: true,
-                variables: nodesOutputVars,
-                workflowNodesMap,
-              }}
-              editable
-            />
+            <Suspense fallback={<div aria-hidden className="min-h-14" />}>
+              <PromptEditor
+                aria-labelledby={labelId}
+                aria-multiline
+                compact
+                className="min-h-14 text-[13px]"
+                placeholderClassName="line-clamp-2 h-auto"
+                value={renderValue as string}
+                onChange={(text) => {
+                  handleInputChange(text)
+                }}
+                workflowVariableBlock={{
+                  show: true,
+                  variables: nodesOutputVars,
+                  workflowNodesMap,
+                }}
+                editable
+              />
+            </Suspense>
           </div>
         )
       }

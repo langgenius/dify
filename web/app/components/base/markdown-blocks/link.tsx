@@ -4,7 +4,7 @@
  * Handles special rendering for "abbr:" type links for interactive chat actions.
  */
 import type { MouseEvent } from 'react'
-import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
+import { useChatConfigContext } from '@/app/components/base/chat/chat/context'
 import { isValidUrl } from './utils'
 
 const filePreviewPathPattern = /\/files\/[^/?#]+\/file-preview(?:[?#]|$)/
@@ -34,7 +34,7 @@ const decodeAbbrHref = (href: string) => {
 }
 
 const Link = ({ node, children, ...props }: any) => {
-  const onSend = useChatContextSelector((value) => value.onSend)
+  const { onSend } = useChatConfigContext()
   const commonClassName = 'underline decoration-primary-700! decoration-dashed'
   const childLabel = node.children?.[0]?.value || ''
   const label = children || childLabel

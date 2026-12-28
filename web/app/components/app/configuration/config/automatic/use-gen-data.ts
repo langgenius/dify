@@ -1,6 +1,5 @@
 import type { GenRes } from '@/service/debug'
 import { useSessionStorage } from 'foxact/use-session-storage'
-import { useCallback } from 'react'
 
 type Params = {
   storageKey: string
@@ -21,13 +20,10 @@ const useGenData = ({ storageKey }: Params) => {
 
   const current = versions[currentVersionIndex || 0]
 
-  const addVersion = useCallback(
-    (version: GenRes) => {
-      setCurrentVersionIndex(() => versions.length)
-      setVersions((prev) => [...(prev ?? []), version])
-    },
-    [setVersions, setCurrentVersionIndex, versions.length],
-  )
+  const addVersion = (version: GenRes) => {
+    setCurrentVersionIndex(() => versions.length)
+    setVersions((prev) => [...(prev ?? []), version])
+  }
 
   return {
     versions,

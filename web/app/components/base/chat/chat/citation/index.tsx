@@ -1,5 +1,5 @@
 import type { CitationItem } from '../type'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Popup from './popup'
 
@@ -28,35 +28,31 @@ const Citation = ({
     limit: number
   } | null>(null)
   const [showMore, setShowMore] = useState(false)
-  const resources = useMemo(
-    () =>
-      data.reduce((prev: Resources[], next) => {
-        const documentId = next.document_id
-        const documentName = next.document_name
-        const dataSourceType = next.data_source_type
-        const documentIndex = prev.findIndex(
-          (i) =>
-            i.documentId === documentId &&
-            (dataSourceType !== 'knowledge_fs' ||
-              (i.sources[0]?.dataset_id === next.dataset_id &&
-                i.sources[0]?.document_version === next.document_version)),
-        )
+  const resources = data.reduce((prev: Resources[], next) => {
+    const documentId = next.document_id
+    const documentName = next.document_name
+    const dataSourceType = next.data_source_type
+    const documentIndex = prev.findIndex(
+      (i) =>
+        i.documentId === documentId &&
+        (dataSourceType !== 'knowledge_fs' ||
+          (i.sources[0]?.dataset_id === next.dataset_id &&
+            i.sources[0]?.document_version === next.document_version)),
+    )
 
-        if (documentIndex > -1) {
-          prev[documentIndex]!.sources.push(next)
-        } else {
-          prev.push({
-            documentId,
-            documentName,
-            dataSourceType,
-            sources: [next],
-          })
-        }
+    if (documentIndex > -1) {
+      prev[documentIndex]!.sources.push(next)
+    } else {
+      prev.push({
+        documentId,
+        documentName,
+        dataSourceType,
+        sources: [next],
+      })
+    }
 
-        return prev
-      }, []),
-    [data],
-  )
+    return prev
+  }, [])
 
   useEffect(() => {
     const container = document.querySelector(`.${containerClassName}`)

@@ -302,8 +302,3 @@ def test_domain_errors_are_translated_at_transport(error: Exception, expected: t
 def test_child_indexing_error_is_translated_at_transport(translate: Callable[[Exception], Never]) -> None:
     with pytest.raises(ChildChunkIndexingError, match="Segment is indexing"):
         translate(ChildChunkIndexingApplicationError("Segment is indexing"))
-
-
-def test_child_delete_indexing_error_is_translated_at_transport() -> None:
-    with pytest.raises(ChildChunkIndexingError, match="Delete child chunk index failed"):
-        _raise_child_chunk_write_error(ChildChunkDeleteIndexApplicationError("Delete child chunk index failed"))

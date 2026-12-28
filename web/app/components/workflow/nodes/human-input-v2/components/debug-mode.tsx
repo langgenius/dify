@@ -1,5 +1,3 @@
-'use client'
-
 import type { HumanInputV2DebugChannel, HumanInputV2DebugMode } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'

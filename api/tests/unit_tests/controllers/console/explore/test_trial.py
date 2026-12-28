@@ -5,6 +5,7 @@ import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cache
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Literal, cast, override
@@ -138,6 +139,65 @@ from services.trial_app_access_service import TrialAppAccessService, TrialAppRef
 from services.trial_app_generation_service import GenerationResponse, TrialAppGenerationService
 from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations
 from tests.helpers.unit.model_factories import make_conversation, make_message
+
+
+@cache
+def _cached_trial_app(kind: str) -> Flask:
+    app = Flask(__name__)
+    if kind == "agent_config":
+        api = ExternalApi(app)
+        api.add_resource(trial.TrialAgentComposerApi, "/console/api/trial-apps/<uuid:app_id>/agent-composer")
+        routes = [
+            (inspector.TrialAgentConfigSkillsApi, "skills"),
+            (inspector.TrialAgentConfigFilesApi, "files"),
+            (inspector.TrialAgentConfigSkillInspectApi, "skills/<string:name>/inspect"),
+            (inspector.TrialAgentConfigSkillDownloadApi, "skills/<string:name>/download"),
+            (inspector.TrialAgentConfigSkillFilePreviewApi, "skills/<string:name>/files/preview"),
+            (inspector.TrialAgentConfigSkillFileDownloadApi, "skills/<string:name>/files/download"),
+            (inspector.TrialAgentConfigFilePreviewApi, "files/<string:name>/preview"),
+            (inspector.TrialAgentConfigFileDownloadApi, "files/<string:name>/download"),
+        ]
+        prefix = "/console/api/trial-apps/<uuid:app_id>/agent/config/"
+        for resource, suffix in routes:
+            api.add_resource(resource, prefix + suffix)
+        api.add_resource(
+            inspector.TrialAgentConfigSkillFileContentApi,
+            prefix + "skills/<string:name>/files/content",
+            endpoint="console.trial_agent_config_skill_file_content",
+        )
+        return app
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    if kind != "preview":
+        login_manager = DifyLoginManager()
+        login_manager.init_app(app)
+        login_manager.unauthorized_handler(unauthorized_handler)
+    api = ExternalApi(app)
+    if kind == "audio":
+        api.add_resource(trial_module.TrialChatAudioApi, "/trial-apps/<uuid:app_id>/audio-to-text")
+        api.add_resource(trial_module.TrialChatTextApi, "/trial-apps/<uuid:app_id>/text-to-audio")
+    elif kind == "file_upload":
+        api.add_resource(trial_module.TrialAppFileUploadApi, "/trial-apps/<uuid:app_id>/files/upload")
+        api.add_resource(trial_module.TrialAppRemoteFileUploadApi, "/trial-apps/<uuid:app_id>/remote-files/upload")
+    elif kind == "generation":
+        for resource, endpoint in (
+            (trial_module.TrialAppWorkflowRunApi, "workflows/run"),
+            (trial_module.TrialChatApi, "chat-messages"),
+            (trial_module.TrialChatTaskStopApi, "chat-messages/<string:task_id>/stop"),
+            (trial_module.TrialCompletionApi, "completion-messages"),
+            (trial_module.TrialAppWorkflowTaskStopApi, "workflows/tasks/<string:task_id>/stop"),
+        ):
+            api.add_resource(resource, f"/trial-apps/<uuid:app_id>/{endpoint}")
+    elif kind == "preview":
+        api.add_resource(trial_module.TrialAppParameterApi, "/trial-apps/<uuid:app_id>/parameters")
+        api.add_resource(trial_module.TrialSitApi, "/trial-apps/<uuid:app_id>/site")
+        api.add_resource(trial_module.DatasetListApi, "/trial-apps/<uuid:app_id>/datasets")
+    elif kind == "preview_details":
+        api.error_handlers = console_api.error_handlers.copy()
+        api.add_resource(trial_module.AppApi, "/trial-apps/<uuid:app_id>")
+        api.add_resource(trial_module.AppWorkflowApi, "/trial-apps/<uuid:app_id>/workflows")
+    else:
+        raise ValueError(f"Unknown trial app kind: {kind}")
+    return app
 
 
 class TestTrialCases:
@@ -332,27 +392,7 @@ class TestTrialAgentConfigCases:
             return payloads[key]
 
         monkeypatch.setattr("services.agent.config_service.storage", SimpleNamespace(load_once=load_once))
-        app = Flask(__name__)
-        api = ExternalApi(app)
-        api.add_resource(trial.TrialAgentComposerApi, "/console/api/trial-apps/<uuid:app_id>/agent-composer")
-        routes = [
-            (inspector.TrialAgentConfigSkillsApi, "skills"),
-            (inspector.TrialAgentConfigFilesApi, "files"),
-            (inspector.TrialAgentConfigSkillInspectApi, "skills/<string:name>/inspect"),
-            (inspector.TrialAgentConfigSkillDownloadApi, "skills/<string:name>/download"),
-            (inspector.TrialAgentConfigSkillFilePreviewApi, "skills/<string:name>/files/preview"),
-            (inspector.TrialAgentConfigSkillFileDownloadApi, "skills/<string:name>/files/download"),
-            (inspector.TrialAgentConfigFilePreviewApi, "files/<string:name>/preview"),
-            (inspector.TrialAgentConfigFileDownloadApi, "files/<string:name>/download"),
-        ]
-        prefix = "/console/api/trial-apps/<uuid:app_id>/agent/config/"
-        for resource, suffix in routes:
-            api.add_resource(resource, prefix + suffix)
-        api.add_resource(
-            inspector.TrialAgentConfigSkillFileContentApi,
-            prefix + "skills/<string:name>/files/content",
-            endpoint="console.trial_agent_config_skill_file_content",
-        )
+        app = _cached_trial_app("agent_config")
 
         with Redis() as redis_client:
             redis = RedisClientWrapper()
@@ -702,14 +742,7 @@ class TestTrialAudioCases:
         monkeypatch.setattr(console_wraps, "_is_setup_completed", setup_completed)
         monkeypatch.setattr(login_module, "current_user", account)
         monkeypatch.setattr(login_module, "check_csrf_token", csrf)
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-        login_manager = DifyLoginManager()
-        login_manager.init_app(app)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        api = ExternalApi(app)
-        api.add_resource(trial_module.TrialChatAudioApi, "/trial-apps/<uuid:app_id>/audio-to-text")
-        api.add_resource(trial_module.TrialChatTextApi, "/trial-apps/<uuid:app_id>/text-to-audio")
+        app = _cached_trial_app("audio")
         return _TrialAudioHarness(app, account, target, trial, sqlite_session_factory, runtime, state)
 
     # spec: explore-recommendations-and-trials/a-voice-cannot-enable-disabled-trial-speech
@@ -838,8 +871,10 @@ class TestTrialAudioCases:
         assert harness.usage() is None
 
     @staticmethod
-    def test_oversized_multipart_request_keeps_transport_error(harness: _TrialAudioHarness) -> None:
-        harness.app.config["MAX_CONTENT_LENGTH"] = 1
+    def test_oversized_multipart_request_keeps_transport_error(
+        harness: _TrialAudioHarness, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setitem(harness.app.config, "MAX_CONTENT_LENGTH", 1)
 
         response = harness.post(_ASR)
 
@@ -1277,14 +1312,7 @@ class TestTrialFileUploadCases:
         monkeypatch.setattr(login_module, "check_csrf_token", csrf)
         monkeypatch.setattr(remote_fetcher, "make_request", io.request)
 
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-        login_manager = DifyLoginManager()
-        login_manager.init_app(app)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        api = ExternalApi(app)
-        api.add_resource(trial_module.TrialAppFileUploadApi, "/trial-apps/<uuid:app_id>/files/upload")
-        api.add_resource(trial_module.TrialAppRemoteFileUploadApi, "/trial-apps/<uuid:app_id>/remote-files/upload")
+        app = _cached_trial_app("file_upload")
         return _TrialFileUploadHarness(app, account, target, trial, sqlite_session_factory, features, io)
 
     @staticmethod
@@ -1900,20 +1928,7 @@ class TestTrialGenerationCases:
         monkeypatch.setattr(login_module, "current_user", account)
         monkeypatch.setattr(login_module, "check_csrf_token", csrf)
 
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-        login_manager = DifyLoginManager()
-        login_manager.init_app(app)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        api = ExternalApi(app)
-        for resource, endpoint in (
-            (trial_module.TrialAppWorkflowRunApi, "workflows/run"),
-            (trial_module.TrialChatApi, "chat-messages"),
-            (trial_module.TrialChatTaskStopApi, "chat-messages/<string:task_id>/stop"),
-            (trial_module.TrialCompletionApi, "completion-messages"),
-            (trial_module.TrialAppWorkflowTaskStopApi, "workflows/tasks/<string:task_id>/stop"),
-        ):
-            api.add_resource(resource, f"/trial-apps/<uuid:app_id>/{endpoint}")
+        app = _cached_trial_app("generation")
         return _TrialGenerationHarness(app, account, target, trial, sqlite_session_factory, services, runtime, state)
 
     @staticmethod
@@ -2543,12 +2558,7 @@ class TestTrialPreviewCases:
         monkeypatch.setattr(login_module, "current_user", None)
         monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: False)
         monkeypatch.setattr(fields_module.file_helpers, "get_signed_file_url", sign_icon)
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-        api = ExternalApi(app)
-        api.add_resource(trial_module.TrialAppParameterApi, "/trial-apps/<uuid:app_id>/parameters")
-        api.add_resource(trial_module.TrialSitApi, "/trial-apps/<uuid:app_id>/site")
-        api.add_resource(trial_module.DatasetListApi, "/trial-apps/<uuid:app_id>/datasets")
+        app = _cached_trial_app("preview")
         return _TrialPreviewHarness(
             app,
             owner,
@@ -3061,15 +3071,7 @@ class TestTrialPreviewDetailsCases:
             monkeypatch.setattr(module, "application_services", lambda: services)
         monkeypatch.setattr(login_module, "current_user", viewer)
         monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
-        app = Flask(__name__)
-        app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-        login_manager = DifyLoginManager()
-        login_manager.init_app(app)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        api = ExternalApi(app)
-        api.error_handlers = console_api.error_handlers.copy()
-        api.add_resource(trial_module.AppApi, "/trial-apps/<uuid:app_id>")
-        api.add_resource(trial_module.AppWorkflowApi, "/trial-apps/<uuid:app_id>/workflows")
+        app = _cached_trial_app("preview_details")
         return _TrialPreviewDetailsHarness(
             app,
             owner,

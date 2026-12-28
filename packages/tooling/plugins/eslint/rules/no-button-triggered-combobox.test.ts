@@ -32,14 +32,12 @@ it('allows a ComboboxTrigger inside ComboboxInputGroup', () => {
 it('ignores other triggers, local components and type imports', () => {
   expect(
     lint([
-      'import { ComboboxInputTrigger } from "@langgenius/dify-ui/combobox"',
       'import { SelectTrigger } from "@langgenius/dify-ui/select"',
       'import { ComboboxTrigger as LocalTrigger } from "./combobox"',
       'import type { ComboboxTrigger } from "@langgenius/dify-ui/combobox"',
-      'const a = <ComboboxInputTrigger />',
-      'const b = <SelectTrigger />',
-      'const c = <LocalTrigger />',
-      'const d = <ComboboxTrigger />',
+      'const a = <SelectTrigger />',
+      'const b = <LocalTrigger />',
+      'const c = <ComboboxTrigger />',
     ]),
   ).toEqual([])
 })

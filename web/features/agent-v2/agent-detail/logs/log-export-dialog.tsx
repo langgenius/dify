@@ -1,13 +1,14 @@
-import type { ComponentProps, RefObject } from 'react'
+import type { LogExportIdentityLabel } from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentLogSourcePickerProps } from './components/source-picker'
 import type { AgentLogFilters } from './log-filters'
 import type { LogExportSubmission } from '@/features/log-export/types'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import type { consoleClient } from '@/service/console'
 import { zAgentLogExportCreatePayload } from '@dify/contracts/api/console/agent/zod.gen'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Field } from '@langgenius/dify-ui/field'
 import { useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportSession } from '@/features/log-export/session'
@@ -29,11 +30,8 @@ type CreateInput = Parameters<typeof consoleClient.agent.byAgentId.logExports.po
 type AgentLogExportDialogProps = {
   agentId: string
   currentFilters: AgentLogFilters
-  sourcePicker: Pick<
-    ComponentProps<typeof AgentLogSourcePicker>,
-    'groups' | 'isLoading' | 'isError' | 'onRetry'
-  >
-  identityOptions: LogIdentity[]
+  sourcePicker: Pick<AgentLogSourcePickerProps, 'groups' | 'isLoading' | 'isError' | 'onRetry'>
+  identityOptions: LogExportIdentityLabel[]
   planState: CloudSandboxPlanState
   timezone: string
 }
@@ -47,11 +45,13 @@ function AgentLogExportSession({
   timezone,
   open,
   onCanceled,
-  lastSubmissionRef,
+  lastSubmission,
+  onSubmitted,
 }: AgentLogExportDialogProps & {
   open: boolean
   onCanceled: () => void
-  lastSubmissionRef: RefObject<LogExportSubmission<CreateInput> | null>
+  lastSubmission: LogExportSubmission<CreateInput> | null
+  onSubmitted: (submission: LogExportSubmission<CreateInput>) => void
 }) {
   const { t } = useTranslation(['appLog', 'agentV2'])
   const [selection, setSelection] = useState<AgentLogFilters>(currentFilters)
@@ -77,7 +77,8 @@ function AgentLogExportSession({
       planState={planState}
       open={open}
       onCanceled={onCanceled}
-      lastSubmissionRef={lastSubmissionRef}
+      lastSubmission={lastSubmission}
+      onSubmitted={onSubmitted}
       exportsApi={exportsApi}
       bodySchema={bodySchema}
       previewQuery={query}
@@ -119,22 +120,26 @@ function AgentLogExportSession({
             disabled={disabled}
             allowCustom={!requiresUpgrade}
           />
-          <AgentLogSourcePicker
-            {...sourcePicker}
-            value={selection.sources}
-            onChange={(sources) => setSelection((previous) => ({ ...previous, sources }))}
-            disabled={disabled}
-            showLabel
-          />
-          <LogIdentityField
-            variant="field"
-            identityOptionsApi={identityOptionsApi}
-            params={params}
-            options={identityOptions}
-            value={selection.identities}
-            onChange={(identities) => setSelection((previous) => ({ ...previous, identities }))}
-            disabled={disabled}
-          />
+          <Field disabled={disabled}>
+            <AgentLogSourcePicker
+              {...sourcePicker}
+              variant="field"
+              value={selection.sources}
+              onValueChange={(sources) => setSelection((previous) => ({ ...previous, sources }))}
+            />
+          </Field>
+          <Field disabled={disabled}>
+            <LogIdentityField
+              variant="field"
+              identityOptionsApi={identityOptionsApi}
+              params={params}
+              options={identityOptions}
+              value={selection.identities}
+              onValueChange={(identities) =>
+                setSelection((previous) => ({ ...previous, identities }))
+              }
+            />
+          </Field>
         </>
       )}
     </LogExportSession>
@@ -143,7 +148,9 @@ function AgentLogExportSession({
 
 export function AgentLogExportDialog(props: AgentLogExportDialogProps) {
   const dialog = useLogExportOpen(exportsApi.post.mutationKey())
-  const lastSubmissionRef = useRef<LogExportSubmission<CreateInput> | null>(null)
+  const [lastSubmission, setLastSubmission] = useState<LogExportSubmission<CreateInput> | null>(
+    null,
+  )
 
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
@@ -154,7 +161,8 @@ export function AgentLogExportDialog(props: AgentLogExportDialogProps) {
             {...props}
             open={dialog.open}
             onCanceled={dialog.close}
-            lastSubmissionRef={lastSubmissionRef}
+            lastSubmission={lastSubmission}
+            onSubmitted={setLastSubmission}
           />
         )}
       </DialogContent>

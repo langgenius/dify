@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ReasoningConfigValue } from '../reasoning-config-form'
 import type { ToolFormSchema } from '@/app/components/tools/utils/to-form-schema'
 import type { Var } from '@/app/components/workflow/types'
