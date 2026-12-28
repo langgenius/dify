@@ -1697,9 +1697,7 @@ class TestAppGeneratorExtraCases:
             assert config.session_factory.kw["bind"] is sqlite_session.get_bind()
 
         @pytest.mark.usefixtures("unbound_session_factory")
-        def test_single_loop_generate_persists_pause_state(
-            self, debug_run: _DebugRun, sqlite_session: Session
-        ) -> None:
+        def test_single_loop_generate_persists_pause_state(self, debug_run: _DebugRun, sqlite_session: Session) -> None:
             debug_run.generator.single_loop_generate(
                 app_model=debug_run.app,
                 workflow=debug_run.workflow,
