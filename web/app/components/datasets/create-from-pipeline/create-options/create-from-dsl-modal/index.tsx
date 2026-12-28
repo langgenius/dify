@@ -1,23 +1,20 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
-  DialogCloseButton,
   DialogContent,
   DialogFooter,
   DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useTranslation } from 'react-i18next'
 import DSLConfirmModal from './dsl-confirm-modal'
 import { CreateFromDSLModalTab, useDSLImport } from './hooks/use-dsl-import'
 import Uploader from './uploader'
-
-export { CreateFromDSLModalTab }
 
 type CreateFromDSLModalProps = {
   show: boolean
@@ -63,7 +60,9 @@ const CreateFromDSLModal = ({
         <DialogContent className="w-120">
           <DialogHeader>
             <DialogTitle>{t(($) => $.importFromDSL, { ns: 'app' })}</DialogTitle>
-            <DialogCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+            <DialogHeaderCloseButton
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            />
           </DialogHeader>
           <form
             className="contents"
@@ -86,6 +85,7 @@ const CreateFromDSLModal = ({
                 <TabsTab value={CreateFromDSLModalTab.FROM_URL} className="h-full py-0">
                   {t(($) => $.importFromDSLUrl, { ns: 'app' })}
                 </TabsTab>
+                <TabsIndicator />
               </TabsList>
               <TabsPanel
                 value={CreateFromDSLModalTab.FROM_FILE}
@@ -105,7 +105,7 @@ const CreateFromDSLModal = ({
                   </FieldLabel>
                   <Input
                     autoComplete="off"
-                    placeholder={t(($) => $.importFromDSLUrlPlaceholder, { ns: 'app' }) || ''}
+                    placeholder={t(($) => $.importFromDSLUrlPlaceholder, { ns: 'app' })}
                     value={dslUrlValue}
                     onChange={(e) => setDslUrlValue(e.target.value)}
                   />
@@ -123,14 +123,13 @@ const CreateFromDSLModal = ({
           </form>
         </DialogContent>
       </Dialog>
-      {showConfirmModal && (
-        <DSLConfirmModal
-          versions={versions}
-          onCancel={handleCancelConfirm}
-          onConfirm={onDSLConfirm}
-          confirmDisabled={isConfirming}
-        />
-      )}
+      <DSLConfirmModal
+        open={showConfirmModal}
+        versions={versions}
+        onCancel={handleCancelConfirm}
+        onConfirm={onDSLConfirm}
+        confirmDisabled={isConfirming}
+      />
     </>
   )
 }

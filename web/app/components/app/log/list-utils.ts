@@ -1,18 +1,17 @@
 import type { MessageDetailResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { ChatItemInTree } from '../../base/chat/types'
 import type {
   CitationItem,
   FeedbackType,
   IChatItem,
   ThoughtItem,
 } from '@/app/components/base/chat/chat/type'
+import type { ChatItemInTree } from '@/app/components/base/chat/types'
 import type { Annotation } from '@/models/log'
 import type { VisionFile } from '@/types/app'
 import type { FileResponse } from '@/types/workflow'
 import dayjs from 'dayjs'
 import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
-import { get } from 'es-toolkit/compat'
 import { isPlainObject } from 'es-toolkit/predicate'
 import { buildChatItemTree, getThreadMessages } from '@/app/components/base/chat/utils'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
@@ -24,21 +23,19 @@ dayjs.extend(timezone)
 
 type LogDetailMessage = {
   answer?: string | number | null
-  inputs?: Record<string, unknown>
-  message_files?: Array<{ url?: string | null }>
-  query?: string
+  inputs?: Record<string, unknown> | null
+  message_files?: Array<{ url?: string | null }> | null
+  query?: string | null
 }
 
 type ConversationLogDetail = {
-  from_account_name?: string | null
-  from_end_user_session_id?: string | null
   message?: LogDetailMessage | null
   message_count?: number
   model_config?: {
     // Untyped JSON in the console API response.
     user_input_form?: unknown
   } | null
-  name?: string
+  name?: string | null
 }
 
 const getUserInputVariable = (item: unknown) => {
@@ -101,6 +98,8 @@ const toThoughtItems = (message: MessageDetailResponse): ThoughtItem[] =>
   message.agent_thoughts.map((thought) => ({
     id: thought.id,
     tool: thought.tool ?? '',
+    tool_activity: thought.tool_activity,
+    created_at: thought.created_at,
     thought: thought.thought ?? '',
     answer: thought.answer ?? undefined,
     tool_input: thought.tool_input ?? '',
@@ -219,40 +218,6 @@ export const mergeUniqueChatItems = (prevItems: IChatItem[], newItems: IChatItem
   return [...uniqueNewItems, ...prevItems]
 }
 
-export const mergePaginatedChatItems = ({
-  maxRetryCount,
-  newItems,
-  prevItems,
-  retryCount,
-}: {
-  maxRetryCount: number
-  newItems: IChatItem[]
-  prevItems: IChatItem[]
-  retryCount: number
-}) => {
-  const existingIds = new Set(prevItems.map((item) => item.id))
-  const uniqueNewItems = newItems.filter((item) => !existingIds.has(item.id))
-
-  if (!uniqueNewItems.length) {
-    if (retryCount < maxRetryCount && prevItems.length > 1) {
-      return {
-        items: prevItems,
-        retryCount: retryCount + 1,
-      }
-    }
-
-    return {
-      items: prevItems,
-      retryCount: 0,
-    }
-  }
-
-  return {
-    items: [...uniqueNewItems, ...prevItems],
-    retryCount: 0,
-  }
-}
-
 export const buildChatThreadState = ({
   allChatItems,
   hasMore,
@@ -361,6 +326,19 @@ export const applyAnnotationRemoved = (items: IChatItem[], index: number) =>
 
     return item
   })
+
+// The chat reports indexes within the displayed thread, which can differ from
+// allChatItems when a conversation has regenerated branches or an opening statement.
+export const getAllChatItemIndex = (
+  allChatItems: IChatItem[],
+  threadChatItems: IChatItem[],
+  threadIndex: number,
+) => {
+  const itemId = threadChatItems[threadIndex]?.id
+  if (!itemId) return -1
+  return allChatItems.findIndex((item) => item.id === itemId)
+}
+
 export const isNearTopLoadMore = ({
   clientHeight,
   scrollHeight,
@@ -374,30 +352,18 @@ export const isNearTopLoadMore = ({
 export const getConversationRowValues = ({
   isChatMode,
   log,
-  noChatLabel,
-  noOutputLabel,
 }: {
   isChatMode: boolean
-  log: ConversationLogDetail
-  noChatLabel: string
-  noOutputLabel: string
+  log: Omit<ConversationLogDetail, 'model_config'>
 }) => {
-  const endUser = log.from_end_user_session_id || log.from_account_name
-  const rawLeftValue: unknown =
-    get(log, isChatMode ? 'name' : 'message.inputs.query') ||
-    (!isChatMode ? get(log, 'message.query') || get(log, 'message.inputs.default_input') : '') ||
-    ''
-  const leftValue =
-    typeof rawLeftValue === 'string' || typeof rawLeftValue === 'number' ? rawLeftValue : ''
-  const rightValue = get(log, isChatMode ? 'message_count' : 'message.answer')
+  if (isChatMode) return { leftValue: log.name, rightValue: log.message_count }
 
-  return {
-    endUser,
-    isLeftEmpty: !leftValue,
-    isRightEmpty: !rightValue,
-    leftValue: leftValue || noChatLabel,
-    rightValue: rightValue === 0 ? 0 : rightValue || noOutputLabel,
-  }
+  const { inputs, query, answer } = log.message ?? {}
+  const input = [inputs?.query, query, inputs?.default_input].find(
+    (value): value is string | number =>
+      typeof value === 'number' || (typeof value === 'string' && value !== ''),
+  )
+  return { leftValue: input, rightValue: answer }
 }
 
 export const getDetailVarList = (

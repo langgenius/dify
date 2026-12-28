@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { InputVar, Node, Variable } from '../../../types'
 import type { Condition } from '../types'
 import { BlockEnum, InputVarType, ValueType, VarType } from '@/app/components/workflow/types'
@@ -22,6 +24,7 @@ const createNode = (id: string, title: string, type: BlockEnum = BlockEnum.Tool)
       type: id === 'tool-a' ? BlockEnum.LLM : type,
       prompt_template: { role: 'user', text: '{{#sys.files#}}' },
       context: { variable_selector: ['sys', 'files'] },
+      tool_configurations: {},
       tool_parameters:
         id === 'tool-b'
           ? {

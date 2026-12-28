@@ -1,9 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { ServiceApi } from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 let mockPermissionKeys = ['dataset.api_key.manage']
 
@@ -50,7 +53,10 @@ describe('ServiceApi', () => {
 
     await user.click(trigger)
 
-    expect(trigger).toHaveAttribute('data-popup-open', '')
+    expect(screen.getByText('https://api.example.com')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'dataset.serviceApi.card.apiReference' }),
+    ).toHaveAttribute('href', 'https://docs.dify.ai/api-reference/datasets')
     await user.click(screen.getByRole('button', { name: 'dataset.serviceApi.card.apiKey' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'appApi.apiKeyModal.apiSecretKey' })

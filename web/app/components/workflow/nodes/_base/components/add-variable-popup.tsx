@@ -1,8 +1,7 @@
 import type { RefObject } from 'react'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
+import VarReferenceVars from './variable/var-reference-vars'
 
 type AddVariablePopupProps = {
   availableVars: NodeOutPutVar[]
@@ -30,4 +29,4 @@ const AddVariablePopup = ({ availableVars, keyboardTarget, onSelect }: AddVariab
   )
 }
 
-export default memo(AddVariablePopup)
+export default AddVariablePopup

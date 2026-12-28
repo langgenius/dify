@@ -6,6 +6,7 @@ import logging
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
+from pathlib import Path
 from typing import override
 from unittest.mock import MagicMock, patch
 
@@ -13,10 +14,11 @@ import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
 from extensions.ext_redis import RedisClientWrapper
 from graphon.enums import WorkflowExecutionStatus
 from libs.archive_storage import ArchiveStorage, ArchiveStorageError
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowRun, WorkflowRunArchiveBundle, WorkflowType
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from services.retention.workflow_run.archive_deletion import WorkflowRunArchiveDeleter
@@ -62,6 +64,10 @@ class MemoryStorage(ArchiveStorage):
         self.objects.pop(key, None)
 
     @override
+    def upload_file(self, key: str, filename: str) -> None:
+        self.objects[key] = Path(filename).read_bytes()
+
+    @override
     def put_object(self, key: str, data: bytes) -> str:
         self.objects[key] = data
         return "checksum"
@@ -94,6 +100,7 @@ def _put_bundle(storage: MemoryStorage, bundle: WorkflowRunArchiveBundle) -> str
             "shard": bundle.shard,
             "bundle_id": bundle.bundle_id,
             "object_prefix": prefix.rstrip("/"),
+            "run_ids": [],
         }
     ).encode()
     storage.objects[f"{prefix}workflow_runs.parquet"] = b"runs"
@@ -150,9 +157,9 @@ def test_archive_deletion_removes_only_requested_files_indexes_and_downloads(
         total_steps=0,
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="account-1",
-        created_at=datetime.datetime(2025, 3, 15),
         finished_at=datetime.datetime(2025, 3, 15),
     )
+    run.created_at = datetime.datetime(2025, 3, 15)
     with sqlite_session_factory.begin() as session:
         session.add_all([target, other_tenant, other_month, run])
     repository = WorkflowRunArchiveBundleQueryRepository(session_factory=sqlite_session_factory)
@@ -198,6 +205,76 @@ def test_archive_deletion_removes_only_requested_files_indexes_and_downloads(
             "bundle_count": 1,
         }
     ]
+
+
+def test_failed_cleanup_reaches_celery_retry_instead_of_success(
+    sqlite_session_factory: sessionmaker[Session],
+    month_lease: WorkflowRunArchiveMonthLease,
+) -> None:
+    """The entry point must surface FAILED so autoretry engages (#44059)."""
+    from tasks import workflow_run_archive_deletion_tasks as deletion_tasks
+
+    archive, downloads = MemoryStorage(), MemoryStorage()
+    target = _bundle()
+    prefix = _put_bundle(archive, target)
+    download_key = build_archive_download_month_prefix(tenant_id=TENANT_ID, year=2025, month=3) + "download.zip"
+    downloads.objects[download_key] = b"download"
+    archive.fail_key = prefix + "workflow_runs.parquet"
+    with sqlite_session_factory.begin() as session:
+        session.add(target)
+    repository = WorkflowRunArchiveBundleQueryRepository(session_factory=sqlite_session_factory)
+    repository.request_deletion(TENANT_ID, year=2025, month=3)
+
+    task = deletion_tasks.delete_workflow_run_archive_task
+    # apply() executes eagerly without changing process-global Celery settings.
+    with (
+        patch.object(deletion_tasks, "get_session_maker", return_value=sqlite_session_factory),
+        patch.object(deletion_tasks, "get_archive_storage", return_value=archive),
+        patch.object(deletion_tasks, "get_export_storage", return_value=downloads),
+        patch.object(
+            deletion_tasks,
+            "RedisWorkflowRunArchiveMonthLock",
+            lambda **_kwargs: lambda **_kw: nullcontext(month_lease),
+        ),
+    ):
+        result = task.apply(args=(TENANT_ID, 2025, 3))
+
+    assert result.failed()
+    records = repository.list_for_tenant_month(TENANT_ID, year=2025, month=3)
+    assert len(records) == 1
+    assert records[0].deletion_status == WorkflowRunArchiveDeletionStatus.FAILED
+
+
+def test_completed_cleanup_returns_success(
+    sqlite_session_factory: sessionmaker[Session],
+    month_lease: WorkflowRunArchiveMonthLease,
+) -> None:
+    """A clean run still reports success with no retry."""
+    from tasks import workflow_run_archive_deletion_tasks as deletion_tasks
+
+    archive, downloads = MemoryStorage(), MemoryStorage()
+    target = _bundle()
+    _put_bundle(archive, target)
+    with sqlite_session_factory.begin() as session:
+        session.add(target)
+    repository = WorkflowRunArchiveBundleQueryRepository(session_factory=sqlite_session_factory)
+    repository.request_deletion(TENANT_ID, year=2025, month=3)
+
+    task = deletion_tasks.delete_workflow_run_archive_task
+    with (
+        patch.object(deletion_tasks, "get_session_maker", return_value=sqlite_session_factory),
+        patch.object(deletion_tasks, "get_archive_storage", return_value=archive),
+        patch.object(deletion_tasks, "get_export_storage", return_value=downloads),
+        patch.object(
+            deletion_tasks,
+            "RedisWorkflowRunArchiveMonthLock",
+            lambda **_kwargs: lambda **_kw: nullcontext(month_lease),
+        ),
+    ):
+        result = task.apply(args=(TENANT_ID, 2025, 3))
+
+    assert result.successful()
+    assert not repository.list_for_tenant_month(TENANT_ID, year=2025, month=3)
 
 
 @pytest.mark.parametrize("failure_stage", ["archive", "download"])
@@ -359,6 +436,7 @@ def test_month_lease_lets_deletion_clean_zip_after_failed_upload_compensation(
             bundle_refs=[(target.shard, target.bundle_id)],
         ),
     )
+    task = task.model_copy(update={"celery_task_id": "celery-task-1"})
     state = [task]
     redis, _commands = redis_transport
     cache = WorkflowRunArchiveDownloadTaskCache(redis=redis)
@@ -386,17 +464,16 @@ def test_month_lease_lets_deletion_clean_zip_after_failed_upload_compensation(
     deletion_worker = threading.Thread(
         target=lambda: deletion_results.append(deleter.delete(tenant_id=TENANT_ID, year=2025, month=3))
     )
-    original_put, original_delete = downloads.put_object, downloads.delete_object
+    original_upload, original_delete = downloads.upload_file, downloads.delete_object
     compensation_failed = False
 
-    def upload(key: str, data: bytes) -> str:
-        result = original_put(key, data)
+    def upload(key: str, filename: str) -> None:
+        original_upload(key, filename)
         repository.request_deletion(TENANT_ID, year=2025, month=3)
         deletion_worker.start()
         assert deletion_waiting.wait(timeout=1)
         assert deletion_worker.is_alive()
         assert key in downloads.objects
-        return result
 
     def fail_compensation_once(key: str) -> None:
         nonlocal compensation_failed
@@ -405,8 +482,8 @@ def test_month_lease_lets_deletion_clean_zip_after_failed_upload_compensation(
             raise ArchiveStorageError("compensation failed")
         original_delete(key)
 
-    downloads.put_object = upload
-    downloads.delete_object = fail_compensation_once
+    monkeypatch.setattr(downloads, "upload_file", upload)
+    monkeypatch.setattr(downloads, "delete_object", fail_compensation_once)
     preparer = WorkflowRunArchiveDownloadPreparer(
         archive_storage_provider=lambda: archive,
         download_storage_provider=lambda: downloads,
@@ -414,9 +491,13 @@ def test_month_lease_lets_deletion_clean_zip_after_failed_upload_compensation(
         cache=cache,
         month_lock=month_lock,
     )
-    monkeypatch.setattr(preparer, "_build_zip_payload", lambda *_args: b"prepared ZIP")
 
-    result = preparer.prepare(tenant_id=TENANT_ID, download_id=task.download_id)
+    def build_zip(*_args: object, zip_path: Path, **_kwargs: object) -> None:
+        zip_path.write_bytes(b"prepared ZIP")
+
+    monkeypatch.setattr(preparer, "_build_zip_file", build_zip)
+
+    result = preparer.prepare(tenant_id=TENANT_ID, download_id=task.download_id, celery_task_id="celery-task-1")
     deletion_worker.join(timeout=5)
 
     assert result is not None

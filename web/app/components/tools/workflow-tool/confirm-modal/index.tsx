@@ -1,24 +1,23 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
-  DialogCloseButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useTranslation } from 'react-i18next'
 
 type ConfirmModalProps = {
   show: boolean
+  isConfirming?: boolean
   onConfirm?: () => void
   onClose: () => void
 }
 
-const ConfirmModal = ({ show, onConfirm, onClose }: ConfirmModalProps) => {
+const ConfirmModal = ({ show, isConfirming, onConfirm, onClose }: ConfirmModalProps) => {
   const { t } = useTranslation(['common', 'tools'])
 
   return (
@@ -29,7 +28,7 @@ const ConfirmModal = ({ show, onConfirm, onClose }: ConfirmModalProps) => {
       }}
       disablePointerDismissal
     >
-      <DialogContent backdropProps={{ forceRender: true }} className="w-150 max-w-150">
+      <DialogContent className="w-150">
         <DialogHeader>
           <div className="mb-2 h-12 w-12 rounded-xl border-[0.5px] border-divider-regular bg-background-section p-3 shadow-xl">
             <span
@@ -41,11 +40,11 @@ const ConfirmModal = ({ show, onConfirm, onClose }: ConfirmModalProps) => {
           <DialogDescription>
             {t(($) => $['createTool.confirmTip'], { ns: 'tools' })}
           </DialogDescription>
-          <DialogCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
         </DialogHeader>
         <DialogFooter>
           <Button onClick={onClose}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
-          <Button variant="primary" tone="destructive" onClick={onConfirm}>
+          <Button variant="primary" tone="destructive" loading={isConfirming} onClick={onConfirm}>
             {t(($) => $['operation.confirm'], { ns: 'common' })}
           </Button>
         </DialogFooter>

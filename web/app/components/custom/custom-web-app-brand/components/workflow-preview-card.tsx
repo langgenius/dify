@@ -1,6 +1,7 @@
-import { Button } from '@langgenius/dify-ui/button'
+import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import PoweredByBrand from './powered-by-brand'
+import TextPlaceholder from './text-placeholder'
 
 type WorkflowPreviewCardProps = {
   webappBrandRemoved?: boolean
@@ -44,15 +45,15 @@ const WorkflowPreviewCard = ({
       <div className="grow bg-components-panel-bg">
         <div className="p-4 pb-1">
           <div className="mb-1 py-2">
-            <div className="h-2 w-20 rounded-xs bg-text-quaternary opacity-20"></div>
+            <TextPlaceholder className="w-20" />
           </div>
           <div className="h-16 w-full rounded-lg bg-components-input-bg-normal"></div>
         </div>
         <div className="flex items-center justify-between px-4 py-3">
-          <Button size="small">
-            <div className="h-2 w-10 rounded-xs bg-text-quaternary opacity-20"></div>
-          </Button>
-          <Button variant="primary" size="small" disabled>
+          <div aria-hidden="true" className={buttonVariants({ size: 'sm' })}>
+            <TextPlaceholder className="w-10" />
+          </div>
+          <Button variant="primary" size="sm" disabled>
             <span className="i-ri-play-large-line size-4" />
             <span>Execute</span>
           </Button>

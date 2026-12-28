@@ -1,7 +1,7 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { MutationFilters } from '@tanstack/react-query'
 import type { PublishedWorkflow } from '../shared/utils'
+import type { AccessPointAvailability } from '@/app/components/base/access-point/status'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -13,7 +13,8 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isPlainObject } from 'es-toolkit/predicate'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
@@ -23,6 +24,7 @@ import { selectMCPServerDetail } from '@/app/components/tools/utils/query-select
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
 import { getPublishedWorkflowNodes, isAdvancedApp } from '../shared/utils'
 
@@ -30,25 +32,22 @@ type MCPAccessPointCardProps = {
   appInfo: AppDetailWithSite
   canManageAccessPoint: boolean
   highlighted?: boolean
-  triggerModeDisabled: boolean
+  availability: AccessPointAvailability
   workflow: PublishedWorkflow
-  workflowLoading: boolean
 }
 
 export function MCPAccessPointCard({
   appInfo,
   canManageAccessPoint,
   highlighted,
-  triggerModeDisabled,
+  availability,
   workflow,
-  workflowLoading,
 }: MCPAccessPointCardProps) {
   const { t } = useTranslation(['appOverview', 'common', 'deployments', 'tools'])
   const advancedApp = isAdvancedApp(appInfo)
   const basicApp = !advancedApp
-  const workflowApp = appInfo.mode === 'workflow'
   const [showServerModal, setShowServerModal] = useState(false)
-  const [showRegenerate, setShowRegenerate] = useState(false)
+  const [regenerationAppId, setRegenerationAppId] = useState<string | null>(null)
   const basicConfig = appInfo.model_config
   const basicAppInputForm = basicConfig?.user_input_form
   const queryClient = useQueryClient()
@@ -58,21 +57,41 @@ export function MCPAccessPointCard({
     select: selectMCPServerDetail,
   })
   const { data: detail, isPending: serverDetailLoading } = useQuery(serverDetailQueryOptions)
-  const invalidateServerDetail = () =>
-    queryClient.invalidateQueries({ queryKey: serverDetailQueryOptions.queryKey })
   const updateServerMutation = useMutation(
     consoleQuery.apps.byAppId.server.put.mutationOptions({
+      meta: { errorToast: false },
       scope: {
         id: `app-mcp-toggle:${appInfo.id}`,
       },
-      onSuccess: () => invalidateServerDetail(),
-      onError: () => {
-        toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
       },
     }),
   )
-  const { mutateAsync: refreshServerCode, isPending: regenerating } = useMutation(
-    consoleQuery.apps.byAppId.server.refresh.post.mutationOptions(),
+  const rotateServerCode = consoleQuery.apps.byAppId.server.refresh.post
+  const rotationFilter: MutationFilters = {
+    mutationKey: rotateServerCode.mutationKey(),
+    exact: true,
+    predicate: ({ state: { variables } }) =>
+      isPlainObject(variables) && variables.params?.app_id === appInfo.id,
+  }
+  const regenerating = useIsMutating(rotationFilter) > 0
+  const { mutate: refreshServerCode } = useMutation(
+    rotateServerCode.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: (_server, { params }) => {
+        setRegenerationAppId((current) => (current === params.app_id ? null : current))
+      },
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
+      },
+    }),
   )
 
   const serverPublished = Boolean(detail?.id)
@@ -86,11 +105,8 @@ export function MCPAccessPointCard({
     ? `${appInfo.api_base_url.replace(/\/v1$/, '')}/mcp/server/${detail?.server_code}/mcp`
     : '***********'
   const workflowNodes = getPublishedWorkflowNodes(workflow)
-  const missingStartNode =
-    workflowApp && !workflowNodes.some((node) => node.data.type === BlockEnum.Start)
-  const appUnpublished = advancedApp ? !workflow?.graph : !basicConfig?.updated_at
-  const loading = serverDetailLoading || (advancedApp && workflowLoading)
-  const unavailable = !loading && (appUnpublished || missingStartNode || triggerModeDisabled)
+  const loading = serverDetailLoading || availability === 'loading'
+  const unavailable = !loading && availability === 'unavailable'
 
   const basicAppInputs = useMemo(() => {
     if (!basicApp || !basicAppInputForm) return []
@@ -137,11 +153,9 @@ export function MCPAccessPointCard({
     })
   }
 
-  const handleRegenerate = async () => {
-    if (!canManageAccessPoint || !detail?.id) return
-    await refreshServerCode({ params: { app_id: appInfo.id } })
-    invalidateServerDetail()
-    setShowRegenerate(false)
+  const handleRegenerate = () => {
+    if (!canManageAccessPoint || !detail?.id || queryClient.isMutating(rotationFilter)) return
+    refreshServerCode({ params: { app_id: appInfo.id } })
   }
 
   const status = loading
@@ -185,7 +199,7 @@ export function MCPAccessPointCard({
           label={t(($) => $['mcp.server.url'], { ns: 'tools' })}
           value={serverUrl}
           enabled={activated}
-          copyDisabled={!serverPublished}
+          copyDisabled={!serverPublished || regenerating}
           loading={loading}
           unavailable={unavailable}
           unavailableLabel={t(($) => $['health.ENVIRONMENT_STATUS_FAILED'], {
@@ -197,7 +211,7 @@ export function MCPAccessPointCard({
           })}
           regenerateDisabled={!canManageAccessPoint || !serverPublished}
           regenerating={regenerating}
-          onRegenerate={() => setShowRegenerate(true)}
+          onRegenerate={() => setRegenerationAppId(appInfo.id)}
         />
       </AccessPointCard>
 
@@ -207,15 +221,15 @@ export function MCPAccessPointCard({
           appID={appInfo.id}
           data={serverPublished ? detail : undefined}
           latestParams={latestParams}
-          onHide={() => {
-            setShowServerModal(false)
-            invalidateServerDetail()
-          }}
+          onHide={() => setShowServerModal(false)}
           appInfo={appInfo}
         />
       )}
 
-      <AlertDialog open={showRegenerate} onOpenChange={(open) => !open && setShowRegenerate(false)}>
+      <AlertDialog
+        open={regenerationAppId === appInfo.id}
+        onOpenChange={(open) => !open && setRegenerationAppId(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -227,9 +241,9 @@ export function MCPAccessPointCard({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancelButton>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
+              {t(($) => $[regenerating ? 'operation.close' : 'operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton onClick={() => void handleRegenerate()}>
+            <AlertDialogConfirmButton loading={regenerating} onClick={handleRegenerate}>
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

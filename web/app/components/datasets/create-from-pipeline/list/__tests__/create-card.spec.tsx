@@ -1,15 +1,18 @@
-import { screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import CreateCard from '../create-card'
 
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mockPush }),
-}))
+const navigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 // Mock amplitude tracking
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -43,40 +46,14 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-// CreateCard Component Tests
-
-describe('CreateCard', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockToastSuccess.mockReset()
-    mockToastError.mockReset()
-  })
-
-  describe('Rendering', () => {
-    it('should render title and description', () => {
-      renderWithConsoleQuery(<CreateCard />)
-      expect(screen.getByText(/createFromScratch\.title/i)).toBeInTheDocument()
-      expect(screen.getByText(/createFromScratch\.description/i)).toBeInTheDocument()
-    })
-
-    it('should render add icon', () => {
-      const { container } = renderWithConsoleQuery(<CreateCard />)
-      const icon = container.querySelector('svg')
-      expect(icon).toBeInTheDocument()
-    })
-  })
-
-  describe('Layout', () => {
-    it('should have fixed height', () => {
-      const { container } = renderWithConsoleQuery(<CreateCard />)
-      const card = container.firstChild as HTMLElement
-      expect(card).toHaveClass('h-33')
-    })
-
-    it('should have shadow and border', () => {
-      const { container } = renderWithConsoleQuery(<CreateCard />)
-      const card = container.firstChild as HTMLElement
-      expect(card).toHaveClass('border-[0.5px]', 'shadow-xs')
-    })
-  })
+it('creates a dataset and opens its pipeline editor', async () => {
+  const user = userEvent.setup()
+  mockCreateEmptyDataset.mockResolvedValue(createDatasetFixture({ id: 'created-dataset' }))
+  renderWithConsoleQuery(<CreateCard />)
+  await user.click(screen.getByText('datasetPipeline.creation.createFromScratch.title'))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'),
+  )
+  expect(mockCreateEmptyDataset).toHaveBeenCalledOnce()
+  expect(mockToastSuccess).toHaveBeenCalledWith('datasetPipeline.creation.successTip')
 })

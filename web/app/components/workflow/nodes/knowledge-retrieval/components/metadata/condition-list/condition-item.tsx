@@ -6,8 +6,10 @@ import type {
   MetadataShape,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiDeleteBinLine } from '@remixicon/react'
-import { useCallback, useMemo, useState } from 'react'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { MetadataFilteringVariableType } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import MetadataIcon from '../metadata-icon'
 import ConditionDate from './condition-date'
@@ -48,6 +50,7 @@ const ConditionItem = ({
   availableCommonStringVars = [],
   availableCommonNumberVars = [],
 }: ConditionItemProps) => {
+  const { t } = useTranslation(['common'])
   const [isHovered, setIsHovered] = useState(false)
 
   const canChooseOperator = useMemo(() => {
@@ -56,9 +59,9 @@ const ConditionItem = ({
     return true
   }, [disabled])
 
-  const doRemoveCondition = useCallback(() => {
-    onRemoveCondition?.(condition.id)
-  }, [onRemoveCondition, condition.id])
+  const doRemoveCondition = () => {
+    if (!disabled) onRemoveCondition?.(condition.id)
+  }
 
   const currentMetadata = useMemo(() => {
     if (condition.metadata_id) {
@@ -74,18 +77,16 @@ const ConditionItem = ({
     return metadataList.find((metadata) => metadata.name === condition.name)
   }, [metadataList, condition.metadata_id, condition.name])
 
-  const handleConditionOperatorChange = useCallback(
-    (operator: ComparisonOperator) => {
-      onUpdateCondition?.(condition.id, {
-        ...condition,
-        value: comparisonOperatorNotRequireValue(condition.comparison_operator)
-          ? undefined
-          : condition.value,
-        comparison_operator: operator,
-      })
-    },
-    [onUpdateCondition, condition],
-  )
+  const handleConditionOperatorChange = (operator: ComparisonOperator) => {
+    if (disabled) return
+    onUpdateCondition?.(condition.id, {
+      ...condition,
+      value: comparisonOperatorNotRequireValue(condition.comparison_operator)
+        ? undefined
+        : condition.value,
+      comparison_operator: operator,
+    })
+  }
 
   const valueAndValueMethod = useMemo(() => {
     if (
@@ -117,23 +118,19 @@ const ConditionItem = ({
   }, [currentMetadata, condition.value, isCommonVariable])
   const [localValueMethod, setLocalValueMethod] = useState(valueAndValueMethod.valueMethod)
 
-  const handleValueMethodChange = useCallback(
-    (v: string) => {
-      setLocalValueMethod(v)
-      onUpdateCondition?.(condition.id, { ...condition, value: undefined })
-    },
-    [condition, onUpdateCondition],
-  )
+  const handleValueMethodChange = (v: string) => {
+    if (disabled) return
+    setLocalValueMethod(v)
+    onUpdateCondition?.(condition.id, { ...condition, value: undefined })
+  }
 
-  const handleValueChange = useCallback(
-    (v: any) => {
-      onUpdateCondition?.(condition.id, { ...condition, value: v })
-    },
-    [condition, onUpdateCondition],
-  )
+  const handleValueChange = (v: any) => {
+    if (disabled) return
+    onUpdateCondition?.(condition.id, { ...condition, value: v })
+  }
 
   return (
-    <div className={cn('mb-1 flex last-of-type:mb-0', className)}>
+    <Fieldset disabled={disabled} className={cn('mb-1 flex last-of-type:mb-0', className)}>
       <div
         className={cn(
           'grow rounded-lg bg-components-input-bg-normal',
@@ -142,13 +139,13 @@ const ConditionItem = ({
       >
         <div className="flex items-center p-1">
           <div className="w-0 grow">
-            <div className="flex h-6 min-w-0 items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark pr-1.5 pl-1 shadow-xs">
-              <div className="mr-0.5 p-px">
+            <div className="flex h-6 min-w-0 items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark ps-1 pe-1.5 shadow-xs">
+              <div className="me-0.5 p-px">
                 <MetadataIcon type={currentMetadata?.type} className="size-3" />
               </div>
-              <div className="mr-0.5 min-w-0 flex-1 truncate system-xs-medium text-text-secondary">
+              <FieldsetLegend className="me-0.5 min-w-0 flex-1 truncate system-xs-medium text-text-secondary">
                 {currentMetadata?.name}
-              </div>
+              </FieldsetLegend>
               <div className="system-xs-regular text-text-tertiary">{currentMetadata?.type}</div>
             </div>
           </div>
@@ -202,15 +199,18 @@ const ConditionItem = ({
             )}
         </div>
       </div>
-      <div
-        className="mt-1 ml-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive"
+      <IconButton
+        className="ms-1 mt-1 shrink-0"
+        aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
+        disabled={disabled}
+        tone="destructive"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={doRemoveCondition}
       >
-        <RiDeleteBinLine className="size-4" />
-      </div>
-    </div>
+        <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
+      </IconButton>
+    </Fieldset>
   )
 }
 

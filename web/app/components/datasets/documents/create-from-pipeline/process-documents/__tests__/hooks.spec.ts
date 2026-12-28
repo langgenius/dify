@@ -1,13 +1,11 @@
 import { act, waitFor } from '@testing-library/react'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { useInputVariables } from '../hooks'
 
 const { getParams } = vi.hoisted(() => ({ getParams: vi.fn() }))
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset: { pipeline_id: string } }) => unknown,
-  ) => selector({ dataset: { pipeline_id: 'pipeline-1' } }),
+  useDatasetDetailContext: () => ({ dataset: { pipeline_id: 'pipeline-1' } }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -34,21 +32,7 @@ const response = {
 const renderVariables = () => renderHook(() => useInputVariables('node-1'))
 
 describe('useInputVariables', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    getParams.mockResolvedValue(response)
-  })
-  it('fetches processing parameters for the current pipeline and node', async () => {
-    const { result } = renderVariables()
-    await waitFor(() => expect(result.current.paramsConfig?.variables).toHaveLength(1))
-    expect(result.current.paramsConfig?.variables[0]).toMatchObject(response.variables[0]!)
-    expect(getParams).toHaveBeenCalledWith({
-      params: { pipeline_id: 'pipeline-1' },
-      query: { node_id: 'node-1' },
-    })
-    expect(result.current.isFetchingParams).toBe(false)
-  })
-  it('stays fetching until processing parameters resolve', async () => {
+  it('loads the current pipeline and node parameters before exposing the configuration', async () => {
     const pending = createDeferred<typeof response>()
     getParams.mockReturnValue(pending.promise)
     const { result } = renderVariables()
@@ -56,6 +40,10 @@ describe('useInputVariables', () => {
     expect(result.current.paramsConfig).toBeUndefined()
     await act(async () => pending.resolve(response))
     await waitFor(() => expect(result.current.isFetchingParams).toBe(false))
-    expect(result.current.paramsConfig?.variables).toHaveLength(1)
+    expect(result.current.paramsConfig?.variables).toEqual(response.variables)
+    expect(getParams).toHaveBeenCalledWith({
+      params: { pipeline_id: 'pipeline-1' },
+      query: { node_id: 'node-1' },
+    })
   })
 })

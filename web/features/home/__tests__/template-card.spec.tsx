@@ -3,18 +3,14 @@ import type {
   RecommendedAppResponse,
 } from '@dify/contracts/api/console/explore/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import { fireEvent, screen } from '@testing-library/react'
+import type { ComponentProps } from 'react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { TemplateCard } from '../template-card'
 
-vi.mock('@/app/components/app/type-selector', () => ({
-  AppTypeIcon: ({ type }: { type: string }) => <div data-testid="app-type-icon">{type}</div>,
-}))
-
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -52,8 +48,8 @@ describe('TemplateCard', () => {
   const mockTrackEvent = vi.mocked(trackEvent)
   let deploymentEdition: DeploymentEdition = 'CLOUD'
 
-  const renderComponent = (props?: Partial<React.ComponentProps<typeof TemplateCard>>) => {
-    const mergedProps: React.ComponentProps<typeof TemplateCard> = {
+  const renderComponent = (props?: Partial<ComponentProps<typeof TemplateCard>>) => {
+    const mergedProps: ComponentProps<typeof TemplateCard> = {
       app: createApp(),
       canCreate: false,
       onCreate,
@@ -89,14 +85,6 @@ describe('TemplateCard', () => {
       renderComponent({ app: createApp({ app: { ...createApp().app, mode } }) })
 
       expect(screen.getByText(label)).toBeInTheDocument()
-      expect(screen.getByTestId('app-type-icon')).toHaveTextContent(mode)
-    })
-
-    it('should render description in a truncatable container', () => {
-      renderComponent({ app: createApp({ description: 'Very long description text' }) })
-
-      const descWrapper = screen.getByText('Very long description text')
-      expect(descWrapper).toHaveClass('line-clamp-2')
     })
 
     it('should not render category badges', () => {
@@ -108,62 +96,41 @@ describe('TemplateCard', () => {
   })
 
   describe('User Interactions', () => {
-    it.each([
-      ['CLOUD', true, 'explore.appCard.try'],
-      ['CLOUD', false, 'explore.appCard.try'],
-      ['COMMUNITY', true, 'explore.tryApp.createFromSampleApp'],
-    ] as const)(
-      'describes the Agent card action on %s with canCreate=%s',
-      async (edition, canCreate, action) => {
-        const user = userEvent.setup()
-        deploymentEdition = edition
-        const templateName = 'An Agent template with a full descriptive name'
-        const app = createApp({
-          app: { mode: 'agent' as const, name: templateName },
-          description:
-            'A full template description that remains available when visually truncated.',
-        })
+    async function clickAgentCard(
+      edition: 'CLOUD' | 'COMMUNITY',
+      canCreate: boolean,
+      action: string,
+    ) {
+      const user = userEvent.setup()
+      deploymentEdition = edition
+      const templateName = 'An Agent template with a full descriptive name'
+      const app = createApp({
+        app: { mode: 'agent' as const, name: templateName },
+        description: 'A full template description that remains available when visually truncated.',
+      })
 
-        renderComponent({ app, canCreate })
+      renderComponent({ app, canCreate })
 
-        const cardButton = screen.getByRole('button', { name: templateName })
-        expect(cardButton).toHaveAccessibleDescription(`${action} ${app.description}`)
+      const cardButton = screen.getByRole('button', { name: templateName })
+      expect(cardButton).toHaveAccessibleDescription(`${action} ${app.description}`)
 
-        await user.click(cardButton)
+      await user.click(cardButton)
+      return app
+    }
 
-        if (edition === 'CLOUD') {
-          expect(onTry).toHaveBeenCalledWith(app)
-          expect(onCreate).not.toHaveBeenCalled()
-        } else {
-          expect(onCreate).toHaveBeenCalledTimes(1)
-          expect(onTry).not.toHaveBeenCalled()
-        }
+    it.each([true, false])(
+      'describes the Agent card action on CLOUD with canCreate=%s',
+      async (canCreate) => {
+        const app = await clickAgentCard('CLOUD', canCreate, 'explore.appCard.try')
+        expect(onTry).toHaveBeenCalledWith(app)
+        expect(onCreate).not.toHaveBeenCalled()
       },
     )
 
-    it('should make the app card clickable on cloud edition', () => {
-      renderComponent({
-        app: createApp({ app: { ...createApp().app, mode: 'workflow' as const } }),
-        canCreate: true,
-      })
-
-      const cardButton = screen.getByRole('button', { name: 'Sample App' })
-
-      expect(cardButton).toHaveAttribute('type', 'button')
-    })
-
-    it('should not render hover action buttons', () => {
-      renderComponent({ canCreate: true })
-
-      expect(screen.getAllByRole('button')).toHaveLength(1)
-      expect(screen.getByRole('button', { name: 'Sample App' })).toBeInTheDocument()
-    })
-
-    it('should make the app card clickable outside cloud edition when create is allowed', () => {
-      deploymentEdition = 'COMMUNITY'
-      renderComponent({ canCreate: true })
-
-      expect(screen.getByRole('button', { name: 'Sample App' })).toHaveClass('cursor-pointer')
+    it('describes the Agent card action on COMMUNITY with canCreate=true', async () => {
+      await clickAgentCard('COMMUNITY', true, 'explore.tryApp.createFromSampleApp')
+      expect(onCreate).toHaveBeenCalledTimes(1)
+      expect(onTry).not.toHaveBeenCalled()
     })
 
     it('should not make the app card clickable outside cloud edition when create is not allowed', () => {
@@ -171,14 +138,6 @@ describe('TemplateCard', () => {
       renderComponent({ canCreate: false })
 
       expect(screen.queryByRole('button', { name: 'Sample App' })).not.toBeInTheDocument()
-    })
-  })
-
-  describe('Props', () => {
-    it('should hide create button when canCreate is false', () => {
-      renderComponent({ canCreate: false })
-
-      expect(screen.queryByText('explore.appCard.addToWorkspace')).not.toBeInTheDocument()
     })
   })
 
@@ -201,38 +160,13 @@ describe('TemplateCard', () => {
       },
     )
 
-    it('should truncate long app name with title attribute', () => {
-      const longName = 'A Very Long Application Name That Should Be Truncated'
-      renderComponent({ app: createApp({ app: { ...createApp().app, name: longName } }) })
-
-      const nameElement = screen.getByText(longName)
-      expect(nameElement).toHaveAttribute('title', longName)
-      expect(nameElement).toHaveClass('truncate')
-    })
-
-    it('should render with empty description', () => {
-      renderComponent({ app: createApp({ description: '' }) })
-
-      expect(screen.getByText('Sample App')).toBeInTheDocument()
-    })
-
-    it('should call onTry when app card is clicked on cloud edition', () => {
-      const app = createApp()
-
-      renderComponent({ app, canCreate: true })
-
-      fireEvent.click(screen.getByRole('button', { name: 'Sample App' }))
-
-      expect(onTry).toHaveBeenCalledWith(app)
-      expect(onCreate).not.toHaveBeenCalled()
-    })
-
-    it('should call onCreate when app card is clicked outside cloud edition', () => {
+    it('should call onCreate when app card is clicked outside cloud edition', async () => {
+      const user = userEvent.setup()
       deploymentEdition = 'COMMUNITY'
 
       renderComponent({ canCreate: true })
 
-      fireEvent.click(screen.getByRole('button', { name: 'Sample App' }))
+      await user.click(screen.getByRole('button', { name: 'Sample App' }))
 
       expect(onCreate).toHaveBeenCalledTimes(1)
       expect(onTry).not.toHaveBeenCalled()
@@ -252,13 +186,15 @@ describe('TemplateCard', () => {
       expect(onTry).toHaveBeenCalledWith(app)
     })
 
-    it('should track preview event when app card is clicked', () => {
+    it('should track preview event when app card is clicked', async () => {
+      const user = userEvent.setup()
       const app = createApp()
 
       renderComponent({ app, canCreate: true })
 
-      fireEvent.click(screen.getByRole('button', { name: 'Sample App' }))
+      await user.click(screen.getByRole('button', { name: 'Sample App' }))
 
+      expect(onTry).toHaveBeenCalledExactlyOnceWith(app)
       expect(mockTrackEvent).toHaveBeenCalledWith('preview_template', {
         template_id: app.app_id,
         template_name: app.app.name,

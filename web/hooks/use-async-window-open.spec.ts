@@ -1,25 +1,14 @@
 import { act, renderHook } from '@testing-library/react'
 import { useAsyncWindowOpen } from './use-async-window-open'
 
-const createMockWindow = (opener: string | null, close = vi.fn()) => {
-  const iframe = document.createElement('iframe')
-  document.body.appendChild(iframe)
-  const popup = iframe.contentWindow!
-  Object.defineProperty(popup, 'opener', { value: opener, writable: true, configurable: true })
-  vi.spyOn(popup, 'close').mockImplementation(close)
-  Object.defineProperty(popup, 'location', { value: { href: '' }, configurable: true })
-  return popup
-}
+const createMockWindow = (opener: string | null, close = vi.fn()) =>
+  ({ opener, close, location: { href: '' } }) as unknown as Window
 
 describe('useAsyncWindowOpen', () => {
   const originalOpen = window.open
 
   beforeEach(() => {
     vi.clearAllMocks()
-  })
-
-  afterEach(() => {
-    document.querySelectorAll('iframe').forEach((iframe) => iframe.remove())
   })
 
   afterAll(() => {
@@ -98,8 +87,17 @@ describe('useAsyncWindowOpen', () => {
     window.open = openSpy
     const { result } = renderHook(() => useAsyncWindowOpen())
 
+    let resolveUrl!: (url: string) => void
+    const url = new Promise<string>((resolve) => {
+      resolveUrl = resolve
+    })
+    const pendingOpen = result.current(() => url)
+    expect(openSpy).toHaveBeenCalledWith('about:blank', '_blank', undefined)
+    expect(mockWindow.opener).toBeNull()
+    expect(mockWindow.location.href).toBe('')
     await act(async () => {
-      await result.current(async () => 'https://example.com/path')
+      resolveUrl('https://example.com/path')
+      await pendingOpen
     })
 
     expect(openSpy).toHaveBeenCalledWith('about:blank', '_blank', undefined)

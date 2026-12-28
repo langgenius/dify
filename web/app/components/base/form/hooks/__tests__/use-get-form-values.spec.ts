@@ -4,7 +4,9 @@ import { toast } from '@/app/notifications'
 import { FormTypeEnum } from '../../types'
 import { useGetFormValues } from '../use-get-form-values'
 
-const setup = () =>
+afterEach(() => vi.restoreAllMocks())
+
+const setup = (savedValues?: Record<string, unknown>) =>
   renderHook(() => {
     const form = useForm({ defaultValues: { name: 'Alice', password: 'saved-secret' } })
     const name = useField({
@@ -21,20 +23,20 @@ const setup = () =>
         { name: 'password', label: 'Password', required: true, type: FormTypeEnum.secretInput },
       ],
       onInvalid,
+      savedValues,
     )
     return { form, name, password, onInvalid, ...values }
   })
 
 it('masks saved secrets until they are edited without altering the form data', () => {
-  const { result } = setup()
-  const options = { needTransformWhenSecretFieldIsPristine: true }
-  expect(result.current.getFormValues(options)).toEqual({
+  const { result } = setup({ name: 'Alice', password: 'saved-secret' })
+  expect(result.current.getFormValues({})).toEqual({
     isCheckValidated: true,
     values: { name: 'Alice', password: '[__HIDDEN__]' },
   })
   expect(result.current.form.state.values.password).toBe('saved-secret')
   act(() => result.current.password.handleChange('new-secret'))
-  expect(result.current.getFormValues(options)).toEqual({
+  expect(result.current.getFormValues({})).toEqual({
     isCheckValidated: true,
     values: { name: 'Alice', password: 'new-secret' },
   })
@@ -56,12 +58,11 @@ it('rejects invalid values and allows submission after the field is corrected', 
 
 it('returns raw values without validation or masking when validation is explicitly skipped', () => {
   const error = vi.spyOn(toast, 'error').mockReturnValue('error')
-  const { result } = setup()
+  const { result } = setup({ password: 'saved-secret' })
   act(() => result.current.name.handleChange(''))
   expect(
     result.current.getFormValues({
       needCheckValidatedValues: false,
-      needTransformWhenSecretFieldIsPristine: true,
     }),
   ).toEqual({ values: { name: '', password: 'saved-secret' }, isCheckValidated: true })
   expect(error).not.toHaveBeenCalled()
