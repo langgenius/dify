@@ -24,6 +24,7 @@ from core.tools.entities.tool_entities import (
     ToolProviderType,
     emoji_icon_adapter,
 )
+from core.tools.mcp_tool.tool import schema_accepts_multiple_types
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_provider_encrypter, create_tool_provider_encrypter
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
@@ -59,7 +60,7 @@ class ToolTransformService:
                         parsed = emoji_icon_adapter.validate_json(icon)
                         return {"background": parsed["background"], "content": parsed["content"]}
                     return {"background": icon["background"], "content": icon["content"]}
-                except (ValueError, ValidationError, KeyError):
+                except (ValueError, KeyError):
                     return {"background": "#252525", "content": "\ud83d\ude01"}
             case ToolProviderType.MCP:
                 if isinstance(icon, Mapping):
@@ -248,12 +249,14 @@ class ToolTransformService:
         db_provider: MCPToolProvider,
         user_name: str | None = None,
         include_sensitive: bool = True,
+        *,
+        session: Session,
     ) -> ToolProviderApiEntity:
         from core.entities.mcp_provider import MCPConfiguration
 
         # Use provided user_name to avoid N+1 query, fallback to load_user() if not provided
         if user_name is None:
-            user = db_provider.load_user(db.session())
+            user = db_provider.load_user(session)
             user_name = user.name if user else None
 
         # Convert to entity and use its API response method
@@ -266,7 +269,9 @@ class ToolTransformService:
             mcp_tools = []
         # Add additional fields specific to the transform
         response["id"] = db_provider.id
-        response["tools"] = ToolTransformService.mcp_tool_to_user_tool(db_provider, mcp_tools, user_name=user_name)
+        response["tools"] = ToolTransformService.mcp_tool_to_user_tool(
+            db_provider, mcp_tools, user_name=user_name, session=session
+        )
         response["server_identifier"] = db_provider.server_identifier
 
         # Convert configuration dict to MCPConfiguration object
@@ -280,11 +285,15 @@ class ToolTransformService:
 
     @staticmethod
     def mcp_tool_to_user_tool(
-        mcp_provider: MCPToolProvider, tools: list[MCPTool], user_name: str | None = None
+        mcp_provider: MCPToolProvider,
+        tools: list[MCPTool],
+        user_name: str | None = None,
+        *,
+        session: Session,
     ) -> list[ToolApiEntity]:
         # Use provided user_name to avoid N+1 query, fallback to load_user() if not provided
         if user_name is None:
-            user = mcp_provider.load_user(db.session())
+            user = mcp_provider.load_user(session)
             user_name = user.name if user else "Anonymous"
 
         return [
@@ -517,16 +526,17 @@ class ToolTransformService:
             props: dict[str, dict[str, Any]], required: list[str], prefix: str = ""
         ) -> list[ToolParameter]:
             """Process properties recursively"""
-            TYPE_MAPPING = {"integer": "number", "float": "number"}
-            COMPLEX_TYPES = ["array", "object"]
+            type_mapping = {"integer": "number", "float": "number"}
+            complex_types = ["array", "object"]
 
             parameters = []
             for name, prop in props.items():
                 current_description = prop.get("description", "")
                 prop_type = resolve_property_type(prop)
-                if prop_type in TYPE_MAPPING:
-                    prop_type = TYPE_MAPPING[prop_type]
-                input_schema = prop if prop_type in COMPLEX_TYPES else None
+                if prop_type in type_mapping:
+                    prop_type = type_mapping[prop_type]
+                # Keep the raw schema for multi-type unions so the LLM sees every accepted type, not just prop_type.
+                input_schema = prop if prop_type in complex_types or schema_accepts_multiple_types(prop) else None
                 parameters.append(
                     create_parameter(name, current_description, prop_type, name in required, input_schema)
                 )

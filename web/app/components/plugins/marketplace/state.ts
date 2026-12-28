@@ -1,7 +1,7 @@
 import type { PluginsSearchParams } from '@dify/contracts/marketplace'
 import type { ActivePluginType } from './constants'
-import { useDebounce } from 'ahooks'
-import { useCallback, useMemo } from 'react'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { useMemo } from 'react'
 import {
   useActivePluginType,
   useFilterPluginTags,
@@ -16,7 +16,7 @@ import { getCollectionsParams } from './utils'
 
 export function useMarketplaceData(activePluginTypeOverride?: ActivePluginType) {
   const [searchPluginTextOriginal] = useSearchPluginText()
-  const searchPluginText = useDebounce(searchPluginTextOriginal, { wait: 500 })
+  const searchPluginText = useDebouncedValue(searchPluginTextOriginal, 500)
   const [filterPluginTags] = useFilterPluginTags()
   const [activePluginTypeFromUrl] = useActivePluginType()
   const activePluginType = activePluginTypeOverride ?? activePluginTypeFromUrl
@@ -43,9 +43,9 @@ export function useMarketplaceData(activePluginTypeOverride?: ActivePluginType) 
   const pluginsQuery = useMarketplacePlugins(queryParams)
   const { hasNextPage, fetchNextPage, isFetching, isFetchingNextPage } = pluginsQuery
 
-  const handlePageChange = useCallback(() => {
+  const handlePageChange = () => {
     if (hasNextPage && !isFetching) void fetchNextPage()
-  }, [fetchNextPage, hasNextPage, isFetching])
+  }
 
   // Scroll pagination
   useMarketplaceContainerScroll(handlePageChange)

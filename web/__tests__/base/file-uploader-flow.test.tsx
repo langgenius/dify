@@ -1,22 +1,19 @@
 import type { FileUpload } from '@/app/components/base/features/types'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import FileUploaderInChatInput from '@/app/components/base/file-uploader/file-uploader-in-chat-input'
-import { FileContextProvider } from '@/app/components/base/file-uploader/store'
+import { FileContextProvider } from '@/app/components/base/file-uploader/provider'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 
-const mockUploadRemoteFileInfo = vi.fn()
+const render = createRouterTestRenderer(renderWithoutRouter)
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/',
-}))
+const request = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>())
 
-vi.mock('@/service/common', () => ({
-  uploadRemoteFileInfo: (...args: unknown[]) => mockUploadRemoteFileInfo(...args),
-}))
+vi.mock('@/service/base', () => ({ request }))
 
 const createFileConfig = (overrides: Partial<FileUpload> = {}): FileUpload =>
   ({
@@ -38,19 +35,22 @@ const renderChatInput = (fileConfig: FileUpload, readonly = false) => {
     <FileContextProvider>
       <FileUploaderInChatInput fileConfig={fileConfig} readonly={readonly} />
     </FileContextProvider>,
+    { wrapper: createConsoleQueryWrapper().wrapper },
   )
 }
 
 describe('Base File Uploader Flow', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockUploadRemoteFileInfo.mockResolvedValue({
-      id: 'remote-file-1',
-      mime_type: 'application/pdf',
-      size: 2048,
-      name: 'guide.pdf',
-      url: 'https://cdn.example.com/guide.pdf',
-    })
+    request.mockImplementation(async () =>
+      Response.json({
+        id: 'remote-file-1',
+        mime_type: 'application/pdf',
+        size: 2048,
+        name: 'guide.pdf',
+        url: 'https://cdn.example.com/guide.pdf',
+      }),
+    )
   })
 
   it('uploads a remote file from the attachment wrapper and pushes the updated file list to consumers', async () => {
@@ -63,6 +63,7 @@ describe('Base File Uploader Flow', () => {
         onChange={onChange}
         fileConfig={createFileConfig()}
       />,
+      { wrapper: createConsoleQueryWrapper().wrapper },
     )
 
     await user.click(screen.getByRole('button', { name: /fileUploader\.pasteFileLink/i }))
@@ -73,9 +74,12 @@ describe('Base File Uploader Flow', () => {
     await user.click(screen.getByRole('button', { name: /operation\.ok/i }))
 
     await waitFor(() => {
-      expect(mockUploadRemoteFileInfo).toHaveBeenCalledWith('https://example.com/guide.pdf', false)
+      expect(request).toHaveBeenCalled()
     })
 
+    expect(await request.mock.calls[0]?.[2]?.request?.json()).toEqual({
+      url: 'https://example.com/guide.pdf',
+    })
     await waitFor(() => {
       expect(onChange).toHaveBeenLastCalledWith([
         expect.objectContaining({
@@ -96,7 +100,9 @@ describe('Base File Uploader Flow', () => {
 
     const { unmount } = renderChatInput(fileConfig)
 
-    const activeTrigger = screen.getByRole('button')
+    const activeTrigger = screen.getByRole('button', {
+      name: 'common.fileUploader.uploadFromComputer',
+    })
     expect(activeTrigger).toBeEnabled()
 
     await user.click(activeTrigger)
@@ -108,6 +114,8 @@ describe('Base File Uploader Flow', () => {
     unmount()
     renderChatInput(fileConfig, true)
 
-    expect(screen.getByRole('button')).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'common.fileUploader.uploadFromComputer' }),
+    ).toBeDisabled()
   })
 })

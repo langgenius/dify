@@ -10,7 +10,7 @@ import { CUSTOM_DATA_SOURCE_EMPTY_NODE } from '@/app/components/workflow/nodes/d
 import { CUSTOM_NOTE_NODE } from '@/app/components/workflow/note-node/constants'
 import { NoteTheme } from '@/app/components/workflow/note-node/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { generateNewNode } from '@/app/components/workflow/utils'
+import { generateNewNode } from '@/app/components/workflow/utils/node'
 
 export const processNodesWithoutDataSource = (nodes: Node[], viewport?: Viewport) => {
   let leftNode

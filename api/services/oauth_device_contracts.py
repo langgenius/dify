@@ -8,10 +8,6 @@ from typing import NotRequired, Protocol, TypedDict
 DEVICE_FLOW_TTL_SECONDS = 15 * 60
 DEFAULT_POLL_INTERVAL_SECONDS = 5
 
-# PostgreSQL partial unique indexes treat NULLs as distinct. Account tokens use
-# a non-null issuer so the active-token uniqueness key remains stable.
-ACCOUNT_ISSUER_SENTINEL = "dify:account"
-
 
 class DeviceFlowStatus(StrEnum):
     PENDING = "pending"
@@ -74,10 +70,31 @@ class DeviceWorkspace:
 
 
 @dataclass(frozen=True, slots=True)
+class OAuthDeviceTokenRowState:
+    """A device token row's values before a rotation overwrote them, kept so a rollback can write them back."""
+
+    id: str
+    subject_email: str
+    subject_issuer: str | None
+    prefix: str
+    token_hash: str | None
+    account_id: str | None
+    expires_at: datetime
+    created_at: datetime
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
 class OAuthDeviceTokenRotation:
+    """The result of minting a device token.
+
+    ``replaced`` is None when the device had no row yet and the token got a new one;
+    otherwise it holds the reused row's previous values, live or revoked.
+    """
+
     token_id: str
-    replaced_token_id: str | None
-    replaced_token_hash: str | None
+    replaced: OAuthDeviceTokenRowState | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,25 +118,6 @@ class OAuthDeviceTokenWrite:
     prefix: str
     token_hash: str
     expires_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class OAuthDeviceSession:
-    id: str
-    prefix: str
-    client_id: str
-    device_label: str
-    created_at: datetime | None
-    last_used_at: datetime | None
-    expires_at: datetime | None
-
-
-@dataclass(frozen=True, slots=True)
-class OAuthDeviceSessionPage:
-    page: int
-    limit: int
-    total: int
-    items: tuple[OAuthDeviceSession, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,6 +198,10 @@ class AccessDeniedError(OAuthDeviceError):
     pass
 
 
+class ApprovalSupersededError(OAuthDeviceError):
+    """The approved token was replaced by a later approval for the same device before it was collected."""
+
+
 class ExpiredOrUnknownError(OAuthDeviceError):
     pass
 
@@ -217,10 +219,6 @@ class ApprovalOutcomeUnknownError(OAuthDeviceError):
 
 
 class DeviceStateLostError(OAuthDeviceError):
-    pass
-
-
-class OAuthDeviceSessionNotFoundError(OAuthDeviceError):
     pass
 
 

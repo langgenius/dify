@@ -49,4 +49,15 @@ describe.each(embedArtifacts)('$name', ({ source }) => {
       expect(permissions).toContain('clipboard-write')
     })
   })
+
+  it('should position the bubble window above the toggle button', async () => {
+    executeEmbedScript(source)
+
+    await waitFor(() => {
+      const iframe = document.querySelector<HTMLIFrameElement>('#dify-chatbot-bubble-window')
+      expect(iframe?.style.bottom).toBe(
+        'calc(var(--dify-chatbot-bubble-button-bottom, 1rem) + var(--dify-chatbot-bubble-button-height, 48px) + 12px)',
+      )
+    })
+  })
 })
