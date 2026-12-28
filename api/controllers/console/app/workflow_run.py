@@ -32,6 +32,7 @@ from fields.workflow_run_fields import (
     workflow_run_pagination_response_source,
     workflow_run_response_source,
 )
+from graphon.enums import WorkflowExecutionStatus
 from libs.custom_inputs import time_duration
 from libs.helper import dump_response, uuid_value
 from machinery.context import RequestContext
@@ -51,9 +52,7 @@ def _build_backstage_input_url(form_token: str | None) -> str | None:
 class WorkflowRunListQuery(BaseModel):
     last_id: str | None = Field(default=None, description="Last run ID for pagination")
     limit: int = Field(default=20, ge=1, le=100, description="Number of items per page (1-100)")
-    status: Literal["running", "succeeded", "failed", "stopped", "partial-succeeded"] | None = Field(
-        default=None, description="Workflow run status filter"
-    )
+    status: WorkflowExecutionStatus | None = Field(default=None, description="Workflow run status filter")
     triggered_from: Literal["debugging", "app-run"] | None = Field(
         default=None, description="Filter by trigger source: debugging or app-run. Default: debugging"
     )
@@ -67,9 +66,7 @@ class WorkflowRunListQuery(BaseModel):
 
 
 class WorkflowRunCountQuery(BaseModel):
-    status: Literal["running", "succeeded", "failed", "stopped", "partial-succeeded"] | None = Field(
-        default=None, description="Workflow run status filter"
-    )
+    status: WorkflowExecutionStatus | None = Field(default=None, description="Workflow run status filter")
     time_range: str | None = Field(
         default=None,
         description=(

@@ -92,6 +92,11 @@ class AppWorkflowRunStats:
     last_created_at: datetime
 
 
+def empty_workflow_run_status_counts() -> dict[str, int]:
+    """Return fresh zero counts for every workflow run status, including nonterminal states."""
+    return {status.value: 0 for status in WorkflowExecutionStatus}
+
+
 class APIWorkflowRunRepository(Protocol):
     """
     Protocol for service-layer WorkflowRun repository operations.
@@ -242,7 +247,9 @@ class APIWorkflowRunRepository(Protocol):
         Returns:
             Dictionary containing:
             - total: Total count of all workflow runs (or filtered by status)
+            - scheduled: Count of workflow runs with status "scheduled"
             - running: Count of workflow runs with status "running"
+            - paused: Count of workflow runs with status "paused"
             - succeeded: Count of workflow runs with status "succeeded"
             - failed: Count of workflow runs with status "failed"
             - stopped: Count of workflow runs with status "stopped"

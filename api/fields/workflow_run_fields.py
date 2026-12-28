@@ -105,7 +105,9 @@ class WorkflowRunPaginationResponse(ResponseModel):
 
 class WorkflowRunCountResponse(ResponseModel):
     total: int
+    scheduled: int
     running: int
+    paused: int
     succeeded: int
     failed: int
     stopped: int

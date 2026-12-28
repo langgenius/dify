@@ -365,6 +365,15 @@ class TestWorkflowRunApiCases:
         )
 
     @staticmethod
+    @pytest.mark.parametrize("status", ["paused", "scheduled"])
+    def test_run_list_and_count_accept_the_same_waiting_status(status: str) -> None:
+        query = {"status": status}
+        list_query = workflow_run_module.WorkflowRunListQuery.model_validate(query)
+        count_query = workflow_run_module.WorkflowRunCountQuery.model_validate(query)
+
+        assert list_query.status == count_query.status == status
+
+    @staticmethod
     def test_workflow_run_count_passes_filters_to_application_service(
         app: Flask, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -372,6 +381,8 @@ class TestWorkflowRunApiCases:
         workflow_runs.get_workflow_runs_count.return_value = {
             "total": 2,
             "running": 0,
+            "paused": 0,
+            "scheduled": 0,
             "succeeded": 2,
             "failed": 0,
             "stopped": 0,
@@ -380,7 +391,7 @@ class TestWorkflowRunApiCases:
         _workflow_run_api_mock_application_services(monkeypatch, workflow_runs)
         request_context = _workflow_run_api_request_context()
         query = workflow_run_module.WorkflowRunCountQuery(
-            status="succeeded",
+            status=WorkflowExecutionStatus.SUCCEEDED,
             time_range="7d",
             triggered_from="app-run",
         )
@@ -393,6 +404,8 @@ class TestWorkflowRunApiCases:
         assert payload == {
             "total": 2,
             "running": 0,
+            "paused": 0,
+            "scheduled": 0,
             "succeeded": 2,
             "failed": 0,
             "stopped": 0,
