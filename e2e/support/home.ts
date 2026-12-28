@@ -12,5 +12,5 @@ export const waitForConsoleHome = async (page: Page, timeout?: number) => {
     'page',
     options,
   )
-  await expect(page.getByRole('heading', { name: 'Templates', exact: true })).toBeVisible(options)
+  await expect(page.getByRole('region', { name: 'Templates', exact: true })).toBeVisible(options)
 }

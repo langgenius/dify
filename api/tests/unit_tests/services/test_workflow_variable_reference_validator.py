@@ -5,7 +5,12 @@ is flagged. A producer that always runs, a parallel branch, and an aggregator
 are not.
 """
 
+from collections.abc import Mapping
+
+import pytest
+
 from services.workflow_variable_reference_validator import (
+    branch_handles,
     format_variable_reference_errors,
     validate_variable_references,
 )
@@ -29,45 +34,200 @@ def _node_data(node: dict[str, object]) -> dict[str, object]:
     return raw
 
 
+def _routed_graph(router: dict[str, object], edges: str) -> dict[str, object]:
+    """A graph where ``cons`` reads ``prod``; edges are ``source>target:handle`` after ``start>router``."""
+    parsed = [_edge("start", "router")]
+    for edge in edges.split():
+        path, _, handle = edge.partition(":")
+        source, _, target = path.partition(">")
+        parsed.append(_edge(source, target, handle or "source"))
+    return {
+        "nodes": [
+            _node("start", "start"),
+            {"id": "router", "data": router},
+            _node("prod", "tool", "Producer"),
+            _node("other", "tool"),
+            _node("cons", "llm", "Consumer", selector=["prod", "text"]),
+        ],
+        "edges": parsed,
+    }
+
+
+def _issue_ids(graph: Mapping[str, object]) -> list[tuple[str, str]]:
+    return [(issue.node_id, issue.referenced_node_id) for issue in validate_variable_references(graph)]
+
+
+def _routed_agent(*route_ids: str, error_strategy: str | None = None, enabled: object = True) -> dict[str, object]:
+    data: dict[str, object] = {
+        "type": "agent",
+        "agent_output_routes": {"enabled": enabled, "routes": [{"id": route_id} for route_id in route_ids]},
+    }
+    if error_strategy is not None:
+        data["error_strategy"] = error_strategy
+    return data
+
+
+class TestBranchHandles:
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            ({"type": "if-else", "cases": [{"case_id": "a"}, {"case_id": "b"}]}, {"a", "b", "false"}),
+            ({"type": "if-else"}, {"true", "false"}),
+            ({"type": "question-classifier", "classes": [{"id": "c1"}, {"id": "c2"}]}, {"c1", "c2"}),
+            ({"type": "human-input", "user_actions": [{"id": "ok"}]}, {"ok", "__timeout"}),
+            ({"type": "tool", "error_strategy": "fail-branch"}, {"source", "fail-branch"}),
+            (
+                {"type": "if-else", "cases": [{"case_id": "a"}], "error_strategy": "fail-branch"},
+                {"a", "false", "fail-branch"},
+            ),
+            (
+                {"type": "question-classifier", "classes": [{"id": "c1"}], "error_strategy": "fail-branch"},
+                {"c1", "fail-branch"},
+            ),
+            (
+                {"type": "human-input", "user_actions": [{"id": "ok"}], "error_strategy": "fail-branch"},
+                {"ok", "__timeout", "fail-branch"},
+            ),
+            (_routed_agent("yes", "no"), {"yes", "no"}),
+            (_routed_agent("yes", "no", error_strategy="fail-branch"), {"yes", "no", "fail-branch"}),
+            (_routed_agent("yes", "no", enabled=False, error_strategy="fail-branch"), {"source", "fail-branch"}),
+        ],
+    )
+    def test_branch_nodes_list_their_handles(self, data: dict[str, object], expected: set[str]) -> None:
+        assert branch_handles(data) == expected
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            {"type": "tool"},
+            {"type": "llm", "error_strategy": "default-value"},
+            _routed_agent("yes", "no", enabled=False),
+            _routed_agent("yes", "no", enabled="true"),
+            {"type": "agent", "agent_output_routes": None},
+            {"type": "agent"},
+            {"type": "future-node-type"},
+            {},
+        ],
+    )
+    def test_nodes_that_follow_every_edge_have_none(self, data: dict[str, object]) -> None:
+        assert branch_handles(data) is None
+
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            ({"type": "question-classifier", "classes": [{"name": "no id"}, "c", None, {"id": "c1"}]}, {"c1"}),
+            ({"type": "question-classifier", "classes": None}, set()),
+            ({"type": "human-input", "user_actions": 5}, {"__timeout"}),
+            ({"type": "if-else", "cases": [{"id": "x"}, {"case_id": "a"}]}, {"a", "false"}),
+            ({"type": "agent", "agent_output_routes": {"enabled": True, "routes": [{"name": "x"}, 3]}}, set()),
+            ({"type": "agent", "agent_output_routes": {"enabled": True, "routes": "yes"}}, set()),
+        ],
+    )
+    def test_malformed_items_are_skipped(self, data: dict[str, object], expected: set[str]) -> None:
+        assert branch_handles(data) == expected
+
+
+def _with_fail_branch(**data: object) -> dict[str, object]:
+    return {**data, "error_strategy": "fail-branch"}
+
+
+_IF_ELSE: dict[str, object] = {"type": "if-else"}
+_TOOL: dict[str, object] = {"type": "tool"}
+
+
 class TestValidateVariableReferences:
-    def test_same_selected_handle_runs_producer_and_consumer_together(self) -> None:
+    @pytest.mark.parametrize(
+        ("router", "edges"),
+        [
+            pytest.param(_IF_ELSE, "router>prod:true router>cons:false", id="opposite-branches"),
+            pytest.param(_IF_ELSE, "router>cons:true router>prod:false prod>cons", id="join-after-a-skipped-branch"),
+            pytest.param(_IF_ELSE, "router>prod:true start>cons", id="unwired-legacy-else"),
+            pytest.param(
+                {"type": "if-else", "cases": [{"case_id": "true"}, {"case_id": "elif"}]},
+                "start>cons router>prod:true router>prod:elif",
+                id="unwired-else-of-cases",
+            ),
+            pytest.param(
+                {"type": "question-classifier", "classes": [{"id": "billing"}, {"id": "shipping"}]},
+                "start>cons router>prod:billing",
+                id="unwired-class",
+            ),
+            pytest.param(
+                {"type": "human-input", "user_actions": [{"id": "approve"}]},
+                "start>cons router>prod:approve",
+                id="unwired-timeout",
+            ),
+            pytest.param(_with_fail_branch(type="tool"), "router>prod:success start>cons", id="success-handle"),
+            pytest.param(_with_fail_branch(type="tool"), "start>cons router>prod:fail-branch", id="fail-branch-handle"),
+            pytest.param(_routed_agent("yes", "no"), "router>prod:yes router>cons:no", id="other-agent-route"),
+            pytest.param(_routed_agent("yes", "no"), "router>prod:yes start>cons", id="unwired-agent-route"),
+        ],
+    )
+    def test_a_producer_that_the_router_can_skip_is_flagged(self, router: dict[str, object], edges: str) -> None:
+        assert _issue_ids(_routed_graph(router, edges)) == [("cons", "prod")]
+
+    @pytest.mark.parametrize(
+        ("router", "edges"),
+        [
+            pytest.param(_IF_ELSE, "router>prod:true router>cons:true router>other:false", id="same-handle"),
+            pytest.param(_IF_ELSE, "router>prod:true", id="disconnected-consumer"),
+            pytest.param(_IF_ELSE, "router>prod:true router>prod:false start>cons", id="every-branch-runs-it"),
+            pytest.param(_IF_ELSE, "router>prod:true router>cons:false prod>cons start>prod", id="always-on-path"),
+            pytest.param(_TOOL, "router>prod router>other prod>cons other>cons", id="parallel-branches"),
+            pytest.param(_TOOL, "router>prod router>cons", id="fan-out"),
+            pytest.param(_routed_agent("yes", "no", enabled=False), "router>prod prod>cons", id="disabled-routes"),
+            pytest.param(
+                _with_fail_branch(type="question-classifier", classes=[{"id": "c1"}, {"id": "c2"}]),
+                "start>cons router>prod:c1 router>prod:c2 router>prod:fail-branch",
+                id="every-class-and-the-fail-branch-run-it",
+            ),
+            pytest.param(
+                {"type": "question-classifier", "classes": [{"name": "no id"}, {"id": "c1"}]},
+                "router>prod:c1 prod>cons",
+                id="branch-item-without-id",
+            ),
+        ],
+    )
+    def test_a_producer_that_always_runs_first_is_not_flagged(self, router: dict[str, object], edges: str) -> None:
+        assert _issue_ids(_routed_graph(router, edges)) == []
+
+    def test_upstream_always_run_reference_is_safe(self) -> None:
+        """Reading a node that runs before the branch split is safe."""
+        graph = {
+            "nodes": [
+                _node("start", "start"),
+                _node("norm", "tool"),
+                _node("router", "if-else"),
+                _node("b", "llm", selector=["norm", "text"]),
+            ],
+            "edges": [_edge("start", "norm"), _edge("norm", "router"), _edge("router", "b", "true")],
+        }
+        assert validate_variable_references(graph) == []
+
+    @pytest.mark.parametrize(
+        ("producer_id", "consumer", "flagged"),
+        [
+            ("input_check", {"prompt": "Use {{#input_check.text#}} here"}, True),
+            ("input-check", {"prompt": "Use {{#input-check.text#}} here"}, True),
+            ("a", {"parameters": [{"type": "variable", "value": ["a", "text"]}]}, True),
+            ("a", {"prompt": "see #a.text# (not a placeholder)"}, False),
+            ("a", {"query_selector": ["sys", "query"], "prompt": "{{#conversation.foo#}} {{#env.bar#}}"}, False),
+        ],
+        ids=["template", "template-dashed-id", "variable-parameter", "bare-hash-text", "reserved-heads"],
+    )
+    def test_references_are_read_from_templates_and_typed_parameters(
+        self, producer_id: str, consumer: dict[str, object], flagged: bool
+    ) -> None:
         graph = {
             "nodes": [
                 _node("start", "start"),
                 _node("router", "if-else"),
-                _node("prod", "tool"),
-                _node("cons", "llm", selector=["prod", "text"]),
-                _node("end", "end"),
+                _node(producer_id, "tool"),
+                {"id": "b", "data": {"type": "llm", **consumer}},
             ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("router", "prod", "true"),
-                _edge("router", "cons", "true"),
-                _edge("router", "end", "false"),
-            ],
+            "edges": [_edge("start", "router"), _edge("router", producer_id, "true"), _edge("router", "b", "false")],
         }
-        assert validate_variable_references(graph) == []
-
-    def test_unwired_else_can_skip_all_wired_cases(self) -> None:
-        router = _node("router", "if-else")
-        _node_data(router)["cases"] = [{"case_id": "true"}, {"case_id": "elif"}]
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                router,
-                _node("prod", "tool"),
-                _node("cons", "llm", selector=["prod", "text"]),
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("start", "cons"),
-                _edge("router", "prod", "true"),
-                _edge("router", "prod", "elif"),
-            ],
-        }
-        assert [(issue.node_id, issue.referenced_node_id) for issue in validate_variable_references(graph)] == [
-            ("cons", "prod")
-        ]
+        assert _issue_ids(graph) == ([("b", producer_id)] if flagged else [])
 
     def test_trigger_can_run_without_the_manual_start_path(self) -> None:
         graph = {
@@ -79,259 +239,12 @@ class TestValidateVariableReferences:
             ],
             "edges": [_edge("start", "prod"), _edge("trigger", "cons")],
         }
-        assert [(issue.node_id, issue.referenced_node_id) for issue in validate_variable_references(graph)] == [
-            ("cons", "prod")
-        ]
-
-    def test_disconnected_consumer_is_not_an_entry(self) -> None:
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else"),
-                _node("prod", "tool"),
-                _node("cons", "llm", selector=["prod", "text"]),
-            ],
-            "edges": [_edge("start", "router"), _edge("router", "prod", "true")],
-        }
-        assert validate_variable_references(graph) == []
+        assert _issue_ids(graph) == [("cons", "prod")]
 
     def test_empty_graph_returns_no_issues(self) -> None:
         """An empty or node-less graph is accepted without issues."""
         assert validate_variable_references({}) == []
         assert validate_variable_references({"nodes": [], "edges": []}) == []
-
-    def test_upstream_always_run_reference_is_safe(self) -> None:
-        """Reading a node that runs before the branch split is safe."""
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("norm", "tool", "Normalizer"),
-                _node("router", "if-else", "Router"),
-                _node("b", "llm", "B", selector=["norm", "text"]),
-            ],
-            "edges": [
-                _edge("start", "norm"),
-                _edge("norm", "router"),
-                _edge("router", "b", "true"),
-            ],
-        }
-        assert validate_variable_references(graph) == []
-
-    def test_cross_branch_reference_is_flagged(self) -> None:
-        """Reading a producer that sits on the opposite branch is flagged."""
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else", "Router"),
-                _node("a", "tool", "A"),
-                _node("b", "llm", "B", selector=["a", "text"]),
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("router", "a", "true"),
-                _edge("router", "b", "false"),
-            ],
-        }
-        issues = validate_variable_references(graph)
-        assert len(issues) == 1
-        assert issues[0].node_id == "b"
-        assert issues[0].referenced_node_id == "a"
-
-    def test_join_after_conditional_skip_is_flagged(self) -> None:
-        """A join reading a node skipped on the taken branch is flagged."""
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else", "Router"),
-                _node("a", "llm", "A"),
-                _node("join", "llm", "Join", selector=["a", "text"]),
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("router", "join", "true"),
-                _edge("router", "a", "false"),
-                _edge("a", "join"),
-            ],
-        }
-        issues = validate_variable_references(graph)
-        assert len(issues) == 1
-        assert issues[0].node_id == "join"
-        assert issues[0].referenced_node_id == "a"
-
-    def test_single_wired_if_else_branch_is_flagged(self) -> None:
-        """An if-else with only one branch wired skips it when the other is taken."""
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else", "Router"),
-                _node("prod", "tool", "Producer"),
-                _node("cons", "llm", "Consumer", selector=["prod", "text"]),
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("router", "prod", "true"),
-                _edge("start", "cons"),
-            ],
-        }
-        issues = validate_variable_references(graph)
-        assert len(issues) == 1
-        assert issues[0].referenced_node_id == "prod"
-
-    def test_fail_branch_producer_is_flagged(self) -> None:
-        """A producer behind a fail-branch node's success handle is skipped on failure."""
-        risky = _node("risky", "tool", "Risky")
-        _node_data(risky)["error_strategy"] = "fail-branch"
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                risky,
-                _node("prod", "tool", "Producer"),
-                _node("cons", "llm", "Consumer", selector=["prod", "text"]),
-            ],
-            "edges": [
-                _edge("start", "risky"),
-                _edge("risky", "prod", "success"),
-                _edge("start", "cons"),
-            ],
-        }
-        issues = validate_variable_references(graph)
-        assert len(issues) == 1
-        assert issues[0].referenced_node_id == "prod"
-
-    def test_branches_converging_into_producer_are_not_flagged(self) -> None:
-        """When every wired branch leads into the producer it runs on every path."""
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else", "Router"),
-                _node("prod", "tool", "Producer"),
-                _node("cons", "llm", "Consumer", selector=["prod", "text"]),
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("router", "prod", "true"),
-                _edge("router", "prod", "false"),
-                _edge("start", "cons"),
-            ],
-        }
-        assert validate_variable_references(graph) == []
-
-    def test_template_reference_is_detected(self) -> None:
-        """A reference expressed as a {{#node.field#}} template is detected."""
-        b = _node("b", "llm", "B")
-        _node_data(b)["prompt"] = "Use {{#a.text#}} here"
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else", "Router"),
-                _node("a", "tool", "A"),
-                b,
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("router", "a", "true"),
-                _edge("router", "b", "false"),
-            ],
-        }
-        issues = validate_variable_references(graph)
-        assert len(issues) == 1
-        assert issues[0].referenced_node_id == "a"
-
-    def test_variable_typed_parameter_reference_is_detected(self) -> None:
-        """A {type: variable} parameter selector is detected."""
-        consumer = _node("c", "tool", "Consumer")
-        _node_data(consumer)["parameters"] = [{"type": "variable", "value": ["a", "text"]}]
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else", "Router"),
-                _node("a", "tool", "A"),
-                consumer,
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("router", "a", "true"),
-                _edge("router", "c", "false"),
-            ],
-        }
-        issues = validate_variable_references(graph)
-        assert len(issues) == 1
-        assert issues[0].referenced_node_id == "a"
-
-    def test_bare_hash_text_is_not_a_placeholder(self) -> None:
-        """Bare #a.text# text without braces is not treated as a reference."""
-        b = _node("b", "llm", "B")
-        _node_data(b)["prompt"] = "see #a.text# (not a placeholder)"
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else", "Router"),
-                _node("a", "tool", "A"),
-                b,
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("router", "a", "true"),
-                _edge("router", "b", "false"),
-            ],
-        }
-        assert validate_variable_references(graph) == []
-
-    def test_parallel_branches_are_not_flagged(self) -> None:
-        """Parallel branches both run, so a join reading one of them is safe."""
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("split", "tool", "Split"),
-                _node("a", "tool", "A"),
-                _node("b", "tool", "B"),
-                _node("join", "llm", "Join", selector=["a", "text"]),
-            ],
-            "edges": [
-                _edge("start", "split"),
-                _edge("split", "a"),
-                _edge("split", "b"),
-                _edge("a", "join"),
-                _edge("b", "join"),
-            ],
-        }
-        assert validate_variable_references(graph) == []
-
-    def test_producer_on_an_independent_always_on_path_is_not_flagged(self) -> None:
-        """A producer that also runs on an unconditional path is never skipped."""
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else", "Router"),
-                _node("p", "tool", "Producer"),
-                _node("c", "llm", "Consumer", selector=["p", "text"]),
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("router", "p", "true"),
-                _edge("router", "c", "false"),
-                _edge("p", "c"),
-                _edge("start", "p"),
-            ],
-        }
-        assert validate_variable_references(graph) == []
-
-    def test_fan_out_forced_producer_is_not_flagged(self) -> None:
-        """A fan-out that forces the producer in on every run is safe."""
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("m", "tool", "Fan-out"),
-                _node("p", "tool", "Producer"),
-                _node("c", "llm", "Consumer", selector=["p", "text"]),
-            ],
-            "edges": [
-                _edge("start", "m"),
-                _edge("m", "p"),
-                _edge("m", "c"),
-            ],
-        }
-        assert validate_variable_references(graph) == []
 
     def test_variable_aggregator_reference_is_exempt(self) -> None:
         """A Variable Aggregator merging branch outputs is exempt."""
@@ -354,62 +267,6 @@ class TestValidateVariableReferences:
             ],
         }
         assert validate_variable_references(graph) == []
-
-    def test_reserved_selector_heads_are_ignored(self) -> None:
-        """sys/conversation/env selector heads are always available and never flagged."""
-        b = _node("b", "llm", "B", selector=["sys", "query"])
-        _node_data(b)["prompt"] = "{{#conversation.foo#}} {{#env.bar#}}"
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else", "Router"),
-                b,
-            ],
-            "edges": [_edge("start", "router"), _edge("router", "b", "true")],
-        }
-        assert validate_variable_references(graph) == []
-
-    def test_question_classifier_unwired_class_can_skip_the_producer(self) -> None:
-        """A declared class with no edge is still an exit. The consumer is reached from start."""
-        router = _node("router", "question-classifier", "Router")
-        _node_data(router)["classes"] = [{"id": "billing"}, {"id": "shipping"}]
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                router,
-                _node("prod", "tool", "Producer"),
-                _node("cons", "llm", "Consumer", selector=["prod", "text"]),
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("start", "cons"),
-                _edge("router", "prod", "billing"),
-            ],
-        }
-        assert [(issue.node_id, issue.referenced_node_id) for issue in validate_variable_references(graph)] == [
-            ("cons", "prod")
-        ]
-
-    def test_human_input_unwired_timeout_can_skip_the_wired_action(self) -> None:
-        """The implicit timeout handle is an exit even when no edge uses it."""
-        review = _node("review", "human-input", "Review")
-        _node_data(review)["user_actions"] = [{"id": "approve"}]
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                review,
-                _node("prod", "tool", "Producer"),
-                _node("cons", "llm", "Consumer", selector=["prod", "text"]),
-            ],
-            "edges": [
-                _edge("start", "review"),
-                _edge("start", "cons"),
-                _edge("review", "prod", "approve"),
-            ],
-        }
-        assert [(issue.node_id, issue.referenced_node_id) for issue in validate_variable_references(graph)] == [
-            ("cons", "prod")
-        ]
 
     def test_nested_parent_nodes_are_not_root_references(self) -> None:
         """Nodes inside a nested graph are neither consumers nor producers of the root check."""
@@ -440,21 +297,8 @@ class TestValidateVariableReferences:
 class TestFormatVariableReferenceErrors:
     def test_message_includes_titles_and_count(self) -> None:
         """The rendered message names both nodes and reports the issue count."""
-        graph = {
-            "nodes": [
-                _node("start", "start"),
-                _node("router", "if-else", "Router"),
-                _node("a", "tool", "Producer"),
-                _node("b", "llm", "Consumer", selector=["a", "text"]),
-            ],
-            "edges": [
-                _edge("start", "router"),
-                _edge("router", "a", "true"),
-                _edge("router", "b", "false"),
-            ],
-        }
-        issues = validate_variable_references(graph)
-        message = format_variable_reference_errors(issues)
+        graph = _routed_graph(_IF_ELSE, "router>prod:true router>cons:false")
+        message = format_variable_reference_errors(validate_variable_references(graph))
         assert "Consumer" in message
         assert "Producer" in message
         assert "1 variable reference " in message
@@ -466,10 +310,13 @@ class TestFormatVariableReferenceErrors:
         for index in range(11):
             producer_id = f"p{index:02d}"
             consumer_id = f"c{index:02d}"
-            nodes.append(_node(producer_id, "tool", f"Producer {index:02d}"))
-            nodes.append(_node(consumer_id, "llm", f"Consumer {index:02d}", selector=[producer_id, "text"]))
-            edges.append(_edge("router", producer_id, "true"))
-            edges.append(_edge("router", consumer_id, "false"))
+            nodes.extend(
+                (
+                    _node(producer_id, "tool", f"Producer {index:02d}"),
+                    _node(consumer_id, "llm", f"Consumer {index:02d}", selector=[producer_id, "text"]),
+                )
+            )
+            edges.extend((_edge("router", producer_id, "true"), _edge("router", consumer_id, "false")))
         issues = validate_variable_references({"nodes": nodes, "edges": edges})
         assert len(issues) == 11
         message = format_variable_reference_errors(issues)
