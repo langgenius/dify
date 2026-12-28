@@ -106,8 +106,8 @@ def public_form(
                     ),
                     parts=(
                         MarkdownFragment(text="Review "),
-                        ParagraphInput(output_variable_name="note", default_value="Draft"),
-                        SelectInput(output_variable_name="choice", options=("Yes", "No"), default_value="No"),
+                        ParagraphInput(output_variable_name="note", resolved_default_value="Draft"),
+                        SelectInput(output_variable_name="choice", options=("Yes", "No"), resolved_default_value="No"),
                         FileInput(
                             output_variable_name="file",
                             allowed_file_types=(FileType.DOCUMENT,),
@@ -169,9 +169,19 @@ def public_form(
     monkeypatch.setattr(EmailOtpService, "request_access", reject_otp)
     monkeypatch.setattr(EmailOtpService, "verify", reject_otp)
     monkeypatch.setattr("services.human_input_v2.submission_service.naive_utc_now", lambda: _NOW)
-    app = Flask(__name__)
-    ExternalApi(app).add_namespace(controller.web_ns, path="/api")
-    return PublicForm(app.test_client(), sqlite_session_factory, form, recipient)
+    return PublicForm(_get_web_form_app().test_client(), sqlite_session_factory, form, recipient)
+
+
+_WEB_FORM_APP: Flask | None = None
+
+
+def _get_web_form_app() -> Flask:
+    global _WEB_FORM_APP
+    if _WEB_FORM_APP is None:
+        app = Flask(__name__)
+        ExternalApi(app).add_namespace(controller.web_ns, path="/api")
+        _WEB_FORM_APP = app
+    return _WEB_FORM_APP
 
 
 def test_reads_complete_frozen_definition_without_otp_or_session(public_form: PublicForm) -> None:
@@ -242,7 +252,7 @@ def test_reads_refresh_file_signatures_without_changing_the_snapshot(
         update={
             "parts": (
                 MarkdownFragment(text=f"[Report]({old_url}) "),
-                ParagraphInput(output_variable_name="note", default_value="Draft"),
+                ParagraphInput(output_variable_name="note", resolved_default_value="Draft"),
             ),
             "legacy_form_content": content,
         }

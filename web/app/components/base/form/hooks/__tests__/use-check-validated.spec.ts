@@ -51,32 +51,42 @@ it('reports and focuses the first invalid field in schema order', () => {
   expect(onInvalidField).toHaveBeenCalledExactlyOnceWith('name')
 })
 
-it.each([
-  { enabled: 'true', level: 'advanced', visible: true },
-  { enabled: 'false', level: 'advanced', visible: false },
-  { enabled: 'true', level: 'basic', visible: false },
-])(
-  'validates conditional fields only when every condition matches: $enabled/$level',
-  ({ enabled, level, visible }) => {
-    const { result, setErrors, onInvalidField } = renderValidation(
-      [
-        schema('secret', [
-          { variable: 'enabled', value: 'true' },
-          { variable: 'level', value: 'advanced' },
-        ]),
-      ],
-      { enabled, level },
-    )
-    setErrors({ secret: ['Secret is required'] })
+function setupConditionalValidation(values: { enabled: string; level: string }) {
+  const rendered = renderValidation(
+    [
+      schema('secret', [
+        { variable: 'enabled', value: 'true' },
+        { variable: 'level', value: 'advanced' },
+      ]),
+    ],
+    values,
+  )
+  rendered.setErrors({ secret: ['Secret is required'] })
+  return rendered
+}
 
-    expect(result.current.checkValidated()).toBe(!visible)
-    if (visible) {
-      expect(notify).toHaveBeenCalledExactlyOnceWith('Secret is required')
-      expect(onInvalidField).toHaveBeenCalledExactlyOnceWith('secret')
-    } else {
-      expect(notify).not.toHaveBeenCalled()
-      expect(onInvalidField).not.toHaveBeenCalled()
-    }
+it('validates conditional fields when every condition matches', () => {
+  const { result, onInvalidField } = setupConditionalValidation({
+    enabled: 'true',
+    level: 'advanced',
+  })
+
+  expect(result.current.checkValidated()).toBe(false)
+  expect(notify).toHaveBeenCalledExactlyOnceWith('Secret is required')
+  expect(onInvalidField).toHaveBeenCalledExactlyOnceWith('secret')
+})
+
+it.each([
+  { enabled: 'false', level: 'advanced' },
+  { enabled: 'true', level: 'basic' },
+])(
+  'skips conditional field validation when condition mismatches: $enabled/$level',
+  ({ enabled, level }) => {
+    const { result, onInvalidField } = setupConditionalValidation({ enabled, level })
+
+    expect(result.current.checkValidated()).toBe(true)
+    expect(notify).not.toHaveBeenCalled()
+    expect(onInvalidField).not.toHaveBeenCalled()
   },
 )
 

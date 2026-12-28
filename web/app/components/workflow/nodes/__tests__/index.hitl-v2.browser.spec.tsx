@@ -1,6 +1,5 @@
 import type { HumanInputV2NodeType } from '../human-input-v2/types'
 import type { HumanInputNodeType } from '../human-input/types'
-import { ORPCError } from '@orpc/client'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import ReactFlow, { useNodes } from 'reactflow'
 import { page } from 'vite-plus/test/browser'
@@ -10,7 +9,7 @@ import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { apiError, installFakeApi } from '@/test/fake-api'
 import { createNode } from '../../__tests__/fixtures'
 import {
   createStoresFromOptions,
@@ -22,35 +21,11 @@ import { BlockEnum } from '../../types'
 import { createChannelsQueryClient } from '../human-input-v2/__tests__/channel-fixtures'
 import Panel from '../panel'
 
+// boundary: enable the build-time IM delivery flag.
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
   ENABLE_HITL_IM: true,
 }))
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.humanInput.v2.contacts.get': async () => ({
-        data: [],
-        total: 0,
-        page: 1,
-        limit: 1,
-      }),
-      'workspaces.current.humanInput.v2.contactOptions.get': async () => ({
-        data: [],
-        total: 0,
-        page: 1,
-        limit: 20,
-      }),
-      'snippets.bySnippetId.workflows.draft.nodes.byNodeId.lastRun.get': async () => {
-        throw new ORPCError('NOT_FOUND', { status: 404 })
-      },
-    }),
-  }
-})
-
 const legacy: HumanInputNodeType = {
   title: 'Approval',
   desc: '',
@@ -85,7 +60,43 @@ function SelectedPanel() {
 
 it('replaces the visible panel configuration on migration and undo without closing the selected node', async () => {
   await page.viewport(1400, 1000)
-  onTestFinished(guardUnexpectedFetch())
+  onTestFinished(
+    installFakeApi({
+      console: {
+        workspaces: {
+          current: {
+            humanInput: {
+              v2: {
+                contacts: { get: () => ({ data: [], total: 0, page: 1, limit: 1 }) },
+                contactOptions: { get: () => ({ data: [], total: 0, page: 1, limit: 20 }) },
+              },
+            },
+          },
+        },
+        snippets: {
+          bySnippetId: {
+            workflows: {
+              draft: {
+                nodes: {
+                  byNodeId: {
+                    lastRun: {
+                      get: () => {
+                        throw apiError({
+                          status: 404,
+                          code: 'NOT_FOUND',
+                          message: 'Node has not run yet',
+                        })
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
+  )
   const { queryClient } = createConsoleQueryWrapper({
     queryClient: createChannelsQueryClient([]),
     appDslVersion: '0.6.0',
@@ -107,7 +118,8 @@ it('replaces the visible panel configuration on migration and undo without closi
   })
   const Wrapper = createWorkflowWrapper(stores, undefined, queryClient, {
     kind: 'snippet',
-    snippetId: 'approval-test',
+    // Snippet routes take UUID ids.
+    snippetId: '00000000-0000-4000-8000-000000000001',
   })
   const owner = (data: HumanInputNodeType | HumanInputV2NodeType) => (
     <NuqsTestingAdapter>
@@ -126,15 +138,18 @@ it('replaces the visible panel configuration on migration and undo without closi
   const panel = page.getByRole('region', { name: 'Approval workflow.panel.nodePanel' })
   const settings = page.getByRole('tab', { name: 'WORKFLOWDEBUG.DEBUG.SETTINGSTAB' })
   const lastRun = page.getByRole('tab', { name: 'WORKFLOWDEBUG.DEBUG.LASTRUNTAB' })
+  const oldVersion = panel.getByText('workflow.nodes.humanInputMigration.oldVersion')
   await expect.element(panel).toBeVisible()
   await expect
     .element(panel.getByRole('textbox', { name: 'workflow.nodes.humanInput.timeout.title' }))
     .toHaveValue('3')
   await lastRun.click()
   await expect.element(lastRun).toHaveAttribute('aria-selected', 'true')
+  await expect.element(oldVersion).toBeVisible()
 
   // Document replacement is a public prop transition, keeping the owner and selection mounted.
   await view.rerender(owner(migrated))
+  await expect.element(oldVersion).not.toBeInTheDocument()
   await expect.element(settings).toHaveAttribute('aria-selected', 'true')
   await expect
     .element(panel.getByRole('textbox', { name: 'workflow.nodes.humanInput.timeout.title' }))
@@ -157,7 +172,5 @@ it('replaces the visible panel configuration on migration and undo without closi
   await expect
     .element(panel.getByRole('button', { name: 'workflow.common.configure' }))
     .not.toBeInTheDocument()
-  await expect
-    .element(panel.getByText('workflow.nodes.humanInputMigration.oldVersion'))
-    .toBeVisible()
+  await expect.element(oldVersion).toBeVisible()
 })

@@ -1,16 +1,19 @@
+import type { ReactElement } from 'react'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import { createRef } from 'react'
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
+import { render as renderBrowser } from 'vitest-browser-react'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import BaseForm from '../base-form'
 
-vi.mock('@/service/use-triggers', () => ({
-  useTriggerPluginDynamicOptions: () => ({ data: undefined, isLoading: false, error: null }),
-}))
+const render = (ui: ReactElement) => {
+  const { wrapper: Providers } = createConsoleQueryWrapper()
+  return renderBrowser(<Providers>{ui}</Providers>)
+}
 
 const requiredSchema = (label: string): FormSchema => ({
   name: 'token',
@@ -58,7 +61,7 @@ describe('BaseForm validation accessibility', () => {
 
     await input.fill('')
     await expect
-      .element(page.getByRole('button', { name: 'Close notification' }))
+      .element(page.getByRole('button', { name: 'common.toast.close' }))
       .not.toBeInTheDocument()
     await page.getByRole('button', { name: 'Save credentials' }).click()
     await expect.element(input).toHaveFocus()
@@ -70,7 +73,7 @@ describe('BaseForm validation accessibility', () => {
     const notification = page.getByRole('dialog', { name: 'Token is required' })
     await expect.element(notification).toBeVisible()
     await notification.hover()
-    const closeNotification = page.getByRole('button', { name: 'Close notification' })
+    const closeNotification = page.getByRole('button', { name: 'common.toast.close' })
     await closeNotification.click()
     await expect.element(closeNotification).not.toBeInTheDocument()
 

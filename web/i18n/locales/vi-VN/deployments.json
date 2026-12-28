@@ -45,7 +45,7 @@
   "studio.accessControl.description": "Kiểm soát quyền truy cập ứng dụng này bằng cách áp dụng chính sách IP.",
   "studio.accessControl.downgradeDescription": "Tính năng kiểm soát truy cập có trong các gói Professional và Team.",
   "studio.accessControl.downgradeTitle": "Ứng dụng này không còn được bảo vệ",
-  "studio.accessControl.emptyPoliciesReadOnly": "Hãy yêu cầu chủ sở hữu hoặc quản trị viên không gian làm việc tạo chính sách IP.",
+  "studio.accessControl.emptyPoliciesReadOnly": "Hãy nhờ thành viên không gian làm việc có quyền quản lý chính sách IP tạo chính sách.",
   "studio.accessControl.emptyPoliciesTitle": "Chưa có chính sách IP nào trong không gian làm việc này",
   "studio.accessControl.entryLabel": "Kiểm soát truy cập",
   "studio.accessControl.ipPolicy": "Chính sách IP",

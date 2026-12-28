@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { KnowledgeFsBackgroundTaskResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { findBackgroundTasks } from '../recovery'
@@ -40,7 +42,7 @@ describe('background task snapshot recovery', () => {
     expect(listBackgroundTasks).toHaveBeenCalledOnce()
     expect(listBackgroundTasks).toHaveBeenCalledWith(
       { params: { control_space_id: 'space-1' }, query: { task_ids: 'target' } },
-      { signal: undefined, context: { silent: true } },
+      { signal: undefined },
     )
   })
 

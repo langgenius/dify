@@ -1,6 +1,5 @@
 import type { NodeProps } from 'reactflow'
 import type { HumanInputNodeType } from '@/app/components/workflow/nodes/human-input/types'
-import { memo } from 'react'
 import { NodeSourceHandle } from '../../node-handle'
 
 function HumanInputNode(props: NodeProps<HumanInputNodeType>) {
@@ -32,4 +31,4 @@ function HumanInputNode(props: NodeProps<HumanInputNodeType>) {
   )
 }
 
-export default memo(HumanInputNode)
+export default HumanInputNode

@@ -11,12 +11,12 @@ import {
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { getFontEmbedCSS, toJpeg, toPng, toSvg } from 'html-to-image'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getNodesBounds, useReactFlow } from 'reactflow'
-import ImagePreview from '@/app/components/base/image-uploader/image-preview'
+import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { useNodesReadOnly } from '../hooks/use-workflow'
@@ -54,13 +54,66 @@ const dataUrlToBlob = (dataUrl: string) => {
   return new Blob([decodeURIComponent(data)], { type })
 }
 
-const ExportImage = memo(() => {
+const transparentPixel =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+const iconTimeoutMs = 3000
+
+async function captureWorkflow(
+  viewport: HTMLElement,
+  format: 'png' | 'jpeg' | 'svg',
+  options?: Parameters<typeof toPng>[1],
+) {
+  const pending = Array.from(viewport.querySelectorAll('img')).filter((image) => !image.complete)
+  if (pending.length) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        Promise.allSettled(
+          pending.map((image) => {
+            image.loading = 'eager'
+            return image.decode()
+          }),
+        ),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, iconTimeoutMs)
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  // html-to-image embeds this CSS once in the image, alongside the webfonts it normally embeds.
+  const fontEmbedCSS = `${await getFontEmbedCSS(viewport)}\n${getCustomPropertiesCSS(viewport)}`
+  const render = { png: toPng, jpeg: toJpeg, svg: toSvg }[format]
+  return render(viewport, {
+    includeStyleProperties: getRegularStyleProperties(),
+    fontEmbedCSS,
+    ...options,
+    filter: (node) =>
+      !(node instanceof HTMLImageElement) || (node.complete && node.naturalHeight > 0),
+    // A cross-origin image can display on the canvas even when its bytes cannot be embedded.
+    imagePlaceholder: transparentPixel,
+    fetchRequestInit: {
+      // Each image gets its own deadline after the workflow DOM has been cloned.
+      get signal() {
+        return AbortSignal.timeout(iconTimeoutMs)
+      },
+    },
+    includeQueryParams: true,
+    onImageErrorHandler: (event) => {
+      if (event instanceof Event && event.target instanceof HTMLImageElement)
+        event.target.src = transparentPixel
+    },
+  })
+}
+
+const ExportImage = () => {
   const { t } = useTranslation(['workflow'] as const)
-  const { getNodesReadOnly } = useNodesReadOnly()
+  const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
   const reactFlow = useReactFlow()
 
-  const [previewUrl, setPreviewUrl] = useState('')
-  const [previewTitle, setPreviewTitle] = useState('')
+  const [preview, setPreview] = useState({ src: '', name: '' })
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const knowledgeName = useStore((s) => s.knowledgeName)
   const appId = useAtomValue(editorAppIdAtom)
   const { data: appName } = useQuery(
@@ -69,7 +122,6 @@ const ExportImage = memo(() => {
       select: (app) => app.name,
     }),
   )
-  const isReadOnly = getNodesReadOnly()
 
   const handleExportImage = useCallback(
     async (type: 'png' | 'jpeg' | 'svg', currentWorkflow = false) => {
@@ -82,19 +134,6 @@ const ExportImage = memo(() => {
 
       try {
         let filename = appName || knowledgeName
-        const filter = (node: HTMLElement) => {
-          if (node instanceof HTMLImageElement) return node.complete && node.naturalHeight !== 0
-
-          return true
-        }
-        // html-to-image embeds this CSS once in the image, alongside the webfonts it normally embeds.
-        const embeddedCSS = `${await getFontEmbedCSS(flowElement)}\n${getCustomPropertiesCSS(flowElement)}`
-        const baseOptions = {
-          filter,
-          includeStyleProperties: getRegularStyleProperties(),
-          fontEmbedCSS: embeddedCSS,
-        }
-
         let dataUrl
 
         if (currentWorkflow) {
@@ -128,7 +167,6 @@ const ExportImage = memo(() => {
             const contentHeight = nodesBounds.height + padding * 2
 
             const exportOptions = {
-              ...baseOptions,
               backgroundColor: '#1a1a1a',
               pixelRatio: 2,
               width: contentWidth,
@@ -141,42 +179,25 @@ const ExportImage = memo(() => {
               },
             }
 
-            switch (type) {
-              case 'png':
-                dataUrl = await toPng(flowElement, exportOptions)
-                break
-              case 'jpeg':
-                dataUrl = await toJpeg(flowElement, exportOptions)
-                break
-              case 'svg':
-                dataUrl = await toSvg(flowElement, baseOptions)
-                break
-            }
+            dataUrl = await captureWorkflow(
+              flowElement,
+              type,
+              type === 'svg' ? undefined : exportOptions,
+            )
 
             filename += '-whole-workflow'
           } finally {
             reactFlow.setViewport(currentViewport)
           }
         } else {
-          // Current viewport export (existing functionality)
-          switch (type) {
-            case 'png':
-              dataUrl = await toPng(flowElement, baseOptions)
-              break
-            case 'jpeg':
-              dataUrl = await toJpeg(flowElement, baseOptions)
-              break
-            case 'svg':
-              dataUrl = await toSvg(flowElement, baseOptions)
-              break
-          }
+          dataUrl = await captureWorkflow(flowElement, type)
         }
 
         const fileName = `${filename}.${type}`
 
         if (currentWorkflow) {
-          setPreviewUrl(dataUrl)
-          setPreviewTitle(fileName)
+          setPreview({ src: dataUrl, name: fileName })
+          setIsPreviewOpen(true)
         }
 
         downloadBlob({ data: dataUrlToBlob(dataUrl), fileName })
@@ -189,7 +210,7 @@ const ExportImage = memo(() => {
 
   return (
     <>
-      <Menu disabled={isReadOnly}>
+      <Menu disabled={nodesReadOnly}>
         <TipPopup title={t(($) => $['common.exportImage'], { ns: 'workflow' })}>
           {/* Tooltip also sets data-popup-open; Menu alone sets data-pressed for its open state. */}
           <MenuTrigger
@@ -237,11 +258,18 @@ const ExportImage = memo(() => {
         </MenuContent>
       </Menu>
 
-      {previewUrl && (
-        <ImagePreview url={previewUrl} title={previewTitle} onCancel={() => setPreviewUrl('')} />
-      )}
+      <Lightbox
+        items={[{ value: 'workflow', ...preview }]}
+        open={isPreviewOpen}
+        onOpenChange={setIsPreviewOpen}
+        onOpenChangeComplete={(open) => {
+          if (!open) setPreview({ src: '', name: '' })
+        }}
+      >
+        <LightboxContent />
+      </Lightbox>
     </>
   )
-})
+}
 
 export { ExportImage }

@@ -1,7 +1,5 @@
-import type { FC } from 'react'
 import type { AnswerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -9,7 +7,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.answer'
 
-const Panel: FC<NodePanelProps<AnswerNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<AnswerNodeType>) => {
   const { t } = useTranslation(['workflow'])
 
   const { readOnly, inputs, handleAnswerChange, filterVar } = useConfig(id, data)
@@ -26,7 +24,7 @@ const Panel: FC<NodePanelProps<AnswerNodeType>> = ({ id, data }) => {
       <Editor
         readOnly={readOnly}
         justVar
-        title={t(($) => $[`${i18nPrefix}.answer`], { ns: 'workflow' })!}
+        title={t(($) => $[`${i18nPrefix}.answer`], { ns: 'workflow' })}
         value={inputs.answer}
         onChange={handleAnswerChange}
         nodesOutputVars={availableVars}
@@ -37,4 +35,4 @@ const Panel: FC<NodePanelProps<AnswerNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default Panel
