@@ -1,7 +1,7 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { permissionContextAtom } from '@/context/permission-state'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -17,29 +17,23 @@ const DatasetList = ({ list, onChange, readonly }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const permissionContext = useAtomValue(permissionContextAtom)
 
-  const handleRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newList = produce(list, (draft) => {
-          draft.splice(index, 1)
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleRemove = (index: number) => {
+    return () => {
+      const newList = produce(list, (draft) => {
+        draft.splice(index, 1)
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleChange = useCallback(
-    (index: number) => {
-      return (value: DatasetDetailWithPartialMembersResponse) => {
-        const newList = produce(list, (draft) => {
-          draft[index] = value
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleChange = (index: number) => {
+    return (value: DatasetDetailWithPartialMembersResponse) => {
+      const newList = produce(list, (draft) => {
+        draft[index] = value
+      })
+      onChange(newList)
+    }
+  }
 
   const formattedList = useMemo(() => {
     return list.map((item) => {
@@ -74,4 +68,4 @@ const DatasetList = ({ list, onChange, readonly }: Props) => {
     </div>
   )
 }
-export default memo(DatasetList)
+export default DatasetList

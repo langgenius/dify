@@ -753,6 +753,11 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
           nodes: {
             byNodeId: {
               agentComposer: {
+                callAgents: {
+                  references: {
+                    get: { queryOptions: { staleTime: 0 } },
+                  },
+                },
                 put: {
                   mutationOptions: {
                     onSuccess: async (composerState, variables, _onMutateResult, context) => {
@@ -763,6 +768,22 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                       if (context.client.isFetching({ queryKey: composerKey, exact: true }))
                         await context.client.cancelQueries({ queryKey: composerKey, exact: true })
                       context.client.setQueryData(composerKey, composerState)
+                    },
+                    onSettled: (_data, error, { params }, _result, { client }) => {
+                      const draft = consoleQuery.apps.byAppId.workflows.draft
+                      // A lost response may follow a saved write. Always recheck publication.
+                      const keys: QueryKey[] = [
+                        draft.callAgentChecklist.get.queryKey({
+                          input: { params: { app_id: params.app_id } },
+                        }),
+                      ]
+                      if (!error || getHttpErrorStatus(error) === 409)
+                        keys.push(
+                          draft.nodes.byNodeId.agentComposer.callAgents.references.get.queryKey({
+                            input: { params },
+                          }),
+                        )
+                      void invalidateQueryKeys(client, keys, { exact: true })
                     },
                   },
                 },

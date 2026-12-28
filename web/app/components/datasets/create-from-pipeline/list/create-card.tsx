@@ -1,5 +1,4 @@
 import { useMutation } from '@tanstack/react-query'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -17,7 +16,7 @@ const CreateCard = () => {
     }),
   )
 
-  const handleCreate = useCallback(async () => {
+  const handleCreate = async () => {
     await createEmptyDataset(undefined, {
       onSuccess: (data) => {
         if (data) {
@@ -35,7 +34,7 @@ const CreateCard = () => {
         )
       },
     })
-  }, [createEmptyDataset, navigate, t])
+  }
 
   return (
     <button
@@ -61,4 +60,4 @@ const CreateCard = () => {
   )
 }
 
-export default memo(CreateCard)
+export default CreateCard

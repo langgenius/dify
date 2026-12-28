@@ -250,7 +250,7 @@ services:
   # API service
   api:
     <<: *shared-api-config
-    image: langgenius/dify-api:1.21.0
+    image: langgenius/dify-api:1.21.1
     environment:
       MODE: api
     depends_on:
@@ -288,7 +288,7 @@ services:
   # WebSocket service for workflow collaboration.
   api_websocket:
     <<: *shared-api-config
-    image: langgenius/dify-api:1.21.0
+    image: langgenius/dify-api:1.21.1
     profiles:
       - collaboration
     environment:
@@ -324,7 +324,7 @@ services:
   # The Celery worker for processing all queues (dataset, workflow, mail, etc.)
   worker:
     <<: *shared-worker-config
-    image: langgenius/dify-api:1.21.0
+    image: langgenius/dify-api:1.21.1
     environment:
       MODE: worker
     depends_on:
@@ -363,7 +363,7 @@ services:
   # Bounded outbound A2A I/O stays on a dedicated queue and worker pool.
   worker_external_agents:
     <<: *shared-worker-config
-    image: langgenius/dify-api:1.21.0
+    image: langgenius/dify-api:1.21.1
     profiles:
       - external-agents
     environment:
@@ -394,7 +394,7 @@ services:
   # Celery beat for scheduling periodic tasks.
   worker_beat:
     <<: *shared-worker-beat-config
-    image: langgenius/dify-api:1.21.0
+    image: langgenius/dify-api:1.21.1
     environment:
       MODE: beat
     depends_on:
@@ -427,7 +427,7 @@ services:
 
   # Frontend web application.
   web:
-    image: langgenius/dify-web:1.21.0
+    image: langgenius/dify-web:1.21.1
     restart: always
     env_file:
       - path: ./envs/core-services/web.env
@@ -549,7 +549,7 @@ services:
   # on port 3128, which only allows agent_backend /agent-stub/ and the Dify API
   # /files/* endpoints (see ssrf_proxy/squid-agent.conf.template).
   local_sandbox:
-    image: langgenius/dify-agent-local-sandbox:1.21.0
+    image: langgenius/dify-agent-local-sandbox:1.21.1
     command: ["shellctl", "serve", "--listen", "0.0.0.0:5004", "--require-auth-token"]
     restart: always
     env_file:
@@ -620,7 +620,7 @@ services:
 
   # Dify Agent backend service.
   agent_backend:
-    image: langgenius/dify-agent-backend:1.21.0
+    image: langgenius/dify-agent-backend:1.21.1
     restart: always
     env_file:
       - path: ./envs/security.env

@@ -1,8 +1,8 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { ReadmeEntrance } from '../readme-panel/entrance'
 import ActionList from './action-list'
 import AgentStrategyList from './agent-strategy-list'
@@ -20,13 +20,10 @@ type Props = {
 }
 
 const PluginDetailPanel = ({ detail, onUpdate, onHide }: Props) => {
-  const handleUpdate = useCallback(
-    (isDelete = false) => {
-      if (isDelete) onHide()
-      onUpdate()
-    },
-    [onHide, onUpdate],
-  )
+  const handleUpdate = (isDelete = false) => {
+    if (isDelete) onHide()
+    onUpdate()
+  }
 
   const locale = useGetLanguage()
   const [shownDetail, setShownDetail] = useState(detail)

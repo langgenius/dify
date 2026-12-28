@@ -2,7 +2,7 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryState } from 'nuqs'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -147,6 +147,23 @@ it('exposes the Members content title as a heading', async () => {
   expect(
     within(dialog).getByRole('heading', { name: 'navigation.settings.members', level: 3 }),
   ).toBeVisible()
+})
+
+it('places Roles & Permissions directly below Members in the settings sidebar', async () => {
+  renderSettings(TAB.MEMBERS, {
+    workspacePermissionKeys: ['workspace.member.manage', 'workspace.role.manage', 'channel.manage'],
+  })
+  const dialog = await findSettings()
+  const membersButton = within(dialog).getByRole('button', { name: 'navigation.settings.members' })
+  const rolesButton = within(dialog).getByRole('button', {
+    name: 'navigation.settings.rolesAndPermissions',
+  })
+  const ipPoliciesButton = within(dialog).getByRole('button', {
+    name: 'common.settings.ipPolicies',
+  })
+
+  expect(membersButton.nextElementSibling).toBe(rolesButton)
+  expect(rolesButton.nextElementSibling).toBe(ipPoliciesButton)
 })
 
 beforeEach(() => {

@@ -107,14 +107,10 @@ export function CrawlPreviewPageSelection({
 }) {
   const { t } = useTranslation(['knowledgeSources'])
   const pageDescriptionPrefixId = useId()
-  const pageSkipReasons = useMemo(
-    () => new Map(pages.map((page) => [page.pageId, crawlPreviewPageSkipReason(page, rootUrl)])),
-    [pages, rootUrl],
+  const pageSkipReasons = new Map(
+    pages.map((page) => [page.pageId, crawlPreviewPageSkipReason(page, rootUrl)]),
   )
-  const selectablePages = useMemo(
-    () => pages.filter((page) => !pageSkipReasons.get(page.pageId)),
-    [pageSkipReasons, pages],
-  )
+  const selectablePages = pages.filter((page) => !pageSkipReasons.get(page.pageId))
   const selectablePageIds = useMemo(
     () => new Set(selectablePages.map((page) => page.pageId)),
     [selectablePages],

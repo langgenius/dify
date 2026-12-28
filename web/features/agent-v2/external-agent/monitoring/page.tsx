@@ -71,7 +71,7 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
   )
   const data = status === 403 ? undefined : monitoring.data
   const summary = data?.summary
-  const rows = useMemo(() => (data ? getMonitoringRows(data) : []), [data])
+  const rows = data ? getMonitoringRows(data) : []
   const value = (number: number | null | undefined) =>
     number === null || number === undefined ? '—' : formatNumber.format(number)
   const empty = summary?.calls === 0

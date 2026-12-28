@@ -18,6 +18,7 @@ import math
 import time
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator
 from contextlib import aclosing, closing
+from hashlib import sha256
 from io import IncrementalNewlineDecoder
 from json import JSONDecodeError
 from types import TracebackType
@@ -482,6 +483,21 @@ class Client:
             "get_run_sync", "GET", f"/runs/{quote(run_id, safe='')}", deadline=_deadline_after(timeout_seconds)
         )
         return _parse_model_response(response, RunStatusResponse)
+
+    def get_run_admission_sync(self, idempotency_key: str) -> CreateRunResponse:
+        """Read an existing admission after disconnecting without repeating create."""
+        key_digest = sha256(idempotency_key.encode()).hexdigest()
+        try:
+            response = self._get_sync_http_client().get(
+                self._url(f"/runs/admissions/{key_digest}"),
+                headers=self._merged_headers(),
+                timeout=self._timeout,
+            )
+        except httpx.TimeoutException as exc:
+            raise DifyAgentTimeoutError("get_run_admission_sync timed out") from exc
+        except httpx.RequestError as exc:
+            raise DifyAgentClientError("get_run_admission_sync request failed") from exc
+        return _parse_model_response(response, CreateRunResponse)
 
     async def get_events(self, run_id: str, *, after: str = "0-0", limit: int = 100) -> RunEventsResponse:
         """Return one cursor-paginated page of events for ``run_id``."""

@@ -9,13 +9,10 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode } from '@/models/datasets'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createRouterTestRenderer } from '@/test/navigation'
 import { DocumentContext } from '../../context'
@@ -107,12 +104,8 @@ let serverSegments: SegmentResponse[]
 async function renderChunks(canEdit: boolean, docForm: ChunkingMode = ChunkingMode.text) {
   const view = render(
     <EventEmitterContextProvider>
-      <ContextSelectorProvider
-        context={DatasetDetailContext}
-        value={{ dataset: createDatasetFixture({ id: 'dataset-1' }) }}
-      >
-        <ContextSelectorProvider
-          context={DocumentContext}
+      <DatasetDetailContext value={{ dataset: createDatasetFixture({ id: 'dataset-1' }) }}>
+        <DocumentContext
           value={{ datasetId: 'dataset-1', documentId: 'document-1', docForm, parentMode, canEdit }}
         >
           <Completed
@@ -121,8 +114,8 @@ async function renderChunks(canEdit: boolean, docForm: ChunkingMode = ChunkingMo
             onNewSegmentModalChange={vi.fn()}
             importStatus={undefined}
           />
-        </ContextSelectorProvider>
-      </ContextSelectorProvider>
+        </DocumentContext>
+      </DatasetDetailContext>
     </EventEmitterContextProvider>,
     // Like the app, refresh a mutation's domain after it succeeds.
     { queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }) },

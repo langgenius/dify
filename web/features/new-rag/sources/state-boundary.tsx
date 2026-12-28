@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import type { SourceFilter } from './source-list-query-state'
 import type { SourceSort } from './state'
+import { useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
-import { useHydrateAtoms } from 'jotai/utils'
+import { useLayoutEffect } from 'react'
 import {
   sourcesAwaitedOperationIdAtom,
   sourcesFilterAtom,
@@ -25,15 +26,26 @@ function SourcesExternalInputsBridge({
   search: string
   sort: SourceSort
 }) {
-  useHydrateAtoms(
-    [
-      [sourcesFilterAtom, filter],
-      [sourcesSearchAtom, search],
-      [sourcesSortAtom, sort],
-      [sourcesAwaitedOperationIdAtom, awaitedOperationId],
-    ],
-    { dangerouslyForceHydrate: true },
-  )
+  const setFilter = useSetAtom(sourcesFilterAtom)
+  const setSearch = useSetAtom(sourcesSearchAtom)
+  const setSort = useSetAtom(sourcesSortAtom)
+  const setAwaitedOperationId = useSetAtom(sourcesAwaitedOperationIdAtom)
+
+  useLayoutEffect(() => {
+    setFilter(filter)
+    setSearch(search)
+    setSort(sort)
+    setAwaitedOperationId(awaitedOperationId)
+  }, [
+    awaitedOperationId,
+    filter,
+    search,
+    setAwaitedOperationId,
+    setFilter,
+    setSearch,
+    setSort,
+    sort,
+  ])
 
   return children
 }

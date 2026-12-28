@@ -40,6 +40,11 @@ const getTraceRun = vi.hoisted(() =>
     typeof import('@/service/console').consoleClient.apps.byAppId.traceRuns.bySourceKind.bySourceId.get
   >(),
 )
+const getCallStatuses = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.apps.byAppId.workflowRuns.byWorkflowRunId.agentCallStatuses.get
+  >(),
+)
 const preflight = vi.hoisted(() =>
   vi.fn<
     typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.testCredentials.preflight.post
@@ -53,9 +58,13 @@ const getPauseDetails = vi.hoisted(() =>
 )
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.workflowRuns.byWorkflowRunId.agentCallStatuses.get': getCallStatuses,
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': getTraceRun,
       'apps.byAppId.workflowRuns.byRunId.nodeExecutions.byNodeExecutionId.children.get':
@@ -236,6 +245,7 @@ beforeEach(() => {
     source_id: params.source_id,
   }))
   getChildExecutions.mockReset()
+  getCallStatuses.mockReset()
   getPauseDetails.mockReset()
   mockSubmitHumanInputForm.mockReset().mockResolvedValue({ result: 'success' })
   vi.mocked(copy).mockReset().mockResolvedValue(true)
@@ -616,6 +626,123 @@ it.each([false, true])('shows progress while waiting for run data, listening=%s'
   renderPreview({ initialStoreState: { isListening, workflowRunningData: undefined } })
   expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
 })
+
+it.each([
+  { status: WorkflowRunningStatus.Stopped, label: 'workflow.tracing.status.stopped' },
+  { status: WorkflowRunningStatus.StopUnconfirmed, label: 'agentV2.toolCalls.stopUnconfirmed' },
+])(
+  'shows $status in an empty trace and keeps partial output without a failure',
+  async ({ status, label }) => {
+    const user = userEvent.setup()
+    renderPreview({
+      initialStoreState: {
+        workflowRunningData: createPreviewRunningData({
+          result: createWorkflowResult({ status, error: 'User requested stop' }),
+          tracing: [],
+          resultText: 'Partial answer',
+        }),
+      },
+    })
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    await user.click(screen.getByText('runLog.result'))
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText('Partial answer')).toBeInTheDocument()
+    expect(screen.queryByText('User requested stop')).not.toBeInTheDocument()
+  },
+)
+
+it.each([true, false])(
+  'confirms a stopped draft call while its Agent stays collapsed (streamed call: %s)',
+  async (streamed) => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const confirmedAt = '2026-12-25T01:49:56Z'
+    const pending = {
+      call_id: 'audit',
+      node_id: 'agent',
+      node_execution_id: 'execution',
+      graph_node_execution_id: 'graph-attempt',
+      stop_requested_at: '2026-12-25T01:49:52Z',
+    }
+    getCallStatuses
+      .mockResolvedValueOnce({
+        workflow_run_id: 'draft-run',
+        next_call_id: null,
+        items: [{ ...pending, status: 'running', stop_confirmed_at: null, terminal_at: null }],
+      })
+      .mockResolvedValue({
+        workflow_run_id: 'draft-run',
+        next_call_id: null,
+        items: [
+          {
+            ...pending,
+            status: 'stopped',
+            stop_confirmed_at: confirmedAt,
+            terminal_at: confirmedAt,
+          },
+        ],
+      })
+    const { store } = renderPreview({
+      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+      initialStoreState: {
+        showDebugAndPreviewPanel: true,
+        showInputsPanel: false,
+        workflowRunningData: createPreviewRunningData({
+          result: createWorkflowResult({ id: 'draft-run', status: WorkflowRunningStatus.Stopped }),
+          tracing: [
+            createNodeTracing({
+              id: 'execution',
+              node_id: 'agent',
+              node_type: BlockEnum.Agent,
+              title: 'Audit agent',
+              status: 'stopped',
+              subagentCalls: streamed
+                ? [
+                    {
+                      call_id: 'audit',
+                      target_id: 'temporary-agent',
+                      target_kind: 'temporary',
+                      created_at: '2026-12-25T01:49:50Z',
+                      status: 'running',
+                      status_details: { lifecycle_status: 'running' },
+                      reply_state: 'pending',
+                    },
+                  ]
+                : undefined,
+            }),
+          ],
+        }),
+      },
+    })
+    const agent = screen.getByRole('button', { name: /Audit agent/ })
+    const trace = () => store.getState().workflowRunningData?.tracing?.[0]
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(agent).toHaveAttribute('aria-expanded', 'false')
+    expect(getCallStatuses.mock.calls[0]?.[0]).toEqual({
+      params: { app_id: 'app-1', workflow_run_id: 'draft-run' },
+      query: { limit: 100 },
+    })
+    expect(trace()?.previewCallStatuses?.audit?.status).toBe('running')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    expect(trace()?.previewCallStatuses?.audit).toMatchObject({
+      status: 'stopped',
+      stop_confirmed_at: confirmedAt,
+    })
+    expect(trace()?.subagentCalls?.[0]?.status).toBe(streamed ? 'stopped' : undefined)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    expect(getCallStatuses).toHaveBeenCalledTimes(2)
+    expect(agent).toHaveAttribute('aria-expanded', 'false')
+  },
+)
 
 it.each([WorkflowRunningStatus.Failed, WorkflowRunningStatus.Stopped])(
   'does not keep loading the trace of a run that %s before its first node',

@@ -7,7 +7,6 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { isDownloadableFileDocument } from '@/app/components/datasets/documents/document-source'
@@ -129,80 +128,60 @@ const Operations = ({
     canShowPauseAction || canShowResumeAction || canShowArchiveAction || canShowUnarchiveAction
   const hasOperationsMenu =
     embeddingAvailable && (canShowPrimarySection || canShowStatusSection || canShowDeleteAction)
-  const onOperate = useCallback(
-    async (operationName: Exclude<OperationName, 'delete'>) => {
-      if (!canEdit) return
-      const isStatusMutation =
-        operationName === 'archive' ||
-        operationName === 'un_archive' ||
-        operationName === 'enable' ||
-        operationName === 'disable'
-      if (isStatusMutation && isLocalStatusMutationPending()) return
+  const onOperate = async (operationName: Exclude<OperationName, 'delete'>) => {
+    if (!canEdit) return
+    const isStatusMutation =
+      operationName === 'archive' ||
+      operationName === 'un_archive' ||
+      operationName === 'enable' ||
+      operationName === 'disable'
+    if (isStatusMutation && isLocalStatusMutationPending()) return
 
-      const documentParams = { dataset_id: datasetId, document_id: id }
-      const runOperation = (): Promise<unknown> => {
-        switch (operationName) {
-          case 'archive':
-          case 'un_archive':
-          case 'enable':
-          case 'disable':
-            return mutateDocumentStatus(operationName)
-          case 'sync':
-            return data_source_type === 'notion_import'
-              ? syncNotionDocument({ params: documentParams })
-              : syncWebsiteDocument({ params: documentParams })
-          case 'summary':
-            return generateSummary({
-              params: { dataset_id: datasetId },
-              body: { document_list: [id] },
-            })
-          case 'pause':
-            return pauseDocument({ params: documentParams })
-          case 'resume':
-            return resumeDocument({ params: documentParams })
-        }
+    const documentParams = { dataset_id: datasetId, document_id: id }
+    const runOperation = (): Promise<unknown> => {
+      switch (operationName) {
+        case 'archive':
+        case 'un_archive':
+        case 'enable':
+        case 'disable':
+          return mutateDocumentStatus(operationName)
+        case 'sync':
+          return data_source_type === 'notion_import'
+            ? syncNotionDocument({ params: documentParams })
+            : syncWebsiteDocument({ params: documentParams })
+        case 'summary':
+          return generateSummary({
+            params: { dataset_id: datasetId },
+            body: { document_list: [id] },
+          })
+        case 'pause':
+          return pauseDocument({ params: documentParams })
+        case 'resume':
+          return resumeDocument({ params: documentParams })
       }
-      const [e] = await asyncRunSafe(runOperation())
-      if (!e) {
-        // The switch already shows the result of enable and disable.
-        if (operationName !== 'enable' && operationName !== 'disable')
-          toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-        onUpdate(operationName)
-      } else {
-        toast.error(
-          getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-        )
-      }
-    },
-    [
-      canEdit,
-      data_source_type,
-      datasetId,
-      generateSummary,
-      id,
-      isLocalStatusMutationPending,
-      mutateDocumentStatus,
-      onUpdate,
-      pauseDocument,
-      resumeDocument,
-      syncNotionDocument,
-      syncWebsiteDocument,
-      t,
-    ],
-  )
-  const handleSwitch = useCallback(
-    (operationName: 'enable' | 'disable') => {
-      if (!canEdit || isLocalStatusMutationPending() || archived) return
-      if (operationName === DocumentActionType.enable && enabled) return
-      if (operationName === DocumentActionType.disable && !enabled) return
-      void onOperate(operationName)
-    },
-    [archived, canEdit, enabled, isLocalStatusMutationPending, onOperate],
-  )
-  const stopPropagation = useCallback((e: SyntheticEvent) => {
+    }
+    const [e] = await asyncRunSafe(runOperation())
+    if (!e) {
+      // The switch already shows the result of enable and disable.
+      if (operationName !== 'enable' && operationName !== 'disable')
+        toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+      onUpdate(operationName)
+    } else {
+      toast.error(
+        getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+      )
+    }
+  }
+  const handleSwitch = (operationName: 'enable' | 'disable') => {
+    if (!canEdit || isLocalStatusMutationPending() || archived) return
+    if (operationName === DocumentActionType.enable && enabled) return
+    if (operationName === DocumentActionType.disable && !enabled) return
+    void onOperate(operationName)
+  }
+  const stopPropagation = (e: SyntheticEvent) => {
     e.stopPropagation()
-  }, [])
-  const handleDownload = useCallback(async () => {
+  }
+  const handleDownload = async () => {
     if (!canDownload) return
     // Avoid repeated clicks while the signed URL request is in-flight.
     if (isDownloading) return
@@ -218,42 +197,33 @@ const Operations = ({
     }
     // Trigger download without navigating away (helps avoid duplicate downloads in some browsers).
     downloadUrl({ url: res.url, fileName: name ?? undefined })
-  }, [canDownload, datasetId, downloadDocument, id, isDownloading, name, t])
-  const handleMenuOperation = useCallback(
-    (operationName: Exclude<OperationName, 'delete'>) => {
-      void onOperate(operationName)
-    },
-    [onOperate],
-  )
-  const handleDeleteClick = useCallback(() => {
+  }
+  const handleMenuOperation = (operationName: Exclude<OperationName, 'delete'>) => {
+    void onOperate(operationName)
+  }
+  const handleDeleteClick = () => {
     if (!canDelete) return
 
     onDelete()
-  }, [canDelete, onDelete])
-  const handleDownloadClick = useCallback(
-    (evt: MouseEvent<HTMLElement>) => {
-      evt.preventDefault()
-      evt.stopPropagation()
-      evt.nativeEvent.stopImmediatePropagation?.()
-      if (!canDownload) return
+  }
+  const handleDownloadClick = (evt: MouseEvent<HTMLElement>) => {
+    evt.preventDefault()
+    evt.stopPropagation()
+    evt.nativeEvent.stopImmediatePropagation?.()
+    if (!canDownload) return
 
-      void handleDownload()
-    },
-    [canDownload, handleDownload],
-  )
+    void handleDownload()
+  }
   const menuActionClassName = 'h-9 w-[calc(100%-8px)] gap-2 px-3 py-2 text-start'
   const menuDeleteActionClassName = cn(menuActionClassName, 'group')
-  const handleSettingsClick = useCallback(
-    (evt: MouseEvent<HTMLElement>) => {
-      evt.preventDefault()
-      evt.stopPropagation()
-      evt.nativeEvent.stopImmediatePropagation?.()
-      if (!canViewSettings) return
+  const handleSettingsClick = (evt: MouseEvent<HTMLElement>) => {
+    evt.preventDefault()
+    evt.stopPropagation()
+    evt.nativeEvent.stopImmediatePropagation?.()
+    if (!canViewSettings) return
 
-      void navigate(`/datasets/${datasetId}/documents/${detail.id}/settings`)
-    },
-    [canViewSettings, datasetId, detail.id, navigate],
-  )
+    void navigate(`/datasets/${datasetId}/documents/${detail.id}/settings`)
+  }
   const settingsMenuItem = (
     <MenuItem className={menuActionClassName} onClick={handleSettingsClick}>
       <span aria-hidden className="i-ri-equalizer-2-line size-4 text-text-tertiary" />
@@ -479,4 +449,4 @@ const Operations = ({
     </div>
   )
 }
-export default memo(Operations)
+export default Operations

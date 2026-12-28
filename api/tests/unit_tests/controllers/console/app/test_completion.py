@@ -196,11 +196,17 @@ def test_chat_generation_errors_translates_console_errors(
     error: Exception,
     expected_type: type[Exception],
     description: str | None,
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Translate shared synchronous chat and finalization errors to Console HTTP exceptions."""
     with pytest.raises(expected_type) as caught:
-        with completion_module._chat_generation_errors():
-            raise error
+        _invoke_console_chat_endpoint_with_error(
+            endpoint=_ConsoleChatEndpoint.AGENT_CHAT_MESSAGE,
+            error=error,
+            app=app,
+            monkeypatch=monkeypatch,
+        )
     if type(error) is expected_type:
         assert caught.value is error
     else:

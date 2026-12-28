@@ -33,6 +33,7 @@ const log: AgentLogConversationItemResponse = {
   id: 'conversation-1',
   conversation_id: 'conversation-1',
   title: 'Conversation',
+  is_sub_agent: false,
   message_count: 2,
   status: 'success',
   unread: false,

@@ -1,6 +1,6 @@
 import type { CrawlResultItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CheckboxWithLabel from './checkbox-with-label'
 import CrawledResultItem from './crawled-result-item'
@@ -28,34 +28,28 @@ const CrawledResult = ({
 
   const isCheckAll = checkedList.length === list.length
 
-  const handleCheckedAll = useCallback(() => {
+  const handleCheckedAll = () => {
     if (!isCheckAll) onSelectedChange(list)
     else onSelectedChange([])
-  }, [isCheckAll, list, onSelectedChange])
+  }
 
-  const handleItemCheckChange = useCallback(
-    (item: CrawlResultItem) => {
-      return (checked: boolean) => {
-        if (checked) onSelectedChange([...checkedList, item])
-        else
-          onSelectedChange(
-            checkedList.filter((checkedItem) => checkedItem.source_url !== item.source_url),
-          )
-      }
-    },
-    [checkedList, onSelectedChange],
-  )
+  const handleItemCheckChange = (item: CrawlResultItem) => {
+    return (checked: boolean) => {
+      if (checked) onSelectedChange([...checkedList, item])
+      else
+        onSelectedChange(
+          checkedList.filter((checkedItem) => checkedItem.source_url !== item.source_url),
+        )
+    }
+  }
 
   const [previewIndex, setPreviewIndex] = useState<number>(-1)
-  const handlePreview = useCallback(
-    (index: number) => {
-      return () => {
-        setPreviewIndex(index)
-        onPreview(list[index]!)
-      }
-    },
-    [list, onPreview],
-  )
+  const handlePreview = (index: number) => {
+    return () => {
+      setPreviewIndex(index)
+      onPreview(list[index]!)
+    }
+  }
 
   return (
     <div
@@ -73,7 +67,7 @@ const CrawledResult = ({
               ? t(($) => $[`${I18N_PREFIX}.resetAll`], { ns: 'datasetCreation' })
               : t(($) => $[`${I18N_PREFIX}.selectAll`], { ns: 'datasetCreation' })
           }
-          labelClassName="leading-[16px] font-medium text-text-secondary"
+          labelClassName="leading-4 font-medium text-text-secondary"
         />
         <div className="text-xs text-text-tertiary">
           {t(($) => $[`${I18N_PREFIX}.scrapTimeInfo`], {

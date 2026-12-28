@@ -3,7 +3,7 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import timedelta
 from queue import Queue
 from threading import Thread
-from types import SimpleNamespace, TracebackType
+from types import TracebackType
 from typing import Self
 from unittest.mock import MagicMock, Mock, patch
 
@@ -633,11 +633,8 @@ class TestMCPClientWithAuthRetry:
         mock_service_class: MagicMock,
         auth_client: MCPClientWithAuthRetry,
         provider: MCPProviderEntity,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
     ) -> None:
-        monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
-
         mock_service = mock_service_class.return_value
         new_provider = make_provider(
             credentials={
@@ -702,11 +699,9 @@ class TestMCPClientWithAuthRetry:
         mock_service_class: MagicMock,
         auth_client: MCPClientWithAuthRetry,
         provider: MCPProviderEntity,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
     ) -> None:
         """Test auth error handling when no token is received."""
-        monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
         mock_service = mock_service_class.return_value
 
         new_provider = make_provider(credentials={})
@@ -724,11 +719,9 @@ class TestMCPClientWithAuthRetry:
         self,
         mock_service_class: MagicMock,
         auth_client: MCPClientWithAuthRetry,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
     ) -> None:
         """Test auth error handling when a generic exception occurs."""
-        monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
         service = mock_service_class.return_value
 
         def fail_statement(*_args, **_kwargs) -> None:
@@ -756,11 +749,9 @@ class TestMCPClientWithAuthRetry:
         self,
         mock_service_class: MagicMock,
         auth_client: MCPClientWithAuthRetry,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
     ) -> None:
         """Test that MCPAuthError during refresh is propagated as is."""
-        monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
         mock_service = mock_service_class.return_value
         mock_service.auth_with_actions.side_effect = MCPAuthError("Refresh failed")
 

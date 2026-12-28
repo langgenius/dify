@@ -206,6 +206,10 @@ class AgentStatisticsStore(Protocol):
 class AgentObservability(Protocol):
     """Query a tenant-owned Agent's runtime logs and exports."""
 
+    def visible_caller_ids(self, context: RequestContext) -> frozenset[str] | None:
+        """Resolve the reader's workspace Agent visibility. None means unrestricted, failure returns empty."""
+        ...
+
     def list_logs(self, context: RequestContext, agent_id: str, query: AgentLogQuery) -> dict[str, object]:
         """Return a detached page of matching conversations."""
         ...

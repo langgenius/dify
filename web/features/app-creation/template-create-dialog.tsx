@@ -56,7 +56,6 @@ export function TemplateCreateDialog({
   const queryClient = useQueryClient()
   const appImport = useAppImport()
   const nameInputRef = useRef<HTMLInputElement>(null)
-  const preparingRef = useRef(false)
   const submission = useMutation({
     mutationFn: async ({
       payload: { app, source, redirect },
@@ -123,7 +122,7 @@ export function TemplateCreateDialog({
         disablePointerDismissal
         onOpenChange={(nextOpen, details) => {
           const dismissed = !nextOpen && details.reason !== 'imperative-action'
-          if (dismissed && (isPending || preparingRef.current)) {
+          if (dismissed && isPending) {
             details.cancel()
             return
           }
@@ -147,9 +146,6 @@ export function TemplateCreateDialog({
                   }}
                   nameInputRef={nameInputRef}
                   isPending={isPending}
-                  onPreparingChange={(preparing) => {
-                    preparingRef.current = preparing
-                  }}
                   onSubmit={(body) => {
                     if (!isPending) submission.mutate({ payload, body })
                   }}

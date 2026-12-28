@@ -20,7 +20,7 @@
 }
 
 .indexItem.disabled:hover .radio {
-  @apply h-4 w-4 rounded-full border-[2px] border-divider-solid;
+  @apply h-4 w-4 rounded-full border-2 border-divider-solid;
 }
 
 .radioItem {
@@ -86,7 +86,7 @@
 }
 
 .radioItem .radio {
-  @apply h-4 w-4 rounded-full border-[2px] border-divider-solid;
+  @apply h-4 w-4 rounded-full border-2 border-divider-solid;
   position: absolute;
   top: 26px;
   right: 20px;

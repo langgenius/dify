@@ -1,6 +1,5 @@
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useMemo } from 'react'
 import { useParams } from 'react-router'
 import { permissionContextAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
@@ -16,10 +15,7 @@ export function useConfigurationAppContext() {
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
   const serverLatestPublishedAt = appDetail.model_config?.updated_at
-  const appACLCapabilities = useMemo(
-    () => getAppACLCapabilities(appDetail, permissionContext),
-    [appDetail, permissionContext],
-  )
+  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
   const { mutateAsync: updateModelConfig } = useMutation(
     consoleQuery.apps.byAppId.modelConfig.post.mutationOptions(),
   )

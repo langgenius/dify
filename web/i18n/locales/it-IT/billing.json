@@ -75,6 +75,7 @@
   "pricing.logs.paid": "Conservazione e archiviazione dei log delle app",
   "pricing.logs.paidNote": "I log delle conversazioni vengono conservati finché il tuo abbonamento a pagamento è attivo. I log di esecuzione dei workflow meno recenti vengono archiviati ogni mese. I membri con accesso al download possono scaricare gli archivi da Impostazioni → Log archiviati. Solo il proprietario dello spazio di lavoro può eliminare l’archivio di un intero mese.",
   "pricing.logs.sandboxNote": "Durata di conservazione dei log di esecuzione e conversazione. Eliminazione automatica al termine del periodo.",
+  "pricing.members_many": "{{count,number}} di membri del team",
   "pricing.members_one": "{{count,number}} membro del team",
   "pricing.members_other": "{{count,number}} membri del team",
   "pricing.monthly": "Mensile",

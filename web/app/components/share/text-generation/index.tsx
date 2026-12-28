@@ -5,7 +5,7 @@ import type { VisionFile } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -48,17 +48,17 @@ const TextGenerationContent = ({ isInstalledApp = false, isWorkflow = false }: I
   const [resultExisted, setResultExisted] = useState(false)
   const [isShowResultPanel, setIsShowResultPanel] = useState(false)
   const showResultPanelTimeout = useTimeout()
-  const hideResultPanel = useCallback(() => {
+  const hideResultPanel = () => {
     showResultPanelTimeout.clear()
     setIsShowResultPanel(false)
-  }, [showResultPanelTimeout])
-  const notify = useCallback(({ type, message }: { type: ToastType; message: string }) => {
+  }
+  const notify = ({ type, message }: { type: ToastType; message: string }) => {
     toast(message, { type })
-  }, [])
-  const updateInputs = useCallback((newInputs: Record<string, InputValueTypes>) => {
+  }
+  const updateInputs = (newInputs: Record<string, InputValueTypes>) => {
     setInputs(newInputs)
     inputsRef.current = newInputs
-  }, [])
+  }
   const {
     accessMode,
     appId,
@@ -98,15 +98,15 @@ const TextGenerationContent = ({ isInstalledApp = false, isWorkflow = false }: I
     notify,
     t,
   })
-  const showResultPanel = useCallback(() => {
+  const showResultPanel = () => {
     showResultPanelTimeout.start(0, () => {
       setIsShowResultPanel(true)
     })
-  }, [showResultPanelTimeout])
-  const handleRunStart = useCallback(() => {
+  }
+  const handleRunStart = () => {
     setResultExisted(true)
-  }, [])
-  const handleRunOnce = useCallback(() => {
+  }
+  const handleRunOnce = () => {
     if (runControl || (isCallBatchAPI && !allTasksRun)) return
     const snapshot = captureWorkflowRunConfiguration(connections, installedConnections)
     if (snapshot === false) return
@@ -115,33 +115,21 @@ const TextGenerationContent = ({ isInstalledApp = false, isWorkflow = false }: I
     setControlSend(Date.now())
     resetBatchExecution()
     showResultPanel()
-  }, [
-    allTasksRun,
-    connections,
-    installedConnections,
-    isCallBatchAPI,
-    resetBatchExecution,
-    runControl,
-    setIsCallBatchAPI,
-    showResultPanel,
-  ])
-  const handleRunBatch = useCallback(
-    (data: string[][]) => {
-      if (runControl) return
-      const snapshot = captureWorkflowRunConfiguration(connections, installedConnections)
-      if (snapshot === false) return
-      runBatchExecution(data, {
-        onStart: () => {
-          setRunControl(null)
-          setRunSnapshot(snapshot)
-          setControlSend(Date.now())
-          setControlStopResponding(Date.now())
-          showResultPanel()
-        },
-      })
-    },
-    [connections, installedConnections, runBatchExecution, runControl, showResultPanel],
-  )
+  }
+  const handleRunBatch = (data: string[][]) => {
+    if (runControl) return
+    const snapshot = captureWorkflowRunConfiguration(connections, installedConnections)
+    if (snapshot === false) return
+    runBatchExecution(data, {
+      onStart: () => {
+        setRunControl(null)
+        setRunSnapshot(snapshot)
+        setControlSend(Date.now())
+        setControlStopResponding(Date.now())
+        showResultPanel()
+      },
+    })
+  }
   const handleRetryAllFailedTask = () => {
     if (!allTasksRun || runControl) return
     const snapshot = captureWorkflowRunConfiguration(connections, installedConnections)

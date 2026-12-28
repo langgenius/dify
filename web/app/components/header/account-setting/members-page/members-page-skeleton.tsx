@@ -38,7 +38,7 @@ export function MembersPageSkeleton({ canManageMembers }: { canManageMembers: bo
         aria-busy="true"
         className="overflow-x-auto"
       >
-        <MembersTable canManage={canManageMembers}>
+        <MembersTable canManage={canManageMembers} roleHeader="loading">
           <tbody>
             {Array.from({ length: 3 }, (_, index) => (
               <tr key={index} className="border-b border-divider-subtle">

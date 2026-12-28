@@ -12,7 +12,6 @@ import userEvent from '@testing-library/user-event'
 import { registerWebAppEventTracker } from '@/app/components/base/amplitude/web-app-event'
 import { InstalledAppConnectionsContext } from '@/app/components/explore/installed-app/connections/use-installed-app-connections'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import {
   fetchChatList,
   fetchSuggestedQuestions,
@@ -20,7 +19,7 @@ import {
   submitHumanInputForm,
 } from '@/service/share'
 import { submitHumanInputForm as submitInstalledForm } from '@/service/workflow'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import {
   createHumanInputFormFixture,
@@ -207,9 +206,9 @@ function renderChat(
   let context = createHistoryContextValue(overrides)
   const tree = () => {
     const chat = (
-      <ContextSelectorProvider context={ChatWithHistoryContext} value={context}>
+      <ChatWithHistoryContext value={context}>
         <ChatWrapper />
-      </ContextSelectorProvider>
+      </ChatWithHistoryContext>
     )
     if (connections && 'installedAppId' in connections)
       return (
@@ -1003,10 +1002,39 @@ it('hides the mobile variable form after entering an existing conversation', () 
 })
 
 it('shows the configured app image for historical answers', () => {
+  // boundary: happy-dom does not load images, and the avatar shows one only after it loads.
+  vi.stubGlobal(
+    'Image',
+    class {
+      complete = true
+      naturalWidth = 1
+    },
+  )
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
   const appData = createAppData()
   appData.site.use_icon_as_answer_icon = true
   renderChat({ appData, appPrevChatTree: [question('q1', 'Question', 'a1', 'Answer')] })
-  expect(screen.getByAltText('answer icon')).toHaveAttribute('src', appData.site.icon_url)
+  expect(document.querySelector(`img[src="${appData.site.icon_url}"]`)).toBeInTheDocument()
+})
+
+it.each([
+  { icon: 'face:f000', fallbacks: 0 },
+  { icon: 'face:unknown', fallbacks: 1 },
+])('draws $icon as the answer avatar without printing its token', ({ icon, fallbacks }) => {
+  const appData = createAppData()
+  Object.assign(appData.site, {
+    use_icon_as_answer_icon: true,
+    icon_type: 'emoji',
+    icon,
+    icon_background: '#41C4AF',
+    icon_url: null,
+  })
+  renderChat({ appData, appPrevChatTree: [question('q1', 'Question', 'a1', 'Answer')] })
+  expect(screen.getByText('Answer')).toBeInTheDocument()
+  expect(screen.queryByText(icon)).not.toBeInTheDocument()
+  expect(screen.queryAllByText('🤖')).toHaveLength(fallbacks)
 })
 
 it.each([

@@ -4,7 +4,6 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import KeyValueItem from '../base/key-value-item'
 import { convertRepoToUrl } from '../install-plugin/utils'
@@ -18,7 +17,7 @@ type Props = {
 
 const PluginInfoContent = ({ repository, release, packageName }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
-  const labelWidthClassName = 'w-[96px]'
+  const labelWidthClassName = 'w-24'
   return (
     <>
       <DialogHeader>
@@ -31,7 +30,7 @@ const PluginInfoContent = ({ repository, release, packageName }: Props) => {
             label={t(($) => $[`${i18nPrefix}.repository`], { ns: 'plugin' })}
             labelWidthClassName={labelWidthClassName}
             value={`${convertRepoToUrl(repository)}`}
-            valueMaxWidthClassName="max-w-[190px]"
+            valueMaxWidthClassName="max-w-47.5"
           />
         )}
         {release && (
@@ -52,4 +51,4 @@ const PluginInfoContent = ({ repository, release, packageName }: Props) => {
     </>
   )
 }
-export default memo(PluginInfoContent)
+export default PluginInfoContent

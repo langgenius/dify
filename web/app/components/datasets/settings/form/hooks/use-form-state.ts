@@ -14,7 +14,7 @@ import {
 } from '@/app/components/datasets/common/check-rerank-model'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
@@ -33,7 +33,7 @@ const DEFAULT_APP_ICON: IconInfo = {
 
 export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResponse) => {
   const { t } = useTranslation(['appDebug', 'common', 'datasetSettings'])
-  const mutateDatasets = useDatasetDetailContextWithSelector((state) => state.mutateDatasetRes)
+  const { mutateDatasetRes: mutateDatasets } = useDatasetDetailContext()
   const permissionContext = useAtomValue(permissionContextAtom)
   const datasetACLCapabilities = useMemo(
     () => getDatasetACLCapabilities(currentDataset, permissionContext),

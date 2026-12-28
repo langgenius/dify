@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createTestWorkflowStore } from '../../__tests__/workflow-test-env'
 
 beforeEach(() => vi.useFakeTimers())

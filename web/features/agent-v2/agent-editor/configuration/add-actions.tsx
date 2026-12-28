@@ -4,7 +4,7 @@ import type {
   AgentOrchestrateAddActionKey,
   AgentOrchestrateAddActions,
 } from './add-actions-context'
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { AgentOrchestrateAddActionsContext } from './add-actions-context'
 import { useAgentOrchestrateViewingVersion } from './read-only-context'
 
@@ -12,39 +12,33 @@ export function AgentOrchestrateAddActionsProvider({ children }: { children: Rea
   const isViewingVersion = useAgentOrchestrateViewingVersion()
   const [actions, setActions] = useState<AgentOrchestrateAddActions>({})
 
-  const registerAction = useCallback(
-    (key: AgentOrchestrateAddActionKey, action: AgentOrchestrateAddAction) => {
-      if (isViewingVersion) return () => undefined
+  const registerAction = (key: AgentOrchestrateAddActionKey, action: AgentOrchestrateAddAction) => {
+    if (isViewingVersion) return () => undefined
 
-      setActions((currentActions) => {
-        if (currentActions[key] === action) return currentActions
+    setActions((currentActions) => {
+      if (currentActions[key] === action) return currentActions
 
-        return {
-          ...currentActions,
-          [key]: action,
-        }
-      })
-
-      return () => {
-        setActions((currentActions) => {
-          if (currentActions[key] !== action) return currentActions
-
-          const nextActions = { ...currentActions }
-          delete nextActions[key]
-          return nextActions
-        })
+      return {
+        ...currentActions,
+        [key]: action,
       }
-    },
-    [isViewingVersion],
-  )
+    })
 
-  const value = useMemo(
-    () => ({
-      actions: isViewingVersion ? {} : actions,
-      registerAction,
-    }),
-    [actions, isViewingVersion, registerAction],
-  )
+    return () => {
+      setActions((currentActions) => {
+        if (currentActions[key] !== action) return currentActions
+
+        const nextActions = { ...currentActions }
+        delete nextActions[key]
+        return nextActions
+      })
+    }
+  }
+
+  const value = {
+    actions: isViewingVersion ? {} : actions,
+    registerAction,
+  }
 
   return (
     <AgentOrchestrateAddActionsContext value={value}>{children}</AgentOrchestrateAddActionsContext>

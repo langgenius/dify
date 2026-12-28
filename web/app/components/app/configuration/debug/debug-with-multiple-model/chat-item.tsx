@@ -3,7 +3,7 @@ import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig, OnSend } from '@/app/components/base/chat/types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { toast } from '@/app/components/app/configuration/toast'
 import Chat from '@/app/components/base/chat/chat'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
@@ -69,11 +69,9 @@ const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
       annotation_reply: features.annotationReply,
     } as ChatConfig
   }, [configTemplate, features])
-  const inputsForm = useMemo(() => {
-    return modelConfig.configs.prompt_variables
-      .filter((item) => item.type !== 'api')
-      .map((item) => ({ ...item, label: item.name, variable: item.key })) as InputForm[]
-  }, [modelConfig.configs.prompt_variables])
+  const inputsForm = modelConfig.configs.prompt_variables
+    .filter((item) => item.type !== 'api')
+    .map((item) => ({ ...item, label: item.name, variable: item.key })) as InputForm[]
   const { chatList, isResponding, handleSend, suggestedQuestions, handleRestart } = useChat(
     config,
     {
@@ -185,4 +183,4 @@ const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
   )
 }
 
-export default memo(ChatItem)
+export default ChatItem

@@ -391,7 +391,7 @@ const Debug = ({
 
   useEffect(() => {
     handleVisionConfigInMultipleModel()
-  }, [multipleModelConfigs, mode, handleVisionConfigInMultipleModel])
+  }, [handleVisionConfigInMultipleModel])
 
   const [selectedLogItem, setSelectedLogItem] = useState<IChatItem>()
   const [logModalWidth, setLogModalWidth] = useState(0)

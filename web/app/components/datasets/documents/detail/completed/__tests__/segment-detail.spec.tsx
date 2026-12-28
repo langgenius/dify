@@ -6,10 +6,8 @@ import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as render,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { SegmentDetail } from '../segment-detail'
 
@@ -31,16 +29,12 @@ vi.mock('@/service/console', async (importOriginal) => {
 let mockIndexingTechnique: IndexingType = IndexingType.QUALIFIED
 let mockRuntimeMode = 'general'
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset: { indexing_technique: string; runtime_mode: string } }) => unknown,
-  ) => {
-    return selector({
-      dataset: {
-        indexing_technique: mockIndexingTechnique,
-        runtime_mode: mockRuntimeMode,
-      },
-    })
-  },
+  useDatasetDetailContext: () => ({
+    dataset: {
+      indexing_technique: mockIndexingTechnique,
+      runtime_mode: mockRuntimeMode,
+    },
+  }),
 }))
 
 // Mock document context
@@ -48,25 +42,11 @@ let mockParentMode = 'paragraph'
 let mockDocForm: ChunkingMode = ChunkingMode.text
 let mockCanEdit = true
 vi.mock('../../context', () => ({
-  useDocumentContext: (
-    selector: (state: { parentMode: string; canEdit: boolean; docForm: ChunkingMode }) => unknown,
-  ) => {
-    return selector({ parentMode: mockParentMode, canEdit: mockCanEdit, docForm: mockDocForm })
-  },
-}))
-
-// Mock segment list context
-let mockFullScreen = false
-vi.mock('../segment-list-context', () => ({
-  useSegmentListContext: (
-    selector: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
-  ) => {
-    const state = {
-      fullScreen: mockFullScreen,
-      toggleFullScreen: () => {},
-    }
-    return selector(state)
-  },
+  useDocumentContext: () => ({
+    parentMode: mockParentMode,
+    canEdit: mockCanEdit,
+    docForm: mockDocForm,
+  }),
 }))
 
 const segment = {
@@ -111,7 +91,6 @@ function setup(overrides: Partial<ComponentProps<typeof SegmentDetail>> = {}) {
   return { ...rendered, emit: (event: string) => act(() => emit(event)) }
 }
 beforeEach(() => {
-  mockFullScreen = false
   mockIndexingTechnique = IndexingType.QUALIFIED
   mockRuntimeMode = 'general'
   mockParentMode = 'paragraph'

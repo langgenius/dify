@@ -63,7 +63,7 @@ vi.mock('@/app/notifications', () => ({
 
 const renderItem = (ui: ReactNode) =>
   render(ui, {
-    wrapper: ({ children }) => <ChatContextProvider chatList={[]}>{children}</ChatContextProvider>,
+    wrapper: ({ children }) => <ChatContextProvider>{children}</ChatContextProvider>,
   })
 
 const reachableForm = (overrides: Partial<HumanInputFormData> = {}) =>

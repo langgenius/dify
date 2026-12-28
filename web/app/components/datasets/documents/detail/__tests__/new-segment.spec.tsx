@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { ChunkingMode, IndexingType } from '@/models/datasets'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import NewSegmentModal from '../new-segment'
 
@@ -22,26 +22,9 @@ const toastSuccessSpy = vi.spyOn(toast, 'success')
 // Mock dataset detail context
 let mockIndexingTechnique: IndexingType = IndexingType.QUALIFIED
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset: { indexing_technique: string } }) => unknown,
-  ) => {
-    return selector({ dataset: { indexing_technique: mockIndexingTechnique } })
-  },
-}))
-
-// Mock segment list context
-let mockFullScreen = false
-const mockToggleFullScreen = vi.fn()
-vi.mock('../completed/segment-list-context', () => ({
-  useSegmentListContext: (
-    selector: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
-  ) => {
-    const state = {
-      fullScreen: mockFullScreen,
-      toggleFullScreen: mockToggleFullScreen,
-    }
-    return selector(state)
-  },
+  useDatasetDetailContext: () => ({
+    dataset: { indexing_technique: mockIndexingTechnique },
+  }),
 }))
 
 // Mock useAddSegment
@@ -59,9 +42,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 
 let mockDocForm: ChunkingMode = ChunkingMode.text
 vi.mock('../context', () => ({
-  useDocumentContext: (
-    selector: (state: { docForm: ChunkingMode; parentMode: string }) => unknown,
-  ) => selector({ docForm: mockDocForm, parentMode: 'paragraph' }),
+  useDocumentContext: () => ({ docForm: mockDocForm, parentMode: 'paragraph' }),
 }))
 // The uploader's upload interactions are covered by its own suite.
 let uploaderProps: ComponentProps<typeof ImageUploader>
@@ -82,7 +63,6 @@ const content = () =>
   screen.getByRole('textbox', { name: 'datasetDocuments.segment.contentPlaceholder' })
 beforeEach(() => {
   toast.dismiss()
-  mockFullScreen = false
   mockIndexingTechnique = IndexingType.QUALIFIED
   mockDocForm = ChunkingMode.text
   mockAddSegment.mockReset().mockResolvedValue({ data: [] })
@@ -211,13 +191,12 @@ it('includes only uploaded attachment IDs in the creation request', async () => 
 
 it('deduplicates repeated saves into one toast, opens the chunk from the action, and dismisses the toast', async () => {
   const user = userEvent.setup()
-  mockFullScreen = true
   render(
     <>
       <AppToaster timeout={0} />
       <Sheet open>
         <SheetContent>
-          <NewSegmentModal {...props} />
+          <NewSegmentModal {...props} fullScreen />
         </SheetContent>
       </Sheet>
     </>,

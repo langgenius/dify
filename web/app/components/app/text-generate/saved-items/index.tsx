@@ -3,9 +3,9 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AudioBtn } from '@/app/components/base/audio-btn'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { Markdown } from '@/app/components/base/markdown'
-import NewAudioButton from '@/app/components/base/new-audio-button'
 import NoData from './no-data'
 
 export type ISavedItemsProps = {
@@ -43,7 +43,7 @@ const SavedItems = ({
               </div>
               <div className="absolute inset-e-2 bottom-1">
                 <div className="ms-1 flex items-center gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs">
-                  {isShowTextToSpeech && <NewAudioButton value={answer} />}
+                  {isShowTextToSpeech && <AudioBtn value={answer} />}
                   <CopyFeedback content={answer} />
                   <IconButton
                     aria-label={t(($) => $['operation.delete'], { ns: 'common' })}

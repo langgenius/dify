@@ -93,7 +93,7 @@
   "indexingMethod.keyword_search": "키워드",
   "indexingMethod.semantic_search": "벡터",
   "indexingTechnique.economy": "이코노미",
-  "indexingTechnique.high_quality": "HQ",
+  "indexingTechnique.high_quality": "고품질",
   "knowledge": "지식",
   "metadata.addMetadata": "메타데이터 추가",
   "metadata.batchEditMetadata.applyToAllSelectDocument": "선택한 모든 문서에 적용",
