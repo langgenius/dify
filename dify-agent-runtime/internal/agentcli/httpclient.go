@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"mime"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -362,20 +364,62 @@ func writeMultipartFile(
 	return nil
 }
 
-// downloadFromURL downloads bytes from a signed URL.
-func (c *HTTPClient) downloadFromURL(downloadURL string) ([]byte, error) {
+// downloadFromURL fetches bytes before any destination is changed. Managed
+// configuration files are served directly by the signed file service. A
+// redirect can be an interactive login, not the authorized file.
+func (c *HTTPClient) downloadFromURL(downloadURL string, config *FileDownloadResponse) ([]byte, error) {
 	dlClient := &http.Client{Timeout: 120 * time.Second}
+	if config != nil {
+		dlClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
 	resp, err := dlClient.Get(downloadURL)
 	if err != nil {
-		return nil, fmt.Errorf("download request failed: %w", err)
+		// Transport errors can include the signed address.
+		return nil, errors.New("file download request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if config != nil {
+		return readConfigFile(resp, config)
+	}
 
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(resp.Body)
 		return nil, fmt.Errorf("download failed with status %d: %s", resp.StatusCode, string(body))
 	}
 	return io.ReadAll(resp.Body)
+}
+
+// readConfigFile accepts only a complete response matching the trusted
+// download metadata. Never put a signed URL or a server error page in output.
+func readConfigFile(resp *http.Response, config *FileDownloadResponse) ([]byte, error) {
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("config file download failed with status %d; check file service access", resp.StatusCode)
+	}
+	if config.Size < 0 || config.Size == math.MaxInt64 {
+		return nil, errors.New("invalid config file size")
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, config.Size+1))
+	if err != nil {
+		return nil, errors.New("could not read config file data")
+	}
+	if int64(len(data)) != config.Size {
+		return nil, errors.New("config file size mismatch; check file service access")
+	}
+	expected, _, _ := mime.ParseMediaType(config.MimeType)
+	if expected == "" || expected == "application/octet-stream" {
+		expected = guessMIMEType(config.Filename)
+	}
+	detected, _, _ := mime.ParseMediaType(http.DetectContentType(data))
+	if detected == "text/html" && expected != "text/html" {
+		return nil, errors.New("unexpected HTML instead of config file; check file service access")
+	}
+	switch expected {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		if detected != expected {
+			return nil, errors.New("config image content does not match its media type")
+		}
+	}
+	return data, nil
 }
 
 // checkHTTPError returns a formatted error if status >= 400.

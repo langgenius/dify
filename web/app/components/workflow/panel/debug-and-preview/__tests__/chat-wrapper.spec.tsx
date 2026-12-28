@@ -1,11 +1,12 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, Ref } from 'react'
 import type { ChatWrapperRefType } from '../index'
 import type { HumanInputFieldValue } from '@/app/components/base/chat/chat/answer/human-input-content/field-renderer'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, useState } from 'react'
+import { createRef, useImperativeHandle, useState } from 'react'
 import { useNodes } from 'reactflow'
 import { createNode, createStartNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -20,10 +21,9 @@ import DebugAndPreview from '../index'
 
 const mockUseChat = vi.hoisted(() => vi.fn())
 
-let emitWorkflowEvent: ((event: { type: string }) => void) | undefined
-const EmitterProbe = () => {
+const EmitterProbe = ({ emitterRef }: { emitterRef: Ref<EventEmitter<EventEmitterValue>> }) => {
   const { eventEmitter } = useEventEmitterContextContext()
-  emitWorkflowEvent = (event) => eventEmitter?.emit(event)
+  useImperativeHandle(emitterRef, () => eventEmitter!, [eventEmitter])
   return null
 }
 
@@ -365,6 +365,7 @@ describe('ChatWrapper', () => {
     const handleSwitchSibling = vi.fn()
     const handleSubmitHumanInputForm = vi.fn().mockResolvedValue(undefined)
     const handleStop = vi.fn()
+    const emitterRef = createRef<EventEmitter<EventEmitterValue>>()
 
     mockUseChat.mockReturnValue(
       createChatState({
@@ -400,7 +401,7 @@ describe('ChatWrapper', () => {
 
     const { store } = renderWorkflowFlowComponent(
       <EventEmitterContextProvider>
-        <EmitterProbe />
+        <EmitterProbe emitterRef={emitterRef} />
         <ChatWrapper
           ref={createChatWrapperRef()}
           showConversationVariableModal={false}
@@ -507,7 +508,7 @@ describe('ChatWrapper', () => {
       })
     })
 
-    act(() => emitWorkflowEvent?.({ type: EVENT_WORKFLOW_STOP }))
+    act(() => emitterRef.current!.emit({ type: EVENT_WORKFLOW_STOP }))
 
     expect(handleStop).toHaveBeenCalledTimes(1)
   })
@@ -652,26 +653,26 @@ describe('ChatWrapper', () => {
 
   it('moves Connections before Reset after chat starts and restores inline setup after Reset', async () => {
     const user = userEvent.setup()
-    let updateChat!: (state: ReturnType<typeof createChatState>) => void
-    const handleRestart = vi.fn(() => updateChat(createChatState()))
-    const chatState = createChatState({ handleRestart })
+    const handleRestart = vi.fn()
+    const chatState = createChatState()
     const useChatState = () => {
-      const [state, setState] = useState(chatState)
-      updateChat = setState
-      return state
+      const [chatList, setChatList] = useState<IChatItem[]>([])
+      return {
+        ...chatState,
+        chatList,
+        handleSend: ({ query }: { query: string }) =>
+          setChatList([{ id: 'question-1', isAnswer: false, content: query }]),
+        handleRestart: () => {
+          handleRestart()
+          setChatList([])
+        },
+      }
     }
     mockUseChat.mockImplementation(useChatState)
     mockPreflight(() => readiness(true))
     setupConnections({ panel: true })
     expect(screen.getByRole('region', { name: 'share.connections.configure.title' })).toBeVisible()
-    act(() =>
-      updateChat(
-        createChatState({
-          ...chatState,
-          chatList: [{ id: 'question-1', isAnswer: false, content: 'Hello' }],
-        }),
-      ),
-    )
+    await user.click(screen.getByRole('button', { name: 'send-chat' }))
     const configure = await screen.findByRole('button', {
       name: 'share.connections.configure.title',
     })

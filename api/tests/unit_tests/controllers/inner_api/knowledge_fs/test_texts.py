@@ -466,3 +466,21 @@ class TestTextsCases:
             assert connect.call_count == 4
             connection.select_db.assert_not_called()
             assert connection.close.call_count == 4
+
+
+def test_text_response_omits_absent_scores_without_affecting_vector_contract() -> None:
+    from pydantic import ValidationError
+
+    from controllers.inner_api.knowledge_fs.texts import TextMatchResponse, TextResponse
+    from controllers.inner_api.knowledge_fs.vectors import VectorResponse
+    from libs.helper import dump_response
+    from services.knowledge_fs.text_store import TextPayload, TextResult
+
+    assert TextMatchResponse.model_json_schema(mode="serialization")["properties"]["score"]["type"] == "number"
+    assert TextPayload.model_json_schema()["properties"]["text_format"]["const"] == "raw"
+    unscored: TextResult = {"points": [], "matches": [{"id": REQUEST_ID}]}
+    assert dump_response(TextResponse, unscored) == unscored
+    with pytest.raises(ValidationError):
+        dump_response(VectorResponse, unscored)
+    scored: TextResult = {"points": [], "matches": [{"id": REQUEST_ID, "score": 0.0}]}
+    assert dump_response(TextResponse, scored) == scored

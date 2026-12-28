@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { startWebAppAccountSession } from '@/service/webapp-auth'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createTestQueryClient } from '@/test/query-client'
 import MyApps from '..'
 
@@ -87,8 +87,7 @@ describe('MyApps account API integration', () => {
     })
     setup('?sort=name')
     await waitFor(() => expect(requests).toHaveLength(2))
-    expect(screen.getByRole('status')).toHaveTextContent('common.loading')
-    expect(screen.getByRole('list', { busy: true })).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: zebra.name })).not.toBeInTheDocument()
     await act(async () => {
       finishSecondPage(Response.json(page([alpha])))
@@ -103,7 +102,7 @@ describe('MyApps account API integration', () => {
       '/workflow/zebra-app',
     )
     expect(appNames()).toEqual([alpha.name, zebra.name])
-    expect(screen.queryByRole('list', { busy: true })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
     expect(requests[0]?.pathname).toMatch(/\/me\/apps$/)
     expect(requests[0]?.searchParams.get('view')).toBe('recent')
     expect(requests[1]?.searchParams.get('cursor')).toBe('next-page')

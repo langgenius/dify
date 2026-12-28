@@ -143,6 +143,9 @@ it('updates a controlled date via keyboard navigation and returns focus to the t
   }
 
   const screen = await render(<ControlledDatePicker />)
+  await expect
+    .element(screen.getByRole('button', { name: 'Clear start date' }))
+    .toHaveAttribute('type', 'button')
   const trigger = screen.getByRole('button', { name: /^Start date / })
   await expect.element(trigger).toHaveAccessibleName('Start date Jan 15, 2025')
   await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')

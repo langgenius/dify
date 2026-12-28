@@ -18,7 +18,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useMarketplace } from '@/features/marketplace/client'
@@ -99,7 +99,7 @@ function Popup({
     consoleQuery.workspaces.current.plugin.install.marketplace.post.mutationOptions(),
   )
   const { refreshPluginList } = useRefreshPluginList()
-  const { canInstallPlugin } = useWorkspacePluginInstallPermission()
+  const { canInstall: canInstallPlugin } = usePluginAccess()
   const [installingProvider, setInstallingProvider] = useState<ModelProviderQuotaGetPaid | null>(
     null,
   )

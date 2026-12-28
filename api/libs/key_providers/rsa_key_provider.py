@@ -38,14 +38,12 @@ class RSAKeyProvider(BaseKeyProvider):
 
     @override
     def encrypt(self, tenant_id: str, text: str) -> bytes:
-        from models.account import Tenant
-        from models.engine import db
+        """Encrypt with the persisted tenant key after closing the owned read session.
 
-        if not (tenant := db.session.get(Tenant, tenant_id)):
-            raise ValueError(f"Tenant with id {tenant_id} not found")
-        if tenant.encrypt_public_key is None:
-            raise ValueError(f"Tenant with id {tenant_id} has no encrypt_public_key")
-        return rsa.encrypt(text, tenant.encrypt_public_key)
+        The backend session factory must be configured. A missing tenant or key
+        raises ValueError. The read leaves the caller's session untouched.
+        """
+        return self.encrypt_with_encoding(text, self.get_encrypt_encoding(tenant_id))
 
     @override
     def get_encrypt_encoding(self, tenant_id: str) -> _TenantPublicKey:

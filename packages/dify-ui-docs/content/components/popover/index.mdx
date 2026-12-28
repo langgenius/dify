@@ -47,13 +47,13 @@ import {
 </Popover>
 ```
 
-`PopoverContent` bundles the portal, positioner and styled popup and takes `side`, `align` and their offsets. Compose `PopoverPortal`, `PopoverPositioner` and `PopoverPopup` directly, with `PopoverBackdrop`, `PopoverArrow` or `PopoverViewport`, only when a surface needs more than those options.
+`PopoverContent` takes `side`, `align` and their offsets. Compose `PopoverPortal`, `PopoverPositioner` and `PopoverPopup` directly, with `PopoverBackdrop`, `PopoverArrow` or `PopoverViewport`, only when a surface needs more than those options.
 
 ## Examples
 
 ### Opening on hover
 
-`openOnHover` on the trigger also opens the popover on hover after `delay`. Click, tap and keyboard still open it.
+The popover opens on hover after `delay`. Click, tap and keyboard still open it.
 
 <Demo preview={<PopoverOpenOnHoverDemo />}>
   <include meta='title="open-on-hover.tsx"'>./demos/open-on-hover.tsx</include>
