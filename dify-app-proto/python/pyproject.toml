@@ -1,0 +1,13 @@
+[project]
+name = "dify-app-proto"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["grpcio>=1.71,<2", "protobuf>=5.29,<7"]
+
+[tool.uv]
+# Regeneration changes the installed wheel even when its version is unchanged.
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/dify_app_proto/**/*.py*" }]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.12"]
+build-backend = "uv_build"

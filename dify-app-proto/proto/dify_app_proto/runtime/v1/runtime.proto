@@ -1,0 +1,465 @@
+syntax = "proto3";
+
+package dify.runtime.v1;
+
+option go_package = "github.com/langgenius/dify/dify-app-proto/go/runtime/v1;runtimev1";
+
+// Hosts derive this scope from verified bearer claims, never from request data.
+message RuntimeScope {
+  string tenant_id = 1;
+  string environment_id = 2;
+  string app_id = 3;
+  string deployment_id = 4;
+  string revision_id = 5;
+  int64 generation = 6;
+}
+
+service RuntimeDiscoveryService {
+  rpc Describe(DescribeRuntimeRequest) returns (RuntimeDescriptor);
+}
+
+message RuntimeDescriptor {
+  string protocol_version = 1;
+  string runtime_flavor = 2;
+  repeated string supported_services = 3;
+  map<string, bool> features = 4;
+  map<string, int64> limits = 5;
+}
+
+service RevisionService {
+  rpc FetchRevisionBundle(FetchRevisionBundleRequest) returns (stream BundleChunk);
+}
+
+service ExecutionStateService {
+  rpc StartRun(StartRunRequest) returns (StartRunContext);
+  rpc FinishRun(FinishRunRequest) returns (Empty);
+  rpc SaveNodeExecution(SaveNodeExecutionRequest) returns (Empty);
+  rpc BatchSaveNodeExecutions(BatchSaveNodeExecutionsRequest) returns (Empty);
+  rpc LoadNodeExecutions(LoadNodeExecutionsRequest) returns (NodeExecutionList);
+  rpc LoadConversationHistory(LoadHistoryRequest) returns (ConversationHistory);
+  rpc InitConversationVariables(InitConvVarsRequest) returns (Empty);
+  rpc UpdateConversationVariable(UpdateConvVarRequest) returns (Empty);
+  rpc SaveChatMessage(SaveChatMessageRequest) returns (Empty);
+  rpc LoadDraftVariables(LoadDraftVarsRequest) returns (DraftVariables);
+  rpc SaveDraftVariables(SaveDraftVarsRequest) returns (Empty);
+  rpc SaveAppLog(SaveAppLogRequest) returns (Empty);
+}
+
+service PauseService {
+  rpc PauseRun(PauseRunRequest) returns (PauseRunResponse);
+  rpc LoadResumeContext(LoadResumeRequest) returns (ResumeContext);
+  rpc CancelPause(CancelPauseRequest) returns (Empty);
+}
+
+service ModelService {
+  rpc InvokeModel(InvokeModelRequest) returns (InvokeModelResponse);
+  rpc InvokeModelStream(InvokeModelRequest) returns (stream ModelChunk);
+  rpc StartModelPolling(StartPollingRequest) returns (StartPollingResponse);
+  rpc CheckModelPolling(CheckPollingRequest) returns (CheckPollingResponse);
+  rpc CountTokens(CountTokensRequest) returns (CountTokensResponse);
+  rpc ModerateInput(ModerateRequest) returns (ModerateResponse);
+  rpc ModerateOutput(ModerateRequest) returns (ModerateResponse);
+}
+
+service KnowledgeService {
+  rpc RetrieveKnowledge(KnowledgeQuery) returns (KnowledgeResult);
+  rpc ListMetadataFields(ListMetadataRequest) returns (MetadataFieldsResponse);
+  rpc IndexKnowledge(IndexKnowledgeRequest) returns (IndexKnowledgeResponse);
+  rpc PreviewKnowledgeIndex(IndexKnowledgeRequest) returns (IndexPreviewResponse);
+  rpc LoadRetrieverAttachments(LoadAttachmentsRequest) returns (AttachmentList);
+}
+
+service ToolAndComputeService {
+  rpc InvokeTool(InvokeToolRequest) returns (stream ToolEvent);
+  rpc AuthorizeFiles(AuthorizeFilesRequest) returns (RunFileContext);
+  rpc ReadFileStream(ReadFileRequest) returns (stream FileChunk);
+  rpc WriteToolFileStream(stream WriteToolFileChunk) returns (StoredFile);
+  rpc ExecuteSandboxCode(ExecuteCodeRequest) returns (ExecuteCodeResponse);
+  rpc RenderSandboxTemplate(RenderTemplateRequest) returns (RenderTemplateResponse);
+  rpc HttpProxyRequest(HttpProxyReq) returns (HttpProxyResp);
+}
+
+message Empty {}
+message DescribeRuntimeRequest {}
+
+// Selectors must match the authorized scope. Only the Go shell may use a
+// runner session token for idle warmup.
+message FetchRevisionBundleRequest {
+  string app_id = 1;
+  string revision_id = 2;
+  int64 generation = 3;
+  string environment_id = 4;
+  // The host MUST verify all five selectors against the bearer grant.
+  string tenant_id = 5;
+}
+
+// Concatenate data in stream order and decode one RevisionBundle on OK.
+message BundleChunk {
+  bytes data = 1;
+}
+
+// Cacheable content only. No credentials, file grants or per-run variables.
+message RevisionBundle {
+  string revision_id = 1;
+  bytes dsl = 2;
+  map<string, bytes> workflow_templates = 3;
+  bytes file_policy_json = 4;
+}
+
+// All run identifiers and resource references must be checked against the
+// authenticated run. The host owns trigger delivery state transitions.
+message StartRunRequest {
+  string run_id = 1;
+  string conversation_id = 2;
+  string parent_message_id = 3;
+  string query = 4;
+  bytes inputs_json = 5;
+  repeated string file_ids = 6;
+  string trigger_delivery_id = 7;
+  string execution_mode = 8;
+  string root_node_id = 9;
+  // A selector, never an authority. Empty for inline execution.
+  string revision_id = 10;
+}
+
+message StartRunContext {
+  string conversation_id = 1;
+  string message_id = 2;
+  RunFileContext files = 3;
+  ConversationHistory history = 4;
+  bytes environment_variables_json = 5;
+  bytes conversation_variables_json = 6;
+  // Required for published runs, including cache hits. Taken from verified
+  // claims by the host. An inline run must not carry a published revision.
+  RuntimeScope authorized_scope = 7;
+}
+
+message FinishRunRequest {
+  string run_id = 1;
+  string status = 2;
+  bytes outputs_json = 3;
+  string error = 4;
+  string trigger_delivery_id = 5;
+  bytes usage_json = 6;
+}
+
+message NodeExecution {
+  string execution_id = 1;
+  string node_id = 2;
+  string status = 3;
+  bytes detail_json = 4;
+}
+
+message SaveNodeExecutionRequest {
+  string run_id = 1;
+  NodeExecution execution = 2;
+}
+
+message BatchSaveNodeExecutionsRequest {
+  string run_id = 1;
+  repeated NodeExecution executions = 2;
+}
+
+message LoadNodeExecutionsRequest {
+  string run_id = 1;
+  string page_token = 2;
+  uint32 page_size = 3;
+}
+
+message NodeExecutionList {
+  repeated NodeExecution executions = 1;
+  string next_page_token = 2;
+}
+
+message LoadHistoryRequest {
+  string conversation_id = 1;
+  string before_message_id = 2;
+  uint32 limit = 3;
+}
+
+message ConversationHistory {
+  repeated ChatMessage messages = 1;
+}
+
+message ChatMessage {
+  string message_id = 1;
+  string query = 2;
+  string answer = 3;
+  bytes metadata_json = 4;
+}
+
+message InitConvVarsRequest {
+  string conversation_id = 1;
+  bytes variables_json = 2;
+}
+
+message UpdateConvVarRequest {
+  string conversation_id = 1;
+  string variable_id = 2;
+  bytes value_json = 3;
+}
+
+message SaveChatMessageRequest {
+  string run_id = 1;
+  string conversation_id = 2;
+  ChatMessage message = 3;
+}
+
+message LoadDraftVarsRequest {
+  repeated string node_ids = 1;
+}
+
+message DraftVariables {
+  map<string, bytes> variables_json_by_node = 1;
+}
+
+message SaveDraftVarsRequest {
+  DraftVariables variables = 1;
+}
+
+message SaveAppLogRequest {
+  string run_id = 1;
+  bytes log_json = 2;
+}
+
+message PauseRunRequest {
+  string run_id = 1;
+  bytes checkpoint = 2;
+  string pause_type = 3;
+  string node_id = 4;
+  bytes payload_json = 5;
+  int64 expire_at_unix = 6;
+  string trigger_delivery_id = 7;
+  uint64 last_seq = 8;
+}
+
+message PauseRunResponse {
+  string pause_id = 1;
+}
+
+message LoadResumeRequest {
+  string run_id = 1;
+}
+
+message ResumeContext {
+  string revision_id = 1;
+  bytes checkpoint = 2;
+  uint64 last_seq = 3;
+  StartRunContext context = 4;
+  int64 generation = 5;
+}
+
+message CancelPauseRequest {
+  string run_id = 1;
+  string pause_id = 2;
+}
+
+// Provider selection is logical. Only the host resolves connections and keys.
+message ModelRef {
+  string provider = 1;
+  string model = 2;
+  string model_type = 3;
+}
+
+message InvokeModelRequest {
+  ModelRef model = 1;
+  bytes input_json = 2;
+  bytes parameters_json = 3;
+  string node_id = 4;
+}
+
+message InvokeModelResponse {
+  bytes output_json = 1;
+  bytes usage_json = 2;
+}
+
+message ModelChunk {
+  bytes delta_json = 1;
+  bytes usage_json = 2;
+}
+
+message StartPollingRequest {
+  InvokeModelRequest invocation = 1;
+}
+
+message StartPollingResponse {
+  string task_id = 1;
+}
+
+message CheckPollingRequest {
+  string task_id = 1;
+}
+
+message CheckPollingResponse {
+  string status = 1;
+  InvokeModelResponse result = 2;
+  string error = 3;
+}
+
+message CountTokensRequest {
+  ModelRef model = 1;
+  bytes input_json = 2;
+}
+
+message CountTokensResponse {
+  uint64 tokens = 1;
+}
+
+message ModerateRequest {
+  string text = 1;
+  bytes inputs_json = 2;
+}
+
+message ModerateResponse {
+  bool blocked = 1;
+  string reason = 2;
+  optional string replacement = 3;
+}
+
+message KnowledgeQuery {
+  repeated string dataset_ids = 1;
+  string query = 2;
+  bytes retrieval_config_json = 3;
+  repeated string file_ids = 4;
+}
+
+message KnowledgeResult {
+  repeated KnowledgeRecord records = 1;
+}
+
+message KnowledgeRecord {
+  string dataset_id = 1;
+  string document_id = 2;
+  string segment_id = 3;
+  string content = 4;
+  optional double score = 5;
+  bytes metadata_json = 6;
+}
+
+message ListMetadataRequest {
+  string dataset_id = 1;
+}
+
+message MetadataFieldsResponse {
+  repeated MetadataField fields = 1;
+}
+
+message MetadataField {
+  string id = 1;
+  string name = 2;
+  string type = 3;
+}
+
+message IndexKnowledgeRequest {
+  string dataset_id = 1;
+  bytes documents_json = 2;
+  bytes index_config_json = 3;
+}
+
+message IndexKnowledgeResponse {
+  repeated string document_ids = 1;
+}
+
+message IndexPreviewResponse {
+  bytes preview_json = 1;
+}
+
+message LoadAttachmentsRequest {
+  repeated string segment_ids = 1;
+}
+
+message AttachmentList {
+  repeated StoredFile files = 1;
+}
+
+message InvokeToolRequest {
+  string provider = 1;
+  string tool_name = 2;
+  bytes parameters_json = 3;
+  string node_id = 4;
+}
+
+message ToolEvent {
+  string event_type = 1;
+  bytes payload_json = 2;
+}
+
+message AuthorizeFilesRequest {
+  repeated string file_ids = 1;
+}
+
+message RunFileContext {
+  repeated FileGrant grants = 1;
+}
+
+message FileGrant {
+  string file_id = 1;
+  string signed_url = 2;
+  int64 expire_at_unix = 3;
+}
+
+message ReadFileRequest {
+  string file_id = 1;
+}
+
+message FileChunk {
+  bytes data = 1;
+}
+
+// One header followed by zero or more data chunks.
+message WriteToolFileChunk {
+  oneof part {
+    ToolFileHeader header = 1;
+    bytes data = 2;
+  }
+}
+
+message ToolFileHeader {
+  string name = 1;
+  string mime_type = 2;
+}
+
+message StoredFile {
+  string file_id = 1;
+  string name = 2;
+  string mime_type = 3;
+  uint64 size_bytes = 4;
+}
+
+message ExecuteCodeRequest {
+  string language = 1;
+  string code = 2;
+  bytes inputs_json = 3;
+}
+
+message ExecuteCodeResponse {
+  bytes outputs_json = 1;
+}
+
+message RenderTemplateRequest {
+  string template = 1;
+  bytes inputs_json = 2;
+}
+
+message RenderTemplateResponse {
+  string output = 1;
+}
+
+message HttpHeader {
+  string name = 1;
+  string value = 2;
+}
+
+// The host enforces egress policy including redirect validation.
+message HttpProxyReq {
+  string method = 1;
+  string url = 2;
+  repeated HttpHeader headers = 3;
+  bytes body = 4;
+}
+
+message HttpProxyResp {
+  uint32 status_code = 1;
+  repeated HttpHeader headers = 2;
+  bytes body = 3;
+}

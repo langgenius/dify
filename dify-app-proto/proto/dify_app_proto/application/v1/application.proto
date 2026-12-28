@@ -1,0 +1,181 @@
+syntax = "proto3";
+
+package dify.application.v1;
+
+option go_package = "github.com/langgenius/dify/dify-app-proto/go/application/v1;applicationv1";
+
+// Implemented by the runner. Disconnecting an observer never stops execution.
+service ApplicationService {
+  rpc Describe(DescribeRequest) returns (ApplicationDescriptor);
+  // Admit without waiting for completion; reject saturation with RESOURCE_EXHAUSTED.
+  rpc Start(InvokeRequest) returns (StartResponse);
+  rpc Invoke(InvokeRequest) returns (InvokeResponse);
+  rpc InvokeStream(InvokeRequest) returns (stream ApplicationEvent);
+  rpc AttachEventStream(AttachStreamRequest) returns (stream ApplicationEvent);
+  rpc GetRunStatus(GetRunStatusRequest) returns (RunStatusResponse);
+  rpc Stop(StopRequest) returns (StopResponse);
+  rpc ResumeRun(ResumeRunRequest) returns (stream ApplicationEvent);
+  rpc Warmup(WarmupRequest) returns (WarmupResponse);
+  rpc HealthCheck(HealthCheckRequest) returns (HealthCheckResponse);
+}
+
+message DescribeRequest {
+  string environment_id = 1;
+  string app_id = 2;
+  string revision_id = 3;
+}
+
+message TriggerDescriptor {
+  string node_id = 1;
+  string trigger_type = 2;
+  bytes contract_json = 3;
+}
+
+message ApplicationDescriptor {
+  string protocol_version = 1;
+  string app_id = 2;
+  string revision_id = 3;
+  string app_mode = 4;
+  repeated string capabilities = 5;
+  bytes input_schema_json = 6;
+  bytes output_schema_json = 7;
+  bytes features_json = 8;
+  repeated TriggerDescriptor triggers = 9;
+  bytes connection_requirements_json = 10;
+  repeated string supported_events = 11;
+}
+
+message ActorContext {
+  string tenant_id = 1;
+  string environment_id = 2;
+  string user_id = 3;
+  string user_from = 4;
+  string invoke_from = 5;
+}
+
+message InvokeRequest {
+  string app_id = 1;
+  // Supply exactly one of revision_id (published) or inline_dsl (uncached).
+  string revision_id = 2;
+  int64 generation = 3;
+  string run_id = 4;
+  ActorContext actor = 5;
+  string conversation_id = 6;
+  string parent_message_id = 7;
+  string query = 8;
+  bytes inputs_json = 9;
+  repeated FileRef files = 10;
+  string root_node_id = 11;
+  string execution_mode = 12;
+  string target_node_id = 13;
+  int32 call_depth = 14;
+  bool allow_pause = 15;
+  bool detail_view = 16;
+  bytes inline_dsl = 17;
+  string trigger_delivery_id = 18;
+
+  // Forward only to this run's worker. Never cache or log the token.
+  string run_token = 19;
+  map<string, string> metadata = 20;
+}
+
+message StartResponse {
+  string run_id = 1;
+  bool accepted = 2;
+}
+
+message ApplicationEvent {
+  string run_id = 1;
+  uint64 seq = 2;
+  string event_type = 3;
+  bytes payload_json = 4;
+  int64 timestamp_ms = 5;
+}
+
+message AttachStreamRequest {
+  string run_id = 1;
+  uint64 after_seq = 2; // Exclusive cursor within this run.
+  bool include_state_snapshot = 3;
+  bool continue_on_pause = 4;
+}
+
+message GetRunStatusRequest {
+  string app_id = 1;
+  string run_id = 2;
+}
+
+message RunStatusResponse {
+  string run_id = 1;
+  string conversation_id = 2;
+  string message_id = 3;
+  string status = 4;
+  uint64 last_seq = 5;
+  string accumulated_answer = 6;
+  string accumulated_reasoning = 7;
+  repeated string active_node_ids = 8;
+  bytes outputs_json = 9;
+  repeated PauseReason pause_reasons = 10;
+  string error = 11;
+}
+
+message PauseReason {
+  string pause_type = 1;
+  string node_id = 2;
+  bytes payload_json = 3;
+  int64 expire_at_unix = 4;
+}
+
+message InvokeResponse {
+  string run_id = 1;
+  string status = 2;
+  bytes outputs_json = 3;
+  repeated PauseReason pause_reasons = 4;
+  string error = 5;
+}
+
+message StopRequest {
+  string app_id = 1;
+  string run_id = 2;
+  int64 expected_runner_epoch = 3;
+  string reason = 4;
+}
+
+message ResumeRunRequest {
+  string app_id = 1;
+  string run_id = 2;
+  string pause_type = 3;
+  bytes resume_payload_json = 4;
+  string run_token = 5; // Freshly issued for this resumption.
+  map<string, string> metadata = 6;
+}
+
+message FileRef {
+  string file_id = 1;
+  string name = 2;
+  string mime_type = 3;
+  uint64 size_bytes = 4;
+}
+
+message StopResponse {
+  bool accepted = 1;
+}
+
+message WarmupRequest {
+  string environment_id = 1;
+  string app_id = 2;
+  string revision_id = 3;
+  int64 generation = 4;
+  string tenant_id = 5;
+}
+
+message WarmupResponse {
+  bool ready = 1;
+}
+
+message HealthCheckRequest {}
+
+message HealthCheckResponse {
+  bool serving = 1;
+  string runner_id = 2;
+  int64 runner_epoch = 3;
+}

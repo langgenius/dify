@@ -1,0 +1,3 @@
+go/**/*.pb.go linguist-generated=true
+python/src/**/*_pb2*.py linguist-generated=true
+python/src/**/*_pb2*.pyi linguist-generated=true
