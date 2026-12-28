@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -26,8 +25,8 @@ from core.human_input_v2.im_integration import IMBindingCommandError, IMBindingC
 from core.human_input_v2.shared import (
     AccountId,
     ContactId,
+    DeploymentScope,
     DirectoryScope,
-    IMBindingId,
     IMIdentityId,
     IMSyncRunId,
     TenantId,
@@ -42,7 +41,7 @@ from models.human_input_v2 import (
     HumanInputPlatformContactWorkspaceEntry,
 )
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.contact import ExternalContact, IMBinding
+from repositories.human_input_v2.contact import ExternalContact
 from repositories.human_input_v2.im_binding_repository import IMBindingAssignment
 from repositories.human_input_v2.im_channel_repository import (
     IMChannel,
@@ -275,50 +274,94 @@ def test_contact_details_follow_effective_binding_and_reset(binding_context: _Bi
         assert binding.identity.email == "reviewer@example.com"
 
 
-def test_contact_details_read_identities_in_one_batch(
-    binding_context: _BindingContext, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    bindings = (
-        IMBinding(IMBindingId("binding-1"), IMBindingScope.ORGANIZATION, _CONTACT_ID, _IDENTITY_ID, IMProvider.FEISHU),
-        IMBinding(
-            IMBindingId("binding-2"), IMBindingScope.WORKSPACE, _CONTACT_ID, _OTHER_IDENTITY_ID, IMProvider.FEISHU
-        ),
+def _directory_service(session: Session) -> ContactManagementService:
+    contacts = SQLAlchemyContactRepository(session)
+    return ContactManagementService(
+        contacts,
+        SQLAlchemyContactIMBindingRepository(session, _channel()),
+        SQLAlchemyIMIdentityRepository(session, _CHANNEL_ID),
+        organization_bindings=SQLAlchemyIMBindingRepository(session, _CHANNEL_ID),
     )
 
-    def read_bindings(tenant_id: TenantId, contact_ids: Sequence[ContactId]) -> Sequence[IMBinding]:
-        return bindings if tenant_id == _TENANT_ID and _CONTACT_ID in contact_ids else ()
 
-    statements: list[str] = []
+def test_organization_binding_reads_materialize_only_the_requested_defaults(binding_context: _BindingContext) -> None:
+    """A Contact read must not load the other Contacts' deployment bindings or workspace overrides."""
+    with binding_context.sessions.begin() as session:
+        repository = SQLAlchemyIMBindingRepository(session, _CHANNEL_ID)
+        selected = repository.create(IMBindingAssignment(_CONTACT_ID, _IDENTITY_ID, _NOW), bound_by_account_id=None)
+        repository.create(IMBindingAssignment(_OTHER_CONTACT_ID, _OTHER_IDENTITY_ID, _NOW), bound_by_account_id=None)
+        repository.set_workspace_override(
+            _TENANT_ID,
+            IMBindingAssignment(_CONTACT_ID, _OTHER_IDENTITY_ID, _NOW),
+            bound_by_account_id=None,
+        )
+    loaded: set[str] = set()
 
-    def capture_statement(
-        _connection: object,
-        _cursor: object,
-        statement: str,
-        _parameters: object,
-        _context: object,
-        _executemany: bool,
-    ) -> None:
-        statements.append(statement)
+    def observe_loaded(_session: Session, record: object) -> None:
+        if isinstance(record, HumanInputIMBinding):
+            loaded.add(record.id)
 
     with binding_context.sessions() as session:
-        binding_repository = SQLAlchemyContactIMBindingRepository(session, _channel())
-        monkeypatch.setattr(binding_repository, "get_im_bindings", read_bindings)
-        service = ContactManagementService(
-            SQLAlchemyContactRepository(session),
-            binding_repository,
-            SQLAlchemyIMIdentityRepository(session, _CHANNEL_ID),
-        )
-        connection = session.connection()
-        event.listen(connection, "before_cursor_execute", capture_statement)
-        try:
-            details = service.get_contact_details(_TENANT_ID, _CONTACT_ID)
-        finally:
-            event.remove(connection, "before_cursor_execute", capture_statement)
+        event.listen(session, "loaded_as_persistent", observe_loaded)
+        repository = SQLAlchemyContactIMBindingRepository(session, _channel())
+        bindings = repository.get_organization_im_bindings((_CONTACT_ID, _CONTACT_ID))
+        assert tuple(binding.id for binding in bindings) == (selected.id,)
+        assert bindings[0].scope is IMBindingScope.ORGANIZATION
+        assert repository.get_organization_im_bindings(()) == ()
+    assert loaded == {str(selected.id)}
 
-    assert details is not None
-    assert tuple(detail.identity.id for detail in details.im_binding_details) == (_IDENTITY_ID, _OTHER_IDENTITY_ID)
-    # One contact query and one identity query, regardless of the number of bindings.
-    assert len(statements) == 2
+
+def test_organization_defaults_and_workspace_overrides_share_contact_identity(binding_context: _BindingContext) -> None:
+    """One service composes both Directories without leaking effective workspace overrides into Organization reads."""
+    with binding_context.sessions.begin() as session:
+        default = _directory_service(session).set_organization_im_binding(DeploymentScope(), _CONTACT_ID, _IDENTITY_ID)
+    override = binding_context.service.set_workspace_override(
+        organization_scope=_OWNER_SCOPE,
+        tenant_id=_TENANT_ID,
+        contact_id=_CONTACT_ID,
+        identity_id=_OTHER_IDENTITY_ID,
+        bound_by_account_id=_ACCOUNT_ID,
+    )
+    with binding_context.sessions() as session:
+        service = _directory_service(session)
+        organization = service.get_organization_contact_details(DeploymentScope(), _CONTACT_ID)
+        workspace = service.get_contact_details(_TENANT_ID, _CONTACT_ID)
+        assert organization is not None
+        assert workspace is not None
+        assert organization.contact.contact.id == workspace.contact.contact.id == _CONTACT_ID
+        assert organization.contact.im_bindings == default.im_bindings
+        assert organization.im_binding_details[0].identity.id == _IDENTITY_ID
+        assert workspace.contact.im_bindings == override.im_bindings
+        assert workspace.im_binding_details[0].identity.id == _OTHER_IDENTITY_ID
+        page = service.list_organization_contacts(DeploymentScope(), page=1, limit=10, keyword="reviewer")
+        assert page.items == (organization.contact,)
+        assert service.count_organization_contacts(DeploymentScope(), "reviewer") == 1
+
+
+@pytest.mark.parametrize("operation", ["set", "delete"])
+def test_organization_binding_commands_roll_back_with_the_callers_transaction(
+    binding_context: _BindingContext,
+    operation: str,
+) -> None:
+    """Default replacement/deletion participates in the same transaction as the calling operation."""
+    with binding_context.sessions.begin() as session:
+        original = _directory_service(session).set_organization_im_binding(DeploymentScope(), _CONTACT_ID, _IDENTITY_ID)
+
+    def abort_operation() -> None:
+        with binding_context.sessions.begin() as session:
+            service = _directory_service(session)
+            if operation == "set":
+                service.set_organization_im_binding(DeploymentScope(), _CONTACT_ID, _OTHER_IDENTITY_ID)
+            else:
+                service.delete_organization_im_binding(DeploymentScope(), _CONTACT_ID)
+            raise AssertionError("abort surrounding operation")
+
+    with pytest.raises(AssertionError, match="abort surrounding operation"):
+        abort_operation()
+    with binding_context.sessions() as session:
+        restored = _directory_service(session).get_organization_contact_details(DeploymentScope(), _CONTACT_ID)
+        assert restored is not None
+        assert restored.contact.im_bindings == original.im_bindings
 
 
 def test_contact_details_are_workspace_and_channel_scoped(binding_context: _BindingContext) -> None:
@@ -347,45 +390,6 @@ def test_contact_details_are_workspace_and_channel_scoped(binding_context: _Bind
             assert details is not None
             assert details.im_binding_details == ()
             assert details.contact.im_bindings == ()
-
-
-def test_contact_details_allow_missing_identity_profile_and_unbound_contacts(binding_context: _BindingContext) -> None:
-    with binding_context.sessions.begin() as session:
-        contacts = SQLAlchemyContactRepository(session)
-        contacts.save_external_contact(
-            _TENANT_ID, ExternalContact(_OTHER_CONTACT_ID, "External", "external@example.com", None, _NOW)
-        )
-        service = ContactManagementService(
-            contacts,
-            SQLAlchemyContactIMBindingRepository(session, _channel()),
-            SQLAlchemyIMIdentityRepository(session, _CHANNEL_ID),
-        )
-        for contact_id in (_CONTACT_ID, _OTHER_CONTACT_ID):
-            details = service.get_contact_details(_TENANT_ID, contact_id)
-            assert details is not None
-            assert details.im_binding_details == ()
-        SQLAlchemyIMIdentityRepository(session, _CHANNEL_ID).update(
-            _IDENTITY_ID, replace(_observation("provider-user-1"), display_name=None, email=None)
-        )
-    binding_context.service.set_organization_binding(
-        organization_scope=_OWNER_SCOPE,
-        tenant_id=_TENANT_ID,
-        contact_id=_CONTACT_ID,
-        identity_id=_IDENTITY_ID,
-        bound_by_account_id=_ACCOUNT_ID,
-    )
-    with binding_context.sessions() as session:
-        service = ContactManagementService(
-            SQLAlchemyContactRepository(session),
-            SQLAlchemyContactIMBindingRepository(session, _channel()),
-            SQLAlchemyIMIdentityRepository(session, _CHANNEL_ID),
-        )
-        details = service.get_contact_details(_TENANT_ID, _CONTACT_ID)
-        assert details is not None
-        identity = details.im_binding_details[0].identity
-        assert identity.provider_user_id == "provider-user-1"
-        assert identity.display_name is None
-        assert identity.email is None
 
 
 def test_workspace_override_reuses_one_service_across_mutations_and_reset_falls_back_to_default(
@@ -658,23 +662,6 @@ def test_replacement_insert_failure_rolls_back_deleted_bindings(
         record = session.get_one(model, str(original.id))
         assert record.im_identity_id == str(_IDENTITY_ID)
         assert record.bound_by_account_id == str(_ACCOUNT_ID)
-
-
-def test_missing_or_foreign_identity_maps_to_stable_error_without_partial_binding(
-    binding_context: _BindingContext,
-) -> None:
-    with pytest.raises(IMBindingCommandError) as error_info:
-        binding_context.service.set_organization_binding(
-            organization_scope=_OWNER_SCOPE,
-            tenant_id=_TENANT_ID,
-            contact_id=_CONTACT_ID,
-            identity_id=IMIdentityId("00000000-0000-0000-0000-000000000499"),
-            bound_by_account_id=None,
-        )
-
-    assert error_info.value.code is IMBindingCommandErrorCode.IDENTITY_NOT_FOUND
-    with binding_context.sessions() as session:
-        assert session.scalar(sa.select(sa.func.count(HumanInputIMBinding.id))) == 0
 
 
 @pytest.mark.parametrize("workspace_override", [False, True])

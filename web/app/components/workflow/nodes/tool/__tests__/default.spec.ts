@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ToolNodeType } from '../types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { withSelectorKey } from '@/test/i18n-mock'

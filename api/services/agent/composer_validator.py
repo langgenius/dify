@@ -59,6 +59,11 @@ class ComposerConfigValidator:
             and payload.save_strategy != ComposerSaveStrategy.NODE_JOB_ONLY
         ):
             raise AgentSoulLockedError()
+        if payload.agent_soul is not None:
+            for tool in payload.agent_soul.tools.dify_tools:
+                cls._reject_plaintext_secrets(
+                    tool.runtime_parameters, path="agent_soul.tools.dify_tools.runtime_parameters"
+                )
 
     @classmethod
     def validate_save_payload(cls, payload: ComposerSavePayload) -> None:

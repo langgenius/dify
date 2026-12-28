@@ -1,4 +1,4 @@
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 
 export const useWorkflowStartRun = () => {
   const handleStartWorkflowRun = useHooksStore((s) => s.handleStartWorkflowRun)

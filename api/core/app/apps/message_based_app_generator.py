@@ -7,6 +7,7 @@ from typing import cast
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from configs import dify_config
 from core.app.app_config.entities import EasyUIBasedAppConfig, EasyUIBasedAppModelConfigFrom
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.base_app_queue_manager import AppQueueManager
@@ -26,29 +27,44 @@ from core.app.entities.task_entities import (
     ChatbotAppStreamResponse,
     CompletionAppBlockingResponse,
     CompletionAppStreamResponse,
+    StreamTopicEvent,
 )
+from core.app.file_access import get_current_file_access_scope
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.workflow.file_reference import resolve_file_record_id
+from enums.creator import CreatorUserRole
+from extensions.application_services.end_user_connections import initialize_conversation_connections
 from extensions.ext_database import db
 from extensions.ext_redis import get_pubsub_broadcast_channel
+from graphon.file import File, FileTransferMethod
 from libs.broadcast_channel.channel import SupportsPreparedSubscription, Topic
 from libs.datetime_utils import naive_utc_now
-from models.enums import (
-    ConversationFromSource,
-    ConversationStatus,
-    CreatorUserRole,
-    MessageFileBelongsTo,
-)
-from models.enums import (
-    InvokeFrom as ModelInvokeFrom,
-)
-from models.model import App, AppMode, AppModelConfig, Conversation, Message, MessageFile
+from models.enums import ConversationFromSource, ConversationStatus, MessageFileBelongsTo
+from models.enums import InvokeFrom as ModelInvokeFrom
+from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Message, MessageFile
+from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_access
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.web_execution_file_access import execution_file_references, require_execution_file_ownership
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import MessageNotExistsError
+from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
+
+
+def _input_upload_file_ids(value: object) -> set[str]:
+    if isinstance(value, File):
+        file_id = resolve_file_record_id(value.reference)
+        if file_id is None or value.transfer_method == FileTransferMethod.TOOL_FILE:
+            return set()
+        return {file_id}
+    if isinstance(value, Mapping):
+        return {file_id for item in value.values() for file_id in _input_upload_file_ids(item)}
+    if isinstance(value, (list, tuple)):
+        return {file_id for item in value for file_id in _input_upload_file_ids(item)}
+    return set()
 
 
 class MessageBasedAppGenerator(BaseAppGenerator):
@@ -129,6 +145,9 @@ class MessageBasedAppGenerator(BaseAppGenerator):
     ) -> tuple[Conversation, Message]:
         """
         Initialize generate records
+        Web Chatbot admission fences migration and rechecks conversation and file
+        ownership before atomically committing the new message. Rejected admission
+        rolls back without appending to transferred history.
         :param application_generate_entity: application generate entity
         :conversation conversation
         :return:
@@ -171,6 +190,61 @@ class MessageBasedAppGenerator(BaseAppGenerator):
 
         created_new_conversation = conversation is None
         try:
+            resolved_file_ids = [
+                (file, resolve_file_record_id(file.reference)) for file in application_generate_entity.files
+            ]
+            upload_file_ids = {
+                file_id
+                for file, file_id in resolved_file_ids
+                if file_id is not None and file.transfer_method != FileTransferMethod.TOOL_FILE
+            }
+            upload_file_ids.update(_input_upload_file_ids(application_generate_entity.inputs))
+            upload_file_ids.update(trusted_upload_file_ids(application_generate_entity.inputs))
+            upload_file_ids.update(trusted_upload_file_ids(introduction or ""))
+            locked_upload_files = lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=app_config.tenant_id,
+                upload_file_ids=tuple(sorted(upload_file_ids)),
+            )
+
+            if (
+                isinstance(application_generate_entity, AdvancedChatAppGenerateEntity | ChatAppGenerateEntity)
+                and application_generate_entity.invoke_from == InvokeFrom.WEB_APP
+                and dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED
+            ):
+                try:
+                    require_web_message_access(
+                        session,
+                        tenant_id=app_config.tenant_id,
+                        app_id=app_config.app_id,
+                        end_user_id=application_generate_entity.user_id,
+                        conversation_id=conversation.id if conversation is not None else None,
+                    )
+                    if isinstance(application_generate_entity, ChatAppGenerateEntity):
+                        actor = session.get(EndUser, application_generate_entity.user_id)
+                        if actor is None:
+                            raise ConversationAccessDeniedError("Conversation ownership changed")
+                        uploads, tools = execution_file_references(
+                            (application_generate_entity.inputs, application_generate_entity.files)
+                        )
+                        file_scope = get_current_file_access_scope()
+                        granted_uploads = (
+                            file_scope.granted_upload_file_ids
+                            if file_scope is not None
+                            and (file_scope.tenant_id, file_scope.user_id) == (app_config.tenant_id, actor.id)
+                            else frozenset()
+                        )
+                        require_execution_file_ownership(
+                            session,
+                            tenant_id=app_config.tenant_id,
+                            app_id=app_config.app_id,
+                            user=actor,
+                            upload_ids=uploads,
+                            tool_ids=tools,
+                            granted_upload_ids=granted_uploads,
+                        )
+                except ConversationAccessDeniedError as exc:
+                    raise ConversationNotExistsError() from exc
             if not conversation:
                 conversation = Conversation(
                     app_id=app_config.app_id,
@@ -203,6 +277,11 @@ class MessageBasedAppGenerator(BaseAppGenerator):
                 model_id=model_id,
                 override_model_configs=json.dumps(override_model_configs) if override_model_configs else None,
                 conversation_id=conversation.id,
+                workflow_run_id=(
+                    application_generate_entity.workflow_run_id
+                    if isinstance(application_generate_entity, AdvancedChatAppGenerateEntity)
+                    else None
+                ),
                 _inputs=dict(application_generate_entity.inputs),
                 query=application_generate_entity.query,
                 message="",
@@ -229,14 +308,16 @@ class MessageBasedAppGenerator(BaseAppGenerator):
             session.refresh(message)
 
             message_files = []
-            for file in application_generate_entity.files:
+            for file, file_id in resolved_file_ids:
+                if file_id is not None and file.transfer_method != FileTransferMethod.TOOL_FILE:
+                    file_id = locked_upload_files[file_id].id
                 message_file = MessageFile(
                     message_id=message.id,
                     type=file.type,
                     transfer_method=file.transfer_method,
                     belongs_to=MessageFileBelongsTo.USER,
                     url=file.remote_url,
-                    upload_file_id=resolve_file_record_id(file.reference),
+                    upload_file_id=file_id,
                     created_by_role=(CreatorUserRole.ACCOUNT if account_id else CreatorUserRole.END_USER),
                     created_by=account_id or end_user_id or "",
                 )
@@ -244,6 +325,16 @@ class MessageBasedAppGenerator(BaseAppGenerator):
 
             if message_files:
                 session.add_all(message_files)
+
+            if (
+                created_new_conversation
+                and isinstance(application_generate_entity, AdvancedChatAppGenerateEntity)
+                and application_generate_entity.invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.EXPLORE}
+                and application_generate_entity.connection_context is not None
+            ):
+                initialize_conversation_connections(
+                    session, application_generate_entity.connection_context, conversation
+                )
 
             session.commit()
 
@@ -321,7 +412,7 @@ class MessageBasedAppGenerator(BaseAppGenerator):
         workflow_run_id: str,
         idle_timeout=300,
         on_subscribe: Callable[[], None] | None = None,
-    ) -> Generator[Mapping | str]:
+    ) -> Generator[StreamTopicEvent | str]:
         topic = cls.get_response_topic(app_mode, workflow_run_id)
         subscriber = topic.as_subscriber()
         subscription = (
