@@ -2984,6 +2984,9 @@ export default interface Resources {
   }
   custom: {
     apply: 'Apply'
+    uploading: 'Uploading'
+  }
+  customBranding: {
     change: 'Change'
     custom: 'Customization'
     'customize.contactUs': ' contact us '
@@ -2994,7 +2997,6 @@ export default interface Resources {
     'upgradeTip.title': 'Upgrade your plan'
     upload: 'Upload'
     uploadedFail: 'Image upload failed, please re-upload.'
-    uploading: 'Uploading'
     'webapp.changeLogo': 'Change Powered by Brand Image'
     'webapp.changeLogoTip': 'SVG or PNG format with a minimum size of 40x40px'
     'webapp.removeBrand': 'Remove Powered by Dify'

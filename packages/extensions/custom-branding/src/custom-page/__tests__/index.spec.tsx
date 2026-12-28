@@ -67,9 +67,9 @@ describe('CustomPage', () => {
       render(<CustomPage />)
 
       expect(
-        screen.getByRole('heading', { level: 4, name: 'custom.upgradeTip.title' }),
+        screen.getByRole('heading', { level: 4, name: 'customBranding.upgradeTip.title' }),
       ).toBeInTheDocument()
-      expect(screen.queryByText('custom.customize.contactUs')).not.toBeInTheDocument()
+      expect(screen.queryByText('customBranding.customize.contactUs')).not.toBeInTheDocument()
 
       await user.click(screen.getByRole('button', { name: 'billing.upgradeBtn.encourageShort' }))
 
@@ -88,9 +88,9 @@ describe('CustomPage', () => {
         render(<CustomPage />)
 
         const contactLink = screen.getByRole('link', {
-          name: 'custom.customize.contactUs common.operation.opensInNewTab',
+          name: 'customBranding.customize.contactUs common.operation.opensInNewTab',
         })
-        expect(screen.queryByText('custom.upgradeTip.title')).not.toBeInTheDocument()
+        expect(screen.queryByText('customBranding.upgradeTip.title')).not.toBeInTheDocument()
         expect(contactLink).toHaveAttribute('href', contactSalesUrl)
         expect(contactLink).toHaveAttribute('target', '_blank')
         expect(contactLink).toHaveAttribute('rel', 'noopener noreferrer')
@@ -102,8 +102,8 @@ describe('CustomPage', () => {
 
       render(<CustomPage />)
 
-      expect(screen.queryByText('custom.upgradeTip.title')).not.toBeInTheDocument()
-      expect(screen.queryByText('custom.customize.contactUs')).not.toBeInTheDocument()
+      expect(screen.queryByText('customBranding.upgradeTip.title')).not.toBeInTheDocument()
+      expect(screen.queryByText('customBranding.customize.contactUs')).not.toBeInTheDocument()
     })
   })
 })

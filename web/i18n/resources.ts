@@ -17,6 +17,7 @@ export const namespaces = [
   'knowledgeCreate',
   'fileUpload',
   'fileScan',
+  'customBranding',
   'appGeneration',
   'agentRoster',
   'workflowGenerator',

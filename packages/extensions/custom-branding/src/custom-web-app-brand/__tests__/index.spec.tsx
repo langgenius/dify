@@ -62,8 +62,9 @@ const renderBrand = ({
   )
   return { ...rendered, user }
 }
-const uploadInput = () => screen.getByLabelText('custom.webapp.changeLogo')
-const removalSwitch = () => screen.getByRole('switch', { name: 'custom.webapp.removeBrand' })
+const uploadInput = () => screen.getByLabelText('customBranding.webapp.changeLogo')
+const removalSwitch = () =>
+  screen.getByRole('switch', { name: 'customBranding.webapp.removeBrand' })
 const logoFile = () => new File(['logo'], 'logo.png', { type: 'image/png' })
 const expectPreviewLogo = (url: string) => {
   const logos = screen.getAllByRole('img', { name: 'logo' })
@@ -88,9 +89,9 @@ it('opens the file chooser from the visible keyboard upload action', async () =>
   await user.tab()
   expect(removalSwitch()).toHaveFocus()
   await user.tab()
-  expect(screen.getByRole('button', { name: 'custom.restore' })).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'customBranding.restore' })).toHaveFocus()
   await user.tab()
-  const changeButton = screen.getByRole('button', { name: 'custom.change' })
+  const changeButton = screen.getByRole('button', { name: 'customBranding.change' })
   expect(changeButton).toHaveFocus()
   await user.keyboard('{Enter}')
   expect(openChooser).toHaveBeenCalledOnce()
@@ -121,7 +122,7 @@ it('cancels an upload, accepts the same file again, then applies and restores th
     body: { remove_webapp_brand: false, replace_webapp_logo: 'new-logo' },
   })
   expect(screen.queryByRole('button', { name: 'custom.apply' })).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'custom.restore' }))
+  await user.click(screen.getByRole('button', { name: 'customBranding.restore' }))
   await waitFor(() => expect(screen.getAllByRole('img', { name: 'Dify' })).toHaveLength(2))
   expect(uploadInput()).toBeEnabled()
   expect(updateConfig).toHaveBeenLastCalledWith({
@@ -133,7 +134,7 @@ it('cancels an upload, accepts the same file again, then applies and restores th
 it('removes branding from both previews and restores it when switched back on', async () => {
   const { user } = renderBrand()
   expectPreviewLogo('https://example.com/logo.png')
-  await user.click(screen.getByText('custom.webapp.removeBrand'))
+  await user.click(screen.getByText('customBranding.webapp.removeBrand'))
   await waitFor(() => expect(removalSwitch()).toBeChecked())
   expect(updateConfig).toHaveBeenCalledExactlyOnceWith({ body: { remove_webapp_brand: true } })
   expect(screen.queryAllByText('POWERED BY')).toHaveLength(0)
@@ -166,7 +167,7 @@ it.each([
   await user.upload(uploadInput(), logoFile())
   expect(removalSwitch()).toHaveAttribute('aria-disabled', 'true')
   expect(uploadInput()).toBeDisabled()
-  expect(screen.queryByRole('button', { name: 'custom.restore' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'customBranding.restore' })).not.toBeInTheDocument()
   expect(updateConfig).not.toHaveBeenCalled()
   expect(upload).not.toHaveBeenCalled()
 })
@@ -219,7 +220,7 @@ it.each([0, 100])(
       return request.promise
     })
     const { user } = renderBrand()
-    const changeButton = screen.getByRole('button', { name: 'custom.change' })
+    const changeButton = screen.getByRole('button', { name: 'customBranding.change' })
     await user.click(changeButton)
     await user.upload(uploadInput(), logoFile())
     const pendingButton = screen.getByRole('button', { name: 'custom.uploading' })
@@ -234,7 +235,7 @@ it.each([0, 100])(
     expect(await screen.findByRole('button', { name: 'custom.apply' })).toBeEnabled()
     expect(changeButton).not.toHaveAttribute('aria-disabled', 'true')
     expect(uploadInput()).toBeEnabled()
-    expect(screen.getByRole('status')).toHaveTextContent('custom.change')
+    expect(screen.getByRole('status')).toHaveTextContent('customBranding.change')
     expect(screen.queryByRole('button', { name: 'custom.uploading' })).not.toBeInTheDocument()
   },
 )
@@ -273,11 +274,11 @@ it.each([
     const file = logoFile()
     await user.upload(uploadInput(), file)
     expect(await screen.findByText(message)).toBeVisible()
-    expect(screen.getByText('custom.uploadedFail')).toBeVisible()
+    expect(screen.getByText('customBranding.uploadedFail')).toBeVisible()
     expect(screen.queryByRole('button', { name: 'custom.apply' })).not.toBeInTheDocument()
     expect(updateConfig).not.toHaveBeenCalled()
     await user.upload(uploadInput(), file)
     expect(await screen.findByRole('button', { name: 'custom.apply' })).toBeEnabled()
-    expect(screen.queryByText('custom.uploadedFail')).not.toBeInTheDocument()
+    expect(screen.queryByText('customBranding.uploadedFail')).not.toBeInTheDocument()
   },
 )

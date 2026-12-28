@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./locales/*": "./locales/*",
     "./*": "./src/*.ts"
   },
   "devDependencies": {
@@ -35,6 +36,7 @@
     "react-i18next": "catalog:"
   },
   "difyExtension": {
-    "id": "custom-branding"
+    "id": "custom-branding",
+    "localesDir": "locales"
   }
 }

@@ -15,7 +15,7 @@ export const customBrandingAccountSettingTab: AccountSettingTabExtension = {
   id: 'custom',
   afterTab: 'billing',
   useEntry: () => {
-    const { t } = useTranslation(['custom'])
+    const { t } = useTranslation(['customBranding'])
     const { data: enableReplaceWebAppLogo } = useQuery(
       consoleQuery.features.get.queryOptions({
         select: (features) => features.can_replace_logo,
@@ -28,7 +28,7 @@ export const customBrandingAccountSettingTab: AccountSettingTabExtension = {
 
     return {
       visible: Boolean(enableReplaceWebAppLogo) || deploymentEdition === 'CLOUD',
-      name: t(($) => $.custom, { ns: 'custom' }),
+      name: t(($) => $.custom, { ns: 'customBranding' }),
       iconClassName: 'i-ri-color-filter-line',
       activeIconClassName: 'i-ri-color-filter-fill',
     }

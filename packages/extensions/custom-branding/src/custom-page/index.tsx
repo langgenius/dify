@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import CustomWebAppBrand from '../custom-web-app-brand'
 
 const CustomPage = () => {
-  const { t } = useTranslation(['custom'])
+  const { t } = useTranslation(['customBranding'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
@@ -29,19 +29,19 @@ const CustomPage = () => {
     <div className="flex flex-col overflow-x-hidden">
       {showBillingTip && (
         <UpgradeBanner
-          title={t(($) => $['upgradeTip.title'], { ns: 'custom' })}
-          description={t(($) => $['upgradeTip.des'], { ns: 'custom' })}
+          title={t(($) => $['upgradeTip.title'], { ns: 'customBranding' })}
+          description={t(($) => $['upgradeTip.des'], { ns: 'customBranding' })}
           className="mb-1"
         />
       )}
       <CustomWebAppBrand />
       {showContact && (
         <div className="mt-6 pb-4 text-xs leading-5 wrap-anywhere text-text-quaternary">
-          {t(($) => $['customize.prefix'], { ns: 'custom' })}
+          {t(($) => $['customize.prefix'], { ns: 'customBranding' })}
           <TextLink href={contactSalesUrl} target="_blank">
-            {t(($) => $['customize.contactUs'], { ns: 'custom' })}
+            {t(($) => $['customize.contactUs'], { ns: 'customBranding' })}
           </TextLink>
-          {t(($) => $['customize.suffix'], { ns: 'custom' })}
+          {t(($) => $['customize.suffix'], { ns: 'customBranding' })}
         </div>
       )}
     </div>

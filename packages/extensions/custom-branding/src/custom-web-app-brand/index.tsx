@@ -15,7 +15,7 @@ const CustomWebAppBrand = () => {
   const logoInputId = useId()
   const uploadLabelId = useId()
   const logoInputRef = useRef<HTMLInputElement>(null)
-  const { t } = useTranslation(['appOverview', 'common', 'custom'])
+  const { t } = useTranslation(['appOverview', 'common', 'custom', 'customBranding'])
   const {
     fileId,
     imgKey,
@@ -38,7 +38,9 @@ const CustomWebAppBrand = () => {
   return (
     <div className="py-4">
       <div className="mb-2 flex items-center justify-between rounded-xl bg-background-section-burn p-4 system-md-medium text-text-primary">
-        <label htmlFor={brandSwitchId}>{t(($) => $['webapp.removeBrand'], { ns: 'custom' })}</label>
+        <label htmlFor={brandSwitchId}>
+          {t(($) => $['webapp.removeBrand'], { ns: 'customBranding' })}
+        </label>
         <Switch
           id={brandSwitchId}
           size="lg"
@@ -55,10 +57,10 @@ const CustomWebAppBrand = () => {
       >
         <div className="min-w-0 wrap-anywhere">
           <label htmlFor={logoInputId} className="block system-md-medium text-text-primary">
-            {t(($) => $['webapp.changeLogo'], { ns: 'custom' })}
+            {t(($) => $['webapp.changeLogo'], { ns: 'customBranding' })}
           </label>
           <div className="system-xs-regular text-text-tertiary">
-            {t(($) => $['webapp.changeLogoTip'], { ns: 'custom' })}
+            {t(($) => $['webapp.changeLogoTip'], { ns: 'customBranding' })}
           </div>
         </div>
         <div className="flex max-w-full flex-wrap items-center gap-2">
@@ -69,7 +71,7 @@ const CustomWebAppBrand = () => {
                 disabled={uploadDisabled || (!webappLogo && !webappBrandRemoved)}
                 onClick={handleRestore}
               >
-                {t(($) => $.restore, { ns: 'custom' })}
+                {t(($) => $.restore, { ns: 'customBranding' })}
               </Button>
               <div className="h-5 w-px shrink-0 bg-divider-regular"></div>
             </>
@@ -85,8 +87,8 @@ const CustomWebAppBrand = () => {
               {uploading
                 ? t(($) => $.uploading, { ns: 'custom' })
                 : webappLogo || fileId
-                  ? t(($) => $.change, { ns: 'custom' })
-                  : t(($) => $.upload, { ns: 'custom' })}
+                  ? t(($) => $.change, { ns: 'customBranding' })
+                  : t(($) => $.upload, { ns: 'customBranding' })}
             </span>
           </Button>
           <input
@@ -122,7 +124,7 @@ const CustomWebAppBrand = () => {
       </div>
       {uploadProgress === -1 && (
         <div className="mt-2 text-xs text-[#D92D20]">
-          {t(($) => $.uploadedFail, { ns: 'custom' })}
+          {t(($) => $.uploadedFail, { ns: 'customBranding' })}
         </div>
       )}
       <div className="mt-5 mb-2 flex items-center gap-2">

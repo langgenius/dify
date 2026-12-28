@@ -201,7 +201,11 @@ it('opens preferences from the URL control, switches real pages, and closes with
       tab: TAB.ACCESS_TOKEN,
       content: 'accountSettings.resourceAccessToken.empty',
     },
-    { name: 'custom.custom', tab: TAB.CUSTOM, content: 'custom.webapp.changeLogo' },
+    {
+      name: 'customBranding.custom',
+      tab: TAB.CUSTOM,
+      content: 'customBranding.webapp.changeLogo',
+    },
     {
       name: 'appLog.archives.title',
       tab: TAB.WORKFLOW_LOG_ARCHIVES,
@@ -380,7 +384,9 @@ it('exposes the customization page and preview through heading navigation', asyn
   expect(within(dialog).getByRole('heading', { level: 2 })).toHaveAccessibleName(
     'navigation.settings.settings',
   )
-  expect(within(dialog).getByRole('heading', { level: 3 })).toHaveAccessibleName('custom.custom')
+  expect(within(dialog).getByRole('heading', { level: 3 })).toHaveAccessibleName(
+    'customBranding.custom',
+  )
   expect(
     await within(dialog).findByRole('heading', {
       level: 4,
@@ -437,13 +443,17 @@ it.each([
   'shows customization for $edition when logo=$canReplaceLogo',
   async ({ edition, canReplaceLogo }) => {
     const dialog = await openMembersWithCustomizationConfig(edition, canReplaceLogo)
-    expect(within(dialog).getByRole('button', { name: 'custom.custom' })).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('button', { name: 'customBranding.custom' }),
+    ).toBeInTheDocument()
   },
 )
 
 it('hides customization for COMMUNITY when logo=false', async () => {
   const dialog = await openMembersWithCustomizationConfig('COMMUNITY', false)
-  expect(within(dialog).queryByRole('button', { name: 'custom.custom' })).not.toBeInTheDocument()
+  expect(
+    within(dialog).queryByRole('button', { name: 'customBranding.custom' }),
+  ).not.toBeInTheDocument()
 })
 
 it('opens an integration destination and updates the URL through its real sidebar', async () => {
