@@ -10,16 +10,26 @@ import { SyntaxCode } from '../inline-code'
 const longLine = `const message = '${'overflowing '.repeat(12)}'`
 const source = `import { Button } from '@langgenius/dify-ui/button'\n${longLine}`
 
+function splitCodeLines(code: string): Array<{ text: string; offset: number }> {
+  let offset = 0
+  return code.split('\n').map((text) => {
+    const line = { text, offset }
+    offset += text.length + 1
+    return line
+  })
+}
+
 function renderCodeBlock(code: string, width = 'w-80') {
+  const lines = splitCodeLines(code)
   return render(
     <TooltipProvider>
       <CopyToastProvider>
         <div className={width}>
           <CodeBlock data-language="tsx">
             <code>
-              {code.split('\n').map((line, index, lines) => (
-                <span key={index} className="line">
-                  {line}
+              {lines.map((line, index) => (
+                <span key={line.offset} className="line">
+                  {line.text}
                   {index < lines.length - 1 && '\n'}
                 </span>
               ))}

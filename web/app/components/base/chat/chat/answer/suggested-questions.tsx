@@ -1,15 +1,13 @@
-import type { FC } from 'react'
 import type { ChatItem } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
-import { useChatContextSelector } from '../context'
+import { useChatConfigContext } from '../context'
 
 type SuggestedQuestionsProps = {
   item: ChatItem
 }
-const SuggestedQuestions: FC<SuggestedQuestionsProps> = ({ item }) => {
-  const onSend = useChatContextSelector((value) => value.onSend)
-  const readonly = useChatContextSelector((value) => value.readonly)
+const SuggestedQuestions = ({ item }: SuggestedQuestionsProps) => {
+  const { onSend, readonly } = useChatConfigContext()
 
   const { isOpeningStatement, suggestedQuestions } = item
 

@@ -1,6 +1,9 @@
-import type { GetAgentByAgentIdLogsData } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AgentLogConversationItemResponse,
+  GetAgentByAgentIdLogsData,
+  LogExportIdentityLabel,
+} from '@dify/contracts/api/console/agent/types.gen'
 import type { ConfigType } from 'dayjs'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { LogCustomDateRange } from '@/features/logs/filters/log-time-range'
 import { logIdentityFilters } from '@/features/logs/filters/log-identity'
 import { customLogDateRange, logDayjs } from '@/features/logs/filters/log-time-range'
@@ -18,13 +21,24 @@ export type AgentLogFilters = {
   period: (typeof agentLogPeriods)[number] | 'custom'
   customRange?: LogCustomDateRange
   sources: SourceFilterValue
-  identities: LogIdentity[]
+  identities: LogExportIdentityLabel[]
 }
 
 export const defaultAgentLogFilters: AgentLogFilters = {
   period: 'last7days',
   sources: [],
   identities: [],
+}
+
+export function getAgentLogEndUser(
+  log: AgentLogConversationItemResponse,
+): LogExportIdentityLabel | undefined {
+  if (!log.end_user_id) return
+  return {
+    id: log.end_user_id,
+    label: log.end_user_session_id || log.end_user_id,
+    source: 'end-user',
+  }
 }
 
 export function toAgentLogQuery(

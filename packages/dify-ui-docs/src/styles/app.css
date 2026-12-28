@@ -32,6 +32,10 @@
     @apply my-4;
   }
 
+  & > :where(p, ul, ol, [role='note']) {
+    @apply wrap-break-word;
+  }
+
   & > :where(ul),
   & > :where(ul, ol) :where(ul) {
     @apply list-disc ps-6;

@@ -72,7 +72,7 @@ describe('Agent task and declared outputs', () => {
       await screen.findByRole('link', {
         name: 'workflowAgent.nodes.agent.task.learnMore common.operation.opensInNewTab',
       }),
-    ).toHaveAttribute('href', expect.stringContaining('/use-dify/nodes/agent#give-it-a-task'))
+    ).toHaveAttribute('href', expect.stringMatching(/\/use-dify\/nodes\/agent#give-it-a-task$/))
   })
 
   it('saves task edits into the workflow graph', async () => {

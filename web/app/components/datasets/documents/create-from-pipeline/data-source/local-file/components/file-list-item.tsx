@@ -1,8 +1,6 @@
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiDeleteBinLine, RiErrorWarningFill } from '@remixicon/react'
-import dynamic from 'next/dynamic'
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
 import { getFileType } from '@/app/components/datasets/common/image-uploader/utils'
@@ -10,9 +8,7 @@ import { useResolvedTheme } from '@/features/theme/hooks'
 import { formatFileSize } from '@/utils/format'
 import { PROGRESS_ERROR } from '../constants'
 
-const SimplePieChart = dynamic(() => import('@/app/components/base/simple-pie-chart'), {
-  ssr: false,
-})
+const SimplePieChart = lazy(() => import('@/app/components/base/simple-pie-chart'))
 
 type FileListItemProps = {
   fileItem: FileItem
@@ -72,21 +68,28 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
       </button>
       <div className="flex w-16 shrink-0 items-center justify-end gap-1 pe-3">
         {isUploading && (
-          <SimplePieChart
-            percentage={fileItem.progress}
-            stroke={chartColor}
-            fill={chartColor}
-            animationDuration={0}
+          <Suspense fallback={null}>
+            <SimplePieChart
+              percentage={fileItem.progress}
+              stroke={chartColor}
+              fill={chartColor}
+              animationDuration={0}
+            />
+          </Suspense>
+        )}
+        {isError && (
+          <span
+            aria-hidden="true"
+            className="i-ri-error-warning-fill size-4 text-text-destructive"
           />
         )}
-        {isError && <RiErrorWarningFill className="size-4 text-text-destructive" />}
         <button
           type="button"
           aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
           className="flex size-6 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleRemove}
         >
-          <RiDeleteBinLine className="size-4 text-text-tertiary" />
+          <span aria-hidden="true" className="i-ri-delete-bin-line size-4 text-text-tertiary" />
         </button>
       </div>
     </div>

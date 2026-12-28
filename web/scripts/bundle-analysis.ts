@@ -12,12 +12,12 @@ type Analysis = {
     entryModule?: number
     imports?: { targetChunkIndex: number; type: string }[]
   }[]
-  modules: { path: string; size: number; importers?: number[] }[]
+  modules: { path: string; size: number }[]
 }
 type Snapshot = {
   version: 1
   commit: string
-  vinext: string
+  vitePlus: string
   rolldown: string
   totals: { js: Size; css: Size }
   entries: Record<string, Size>
@@ -45,15 +45,6 @@ export function parseAnalysis(text: string): Analysis {
     throw new Error('Invalid Rolldown analysis.')
   const moduleCount = v.modules.length
   const chunkCount = v.chunks.length
-  for (const module of v.modules as unknown[]) {
-    if (
-      !record(module) ||
-      (module.importers !== undefined &&
-        (!Array.isArray(module.importers) ||
-          !module.importers.every((index) => bytes(index) && index < moduleCount)))
-    )
-      throw new Error('Invalid Rolldown module graph.')
-  }
   for (const c of v.chunks as unknown[]) {
     if (
       !record(c) ||
@@ -119,32 +110,23 @@ export async function collect(appDirectory: string, commit: string): Promise<Sna
       else if (item.isFile() && item.name.endsWith('.css')) css.push(path)
     }
   }
-  await visit(join(client, '_next/static'))
+  await visit(client)
   const entries: Record<string, Size> = Object.create(null)
   const entryChunks = new Map<string, Set<number>>()
   for (const [index, chunk] of analysis.chunks.entries()) {
     if (chunk.entryModule === undefined || chunk.type === 'common') continue
     const entryModule = chunk.entryModule
-    let source = analysis.modules[entryModule]!.path
-    const clientReference = source.includes('virtual:vinext-client-reference-module/')
-    if (clientReference) {
-      source =
-        analysis.modules.find(
-          (module) =>
-            module.importers?.includes(entryModule) &&
-            (module.path.startsWith('app/') || module.path.startsWith('features/')),
-        )?.path ?? source
-    }
-    // Application and virtual browser entries are stable across chunk hash changes.
+    const source = analysis.modules[entryModule]!.path
+    // Application entries are stable across chunk hash changes.
     if (
       !source.startsWith('app/') &&
       !source.startsWith('features/') &&
-      !source.includes('virtual:vinext-app-browser-entry')
+      !source.includes('index.html')
     )
       continue
-    const key = `${clientReference ? 'client-reference' : chunk.type}: ${source}`
+    const key = `${chunk.type}: ${source}`
     const chunks = entryChunks.get(key) ?? new Set<number>()
-    if (entryChunks.has(key) && !clientReference) throw new Error(`Duplicate entry: ${key}`)
+    if (entryChunks.has(key)) throw new Error(`Duplicate entry: ${key}`)
     for (const dependency of staticClosure(analysis, index)) chunks.add(dependency)
     entryChunks.set(key, chunks)
   }
@@ -160,14 +142,33 @@ export async function collect(appDirectory: string, commit: string): Promise<Sna
     const name = tail.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!
     packages[name] = (packages[name] ?? 0) + module.size
   }
-  const pkg: unknown = JSON.parse(
-    await readFile(join(app, 'node_modules/vinext/package.json'), 'utf8'),
-  )
-  if (!record(pkg) || typeof pkg.version !== 'string') throw new Error('Missing Vinext version.')
+  const pkgCandidates = [
+    join(app, 'node_modules/vite-plus/package.json'),
+    join(app, '../node_modules/vite-plus/package.json'),
+    join(app, 'node_modules/vite/package.json'),
+    join(app, '../node_modules/vite/package.json'),
+    join(app, '../package.json'),
+  ]
+  let bundlerVersion: string | null = null
+  for (const candidate of pkgCandidates) {
+    const raw = await readFile(candidate, 'utf8').catch(() => null)
+    if (!raw) continue
+    const parsed: unknown = JSON.parse(raw)
+    if (!record(parsed)) continue
+    if (typeof parsed.version === 'string') {
+      bundlerVersion = parsed.version
+      break
+    }
+    if (record(parsed.devDependencies) && typeof parsed.devDependencies['vite-plus'] === 'string') {
+      bundlerVersion = parsed.devDependencies['vite-plus']
+      break
+    }
+  }
+  if (!bundlerVersion) throw new Error('Missing Vite+ version.')
   return {
     version: 1,
     commit,
-    vinext: pkg.version,
+    vitePlus: bundlerVersion,
     rolldown: analysis.meta.version,
     totals: { js: await sumFiles(analysis.chunks.map((c) => c.name)), css: await sumFiles(css) },
     entries,
@@ -182,7 +183,7 @@ export function parseSnapshot(text: string): Snapshot {
     v.version !== 1 ||
     typeof v.commit !== 'string' ||
     !/^[\da-f]{40}$/.test(v.commit) ||
-    typeof v.vinext !== 'string' ||
+    typeof v.vitePlus !== 'string' ||
     typeof v.rolldown !== 'string' ||
     !record(v.totals) ||
     !size(v.totals.js) ||
@@ -230,7 +231,7 @@ const label = (s: string) =>
 export function compare(a: Snapshot, b: Snapshot): string {
   const lines = [
     '<!-- dify-vinext-bundle-size -->',
-    '## Vinext bundle analysis',
+    '## Web bundle analysis',
     '',
     `**JS gzip:** ${delta(a.totals.js.gzip, b.totals.js.gzip)} · **CSS gzip:** ${delta(a.totals.css.gzip, b.totals.css.gzip)}`,
     '',
@@ -334,17 +335,17 @@ export function compare(a: Snapshot, b: Snapshot): string {
     '<summary>Measurement details and build revisions</summary>',
     '',
     `Base: \`${a.commit}\` · Merge: \`${b.commit}\``,
-    `Vinext: ${a.vinext} → ${b.vinext}; Rolldown: ${a.rolldown} → ${b.rolldown}`,
+    `Vite+: ${a.vitePlus} → ${b.vitePlus}; Rolldown: ${a.rolldown} → ${b.rolldown}`,
     '',
     `Raw JS change: ${delta(a.totals.js.raw, b.totals.js.raw)} · Raw CSS change: ${delta(a.totals.css.raw, b.totals.css.raw)}`,
     '',
     '🟠 Increase · 🟢 Decrease · ⚪ Unchanged. Colors indicate direction, not a performance budget verdict. Percentages use the base size.',
     '',
     'Entries follow only static edges in the official Rolldown chunk graph, deduplicating shared files. Dynamic entries are measured when loaded; they are not page first-load metrics. Entry totals overlap and must not be summed.',
-    'Package attribution sums module sizes reported by Rolldown, not compressed emitted bytes. Gzip totals are measured per emitted file. This is Vinext output, not Next.js/Turbopack output.',
+    'Package attribution sums module sizes reported by Rolldown, not compressed emitted bytes. Gzip totals are measured per emitted file.',
     'Report only: increases do not fail this check. Missing or incompatible analysis data does.',
   )
-  if (a.vinext !== b.vinext || a.rolldown !== b.rolldown)
+  if (a.vitePlus !== b.vitePlus || a.rolldown !== b.rolldown)
     lines.push('', 'Compiler versions differ; changes may include compiler effects.')
   lines.push('', '</details>')
   return `${lines.join('\n')}\n`

@@ -1,8 +1,10 @@
 import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListUrlQuery } from './query-params'
+import type { PrefetchQuery } from '@/service/prefetch-query'
 import { keepPreviousData } from '@tanstack/react-query'
 import { createLoader } from 'nuqs/server'
 import { consoleQuery } from '@/service/console'
+import { supportsPublishStatusFilter } from './app-type'
 import { appListQueryParsers } from './query-params'
 
 export type AppListQuery = NonNullable<GetAppsData['query']>
@@ -35,12 +37,12 @@ export function buildAppListQueryInput({
   category,
   creatorIDs,
   keywords,
+  published,
   sort_by: sortBy,
   tagIDs,
-}: Pick<
-  AppListUrlQuery,
-  'category' | 'creatorIDs' | 'keywords' | 'sort_by' | 'tagIDs'
->): AppListQuery {
+}: Pick<AppListUrlQuery, 'category' | 'creatorIDs' | 'keywords' | 'sort_by' | 'tagIDs'> & {
+  published?: AppListUrlQuery['published']
+}): AppListQuery {
   return {
     page: 1,
     limit: APPS_LIST_PAGE_LIMIT,
@@ -49,13 +51,13 @@ export function buildAppListQueryInput({
     ...(tagIDs.length ? { tag_ids: tagIDs } : {}),
     ...(creatorIDs.length ? { creator_ids: creatorIDs } : {}),
     ...(category !== 'all' ? { mode: category } : {}),
+    ...(supportsPublishStatusFilter(category) && published === 'unpublished'
+      ? { published: false }
+      : {}),
   }
 }
 
-export function appsListInfiniteOptions(
-  appListQuery: AppListQuery,
-  options?: { refetchInterval?: number | false },
-) {
+export function appsListInfiniteOptions(appListQuery: AppListQuery) {
   return consoleQuery.apps.get.infiniteOptions({
     input: (pageParam) => ({
       query: {
@@ -65,8 +67,6 @@ export function appsListInfiniteOptions(
     }),
     getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
     initialPageParam: 1,
-    placeholderData: keepPreviousData,
-    ...(options?.refetchInterval !== undefined ? { refetchInterval: options.refetchInterval } : {}),
   })
 }
 
@@ -81,4 +81,10 @@ export function appsStarredQueryOptions(appListQuery: AppListQuery) {
     },
     placeholderData: keepPreviousData,
   })
+}
+
+/** What the page shows first, for its route loader and for links to it. */
+export function getStudioRouteQueries(searchParams: URLSearchParams): PrefetchQuery[] {
+  const appListQuery = buildAppListQueryInput(parseAppsListUrlQuery(searchParams))
+  return [appsListInfiniteOptions(appListQuery), appsStarredQueryOptions(appListQuery)]
 }

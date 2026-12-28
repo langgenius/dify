@@ -1,8 +1,7 @@
-import type { FC } from 'react'
 import type { KnowledgeBaseNodeType } from './types'
 import type { NodePanelProps, Var } from '@/app/components/workflow/types'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import SummaryIndexSetting from '@/app/components/datasets/settings/summary-index-setting'
 import { checkShowMultiModalTip } from '@/app/components/datasets/settings/utils'
@@ -26,7 +25,7 @@ import { useEmbeddingModelStatus } from './hooks/use-embedding-model-status'
 import { ChunkStructureEnum } from './types'
 import { getKnowledgeBaseValidationIssue, KnowledgeBaseValidationIssueCode } from './utils'
 
-const Panel: FC<NodePanelProps<KnowledgeBaseNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<KnowledgeBaseNodeType>) => {
   const rerankingChunkStructures: readonly ChunkStructureEnum[] = [
     ChunkStructureEnum.general,
     ChunkStructureEnum.parent_child,
@@ -85,28 +84,25 @@ const Panel: FC<NodePanelProps<KnowledgeBaseNodeType>> = ({ id, data }) => {
     handleSummaryIndexSettingChange,
   } = useConfig(id)
 
-  const filterVar = useCallback(
-    (variable: Var) => {
-      if (!data.chunk_structure) return false
-      switch (data.chunk_structure) {
-        case ChunkStructureEnum.general:
-          return (
-            variable.schemaType === 'general_structure' ||
-            variable.schemaType === 'multimodal_general_structure'
-          )
-        case ChunkStructureEnum.parent_child:
-          return (
-            variable.schemaType === 'parent_child_structure' ||
-            variable.schemaType === 'multimodal_parent_child_structure'
-          )
-        case ChunkStructureEnum.question_answer:
-          return variable.schemaType === 'qa_structure'
-        default:
-          return false
-      }
-    },
-    [data.chunk_structure],
-  )
+  const filterVar = (variable: Var) => {
+    if (!data.chunk_structure) return false
+    switch (data.chunk_structure) {
+      case ChunkStructureEnum.general:
+        return (
+          variable.schemaType === 'general_structure' ||
+          variable.schemaType === 'multimodal_general_structure'
+        )
+      case ChunkStructureEnum.parent_child:
+        return (
+          variable.schemaType === 'parent_child_structure' ||
+          variable.schemaType === 'multimodal_parent_child_structure'
+        )
+      case ChunkStructureEnum.question_answer:
+        return variable.schemaType === 'qa_structure'
+      default:
+        return false
+    }
+  }
 
   const chunkTypePlaceHolder = useMemo(() => {
     if (!data.chunk_structure) return ''
@@ -182,9 +178,7 @@ const Panel: FC<NodePanelProps<KnowledgeBaseNodeType>> = ({ id, data }) => {
     rerankModelList,
   ])
 
-  const validationIssue = useMemo(() => {
-    return getKnowledgeBaseValidationIssue(validationPayload)
-  }, [validationPayload])
+  const validationIssue = getKnowledgeBaseValidationIssue(validationPayload)
   const { status: embeddingModelStatus } = useEmbeddingModelStatus({
     embeddingModel,
     embeddingModelProvider,
@@ -300,4 +294,4 @@ const Panel: FC<NodePanelProps<KnowledgeBaseNodeType>> = ({ id, data }) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

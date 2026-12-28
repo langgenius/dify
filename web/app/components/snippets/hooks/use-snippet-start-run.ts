@@ -1,5 +1,4 @@
 import type { SnippetDraftRunPayload } from '@/types/snippet'
-import { useCallback } from 'react'
 import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
@@ -13,7 +12,7 @@ export const useSnippetStartRun = ({ handleRun }: UseSnippetStartRunOptions) => 
   const workflowStore = useWorkflowStore()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
 
-  const handleWorkflowStartRunInWorkflow = useCallback(() => {
+  const handleWorkflowStartRunInWorkflow = () => {
     const {
       workflowRunningData,
       showDebugAndPreviewPanel,
@@ -44,11 +43,11 @@ export const useSnippetStartRun = ({ handleRun }: UseSnippetStartRunOptions) => 
 
     setShowInputsPanel(false)
     handleRun({ inputs: {} })
-  }, [handleCancelDebugAndPreviewPanel, handleRun, workflowStore])
+  }
 
-  const handleStartWorkflowRun = useCallback(() => {
+  const handleStartWorkflowRun = () => {
     handleWorkflowStartRunInWorkflow()
-  }, [handleWorkflowStartRunInWorkflow])
+  }
 
   return {
     handleStartWorkflowRun,

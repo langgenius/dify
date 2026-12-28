@@ -1,7 +1,6 @@
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { AgentPermission } from '@/features/agent-v2/acl'
@@ -11,7 +10,9 @@ import { seedTags } from '@/test/console/tags'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import RosterPage from '../page'
+import { difyRosterInfiniteOptions, parseDifyRosterUrlQuery } from '../queries'
 
 const research = { id: '00000000-0000-4000-8000-000000000011', name: 'Research', type: 'agent' }
 const finance = { id: '00000000-0000-4000-8000-000000000012', name: 'Finance', type: 'agent' }
@@ -76,6 +77,9 @@ async function renderRoster(
     workspacePermissionKeys,
     queryClient: client,
   })
+  const initialQuery = difyRosterInfiniteOptions(parseDifyRosterUrlQuery(searchParams))
+  if (!queryClient.getQueryData(initialQuery.queryKey))
+    await queryClient.infiniteQuery(initialQuery)
   const { wrapper: UrlState, onUrlUpdate } = createNuqsTestWrapper({
     searchParams,
     hasMemory: true,
@@ -95,6 +99,7 @@ async function renderRoster(
 
 beforeEach(() => {
   catalogTags = [research, finance]
+  onTestFinished(() => toast.dismiss())
 })
 
 it('paginates filtered Agents, restarts for a second tag and clears only the tag filter', async () => {
@@ -145,6 +150,10 @@ it('paginates filtered Agents, restarts for a second tag and clears only the tag
 })
 
 it('clears all roster filters, preserves sorting, and focuses the All status', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   const listAgents = fake.console.agent.get
   listAgents.mockImplementation((input) => {
     const query = input?.query
@@ -160,6 +169,7 @@ it('clears all roster filters, preserves sorting, and focuses the All status', a
 
   const search = page.getByRole('searchbox', { name: 'agentRoster.roster.searchLabel' })
   await search.fill('kkkkk')
+  await vi.advanceTimersByTimeAsync(650)
   const clear = page.getByRole('button', { name: 'agentRoster.roster.clearFilters' })
   await expect.element(clear).toBeVisible()
   await expect.element(page.getByText('agentRoster.roster.emptySearchDescription')).toBeVisible()
@@ -300,7 +310,7 @@ it('lets an Agent editor change bindings without permission to manage shared tag
     .element(page.getByRole('listitem', { name: 'Reviewer' }).getByRole('combobox'))
     .not.toBeInTheDocument()
   await page.getByRole('combobox', { name: 'Research: Analyst' }).click()
-  const search = page.getByRole('combobox', { name: 'common.tag.searchTags' })
+  const search = page.getByRole('searchbox', { name: 'common.tag.searchTags' })
   await expect.element(search).toHaveAttribute('placeholder', 'common.tag.searchTags')
   await search.fill('Planning')
   await expect.element(page.getByText('common.tag.noTag')).toBeVisible()
@@ -346,7 +356,7 @@ it('opens shared tag management while keeping bindings read-only on Agents witho
   await management.getByRole('button', { name: 'common.operation.close' }).click()
   await expect.element(management).not.toBeInTheDocument()
   await page.getByRole('combobox', { name: 'Research: Analyst' }).click()
-  await page.getByRole('combobox', { name: 'common.tag.selectorPlaceholder' }).fill('Planning')
+  await page.getByRole('searchbox', { name: 'common.tag.selectorPlaceholder' }).fill('Planning')
   await expect.element(page.getByRole('option', { name: /Planning/ })).toBeVisible()
   await page.getByRole('button', { name: 'common.tag.manageTags' }).click()
   await expect
@@ -381,3 +391,60 @@ it('reports a failed binding after the successful removal drops the Agent from t
   catalogRefresh.release()
   await expect.element(page.getByText('Cannot bind Finance', { exact: true })).toBeVisible()
 })
+
+it('tabs from the Agent link to its actions, tags and workflow references', async () => {
+  fake.console.agent.get.mockImplementation(() =>
+    rosterPage([
+      {
+        ...analyst,
+        published_reference_count: 1,
+        published_references: [{ app_id: 'app-1', app_name: 'Brief' }],
+      },
+    ]),
+  )
+  await renderRoster([])
+  const card = page.getByRole('listitem', { name: 'Analyst' })
+  const link = card.getByRole('link', { name: 'Analyst' })
+  await expect.element(link).toBeVisible()
+  link.element().focus()
+  for (const stop of [
+    card.getByRole('button', { name: /agentRoster\.roster\.moreActions/ }),
+    card.getByRole('combobox', { name: 'Research: Analyst' }),
+    card.getByRole('button', { name: /agentRoster\.roster\.references\.trigger/ }),
+  ]) {
+    await userEvent.keyboard('{Tab}')
+    await expect.element(stop).toHaveFocus()
+  }
+})
+
+it.each([
+  {
+    entry: 'with a destination',
+    permissions: [AgentPermission.Edit],
+    item: 'agentRoster.roster.editInfo',
+  },
+  {
+    entry: 'with preview access only',
+    permissions: [AgentPermission.Preview],
+    item: 'common.operation.duplicate',
+  },
+  {
+    entry: 'without a destination',
+    permissions: [AgentPermission.Delete],
+    item: 'common.operation.delete',
+  },
+])(
+  'opens the context menu from the footer of an Agent card $entry',
+  async ({ permissions, item }) => {
+    // Real hit testing proves the entry covers the footer, which renders outside of it.
+    fake.console.agent.get.mockImplementation(() =>
+      rosterPage([{ ...analyst, permission_keys: permissions }]),
+    )
+    await renderRoster([AgentPermission.Create])
+    const card = page.getByRole('listitem', { name: 'Analyst' })
+    await expect.element(card).toBeVisible()
+    const { height, width } = card.element().getBoundingClientRect()
+    await card.click({ button: 'right', position: { x: width - 40, y: height - 16 } })
+    await expect.element(page.getByRole('menuitem', { name: item })).toBeVisible()
+  },
+)

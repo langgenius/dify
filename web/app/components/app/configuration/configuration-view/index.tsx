@@ -1,9 +1,5 @@
-'use client'
-
-import type { FC } from 'react'
 import type { ConfigurationViewModel } from '../hooks/configuration-view-model'
 import type { InstallBundleCompleteCallback } from '@/app/components/plugins/install-plugin/install-bundle'
-import { CodeBracketIcon } from '@heroicons/react/20/solid'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -15,19 +11,19 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
+import {
+  createSheetHandle,
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+  SheetTrigger,
+} from '@langgenius/dify-ui/sheet'
 import { produce } from 'immer'
-import * as React from 'react'
+import { useQueryState } from 'nuqs'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppPublisher from '@/app/components/app/app-publisher/features-wrapper'
 import Config from '@/app/components/app/configuration/config'
@@ -35,9 +31,14 @@ import EditHistoryModal from '@/app/components/app/configuration/config-prompt/c
 import { AgentSettingDialog } from '@/app/components/app/configuration/config/agent/agent-setting'
 import SelectDataSet from '@/app/components/app/configuration/dataset-config/select-dataset'
 import Debug from '@/app/components/app/configuration/debug'
+import { VoiceFeatureItems } from '@/app/components/app/voice-feature-items'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
 import ConfigContext from '@/context/debug-configuration'
@@ -45,14 +46,13 @@ import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { ModelModeType } from '@/types/app'
 import { LegacyAgentBadge } from './legacy-agent-badge'
 
-const ConfigurationView: FC<ConfigurationViewModel> = ({
+const ConfigurationView = ({
   appPublisherProps,
   contextValue,
   featuresData,
   isAgent,
   isAdvancedMode,
   isBelowSm,
-  isShowDebugPanel,
   isShowHistoryModal,
   isShowSelectDataSet,
   modelConfig,
@@ -66,11 +66,9 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
   onConfirmUseGPT4,
   onEnableMultipleModelDebug,
   onFeaturesChange,
-  onHideDebugPanel,
   onModelChange,
   onMultipleModelConfigsChange,
   onOpenAccountSettings,
-  onOpenDebugPanel,
   onSaveHistory,
   onSelectDataSets,
   promptVariables,
@@ -79,8 +77,14 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
   showLoading,
   showUseGPT4Confirm,
   setShowUseGPT4Confirm,
-}) => {
+}: ConfigurationViewModel) => {
   const { t } = useTranslation(['appDebug', 'common'])
+  const [pricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
+  const [debugSheet] = useState(() => createSheetHandle())
+  const modelParameterParams = {
+    setModel: onModelChange,
+    onCompletionParamsChange,
+  }
   const debugWithMultipleModel = appPublisherProps.debugWithMultipleModel
   const showLegacyAgentBadge = isAgentV2Enabled() && contextValue.mode === 'agent-chat'
   const handlePluginInstallComplete: InstallBundleCompleteCallback = (plugins, installStatus) => {
@@ -111,7 +115,7 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
   }
 
   return (
-    <ConfigContext.Provider value={contextValue}>
+    <ConfigContext value={contextValue}>
       <FeaturesProvider features={featuresData}>
         <>
           <div className="flex h-full flex-col">
@@ -157,13 +161,18 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
                       </>
                     )}
                     {isBelowSm && (
-                      <Button
-                        className="me-2 h-8! text-[13px]! font-medium"
-                        onClick={onOpenDebugPanel}
-                      >
-                        <span>{t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}</span>
-                        <CodeBracketIcon className="size-4 text-text-tertiary" />
-                      </Button>
+                      <SheetTrigger
+                        handle={debugSheet}
+                        render={
+                          <Button className="me-2 h-8! text-[13px]! font-medium">
+                            <span>{t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}</span>
+                            <span
+                              aria-hidden="true"
+                              className="i-ri-code-s-slash-line size-4 text-text-tertiary"
+                            />
+                          </Button>
+                        }
+                      />
                     )}
                     <AppPublisher {...appPublisherProps} />
                   </div>
@@ -183,10 +192,7 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
                     <Debug
                       onSetting={onOpenAccountSettings}
                       inputs={contextValue.inputs}
-                      modelParameterParams={{
-                        setModel: onModelChange,
-                        onCompletionParamsChange,
-                      }}
+                      modelParameterParams={modelParameterParams}
                       debugWithMultipleModel={!!debugWithMultipleModel}
                       multipleModelConfigs={multipleModelConfigs}
                       onMultipleModelConfigsChange={onMultipleModelConfigsChange}
@@ -239,67 +245,54 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
           )}
 
           {isBelowSm && (
-            <Drawer
-              open={isShowDebugPanel}
-              modal
-              swipeDirection="right"
-              onOpenChange={(open) => {
-                if (!open) onHideDebugPanel()
-              }}
-            >
-              <DrawerPortal>
-                <DrawerBackdrop className="bg-black/30" />
-                <DrawerViewport>
-                  <DrawerPopup className="data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-sm">
-                    <DrawerContent className="p-6">
-                      <div className="mb-4 flex shrink-0 justify-end">
-                        <DrawerClose
-                          render={
-                            <IconButton
-                              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                              size="md"
-                            >
-                              <span aria-hidden="true" className="i-ri-close-line size-4" />
-                            </IconButton>
-                          }
-                        />
-                      </div>
-                      <Debug
-                        onSetting={onOpenAccountSettings}
-                        inputs={contextValue.inputs}
-                        modelParameterParams={{
-                          setModel: onModelChange,
-                          onCompletionParamsChange,
-                        }}
-                        debugWithMultipleModel={!!debugWithMultipleModel}
-                        multipleModelConfigs={multipleModelConfigs}
-                        onMultipleModelConfigsChange={onMultipleModelConfigsChange}
-                      />
-                    </DrawerContent>
-                  </DrawerPopup>
-                </DrawerViewport>
-              </DrawerPortal>
-            </Drawer>
+            <Sheet handle={debugSheet}>
+              <SheetContent className="w-96">
+                <SheetHeader>
+                  <SheetTitle className="sr-only">
+                    {t(($) => $['inputs.title'], { ns: 'appDebug' })}
+                  </SheetTitle>
+                  <SheetHeaderCloseButton
+                    aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                  />
+                </SheetHeader>
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+                  <Debug
+                    onSetting={onOpenAccountSettings}
+                    inputs={contextValue.inputs}
+                    modelParameterParams={modelParameterParams}
+                    debugWithMultipleModel={!!debugWithMultipleModel}
+                    multipleModelConfigs={multipleModelConfigs}
+                    onMultipleModelConfigsChange={onMultipleModelConfigsChange}
+                  />
+                </div>
+              </SheetContent>
+            </Sheet>
           )}
 
-          {showAppConfigureFeaturesModal && (
-            <NewFeaturePanel
-              show
-              inWorkflow={false}
-              showFileUpload={false}
-              isChatMode={contextValue.mode !== 'completion'}
-              disabled={!!contextValue.readonly}
-              onChange={onFeaturesChange}
-              onClose={onCloseFeaturePanel}
-              promptVariables={promptVariables}
-              onAutoAddPromptVariable={onAutoAddPromptVariable}
-            />
-          )}
+          <NewFeaturePanel
+            show={showAppConfigureFeaturesModal && pricing !== 'open'}
+            inWorkflow={false}
+            voiceFeatureItems={
+              <VoiceFeatureItems
+                isChatMode={contextValue.mode !== 'completion'}
+                inWorkflow={false}
+                disabled={!!contextValue.readonly}
+                onChange={onFeaturesChange}
+              />
+            }
+            showFileUpload={false}
+            isChatMode={contextValue.mode !== 'completion'}
+            disabled={!!contextValue.readonly}
+            onChange={onFeaturesChange}
+            onClose={onCloseFeaturePanel}
+            promptVariables={promptVariables}
+            onAutoAddPromptVariable={onAutoAddPromptVariable}
+          />
           <PluginDependency onInstallComplete={isAgent ? handlePluginInstallComplete : undefined} />
         </>
       </FeaturesProvider>
-    </ConfigContext.Provider>
+    </ConfigContext>
   )
 }
 
-export default React.memo(ConfigurationView)
+export default memo(ConfigurationView)

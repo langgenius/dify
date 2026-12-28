@@ -92,8 +92,12 @@ function PanelOwner({
   const [show, setShow] = useState(true)
   return (
     <>
-      <button onClick={() => setShow(true)}>Open features</button>
-      <button onClick={() => setModel(visionModel)}>Use vision model</button>
+      <button onClick={() => setShow(true)} type="button">
+        Open features
+      </button>
+      <button onClick={() => setModel(visionModel)} type="button">
+        Use vision model
+      </button>
       <AgentChatFeaturesPanel
         model={draft.model}
         appFeatures={snapshot}
