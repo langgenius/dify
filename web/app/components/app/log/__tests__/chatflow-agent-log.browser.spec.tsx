@@ -13,6 +13,7 @@ import {
   chatItem,
   renderChatOwner,
 } from '@/app/components/base/chat/chat/__tests__/chat-owner-preset'
+import { Component as LogsRoute } from '@/app/routes/console/app-detail/logs.route'
 import { WorkflowCallerSheet } from '@/features/logs/workflow-caller-sheet'
 import { loadI18nResource } from '@/i18n/load-resource'
 import { getInitOptions } from '@/i18n/settings'
@@ -20,9 +21,12 @@ import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
 import { apiError, networkError, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createChatThoughtFixture } from '@/test/fixtures/chat'
+import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ChatflowAgentLog } from '../chatflow-agent-log'
+import { logListHandlers } from './log-list-fixtures'
 
 vi.unmock('react-i18next')
 // boundary: the fake API answers every `fetch`, including those for static translation files.
@@ -99,6 +103,52 @@ const fake = setupFakeApi({
     agent: { byAgentId: { get: () => analyst } },
     apps: {
       byAppId: {
+        ...logListHandlers,
+        get: () =>
+          createAppDetailFixture({
+            id: TEST_APP_ID,
+            mode: 'advanced-chat',
+            name: 'Support Assistant',
+          }),
+        chatConversations: {
+          ...logListHandlers.chatConversations,
+          byConversationId: {
+            get: ({ params }) => ({
+              id: params.conversation_id,
+              from_source: 'api',
+              status: 'normal',
+              annotated: false,
+              message_count: 1,
+            }),
+          },
+        },
+        chatMessages: {
+          get: ({ query }) => ({
+            data: [
+              {
+                id: '019a0000-0000-7000-8000-000000000010',
+                conversation_id: query.conversation_id,
+                inputs: {},
+                query: 'Can we ship PO-2048 within six weeks?',
+                answer: answer.content,
+                answer_tokens: 60,
+                message_tokens: 20,
+                message: [],
+                message_files: [],
+                agent_thoughts: [],
+                feedbacks: [],
+                metadata: {},
+                from_source: 'api',
+                provider_response_latency: 18,
+                status: 'normal',
+                workflow_run_id: workflowRunId,
+                created_at: 1794951000,
+              },
+            ],
+            limit: 10,
+            has_more: false,
+          }),
+        },
         workflowRuns: {
           byRunId: {
             nodeExecutions: {
@@ -155,6 +205,36 @@ async function renderAnswer(item = answer) {
     link: page.getByRole('link', { name: 'Open agent logs' }),
   }
 }
+
+// spec: agent-v2-conversation-runtime/read-calls-for-one-published-chatflow-turn
+it('opens Thinking from the Chatflow logs route and shows calls for the selected turn', async () => {
+  await page.viewport(1260, 690)
+  const { NavigationProvider } = createTestNavigation({
+    url: `/app/${TEST_APP_ID}/logs`,
+    params: { appId: TEST_APP_ID },
+  })
+  const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
+  await renderChatOwner(
+    <NavigationProvider>
+      <UrlState>
+        <div className="h-dvh overflow-hidden">
+          <LogsRoute />
+        </div>
+      </UrlState>
+    </NavigationProvider>,
+  )
+  await page
+    .getByRole('row', { name: /Conversation 1\b/ })
+    .getByRole('button')
+    .click()
+  const dialog = page.getByRole('dialog')
+  await expect.element(dialog.getByText(answer.content)).toBeVisible()
+  await dialog.getByRole('button', { name: /Thinking/ }).click()
+  await expect.element(dialog.getByRole('button', { name: 'Inventory lookup' })).toBeVisible()
+  await dialog.getByRole('button', { name: /Delivery analyst/ }).click()
+  await expect.element(dialog.getByText(task)).toBeVisible()
+  await expect.element(dialog.getByText(result)).toBeVisible()
+})
 
 it('keeps the answer and Thinking trigger visible while activity translations load on first open', async () => {
   const roster = createDeferred()
