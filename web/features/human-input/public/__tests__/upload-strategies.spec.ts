@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createLegacyFormUploadStrategy } from '../legacy-upload'
 import { createHumanInputV2UploadStrategy } from '../upload'
 import { createMockHumanInputV2FormTransport } from './fixtures/mock-transport'

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { DocumentProcessingTask } from '../../models'
 import { effectiveDocumentTasks } from '../snapshot'
 

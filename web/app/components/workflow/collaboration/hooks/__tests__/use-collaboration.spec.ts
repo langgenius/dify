@@ -15,7 +15,6 @@ const mockConnect = vi.hoisted(() => vi.fn())
 const mockDisconnect = vi.hoisted(() => vi.fn())
 const mockIsConnected = vi.hoisted(() => vi.fn(() => true))
 const mockEmitCursorMove = vi.hoisted(() => vi.fn())
-const mockGetLeaderId = vi.hoisted(() => vi.fn(() => 'leader-1'))
 
 let onStateChangeCallback:
   | ((state: { isConnected?: boolean; disconnectReason?: string; error?: string }) => void)
@@ -41,15 +40,18 @@ const renderCollaboration = (hook: () => ReturnType<typeof useCollaboration>, en
       createElement(
         QueryWrapper,
         null,
-        createElement(EditorResourceScope, {
-          resource: {
-            kind: 'app',
-            appId: 'app-1',
-            mode: 'workflow',
-            collaborationEnabled: enabled,
+        createElement(
+          EditorResourceScope,
+          {
+            resource: {
+              kind: 'app',
+              appId: 'app-1',
+              mode: 'workflow',
+              collaborationEnabled: enabled,
+            },
           },
-          children: createElement(WorkflowContext, { value: store }, children),
-        }),
+          createElement(WorkflowContext, { value: store }, children),
+        ),
       ),
   })
 }
@@ -62,7 +64,6 @@ vi.mock('../../core/collaboration-manager', () => ({
     disconnect: (...args: unknown[]) => mockDisconnect(...args),
     isConnected: () => mockIsConnected(),
     emitCursorMove: (...args: unknown[]) => mockEmitCursorMove(...args),
-    getLeaderId: () => mockGetLeaderId(),
     onStateChange: (
       callback: (state: {
         isConnected?: boolean
@@ -145,7 +146,6 @@ describe('useCollaboration', () => {
         sid1: { userId: 'u1', username: 'U1', clientId: 'sid1', timestamp: 1 },
       })
       expect(result.current.isLeader).toBe(true)
-      expect(result.current.leaderId).toBe('leader-1')
     })
 
     const ref = { current: document.createElement('div') }

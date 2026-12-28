@@ -17,6 +17,7 @@ afterEach(() => {
 })
 
 describe('Sources: source-updates', () => {
+  // spec: knowledge-sources/disable-and-enable
   it('disables and re-enables a source through the real patch endpoint', async () => {
     sourceResponses.data = {
       pages: [
@@ -78,6 +79,7 @@ describe('Sources: source-updates', () => {
       .toMatchTextContent('knowledgeSpace.sourceStatus.active')
   })
 
+  // spec: knowledge-sources/source-changed-elsewhere
   it('uses the returned source version while a workflow-enriched list replica is stale', async () => {
     const syncPolicy: SourceSyncPolicy = {
       createdAt: '2026-07-20T10:00:00Z',

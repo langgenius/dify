@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   BannerAd,
   BannerBlog,
@@ -9,15 +7,17 @@ import type {
   MarketplaceTemplate,
   PluginBanner,
 } from '@dify/contracts/marketplace'
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { MarketplaceBannerPage } from './banners'
 import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useState } from 'react'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { useTranslation } from '#i18n'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Partner from '@/app/components/plugins/base/badges/partner'
 import Verified from '@/app/components/plugins/base/badges/verified'
-import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { resolveMarketplaceAssetUrl } from '@/features/marketplace/api'
@@ -26,18 +26,16 @@ import {
   getTemplateDetailPath,
   marketplaceLinks,
 } from '@/features/marketplace/links'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 import { marketplaceClient } from '@/service/marketplace'
 import { resolveEmoji } from '@/utils/emoji'
 import {
   rememberMarketplaceSiteReferrer,
   trackMarketplaceSiteEvent,
 } from '@/utils/marketplace-site-track'
-import MarketplaceDetailDialog from '../detail-dialog'
+import { PluginDetailDialogContent } from '../detail-dialog'
 import PluginIdentityIcon from '../plugin-identity-icon'
-import TemplateDetailDialog from '../templates/template-detail-dialog'
-import { useOptionalTemplateDetailRoute } from '../templates/use-optional-template-detail-route'
+import { TemplateDetailDialogContent } from '../templates/template-detail-dialog'
+import { useOptionalTemplateDetailRoute } from '../templates/template-detail-route-context'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import background from './assets/background.webp'
 import {
@@ -160,7 +158,11 @@ const getCardHref = (card: BannerRecommendCard, isMarketplacePlatform: boolean) 
 
 const recommendCardClassName = cn(
   styles.card,
-  'flex h-[116px] shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+  'flex h-29 shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5',
+)
+const focusableRecommendCardClassName = cn(
+  recommendCardClassName,
+  'outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
 )
 
 const getCardCreator = (card: BannerRecommendCard) => {
@@ -212,7 +214,7 @@ function TrendingCopy({
       )}
     >
       <div className="flex w-full flex-col items-start gap-2 overflow-hidden">
-        <p className="shrink-0 rounded-sm bg-state-accent-hover-alt px-1.5 py-0.5 text-[10px] leading-3 font-semibold tracking-[-0.2px] text-text-accent">
+        <p className="shrink-0 rounded-sm bg-state-accent-hover-alt px-1.5 py-0.5 text-2xs leading-3 font-semibold tracking-[-0.2px] text-text-accent">
           {banner.title}
         </p>
         <h2 className="shrink-0 text-xl leading-6 font-semibold tracking-[-0.4px] text-text-primary">
@@ -323,7 +325,7 @@ function RecommendCardFace({ card }: { card: BannerRecommendCard }) {
             </p>
           )}
         </div>
-        <span className="shrink-0 rounded-full bg-background-section-burn px-1.5 py-[3px] text-[10px] leading-3 font-normal text-text-primary">
+        <span className="shrink-0 rounded-full bg-background-section-burn px-1.5 py-[3px] text-2xs leading-3 font-normal text-text-primary">
           {t(($) => $['marketplace.home.trendingView'])}
         </span>
       </div>
@@ -338,11 +340,11 @@ function EmbeddedRecommendPluginCard(props: Parameters<typeof CloudRecommendPlug
 
   return (
     <Link
-      href={href}
+      to={href}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={props.card.display_name}
-      className={recommendCardClassName}
+      className={focusableRecommendCardClassName}
       onClick={() => trackRecommendCardClick(props.banner, props.card, props.page, href)}
     >
       <RecommendCardFace card={props.card} />
@@ -361,13 +363,8 @@ function CloudRecommendPluginCard({
   initialPlugin: Plugin
   page: MarketplaceBannerPage
 }) {
-  const [open, setOpen] = useState(false)
   const [plugin, setPlugin] = useState(initialPlugin)
   if (plugin.plugin_id !== initialPlugin.plugin_id) setPlugin(initialPlugin)
-  const { installedInfo } = useCheckInstalled({
-    pluginIds: [plugin.plugin_id],
-    enabled: open,
-  })
   const href = marketplaceLinks.plugin({
     org: plugin.org,
     name: plugin.name,
@@ -375,14 +372,12 @@ function CloudRecommendPluginCard({
   })
 
   return (
-    <>
-      <button
-        type="button"
+    <Dialog>
+      <DialogTrigger
         aria-label={card.display_name}
         className={cn(recommendCardClassName, 'border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
-          setOpen(true)
           if (plugin.latest_package_identifier) return
 
           void marketplaceClient
@@ -402,14 +397,9 @@ function CloudRecommendPluginCard({
         }}
       >
         <RecommendCardFace card={card} />
-      </button>
-      <MarketplaceDetailDialog
-        isInstalled={Boolean(installedInfo?.[plugin.plugin_id])}
-        open={open}
-        plugin={plugin}
-        onOpenChange={setOpen}
-      />
-    </>
+      </DialogTrigger>
+      <PluginDetailDialogContent plugin={plugin} />
+    </Dialog>
   )
 }
 
@@ -420,11 +410,11 @@ function EmbeddedRecommendTemplateCard(props: Parameters<typeof CloudRecommendTe
 
   return (
     <Link
-      href={href}
+      to={href}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={props.card.display_name}
-      className={recommendCardClassName}
+      className={focusableRecommendCardClassName}
       onClick={() => trackRecommendCardClick(props.banner, props.card, props.page, href)}
     >
       <RecommendCardFace card={props.card} />
@@ -443,37 +433,43 @@ function CloudRecommendTemplateCard({
   template: MarketplaceTemplate
   page: MarketplaceBannerPage
 }) {
-  const [open, setOpen] = useState(false)
-  const router = useRouter()
+  const detailActionsRef = useRef<DialogActions>(null)
+  const navigate = useNavigate()
   const templateDetailRoute = useOptionalTemplateDetailRoute()
   const href = marketplaceLinks.template(template)
 
-  return (
-    <>
+  if (templateDetailRoute)
+    return (
       <button
         type="button"
         aria-label={card.display_name}
-        className={cn(recommendCardClassName, 'border-0 text-start')}
+        className={cn(focusableRecommendCardClassName, 'border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
-          if (templateDetailRoute) templateDetailRoute.open(template)
-          else setOpen(true)
+          templateDetailRoute.open(template)
         }}
       >
         <RecommendCardFace card={card} />
       </button>
-      {!templateDetailRoute && (
-        <TemplateDetailDialog
-          open={open}
-          template={template}
-          onInstall={() => {
-            setOpen(false)
-            router.push(`/apps?template-id=${encodeURIComponent(template.id)}`)
-          }}
-          onOpenChange={setOpen}
-        />
-      )}
-    </>
+    )
+
+  return (
+    <Dialog actionsRef={detailActionsRef}>
+      <DialogTrigger
+        aria-label={card.display_name}
+        className={cn(recommendCardClassName, 'border-0 text-start')}
+        onClick={() => trackRecommendCardClick(banner, card, page, href)}
+      >
+        <RecommendCardFace card={card} />
+      </DialogTrigger>
+      <TemplateDetailDialogContent
+        template={template}
+        onInstall={() => {
+          detailActionsRef.current?.close()
+          void navigate(`/apps?template-id=${encodeURIComponent(template.id)}`)
+        }}
+      />
+    </Dialog>
   )
 }
 
@@ -524,14 +520,14 @@ function TrendingCard({
 
   return (
     <Link
-      href={href}
+      to={href}
       target={opensInNewTab ? '_blank' : undefined}
       rel={opensInNewTab ? 'noopener noreferrer' : undefined}
       aria-label={card.display_name}
       onClick={() => {
         trackRecommendCardClick(banner, card, page, href)
       }}
-      className={recommendCardClassName}
+      className={focusableRecommendCardClassName}
     >
       <RecommendCardFace card={card} />
     </Link>
@@ -550,7 +546,7 @@ function TrendingRecommendationSlide({
   return (
     <div
       className={cn(
-        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body',
+        'flex h-50 w-full overflow-hidden rounded-2xl bg-background-body',
         isMarketplacePlatform && styles.stackedSlide,
       )}
     >
@@ -558,12 +554,12 @@ function TrendingRecommendationSlide({
       <div
         className={cn(
           styles.recommendVisual,
-          'relative h-[200px] shrink-0 overflow-hidden rounded-xl bg-background-body',
+          'relative h-50 shrink-0 overflow-hidden rounded-xl bg-background-body',
           isMarketplacePlatform && styles.stackedVisual,
         )}
       >
         <img
-          src={background.src}
+          src={background}
           width={1600}
           height={900}
           alt=""
@@ -614,7 +610,7 @@ function BlogBannerSlide({
 
   return (
     <Link
-      href={href}
+      to={href}
       target={opensInNewTab ? '_blank' : undefined}
       rel={opensInNewTab ? 'noopener noreferrer' : undefined}
       onClick={() => {
@@ -625,7 +621,7 @@ function BlogBannerSlide({
         title: banner.content.blog_title,
       })}
       className={cn(
-        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        'flex h-50 w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.stackedSlide,
       )}
     >
@@ -639,14 +635,14 @@ function BlogBannerSlide({
           <div className="flex w-full min-w-0 items-center">
             <p
               className={cn(
-                'max-w-full min-w-0 rounded-sm bg-state-success-hover-alt px-1.5 py-0.5 text-[10px] leading-3 font-semibold tracking-[-0.2px] text-text-success',
+                'max-w-full min-w-0 rounded-sm bg-state-success-hover-alt px-1.5 py-0.5 text-2xs leading-3 font-semibold tracking-[-0.2px] text-text-success',
                 isMarketplacePlatform && styles.blogTag,
               )}
             >
               {banner.title}
             </p>
           </div>
-          <div className="flex min-h-0 w-full max-w-[800px] flex-1 flex-col items-start gap-3">
+          <div className="flex min-h-0 w-full max-w-200 flex-1 flex-col items-start gap-3">
             <h2
               className={cn(
                 'w-full min-w-0 shrink-0 text-xl leading-6 font-semibold tracking-[-0.4px] text-text-primary',
@@ -664,7 +660,7 @@ function BlogBannerSlide({
               {banner.content.subtitle && (
                 <p
                   className={cn(
-                    'w-full min-w-0 shrink-0 text-[15px] leading-[18px] font-normal tracking-[-0.3px] text-text-primary',
+                    'w-full min-w-0 shrink-0 text-[15px] leading-4.5 font-normal tracking-[-0.3px] text-text-primary',
                     isMarketplacePlatform && styles.blogSubtitle,
                   )}
                 >
@@ -705,7 +701,7 @@ function BlogBannerSlide({
           className={cn(
             styles.updatesArt,
             isMarketplacePlatform && styles.stackedVisual,
-            'h-[200px] shrink-0 rounded-2xl object-cover object-left',
+            'h-50 shrink-0 rounded-2xl object-cover object-left',
           )}
         />
       ) : null}
@@ -732,7 +728,7 @@ function ImageBannerSlide({
 
   return (
     <Link
-      href={href}
+      to={href}
       target="_blank"
       rel="noopener noreferrer"
       onClick={() => {
@@ -741,7 +737,7 @@ function ImageBannerSlide({
       }}
       aria-label={banner.content.alt_text || banner.title}
       className={cn(
-        'block h-[200px] w-full overflow-hidden rounded-2xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        'block h-50 w-full overflow-hidden rounded-2xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.imageSlide,
       )}
     >

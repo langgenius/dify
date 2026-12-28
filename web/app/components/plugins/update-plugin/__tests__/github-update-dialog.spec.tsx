@@ -9,7 +9,7 @@ import { PluginCategoryEnum } from '../../types'
 
 vi.mock('../../install-plugin/install-from-github', () => ({
   default: ({ onSuccess }: { onSuccess: () => Promise<void> }) => (
-    <button data-testid="save-plugin-update" onClick={onSuccess}>
+    <button type="button" data-testid="save-plugin-update" onClick={onSuccess}>
       Save plugin update
     </button>
   ),
@@ -26,6 +26,7 @@ function Update({
   return (
     <>
       <button
+        type="button"
         onClick={() =>
           handle.openWithPayload({
             category,

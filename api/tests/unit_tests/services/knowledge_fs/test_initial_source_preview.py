@@ -116,56 +116,6 @@ def _payload(kind: str) -> KnowledgeFSInitialSourcePreviewPayload | KnowledgeFSI
     )
 
 
-def test_preview_lists_online_documents_with_stable_import_identity(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    service = _service(sqlite_session_factory)
-    runtime = FakeDatasourceRuntime(
-        provider_type="online_document",
-        messages=[
-            OnlineDocumentPagesMessage(
-                result=[
-                    OnlineDocumentInfo(
-                        pages=[
-                            OnlineDocumentPage(
-                                last_edited_time="2026-08-10T00:00:00Z",
-                                page_id="page-1",
-                                page_name="Roadmap",
-                                parent_id=None,
-                                type="page",
-                            )
-                        ],
-                        total=1,
-                        workspace_id="workspace-1",
-                        workspace_name="Product",
-                    )
-                ]
-            )
-        ],
-    )
-    with (
-        patch(
-            "services.data_source.provider_service.DatasourceProviderService.get_datasource_credentials",
-            return_value={"token": "secret"},
-        ),
-        patch(
-            "services.knowledge_fs.initial_source_preview.DatasourceManager.get_datasource_runtime",
-            return_value=runtime,
-        ),
-    ):
-        response = service.preview(
-            tenant_id="tenant-1",
-            account=_account(),
-            payload=_payload("online_document"),
-        )
-
-    assert response.kind == "online_document"
-    assert response.documents[0].provider_item_id == '["workspace-1","page-1"]'
-    assert response.documents[0].name == "Roadmap"
-    assert response.files == []
-    assert runtime.runtime.credentials == {"token": "secret"}
-
-
 def test_preview_preserves_github_tree_branch_and_cursor(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -210,12 +160,16 @@ def test_preview_preserves_github_tree_branch_and_cursor(
     ):
         response = service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=payload,
         )
 
     assert runtime.online_document_calls[0]["datasource_parameters"] == payload.parameters
+    assert runtime.runtime.credentials == {"token": "secret"}
+    assert response.kind == "online_document"
+    assert response.files == []
     assert response.next_cursor == "2"
+    assert response.documents[0].name == "src"
     assert response.documents[0].has_children is True
     assert response.documents[0].parent_id == "contents:FFXN/dify"
     assert response.documents[0].provider_item_id == '["github-user-1","dir:FFXN/dify:src"]'
@@ -259,7 +213,7 @@ def test_preview_browses_online_drive_and_preserves_pagination(sqlite_session_fa
     ):
         response = service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=payload,
         )
 
@@ -307,19 +261,22 @@ def test_preview_crawls_a_website_with_exact_declared_parameters(sqlite_session_
     ):
         response = service.preview(
             tenant_id="tenant-1",
-            account=account,
+            account_id=account.id,
             payload=payload,
         )
 
     assert response.kind == "website_crawl"
     assert response.pages[0].source_url == "https://example.com/result"
-    get_credentials.assert_called_once_with(
-        tenant_id="tenant-1",
-        provider="provider",
-        plugin_id="langgenius/provider",
-        credential_id=CREDENTIAL_ID,
-        current_user=account,
-    )
+    get_credentials.assert_called_once()
+    lookup = dict(get_credentials.call_args.kwargs)
+    # The lookup acts for the member; it reads only the member's id.
+    assert lookup.pop("current_user").id == account.id
+    assert lookup == {
+        "tenant_id": "tenant-1",
+        "provider": "provider",
+        "plugin_id": "langgenius/provider",
+        "credential_id": CREDENTIAL_ID,
+    }
     assert runtime.website_crawl_calls == [
         {
             "user_id": "account-1",
@@ -351,7 +308,7 @@ def test_preview_stops_consuming_website_results_after_cancellation(
     ):
         service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=_payload("website_crawl"),
             is_canceled=is_canceled,
         )
@@ -383,7 +340,7 @@ def test_preview_exposes_an_empty_drive_bucket_as_a_browsable_container(
     ):
         response = service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=_payload("online_drive"),
         )
 
@@ -403,7 +360,7 @@ def test_preview_rejects_a_credential_hidden_from_the_account(sqlite_session_fac
     ):
         service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=_payload("online_document"),
         )
 

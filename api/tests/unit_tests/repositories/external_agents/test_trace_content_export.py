@@ -12,7 +12,7 @@ from dify_trace_sdk.testing import RecordingEgress, otlp_attributes, otlp_spans,
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.external_agents.control_adapters import WorkspaceExternalSecretCodec
+from adapters.external_agents.secret_codec import WorkspaceExternalSecretCodec
 from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentInvocation
 from models.external_agent_trace import (
     ExternalAgentDataTombstone,

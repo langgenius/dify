@@ -10,6 +10,7 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -41,7 +42,7 @@ export function ExternalAgentWaitLimit({
   onChange: (changes: Partial<ExternalAgentWorkflowWaitLimit>) => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const titleId = useId()
   const helpId = useId()
   const isRetry = value.on_timeout === 'cancel_and_retry'
@@ -121,6 +122,7 @@ export function ExternalAgentWaitLimit({
               </SelectLabel>
               <SelectTrigger aria-describedby={helpId} className="w-50 shrink-0">
                 <SelectValue />
+                <SelectIcon />
               </SelectTrigger>
             </div>
             <SelectContent className="bg-components-panel-bg-blur backdrop-blur-sm">
@@ -234,7 +236,7 @@ function WaitLimitNumberField({
             onValueChange={changeValue}
           >
             <NumberFieldGroup>
-              <NumberFieldInput aria-labelledby={labelId} className="ps-3 pe-1" />
+              <NumberFieldInput aria-labelledby={labelId} />
               <NumberFieldUnit>{unit}</NumberFieldUnit>
             </NumberFieldGroup>
           </NumberField>

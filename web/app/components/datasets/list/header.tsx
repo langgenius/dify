@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasetAvailabilityFilter } from './availability'
 import { Button } from '@langgenius/dify-ui/button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -104,7 +102,7 @@ const DatasetListHeader = ({
               render={
                 <Button
                   variant="primary"
-                  size="medium"
+                  size="md"
                   className="px-2 shadow-xs"
                   data-step-by-step-tour-target={stepByStepTourCreateMenuTarget}
                 >

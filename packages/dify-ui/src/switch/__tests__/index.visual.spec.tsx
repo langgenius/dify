@@ -55,7 +55,7 @@ describeVisual('switch', {
               <Switch size={size} checked loading aria-label={`${size} loading checked`} />
             </div>
             <div className="flex items-center">
-              <SwitchSkeleton size={size} aria-hidden="true" />
+              <SwitchSkeleton size={size} />
             </div>
           </React.Fragment>
         ))}

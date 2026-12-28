@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasetAvailabilityFilter } from './availability'
 import { cn } from '@langgenius/dify-ui/cn'
 import {

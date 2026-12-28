@@ -16,6 +16,7 @@ from services.agent.composer_candidates import soul_candidates
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.dsl_entities import make_portable_agent_soul
 from services.agent.errors import InvalidComposerConfigError
+from services.agent.tool_validation import ToolCatalog, require_valid_tools, tool_validation_result, validate_tools
 from services.entities.agent_entities import (
     ComposerCandidatesResponse,
     ComposerSavePayload,
@@ -51,12 +52,14 @@ class AgentAppComposer:
         store: AgentAppComposerStore,
         authorize_knowledge: ComposerKnowledgeAuthorization,
         workspace_tools: ComposerWorkspaceTools,
+        tool_catalog: ToolCatalog,
         authorize_publication_bindings: ComposerKnowledgeAuthorization,
     ) -> None:
         """Accept a store that detaches results and integrations callable after it closes its session."""
         self._store = store
         self._authorize_knowledge = authorize_knowledge
         self._workspace_tools = workspace_tools
+        self._tool_catalog = tool_catalog
         self._authorize_publication_bindings = authorize_publication_bindings
 
     def get(self, context: RequestContext, agent_id: str) -> AgentComposerState:
@@ -64,9 +67,16 @@ class AgentAppComposer:
         return self._store.get_composer(tenant_id=context.active_workspace_id, agent_id=agent_id)
 
     def save(self, context: RequestContext, agent_id: str, payload: ComposerSavePayload) -> AgentComposerSaveResult:
-        """Validate the requested normal-draft save before writing the shared draft."""
+        """Save a full draft or incrementally add a candidate in the admitted scope.
+
+        The caller has current edit access. Full saves authorize supplied
+        knowledge and use the expected revision; Add requests mutate only the
+        candidate list. Conflicts and invalid Add requests preserve draft state.
+        """
         if payload.variant != ComposerVariant.AGENT_APP:
             raise ValueError("Agent composer endpoint only accepts agent_app variant")
+        if payload.save_strategy == ComposerSaveStrategy.ADD_CALL_AGENT:
+            return self._add_call_agent(context, agent_id, payload)
         if payload.save_strategy != ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION:
             raise InvalidComposerConfigError(
                 "Agent composer only saves the normal draft. Use the publish endpoint to create a version."
@@ -76,10 +86,56 @@ class AgentAppComposer:
             raise ValueError("agent_soul is required")
         backfill_cli_tool_ids(soul)
         ComposerConfigValidator.validate_draft_save_payload(payload)
+        self._tool_catalog.require_app_access(context.active_workspace_id, soul)
         self._authorize_knowledge(tenant_id=context.active_workspace_id, account_id=context.account_id, soul=soul)
-        validation = composer_validation_findings(payload)
         state = self._store.save_composer(
-            tenant_id=context.active_workspace_id, agent_id=agent_id, account_id=context.account_id, soul=soul
+            tenant_id=context.active_workspace_id,
+            agent_id=agent_id,
+            account_id=context.account_id,
+            soul=soul,
+            expected_config_revision=payload.expected_config_revision,
+        )
+        validation = composer_validation_findings(
+            ComposerSavePayload(
+                variant=ComposerVariant.AGENT_APP,
+                save_strategy=ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION,
+                agent_soul=AgentSoulConfig.model_validate(state.agent_soul),
+            )
+        )
+        return AgentComposerSaveResult(state, validation)
+
+    def _add_call_agent(
+        self, context: RequestContext, agent_id: str, payload: ComposerSavePayload
+    ) -> AgentComposerSaveResult:
+        """Add one explicit target without accepting or writing a full Soul.
+
+        The admitted payload identifies an operation and its read revision.
+        Persistence validates or replays it under the Agent lock. The response
+        always reflects the latest committed draft, including after a removal.
+        """
+        if (
+            payload.candidate_agent_id is None
+            or not payload.idempotency_key
+            or payload.expected_config_revision is None
+        ):
+            raise InvalidComposerConfigError(
+                "Adding a Call agent requires a target, operation key, and config revision."
+            )
+        state = self._store.add_call_agent(
+            tenant_id=context.active_workspace_id,
+            agent_id=agent_id,
+            account_id=context.account_id,
+            candidate_agent_id=str(payload.candidate_agent_id),
+            operation_key=payload.idempotency_key,
+            expected_revision=payload.expected_config_revision,
+            candidate_kind=payload.candidate_kind,
+        )
+        validation = composer_validation_findings(
+            ComposerSavePayload(
+                variant=ComposerVariant.AGENT_APP,
+                save_strategy=ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION,
+                agent_soul=AgentSoulConfig.model_validate(state.agent_soul),
+            )
         )
         return AgentComposerSaveResult(state, validation)
 
@@ -88,8 +144,14 @@ class AgentAppComposer:
         self.get(context, agent_id)
         ComposerConfigValidator.validate_publish_payload(payload)
         if payload.agent_soul is not None:
+            self._tool_catalog.require_app_access(context.active_workspace_id, payload.agent_soul)
             self._validate_datasets(context.active_workspace_id, payload.agent_soul)
-        return {"result": "success", "errors": [], **composer_validation_findings(payload)}
+        issues = (
+            validate_tools(context.active_workspace_id, payload.agent_soul, self._tool_catalog)
+            if payload.agent_soul
+            else []
+        )
+        return {**tool_validation_result(issues), **composer_validation_findings(payload)}
 
     def _validate_datasets(self, tenant_id: str, soul: AgentSoulConfig) -> None:
         """Reject missing or foreign datasets when validating or publishing a configuration."""
@@ -103,7 +165,12 @@ class AgentAppComposer:
                 )
 
     def publish(self, context: RequestContext, agent_id: str, version_note: str | None) -> AgentPublication:
-        """Validate and authorize a detached draft before attempting to publish it atomically."""
+        """Validate and authorize a detached draft before attempting to publish it atomically.
+
+        Persistence rechecks the exact source and direct Call references under
+        the publication lock. Rejected or incomplete delegation checks preserve
+        both the editable draft and all existing published versions.
+        """
         tenant_id = context.active_workspace_id
         source = self._store.prepare_publication(tenant_id=tenant_id, agent_id=agent_id)
         soul = AgentSoulConfig.model_validate(source.soul)
@@ -118,6 +185,8 @@ class AgentAppComposer:
         if not agent_soul_has_model(soul):
             raise AgentPublicationModelMissingError
         self._validate_datasets(tenant_id, soul)
+        self._tool_catalog.require_app_access(tenant_id, soul)
+        require_valid_tools(validate_tools(tenant_id, soul, self._tool_catalog))
         if source.knowledge_app_id is None and soul.knowledge.spaces:
             raise InvalidComposerConfigError(
                 "knowledge_fs_app_required: Agent Knowledge Base access requires an app-backed Agent"

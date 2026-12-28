@@ -1,7 +1,6 @@
 import type { ConditionValueMethodProps } from './condition-value-method'
 import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
 import ConditionCommonVariableSelector from './condition-common-variable-selector'
@@ -27,19 +26,13 @@ const ConditionNumber = ({
   commonVariables,
 }: ConditionNumberProps) => {
   const { t } = useTranslation(['workflowModels'])
-  const handleVariableValueChange = useCallback(
-    (v: ValueSelector) => {
-      onChange(`{{#${v.join('.')}#}}`)
-    },
-    [onChange],
-  )
+  const handleVariableValueChange = (v: ValueSelector) => {
+    onChange(`{{#${v.join('.')}#}}`)
+  }
 
-  const handleCommonVariableValueChange = useCallback(
-    (v: string) => {
-      onChange(`{{${v}}}`)
-    },
-    [onChange],
-  )
+  const handleCommonVariableValueChange = (v: string) => {
+    onChange(`{{${v}}}`)
+  }
 
   return (
     <div className="flex h-8 items-center ps-1 pe-2">

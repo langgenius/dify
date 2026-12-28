@@ -45,6 +45,7 @@ export function TestAgentResults({
   const { status } = run
   const succeeded = status === 'succeeded'
   const failed = status === 'failed' || status === 'error'
+  const running = status === 'running'
   const stopping = status === 'stopping'
   const stopped = status === 'stopped'
   const ended = status === 'ended'
@@ -190,7 +191,8 @@ export function TestAgentResults({
         </TabsPanel>
         <TabsPanel value="tracing" className="space-y-1 pt-2">
           {run.tracing ? (
-            tab === 'tracing' && (
+            tab === 'tracing' &&
+            (run.currentInvocationId !== undefined || running) && (
               <ExternalAgentInvocationTrace invocationId={run.currentInvocationId} />
             )
           ) : (
