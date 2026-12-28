@@ -2239,6 +2239,33 @@ def test_closing_workflow_agent_after_backend_terminal_does_not_cancel() -> None
     assert client.calls == [("stream_closed", client.run_id)]
 
 
+def test_closing_on_final_thinking_update_does_not_cancel_finished_run() -> None:
+    client = CloseTrackingBackendClient()
+    node = _node(agent_backend_client=client)
+    detail = MagicMock()
+    detail.call_id = "call-1"
+    detail.status.value = "succeeded"
+    detail.model_dump.return_value = {"call_id": "call-1"}
+    thinking = MagicMock()
+    # The terminal SSE event forces a final refresh of the delegated call log.
+    thinking.changes.side_effect = lambda *, force: (detail,) if force else ()
+    events = node._consume_event_stream(
+        client.run_id,
+        inputs={},
+        process_data={},
+        metadata={},
+        stream_text=True,
+        thinking=thinking,
+    )
+    try:
+        assert isinstance(next(events), StreamChunkEvent)
+        log_event = next(events)
+        assert isinstance(log_event, AgentLogEvent)
+        assert log_event.message_id == "call-1"
+    finally:
+        events.close()
+    assert client.calls == [("stream_closed", client.run_id)]
+
 
 @pytest.mark.parametrize("stream_text", [True, False])
 def test_agent_node_transport_failure_closes_unfinished_tool_calls(stream_text: bool):

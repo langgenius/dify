@@ -7,7 +7,7 @@ from functools import singledispatchmethod
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, override
 
-from dify_agent.protocol import CancelRunRequest
+from dify_agent.protocol import CancelRunRequest, RunCancelledEvent, RunFailedEvent, RunSucceededEvent
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 
@@ -801,6 +801,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         stream_event_count = 0
         last_event_id: str | None = None
         public_events = None
+        public_event = None
         try:
             public_events = self._agent_backend_client.stream_events(run_id, should_stop=self._is_graph_aborted)
             for public_event in public_events:
@@ -890,6 +891,9 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     public_events.close()
                 except Exception:
                     logger.warning("Failed to close Workflow Agent event stream: run_id=%s", run_id, exc_info=True)
+            # A final thinking update may yield after the backend has already terminated.
+            if isinstance(public_event, RunSucceededEvent | RunFailedEvent | RunCancelledEvent):
+                raise
             try:
                 self._agent_backend_client.cancel_run(
                     run_id,
