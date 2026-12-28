@@ -127,7 +127,18 @@ describe('useToolSelector', () => {
                   reset_on_change: ['source'],
                 },
                 { ...text!, name: 'prompt', default: lines, reset_on_change: ['dependent'] },
-                { ...text!, name: 'automatic', default: 'ignored', reset_on_change: ['source'] },
+                {
+                  ...text!,
+                  name: 'automatic',
+                  default: 'ignored',
+                  show_on: [{ variable: 'dependent', value: '9' }],
+                },
+                {
+                  ...text!,
+                  name: 'hidden',
+                  default: 'original',
+                  show_on: [{ variable: 'dependent', value: '9' }],
+                },
               ],
             },
           ],
@@ -147,7 +158,12 @@ describe('useToolSelector', () => {
     const value = {
       ...toolValue,
       settings: { source: { value: constant(2) } },
-      parameters: { dependent: manual(9), prompt: prompt('edited'), automatic },
+      parameters: {
+        dependent: manual(9),
+        prompt: prompt('edited'),
+        hidden: prompt('draft'),
+        automatic,
+      },
     }
     const { result } = renderHook(() => useToolSelector({ value, onSelect: mockOnSelect }), {
       wrapper: queryClientWrapper,
@@ -157,14 +173,24 @@ describe('useToolSelector', () => {
     expect(mockOnSelect).toHaveBeenCalledExactlyOnceWith({
       ...value,
       settings: { source: { value: constant(3) } },
-      parameters: { dependent: manual(7), prompt: prompt(lines), automatic },
+      parameters: {
+        dependent: manual(7),
+        prompt: prompt(lines),
+        hidden: prompt('original'),
+        automatic,
+      },
     })
 
     act(() => result.current.handleParamsFormChange({ ...value.parameters, dependent: manual(8) }))
     expect(mockOnSelect).toHaveBeenLastCalledWith({
       ...value,
       settings: { source: { value: constant(1) } },
-      parameters: { dependent: manual(8), prompt: prompt(lines), automatic },
+      parameters: {
+        dependent: manual(8),
+        prompt: prompt(lines),
+        hidden: prompt('original'),
+        automatic,
+      },
     })
   })
 

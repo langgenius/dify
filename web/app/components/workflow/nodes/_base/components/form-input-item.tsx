@@ -18,6 +18,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
+import { LoadError } from '@/app/components/base/load-error'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
@@ -150,11 +151,11 @@ const FormInputItem = ({
       { ...request, extra: extraParams, credential_id: currentProvider?.credential_id || '' },
       canFetchOptions && isTrigger,
     ),
-    // This select has no error slot, so the query cache reports a failure.
+    // Trigger errors are reported by the query cache.
     meta: undefined,
   })
   const dynamicOptions = isTrigger ? triggerQuery.data?.options : toolQuery.data
-  const isLoadingOptions = isTrigger ? triggerQuery.isLoading : toolQuery.isFetching
+  const isLoadingOptions = isTrigger ? triggerQuery.isLoading : toolQuery.isLoading
 
   const handleTypeChange = (newType: string) => {
     if (newType === VarKindType.variable) {
@@ -376,7 +377,14 @@ const FormInputItem = ({
           selectedLabel={selectedLabels}
         />
       )}
-      {isDynamicSelect && !isMultipleSelect && (
+      {canFetchToolOptions && toolQuery.isError && (
+        <LoadError
+          variant="inline"
+          isRetrying={toolQuery.isFetching}
+          onRetry={() => void toolQuery.refetch()}
+        />
+      )}
+      {isDynamicSelect && !toolQuery.isLoadingError && !isMultipleSelect && (
         <Select
           value={selectedDynamicOption?.value ?? null}
           disabled={readOnly || isLoadingOptions}
@@ -402,7 +410,7 @@ const FormInputItem = ({
           </SelectContent>
         </Select>
       )}
-      {isDynamicSelect && isMultipleSelect && (
+      {isDynamicSelect && !toolQuery.isLoadingError && isMultipleSelect && (
         <MultiSelectField
           disabled={readOnly || isLoadingOptions}
           isLoading={isLoadingOptions}

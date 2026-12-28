@@ -96,6 +96,7 @@ export function toolDynamicOptionsQueryOptions(
     // Watched values invalidate the options locally, without sending them to the plugin.
     queryKey: watchedValues ? [...key, watchedValues] : key,
     select: selectDynamicOptions,
+    meta: { errorToast: false },
     retry: false,
   })
 }

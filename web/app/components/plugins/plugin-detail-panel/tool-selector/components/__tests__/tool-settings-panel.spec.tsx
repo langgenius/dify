@@ -1,11 +1,12 @@
 import type { ReactElement } from 'react'
 import type { ToolFormSchema } from '@/app/components/tools/utils/to-form-schema'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { selectToolProvider } from '@/app/components/tools/utils/query-select'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -13,8 +14,21 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
+import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { ToolSettingsPanel } from '../tool-settings-panel'
+
+const fetchOptions = vi.hoisted(() => vi.fn())
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.parameters.dynamicOptions.get': (input) => fetchOptions(input),
+    }),
+  }
+})
 
 const createSchema = (overrides: Partial<ToolFormSchema> = {}): ToolFormSchema => ({
   name: 'api_key',
@@ -134,6 +148,50 @@ describe('ToolSettingsPanel', () => {
     expect(screen.queryByText('saved-key')).not.toBeInTheDocument()
     await user.keyboard('{ArrowLeft}{Enter}')
     expect(screen.getByRole('textbox')).toHaveTextContent('saved-key')
+  })
+
+  it('loads options for the selected account and switches queries when authorization changes', async () => {
+    const provider = selectToolProvider(
+      createToolProviderFixture({
+        name: 'test-provider',
+        plugin_id: 'test/plugin',
+        is_team_authorization: true,
+        tools: [
+          {
+            name: 'test-tool',
+            author: 'Dify',
+            label: { en_US: 'Test' },
+            description: { en_US: 'Test' },
+            parameters: [],
+          },
+        ],
+      }),
+    )
+    const schema = createSchema({
+      type: FormTypeEnum.dynamicSelect,
+      variable: 'choice',
+      name: 'choice',
+    })
+    const panel = (credential_id: string) => (
+      <ToolSettingsPanel
+        {...baseProps}
+        currentProvider={provider}
+        currentTool={provider.tools[0]}
+        value={{ ...baseProps.value, credential_id }}
+        settingsFormSchemas={[schema]}
+        settingsValue={{ choice: { type: VarKindType.constant, value: 'saved' } }}
+      />
+    )
+    fetchOptions.mockImplementation(({ query }) =>
+      Promise.resolve({
+        options: [{ value: 'saved', label: { en_US: query.credential_id ?? 'workspace default' } }],
+      }),
+    )
+    const { rerender } = renderPanel(panel('account-2'))
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent('account-2'))
+    rerender(panel('account-3'))
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent('account-3'))
+    expect(fetchOptions).toHaveBeenCalledTimes(2)
   })
 
   it('renders a settings-only real form without an orphaned tab panel', () => {

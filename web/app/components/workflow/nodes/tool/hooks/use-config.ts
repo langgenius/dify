@@ -5,6 +5,7 @@ import { capitalize } from 'es-toolkit/string'
 import { produce } from 'immer'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { isToolSettingShowOnSatisfied } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
 import { CollectionType } from '@/app/components/tools/types'
 import { applyToolConfigChange } from '@/app/components/tools/utils/reset-on-change'
 import {
@@ -94,7 +95,7 @@ const useConfig = (id: string, payload: ToolNodeType) => {
       formSchemas,
       { settings: toolSettingValue as ResourceVarInputs, parameters: tool_parameters },
       change,
-      resetToolSettingFieldValue,
+      { isVisible: isToolSettingShowOnSatisfied, reset: resetToolSettingFieldValue },
     )
     const settingsChanged = next.settings !== toolSettingValue
     if (settingsChanged) setNotSetDefaultValue(true)

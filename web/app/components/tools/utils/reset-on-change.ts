@@ -1,106 +1,68 @@
 import type { ToolFormSchema } from './to-form-schema'
+import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import equal from 'fast-deep-equal'
-
-type ResettableSchema = {
-  variable: string
-  reset_on_change?: string[]
-}
-
-type ApplyResetOnChangeOptions<
-  Schema extends ResettableSchema,
-  Value extends Record<string, unknown>,
-> = {
-  schemas: Schema[]
-  previousValue: Value
-  nextValue: Value
-  getResetValue: (schema: Schema) => unknown
-}
-
-const getChangedVariables = (
-  previousValue: Record<string, unknown>,
-  nextValue: Record<string, unknown>,
-) => {
-  const variables = new Set([...Object.keys(previousValue), ...Object.keys(nextValue)])
-  return new Set(
-    [...variables].filter((variable) => !equal(previousValue[variable], nextValue[variable])),
-  )
-}
-
-export const applyResetOnChange = <
-  Schema extends ResettableSchema,
-  Value extends Record<string, unknown>,
->({
-  schemas,
-  previousValue,
-  nextValue,
-  getResetValue,
-}: ApplyResetOnChangeOptions<Schema, Value>): Value => {
-  const changedVariables = getChangedVariables(previousValue, nextValue)
-  if (!changedVariables.size) return nextValue
-
-  const directlyChangedVariables = new Set(changedVariables)
-  const resetVariables = new Set<string>()
-  let result: Record<string, unknown> = nextValue
-  let hasPendingDependencies = true
-
-  while (hasPendingDependencies) {
-    hasPendingDependencies = false
-
-    schemas.forEach((schema) => {
-      const resetOnChange = schema.reset_on_change ?? []
-      if (
-        !resetOnChange.length ||
-        directlyChangedVariables.has(schema.variable) ||
-        resetVariables.has(schema.variable) ||
-        !resetOnChange.some((variable) => changedVariables.has(variable))
-      )
-        return
-
-      resetVariables.add(schema.variable)
-      const resetValue = getResetValue(schema)
-      if (equal(result[schema.variable], resetValue)) return
-
-      if (result === nextValue) result = { ...nextValue }
-      result[schema.variable] = resetValue
-      changedVariables.add(schema.variable)
-      hasPendingDependencies = true
-    })
-  }
-
-  return result as Value
-}
+import { isToolSettingShowOnSatisfied } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
+import { resetToolSettingFieldValue } from './to-form-schema'
 
 type ToolConfig<T> = {
-  settings: Record<string, T>
+  settings: ResourceVarInputs
   parameters: Record<string, T>
 }
 
-// Dependencies can cross sections in either direction. Resolve the whole graph once,
-// then update only the entries that reset, preserving the other section when untouched.
+type ParameterRules<T> = {
+  isVisible: (conditions: ToolFormSchema['show_on'], values: Record<string, T>) => boolean
+  reset: (schema: ToolFormSchema, previous?: T) => T
+}
+
+function changedKeys<T>(previous: Record<string, T>, next: Record<string, T>) {
+  if (previous === next) return []
+  const keys = new Set([...Object.keys(previous), ...Object.keys(next)])
+  return [...keys].filter((key) => !equal(previous[key], next[key]))
+}
+
+// Visibility is local to a form. Reset dependencies span the whole configuration.
 export function applyToolConfigChange<T>(
   schemas: ToolFormSchema[],
   previous: ToolConfig<T>,
   change: Partial<ToolConfig<T>>,
-  getResetValue: (schema: ToolFormSchema) => T,
+  parameterRules: ParameterRules<T>,
 ): ToolConfig<T> {
   const next = { ...previous, ...change }
-  if (!schemas.some((schema) => schema.reset_on_change.length)) return next
+  if (!schemas.some((schema) => schema.reset_on_change.length || schema.show_on.length)) return next
 
-  const nextValue = { ...next.settings, ...next.parameters }
-  const result = applyResetOnChange({
-    schemas,
-    previousValue: { ...previous.settings, ...previous.parameters },
-    nextValue,
-    getResetValue,
-  })
-  if (result === nextValue) return next
+  const changed = new Set([
+    ...changedKeys(previous.settings, next.settings),
+    ...changedKeys(previous.parameters, next.parameters),
+  ])
+  const isVisible = (schema: ToolFormSchema, config: ToolConfig<T>) =>
+    schema.form === 'llm'
+      ? parameterRules.isVisible(schema.show_on, config.parameters)
+      : isToolSettingShowOnSatisfied(schema.show_on, config.settings)
 
-  const updated: Partial<ToolConfig<T>> = {}
-  for (const { variable, form } of schemas) {
-    if (result[variable] === nextValue[variable]) continue
-    const section = form === 'llm' ? 'parameters' : 'settings'
-    const entries = (updated[section] ??= { ...next[section] })
-    entries[variable] = result[variable]!
+  // Each round reads one snapshot. A field already edited or reset cannot be
+  // overwritten by a later dependency, even when a visibility change closes a cycle.
+  while (changed.size) {
+    const pending = schemas.filter(
+      (schema) =>
+        !changed.has(schema.variable) &&
+        (schema.reset_on_change.some((key) => changed.has(key)) ||
+          (schema.show_on.length && isVisible(schema, previous) && !isVisible(schema, next))),
+    )
+    const before = changed.size
+    for (const schema of pending) {
+      const key = schema.variable
+      if (schema.form === 'llm') {
+        const reset = parameterRules.reset(schema, previous.parameters[key])
+        if (equal(reset, next.parameters[key])) continue
+        next.parameters = { ...next.parameters, [key]: reset }
+      } else {
+        const reset = resetToolSettingFieldValue(schema)
+        if (equal(reset, next.settings[key])) continue
+        next.settings = { ...next.settings, [key]: reset }
+      }
+      changed.add(key)
+    }
+    if (changed.size === before) break
   }
-  return { ...next, ...updated }
+  return next
 }

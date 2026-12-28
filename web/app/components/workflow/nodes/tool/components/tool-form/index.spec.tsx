@@ -68,7 +68,7 @@ describe('ToolForm show_on visibility', () => {
     expect(document.querySelector('[data-testid="tool-field-extra"]')).not.toBeNull()
   })
 
-  it('should reset hidden dependent fields to schema defaults when conditions flip off', () => {
+  it('hides fields without writing a second snapshot when conditions flip off', () => {
     const onChange = vi.fn()
     const schema: CredentialFormSchema[] = [
       textSchema({ name: 'mode', variable: 'mode', default: 'free' }),
@@ -107,11 +107,7 @@ describe('ToolForm show_on visibility', () => {
       />,
     )
 
-    expect(onChange).toHaveBeenCalled()
-    const patched = onChange.mock.calls.at(-1)?.[0] as ResourceVarInputs
-    expect(patched.extra).toEqual({
-      type: VarKindType.mixed,
-      value: 'reset-default',
-    })
+    expect(document.querySelector('[data-testid="tool-field-extra"]')).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
   })
 })

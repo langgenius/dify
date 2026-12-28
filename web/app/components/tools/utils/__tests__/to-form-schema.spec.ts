@@ -80,6 +80,7 @@ describe('to-form-schema utilities', () => {
       const result = toolParametersToFormSchemas(params)
       expect(result).toHaveLength(1)
       expect(result[0]!.variable).toBe('input_text')
+      expect(result[0]!.options).toBeUndefined()
       expect(result[0]!.type).toBe('text-input')
       expect(result[0]!._type).toBe('string')
       expect(result[0]!.show_on).toEqual([])
@@ -108,24 +109,6 @@ describe('to-form-schema utilities', () => {
       expect(result[0]!.options).toHaveLength(2)
       expect(result[0]!.options![0]!.show_on).toEqual([])
       expect(result[0]!.options![1]!.show_on).toEqual([])
-    })
-
-    it('handles parameters without options', () => {
-      const params: ToolParameter[] = [
-        {
-          name: 'flag',
-          label: { en_US: 'Flag', zh_Hans: '标记' },
-          human_description: { en_US: 'Enable', zh_Hans: '启用' },
-          type: 'boolean',
-          form: 'form',
-          llm_description: '',
-          required: false,
-          multiple: false,
-          default: 'false',
-        },
-      ]
-      const result = toolParametersToFormSchemas(params)
-      expect(result[0]!.options).toBeUndefined()
     })
 
     it('preserves reset dependencies and defaults missing metadata to an empty list', () => {

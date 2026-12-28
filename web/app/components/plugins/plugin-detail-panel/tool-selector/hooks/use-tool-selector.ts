@@ -12,7 +12,6 @@ import {
   generateFormValue,
   getPlainValue,
   getStructureValue,
-  resetToolSettingFieldValue,
   toolParametersToFormSchemas,
 } from '@/app/components/tools/utils/to-form-schema'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
@@ -20,6 +19,7 @@ import { consoleQuery } from '@/service/console'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { resetReasoningConfigEntry } from '../components/reasoning-config-form.helpers'
+import { isReasoningConfigShowOnSatisfied } from '../utils/show-on'
 import { usePluginInstalledCheck } from './use-plugin-installed-check'
 
 export type TabType = 'settings' | 'params'
@@ -202,14 +202,11 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
   }) => {
     if (!value) return
     const parameters = (value.parameters ?? {}) as ReasoningConfigValue
-    const next = applyToolConfigChange<unknown>(
+    const next = applyToolConfigChange(
       [...settingsFormSchemas, ...paramsFormSchemas],
       { settings: settingsValue, parameters },
       change,
-      (schema) =>
-        schema.form === 'llm'
-          ? resetReasoningConfigEntry(schema, parameters[schema.variable])
-          : resetToolSettingFieldValue(schema),
+      { isVisible: isReasoningConfigShowOnSatisfied, reset: resetReasoningConfigEntry },
     )
     onSelect({
       ...value,

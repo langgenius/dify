@@ -110,6 +110,7 @@ const renderForm = (props: Partial<Props> = {}, { reportErrors = false } = {}) =
   return {
     ...renderWorkflowFlowComponent(<Form />, { queryClient, nodes: [], edges: [] }),
     onChange,
+    queryClient,
   }
 }
 
@@ -191,20 +192,56 @@ describe('FormInputItem selections', () => {
     expect(screen.getByRole('combobox')).toHaveTextContent('remote')
   })
 
-  it('finishes loading without changing the saved value when options fail to load', async () => {
+  it('keeps the loaded select focused while its options refresh', async () => {
+    const refresh = createDeferred<{ options: FormOption[] }>()
+    mockDynamicOptions
+      .mockResolvedValueOnce({ options: [createOption('saved')] })
+      .mockReturnValueOnce(refresh.promise)
+    const { queryClient } = renderForm({
+      schema: createSchema({ type: FormTypeEnum.dynamicSelect }),
+      currentProvider: provider,
+      currentTool: tool,
+      providerType: PluginCategoryEnum.tool,
+      value: { field: { type: VarKindType.constant, value: 'saved' } },
+    })
+    const select = screen.getByRole('combobox')
+    await waitFor(() => expect(select).toHaveTextContent('saved'))
+    select.focus()
+    act(() => {
+      void queryClient.invalidateQueries({
+        queryKey: consoleQuery.workspaces.current.plugin.parameters.dynamicOptions.get.key(),
+      })
+    })
+    await waitFor(() => expect(mockDynamicOptions).toHaveBeenCalledTimes(2))
+    expect(select).toBeEnabled()
+    expect(select).toHaveFocus()
+    await act(async () =>
+      refresh.resolve({
+        options: [{ ...createOption('saved'), label: { en_US: 'Refreshed', zh_Hans: '已刷新' } }],
+      }),
+    )
+    await waitFor(() => expect(select).toHaveTextContent('Refreshed'))
+    expect(select).toHaveFocus()
+  })
+
+  it('shows a failed tool options load and retries without editing the saved value', async () => {
     const user = userEvent.setup()
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    mockDynamicOptions.mockRejectedValue(new Error('network'))
+    mockDynamicOptions
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ options: [createOption('saved')] })
     const { onChange } = renderForm({
       schema: createSchema({ type: FormTypeEnum.dynamicSelect }),
       currentProvider: provider,
       currentTool: tool,
       providerType: PluginCategoryEnum.tool,
+      value: { field: { type: VarKindType.constant, value: 'saved' } },
     })
 
-    await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
-    await user.click(screen.getByRole('combobox'))
-    expect(screen.queryByRole('option')).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent('saved'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(mockDynamicOptions).toHaveBeenCalledTimes(2)
     expect(onChange).not.toHaveBeenCalled()
   })
 

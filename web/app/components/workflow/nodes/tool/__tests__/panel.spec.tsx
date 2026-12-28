@@ -171,6 +171,45 @@ describe('ToolPanel', () => {
     expect(data().tool_parameters).toEqual({ count: constant(7) })
   })
 
+  it.each([
+    { scope: 'inputs only', hideSize: false },
+    { scope: 'both sections', hideSize: true },
+  ])(
+    'preserves the edited setting when a dependency cycle hides fields in $scope',
+    async ({ hideSize }) => {
+      const user = userEvent.setup()
+      const tool = createTool()
+      tool.parameters = [
+        {
+          ...countParameter,
+          name: 'hiddenInput',
+          default: '6',
+          show_on: [{ variable: 'count', value: '9' }],
+        },
+        { ...countParameter, default: '7', reset_on_change: ['limit'] },
+        { ...limitParameter, default: '1', reset_on_change: ['hiddenInput'] },
+        { ...sizeParameter, show_on: hideSize ? [{ variable: 'limit', value: '2' }] : [] },
+      ]
+      const { data } = renderPanel({
+        tool,
+        nodeData: {
+          tool_parameters: { count: constant(9), hiddenInput: constant(10) },
+          tool_configurations: { limit: constant(2), size: constant(8) },
+        },
+      })
+      const limit = screen.getByRole<HTMLInputElement>('textbox', { name: 'limit' })
+      await user.click(limit)
+      limit.select()
+      await user.paste('3')
+      expect(limit).toHaveValue('3')
+      expect(data().tool_configurations).toEqual({
+        limit: constant(3),
+        size: constant(hideSize ? 4 : 8),
+      })
+      expect(data().tool_parameters).toEqual({ count: constant(7), hiddenInput: constant(6) })
+    },
+  )
+
   it('hides editable forms when authorization is required and keeps output variables visible', async () => {
     const user = userEvent.setup()
     renderPanel({ authorized: false })

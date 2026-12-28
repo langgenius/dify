@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useEffect, useId, useRef } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -38,7 +38,6 @@ import {
   getFieldFlags,
   getFieldTitle,
   mergeReasoningValue,
-  resetReasoningConfigEntry,
   resolveTargetVarType,
   updateInputAutoState,
   updateReasoningValue,
@@ -82,27 +81,6 @@ export function ReasoningConfigForm({
   const language = useLanguage()
 
   const visibleSchemas = schemas.filter((s) => isReasoningConfigShowOnSatisfied(s.show_on, value))
-
-  const schemasVarsKey = schemas.map((s) => s.variable).join('\0')
-  const previousVisibilityRef = useRef<{ schemaKey: string; visible: Set<string> } | null>(null)
-
-  useEffect(() => {
-    const currentVisible = new Set(visibleSchemas.map((s) => s.variable))
-    const previous = previousVisibilityRef.current
-    previousVisibilityRef.current = { schemaKey: schemasVarsKey, visible: currentVisible }
-    if (!previous || previous.schemaKey !== schemasVarsKey) return
-    let patch: ReasoningConfigValue | null = null
-    for (const s of schemas) {
-      const variable = s.variable
-      const wasVisible = previous.visible.has(variable)
-      const nowVisible = currentVisible.has(variable)
-      if (wasVisible && !nowVisible) {
-        patch ??= { ...value }
-        patch[variable] = resetReasoningConfigEntry(s, value[variable])
-      }
-    }
-    if (patch) onChange(patch)
-  }, [visibleSchemas, schemas, schemasVarsKey, value, onChange])
 
   const handleAutomatic = (key: string, val: boolean, type: string) => {
     onChange(updateInputAutoState(value, key, val, type))

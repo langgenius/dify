@@ -85,6 +85,7 @@ export function ToolSettingsPanel({
         siblingValues={value?.parameters}
         currentProvider={currentProvider}
         currentTool={currentTool}
+        extraParams={value?.credential_id ? { credential_id: value.credential_id } : undefined}
         onChange={onSettingsFormChange}
       />
     </div>
