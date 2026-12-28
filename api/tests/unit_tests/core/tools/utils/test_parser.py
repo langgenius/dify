@@ -6,6 +6,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 from flask import Flask
+from pydantic import ValidationError
 from yaml import YAMLError
 
 from core.tools.entities.tool_bundle import ApiToolBundle
@@ -240,6 +241,44 @@ def test_recursive_schema_preserves_sibling_type() -> None:
 
     assert bundle.parameters
     assert bundle.parameters[0].type == ToolParameter.ToolParameterType.BOOLEAN
+
+
+def test_boolean_schema_in_all_of_leaves_the_parameter_type_intact() -> None:
+    schema = {"allOf": [True, {"$ref": "#/components/schemas/Values"}]}
+    bundle = _parse_operation(
+        {"parameters": [{"name": "values", "in": "query", "schema": schema}]},
+        {"Values": {"type": "array", "items": False}},
+    )
+
+    assert bundle.parameters
+    assert bundle.parameters[0].type == ToolParameter.ToolParameterType.ARRAY
+
+
+def test_referenced_schema_preserves_explicit_null_and_extension_keywords() -> None:
+    field = {"$ref": "#/components/schemas/Limit", "default": None, "x-unit": "pages"}
+    limit = {"type": ["integer", "null"], "default": 5, "minimum": 0, "x-unit": "rows"}
+    bundle = _parse_operation({"parameters": [{"name": "limit", "in": "query", "schema": field}]}, {"Limit": limit})
+
+    assert bundle.parameters
+    assert bundle.parameters[0].type == ToolParameter.ToolParameterType.NUMBER
+    assert bundle.parameters[0].default is None
+    assert bundle.openapi["parameters"][0]["schema"] == {**limit, "default": None, "x-unit": "pages"}
+
+
+@pytest.mark.parametrize(
+    ("schema", "field"),
+    [
+        ({"$ref": ["#/components/schemas/Limit"]}, r"\$ref"),
+        ({"allOf": [{"required": "count"}]}, "required"),
+        ({"properties": {"uploads": {"type": "array", "items": {"format": ["binary"]}}}}, "format"),
+    ],
+)
+def test_invalid_referenced_input_schema_fails_at_import(schema: dict[str, object], field: str) -> None:
+    body = {"$ref": "#/components/schemas/Order"}
+    operation = {"requestBody": {"content": {"application/json": {"schema": body}}}}
+
+    with pytest.raises(ValidationError, match=field):
+        _parse_operation(operation, {"Order": schema})
 
 
 def test_parse_openapi_to_tool_bundle_default_value_type_casting(app: Flask) -> None:

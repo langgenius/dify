@@ -8,6 +8,7 @@ from typing import Any, TypedDict
 from urllib.parse import unquote
 
 from flask import has_request_context, request
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 from yaml import YAMLError, safe_load
 
 from core.helper import ssrf_proxy
@@ -31,59 +32,107 @@ class OpenAPISpecDict(TypedDict):
     components: dict[str, Any]
 
 
-def _resolve_openapi_schema(openapi: Mapping[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
-    """Flatten one schema level for tool extraction without modifying shared components.
+class _InputSchema(BaseModel):
+    """Validate the Schema Object keywords used by tools, preserving other keywords for runtime.
 
-    Local siblings take precedence over referenced and allOf defaults. Visit each
-    mapping once so cycles and repeated branches cannot expand indefinitely.
-    Missing and external references are left alone, never fetched.
+    A missing attribute contributes no override. In particular, an explicit null
+    default is distinct from a missing default.
     """
-    result: dict[str, Any] = {}
-    required: dict[str, None] = {}
-    pending = [schema]
-    seen: set[int] = set()
-    while pending:
-        part = pending.pop()
-        if isinstance(part, dict) and id(part) not in seen:
-            seen.add(id(part))
-            if isinstance(branches := part.get("allOf"), list):
-                pending.extend(reversed(branches))
-            ref = part.get("$ref")
-            if isinstance(ref, str) and ref.startswith("#/"):
-                target: Any = openapi
-                for token in unquote(ref[2:]).split("/"):
-                    key = token.replace("~1", "/").replace("~0", "~")
-                    target = target.get(key) if isinstance(target, Mapping) else None
-                if isinstance(target, dict):
+
+    model_config = ConfigDict(extra="allow", strict=True, hide_input_in_errors=True)
+
+    ref: str | None = Field(default=None, alias="$ref")
+    all_of: list["_InputSchema"] = Field(default_factory=list, alias="allOf")
+    properties: dict[str, "_InputSchema"] | None = None
+    required: list[str] = Field(default_factory=list)
+    type: str | list[str] | None = None
+    items: "_InputSchema | None" = None
+    format: str | None = None
+    description: str | None = None
+    default: JsonValue = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_boolean_schema(cls, value: object) -> object:
+        """Express OpenAPI 3.1 boolean schemas as equivalent objects for the tool runtime."""
+        if isinstance(value, bool):
+            return {} if value else {"not": {}}
+        return value
+
+
+class _SchemaResolver:
+    def __init__(self, document: Mapping[str, object]) -> None:
+        """Keep validated reference targets local to one import. Never modify the document."""
+        self._document = document
+        self._targets: dict[str, _InputSchema] = {}
+
+    def _lookup(self, ref: str) -> _InputSchema | None:
+        """Validate a local JSON pointer target on first use. Missing and external references stay unresolved."""
+        if not ref.startswith("#/"):
+            return None
+        if ref not in self._targets:
+            target: object = self._document
+            for token in unquote(ref[2:]).split("/"):
+                key = token.replace("~1", "/").replace("~0", "~")
+                if not isinstance(target, Mapping) or key not in target:
+                    return None
+                target = target[key]
+            self._targets[ref] = _InputSchema.model_validate(target)
+        return self._targets[ref]
+
+    def resolve(self, schema: _InputSchema) -> _InputSchema:
+        """Flatten one level without mutating shared nodes. Local keywords precede references and allOf.
+
+        Follow each reference once per field so cycles terminate and long chains need no recursion.
+        """
+        if schema.ref is None and not schema.all_of:
+            return schema.model_copy()
+
+        result = _InputSchema()
+        required: dict[str, None] = {}
+        pending = [schema]
+        seen: set[str] = set()
+        while pending:
+            part = pending.pop()
+            pending.extend(reversed(part.all_of))
+            if part.ref is not None and part.ref not in seen:
+                seen.add(part.ref)
+                target = self._lookup(part.ref)
+                if target is not None:
                     pending.append(target)
-                else:
-                    result.setdefault("$ref", ref)
-            elif ref is not None:
-                result.setdefault("$ref", ref)
+                elif result.ref is None:
+                    result.ref = part.ref
 
-            for name, value in part.items():
-                if name == "properties" and isinstance(value, dict):
-                    properties = result.setdefault(name, {})
-                    for field, definition in value.items():
-                        properties.setdefault(field, definition)
-                elif name == "required" and isinstance(value, list):
-                    required.update(dict.fromkeys(value))
-                elif name not in {"$ref", "allOf"}:
-                    result.setdefault(name, value)
-    if required:
-        result["required"] = list(required)
-    return result
+            if part.properties is not None:
+                if result.properties is None:
+                    result.properties = {}
+                for name, field in part.properties.items():
+                    result.properties.setdefault(name, field)
+            required.update(dict.fromkeys(part.required))
+            if result.type is None and part.type is not None:
+                result.type = part.type
+            if result.items is None and part.items is not None:
+                result.items = part.items
+            if result.format is None and part.format is not None:
+                result.format = part.format
+            if result.description is None and part.description is not None:
+                result.description = part.description
+            if "default" not in result.model_fields_set and "default" in part.model_fields_set:
+                result.default = part.default
+            if result.model_extra is not None and part.model_extra:
+                for key, value in part.model_extra.items():
+                    result.model_extra.setdefault(key, value)
 
+        if required:
+            result.required = list(required)
+        return result
 
-def _resolve_field_schema(openapi: Mapping[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
-    """Return the field and its immediate array item schema used for file detection.
-
-    Nested object graphs stay unexpanded, even for self-referential inputs.
-    """
-    field = _resolve_openapi_schema(openapi, schema)
-    if isinstance(items := field.get("items"), dict):
-        field["items"] = _resolve_openapi_schema(openapi, items)
-    return field
+    def resolve_field(self, schema: _InputSchema) -> _InputSchema:
+        """Resolve a tool field and its immediate items for file detection. Leave nested object references intact."""
+        field = self.resolve(schema)
+        if field.items is not None:
+            field.items = self.resolve(field.items)
+        return field
 
 
 class ApiBasedToolSchemaParser:
@@ -95,7 +144,8 @@ class ApiBasedToolSchemaParser:
 
         Resolve input schemas on operation copies so shared components stay
         unchanged. Update the supplied metadata and warnings as before.
-        Raise ToolProviderNotFoundError when no server is declared.
+        Raise ToolProviderNotFoundError for a missing server and ValidationError
+        for malformed input schemas used by an operation.
         """
         warning = warning if warning is not None else {}
         extra_info = extra_info if extra_info is not None else {}
@@ -128,6 +178,7 @@ class ApiBasedToolSchemaParser:
                     )
 
         # get all parameters
+        resolver = _SchemaResolver(openapi)
         bundles = []
         for interface in interfaces:
             # convert parameters
@@ -142,14 +193,12 @@ class ApiBasedToolSchemaParser:
                         parameter = dict(root)
                         interface["operation"]["parameters"][i] = parameter
                     if "schema" in parameter:
-                        parameter["schema"] = _resolve_field_schema(openapi, parameter["schema"])
+                        field = resolver.resolve_field(_InputSchema.model_validate(parameter["schema"]))
+                        parameter["schema"] = field.model_dump(by_alias=True, exclude_unset=True)
+                    else:
+                        field = _InputSchema()
 
-                    # Handle complex type defaults that are not supported by PluginParameter
-                    default_value = None
-                    if "schema" in parameter and "default" in parameter["schema"]:
-                        default_value = ApiBasedToolSchemaParser._sanitize_default_value(parameter["schema"]["default"])
-
-                    description = parameter.get("description", parameter.get("schema", {}).get("description"))
+                    description = parameter.get("description", field.description)
                     tool_parameter = ToolParameter(
                         name=parameter["name"],
                         label=I18nObject(en_US=parameter["name"], zh_Hans=parameter["name"]),
@@ -158,7 +207,7 @@ class ApiBasedToolSchemaParser:
                         required=parameter.get("required", False),
                         form=ToolParameter.ToolParameterForm.LLM,
                         llm_description=description,
-                        default=default_value,
+                        default=ApiBasedToolSchemaParser._sanitize_default_value(field.default),
                         placeholder=I18nObject(en_US=description or "", zh_Hans=description or ""),
                     )
 
@@ -175,38 +224,27 @@ class ApiBasedToolSchemaParser:
                 if "content" in request_body:
                     for content in request_body["content"].values():
                         if "schema" in content:
-                            body_schema = _resolve_openapi_schema(openapi, content["schema"])
-                            if "properties" in body_schema:
-                                body_schema["properties"] = {
-                                    name: _resolve_field_schema(openapi, field)
-                                    for name, field in body_schema["properties"].items()
+                            body = resolver.resolve(_InputSchema.model_validate(content["schema"]))
+                            if body.properties:
+                                body.properties = {
+                                    name: resolver.resolve_field(prop) for name, prop in body.properties.items()
                                 }
+                            body_schema = body.model_dump(by_alias=True, exclude_unset=True)
                             content["schema"] = body_schema
-                            required = body_schema.get("required", [])
-                            properties = body_schema.get("properties", {})
-                            for name, property in properties.items():
-                                # Handle complex type defaults that are not supported by PluginParameter
-                                default_value = ApiBasedToolSchemaParser._sanitize_default_value(
-                                    property.get("default", None)
-                                )
-
+                            for name, prop in (body.properties or {}).items():
+                                description = prop.description or ""
                                 tool = ToolParameter(
                                     name=name,
                                     label=I18nObject(en_US=name, zh_Hans=name),
-                                    human_description=I18nObject(
-                                        en_US=property.get("description", ""), zh_Hans=property.get("description", "")
-                                    ),
+                                    human_description=I18nObject(en_US=description, zh_Hans=description),
                                     type=ToolParameter.ToolParameterType.STRING,
-                                    required=name in required,
+                                    required=name in body.required,
                                     form=ToolParameter.ToolParameterForm.LLM,
-                                    llm_description=property.get("description", ""),
-                                    default=default_value,
-                                    placeholder=I18nObject(
-                                        en_US=property.get("description", ""), zh_Hans=property.get("description", "")
-                                    ),
+                                    llm_description=description,
+                                    default=ApiBasedToolSchemaParser._sanitize_default_value(prop.default),
+                                    placeholder=I18nObject(en_US=description, zh_Hans=description),
                                 )
-                                # check if there is a type
-                                typ = ApiBasedToolSchemaParser._get_tool_parameter_type(property)
+                                typ = ApiBasedToolSchemaParser._get_tool_parameter_type(body_schema["properties"][name])
                                 if typ:
                                     tool.type = typ
 
