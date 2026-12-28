@@ -1,21 +1,31 @@
-import type { IOtherOptions } from '@/service/base'
+import type { StreamCallbacks } from '@/service/event-stream'
+import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import type { SnippetDraftRunPayload } from '@/types/snippet'
-import type { VersionHistory } from '@/types/workflow'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { produce } from 'immer'
-import { useCallback, useRef } from 'react'
+import { useAtomValue } from 'jotai'
+import { useRef } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
+import { snippetIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
 import { useWorkflowRunEvent } from '@/app/components/workflow/hooks/use-workflow-run-event/use-workflow-run-event'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { ssePost } from '@/service/base'
-import { useInvalidAllLastRun, useInvalidateWorkflowRunHistory } from '@/service/use-workflow'
-import { stopWorkflowRun } from '@/service/workflow'
-import { FlowType } from '@/types/common'
+import {
+  toGraphEdges,
+  toGraphNodes,
+  toStoredViewport,
+} from '@/app/components/workflow/utils/published-workflow'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { streamEvents } from '@/service/event-stream'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { lastRunQueryKey, workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
 import { useNodesSyncDraft } from './use-nodes-sync-draft'
 
-export const useSnippetRun = (snippetId: string) => {
+export const useSnippetRun = () => {
+  const resource = useAtomValue(snippetIdentityAtom)
+  const { snippetId } = resource
   const store = useStoreApi()
   const workflowStore = useWorkflowStore()
   const reactflow = useReactFlow()
@@ -42,7 +52,7 @@ export const useSnippetRun = (snippetId: string) => {
 
   const abortControllerRef = useRef<AbortController | null>(null)
 
-  const handleBackupDraft = useCallback(() => {
+  const handleBackupDraft = () => {
     const { getNodes, edges } = store.getState()
     const { getViewport } = reactflow
     const { backupDraft, setBackupDraft } = workflowStore.getState()
@@ -56,9 +66,9 @@ export const useSnippetRun = (snippetId: string) => {
       })
       doSyncWorkflowDraft()
     }
-  }, [doSyncWorkflowDraft, reactflow, store, workflowStore])
+  }
 
-  const handleLoadBackupDraft = useCallback(() => {
+  const handleLoadBackupDraft = () => {
     const { backupDraft, setBackupDraft, setEnvironmentVariables } = workflowStore.getState()
 
     if (backupDraft) {
@@ -71,230 +81,200 @@ export const useSnippetRun = (snippetId: string) => {
       setEnvironmentVariables([])
       setBackupDraft(undefined)
     }
-  }, [handleUpdateWorkflowCanvas, workflowStore])
+  }
 
-  const invalidAllLastRun = useInvalidAllLastRun(FlowType.snippet, snippetId)
-  const invalidateRunHistory = useInvalidateWorkflowRunHistory()
-  const { fetchInspectVars } = useSetWorkflowVarsWithValue({
-    flowType: FlowType.snippet,
-    flowId: snippetId,
-  })
+  const queryClient = useQueryClient()
 
-  const handleRun = useCallback(
-    async (params: SnippetDraftRunPayload, callback?: IOtherOptions) => {
-      const { getNodes, setNodes } = store.getState()
-      const newNodes = produce(getNodes(), (draft) => {
-        draft.forEach((node) => {
-          node.data.selected = false
-          node.data._runningStatus = undefined
-        })
+  const invalidAllLastRun = () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)])
+  const invalidateRunHistory = () =>
+    invalidateQueryKeys(queryClient, [workflowRunHistoryQueryOptions(resource).queryKey])
+  const { fetchInspectVars } = useSetWorkflowVarsWithValue()
+
+  const handleRun = async (params: SnippetDraftRunPayload, callback?: StreamCallbacks) => {
+    const { getNodes, setNodes } = store.getState()
+    const newNodes = produce(getNodes(), (draft) => {
+      draft.forEach((node) => {
+        node.data.selected = false
+        node.data._runningStatus = undefined
       })
-      setNodes(newNodes)
-      await doSyncWorkflowDraft()
+    })
+    setNodes(newNodes)
+    await doSyncWorkflowDraft()
 
-      const {
-        onWorkflowStarted,
-        onWorkflowFinished,
-        onNodeStarted,
-        onNodeFinished,
-        onIterationStart,
-        onIterationNext,
-        onIterationFinish,
-        onLoopStart,
-        onLoopNext,
-        onLoopFinish,
-        onNodeRetry,
-        onAgentLog,
-        onError,
-        ...restCallback
-      } = callback || {}
-      const runHistoryUrl = `/snippets/${snippetId}/workflow-runs`
-      workflowStore.setState({ historyWorkflowData: undefined })
-      const workflowContainer = document.getElementById('workflow-container')
+    const {
+      onWorkflowStarted,
+      onWorkflowFinished,
+      onNodeStarted,
+      onNodeFinished,
+      onIterationStart,
+      onIterationNext,
+      onIterationFinish,
+      onLoopStart,
+      onLoopNext,
+      onLoopFinish,
+      onNodeRetry,
+      onAgentLog,
+      onError,
+      ...restCallback
+    } = callback || {}
+    workflowStore.setState({ historyWorkflowData: undefined })
+    const workflowContainer = document.getElementById('workflow-container')
 
-      const { clientWidth, clientHeight } = workflowContainer!
+    const { clientWidth, clientHeight } = workflowContainer!
 
-      const url = `/snippets/${snippetId}/workflows/draft/run`
+    const { setWorkflowRunningData } = workflowStore.getState()
+    setWorkflowRunningData({
+      result: {
+        inputs_truncated: false,
+        process_data_truncated: false,
+        outputs_truncated: false,
+        status: WorkflowRunningStatus.Running,
+      },
+      tracing: [],
+      resultText: '',
+    })
 
-      const { setWorkflowRunningData } = workflowStore.getState()
-      setWorkflowRunningData({
-        result: {
-          inputs_truncated: false,
-          process_data_truncated: false,
-          outputs_truncated: false,
-          status: WorkflowRunningStatus.Running,
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+
+    streamEvents(
+      (options) =>
+        consoleClient.snippets.bySnippetId.workflows.draft.run.post(
+          { params: { snippet_id: snippetId }, body: params },
+          options,
+        ),
+      {
+        getAbortController: (controller: AbortController) => {
+          abortControllerRef.current = controller
         },
-        tracing: [],
-        resultText: '',
-      })
+        onWorkflowStarted: (params) => {
+          handleWorkflowStarted(params)
+          invalidateRunHistory()
 
-      abortControllerRef.current?.abort()
-      abortControllerRef.current = null
-
-      ssePost(
-        url,
-        {
-          body: params,
+          onWorkflowStarted?.(params)
         },
-        {
-          getAbortController: (controller: AbortController) => {
-            abortControllerRef.current = controller
-          },
-          onWorkflowStarted: (params) => {
-            handleWorkflowStarted(params)
-            invalidateRunHistory(runHistoryUrl)
+        onWorkflowFinished: (params) => {
+          handleWorkflowFinished(params)
+          invalidateRunHistory()
+          fetchInspectVars({})
+          invalidAllLastRun()
 
-            onWorkflowStarted?.(params)
-          },
-          onWorkflowFinished: (params) => {
-            handleWorkflowFinished(params)
-            invalidateRunHistory(runHistoryUrl)
-            fetchInspectVars({})
-            invalidAllLastRun()
-
-            onWorkflowFinished?.(params)
-          },
-          onError: (params) => {
-            handleWorkflowFailed()
-            invalidateRunHistory(runHistoryUrl)
-
-            onError?.(params)
-          },
-          onNodeStarted: (params) => {
-            handleWorkflowNodeStarted(params, {
-              clientWidth,
-              clientHeight,
-            })
-
-            onNodeStarted?.(params)
-          },
-          onNodeFinished: (params) => {
-            handleWorkflowNodeFinished(params)
-
-            onNodeFinished?.(params)
-          },
-          onIterationStart: (params) => {
-            handleWorkflowNodeIterationStarted(params, {
-              clientWidth,
-              clientHeight,
-            })
-
-            onIterationStart?.(params)
-          },
-          onIterationNext: (params) => {
-            handleWorkflowNodeIterationNext(params)
-
-            onIterationNext?.(params)
-          },
-          onIterationFinish: (params) => {
-            handleWorkflowNodeIterationFinished(params)
-
-            onIterationFinish?.(params)
-          },
-          onLoopStart: (params) => {
-            handleWorkflowNodeLoopStarted(params, {
-              clientWidth,
-              clientHeight,
-            })
-
-            onLoopStart?.(params)
-          },
-          onLoopNext: (params) => {
-            handleWorkflowNodeLoopNext(params)
-
-            onLoopNext?.(params)
-          },
-          onLoopFinish: (params) => {
-            handleWorkflowNodeLoopFinished(params)
-
-            onLoopFinish?.(params)
-          },
-          onNodeRetry: (params) => {
-            handleWorkflowNodeRetry(params)
-
-            onNodeRetry?.(params)
-          },
-          onAgentLog: (params) => {
-            handleWorkflowAgentLog(params)
-
-            onAgentLog?.(params)
-          },
-          onTextChunk: (params) => {
-            handleWorkflowTextChunk(params)
-          },
-          onTextReplace: (params) => {
-            handleWorkflowTextReplace(params)
-          },
-          ...restCallback,
+          onWorkflowFinished?.(params)
         },
+        onError: (params) => {
+          handleWorkflowFailed()
+          invalidateRunHistory()
+
+          onError?.(params)
+        },
+        onNodeStarted: (params) => {
+          handleWorkflowNodeStarted(params, {
+            clientWidth,
+            clientHeight,
+          })
+
+          onNodeStarted?.(params)
+        },
+        onNodeFinished: (params) => {
+          handleWorkflowNodeFinished(params)
+
+          onNodeFinished?.(params)
+        },
+        onIterationStart: (params) => {
+          handleWorkflowNodeIterationStarted(params, {
+            clientWidth,
+            clientHeight,
+          })
+
+          onIterationStart?.(params)
+        },
+        onIterationNext: (params) => {
+          handleWorkflowNodeIterationNext(params)
+
+          onIterationNext?.(params)
+        },
+        onIterationFinish: (params) => {
+          handleWorkflowNodeIterationFinished(params)
+
+          onIterationFinish?.(params)
+        },
+        onLoopStart: (params) => {
+          handleWorkflowNodeLoopStarted(params, {
+            clientWidth,
+            clientHeight,
+          })
+
+          onLoopStart?.(params)
+        },
+        onLoopNext: (params) => {
+          handleWorkflowNodeLoopNext(params)
+
+          onLoopNext?.(params)
+        },
+        onLoopFinish: (params) => {
+          handleWorkflowNodeLoopFinished(params)
+
+          onLoopFinish?.(params)
+        },
+        onNodeRetry: (params) => {
+          handleWorkflowNodeRetry(params)
+
+          onNodeRetry?.(params)
+        },
+        onAgentLog: (params) => {
+          handleWorkflowAgentLog(params)
+
+          onAgentLog?.(params)
+        },
+        onTextChunk: (params) => {
+          handleWorkflowTextChunk(params)
+        },
+        onTextReplace: (params) => {
+          handleWorkflowTextReplace(params)
+        },
+        ...restCallback,
+      },
+    )
+  }
+
+  const { mutate: stopRun } = useMutation(
+    consoleQuery.snippets.bySnippetId.workflowRuns.tasks.byTaskId.stop.post.mutationOptions(),
+  )
+
+  const handleStopRun = (taskId: string) => {
+    const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
+
+    if (taskId) stopRun({ params: { snippet_id: snippetId, task_id: taskId } })
+
+    if (abortControllerRef.current) abortControllerRef.current.abort()
+
+    abortControllerRef.current = null
+
+    if (workflowRunningData) {
+      setWorkflowRunningData(
+        produce(workflowRunningData, (draft) => {
+          draft.result.status = WorkflowRunningStatus.Stopped
+        }),
       )
-    },
-    [
-      doSyncWorkflowDraft,
-      fetchInspectVars,
-      handleWorkflowAgentLog,
-      handleWorkflowFailed,
-      handleWorkflowFinished,
-      handleWorkflowNodeFinished,
-      handleWorkflowNodeIterationFinished,
-      handleWorkflowNodeIterationNext,
-      handleWorkflowNodeIterationStarted,
-      handleWorkflowNodeLoopFinished,
-      handleWorkflowNodeLoopNext,
-      handleWorkflowNodeLoopStarted,
-      handleWorkflowNodeRetry,
-      handleWorkflowNodeStarted,
-      handleWorkflowStarted,
-      handleWorkflowTextChunk,
-      handleWorkflowTextReplace,
-      invalidAllLastRun,
-      invalidateRunHistory,
-      snippetId,
-      store,
-      workflowStore,
-    ],
-  )
+    }
+  }
 
-  const handleStopRun = useCallback(
-    (taskId: string) => {
-      const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
+  const handleRestoreFromPublishedWorkflow = (publishedWorkflow: WorkflowVersionListItem) => {
+    const nodes = toGraphNodes(publishedWorkflow.graph).map((node) => ({
+      ...node,
+      selected: false,
+      data: { ...node.data, selected: false },
+    }))
+    const edges = toGraphEdges(publishedWorkflow.graph)
+    const viewport = toStoredViewport(publishedWorkflow.graph)
+    handleUpdateWorkflowCanvas({
+      nodes,
+      edges,
+      viewport,
+    })
 
-      if (taskId) stopWorkflowRun(`/snippets/${snippetId}/workflow-runs/tasks/${taskId}/stop`)
-
-      if (abortControllerRef.current) abortControllerRef.current.abort()
-
-      abortControllerRef.current = null
-
-      if (workflowRunningData) {
-        setWorkflowRunningData(
-          produce(workflowRunningData, (draft) => {
-            draft.result.status = WorkflowRunningStatus.Stopped
-          }),
-        )
-      }
-    },
-    [snippetId, workflowStore],
-  )
-
-  const handleRestoreFromPublishedWorkflow = useCallback(
-    (publishedWorkflow: VersionHistory) => {
-      const nodes = publishedWorkflow.graph.nodes.map((node) => ({
-        ...node,
-        selected: false,
-        data: { ...node.data, selected: false },
-      }))
-      const edges = publishedWorkflow.graph.edges
-      const viewport = publishedWorkflow.graph.viewport!
-      handleUpdateWorkflowCanvas({
-        nodes,
-        edges,
-        viewport,
-      })
-
-      workflowStore.getState().setEnvironmentVariables([])
-    },
-    [handleUpdateWorkflowCanvas, workflowStore],
-  )
+    workflowStore.getState().setEnvironmentVariables([])
+  }
 
   return {
     handleBackupDraft,
