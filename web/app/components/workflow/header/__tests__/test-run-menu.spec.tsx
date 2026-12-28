@@ -1,9 +1,9 @@
-import type { TestRunMenuRef, TriggerOption } from '../test-run-menu'
+import type { TestRunMenuRef, TriggerOption } from '../test-run-menu.types'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { act } from 'react'
-import * as React from 'react'
-import TestRunMenu, { TriggerType } from '../test-run-menu'
+import { useRef } from 'react'
+import TestRunMenu from '../test-run-menu'
+import { TriggerType } from '../test-run-menu.types'
 
 const createOption = (overrides: Partial<TriggerOption> = {}): TriggerOption => ({
   id: 'user-input',
@@ -15,10 +15,6 @@ const createOption = (overrides: Partial<TriggerOption> = {}): TriggerOption => 
 })
 
 describe('TestRunMenu', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
   it('should run the only enabled option directly and preserve the child click handler', async () => {
     const user = userEvent.setup()
     const onSelect = vi.fn()
@@ -42,11 +38,12 @@ describe('TestRunMenu', () => {
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-input' }))
   })
 
-  it('should expose toggle via ref and select a shortcut when multiple options are available', () => {
+  it('selects Run All through the public toggle and menu shortcut', async () => {
+    const user = userEvent.setup()
     const onSelect = vi.fn()
 
     const Harness = () => {
-      const ref = React.useRef<TestRunMenuRef>(null)
+      const ref = useRef<TestRunMenuRef>(null)
 
       return (
         <>
@@ -74,10 +71,8 @@ describe('TestRunMenu', () => {
 
     render(<Harness />)
 
-    act(() => {
-      fireEvent.click(screen.getByRole('button', { name: 'Toggle via ref' }))
-    })
-    expect(screen.getByText('~')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Toggle via ref' }))
+    expect(screen.getByRole('menu')).toBeInTheDocument()
 
     fireEvent.keyDown(screen.getByRole('menu'), { key: '0' })
 

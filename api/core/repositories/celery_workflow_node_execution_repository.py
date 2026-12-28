@@ -7,23 +7,24 @@ providing improved performance by offloading database operations to background w
 
 import logging
 from collections.abc import Sequence
-from typing import override
+from typing import Any, override
 
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.repositories.factory import (
-    OrderConfig,
-    WorkflowNodeExecutionRepository,
-)
 from core.repositories.sqlalchemy_workflow_node_execution_repository import (
     SQLAlchemyWorkflowNodeExecutionRepository,
 )
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowNodeExecution
-from models import Account, CreatorUserRole, EndUser
+from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+from models import Account, EndUser
 from models.workflow import WorkflowNodeExecutionTriggeredFrom
+from services.file_service import UploadFileCreator
+from services.workflow.persistence import WorkflowNodeExecutionRepository
 from tasks.workflow_node_execution_tasks import (
     save_workflow_node_execution_task,
+    save_workflow_node_executions_task,
 )
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,7 @@ class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
         user: Account | EndUser,
         app_id: str | None,
         triggered_from: WorkflowNodeExecutionTriggeredFrom | None,
+        files: UploadFileCreator,
     ):
         """
         Initialize the repository with Celery task configuration and context information.
@@ -72,6 +74,7 @@ class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
             user: Account or EndUser used for creator attribution
             app_id: App ID for filtering by application (can be None)
             triggered_from: Source of the execution trigger (SINGLE_STEP or WORKFLOW_RUN)
+            files: Upload capability reused by the SQL fallback repository
         """
         # Store session factory for fallback operations
         match session_factory:
@@ -94,9 +97,11 @@ class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
         # Extract user context
         self._triggered_from = triggered_from
         self._creator_user_id = user.id
+        self._user = user
 
         # Determine user role based on user type
         self._creator_user_role = CreatorUserRole.ACCOUNT if isinstance(user, Account) else CreatorUserRole.END_USER
+        self._files = files
 
         # In-memory cache for workflow node executions
         self._execution_cache = {}
@@ -110,6 +115,7 @@ class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
             user=user,
             app_id=app_id,
             triggered_from=triggered_from,
+            files=files,
         )
 
         logger.info(
@@ -117,6 +123,17 @@ class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
             self._tenant_id,
             self._app_id,
             self._triggered_from,
+        )
+
+    @override
+    def for_workflow_tool(self, app_id: str) -> "CeleryWorkflowNodeExecutionRepository":
+        return CeleryWorkflowNodeExecutionRepository(
+            session_factory=self._session_factory,
+            tenant_id=self._tenant_id,
+            user=self._user,
+            app_id=app_id,
+            triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            files=self._files,
         )
 
     @override
@@ -142,7 +159,7 @@ class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
                     self._workflow_execution_mapping[execution.workflow_execution_id].append(execution.id)
 
             # Serialize execution for Celery task
-            execution_data = execution.model_dump()
+            execution_data = self._serialize_execution(execution)
 
             # Queue the save operation as a Celery task (fire and forget)
             save_workflow_node_execution_task.delay(
@@ -163,6 +180,42 @@ class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
             raise
 
     @override
+    def save_many(self, executions: Sequence[WorkflowNodeExecution]) -> None:
+        """Cache exact records and queue one storage task for the whole batch."""
+        if not executions:
+            return
+        for execution in executions:
+            self._execution_cache[execution.id] = execution
+            if execution.workflow_execution_id:
+                execution_ids = self._workflow_execution_mapping.setdefault(execution.workflow_execution_id, [])
+                if execution.id not in execution_ids:
+                    execution_ids.append(execution.id)
+        save_workflow_node_executions_task.delay(
+            executions_data=[self._serialize_execution(execution) for execution in executions],
+            tenant_id=self._tenant_id,
+            app_id=self._app_id or "",
+            triggered_from=self._triggered_from.value if self._triggered_from else "",
+            creator_user_id=self._creator_user_id,
+            creator_user_role=self._creator_user_role.value,
+        )
+
+    @staticmethod
+    def _serialize_execution(execution: WorkflowNodeExecution) -> dict[str, Any]:
+        """Project runtime values before model serialization erases their segment types."""
+        converter = WorkflowRuntimeTypeConverter()
+        return {
+            **execution.model_dump(exclude={"inputs", "process_data", "outputs"}),
+            "inputs": converter.to_json_encodable(execution.inputs),
+            "process_data": converter.to_json_encodable(execution.process_data),
+            "outputs": converter.to_json_encodable(execution.outputs),
+        }
+
+    @override
+    def save_with_execution_data(self, execution: WorkflowNodeExecution) -> None:
+        """`save` already queues the complete inputs, process data, and outputs."""
+        self.save(execution)
+
+    @override
     def save_synchronously(self, execution: WorkflowNodeExecution) -> None:
         """Create the Agent v2 caller row before runtime participant allocation."""
 
@@ -177,25 +230,24 @@ class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
     def get_by_workflow_execution(
         self,
         workflow_execution_id: str,
-        order_config: OrderConfig | None = None,
+        *,
+        include_paused: bool = False,
     ) -> Sequence[WorkflowNodeExecution]:
         """
         Retrieve workflow node executions from cache after loading persisted history once.
 
         Args:
             workflow_execution_id: The workflow execution identifier
-            order_config: Optional configuration for ordering results
-
         Returns:
             A sequence of WorkflowNodeExecution instances
         """
+        if include_paused:
+            # Resume hydration must not widen the ordinary runtime cache.
+            return self._sql_repository.get_by_workflow_execution(workflow_execution_id, include_paused=True)
         try:
             if workflow_execution_id not in self._database_loaded_workflow_executions:
                 try:
-                    persisted_executions = self._sql_repository.get_by_workflow_execution(
-                        workflow_execution_id,
-                        order_config,
-                    )
+                    persisted_executions = self._sql_repository.get_by_workflow_execution(workflow_execution_id)
                 except Exception:
                     logger.exception(
                         "Failed to load persisted workflow node executions for execution %s",
@@ -217,15 +269,6 @@ class CeleryWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository):
             for execution_id in execution_ids:
                 if execution_id in self._execution_cache:
                     result.append(self._execution_cache[execution_id])
-
-            # Apply ordering if specified
-            if order_config and result:
-                # Sort based on the order configuration
-                reverse = order_config.order_direction == "desc"
-
-                # Sort by multiple fields if specified
-                for field_name in reversed(order_config.order_by):
-                    result.sort(key=lambda x: getattr(x, field_name, 0), reverse=reverse)
 
             logger.debug(
                 "Retrieved %d workflow node executions for execution %s from cache",

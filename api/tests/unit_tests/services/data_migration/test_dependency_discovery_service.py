@@ -1,8 +1,10 @@
+import pytest
+
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
 from services.data_migration.entities import DependencyKind
 
 
-def test_discovers_and_deduplicates_standalone_tool_nodes():
+def test_discovers_and_deduplicates_standalone_tool_nodes() -> None:
     graph = {
         "graph": {
             "nodes": [
@@ -23,7 +25,7 @@ def test_discovers_and_deduplicates_standalone_tool_nodes():
     ]
 
 
-def test_discovers_agent_node_tools():
+def test_discovers_agent_node_tools() -> None:
     graph = {
         "graph": {
             "nodes": [
@@ -48,7 +50,29 @@ def test_discovers_agent_node_tools():
     ]
 
 
-def test_discovers_tool_nodes_from_exported_workflow_dsl_shape():
+@pytest.mark.parametrize(
+    ("tools", "expected_ids"),
+    [
+        ([], []),
+        ([None, "invalid"], []),
+        ([{"tool_name": "unconfigured"}, {"provider_id": "valid"}], ["valid"]),
+        ([None, {"provider_id": "first"}, "invalid", {"provider_id": "second"}], ["first", "second"]),
+        ("invalid", ["nested"]),
+    ],
+)
+def test_agent_tool_list_precedence(tools: list[dict[str, str] | str | None] | str, expected_ids: list[str]) -> None:
+    data = {
+        "type": "agent",
+        "tools": tools,
+        "agent_parameters": {"tools": {"value": [{"provider_id": "nested"}]}},
+    }
+
+    dependencies = DependencyDiscoveryService().discover_from_dsl({"graph": {"nodes": [{"data": data}]}})
+
+    assert [item.provider_id for item in dependencies] == expected_ids
+
+
+def test_discovers_tool_nodes_from_exported_workflow_dsl_shape() -> None:
     dsl = {
         "workflow": {
             "graph": {
@@ -82,7 +106,7 @@ def test_discovers_tool_nodes_from_exported_workflow_dsl_shape():
     ]
 
 
-def test_discovers_agent_tools_from_exported_agent_parameter_shape():
+def test_discovers_agent_tools_from_exported_agent_parameter_shape() -> None:
     dsl = {
         "workflow": {
             "graph": {
