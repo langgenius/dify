@@ -285,10 +285,9 @@ export const useChecklist = (
     if (type === BlockEnum.TriggerPlugin) hasTriggerPlugin = true
     else if (type === BlockEnum.LLM) hasLLM = true
     else if (type === BlockEnum.KnowledgeBase) hasKnowledgeBase = true
-    else if (type === BlockEnum.Agent) {
-      if (isAgentV2NodeData(node.data)) hasInlineAgent = true
-      else if (!isExternalAgentWorkflowPreviewData(node.data)) hasLegacyAgent = true
-    }
+    else if (isAgentV2NodeData(node.data)) hasInlineAgent = true
+    else if (type === BlockEnum.Agent && !isExternalAgentWorkflowPreviewData(node.data))
+      hasLegacyAgent = true
   }
   const nodeQueryNeeds = {
     tools: getWorkflowToolCollectionNeeds(nodes, hasInlineAgent),
