@@ -257,7 +257,7 @@ class TestAppTaskServiceCases:
 
     @staticmethod
     @pytest.fixture
-    def app_task_workflow_run(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> WorkflowRun:
+    def app_task_workflow_run(sqlite_session: Session) -> WorkflowRun:
         run = WorkflowRun(
             id="run-1",
             tenant_id="tenant-1",
@@ -272,7 +272,6 @@ class TestAppTaskServiceCases:
             created_by=_USER_ID,
         )
         sqlite_session.add(run)
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session.get_bind()))
         return run
 
     @staticmethod
@@ -534,11 +533,10 @@ class TestAppTaskServiceCases:
     @staticmethod
     @pytest.mark.parametrize("cached_owner", [None, b"end-user-other", b"account-user-1"])
     def test_live_chatflow_stop_does_not_send_either_signal_for_another_owner(
-        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, cached_owner: bytes | None
+        monkeypatch: pytest.MonkeyPatch, cached_owner: bytes | None
     ) -> None:
         task_id = "11111111-1111-1111-1111-111111111111"
         redis = _AppTaskServiceStopredis(values={_OWNER_KEY: cached_owner} if cached_owner else {})
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session.get_bind()))
         admissions: list[dict[str, object]] = []
         repository_type = task_module.DifyAPISQLAlchemyWorkflowRunRepository
         original_stop = repository_type.stop_paused_workflow_task
@@ -596,7 +594,6 @@ class TestAppTaskServiceCases:
         )
         sqlite_session.add(run)
         sqlite_session.commit()
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session.get_bind()))
         monkeypatch.setattr(task_module, "redis_client", redis)
         AppTaskService.stop_task(
             task_id, InvokeFrom.SERVICE_API, _USER_ID, AppMode.ADVANCED_CHAT, tenant_id="tenant-1", app_id="app-1"
@@ -723,9 +720,8 @@ class TestLegacyWorkflowTaskRecoveryCases:
     @staticmethod
     @pytest.fixture
     def recovery_service(
-        sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, recovery_redis: _LegacyWorkflowTaskRecoveryStopRedis
+        monkeypatch: pytest.MonkeyPatch, recovery_redis: _LegacyWorkflowTaskRecoveryStopRedis
     ) -> AppTaskControlService:
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_engine))
         monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _: None)
         monkeypatch.setattr(AppTaskService, "_persist_stopped_history", lambda _: None)
         monkeypatch.setattr(
@@ -1147,7 +1143,6 @@ class TestPausedWorkflowStopCases:
                     created_at=run.created_at,
                 )
             )
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
         redis = _PausedWorkflowStopStopRedis()
         monkeypatch.setattr(task_module, "redis_client", redis)
         monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _: None)
@@ -1256,7 +1251,6 @@ class TestPausedWorkflowStopCases:
         assert entity is not None
         repository.resume_workflow_pause(run.id, entity)
         redis = _PausedWorkflowStopStopRedis()
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
         monkeypatch.setattr(task_module, "redis_client", redis)
         AppTaskService.stop_workflow_task(
             tenant_id="tenant-1",
@@ -1281,7 +1275,6 @@ class TestPausedWorkflowStopCases:
     )
     def test_running_task_admission_rejects_foreign_tenant_app_user_and_role(
         sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         tenant_id: str,
         app_id: str,
@@ -1303,7 +1296,6 @@ class TestPausedWorkflowStopCases:
         )
         sqlite_session.add(run)
         sqlite_session.commit()
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
         redis = _PausedWorkflowStopStopRedis(values={f"generate_task_belong:{task_id}": b"end-user-user-1"})
         monkeypatch.setattr(task_module, "redis_client", redis)
         AppTaskService.stop_workflow_task(
@@ -1320,7 +1312,6 @@ class TestPausedWorkflowStopCases:
     @pytest.mark.parametrize("woke", [True, False])
     def test_stop_workflow_schedules_external_agent_cancellation_eagerly(
         sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         status: WorkflowExecutionStatus,
         woke: bool,
@@ -1350,7 +1341,6 @@ class TestPausedWorkflowStopCases:
                 WorkflowPause(workflow_id=run.workflow_id, workflow_run_id=run.id, state_object_key="state")
             )
         sqlite_session.commit()
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
         redis = _PausedWorkflowStopStopRedis()
         monkeypatch.setattr(task_module, "redis_client", redis)
         monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _: None)

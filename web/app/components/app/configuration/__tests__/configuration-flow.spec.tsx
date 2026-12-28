@@ -36,7 +36,6 @@ import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
 import { AppACLPermission } from '@/utils/permission'
 import Configuration from '../index'
-import { toast as configurationToast } from '../toast'
 
 const navigation = createTestNavigation({
   url: '/app/app-1/configuration',
@@ -278,7 +277,6 @@ beforeEach(() => {
 afterEach(() =>
   act(() => {
     toast.dismiss()
-    configurationToast.dismiss()
     resetViewportWidth()
   }),
 )

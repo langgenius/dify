@@ -12,7 +12,7 @@ import ResizeHandle from '@/app/components/base/resize-handle'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { useWorkflowInteractions } from '../../hooks/use-workflow-panel-interactions'
 import { useResizePanel } from '../../nodes/_base/hooks/use-resize-panel'
-import { useSetDebugPreviewPanelWidth } from '../../persistence/local-storage-options'
+import { previewPanelWidthStorage } from '../../persistence/local-storage-options'
 import { BlockEnum } from '../../types'
 import { getPreviewPanelMaxWidth } from '../panel-width'
 import TestConnections from '../test-connections'
@@ -52,9 +52,8 @@ const DebugAndPreview = () => {
   const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
   const panelWidth = useStore((s) => s.previewPanelWidth)
   const setPanelWidth = useStore((s) => s.setPreviewPanelWidth)
-  const setPanelWidthStorage = useSetDebugPreviewPanelWidth()
   const handleResize = (width: number, source: 'user' | 'system' = 'user') => {
-    if (source === 'user') setPanelWidthStorage(width)
+    if (source === 'user') previewPanelWidthStorage.set(width)
     setPanelWidth(width)
   }
   const maxPanelWidth = getPreviewPanelMaxWidth(workflowCanvasWidth, !!selectedNode, 720)

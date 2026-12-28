@@ -11,7 +11,6 @@ from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
 
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import send_abort_command, set_app_task_stop_flag
@@ -19,9 +18,9 @@ from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
+from core.db.session_factory import get_session_maker
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from enums.creator import CreatorUserRole
-from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
 from libs.datetime_utils import to_utc_timestamp
@@ -203,7 +202,7 @@ class AppTaskService:
         owner: tuple[CreatorUserRole, str] | None,
         redis: RedisClientWrapper,
     ) -> WorkflowStopOutcome:
-        repository = DifyAPISQLAlchemyWorkflowRunRepository(sessionmaker(bind=db.engine))
+        repository = DifyAPISQLAlchemyWorkflowRunRepository(get_session_maker())
         run = repository.get_workflow_run_by_id_and_tenant_id(tenant_id, run_id)
         if run is None:
             return WorkflowStopOutcome.NOT_FOUND
@@ -251,7 +250,7 @@ class AppTaskService:
         Omitted Redis uses the compatibility transport; injected callers supply theirs.
         """
         task_id = AppTaskService._parse_task_id(task_id)
-        repository = DifyAPISQLAlchemyWorkflowRunRepository(sessionmaker(bind=db.engine))
+        repository = DifyAPISQLAlchemyWorkflowRunRepository(get_session_maker())
         try:
             run = repository.stop_paused_workflow_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id, owner=owner)
             if run is None:
@@ -359,7 +358,7 @@ class AppTaskService:
         user = Account(name="", email="") if run.created_by_role == CreatorUserRole.ACCOUNT else EndUser()
         user.id = run.created_by
         repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
-            session_factory=sessionmaker(bind=db.engine),
+            session_factory=get_session_maker(),
             tenant_id=run.tenant_id,
             user=user,
             app_id=run.app_id,
@@ -384,7 +383,7 @@ class AppTaskService:
                 finished_at=run.finished_at,
             )
         )
-        factory = sessionmaker(bind=db.engine)
+        factory = get_session_maker()
         with factory() as session:
             scopes = session.execute(
                 select(WorkflowNodeExecutionModel.app_id, WorkflowNodeExecutionModel.triggered_from)
