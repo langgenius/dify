@@ -1,12 +1,12 @@
-import type { RefObject } from 'react'
+import type { LogExportIdentityLabel } from '@dify/contracts/api/console/apps/types.gen'
 import type { WorkflowLogFilterOptions, WorkflowLogQuery } from './log-filters'
 import type { LogExportSubmission } from '@/features/log-export/types'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import type { consoleClient } from '@/service/console'
 import { zWorkflowLogExportCreatePayload } from '@dify/contracts/api/console/apps/zod.gen'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useRef, useState } from 'react'
+import { Field } from '@langgenius/dify-ui/field'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportSession } from '@/features/log-export/session'
@@ -29,7 +29,7 @@ type WorkflowLogExportDialogProps = {
   appName: string
   currentQueryParams: WorkflowLogQuery
   filterOptions: WorkflowLogFilterOptions
-  identityOptions: LogIdentity[]
+  identityOptions: LogExportIdentityLabel[]
   planState: CloudSandboxPlanState
   timezone: string
 }
@@ -44,11 +44,13 @@ function WorkflowLogExportSession({
   timezone,
   open,
   onCanceled,
-  lastSubmissionRef,
+  lastSubmission,
+  onSubmitted,
 }: WorkflowLogExportDialogProps & {
   open: boolean
   onCanceled: () => void
-  lastSubmissionRef: RefObject<LogExportSubmission<CreateInput> | null>
+  lastSubmission: LogExportSubmission<CreateInput> | null
+  onSubmitted: (submission: LogExportSubmission<CreateInput>) => void
 }) {
   const { t } = useTranslation(['appLog'])
   const [selection, setSelection] = useState<WorkflowLogQuery>(currentQueryParams)
@@ -70,7 +72,8 @@ function WorkflowLogExportSession({
       planState={planState}
       open={open}
       onCanceled={onCanceled}
-      lastSubmissionRef={lastSubmissionRef}
+      lastSubmission={lastSubmission}
+      onSubmitted={onSubmitted}
       exportsApi={exportsApi}
       bodySchema={bodySchema}
       previewQuery={query}
@@ -122,17 +125,18 @@ function WorkflowLogExportSession({
             }
             disabled={disabled}
           />
-          <LogIdentityField
-            variant="field"
-            identityOptionsApi={identityOptionsApi}
-            params={params}
-            options={identityOptions}
-            value={identities ?? []}
-            onChange={(nextIdentities) =>
-              setSelection((previous) => ({ ...previous, identities: nextIdentities }))
-            }
-            disabled={disabled}
-          />
+          <Field disabled={disabled}>
+            <LogIdentityField
+              variant="field"
+              identityOptionsApi={identityOptionsApi}
+              params={params}
+              options={identityOptions}
+              value={identities ?? []}
+              onValueChange={(nextIdentities) =>
+                setSelection((previous) => ({ ...previous, identities: nextIdentities }))
+              }
+            />
+          </Field>
         </>
       )}
     </LogExportSession>
@@ -141,7 +145,9 @@ function WorkflowLogExportSession({
 
 export function WorkflowLogExportDialog(props: WorkflowLogExportDialogProps) {
   const dialog = useLogExportOpen(exportsApi.post.mutationKey())
-  const lastSubmissionRef = useRef<LogExportSubmission<CreateInput> | null>(null)
+  const [lastSubmission, setLastSubmission] = useState<LogExportSubmission<CreateInput> | null>(
+    null,
+  )
 
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
@@ -152,7 +158,8 @@ export function WorkflowLogExportDialog(props: WorkflowLogExportDialogProps) {
             {...props}
             open={dialog.open}
             onCanceled={dialog.close}
-            lastSubmissionRef={lastSubmissionRef}
+            lastSubmission={lastSubmission}
+            onSubmitted={setLastSubmission}
           />
         )}
       </DialogContent>

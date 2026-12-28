@@ -47,7 +47,7 @@
   "studio.accessControl.description": "Управляйте доступом к этому приложению с помощью IP-политики.",
   "studio.accessControl.downgradeDescription": "Управление доступом доступно в тарифах Professional и Team.",
   "studio.accessControl.downgradeTitle": "Это приложение больше не защищено",
-  "studio.accessControl.emptyPoliciesReadOnly": "Попросите владельца или администратора рабочего пространства создать политику IP.",
+  "studio.accessControl.emptyPoliciesReadOnly": "Попросите участника рабочего пространства, который может управлять IP-политиками, создать политику.",
   "studio.accessControl.emptyPoliciesTitle": "В этом рабочем пространстве пока нет IP-политик",
   "studio.accessControl.entryLabel": "Контроль доступа",
   "studio.accessControl.ipPolicy": "IP-политика",

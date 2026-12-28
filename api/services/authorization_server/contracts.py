@@ -315,6 +315,8 @@ class VerifiedBearer:
     subject_email: str | None
     subject_issuer: str | None
     client_id: str | None
+    # Aware UTC. When this login was made; a new login on the same device resets it.
+    created_at: datetime
     expires_at: datetime | None
     # None for a token with no grant: a device token.
     grant: StoredGrant | None
@@ -353,6 +355,8 @@ class StoredToken:
     subject_email: str | None
     subject_issuer: str | None
     client_id: str | None
+    # Aware UTC.
+    created_at: datetime
     expires_at: datetime | None
     # None for a token with no grant: a device token.
     grant: StoredGrant | None

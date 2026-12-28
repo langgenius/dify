@@ -20,17 +20,6 @@ export function buildTemplateDetailHref(
   return `/templates/${encodeURIComponent(publisher)}/${encodeURIComponent(template.id)}`
 }
 
-export function parseTemplateDetailPath(pathname: string): TemplateDetailSelection | undefined {
-  const match = pathname.match(/^\/templates\/([^/]+)\/([^/]+)\/?$/)
-  const publisherSegment = match?.[1]
-  const idSegment = match?.[2]
-  if (!publisherSegment || !idSegment) return undefined
-
-  const publisher = decodeURIComponent(publisherSegment)
-  const id = decodeURIComponent(idSegment)
-  return isUuid(id) ? { publisher, id } : undefined
-}
-
 export function parseTemplatesRoute(segments?: string[]): {
   category: TemplateCategory
   selection?: TemplateDetailSelection

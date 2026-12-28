@@ -7,7 +7,7 @@ import {
   PopoverPositioner,
 } from '@langgenius/dify-ui/popover'
 import { escape } from 'es-toolkit/string'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '../../store'
 import { useLink } from './hooks'
@@ -29,17 +29,17 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
     setPrevSelectedLinkUrl(selectedLinkUrl)
     setUrl(selectedLinkUrl)
   }
-  const focusUrlInput = useCallback((node: HTMLInputElement | null) => {
+  const focusUrlInput = (node: HTMLInputElement | null) => {
     node?.focus()
-  }, [])
-  const handleCancelLinkEdit = useCallback(() => {
+  }
+  const handleCancelLinkEdit = () => {
     if (!linkOperatorShow && !selectedLinkUrl) {
       handleUnlink()
       return
     }
 
     dismissLinkEditor()
-  }, [handleUnlink, linkOperatorShow, selectedLinkUrl, dismissLinkEditor])
+  }
 
   return (
     <Popover
@@ -155,4 +155,4 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
   )
 }
 
-export default memo(LinkEditorComponent)
+export default LinkEditorComponent

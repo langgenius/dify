@@ -5,12 +5,11 @@ from http import HTTPStatus
 from typing import Literal
 from uuid import UUID
 
-from flask import Response, request
+from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from controllers.common.errors import ForbiddenError, InvalidArgumentError, PaidPlanRequiredError
-from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import AgentId, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -19,7 +18,6 @@ from controllers.console.app.error import LogExportLimitReachedHTTPError, LogExp
 from controllers.console.app.log_export_response import (
     LogExportFileQuery,
     log_export_file_admission,
-    log_export_file_response,
     log_export_status_email_preference,
     update_log_export_email_preference,
 )
@@ -31,6 +29,7 @@ from fields.base import ResponseModel
 from fields.log_export_fields import (
     MAX_LOG_EXPORT_IDENTITY_LABELS,
     MAX_LOG_FILTER_IDS,
+    LogExportDownloadUrlResponse,
     LogExportEmailNotificationPayload,
     LogExportEmailNotificationResponse,
     LogExportEstimatedRows,
@@ -165,7 +164,7 @@ register_response_schema_models(
     AgentLogExportStatusResponse,
     AgentLogExportLatestResponse,
     LogExportEmailNotificationResponse,
-    BinaryFileResponse,
+    LogExportDownloadUrlResponse,
 )
 
 
@@ -372,35 +371,36 @@ class AgentLogExportCancelApi(Resource):
         return dump_response(AgentLogExportStatusResponse, task), HTTPStatus.OK, {"Cache-Control": "no-store"}
 
 
-@console_ns.route("/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
-class AgentLogExportFileApi(Resource):
+@console_ns.route("/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/download-url")
+class AgentLogExportDownloadUrlApi(Resource):
     @error_responses(
         AgentNotFoundError,
         AgentLogExportTaskNotFoundHTTPError,
         AgentLogExportTaskNotReadyHTTPError,
         AgentLogExportFileNotFoundHTTPError,
         ForbiddenError,
+        InvalidArgumentError,
         PaidPlanRequiredError,
     )
-    @console_ns.doc("download_agent_log_export")
-    @console_ns.doc(description="Download a completed Agent log CSV from object storage or the Console API")
+    @console_ns.doc("issue_agent_log_export_download_url")
+    @console_ns.doc(description="Issue a short-lived download URL for a completed Agent log CSV export")
     @console_ns.doc(
         params={"agent_id": "Agent ID", "task_id": "Export task ID", **query_params_from_model(LogExportFileQuery)}
     )
-    @console_ns.produces(["text/csv"])
-    @console_ns.response(HTTPStatus.OK, "CSV attachment", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(
-        HTTPStatus.FOUND,
-        "Redirect to a pre-signed CSV download URL",
-        headers={"Location": {"description": "Pre-signed object storage URL", "type": "string"}},
+        HTTPStatus.OK,
+        "Short-lived CSV download URL",
+        console_ns.models[LogExportDownloadUrlResponse.__name__],
     )
     @log_export_file_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),))
-    def get(self, context: RequestContext, role: TenantAccountRole | None, agent_id: UUID, task_id: UUID) -> Response:
-        """Authorize the Agent and its ready export before redirecting or streaming the CSV."""
+    def post(
+        self, context: RequestContext, role: TenantAccountRole | None, agent_id: UUID, task_id: UUID
+    ) -> tuple[dict[str, object], HTTPStatus, dict[str, str]]:
+        """Authorize the Agent and its ready export before issuing a short-lived CSV download URL."""
         _require_agent_log_export_scope(context, agent_id, role=role)
         filename = f"agent-logs-{task_id}.csv"
         try:
-            download = application_services().agent_log_exports.download_csv(
+            link = application_services().agent_log_exports.issue_download_url(
                 tenant_id=context.active_workspace_id, app_id=str(agent_id), task_id=str(task_id), filename=filename
             )
         except LogExportTaskNotFoundError as exc:
@@ -409,5 +409,4 @@ class AgentLogExportFileApi(Resource):
             raise AgentLogExportTaskNotReadyHTTPError() from exc
         except LogExportFileNotFoundError as exc:
             raise AgentLogExportFileNotFoundHTTPError() from exc
-        # response-contract:ignore signed redirect or streamed CSV attachment
-        return log_export_file_response(download, filename=filename)
+        return dump_response(LogExportDownloadUrlResponse, link), HTTPStatus.OK, {"Cache-Control": "no-store"}

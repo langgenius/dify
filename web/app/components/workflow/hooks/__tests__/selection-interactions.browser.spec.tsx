@@ -12,7 +12,7 @@ import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import { EditorResourceScope } from '../../editor-resource/provider'
 import { HooksStoreContextProvider } from '../../hooks-store/provider'
@@ -112,6 +112,18 @@ async function setup() {
   queryClient.setQueryData(
     consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'app-1' } } }),
     createAppDetailFixture({ mode: 'workflow' }),
+  )
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.workflows.draft.conversationVariables.get.queryKey({
+      input: { params: { app_id: 'app-1' } },
+    }),
+    { items: [] },
+  )
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.workflows.draft.systemVariables.get.queryKey({
+      input: { params: { app_id: 'app-1' } },
+    }),
+    { items: [] },
   )
   queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
   // boundary: the system clipboard is shared by spec files running in parallel, so the written payload is captured at the API.

@@ -1,6 +1,6 @@
 import type { EntityMatch } from '@lexical/text'
-import type { Klass, LexicalCommand, LexicalEditor, TextNode } from 'lexical'
-import type { Dispatch, RefObject, SetStateAction } from 'react'
+import type { Klass, LexicalCommand, TextNode } from 'lexical'
+import type { Dispatch, RefCallback, RefObject, SetStateAction } from 'react'
 import type { CustomTextNode } from './plugins/custom-text/node'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useLexicalNodeSelection } from '@lexical/react/useLexicalNodeSelection'
@@ -15,24 +15,26 @@ import {
   KEY_BACKSPACE_COMMAND,
   KEY_DELETE_COMMAND,
 } from 'lexical'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { registerLexicalTextEntity } from './utils'
 
 type UseSelectOrDeleteOptions = {
   notifyOnRangeDelete?: boolean
+  stopClickPropagation?: boolean
+  onClick?: (event: MouseEvent) => void
 }
-type UseSelectOrDeleteHandler = (
+type UseSelectOrDeleteHandler = <T extends HTMLElement = HTMLDivElement>(
   nodeKey: string,
   command?: LexicalCommand<void>,
   options?: UseSelectOrDeleteOptions,
-) => [RefObject<HTMLDivElement | null>, boolean]
-export const useSelectOrDelete: UseSelectOrDeleteHandler = (
+) => [RefCallback<T>, boolean]
+export const useSelectOrDelete: UseSelectOrDeleteHandler = <T extends HTMLElement = HTMLDivElement>(
   nodeKey: string,
   command?: LexicalCommand<void>,
   options?: UseSelectOrDeleteOptions,
 ) => {
   const notifyOnRangeDelete = options?.notifyOnRangeDelete ?? false
-  const ref = useRef<HTMLDivElement>(null)
+  const [element, setElement] = useState<T | null>(null)
   const [editor] = useLexicalComposerContext()
   const [isSelected, setSelected, clearSelection] = useLexicalNodeSelection(nodeKey)
 
@@ -59,33 +61,30 @@ export const useSelectOrDelete: UseSelectOrDeleteHandler = (
     [isSelected, nodeKey, command, editor, notifyOnRangeDelete],
   )
 
-  const handleSelect = useCallback(
-    (e: MouseEvent) => {
-      if (!e.metaKey && !e.ctrlKey) {
-        // Keep the click available to React handlers on the block (for example, a canvas jump).
-        clearSelection()
-        setSelected(true)
-      }
-    },
-    [setSelected, clearSelection],
-  )
+  const handleSelect = useEffectEvent((e: MouseEvent) => {
+    if (options?.stopClickPropagation) e.stopPropagation()
+    if (!e.metaKey && !e.ctrlKey) {
+      clearSelection()
+      setSelected(true)
+    }
+    options?.onClick?.(e)
+  })
 
   useEffect(() => {
-    const ele = ref.current
-    if (ele) ele.addEventListener('click', handleSelect)
-
+    if (!element) return
+    element.addEventListener('click', handleSelect)
     return () => {
-      if (ele) ele.removeEventListener('click', handleSelect)
+      element.removeEventListener('click', handleSelect)
     }
-  }, [handleSelect])
+  }, [element])
   useEffect(() => {
     return mergeRegister(
       editor.registerCommand(KEY_DELETE_COMMAND, handleDelete, COMMAND_PRIORITY_LOW),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, handleDelete, COMMAND_PRIORITY_LOW),
     )
-  }, [editor, clearSelection, handleDelete])
+  }, [editor, handleDelete])
 
-  return [ref, isSelected]
+  return [setElement, isSelected]
 }
 
 type UseTriggerHandler = <T extends HTMLElement = HTMLDivElement>() => [
@@ -123,45 +122,4 @@ export function useLexicalTextEntity<T extends TextNode>(
   useEffect(() => {
     return mergeRegister(...registerLexicalTextEntity(editor, getMatch, targetNode, createNode))
   }, [createNode, editor, getMatch, targetNode])
-}
-
-type MenuTextMatch = {
-  leadOffset: number
-  matchingString: string
-  replaceableString: string
-}
-type TriggerFn = (text: string, editor: LexicalEditor) => MenuTextMatch | null
-const escapeForCharacterClass = (value: string) => value.replace(/[[\]\\^-]/g, '\\$&')
-export function useBasicTypeaheadTriggerMatch(
-  trigger: string,
-  {
-    minLength = 1,
-    maxLength = 75,
-    requireTriggerBoundary = false,
-  }: { minLength?: number; maxLength?: number; requireTriggerBoundary?: boolean },
-): TriggerFn {
-  return useCallback(
-    (text: string) => {
-      const escapedTrigger = escapeForCharacterClass(trigger)
-      const validChars = `[^${escapedTrigger}\\n\\r]`
-      const triggerPrefix = requireTriggerBoundary ? '(^|\\s)' : '(.*)'
-      const TypeaheadTriggerRegex = new RegExp(
-        `${triggerPrefix}([${escapedTrigger}]((?:${validChars}){0,${maxLength}}))$`,
-      )
-      const match = TypeaheadTriggerRegex.exec(text)
-      if (match !== null) {
-        const maybeLeadingWhitespace = match[1]
-        const matchingString = match[3]!
-        if (matchingString.length >= minLength) {
-          return {
-            leadOffset: match.index + maybeLeadingWhitespace!.length,
-            matchingString,
-            replaceableString: match[2]!,
-          }
-        }
-      }
-      return null
-    },
-    [maxLength, minLength, requireTriggerBoundary, trigger],
-  )
 }

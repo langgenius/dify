@@ -28,6 +28,7 @@ from clients.agent_backend import AgentBackendStreamInternalEvent
 from configs import dify_config
 from core.tools.entities.common_entities import I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict
+from services.agent_calls.logs import CALL_TOOL_NAMES
 
 _TOOL_FIELD_LIMIT = 16 * 1024
 
@@ -414,6 +415,7 @@ class WorkflowAgentToolActivityProjector:
         node_title: str,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
         tool_icons: Mapping[str, str | EmojiIconDict] | None = None,
+        use_call_ledger: bool = False,
     ) -> None:
         """Snapshot this run's prepared display names and icons without changing native identity.
 
@@ -431,6 +433,7 @@ class WorkflowAgentToolActivityProjector:
             name: icon if isinstance(icon, str) else icon.copy() for name, icon in (tool_icons or {}).items()
         }
         self._calls: dict[tuple[str, str], _ToolCallState] = {}
+        self._use_call_ledger = use_call_ledger
 
     def handle(self, event: AgentBackendStreamInternalEvent) -> list[WorkflowAgentToolActivity]:
         """Return activity snapshots produced by one stream event.
@@ -441,7 +444,7 @@ class WorkflowAgentToolActivityProjector:
         if event.event_kind not in {"function_tool_call", "function_tool_result", "part_start"}:
             return []
         part = self._stream_part(event.data, result_event=event.event_kind == "function_tool_result")
-        if part is None:
+        if part is None or (self._use_call_ledger and part.tool_name in CALL_TOOL_NAMES):
             return []
         if event.event_kind == "function_tool_call" and part.part_kind == "tool-call":
             return self._run_call(event.run_id, part)

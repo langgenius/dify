@@ -2871,6 +2871,7 @@ class EvaluationService:
                     call_depth=0,
                     task_id=task_id,
                     capture_agent_evaluation_trace=True,
+                    allow_human_input=False,
                 ),
             )
             return response
