@@ -1,45 +1,57 @@
 import type { GenRes } from '@/service/debug'
-import { isNumber, isPlainObject } from 'es-toolkit/predicate'
+import { isPlainObject } from 'es-toolkit/predicate'
 import { createSessionStorageItem, createStorageItemFamily, useStorageValue } from '@/utils/storage'
 
 type Params = {
   storageKey: string
 }
 
-const isGenResList = (stored: unknown): stored is GenRes[] =>
-  Array.isArray(stored) &&
-  stored.every((version) => isPlainObject(version) && typeof version.modified === 'string')
+type GenDataHistory = {
+  versions: GenRes[]
+  index: number
+}
 
-const versionsStorage = createStorageItemFamily((storageKey: string) =>
-  createSessionStorageItem(`gen-data-${storageKey}-versions`, {
-    is: isGenResList,
-    defaultValue: [],
-  }),
-)
+const isGenDataHistory = (stored: unknown): stored is GenDataHistory =>
+  isPlainObject(stored) &&
+  Array.isArray(stored.versions) &&
+  stored.versions.every(
+    (version) => isPlainObject(version) && typeof version.modified === 'string',
+  ) &&
+  typeof stored.index === 'number' &&
+  Number.isInteger(stored.index) &&
+  stored.index >= 0
 
-const versionIndexStorage = createStorageItemFamily((storageKey: string) =>
-  createSessionStorageItem(`gen-data-${storageKey}-version-index`, {
-    is: isNumber,
-    defaultValue: 0,
+const historyStorage = createStorageItemFamily((storageKey: string) =>
+  createSessionStorageItem(`gen-data-${storageKey}-history`, {
+    is: isGenDataHistory,
+    defaultValue: { versions: [], index: 0 },
   }),
 )
 
 const useGenData = ({ storageKey }: Params) => {
-  const versionsItem = versionsStorage(storageKey)
-  const versionIndexItem = versionIndexStorage(storageKey)
-  const versions = useStorageValue(versionsItem)
-  const currentVersionIndex = useStorageValue(versionIndexItem)
+  const historyItem = historyStorage(storageKey)
+  const { versions, index } = useStorageValue(historyItem)
+  const currentVersionIndex = Math.min(Math.max(index, 0), Math.max(versions.length - 1, 0))
 
   const addVersion = (version: GenRes) => {
-    versionsItem.set((current) => [...current, version])
-    versionIndexItem.set(versionsItem.get().length - 1)
+    historyItem.set((current) => {
+      const nextVersions = [...current.versions, version]
+      return { versions: nextVersions, index: nextVersions.length - 1 }
+    })
+  }
+
+  const setCurrentVersionIndex = (next: number | ((current: number) => number)) => {
+    historyItem.set((current) => ({
+      ...current,
+      index: typeof next === 'function' ? next(current.index) : next,
+    }))
   }
 
   return {
     versions,
     addVersion,
     currentVersionIndex,
-    setCurrentVersionIndex: versionIndexItem.set,
+    setCurrentVersionIndex,
     current: versions[currentVersionIndex],
   }
 }
