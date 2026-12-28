@@ -1717,7 +1717,7 @@ requires-dist = [
     { name = "gmpy2", specifier = ">=2.3.0,<3.0.0" },
     { name = "google-api-python-client", specifier = ">=2.200.0,<3.0.0" },
     { name = "google-cloud-aiplatform", specifier = ">=2.1.0,<3.0.0" },
-    { name = "graphon", url = "https://github.com/langgenius/graphon/archive/1e50dba336281331fe1ef089131f0aa2cec9e4a7.tar.gz" },
+    { name = "graphon", url = "https://github.com/langgenius/graphon/archive/e6f84fe8043a1ca006db94d587f0d800ebd632ad.tar.gz" },
     { name = "gunicorn", specifier = ">=26.2.0,<27.0.0" },
     { name = "httpx", extras = ["socks"], specifier = "==0.28.1" },
     { name = "httpx-sse", specifier = "==0.4.3" },
@@ -3076,8 +3076,8 @@ httpx = [
 
 [[package]]
 name = "graphon"
-version = "0.7.0.post1"
-source = { url = "https://github.com/langgenius/graphon/archive/1e50dba336281331fe1ef089131f0aa2cec9e4a7.tar.gz" }
+version = "0.7.0.post2"
+source = { url = "https://github.com/langgenius/graphon/archive/e6f84fe8043a1ca006db94d587f0d800ebd632ad.tar.gz" }
 dependencies = [
     { name = "charset-normalizer" },
     { name = "httpx" },
@@ -3098,7 +3098,7 @@ dependencies = [
     { name = "unstructured", extra = ["docx", "epub", "md", "ppt", "pptx"] },
     { name = "webvtt-py" },
 ]
-sdist = { hash = "sha256:b6091dbcdae4712983a36d6c68e60612ecbb7a198a4cd84a3fae61d42ea045b0" }
+sdist = { hash = "sha256:6795a65441fd5a3b3f33b67f693183732cae7972f1067fea8fee209f4f1ae640" }
 
 [package.metadata]
 requires-dist = [
