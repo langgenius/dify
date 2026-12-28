@@ -1,5 +1,3 @@
-import base64
-import hashlib
 import json
 import logging
 import uuid
@@ -9,15 +7,18 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 import yaml
-from Crypto.Cipher import AES
-from Crypto.Util.Padding import pad, unpad
 from packaging.version import parse as parse_version
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from constants.dsl_version import CURRENT_APP_DSL_VERSION, UNVERSIONED_DSL_VERSION
+from constants.trigger import (
+    TRIGGER_PLUGIN_NODE_TYPE,
+    TRIGGER_SCHEDULE_NODE_TYPE,
+    TRIGGER_WEBHOOK_NODE_TYPE,
+)
 from core.app.app_config.features.suggested_questions_after_answer.manager import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )
@@ -25,11 +26,6 @@ from core.app.app_config.features.text_to_speech.manager import TextToSpeechConf
 from core.file import remote_fetcher
 from core.plugin.entities.plugin import PluginDependency
 from core.rbac import RBACPermission, RBACResourceScope
-from core.trigger.constants import (
-    TRIGGER_PLUGIN_NODE_TYPE,
-    TRIGGER_SCHEDULE_NODE_TYPE,
-    TRIGGER_WEBHOOK_NODE_TYPE,
-)
 from core.workflow.llm_environment_variable import (
     LLMEnvironmentVariable,
     parse_llm_model_selector,
@@ -37,52 +33,94 @@ from core.workflow.llm_environment_variable import (
     should_resolve_llm_model_selector,
 )
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
-from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
+from enums import DeploymentEdition
 from events.app_event import app_model_config_was_updated, app_was_created
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
 from factories import variable_factory
 from graphon.enums import BuiltinNodeTypes
-from graphon.model_runtime.utils.encoders import jsonable_encoder
-from graphon.nodes.llm.entities import LLMNodeData, ModelConfig
-from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
-from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
-from graphon.nodes.tool.entities import ToolNodeData
+from graphon.nodes.llm.entities import ModelConfig
+from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from libs.datetime_utils import naive_utc_now
+from libs.url_utils import github_blob_to_raw_url
+from machinery.context import RequestContext
 from models import Account, App, AppMode
+from models.account import TenantAccountJoin
 from models.agent import AgentScope, WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
 from models.workflow import Workflow
-from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AgentPackage, make_agent_app_dsl
-from services.agent.dsl_service import AgentDslService, is_agent_v2_graph
-from services.agent.package_resource_exporter import AgentPackageResourceExporter
-from services.agent.retirement_service import WorkflowAgentRetirementService
+from repositories.agent.agent_package_resources import (
+    SQLAlchemyAgentAppYamlImportStore,
+    read_agent_app_yaml_source,
+)
+from repositories.external_agents.workflow_bindings import _target
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.workflow.agent_package_export import read_workflow_agent_package_source
+from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
+from services.agent.dependency_service import extract_agent_soul_dependencies, extract_package_dependencies
+from services.agent.dsl_entities import (
+    AGENT_NODE_JOB_DSL_KEY,
+    AgentPackage,
+    make_agent_yaml_dsl,
+    parse_agent_node_graph,
+)
+from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
+from services.agent.package_resource import AgentPackageResourceExporter
+from services.agent.package_store import AgentPackageSourceMissingError, AgentPackageVersionMissingError
+from services.agent.roster_package import import_agent_app_yaml_package
+from services.agent.session_policy import (
+    apply_workflow_agent_session_policy_to_node_data,
+    merge_workflow_agent_session_policy,
+)
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
-from services.dsl_version import check_version_compatibility
+from services.dsl_dataset_reference import export_dataset_reference, restore_dataset_reference
+from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService
+from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import (
     AppDslExportData,
     AppImportPackage,
     CheckDependenciesResult,
     DslImportWarning,
     Import,
-    ImportMode,
     ImportStatus,
     PendingImportOwner,
+    check_declared_version,
+    dsl_app_mode,
+    ensure_import_listed,
     make_app_dsl,
+    serialize_app_dsl,
 )
+from services.entities.dsl_import_status import ImportMode
 from services.entities.site_dsl import SiteDsl, apply_site_dsl
-from services.errors.app import WorkflowNotFoundError
+from services.errors.app import (
+    AppImportListModeMismatchError,
+    AppQuotaCheckError,
+    DraftChangedError,
+    WorkflowNotFoundError,
+)
 from services.errors.base import NoPermissionError
+from services.external_agents.contracts import ExternalAssetAccess
+from services.external_agents.workflow_portability import import_graph as import_external_graph
+from services.external_agents.workflow_portability import iter_external_nodes
 from services.feature_service import FeatureService
 from services.icon_configuration import (
     DEFAULT_ICON,
     DEFAULT_ICON_TYPE,
     is_valid_image_icon,
 )
+from services.knowledge_fs.knowledge_retrieval_v2.validation import missing_control_space_ids
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
+from services.workflow.agent_package_export import export_workflow_agent_packages
+from services.workflow.agent_package_import import (
+    graph_without_package_bindings,
+    import_workflow_agent_packages,
+    is_agent_v2_graph,
+)
+from services.workflow.graph_diff import draft_token
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService
 
@@ -92,6 +130,28 @@ IMPORT_INFO_REDIS_KEY_PREFIX = "app_import_info:"
 CHECK_DEPENDENCIES_REDIS_KEY_PREFIX = "app_check_dependencies:"
 IMPORT_INFO_REDIS_EXPIRY = 10 * 60  # 10 minutes
 CURRENT_DSL_VERSION = CURRENT_APP_DSL_VERSION
+# Other provider types reference workspace records by id, so they never map to a plugin.
+PLUGIN_TOOL_PROVIDER_TYPES = frozenset({ToolProviderType.BUILT_IN, ToolProviderType.PLUGIN})
+
+
+def initialize_imported_app_creator_access(result: Import, *, tenant_id: str, account_id: str) -> None:
+    """Initialize ordinary App creator access only after the caller commits the import."""
+    if (
+        result.status in (ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS)
+        and result.app_created
+        and result.app_id
+        and result.app_mode
+        in (
+            AppMode.CHAT,
+            AppMode.ADVANCED_CHAT,
+            AppMode.COMPLETION,
+            AppMode.WORKFLOW,
+            AppMode.AGENT_CHAT,
+        )
+    ):
+        rbac_service.try_sync_creator_access_policy_member_bindings(
+            tenant_id, account_id, rbac_service.RBACResourceType.APP, result.app_id
+        )
 
 
 def missing_app_section_error(top_level_keys: list[str]) -> str:
@@ -119,6 +179,8 @@ class PendingData(PendingImportOwner):
     icon: str | None = None
     icon_background: str | None = None
     app_id: str | None = None
+    draft_hash: str | None = None
+    preserve_agent_bindings: bool = False
     warnings: list[DslImportWarning] = Field(default_factory=list)
 
 
@@ -130,9 +192,89 @@ class CheckDependenciesPendingData(BaseModel):
 class AppDslService:
     _warnings: list[DslImportWarning]
 
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, *, external_access: ExternalAssetAccess | None = None):
         self._session = session
         self._warnings = []
+        self._external_access = external_access
+        self._external_visibility: dict[str, bool] = {}
+
+    def _preflight_external_references(self, graph: Mapping[str, Any], *, tenant_id: str, account_id: str) -> None:
+        """Read effective selection policy before the import's atomic mutation/lock phase."""
+        nodes = tuple(iter_external_nodes(graph))
+        self._external_visibility = {}
+        if not nodes:
+            return
+        context = RequestContext(
+            request_id="dsl-import", trace_id=None, account_id=account_id, active_workspace_id=tenant_id
+        )
+        visible = self._external_access.visible_agent_ids(context) if self._external_access else None
+        for _identifier, data in nodes:
+            binding = data.get("agent_binding") or {}
+            reference = binding.get("original_reference") if isinstance(binding, Mapping) else None
+            if isinstance(reference, Mapping) and reference.get("workspace_id") == tenant_id:
+                identifier = reference.get("agent_id")
+                if isinstance(identifier, str):
+                    self._external_visibility[identifier] = (
+                        visible is None or identifier in visible
+                        if self._external_access is not None
+                        else RBACService.CheckAccess.check(
+                            tenant_id,
+                            account_id,
+                            scene=RBACPermission.AGENT_PREVIEW,
+                            resource_type=RBACResourceScope.AGENT,
+                            resource_id=identifier,
+                        )
+                    )
+
+    def _import_external_graph(self, graph: Mapping[str, Any], *, tenant_id: str, account_id: str) -> dict[str, Any]:
+        """Restore exact same-workspace references only under current selection permission."""
+        if not any(iter_external_nodes(graph)):
+            return dict(graph)
+        role = self._session.scalar(
+            select(TenantAccountJoin.role).where(
+                TenantAccountJoin.tenant_id == tenant_id,
+                TenantAccountJoin.account_id == account_id,
+            )
+        )
+
+        def selectable(agent_id: str) -> bool:
+            allowed = role in {"owner", "admin", "editor"} and self._external_visibility.get(agent_id, False)
+            return allowed and _target(self._session, tenant_id, agent_id) is not None
+
+        graph, unresolved = import_external_graph(
+            graph, workspace_id=tenant_id, selectable=selectable, new_epoch=lambda: str(uuid.uuid4())
+        )
+        self._warnings.extend(
+            DslImportWarning(
+                code="external_agent_unconnected",
+                path=f"workflow.graph.nodes.{identifier}.data.agent_binding",
+                message="Original External Agent unavailable. Select an accessible asset before publishing.",
+            )
+            for identifier in unresolved
+        )
+        return graph
+
+    @staticmethod
+    def _check_app_quota(account: Account) -> None:
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return
+        tenant_id = account.current_tenant_id
+        if tenant_id is None:
+            raise ValueError("Current tenant is not set")
+        AppDslService.check_app_quota(tenant_id=tenant_id, new_apps=1)
+
+    @staticmethod
+    def check_app_quota(*, tenant_id: str, new_apps: int) -> None:
+        """Reject an import on Cloud when creating ``new_apps`` more Apps would exceed the plan's limit."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return
+        try:
+            apps = FeatureService.get_features(tenant_id, exclude_vector_space=True).apps
+        except Exception as error:
+            # A failed lookup is a server failure, not an invalid DSL or exhausted quota.
+            raise AppQuotaCheckError("Unable to check the app quota.") from error
+        if 0 < apps.limit < apps.size + new_apps:
+            raise NoPermissionError("The number of apps has reached the limit of your subscription.")
 
     def import_app(
         self,
@@ -150,16 +292,24 @@ class AppDslService:
         import_app_id: str | None = None,
         package: AppImportPackage | None = None,
         preserve_agent_bindings: bool = False,
+        draft_hash: str | None = None,
+        list_mode: AppListMode | None = None,
     ) -> Import:
-        """Import an App DSL after checking Site entitlements and staging archive resources."""
+        """Import an App DSL after validating applicable entitlements and staging archive resources.
+
+        With ``draft_hash``, an overwrite saves only while the draft's ``draft_token`` still equals it and
+        raises DraftChangedError otherwise; a pending import keeps it for the confirm.
+        With ``list_mode``, an app the list filtered by it does not show raises AppImportListModeMismatchError
+        before any side effect, so a pending import never holds one.
+        """
         self._warnings = []
         import_id = str(uuid.uuid4())
 
         # Validate import mode
         try:
             mode = ImportMode(import_mode)
-        except ValueError:
-            raise ValueError(f"Invalid import_mode: {import_mode}")
+        except ValueError as caught_error:
+            raise ValueError(f"Invalid import_mode: {import_mode}") from caught_error
 
         # Get YAML content
         content: str = ""
@@ -172,14 +322,8 @@ class AppDslService:
                 )
             try:
                 parsed_url = urlparse(yaml_url)
-                if (
-                    parsed_url.scheme == "https"
-                    and parsed_url.netloc == "github.com"
-                    and parsed_url.path.endswith((".yml", ".yaml"))
-                    and "/blob/" in parsed_url.path
-                ):
-                    yaml_url = yaml_url.replace("https://github.com", "https://raw.githubusercontent.com")
-                    yaml_url = yaml_url.replace("/blob/", "/")
+                if parsed_url.path.endswith((".yml", ".yaml")):
+                    yaml_url = github_blob_to_raw_url(yaml_url)
                 response = remote_fetcher.make_request("GET", yaml_url.strip(), follow_redirects=True, timeout=(10, 10))
                 response.raise_for_status()
                 raw_content = response.content
@@ -232,17 +376,18 @@ class AppDslService:
 
             original_top_level_keys = [key for key in data if isinstance(key, str)]
 
-            # Validate and fix DSL version
-            if not data.get("version"):
-                data["version"] = "0.1.0"
+            declared_version = data.get("version")
+            if not declared_version:
+                data["version"] = UNVERSIONED_DSL_VERSION
             if not data.get("kind") or data.get("kind") != "app":
                 data["kind"] = "app"
 
-            imported_version = data.get("version", "0.1.0")
+            imported_version = data["version"]
             # check if imported_version is a float-like string
             if not isinstance(imported_version, str):
                 raise ValueError(f"Invalid version type, expected str, got {type(imported_version)}")
-            status = check_version_compatibility(imported_version, CURRENT_DSL_VERSION)
+            status, version_warnings = check_declared_version(declared_version, CURRENT_DSL_VERSION)
+            self._warnings.extend(version_warnings)
 
             # Extract app data
             app_data = data.get("app")
@@ -252,6 +397,11 @@ class AppDslService:
                     status=ImportStatus.FAILED,
                     error=missing_app_section_error(original_top_level_keys),
                 )
+
+            ensure_import_listed(list_mode, dsl_app_mode(data))
+
+            if not app_id:
+                self._check_app_quota(account)
 
             allow_premium_site_settings = True
             if status != ImportStatus.PENDING and data.get("site") is not None:
@@ -274,7 +424,8 @@ class AppDslService:
                             raise ValueError("App not found")
                         self._validate_workflow_overwrite(target, data)
                 package.materialize_icons(data=data, tenant_id=tenant_id, account_id=account.id)
-                agents, self._warnings = package.materialize_agents(tenant_id=tenant_id, account_id=account.id)
+                agents, package_warnings = package.materialize_agents(tenant_id=tenant_id, account_id=account.id)
+                self._warnings.extend(package_warnings)
                 if agents:
                     data["agent_packages"] = agents
                 content = yaml.safe_dump(data, allow_unicode=True)
@@ -315,6 +466,8 @@ class AppDslService:
                     icon=icon,
                     icon_background=icon_background,
                     app_id=app_id,
+                    draft_hash=draft_hash,
+                    preserve_agent_bindings=preserve_agent_bindings,
                     warnings=self._warnings,
                 )
                 redis_client.setex(
@@ -347,6 +500,7 @@ class AppDslService:
                 )
 
             # Create or update app
+            app_created = app is None
             app = self._create_or_update_app(
                 app=app,
                 data=data,
@@ -360,6 +514,7 @@ class AppDslService:
                 import_app_id=import_app_id,
                 allow_premium_site_settings=allow_premium_site_settings,
                 preserve_agent_bindings=preserve_agent_bindings,
+                draft_hash=draft_hash,
             )
 
             draft_var_srv = WorkflowDraftVariableService(session=self._session)
@@ -369,6 +524,7 @@ class AppDslService:
                 id=import_id,
                 status=result_status,
                 app_id=app.id,
+                app_created=app_created,
                 app_mode=app.mode,
                 imported_dsl_version=imported_version,
                 warnings=self._warnings,
@@ -381,7 +537,7 @@ class AppDslService:
                 error=f"Invalid YAML format: {str(e)}",
             )
 
-        except NoPermissionError:
+        except (NoPermissionError, DraftChangedError, AppQuotaCheckError, AppImportListModeMismatchError):
             raise
 
         except Exception as e:
@@ -424,6 +580,9 @@ class AppDslService:
                     status=ImportStatus.FAILED,
                     error="Import information expired or does not exist",
                 )
+            if not pending_data.app_id:
+                # Workspace usage may have changed since the pending import was staged.
+                self._check_app_quota(account)
             data = yaml.safe_load(pending_data.yaml_content)
             self._warnings = list(pending_data.warnings)
 
@@ -448,6 +607,7 @@ class AppDslService:
                 self._validate_workflow_overwrite(app, data)
 
             # Create or update app
+            app_created = app is None
             app = self._create_or_update_app(
                 app=app,
                 data=data,
@@ -458,6 +618,8 @@ class AppDslService:
                 icon=pending_data.icon,
                 icon_background=pending_data.icon_background,
                 allow_premium_site_settings=allow_premium_site_settings,
+                draft_hash=pending_data.draft_hash,
+                preserve_agent_bindings=pending_data.preserve_agent_bindings,
             )
 
             # Delete import info from Redis
@@ -467,13 +629,14 @@ class AppDslService:
                 id=import_id,
                 status=self._status_with_warnings(ImportStatus.COMPLETED),
                 app_id=app.id,
+                app_created=app_created,
                 app_mode=app.mode,
                 current_dsl_version=CURRENT_DSL_VERSION,
-                imported_dsl_version=data.get("version", "0.1.0"),
+                imported_dsl_version=data.get("version", UNVERSIONED_DSL_VERSION),
                 warnings=self._warnings,
             )
 
-        except NoPermissionError:
+        except (NoPermissionError, DraftChangedError, AppQuotaCheckError):
             raise
 
         except Exception as e:
@@ -585,6 +748,18 @@ class AppDslService:
         if any(node.get("data", {}).get("type") in invalid_types for node in nodes):
             raise ValueError("Workflow contains node types incompatible with the target App")
 
+    def _lock_draft_matching(self, *, app: App | None, draft_hash: str) -> Workflow:
+        """Lock the draft the caller exported, or raise DraftChangedError when it has moved on.
+
+        The row lock holds until commit, so the draft stays the one the caller exported.
+        """
+        if app is None:
+            raise DraftChangedError()
+        draft = WorkflowService().get_draft_workflow_for_update(app_model=app, session=self._session)
+        if draft is None or draft_token(draft) != draft_hash:
+            raise DraftChangedError()
+        return draft
+
     def _create_or_update_app(
         self,
         *,
@@ -600,6 +775,7 @@ class AppDslService:
         import_app_id: str | None = None,
         allow_premium_site_settings: bool = True,
         preserve_agent_bindings: bool = False,
+        draft_hash: str | None = None,
     ) -> App:
         """Create a new app or update an existing one."""
         app_data = data.get("app", {})
@@ -607,6 +783,13 @@ class AppDslService:
         if not app_mode:
             raise ValueError("loss app mode")
         app_mode = AppMode(app_mode)
+        target_tenant = app.tenant_id if app is not None else account.current_tenant_id
+        workflow_section = data.get("workflow")
+        raw_graph = workflow_section.get("graph", {}) if isinstance(workflow_section, Mapping) else {}
+        if target_tenant and isinstance(raw_graph, Mapping):
+            self._preflight_external_references(raw_graph, tenant_id=target_tenant, account_id=account.id)
+        # Check the draft before any write so a refused import leaves the app and its cached dependencies alone.
+        locked_draft = self._lock_draft_matching(app=app, draft_hash=draft_hash) if draft_hash is not None else None
         site_data = SiteDsl.model_validate(data["site"]) if data.get("site") is not None else None
         if app_mode == AppMode.AGENT:
             self._ensure_agent_import_permission(account, app=app)
@@ -614,6 +797,10 @@ class AppDslService:
         target_tenant_id = app.tenant_id if app is not None else account.current_tenant_id
         if target_tenant_id is None:
             raise ValueError("Current tenant is not set")
+
+        previous_image_icon_id: str | None = None
+        if app is not None:
+            previous_image_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
 
         # Set icon type
         icon_type_value = icon_type or app_data.get("icon_type")
@@ -631,6 +818,28 @@ class AppDslService:
         ):
             resolved_icon_type = DEFAULT_ICON_TYPE
             icon = DEFAULT_ICON
+
+        current_image_icon_id = icon if resolved_icon_type == IconType.IMAGE else None
+        if current_image_icon_id is not None and current_image_icon_id != previous_image_icon_id:
+            if app is not None:
+                locked_app = self._session.scalar(
+                    select(App)
+                    .where(App.id == app.id, App.tenant_id == target_tenant_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                if locked_app is None:
+                    raise ValueError("App not found")
+                app = locked_app
+                previous_image_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
+            if current_image_icon_id == previous_image_icon_id:
+                current_image_icon_id = None
+        if current_image_icon_id is not None:
+            lock_and_validate_owned_upload_files_in_session(
+                self._session,
+                tenant_id=target_tenant_id,
+                upload_file_ids=(current_image_icon_id,),
+            )
 
         if app:
             # Update existing app
@@ -697,17 +906,17 @@ class AppDslService:
                 ]
 
                 workflow_service = WorkflowService()
-                current_draft_workflow = workflow_service.get_draft_workflow(app_model=app, session=self._session)
-                if current_draft_workflow:
-                    unique_hash = current_draft_workflow.unique_hash
-                else:
-                    unique_hash = None
+                current_draft_workflow = locked_draft or workflow_service.get_draft_workflow(
+                    app_model=app, session=self._session
+                )
+                unique_hash = current_draft_workflow.unique_hash if current_draft_workflow else None
                 graph = workflow_data.get("graph", {})
                 if not isinstance(graph, dict):
                     raise ValueError("Workflow graph must be a mapping")
                 # The source canvas position should not determine the imported app's initial view.
                 graph = graph.copy()
                 graph.pop("viewport", None)
+                graph = self._import_external_graph(graph, tenant_id=target_tenant_id, account_id=account.id)
                 for node in graph.get("nodes", []):
                     if node.get("data", {}).get("type", "") == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
                         dataset_ids = node["data"].get("dataset_ids", [])
@@ -720,13 +929,32 @@ class AppDslService:
                                 )
                             )
                         ]
+                missing_knowledge_fs_spaces = missing_control_space_ids(
+                    session=self._session,
+                    tenant_id=app.tenant_id,
+                    graph=graph,
+                )
+                for control_space_id in missing_knowledge_fs_spaces:
+                    self._warnings.append(
+                        DslImportWarning(
+                            code="knowledge_fs_space_unresolved",
+                            path="workflow.graph.nodes",
+                            message=(
+                                "A KnowledgeFS Space reference is unavailable in the target workspace "
+                                "and must be reselected before publishing."
+                            ),
+                            details={"control_space_id": control_space_id},
+                        )
+                    )
                 raw_agent_packages = data.get("agent_packages") or {}
                 if not isinstance(raw_agent_packages, Mapping):
                     raise ValueError("agent_packages must be a mapping")
-                import_agent_bindings = bool(raw_agent_packages) or (
-                    preserve_agent_bindings and is_agent_v2_graph(graph)
+                import_agent_bindings = (
+                    bool(raw_agent_packages)
+                    or (preserve_agent_bindings and is_agent_v2_graph(graph))
+                    or bool(tuple(iter_external_nodes(graph)))
                 )
-                graph_for_sync = AgentDslService.graph_without_package_bindings(graph) if raw_agent_packages else graph
+                graph_for_sync = graph_without_package_bindings(graph) if raw_agent_packages else graph
                 draft_workflow = workflow_service.sync_draft_workflow(
                     app_model=app,
                     graph=graph_for_sync,
@@ -742,23 +970,36 @@ class AppDslService:
                 if import_agent_bindings:
                     retirement_candidates: set[str] = set()
                     if raw_agent_packages:
-                        _, warnings, retirement_candidates = AgentDslService(self._session).import_workflow_packages(
-                            workflow=draft_workflow,
+                        import_result = import_workflow_agent_packages(
+                            store=SQLAlchemyWorkflowAgentPackageImportStore(
+                                session=self._session,
+                                workflow=draft_workflow,
+                                account_id=account.id,
+                            ),
+                            tenant_id=app.tenant_id,
                             portable_graph=graph,
                             raw_packages=raw_agent_packages,
-                            account=account,
                         )
-                        self._warnings.extend(warnings)
+                        retirement_candidates = import_result.retirement_candidates
+                        self._warnings.extend(import_result.warnings)
                     if preserve_agent_bindings:
                         retirement_candidates.update(
                             self._sync_copied_workflow_bindings(workflow=draft_workflow, account_id=account.id)
+                        )
+                    elif any(iter_external_nodes(graph)):
+                        retirement_candidates.update(
+                            WorkflowAgentPublishService.sync_agent_bindings_for_draft(
+                                session=self._session,
+                                draft_workflow=draft_workflow,
+                                account_id=account.id,
+                            )
                         )
                     WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync(
                         session=self._session,
                         draft_workflow=draft_workflow,
                     )
                     self._session.commit()
-                    WorkflowAgentRetirementService.retire_unowned(
+                    retire_unowned_workflow_agents(
                         tenant_id=app.tenant_id,
                         agent_ids=retirement_candidates,
                         account_id=account.id,
@@ -800,9 +1041,13 @@ class AppDslService:
                 if not isinstance(package_ref, str) or package_ref not in raw_agent_packages:
                     raise ValueError("Agent package_ref is missing or invalid")
                 package = AgentPackage.model_validate(raw_agent_packages[package_ref])
-                imported = AgentDslService(self._session).import_agent_app_package(
-                    app=app,
-                    account=account,
+                imported = import_agent_app_yaml_package(
+                    store=SQLAlchemyAgentAppYamlImportStore(
+                        session=self._session,
+                        app=app,
+                        account_id=account.id,
+                    ),
+                    tenant_id=app.tenant_id,
                     package=package,
                 )
                 self._warnings.extend(imported.warnings)
@@ -824,7 +1069,13 @@ class AppDslService:
         )
 
     def _sync_copied_workflow_bindings(self, *, workflow: Workflow, account_id: str) -> set[str]:
-        """Reuse roster Agents while retaining node-owned inline materialization and complete node jobs."""
+        """Retain copied jobs while assigning destination-owned session generations.
+
+        Preconditions: workflow is the admitted destination draft in the caller's
+        transaction. Postconditions: copied modes and complete jobs are preserved,
+        source generation values are discarded, and graph session fields match
+        the destination bindings. No source session resource is reused or changed.
+        """
         retirement_candidates = WorkflowAgentPublishService.sync_agent_bindings_for_draft(
             session=self._session, draft_workflow=workflow, account_id=account_id
         )
@@ -836,7 +1087,16 @@ class AppDslService:
                 continue
             node_job = node_data.pop(AGENT_NODE_JOB_DSL_KEY, None)
             if node_job is not None:
-                binding.node_job_config = WorkflowNodeJobConfig.model_validate(node_job)
+                imported_job = WorkflowNodeJobConfig.model_validate(node_job)
+                binding.node_job_config = merge_workflow_agent_session_policy(
+                    previous=None,
+                    node_job=imported_job,
+                    requested_enabled=imported_job.continue_agent_session,
+                )
+            apply_workflow_agent_session_policy_to_node_data(
+                node_data=node_data,
+                node_job=WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict),
+            )
         workflow.graph = json.dumps(graph)
         return retirement_candidates
 
@@ -888,28 +1148,42 @@ class AppDslService:
         app_mode = AppMode.value_of(app_model.mode)
 
         if app_mode == AppMode.AGENT:
-            package_ref, packages = AgentDslService(session).export_agent_app(app=app_model, version_id=version_id)
-            dependencies = AgentDslService(session).extract_package_dependencies(packages)
-            export_data = make_agent_app_dsl(
-                app_model,
-                package_ref=package_ref,
-                packages=packages,
-                dependencies=[],
-            ).model_dump(mode="json")
+            # App admission has already run at the caller. Unlike recommended
+            # templates, ordinary App exports also support the shared draft.
+            # Reuse the caller's transaction, but project all Agent SQL in the repository.
+            try:
+                source = read_agent_app_yaml_source(session, app=app_model, version_id=version_id)
+            except AgentPackageSourceMissingError as exc:
+                raise AgentNotFoundError() from exc
+            except AgentPackageVersionMissingError as exc:
+                if version_id is None:
+                    raise ValueError("Agent package source snapshot is unavailable.") from exc
+                raise AgentVersionNotFoundError() from exc
+            if source is None:
+                raise ValueError("Agent App has no active backing Agent.")
+            app_dsl = make_agent_yaml_dsl(
+                source.app_data,
+                site=source.site,
+                metadata=source.metadata,
+                soul=source.soul,
+                workspace_skills=source.workspace_skills,
+            )
+            dependencies = extract_agent_soul_dependencies(app_dsl.package.soul)
+            return AppDslExportData(app_model.tenant_id, app_dsl.to_yaml_data(), dependencies)
+
+        export_data = dict(make_app_dsl(app_model))
+        if app_mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
+            dependencies = cls._append_workflow_export_data(
+                export_data=export_data,
+                app_model=app_model,
+                include_secret=include_secret,
+                workflow_id=workflow_id,
+                session=session,
+                resource_exporter=resource_exporter,
+                preserve_agent_bindings=preserve_agent_bindings,
+            )
         else:
-            export_data = make_app_dsl(app_model)
-            if app_mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
-                dependencies = cls._append_workflow_export_data(
-                    export_data=export_data,
-                    app_model=app_model,
-                    include_secret=include_secret,
-                    workflow_id=workflow_id,
-                    session=session,
-                    resource_exporter=resource_exporter,
-                    preserve_agent_bindings=preserve_agent_bindings,
-                )
-            else:
-                dependencies = cls._append_model_config_export_data(export_data, app_model, session=session)
+            dependencies = cls._append_model_config_export_data(export_data, app_model, session=session)
 
         if (site := app_model.site_with_session(session=session)) is not None:
             export_data["site"] = SiteDsl.from_site(site).model_dump(mode="json")
@@ -924,9 +1198,20 @@ class AppDslService:
         dependencies = DependenciesAnalysisService.generate_dependencies(
             tenant_id=prepared.tenant_id, dependencies=prepared.dependency_identifiers
         )
-        export_data = dict(prepared.data)
-        export_data["dependencies"] = [jsonable_encoder(item.model_dump()) for item in dependencies]
-        return yaml.dump(export_data, allow_unicode=True)
+        return serialize_app_dsl(prepared.data, dependencies)
+
+    @staticmethod
+    def _load_export_workflow(app_model: App, *, workflow_id: str | None, session: Session) -> Workflow:
+        """Require the selected published version, or the app draft when no ID is supplied."""
+        if workflow_id:
+            workflow = WorkflowService.get_published_workflow_by_id(app_model, workflow_id, session=session)
+            if workflow is None:
+                raise WorkflowNotFoundError(f"Workflow version not found. Workflow ID: {workflow_id}.")
+        else:
+            workflow = WorkflowService.get_draft_workflow(app_model, session=session)
+            if workflow is None:
+                raise WorkflowNotFoundError("Missing draft workflow configuration, please check.")
+        return workflow
 
     @classmethod
     def _append_workflow_export_data(
@@ -946,19 +1231,15 @@ class AppDslService:
         :param app_model: App instance
         :param workflow_id: Optional published workflow version to export
         """
-        workflow_service = WorkflowService()
-        workflow = workflow_service.get_draft_workflow(app_model, workflow_id, session=session)
-        if not workflow:
-            if workflow_id:
-                raise WorkflowNotFoundError(f"Workflow version not found. Workflow ID: {workflow_id}.")
-            raise WorkflowNotFoundError("Missing draft workflow configuration, please check.")
-
+        workflow = cls._load_export_workflow(app_model, workflow_id=workflow_id, session=session)
         workflow_dict = workflow.to_dict(include_secret=include_secret)
         graph = workflow_dict.get("graph", {})
         reference_nodes: dict[str, dict[str, Any]] = {}
         if preserve_agent_bindings:
             graph = WorkflowAgentPublishService.project_draft_bindings_to_graph(
-                session=session, draft_workflow=workflow
+                session=session,
+                draft_workflow=workflow,
+                binding_version=workflow.version,
             )
             agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
             for binding in cls._workflow_agent_bindings(workflow=workflow, session=session):
@@ -977,11 +1258,13 @@ class AppDslService:
             if reference_nodes
             else graph
         )
-        graph, agent_packages = AgentDslService(session).export_workflow_packages(
+        source = read_workflow_agent_package_source(
+            session,
             workflow=workflow,
-            graph=graph_for_packages,
-            resource_exporter=resource_exporter,
+            graph=parse_agent_node_graph(graph_for_packages),
+            include_assets=resource_exporter is not None,
         )
+        graph, agent_packages = export_workflow_agent_packages(source, resource_exporter=resource_exporter)
         if reference_nodes:
             packaged_nodes = {node["id"]: node for node in graph["nodes"]}
             graph["nodes"] = [
@@ -1006,6 +1289,7 @@ class AppDslService:
             # filter credential id from tool node
             if not include_secret and data_type == BuiltinNodeTypes.TOOL:
                 node_data.pop("credential_id", None)
+                node_data.pop("test_credential_id", None)
             # filter credential id from agent node
             if not include_secret and data_type == BuiltinNodeTypes.AGENT:
                 for tool in node_data.get("agent_parameters", {}).get("tools", {}).get("value", []):
@@ -1023,7 +1307,7 @@ class AppDslService:
 
         export_data["workflow"] = workflow_dict
         dependencies = cls._extract_dependencies_from_workflow(workflow)
-        dependencies.extend(AgentDslService(session).extract_package_dependencies(agent_packages))
+        dependencies.extend(extract_package_dependencies(agent_packages))
         if agent_packages:
             export_data["agent_packages"] = {
                 key: package.model_dump(mode="json") for key, package in agent_packages.items()
@@ -1119,67 +1403,14 @@ class AppDslService:
                 match typ:
                     case BuiltinNodeTypes.TOOL:
                         tool_entity = ToolNodeData.model_validate(node["data"])
+                        if tool_entity.provider_type not in PLUGIN_TOOL_PROVIDER_TYPES:
+                            continue
                         dependencies.append(
                             node_data.get("plugin_id")
                             or DependenciesAnalysisService.analyze_tool_provider_reference(tool_entity.provider_id),
                         )
-                    case BuiltinNodeTypes.LLM:
-                        llm_entity = LLMNodeData.model_validate(node["data"])
-                        dependencies.append(
-                            DependenciesAnalysisService.analyze_model_provider_dependency(llm_entity.model.provider),
-                        )
-                    case BuiltinNodeTypes.QUESTION_CLASSIFIER:
-                        question_classifier_entity = QuestionClassifierNodeData.model_validate(node["data"])
-                        dependencies.append(
-                            DependenciesAnalysisService.analyze_model_provider_dependency(
-                                question_classifier_entity.model.provider
-                            ),
-                        )
-                    case BuiltinNodeTypes.PARAMETER_EXTRACTOR:
-                        parameter_extractor_entity = ParameterExtractorNodeData.model_validate(node["data"])
-                        dependencies.append(
-                            DependenciesAnalysisService.analyze_model_provider_dependency(
-                                parameter_extractor_entity.model.provider
-                            ),
-                        )
-                    case BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
-                        knowledge_retrieval_entity = KnowledgeRetrievalNodeData.model_validate(node["data"])
-                        if knowledge_retrieval_entity.retrieval_mode == "multiple":
-                            if knowledge_retrieval_entity.multiple_retrieval_config:
-                                if (
-                                    knowledge_retrieval_entity.multiple_retrieval_config.reranking_mode
-                                    == "reranking_model"
-                                ):
-                                    if knowledge_retrieval_entity.multiple_retrieval_config.reranking_model:
-                                        dependencies.append(
-                                            DependenciesAnalysisService.analyze_model_provider_dependency(
-                                                knowledge_retrieval_entity.multiple_retrieval_config.reranking_model.provider
-                                            ),
-                                        )
-                                elif (
-                                    knowledge_retrieval_entity.multiple_retrieval_config.reranking_mode
-                                    == "weighted_score"
-                                ):
-                                    if knowledge_retrieval_entity.multiple_retrieval_config.weights:
-                                        vector_setting = (
-                                            knowledge_retrieval_entity.multiple_retrieval_config.weights.vector_setting
-                                        )
-                                        dependencies.append(
-                                            DependenciesAnalysisService.analyze_model_provider_dependency(
-                                                vector_setting.embedding_provider_name
-                                            ),
-                                        )
-                        elif knowledge_retrieval_entity.retrieval_mode == "single":
-                            model_config = knowledge_retrieval_entity.single_retrieval_config
-                            if model_config:
-                                dependencies.append(
-                                    DependenciesAnalysisService.analyze_model_provider_dependency(
-                                        model_config.model.provider
-                                    ),
-                                )
                     case _:
-                        # TODO: Handle default case or unknown node types
-                        pass
+                        dependencies.extend(DependenciesAnalysisService.extract_model_node_dependencies(node_data))
             except Exception as e:
                 logger.exception("Error extracting node dependency", exc_info=e)
 
@@ -1219,6 +1450,8 @@ class AppDslService:
             agent_configs = model_config.get("agent_mode", {})
             if agent_configs:
                 for agent_config in agent_configs.get("tools", []):
+                    if agent_config.get("provider_type") not in PLUGIN_TOOL_PROVIDER_TYPES:
+                        continue
                     dependencies.append(
                         DependenciesAnalysisService.analyze_tool_dependency(agent_config.get("provider_id"))
                     )
@@ -1240,22 +1473,13 @@ class AppDslService:
 
         return DependenciesAnalysisService.get_leaked_dependencies(tenant_id=tenant_id, dependencies=dsl_dependencies)
 
-    @staticmethod
-    def _generate_aes_key(tenant_id: str) -> bytes:
-        """Generate AES key based on tenant_id"""
-        return hashlib.sha256(tenant_id.encode()).digest()
-
     @classmethod
     def encrypt_dataset_id(cls, dataset_id: str, tenant_id: str) -> str:
         """Encrypt dataset_id using AES-CBC mode or return plain text based on configuration"""
         if not dify_config.DSL_EXPORT_ENCRYPT_DATASET_ID:
             return dataset_id
 
-        key = cls._generate_aes_key(tenant_id)
-        iv = key[:16]
-        cipher = AES.new(key, AES.MODE_CBC, iv)
-        ct_bytes = cipher.encrypt(pad(dataset_id.encode(), AES.block_size))
-        return base64.b64encode(ct_bytes).decode()
+        return export_dataset_reference(dataset_id=dataset_id, workspace_id=tenant_id)
 
     @classmethod
     def decrypt_dataset_id(cls, encrypted_data: str, tenant_id: str) -> str | None:
@@ -1264,23 +1488,9 @@ class AppDslService:
         if cls._is_valid_uuid(encrypted_data):
             return encrypted_data
 
-        # If it's not a UUID, try to decrypt it
-        try:
-            key = cls._generate_aes_key(tenant_id)
-            iv = key[:16]
-            cipher = AES.new(key, AES.MODE_CBC, iv)
-            pt = unpad(cipher.decrypt(base64.b64decode(encrypted_data)), AES.block_size)
-            decrypted_text = pt.decode()
-
-            # Validate that the decrypted result is a valid UUID
-            if cls._is_valid_uuid(decrypted_text):
-                return decrypted_text
-            else:
-                # If decrypted result is not a valid UUID, it's probably not our encrypted data
-                return None
-        except Exception:
-            # If decryption fails completely, return None
-            return None
+        # Otherwise it must be a reference this workspace exported, and what it carries must be a UUID.
+        restored = restore_dataset_reference(reference=encrypted_data, workspace_id=tenant_id)
+        return restored if restored is not None and cls._is_valid_uuid(restored) else None
 
     @staticmethod
     def _is_valid_uuid(value: str) -> bool:

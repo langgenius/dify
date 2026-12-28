@@ -1,5 +1,7 @@
+import hashlib
 from decimal import Decimal
 
+import pytest
 from dify_agent.protocol import (
     AgentRunUsage,
     PydanticAIStreamRunEvent,
@@ -13,6 +15,7 @@ from dify_agent.protocol import (
     RunSucceededEventData,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic_ai.messages import FinalResultEvent
 
 from clients.agent_backend import (
@@ -27,7 +30,36 @@ from clients.agent_backend import (
 )
 
 
-def test_event_adapter_maps_run_started():
+@pytest.mark.parametrize("kind", ["succeeded", "failed", "cancelled"])
+def test_terminal_adapter_preserves_authoritative_tool_reservations(kind: str) -> None:
+    summary = ToolCallLimitSnapshot(
+        tool_identity="operation",
+        limit=3,
+        used=1,
+        call_ids={hashlib.sha256(b"call").hexdigest(): 1},
+    )
+    limits = {"digest": summary}
+    if kind == "succeeded":
+        terminal = RunSucceededEvent(
+            run_id="run",
+            tool_call_limits=limits,
+            data=RunSucceededEventData(output="partial result", session_snapshot=SessionSnapshot()),
+        )
+    elif kind == "failed":
+        terminal = RunFailedEvent(run_id="run", tool_call_limits=limits, data=RunFailedEventData(error="failed"))
+    else:
+        terminal = RunCancelledEvent(run_id="run", tool_call_limits=limits)
+    adapted = AgentBackendRunEventAdapter().adapt(terminal)[0]
+    assert isinstance(
+        adapted,
+        AgentBackendRunSucceededInternalEvent
+        | AgentBackendRunFailedInternalEvent
+        | AgentBackendRunCancelledInternalEvent,
+    )
+    assert adapted.tool_call_limits == limits
+
+
+def test_event_adapter_maps_run_started() -> None:
     adapted = AgentBackendRunEventAdapter().adapt(RunStartedEvent(id="1-0", run_id="run-1"))
 
     assert adapted == [
@@ -38,7 +70,7 @@ def test_event_adapter_maps_run_started():
     ]
 
 
-def test_event_adapter_maps_pydantic_ai_stream_event():
+def test_event_adapter_maps_pydantic_ai_stream_event() -> None:
     adapted = AgentBackendRunEventAdapter().adapt(
         PydanticAIStreamRunEvent(
             id="2-0",
@@ -52,10 +84,11 @@ def test_event_adapter_maps_pydantic_ai_stream_event():
     assert isinstance(event, AgentBackendStreamInternalEvent)
     assert event.type == AgentBackendInternalEventType.STREAM_EVENT
     assert event.event_kind == "final_result"
+    assert isinstance(event.data, dict)
     assert event.data["event_kind"] == "final_result"
 
 
-def test_event_adapter_maps_pydantic_ai_stream_event_agent_message_delta_annotation():
+def test_event_adapter_maps_pydantic_ai_stream_event_agent_message_delta_annotation() -> None:
     adapted = AgentBackendRunEventAdapter().adapt(
         PydanticAIStreamRunEvent(
             id="2-0",
@@ -74,7 +107,7 @@ def test_event_adapter_maps_pydantic_ai_stream_event_agent_message_delta_annotat
     ]
 
 
-def test_event_adapter_maps_run_succeeded_to_final_output():
+def test_event_adapter_maps_run_succeeded_to_final_output() -> None:
     snapshot = SessionSnapshot(layers={})
     adapted = AgentBackendRunEventAdapter().adapt(
         RunSucceededEvent(
@@ -126,7 +159,7 @@ def test_event_adapter_maps_run_succeeded_to_final_output():
     ]
 
 
-def test_event_adapter_maps_run_failed_to_failed_result():
+def test_event_adapter_maps_run_failed_to_failed_result() -> None:
     adapted = AgentBackendRunEventAdapter().adapt(
         RunFailedEvent(
             id="4-0",
@@ -167,7 +200,7 @@ def test_event_adapter_maps_run_failed_to_failed_result():
     ]
 
 
-def test_event_adapter_maps_run_cancelled_to_terminal_cancelled():
+def test_event_adapter_maps_run_cancelled_to_terminal_cancelled() -> None:
     adapted = AgentBackendRunEventAdapter().adapt(
         RunCancelledEvent(
             id="6-0",

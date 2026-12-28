@@ -1,23 +1,23 @@
-'use client'
+import type { ReactNode, Ref } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
-import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/mcp-tool-availability'
 import McpToolNotSupportTooltip from '@/app/components/workflow/nodes/_base/components/mcp-tool-not-support-tooltip'
 import { SwitchPluginVersion } from '@/app/components/workflow/nodes/_base/components/switch-plugin-version'
+import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability'
 
-type Props = Readonly<{
-  triggerRef?: React.Ref<HTMLButtonElement>
+type Props = {
+  triggerRef?: Ref<HTMLButtonElement>
   triggerLabel?: string
   icon?: string | { content?: string; background?: string }
+  darkIcon?: string | { content?: string; background?: string }
   providerName?: string
   isMCPTool?: boolean
   providerShowName?: string
@@ -28,20 +28,21 @@ type Props = Readonly<{
   onDelete?: () => void
   noAuth?: boolean
   isError?: boolean
-  errorTip?: React.ReactNode
+  errorTip?: ReactNode
   uninstalled?: boolean
   installInfo?: string
   onInstall?: () => void
   versionMismatch?: boolean
   open: boolean
   authRemoved?: boolean
-}>
+}
 
 export function ToolItem({
   triggerRef,
   triggerLabel,
   open,
   icon,
+  darkIcon,
   isMCPTool,
   providerShowName,
   providerName,
@@ -73,7 +74,7 @@ export function ToolItem({
   return (
     <div
       className={cn(
-        'group relative flex items-center gap-1 rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg p-1.5 pr-2 shadow-xs hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm',
+        'group relative flex items-center gap-1 rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg p-1.5 pe-2 shadow-xs hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm',
         open && 'bg-components-panel-on-panel-item-bg-hover shadow-sm',
         isDeleting && 'border-state-destructive-border shadow-xs hover:bg-state-destructive-hover',
       )}
@@ -84,50 +85,24 @@ export function ToolItem({
             ref={triggerRef}
             type="button"
             aria-label={accessibleTriggerLabel}
-            className="absolute inset-0 z-0 cursor-pointer rounded-lg border-0 bg-transparent focus-visible:ring-inset"
+            className="absolute inset-0 rounded-lg border-0 bg-transparent focus-visible:-outline-offset-2"
           />
         }
       />
-      {icon && (
-        <div
-          className={cn(
-            'pointer-events-none relative z-1 shrink-0',
-            isTransparent && 'opacity-50',
-            isShowCanNotChooseMCPTip && 'opacity-30',
-          )}
-        >
-          {typeof icon === 'string' && (
-            <div
-              className="h-7 w-7 rounded-lg border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge bg-cover bg-center"
-              style={{ backgroundImage: `url(${icon})` }}
-            />
-          )}
-          {typeof icon !== 'string' && (
-            <AppIcon
-              className="h-7 w-7 rounded-lg border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge"
-              size="xs"
-              icon={icon?.content}
-              background={icon?.background}
-            />
-          )}
-        </div>
-      )}
-      {!icon && (
-        <div
-          className={cn(
-            'pointer-events-none relative z-1 flex h-7 w-7 items-center justify-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-background-default-subtle',
-            isTransparent && 'opacity-50',
-            isShowCanNotChooseMCPTip && 'opacity-30',
-          )}
-        >
-          <div className="flex size-5 items-center justify-center opacity-35">
-            <span className="i-custom-vender-other-group text-text-tertiary" />
-          </div>
-        </div>
-      )}
+      <PluginIdentityIcon
+        size={28}
+        src={icon}
+        darkSrc={darkIcon}
+        category={isMCPTool ? 'mcp' : 'tool'}
+        className={cn(
+          'pointer-events-none relative',
+          isTransparent && 'opacity-50',
+          isShowCanNotChooseMCPTip && 'opacity-30',
+        )}
+      />
       <div
         className={cn(
-          'pointer-events-none relative z-1 grow truncate pl-0.5',
+          'pointer-events-none relative grow truncate ps-0.5',
           isTransparent && 'opacity-50',
           isShowCanNotChooseMCPTip && 'opacity-30',
         )}
@@ -135,7 +110,7 @@ export function ToolItem({
         <div className="system-2xs-medium-uppercase text-text-tertiary">{providerNameText}</div>
         <div className="system-xs-medium text-text-secondary">{toolLabel}</div>
       </div>
-      <div className="relative z-10 hidden items-center gap-1 group-focus-within:flex group-hover:flex">
+      <div className="relative hidden items-center gap-1 group-focus-within:flex group-hover:flex">
         {!noAuth && !isError && !uninstalled && !versionMismatch && !isShowCanNotChooseMCPTip && (
           <span
             className="pointer-events-none flex size-6 items-center justify-center text-text-tertiary"
@@ -164,19 +139,19 @@ export function ToolItem({
         !versionMismatch &&
         !isShowCanNotChooseMCPTip &&
         showSwitch && (
-          <div className="relative z-10 mr-1">
+          <div className="relative me-1">
             <Switch size="md" checked={switchValue ?? false} onCheckedChange={onSwitchChange} />
           </div>
         )}
       {isShowCanNotChooseMCPTip && (
-        <div className="relative z-10">
+        <div className="relative">
           <McpToolNotSupportTooltip />
         </div>
       )}
       {!isError && !uninstalled && !versionMismatch && noAuth && (
         <PopoverTrigger
           render={
-            <Button className="relative z-10" variant="secondary" size="small">
+            <Button className="relative" variant="secondary" size="sm">
               {t(($) => $.notAuthorized, { ns: 'tools' })}
               <StatusDot status="warning" />
             </Button>
@@ -186,7 +161,7 @@ export function ToolItem({
       {!isError && !uninstalled && !versionMismatch && authRemoved && (
         <PopoverTrigger
           render={
-            <Button className="relative z-10" variant="secondary" size="small">
+            <Button className="relative" variant="secondary" size="sm">
               {t(($) => $['auth.authRemoved'], { ns: 'plugin' })}
               <StatusDot status="error" />
             </Button>
@@ -194,7 +169,7 @@ export function ToolItem({
         />
       )}
       {!isError && !uninstalled && versionMismatch && installInfo && (
-        <div className="relative z-10">
+        <div className="relative">
           <SwitchPluginVersion
             className="-mt-1"
             uniqueIdentifier={installInfo}
@@ -211,16 +186,13 @@ export function ToolItem({
                 </div>
               </div>
             }
-            onChange={() => {
-              onInstall?.()
-            }}
           />
         </div>
       )}
       {!isError && uninstalled && installInfo && (
-        <div className="relative z-10">
+        <div className="relative">
           <InstallPluginButton
-            size="small"
+            size="sm"
             uniqueIdentifier={installInfo}
             onSuccess={() => {
               onInstall?.()
@@ -229,7 +201,7 @@ export function ToolItem({
         </div>
       )}
       {isError && (
-        <div className="relative z-10">
+        <div className="relative">
           <Popover>
             <PopoverTrigger
               openOnHover

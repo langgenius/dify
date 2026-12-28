@@ -1,70 +1,87 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
-import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { NumberField as BaseNumberField } from '@base-ui/react/number-field'
 import { cva } from 'class-variance-authority'
+import * as React from 'react'
 import { cn } from '../cn'
-import { textControlGroupClassName } from '../form-control-shared'
-import { resolveClassName } from '../internals/resolve-class-name'
+import { insetFocusRingClassName } from '../internal/focus'
+import {
+  textControlGroupClassName,
+  textControlGroupInputClassName,
+  textControlLineBySize,
+  textControlRadiusBySize,
+} from '../internal/form-control'
+import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a numeric input with increment and decrement controls.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Number Field](https://base-ui.com/react/components/number-field)
+ */
 const NumberField = BaseNumberField.Root
 type NumberFieldProps = BaseNumberField.Root.Props
+type NumberFieldChangeEventReason = BaseNumberField.Root.ChangeEventReason
+type NumberFieldChangeEventDetails = BaseNumberField.Root.ChangeEventDetails
+type NumberFieldCommitEventReason = BaseNumberField.Root.CommitEventReason
+type NumberFieldCommitEventDetails = BaseNumberField.Root.CommitEventDetails
 
 const numberFieldGroupVariants = cva(
   [textControlGroupClassName, 'group/number-field items-stretch overflow-hidden'],
   {
     variants: {
-      size: {
-        medium: 'rounded-lg',
-        large: 'rounded-[10px]',
-      },
+      /**
+       * The size of the group and the parts inside it.
+       * @default 'md'
+       */
+      size: textControlRadiusBySize,
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
-type NumberFieldSize = NonNullable<VariantProps<typeof numberFieldGroupVariants>['size']>
+type NumberFieldSize = NonNullable<NonNullableVariantProps<typeof numberFieldGroupVariants>['size']>
+
+const NumberFieldGroupSizeContext = React.createContext<NumberFieldSize>('md')
 
 type NumberFieldGroupProps = BaseNumberField.Group.Props &
-  VariantProps<typeof numberFieldGroupVariants>
+  NonNullableVariantProps<typeof numberFieldGroupVariants>
 
-function NumberFieldGroup({ className, size = 'medium', ...props }: NumberFieldGroupProps) {
+function NumberFieldGroup({ className, size = 'md', ...props }: NumberFieldGroupProps) {
   return (
-    <BaseNumberField.Group
-      className={(state) =>
-        cn(numberFieldGroupVariants({ size }), resolveClassName(className, state))
-      }
-      {...props}
-    />
+    <NumberFieldGroupSizeContext value={size}>
+      <BaseNumberField.Group
+        className={(state) =>
+          cn(numberFieldGroupVariants({ size }), resolveClassName(className, state))
+        }
+        {...props}
+      />
+    </NumberFieldGroupSizeContext>
   )
 }
 
 const numberFieldInputVariants = cva(
-  [
-    'w-0 min-w-0 flex-1 appearance-none border-0 bg-transparent text-components-input-text-filled caret-primary-600 outline-hidden',
-    'placeholder:text-components-input-text-placeholder',
-    'disabled:cursor-not-allowed disabled:text-components-input-text-filled-disabled disabled:placeholder:text-components-input-text-disabled',
-    'enabled:data-readonly:cursor-default',
-  ],
+  [textControlGroupInputClassName, 'disabled:placeholder:text-components-input-text-disabled'],
   {
     variants: {
       size: {
-        medium: 'px-3 py-1.75 system-sm-regular',
-        large: 'px-4 py-1.75 system-md-regular',
-      },
+        sm: `${textControlLineBySize.sm} px-2`,
+        md: `${textControlLineBySize.md} px-3`,
+        lg: `${textControlLineBySize.lg} px-4`,
+      } satisfies Record<NumberFieldSize, string>,
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
 
-type NumberFieldInputProps = Omit<BaseNumberField.Input.Props, 'size'> &
-  VariantProps<typeof numberFieldInputVariants>
+type NumberFieldInputProps = Omit<BaseNumberField.Input.Props, 'size'>
 
-function NumberFieldInput({ className, size = 'medium', ...props }: NumberFieldInputProps) {
+function NumberFieldInput({ className, ...props }: NumberFieldInputProps) {
+  const size = React.use(NumberFieldGroupSizeContext)
   return (
     <BaseNumberField.Input
       className={(state) =>
@@ -80,49 +97,71 @@ const numberFieldUnitVariants = cva(
   {
     variants: {
       size: {
-        medium: 'pe-2',
-        large: 'pe-2.5',
-      },
+        sm: '-ms-0.75 pe-1.75',
+        md: '-ms-1.5 pe-2.5',
+        lg: '-ms-2 pe-3.5',
+      } satisfies Record<NumberFieldSize, string>,
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
 
-type NumberFieldUnitProps = React.ComponentProps<'span'> &
-  VariantProps<typeof numberFieldUnitVariants>
+type NumberFieldUnitProps = React.ComponentProps<'span'>
 
-function NumberFieldUnit({ className, size = 'medium', ...props }: NumberFieldUnitProps) {
+/**
+ * A unit label, such as `px` or `%`, shown after the input inside the group.
+ * Renders a `<span>` element.
+ */
+function NumberFieldUnit({ className, ...props }: NumberFieldUnitProps) {
+  const size = React.use(NumberFieldGroupSizeContext)
   return <span className={cn(numberFieldUnitVariants({ size }), className)} {...props} />
 }
 
 const numberFieldControlsVariants = cva(
-  'flex w-6 shrink-0 flex-col items-stretch border-s border-divider-subtle bg-transparent text-text-tertiary',
+  'flex shrink-0 flex-col items-stretch border-s border-divider-subtle bg-transparent text-text-tertiary',
+  {
+    variants: {
+      size: {
+        sm: 'w-5',
+        md: 'w-6',
+        lg: 'w-6',
+      } satisfies Record<NumberFieldSize, string>,
+    },
+    defaultVariants: {
+      size: 'md',
+    },
+  },
 )
 
 type NumberFieldControlsProps = React.ComponentProps<'div'>
 
+/**
+ * A stacked column that holds the increment and decrement buttons at the end of the group.
+ * Renders a `<div>` element.
+ */
 function NumberFieldControls({ className, ...props }: NumberFieldControlsProps) {
-  return <div className={cn(numberFieldControlsVariants(), className)} {...props} />
+  const size = React.use(NumberFieldGroupSizeContext)
+  return <div className={cn(numberFieldControlsVariants({ size }), className)} {...props} />
 }
 
 const numberFieldControlButtonVariants = cva(
   [
-    'flex touch-manipulation items-center justify-center text-text-tertiary outline-hidden transition-colors select-none',
+    'flex touch-manipulation items-center justify-center text-text-tertiary select-none',
     'hover:bg-components-input-bg-hover focus-visible:bg-components-input-bg-hover',
-    'focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid',
-    'disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:focus-visible:bg-transparent disabled:focus-visible:ring-0',
-    'group-data-disabled/number-field:cursor-not-allowed hover:group-data-disabled/number-field:bg-transparent focus-visible:group-data-disabled/number-field:bg-transparent focus-visible:group-data-disabled/number-field:ring-0',
-    'group-data-readonly/number-field:cursor-default hover:group-data-readonly/number-field:bg-transparent focus-visible:group-data-readonly/number-field:bg-transparent focus-visible:group-data-readonly/number-field:ring-0',
-    'motion-reduce:transition-none',
+    insetFocusRingClassName,
+    'disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:focus-visible:bg-transparent',
+    'group-data-disabled/number-field:cursor-not-allowed hover:group-data-disabled/number-field:bg-transparent focus-visible:group-data-disabled/number-field:bg-transparent',
+    'group-data-readonly/number-field:cursor-default hover:group-data-readonly/number-field:bg-transparent focus-visible:group-data-readonly/number-field:bg-transparent',
   ],
   {
     variants: {
       size: {
-        medium: '',
-        large: '',
-      },
+        sm: 'min-h-0 grow basis-0',
+        md: '',
+        lg: '',
+      } satisfies Record<NumberFieldSize, string>,
       direction: {
         increment: '',
         decrement: '',
@@ -130,50 +169,41 @@ const numberFieldControlButtonVariants = cva(
     },
     compoundVariants: [
       {
-        size: 'medium',
+        size: 'md',
         direction: 'increment',
         className: 'pt-0.75',
       },
       {
-        size: 'medium',
+        size: 'md',
         direction: 'decrement',
         className: 'pb-0.75',
       },
       {
-        size: 'large',
+        size: 'lg',
         direction: 'increment',
         className: 'pt-1.25',
       },
       {
-        size: 'large',
+        size: 'lg',
         direction: 'decrement',
         className: 'pb-1.25',
       },
     ],
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
       direction: 'increment',
     },
   },
 )
 
-type NumberFieldButtonVariantProps = Omit<
-  VariantProps<typeof numberFieldControlButtonVariants>,
-  'direction'
->
-
-type NumberFieldIncrementProps = BaseNumberField.Increment.Props & NumberFieldButtonVariantProps
-type NumberFieldDecrementProps = BaseNumberField.Decrement.Props & NumberFieldButtonVariantProps
+type NumberFieldIncrementProps = BaseNumberField.Increment.Props
+type NumberFieldDecrementProps = BaseNumberField.Decrement.Props
 
 const incrementAriaLabel = 'Increment value'
 const decrementAriaLabel = 'Decrement value'
 
-function NumberFieldIncrement({
-  className,
-  children,
-  size = 'medium',
-  ...props
-}: NumberFieldIncrementProps) {
+function NumberFieldIncrement({ className, children, ...props }: NumberFieldIncrementProps) {
+  const size = React.use(NumberFieldGroupSizeContext)
   return (
     <BaseNumberField.Increment
       {...props}
@@ -187,17 +217,13 @@ function NumberFieldIncrement({
         )
       }
     >
-      {children ?? <span aria-hidden="true" className="i-ri-arrow-up-s-line size-3" />}
+      {children ?? <span aria-hidden="true" className="i-dify-ui-ri-arrow-up-s-line size-3" />}
     </BaseNumberField.Increment>
   )
 }
 
-function NumberFieldDecrement({
-  className,
-  children,
-  size = 'medium',
-  ...props
-}: NumberFieldDecrementProps) {
+function NumberFieldDecrement({ className, children, ...props }: NumberFieldDecrementProps) {
+  const size = React.use(NumberFieldGroupSizeContext)
   return (
     <BaseNumberField.Decrement
       {...props}
@@ -211,7 +237,7 @@ function NumberFieldDecrement({
         )
       }
     >
-      {children ?? <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />}
+      {children ?? <span aria-hidden="true" className="i-dify-ui-ri-arrow-down-s-line size-3" />}
     </BaseNumberField.Decrement>
   )
 }
@@ -226,6 +252,10 @@ export {
   NumberFieldUnit,
 }
 export type {
+  NumberFieldChangeEventDetails,
+  NumberFieldChangeEventReason,
+  NumberFieldCommitEventDetails,
+  NumberFieldCommitEventReason,
   NumberFieldControlsProps,
   NumberFieldDecrementProps,
   NumberFieldGroupProps,

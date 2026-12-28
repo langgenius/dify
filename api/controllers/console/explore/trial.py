@@ -1,8 +1,8 @@
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
-from functools import wraps
 from http import HTTPStatus
 from typing import Any, Literal
 from uuid import UUID
@@ -13,8 +13,25 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 import services
 from configs import dify_config
-from controllers.common.audio_response import audio_binary_response
-from controllers.common.errors import InternalServerError, NotFoundError, UnauthorizedError
+from controllers.common.audio_errors import audio_errors
+from controllers.common.audio_response import audio_binary_response, read_audio_upload
+from controllers.common.errors import (
+    BlockedFileExtensionError,
+    FilenameNotExistsError,
+    FileTooLargeError,
+    InternalServerError,
+    NoFileUploadedError,
+    NotFoundError,
+    RemoteFileAccessDeniedError,
+    RemoteFileInvalidResponseError,
+    RemoteFileInvalidUrlError,
+    RemoteFileNotFoundError,
+    RemoteFileUnavailableError,
+    RemoteFileUrlBlockedError,
+    TooManyFilesError,
+    UnauthorizedError,
+    UnsupportedFileTypeError,
+)
 from controllers.common.fields import (
     AudioBinaryResponse,
     AudioTranscriptResponse,
@@ -24,11 +41,13 @@ from controllers.common.fields import Parameters as ParametersResponse
 from controllers.common.fields import Site as SiteResponse
 from controllers.common.schema import (
     JsonResponseWithStatus,
+    binary_response,
     query_params_from_model,
     register_response_schema_models,
     register_schema_models,
 )
 from controllers.console import console_ns
+from controllers.console.agent.error import AgentVersionNotFoundHTTPError
 from controllers.console.app.error import (
     AppNotFoundError,
     AppUnavailableError,
@@ -39,33 +58,33 @@ from controllers.console.app.error import (
     NoAudioUploadedError,
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
-    ProviderNotSupportSpeechToTextError,
     ProviderQuotaExceededError,
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
 from controllers.console.app.preview_admission import get_preview_app
-from controllers.console.explore.error import (
-    AgentVersionNotFoundHTTPError,
-    AppSuggestedQuestionsAfterAnswerDisabledError,
-    NotChatAppError,
-    NotCompletionAppError,
-    NotWorkflowAppError,
-)
+from controllers.console.audio_common import CONSOLE_AUDIO_ERRORS
 from controllers.console.explore.error import (
     AppPreviewOwnerUnavailableError as AppPreviewOwnerUnavailableHttpError,
 )
 from controllers.console.explore.error import (
     AppPreviewSiteUnavailableError as AppPreviewSiteUnavailableHttpError,
 )
-from controllers.console.explore.trial_app_admission import get_trial_app, get_trial_app_for_stop
+from controllers.console.explore.error import (
+    AppSuggestedQuestionsAfterAnswerDisabledError,
+    NotChatAppError,
+    NotCompletionAppError,
+    NotWorkflowAppError,
+)
+from controllers.console.explore.trial_app_admission import get_trial_app, get_trial_app_for_stop, trial_access_errors
 from controllers.console.files import FILE_UPLOAD_PARAMS, upload_file_from_request_context
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.remote_files import RemoteFileUploadPayload, upload_remote_file
 from controllers.console.wraps import cloud_edition_billing_resource_check, model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
+from core.app.apps.agent_app.errors import AgentAppGeneratorError
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from core.errors.error import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
@@ -74,6 +93,7 @@ from core.errors.error import (
 )
 from core.helper import encrypter
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, dump_environment_variable
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from fields.agent_fields import AgentAppComposerResponse
 from fields.base import ResponseModel
@@ -83,15 +103,14 @@ from fields.message_fields import SuggestedQuestionsResponse
 from graphon.model_runtime.errors.invoke import InvokeError
 from graphon.variables import SecretVariable, VariableBase
 from libs import helper
-from libs.exception import BaseHTTPException
+from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp, uuid_value
-from libs.stream import close_stream
 from libs.url_utils import normalize_api_base_url
 from machinery.context import RequestContext
-from models.enums import CreatorUserRole
 from models.model import AppMode
 from services.account_errors import AccountNotFoundError
 from services.agent.errors import AgentVersionNotFoundError
+from services.app.audio.contracts import AudioAppRef, SpeechRequest
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.app_preview_query_service import (
     AppPreviewOwnerUnavailableError,
@@ -99,28 +118,22 @@ from services.app_preview_query_service import (
     AppPreviewSiteUnavailableError,
     AppPreviewUnavailableError,
 )
-from services.audio_types import AudioAppRef, AudioUpload
-from services.errors.audio import (
-    AudioTooLargeServiceError,
-    NoAudioUploadedServiceError,
-    ProviderNotSupportSpeechToTextServiceError,
-    SpeechToTextDisabledServiceError,
-    UnsupportedAudioTypeServiceError,
-)
+from services.entities.message_entities import MessageAccount
+from services.entities.upload_file import FileUploadActor
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
 from services.errors.message import (
+    MessageActorNotFoundError,
     MessageNotExistsError,
     SuggestedQuestionsAfterAnswerDisabledError,
 )
-from services.file_service import FileUploadActor
-from services.message_suggested_questions_service import SuggestedQuestionsAccount, SuggestedQuestionsActorNotFoundError
-from services.trial_app_access_service import TrialAppRef
+from services.trial_app_access_service import TrialAppRef, TrialAppUnavailableError, TrialAppUsageLimitExceededError
 from services.trial_app_generation_service import (
     TrialAppNotChatError,
     TrialAppNotCompletionError,
     TrialAppNotWorkflowError,
 )
+from services.trial_app_usage import TrialReservation
 
 logger = logging.getLogger(__name__)
 
@@ -468,6 +481,14 @@ simple_account_model = console_ns.models[TrialSimpleAccount.__name__]
     endpoint="trial_app_file_upload",
 )
 class TrialAppFileUploadApi(Resource):
+    @error_responses(
+        BlockedFileExtensionError,
+        FilenameNotExistsError,
+        FileTooLargeError,
+        NoFileUploadedError,
+        TooManyFilesError,
+        UnsupportedFileTypeError,
+    )
     @console_ns.doc(consumes=["multipart/form-data"], params=FILE_UPLOAD_PARAMS)
     @console_ns.response(HTTPStatus.CREATED, "File uploaded successfully", console_ns.models[FileResponse.__name__])
     @console_account_admission()
@@ -487,6 +508,17 @@ class TrialAppFileUploadApi(Resource):
     endpoint="trial_app_remote_file_upload",
 )
 class TrialAppRemoteFileUploadApi(Resource):
+    @error_responses(
+        BlockedFileExtensionError,
+        FileTooLargeError,
+        RemoteFileAccessDeniedError,
+        RemoteFileInvalidResponseError,
+        RemoteFileInvalidUrlError,
+        RemoteFileNotFoundError,
+        RemoteFileUnavailableError,
+        RemoteFileUrlBlockedError,
+        UnsupportedFileTypeError,
+    )
     @console_ns.expect(console_ns.models[RemoteFileUploadPayload.__name__])
     @console_ns.response(
         HTTPStatus.CREATED, "File uploaded successfully", console_ns.models[FileWithSignedUrl.__name__]
@@ -501,8 +533,8 @@ class TrialAppRemoteFileUploadApi(Resource):
         """Upload a remote file into the tenant that owns the trial app."""
         remote_file = upload_remote_file(
             url=payload.url,
-            current_user=FileUploadActor(id=request_context.account_id, creator_role=CreatorUserRole.ACCOUNT),
-            resource_tenant_id=trial_app.tenant_id,
+            actor=FileUploadActor(id=request_context.account_id, creator_role=CreatorUserRole.ACCOUNT),
+            tenant_id=trial_app.tenant_id,
         )
         return dump_response(FileWithSignedUrl, remote_file), HTTPStatus.CREATED
 
@@ -512,6 +544,15 @@ class TrialAppRemoteFileUploadApi(Resource):
     endpoint="trial_app_workflow_run",
 )
 class TrialAppWorkflowRunApi(Resource):
+    @error_responses(
+        AppUnavailableError,
+        CompletionRequestError,
+        InvokeRateLimitHttpError,
+        NotWorkflowAppError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+    )
     @console_ns.expect(console_ns.models[WorkflowRunRequest.__name__])
     @console_ns.response(HTTPStatus.OK, "Success")
     @console_account_admission()
@@ -538,27 +579,30 @@ class TrialAppWorkflowRunApi(Resource):
         except services.errors.app_model_config.AppModelConfigBrokenError as error:
             raise AppUnavailableError() from error
         except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description)
-        except QuotaExceededError:
-            raise ProviderQuotaExceededError()
-        except ModelCurrentlyNotSupportError:
-            raise ProviderModelCurrentlyNotSupportError()
+            raise ProviderNotInitializeError(ex.description) from ex
+        except QuotaExceededError as caught_error:
+            raise ProviderQuotaExceededError() from caught_error
+        except ModelCurrentlyNotSupportError as caught_error:
+            raise ProviderModelCurrentlyNotSupportError() from caught_error
         except InvokeError as e:
-            raise CompletionRequestError(e.description)
+            raise CompletionRequestError(e.description) from e
         except (AppInvokeQuotaExceededError, InvokeRateLimitError) as ex:
-            raise InvokeRateLimitHttpError(ex.description)
+            raise InvokeRateLimitHttpError(ex.description) from ex
         except ValueError as e:
             raise e
-        except Exception:
+        except (TrialAppUsageLimitExceededError, TrialAppUnavailableError):
+            raise
+        except Exception as caught_error:
             logger.exception("internal server error.")
-            raise InternalServerError()
+            raise InternalServerError() from caught_error
 
 
 @console_ns.route("/trial-apps/<uuid:app_id>/workflows/tasks/<string:task_id>/stop")
 class TrialAppWorkflowTaskStopApi(Resource):
+    @error_responses(NotWorkflowAppError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission()
-    @get_trial_app
+    @get_trial_app_for_stop
     def post(self, request_context: RequestContext, trial_app: TrialAppRef, task_id: str) -> dict[str, object]:
         """
         Stop workflow task
@@ -566,7 +610,13 @@ class TrialAppWorkflowTaskStopApi(Resource):
         if trial_app.app_mode != "workflow":
             raise NotWorkflowAppError()
 
-        application_services().app_tasks.stop_workflow_task_no_user_check(task_id=task_id)
+        application_services().app_tasks.stop_workflow_task(
+            tenant_id=trial_app.tenant_id,
+            app_id=trial_app.app_id,
+            task_id=task_id,
+            app_mode=AppMode.WORKFLOW,
+            owner=None,
+        )
 
         return dump_response(SimpleResultResponse, {"result": "success"})
 
@@ -576,6 +626,15 @@ class TrialAppWorkflowTaskStopApi(Resource):
     endpoint="trial_app_chat_completion",
 )
 class TrialChatApi(Resource):
+    @error_responses(
+        AppUnavailableError,
+        CompletionRequestError,
+        InvokeRateLimitHttpError,
+        NotChatAppError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+    )
     @console_ns.expect(console_ns.models[ChatRequest.__name__])
     @console_ns.response(HTTPStatus.OK, "Success")
     @console_account_admission()
@@ -604,30 +663,32 @@ class TrialChatApi(Resource):
             raise AppUnavailableError() from error
         except AccountNotFoundError as error:
             raise UnauthorizedError("Account no longer exists.") from error
-        except services.errors.conversation.ConversationNotExistsError:
-            raise NotFoundError("Conversation Not Exists.")
-        except services.errors.conversation.ConversationCompletedError:
-            raise ConversationCompletedError()
-        except services.errors.app_model_config.AppModelConfigBrokenError:
+        except services.errors.conversation.ConversationNotExistsError as caught_error:
+            raise NotFoundError("Conversation Not Exists.") from caught_error
+        except services.errors.conversation.ConversationCompletedError as caught_error:
+            raise ConversationCompletedError() from caught_error
+        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
-            raise AppUnavailableError()
-        except (AgentAppGeneratorError, AgentAppNotPublishedError):
+            raise AppUnavailableError() from caught_error
+        except AgentAppGeneratorError:
             raise AppUnavailableError() from None
         except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description)
-        except QuotaExceededError:
-            raise ProviderQuotaExceededError()
-        except ModelCurrentlyNotSupportError:
-            raise ProviderModelCurrentlyNotSupportError()
+            raise ProviderNotInitializeError(ex.description) from ex
+        except QuotaExceededError as caught_error:
+            raise ProviderQuotaExceededError() from caught_error
+        except ModelCurrentlyNotSupportError as caught_error:
+            raise ProviderModelCurrentlyNotSupportError() from caught_error
         except InvokeError as e:
-            raise CompletionRequestError(e.description)
+            raise CompletionRequestError(e.description) from e
         except (AppInvokeQuotaExceededError, InvokeRateLimitError) as ex:
-            raise InvokeRateLimitHttpError(ex.description)
+            raise InvokeRateLimitHttpError(ex.description) from ex
         except ValueError as e:
             raise e
-        except Exception:
+        except (TrialAppUsageLimitExceededError, TrialAppUnavailableError):
+            raise
+        except Exception as caught_error:
             logger.exception("internal server error.")
-            raise InternalServerError()
+            raise InternalServerError() from caught_error
 
 
 @console_ns.route(
@@ -635,6 +696,7 @@ class TrialChatApi(Resource):
     endpoint="trial_app_stop_chat_completion",
 )
 class TrialChatTaskStopApi(Resource):
+    @error_responses(NotChatAppError)
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission()
     @get_trial_app_for_stop
@@ -642,12 +704,21 @@ class TrialChatTaskStopApi(Resource):
         if trial_app.app_mode not in {"chat", "agent-chat", "agent", "advanced-chat"}:
             raise NotChatAppError()
 
-        application_services().app_tasks.stop_task(
-            task_id=task_id,
-            invoke_from=InvokeFrom.EXPLORE,
-            user_id=request_context.account_id,
-            app_mode=AppMode.value_of(trial_app.app_mode),
-        )
+        app_mode = AppMode.value_of(trial_app.app_mode)
+        if app_mode == AppMode.ADVANCED_CHAT:
+            application_services().app_tasks.stop_workflow_task(
+                tenant_id=trial_app.tenant_id,
+                app_id=trial_app.app_id,
+                task_id=task_id,
+                app_mode=app_mode,
+                owner=(CreatorUserRole.ACCOUNT, request_context.account_id),
+            )
+        else:
+            application_services().app_tasks.stop_task(
+                task_id=task_id,
+                invoke_from=InvokeFrom.EXPLORE,
+                user_id=request_context.account_id,
+            )
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
 
@@ -656,6 +727,16 @@ class TrialChatTaskStopApi(Resource):
     endpoint="trial_app_suggested_question",
 )
 class TrialMessageSuggestedQuestionApi(Resource):
+    @error_responses(
+        AgentVersionNotFoundHTTPError,
+        AppSuggestedQuestionsAfterAnswerDisabledError,
+        AppUnavailableError,
+        CompletionRequestError,
+        NotChatAppError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+    )
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SuggestedQuestionsResponse.__name__])
     @console_account_admission()
     @get_trial_app
@@ -668,68 +749,48 @@ class TrialMessageSuggestedQuestionApi(Resource):
                 app_id=trial_app.app_id,
                 app_owner_tenant_id=trial_app.tenant_id,
                 expected_app_mode=trial_app.app_mode,
-                actor=SuggestedQuestionsAccount(account_id=request_context.account_id, invoke_from="explore"),
+                actor=MessageAccount(account_id=request_context.account_id),
+                invoke_from="explore",
                 message_id=str(message_id),
             )
         except AppDefinitionUnavailableError as error:
             raise AppUnavailableError() from error
-        except SuggestedQuestionsActorNotFoundError as error:
+        except MessageActorNotFoundError as error:
             raise UnauthorizedError("Account no longer exists.") from error
-        except MessageNotExistsError:
-            raise NotFoundError("Message not found")
-        except ConversationNotExistsError:
-            raise NotFoundError("Conversation not found")
-        except SuggestedQuestionsAfterAnswerDisabledError:
-            raise AppSuggestedQuestionsAfterAnswerDisabledError()
+        except MessageNotExistsError as caught_error:
+            raise NotFoundError("Message not found") from caught_error
+        except ConversationNotExistsError as caught_error:
+            raise NotFoundError("Conversation not found") from caught_error
+        except SuggestedQuestionsAfterAnswerDisabledError as caught_error:
+            raise AppSuggestedQuestionsAfterAnswerDisabledError() from caught_error
         except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description)
-        except QuotaExceededError:
-            raise ProviderQuotaExceededError()
-        except ModelCurrentlyNotSupportError:
-            raise ProviderModelCurrentlyNotSupportError()
+            raise ProviderNotInitializeError(ex.description) from ex
+        except QuotaExceededError as caught_error:
+            raise ProviderQuotaExceededError() from caught_error
+        except ModelCurrentlyNotSupportError as caught_error:
+            raise ProviderModelCurrentlyNotSupportError() from caught_error
         except InvokeError as e:
-            raise CompletionRequestError(e.description)
-        except Exception:
+            raise CompletionRequestError(e.description) from e
+        except AgentVersionNotFoundError as error:
+            raise AgentVersionNotFoundHTTPError() from error
+        except Exception as caught_error:
             logger.exception("internal server error.")
-            raise InternalServerError()
+            raise InternalServerError() from caught_error
 
         return dump_response(SuggestedQuestionsResponse, {"data": questions})
 
 
-def _trial_audio_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
-        try:
-            return view(*args, **kwargs)
-        except (AppDefinitionUnavailableError, services.errors.app_model_config.AppModelConfigBrokenError) as error:
-            raise AppUnavailableError() from error
-        except NoAudioUploadedServiceError as error:
-            raise NoAudioUploadedError() from error
-        except AudioTooLargeServiceError as error:
-            raise AudioTooLargeError(str(error)) from error
-        except UnsupportedAudioTypeServiceError as error:
-            raise UnsupportedAudioTypeError() from error
-        except ProviderNotSupportSpeechToTextServiceError as error:
-            raise ProviderNotSupportSpeechToTextError() from error
-        except SpeechToTextDisabledServiceError as error:
-            raise SpeechToTextDisabledError() from error
-        except ProviderTokenNotInitError as error:
-            raise ProviderNotInitializeError(error.description) from error
-        except QuotaExceededError as error:
-            raise ProviderQuotaExceededError() from error
-        except ModelCurrentlyNotSupportError as error:
-            raise ProviderModelCurrentlyNotSupportError() from error
-        except InvokeError as error:
-            raise CompletionRequestError(error.description) from error
-        except AgentVersionNotFoundError as error:
-            raise AgentVersionNotFoundHTTPError() from error
-        except (BaseHTTPException, ValueError):
-            raise
-        except Exception as error:
-            logger.exception("Trial audio operation failed")
-            raise InternalServerError() from error
-
-    return decorated
+@contextmanager
+def _trial_audio(context: RequestContext, app: TrialAppRef) -> Generator[TrialReservation]:
+    """Keep the reservation through the response's initial MIME inspection."""
+    with (
+        audio_errors(CONSOLE_AUDIO_ERRORS),
+        trial_access_errors(),
+        application_services().trial_apps.usage.reserve(
+            app_id=app.app_id, account_id=context.account_id
+        ) as reservation,
+    ):
+        yield reservation
 
 
 @console_ns.route(
@@ -737,26 +798,35 @@ def _trial_audio_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     endpoint="trial_app_audio",
 )
 class TrialChatAudioApi(Resource):
+    @error_responses(
+        AppUnavailableError,
+        AudioTooLargeError,
+        CompletionRequestError,
+        NoAudioUploadedError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+        SpeechToTextDisabledError,
+        UnsupportedAudioTypeError,
+    )
+    @console_ns.doc(
+        consumes=["multipart/form-data"],
+        params={
+            "file": {"description": "Audio file to transcribe", "in": "formData", "type": "file", "required": True}
+        },
+    )
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AudioTranscriptResponse.__name__])
     @console_account_admission()
     @get_trial_app
     def post(self, request_context: RequestContext, trial_app: TrialAppRef) -> dict[str, object]:
         # Let Flask handle multipart parsing errors before mapping audio operation failures.
-        file = request.files.get("file")
-        audio = AudioUpload(stream=file.stream, mime_type=file.mimetype) if file is not None else None
-        return self._transcript_asr(request_context=request_context, trial_app=trial_app, audio=audio)
-
-    @_trial_audio_errors
-    def _transcript_asr(
-        self, *, request_context: RequestContext, trial_app: TrialAppRef, audio: AudioUpload | None
-    ) -> dict[str, object]:
-        """Transcribe an upload; None lets the audio service report a missing file."""
-        transcript = application_services().app_audio.transcript_asr(
-            app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
-            audio=audio,
-        )
-        application_services().trial_apps.usage.record(app_id=trial_app.app_id, account_id=request_context.account_id)
-        return dump_response(AudioTranscriptResponse, transcript)
+        audio = read_audio_upload()
+        with _trial_audio(request_context, trial_app):
+            transcript = application_services().apps.audio.transcript_asr(
+                app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
+                audio=audio,
+            )
+            return dump_response(AudioTranscriptResponse, transcript)
 
 
 @console_ns.route(
@@ -764,35 +834,31 @@ class TrialChatAudioApi(Resource):
     endpoint="trial_app_text",
 )
 class TrialChatTextApi(Resource):
+    @error_responses(
+        AppUnavailableError,
+        CompletionRequestError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+    )
     @console_ns.expect(console_ns.models[TextToSpeechRequest.__name__])
+    @binary_response(console_ns, SUPPORTED_TTS_AUDIO_MIME_TYPES, json_null=True)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AudioBinaryResponse.__name__])
     @console_account_admission()
     @get_trial_app
     @model_validate(TextToSpeechRequest)
-    @_trial_audio_errors
     def post(
         self, req_data: TextToSpeechRequest, request_context: RequestContext, trial_app: TrialAppRef
     ) -> Response | None:
-        output = application_services().app_audio.transcript_tts(
-            app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
-            account_id=request_context.account_id,
-            text=req_data.text,
-            voice=req_data.voice,
-            message_id=req_data.message_id,
-        )
-        response = audio_binary_response(output)
-        try:
-            # Preserve usage after MIME inspection, including a missing message's
-            # null response. Early provider/MIME failures do not consume a trial.
-            application_services().trial_apps.usage.record(
-                app_id=trial_app.app_id, account_id=request_context.account_id
+        with _trial_audio(request_context, trial_app) as reservation:
+            output = application_services().apps.audio.transcript_tts(
+                app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
+                actor=MessageAccount(request_context.account_id),
+                request=SpeechRequest(text=req_data.text, voice=req_data.voice, message_id=req_data.message_id),
             )
-        except BaseException:
-            if response is not None:
-                close_stream(response)
-            raise
-        # response-contract:ignore audio_binary_response
-        return response
+            if output is None:
+                reservation.cancel()
+            return audio_binary_response(output)
 
 
 @console_ns.route(
@@ -800,6 +866,15 @@ class TrialChatTextApi(Resource):
     endpoint="trial_app_completion",
 )
 class TrialCompletionApi(Resource):
+    @error_responses(
+        AppUnavailableError,
+        CompletionRequestError,
+        InvokeRateLimitHttpError,
+        NotCompletionAppError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+    )
     @console_ns.expect(console_ns.models[CompletionRequest.__name__])
     @console_ns.response(HTTPStatus.OK, "Success")
     @console_account_admission()
@@ -820,34 +895,37 @@ class TrialCompletionApi(Resource):
             raise AppUnavailableError() from error
         except AccountNotFoundError as error:
             raise UnauthorizedError("Account no longer exists.") from error
-        except services.errors.conversation.ConversationNotExistsError:
-            raise NotFoundError("Conversation Not Exists.")
-        except services.errors.conversation.ConversationCompletedError:
-            raise ConversationCompletedError()
-        except services.errors.app_model_config.AppModelConfigBrokenError:
+        except services.errors.conversation.ConversationNotExistsError as caught_error:
+            raise NotFoundError("Conversation Not Exists.") from caught_error
+        except services.errors.conversation.ConversationCompletedError as caught_error:
+            raise ConversationCompletedError() from caught_error
+        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
-            raise AppUnavailableError()
+            raise AppUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description)
-        except QuotaExceededError:
-            raise ProviderQuotaExceededError()
-        except ModelCurrentlyNotSupportError:
-            raise ProviderModelCurrentlyNotSupportError()
+            raise ProviderNotInitializeError(ex.description) from ex
+        except QuotaExceededError as caught_error:
+            raise ProviderQuotaExceededError() from caught_error
+        except ModelCurrentlyNotSupportError as caught_error:
+            raise ProviderModelCurrentlyNotSupportError() from caught_error
         except InvokeError as e:
-            raise CompletionRequestError(e.description)
+            raise CompletionRequestError(e.description) from e
         except (AppInvokeQuotaExceededError, InvokeRateLimitError) as ex:
-            raise InvokeRateLimitHttpError(ex.description)
+            raise InvokeRateLimitHttpError(ex.description) from ex
         except ValueError as e:
             raise e
-        except Exception:
+        except (TrialAppUsageLimitExceededError, TrialAppUnavailableError):
+            raise
+        except Exception as caught_error:
             logger.exception("internal server error.")
-            raise InternalServerError()
+            raise InternalServerError() from caught_error
 
 
 @console_ns.route("/trial-apps/<uuid:app_id>/site")
 class TrialSitApi(Resource):
     """Resource for trial app sites."""
 
+    @error_responses(AppPreviewOwnerUnavailableHttpError, AppPreviewSiteUnavailableHttpError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SiteResponse.__name__])
     @get_preview_app
     def get(self, app: AppPreviewRef) -> dict[str, object]:
@@ -871,6 +949,7 @@ class TrialSitApi(Resource):
 class TrialAppParameterApi(Resource):
     """Resource for app variables."""
 
+    @error_responses(AppUnavailableError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[ParametersResponse.__name__])
     @get_preview_app
     def get(self, app: AppPreviewRef) -> dict[str, object]:
@@ -886,6 +965,7 @@ class TrialAppParameterApi(Resource):
 
 @console_ns.route("/trial-apps/<uuid:app_id>", endpoint="trial_app")
 class AppApi(Resource):
+    @error_responses(AppNotFoundError, AppPreviewSiteUnavailableHttpError, AppUnavailableError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[TrialAppDetailResponse.__name__])
     @console_account_admission()
     @get_preview_app
@@ -917,6 +997,7 @@ class AppApi(Resource):
 
 @console_ns.route("/trial-apps/<uuid:app_id>/agent-composer")
 class TrialAgentComposerApi(Resource):
+    @error_responses(AppUnavailableError)
     @console_ns.response(200, "Published Agent configuration", console_ns.models[AgentAppComposerResponse.__name__])
     @get_preview_app
     def get(self, app: AppPreviewRef):
@@ -932,6 +1013,7 @@ class TrialAgentComposerApi(Resource):
     endpoint="trial_app_workflow",
 )
 class AppWorkflowApi(Resource):
+    @error_responses(AppNotFoundError, AppUnavailableError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[TrialWorkflowResponse.__name__])
     @get_preview_app
     def get(self, app: AppPreviewRef) -> dict[str, object]:
@@ -950,6 +1032,7 @@ class AppWorkflowApi(Resource):
     endpoint="trial_app_datasets",
 )
 class DatasetListApi(Resource):
+    @error_responses(AppNotFoundError, NeedAddIdsError)
     @console_ns.doc(params=query_params_from_model(TrialDatasetListQuery))
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[TrialDatasetListResponse.__name__])
     @get_preview_app

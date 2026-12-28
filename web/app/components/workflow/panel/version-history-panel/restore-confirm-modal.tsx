@@ -1,5 +1,4 @@
-import type { FC } from 'react'
-import type { VersionHistory } from '@/types/workflow'
+import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -7,25 +6,25 @@ import {
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 
 type RestoreConfirmModalProps = {
   isOpen: boolean
-  versionInfo: VersionHistory
+  versionInfo: WorkflowVersionListItem
   onClose: () => void
-  onRestore: (item: VersionHistory) => void
+  onRestore: (item: WorkflowVersionListItem) => void
 }
 
-const RestoreConfirmModal: FC<RestoreConfirmModalProps> = ({
+const RestoreConfirmModal = ({
   isOpen,
   versionInfo,
   onClose,
   onRestore,
-}) => {
+}: RestoreConfirmModalProps) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowHistory'])
 
   return (
@@ -35,20 +34,20 @@ const RestoreConfirmModal: FC<RestoreConfirmModalProps> = ({
         if (!open) onClose()
       }}
     >
-      <AlertDialogContent className="overflow-hidden! border-none text-left align-middle shadow-xl">
-        <div className="flex flex-col gap-y-2 p-6 pb-4">
-          <AlertDialogTitle className="title-2xl-semi-bold text-text-primary">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
             {`${t(($) => $['common.restore'], { ns: 'workflow' })} ${getWorkflowVersionName(
               versionInfo,
               t(($) => $['versionHistory.defaultName'], { ns: 'workflowHistory' }),
             )}`}
           </AlertDialogTitle>
-          <AlertDialogDescription className="system-md-regular text-text-secondary">
+          <AlertDialogDescription>
             {t(($) => $['versionHistory.restorationTip'], { ns: 'workflowHistory' })}
           </AlertDialogDescription>
-        </div>
+        </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancelButton variant="secondary">
+          <AlertDialogCancelButton>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </AlertDialogCancelButton>
           <AlertDialogConfirmButton tone="default" onClick={onRestore.bind(null, versionInfo)}>
