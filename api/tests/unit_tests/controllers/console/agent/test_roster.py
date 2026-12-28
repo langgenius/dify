@@ -6,13 +6,14 @@ from typing import Self
 
 import pytest
 from flask import Flask
+from opentelemetry.trace import INVALID_SPAN, NonRecordingSpan, SpanContext, use_span
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import InternalServerError, NotFound
 
 from controllers.console.agent import roster as roster_controller
 from controllers.console.app import completion as completion_controller
 from controllers.console.app.error import CompletionRequestError
-from core.logging.context import clear_request_context, get_request_id, get_trace_id, init_request_context
+from core.logging.context import clear_request_context, get_request_id, init_request_context
 from libs.exception import RelayedHTTPError
 from models.account import Account, TenantAccountRole
 from models.model import App, AppMode, IconType
@@ -196,12 +197,16 @@ def test_agent_stream_error_relays_status_and_correlation_ids(
             "conversation_id": "conversation-1",
             "message_id": "message-1",
             "task_id": "task-1",
-            "trace_id": external_trace_id or get_trace_id(),
             "request_id": get_request_id(),
         }
-        with app.test_request_context(headers={"X-Trace-Id": external_trace_id} if external_trace_id else {}):
-            with pytest.raises(RelayedHTTPError) as exc_info:
-                relay(response)
+        if external_trace_id:
+            expected_details["trace_id"] = external_trace_id
+        with (
+            use_span(INVALID_SPAN),
+            app.test_request_context(headers={"X-Trace-Id": external_trace_id} if external_trace_id else {}),
+            pytest.raises(RelayedHTTPError) as exc_info,
+        ):
+            relay(response)
         assert exc_info.value.data == {
             "code": "backend_failure",
             "status": status,
@@ -211,6 +216,16 @@ def test_agent_stream_error_relays_status_and_correlation_ids(
         assert response.closed is True
     finally:
         clear_request_context()
+
+
+def test_agent_stream_error_relays_active_span_without_external_trace_id(app: Flask) -> None:
+    span = NonRecordingSpan(SpanContext(trace_id=0xABC, span_id=0xDEF, is_remote=False))
+    response = _ClosableStream(['data: {"event":"error","message":"backend failed"}\n\n'])
+    with app.test_request_context(), use_span(span), pytest.raises(RelayedHTTPError) as exc_info:
+        completion_controller._raise_agent_stream_error_before_response(response)
+    assert exc_info.value.data is not None
+    assert exc_info.value.data["details"]["trace_id"] == "00000000000000000000000000000abc"
+    assert response.closed is True
 
 
 @pytest.mark.parametrize("finalize", [False, True])
