@@ -1,7 +1,7 @@
 import type { DialogActions, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefCallback } from 'react'
 import type { ImageIconInputValue } from './image-input'
-import type { FaceAccents } from '@/app/components/base/agent-faces/face-icon-editor'
+import type { FaceStyles } from '@/app/components/base/agent-faces/face-icon-editor'
 import type { AgentFaceId } from '@/app/components/base/agent-faces/faces'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -26,8 +26,9 @@ import {
   isAgentFaceIcon,
 } from '@/app/components/base/agent-faces/faces'
 import {
-  resolveFacePalette,
-  resolveFacePaletteByAccent,
+  DEFAULT_FACE_SURFACE,
+  formatFaceBackground,
+  parseFaceBackground,
 } from '@/app/components/base/agent-faces/palette'
 import { pickAntiCollisionAgentFace } from '@/app/components/base/agent-faces/selection'
 import AppIcon from '@/app/components/base/app-icon'
@@ -293,8 +294,8 @@ type FaceSession = {
   id: AgentFaceId
   /** The face the session opened with or last shuffled to. It keeps its gallery slot. */
   pinnedId: AgentFaceId
-  /** Colors chosen in this session; other faces use their default. */
-  accents: FaceAccents
+  /** Accent and gray surface overrides chosen in this session; other faces use their defaults. */
+  styles: FaceStyles
 }
 
 function IconPickerSession({
@@ -327,28 +328,43 @@ function IconPickerSession({
   const [faceSession, setFaceSession] = useState<FaceSession | undefined>(() => {
     if (!enableAgentFaces) return undefined
     if (initialFace) {
-      const stored = resolveFacePaletteByAccent(
+      const stored = parseFaceBackground(
         defaultValue?.type === 'emoji' ? defaultValue.background : undefined,
       )
       return {
         id: initialFace.id,
         pinnedId: initialFace.id,
-        accents: { [initialFace.id]: stored?.accent },
+        styles: {
+          [initialFace.id]: {
+            accent: stored.palette?.accent,
+            surface: stored.surface?.id,
+          },
+        },
       }
     }
     const picked = pickAntiCollisionAgentFace({ usedFaceIds })
     return {
       id: picked.face.id,
       pinnedId: picked.face.id,
-      accents: { [picked.face.id]: picked.background },
+      styles: {
+        [picked.face.id]: {
+          accent: picked.accent,
+          surface: picked.surfaceId,
+        },
+      },
     }
   })
   const face = faceSession && getAgentFaceById(faceSession.id)
-  const faceDraft = face && {
-    type: 'emoji' as const,
-    icon: formatAgentFaceIcon(face.id),
-    background: resolveFacePalette(face.defaultPalette, faceSession.accents[face.id]).accent,
+  const faceStyle = face && {
+    accent: faceSession.styles[face.id]?.accent ?? face.defaultPalette.accent,
+    surface: faceSession.styles[face.id]?.surface ?? DEFAULT_FACE_SURFACE.id,
   }
+  const faceDraft = face &&
+    faceStyle && {
+      type: 'emoji' as const,
+      icon: formatAgentFaceIcon(face.id),
+      background: formatFaceBackground(faceStyle.accent, faceStyle.surface),
+    }
   const [emoji, setEmoji] = useState<EmojiIcon | undefined>(() =>
     defaultValue?.type === 'emoji' && !isAgentFaceIcon(defaultValue.icon)
       ? {
@@ -540,12 +556,24 @@ function IconPickerSession({
               firstItemRef={activeTab === 'face' ? initialFocusRef : undefined}
               value={faceDraft}
               pinnedFaceId={faceSession.pinnedId}
-              accentByFaceId={faceSession.accents}
+              styleByFaceId={faceSession.styles}
               onFaceChange={(id) => setFaceSession({ ...faceSession, id })}
-              onBackgroundChange={(background) =>
+              onAccentChange={(accent) =>
                 setFaceSession({
                   ...faceSession,
-                  accents: { ...faceSession.accents, [faceSession.id]: background },
+                  styles: {
+                    ...faceSession.styles,
+                    [faceSession.id]: { ...faceSession.styles[faceSession.id], accent },
+                  },
+                })
+              }
+              onSurfaceChange={(surface) =>
+                setFaceSession({
+                  ...faceSession,
+                  styles: {
+                    ...faceSession.styles,
+                    [faceSession.id]: { ...faceSession.styles[faceSession.id], surface },
+                  },
                 })
               }
             />
@@ -604,16 +632,20 @@ function IconPickerSession({
             className="min-w-0 flex-1"
             onClick={() => {
               if (activeTab === 'face') {
-                if (!faceSession || !face || !faceDraft) return
+                if (!faceSession || !face || !faceStyle) return
                 const next = pickAntiCollisionAgentFace({
                   usedFaceIds,
-                  avoidAccents: [faceDraft.background],
+                  avoidAccents: [faceStyle.accent],
+                  avoidSurfaceIds: [faceStyle.surface],
                   current: face,
                 })
                 setFaceSession({
                   id: next.face.id,
                   pinnedId: next.face.id,
-                  accents: { ...faceSession.accents, [next.face.id]: next.background },
+                  styles: {
+                    ...faceSession.styles,
+                    [next.face.id]: { accent: next.accent, surface: next.surfaceId },
+                  },
                 })
                 return
               }

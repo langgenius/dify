@@ -43,16 +43,95 @@ export const FACE_PALETTES = [
   },
 ] as const
 
+/**
+ * Five OKLCH equal-lightness low-chroma gray paper surfaces (Light L≈95.9%, Dark L≈92.5%)
+ * calibrated to match the baseline warm paper (#F4F1EA / #EAE6DC) and harmonize with all
+ * eight body/accent palettes and Klein Blue (#0033FF).
+ */
+export const FACE_SURFACES = [
+  {
+    id: 'warmGray',
+    light: '#F4F1EA',
+    dark: '#EAE6DC',
+    labelKey: 'iconPicker.agentFace.surface.warmGray',
+  },
+  {
+    id: 'neutralGray',
+    light: '#F1F1F1',
+    dark: '#E6E6E6',
+    labelKey: 'iconPicker.agentFace.surface.neutralGray',
+  },
+  {
+    id: 'coolGray',
+    light: '#ECF2F9',
+    dark: '#E0E7F0',
+    labelKey: 'iconPicker.agentFace.surface.coolGray',
+  },
+  {
+    id: 'warmGreenGray',
+    light: '#F0F3E9',
+    dark: '#E5E8DC',
+    labelKey: 'iconPicker.agentFace.surface.warmGreenGray',
+  },
+  {
+    id: 'coolGreenGray',
+    light: '#E9F4F1',
+    dark: '#DCEAE6',
+    labelKey: 'iconPicker.agentFace.surface.coolGreenGray',
+  },
+] as const
+
+export const DEFAULT_FACE_SURFACE = FACE_SURFACES[0]
+
 export type FacePalettePair = (typeof FACE_PALETTES)[number]
 export type FacePaletteAccent = FacePalettePair['accent']
+export type FaceSurface = (typeof FACE_SURFACES)[number]
+export type FaceSurfaceId = FaceSurface['id']
+export type FaceBackgroundToken = FacePaletteAccent | `${FacePaletteAccent}/${FaceSurface['light']}`
 
-export function resolveFacePaletteByAccent(accent?: string | null): FacePalettePair | undefined {
+function resolveFacePaletteByAccent(accent?: string | null): FacePalettePair | undefined {
   return FACE_PALETTES.find((pair) => pair.accent === accent?.toUpperCase())
 }
 
-export function resolveFacePalette(
+function resolveFaceSurface(surface?: string | null): FaceSurface | undefined {
+  if (!surface) return undefined
+  const upper = surface.toUpperCase()
+  return FACE_SURFACES.find((item) => item.id === surface || item.light === upper)
+}
+
+/**
+ * Encodes an Agent Face accent and optional gray surface into the stored `icon_background` string.
+ * The default warm gray stays a bare accent hex for full compatibility with existing records.
+ */
+export function formatFaceBackground(
+  accent: FacePaletteAccent,
+  surfaceId: FaceSurfaceId = DEFAULT_FACE_SURFACE.id,
+): FaceBackgroundToken {
+  const surface = resolveFaceSurface(surfaceId) ?? DEFAULT_FACE_SURFACE
+  return surface.id === DEFAULT_FACE_SURFACE.id ? accent : `${accent}/${surface.light}`
+}
+
+export function parseFaceBackground(background?: string | null): {
+  palette?: FacePalettePair
+  surface?: FaceSurface
+} {
+  if (!background) return {}
+  const parts = background.trim().split('/')
+  if (parts.length > 2) return {}
+  const [accentPart, surfacePart] = parts
+  return {
+    palette: resolveFacePaletteByAccent(accentPart),
+    surface: surfacePart ? resolveFaceSurface(surfacePart) : undefined,
+  }
+}
+
+export function resolveFaceStyle(
   defaultPalette: FacePalettePair,
-  accentOverride?: string | null,
-): FacePalettePair {
-  return resolveFacePaletteByAccent(accentOverride) ?? defaultPalette
+  background?: string | null,
+): { palette: FacePalettePair; surface: FaceSurface } {
+  const parsed = parseFaceBackground(background)
+  return {
+    palette: parsed.palette ?? defaultPalette,
+    surface: parsed.surface ?? DEFAULT_FACE_SURFACE,
+  }
 }

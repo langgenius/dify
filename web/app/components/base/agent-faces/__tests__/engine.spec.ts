@@ -1,5 +1,12 @@
 import { formatAgentFaceIcon, getAgentFaceByIcon, getAgentFaces, parseAgentFaceId } from '../faces'
-import { resolveFacePalette } from '../palette'
+import { renderAgentFaceSvg } from '../layers'
+import {
+  DEFAULT_FACE_SURFACE,
+  FACE_SURFACES,
+  formatFaceBackground,
+  parseFaceBackground,
+  resolveFaceStyle,
+} from '../palette'
 import {
   extractUsedAgentFaceIds,
   getCuratedAgentFaces,
@@ -34,10 +41,31 @@ describe('agent-faces packed dataset and geometry', () => {
     expect(face.geometry.tinyViewBox).toBe(viewBox)
   })
 
-  it('resolves custom accent overrides and falls back to the face default palette', () => {
+  it('resolves custom accent and gray surface tokens with backward-compatible fallbacks', () => {
     const face = getAgentFaces()[0]!
-    expect(resolveFacePalette(face.defaultPalette, '#f37200').accent).toBe('#F37200')
-    expect(resolveFacePalette(face.defaultPalette, '#unknown')).toBe(face.defaultPalette)
+    expect(resolveFaceStyle(face.defaultPalette, '#f37200').palette.accent).toBe('#F37200')
+    expect(resolveFaceStyle(face.defaultPalette, '#unknown').palette).toBe(face.defaultPalette)
+
+    // Default warm gray stays bare hex for compatibility with existing stored records.
+    expect(formatFaceBackground('#F37200', 'warmGray')).toBe('#F37200')
+    expect(formatFaceBackground('#F37200', 'coolGray')).toBe('#F37200/#ECF2F9')
+
+    expect(resolveFaceStyle(face.defaultPalette, '#f37200/#ecf2f9')).toMatchObject({
+      palette: { accent: '#F37200' },
+      surface: { id: 'coolGray', light: '#ECF2F9', dark: '#E0E7F0' },
+    })
+    expect(resolveFaceStyle(face.defaultPalette, '#F37200/coolGreenGray')).toMatchObject({
+      palette: { accent: '#F37200' },
+      surface: { id: 'coolGreenGray', light: '#E9F4F1' },
+    })
+    expect(resolveFaceStyle(face.defaultPalette, '#F37200/#unknown')).toMatchObject({
+      palette: { accent: '#F37200' },
+      surface: DEFAULT_FACE_SURFACE,
+    })
+    expect(parseFaceBackground('#F37200/#ECF2F9/extra')).toEqual({})
+
+    expect(renderAgentFaceSvg(face, '#F37200')).toContain('fill="#F4F1EA"')
+    expect(renderAgentFaceSvg(face, '#F37200/#E9F4F1')).toContain('fill="#E9F4F1"')
   })
 })
 
@@ -52,15 +80,18 @@ describe('agent-faces anti-collision selection', () => {
     expect(pickAntiCollisionAgentFace({ usedFaceIds: ['f000'] }).face.id).toBe('f001')
   })
 
-  it('avoids the current eyes and the given accents', () => {
+  it('avoids the current eyes, accents, and gray surfaces', () => {
     const current = getAgentFaces()[0]!
     const picked = pickAntiCollisionAgentFace({
       avoidAccents: ['#F37200', '#E59B00'],
+      avoidSurfaceIds: ['warmGray'],
       current,
     })
 
     expect(picked.face.attrs.eyes).not.toBe(current.attrs.eyes)
-    expect(picked.background).toBe('#FF74BD')
+    expect(picked.accent).toBe('#FF74BD')
+    expect(picked.surfaceId).toBe(FACE_SURFACES[1].id)
+    expect(picked.background).toBe('#FF74BD/#F1F1F1')
   })
 
   it('still picks another face when every face is used', () => {
@@ -69,13 +100,13 @@ describe('agent-faces anti-collision selection', () => {
     expect(pickAntiCollisionAgentFace({ usedFaceIds, current }).face).toBe(next)
   })
 
-  it('extracts face IDs and up to three valid palette accents from agent icons', () => {
+  it('extracts face IDs and up to three valid palette accents from bare and compound icon backgrounds', () => {
     const { usedFaceIds, avoidAccents } = extractUsedAgentFaceIds([
       { icon: 'face:f000', icon_background: '#F37200' },
       { icon: '🧸', icon_background: '#F5F3FF' },
       { icon: 'face:f001', icon_background: '#not-a-palette' },
-      { icon: 'face:f002', icon_background: '#41C4AF' },
-      { icon: 'face:f003', icon_background: '#33B9FA' },
+      { icon: 'face:f002', icon_background: '#41C4AF/#ECF2F9' },
+      { icon: 'face:f003', icon_background: '#33B9FA/#E9F4F1' },
       { icon: 'face:f004', icon_background: '#B498FF' },
     ])
 
