@@ -1,4 +1,3 @@
-'use client'
 import type { AgentAppCopyPayload } from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { AgentFormSource, AgentFormValues } from './agent-form'
@@ -46,7 +45,7 @@ function DuplicateAgentFormSession({
   const queryClient = useQueryClient()
   const [initialValues] = useState(() => {
     const agent =
-      queryClient.getQueryData<AgentFormSource>(
+      queryClient.getQueryData(
         consoleQuery.agent.byAgentId.get.queryKey({
           input: { params: { agent_id: listedAgent.id } },
         }),

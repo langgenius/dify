@@ -15,7 +15,13 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from dify_agent.adapters.shell.protocols import CompleteShellCommandResult, ShellProviderError
 from dify_agent.agent_stub.protocol import is_canonical_dify_file_reference
+from dify_agent.agent_stub.server.tokens.agent_stub import (
+    AGENT_STUB_TOKEN_SCOPE_CONNECT,
+    AgentStubPrincipal,
+)
 from dify_agent.agent_stub.shell_env import ShellAgentStubTokenFactory, build_shell_agent_stub_env
+from dify_agent.agent_stub.tunnel.channel import open_agent_stub_channel
+from dify_agent.agent_stub.tunnel.types import ASGIApp, AgentStubChannelMode
 from dify_agent.protocol import (
     BindingFileDownloadRequest,
     BindingFileDownloadResponse,
@@ -162,6 +168,8 @@ class BindingFileService:
     agent_stub_api_base_url: str | None
     agent_stub_token_factory: ShellAgentStubTokenFactory | None
     download_command_timeout_seconds: float
+    agent_stub_channel_mode: AgentStubChannelMode = "auto"
+    embedded_agent_stub_app: ASGIApp | None = None
 
     async def list_files(self, request: BindingFileListRequest) -> BindingFileListResponse:
         try:
@@ -227,43 +235,70 @@ class BindingFileService:
                 "Binding file download requires user_id and user_from",
                 status_code=400,
             )
-        if self.agent_stub_api_base_url is None or self.agent_stub_token_factory is None:
+        direct_available = (
+            self.agent_stub_channel_mode != "tunnel"
+            and self.agent_stub_api_base_url is not None
+            and self.agent_stub_token_factory is not None
+        )
+        tunnel_configured = self.agent_stub_channel_mode != "direct" and self.embedded_agent_stub_app is not None
+        if not tunnel_configured and not direct_available:
             raise BindingFileError(
                 "agent_stub_upload_unavailable",
                 "Agent Stub file upload is not configured",
                 status_code=503,
             )
 
-        try:
-            agent_stub_env = build_shell_agent_stub_env(
-                agent_stub_api_base_url=self.agent_stub_api_base_url,
+        def resolve_principal() -> AgentStubPrincipal:
+            return AgentStubPrincipal(
                 execution_context=context,
-                token_factory=self.agent_stub_token_factory,
                 session_id=None,
+                scope=[AGENT_STUB_TOKEN_SCOPE_CONNECT],
+                token_id="",
             )
-            if agent_stub_env is None:
-                raise BindingFileError(
-                    "agent_stub_upload_unavailable",
-                    "Agent Stub file upload is not configured",
-                    status_code=503,
-                )
+
+        try:
+            agent_stub_env: dict[str, str] = {}
             async with open_runtime_lease(self.execution_bindings, request.backend_binding_ref) as lease:
                 resolved_path = resolve_binding_path(request.path, lease.layout)
-                env = {"HOME": lease.layout.home_dir, **agent_stub_env}
-                try:
-                    result = await execute_complete_with_commands(
-                        lease.commands,
-                        f"dify-agent file upload --no-download-link {shlex.quote(resolved_path)}",
-                        cwd=lease.layout.workspace_dir,
-                        env=env,
-                        timeout=self.download_command_timeout_seconds,
-                        max_output_bytes=_DOWNLOAD_OUTPUT_MAX_BYTES,
-                        mode="stdio",
-                    )
-                except ShellProviderError as exc:
-                    if exc.code == "timeout":
-                        raise _download_failed() from exc
-                    raise
+                async with open_agent_stub_channel(
+                    channel_mode=self.agent_stub_channel_mode,
+                    lease=lease,
+                    embedded_asgi_app=self.embedded_agent_stub_app,
+                    principal_resolver=resolve_principal,
+                    direct_available=direct_available,
+                ) as tunnel_id:
+                    if tunnel_id is not None:
+                        env = {"HOME": lease.layout.home_dir}
+                    else:
+                        built_env = build_shell_agent_stub_env(
+                            agent_stub_api_base_url=self.agent_stub_api_base_url,
+                            execution_context=context,
+                            token_factory=self.agent_stub_token_factory,
+                            session_id=None,
+                        )
+                        if built_env is None:
+                            raise BindingFileError(
+                                "agent_stub_upload_unavailable",
+                                "Agent Stub file upload is not configured",
+                                status_code=503,
+                            )
+                        agent_stub_env = built_env
+                        env = {"HOME": lease.layout.home_dir, **agent_stub_env}
+                    try:
+                        result = await execute_complete_with_commands(
+                            lease.commands,
+                            f"dify-agent file upload --no-download-link {shlex.quote(resolved_path)}",
+                            cwd=lease.layout.workspace_dir,
+                            env=env,
+                            timeout=self.download_command_timeout_seconds,
+                            max_output_bytes=_DOWNLOAD_OUTPUT_MAX_BYTES,
+                            mode="stdio",
+                            tunnel_id=tunnel_id,
+                        )
+                    except ShellProviderError as exc:
+                        if exc.code == "timeout":
+                            raise _download_failed() from exc
+                        raise
             if result.exit_code != 0 or not result.output_complete:
                 _log_download_failure(result.output, agent_stub_env)
                 raise _download_failed()

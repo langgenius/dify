@@ -1,13 +1,22 @@
 import type { KnowledgeRetrievalNodeType } from '../../types'
 import { renderHook, waitFor } from '@testing-library/react'
-import { toastRequestError } from '@/app/query-error-toast'
-import { fetchDatasets } from '@/service/datasets'
+import { reportRequestError } from '@/app/query-error-toast'
 import { createHttpError } from '@/service/http-error'
 import { RETRIEVE_TYPE } from '@/types/app'
 import useKnowledgeDatasetSelection from '../use-knowledge-dataset-selection'
 
-vi.mock('@/service/datasets', () => ({ fetchDatasets: vi.fn() }))
-vi.mock('@/app/query-error-toast', () => ({ toastRequestError: vi.fn() }))
+const fetchDatasets = vi.hoisted(() => vi.fn())
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'datasets.get': fetchDatasets,
+    }),
+  }
+})
+vi.mock('@/app/query-error-toast', () => ({ reportRequestError: vi.fn() }))
 
 const renderSelection = (datasetIds: string[]) => {
   const inputs = { dataset_ids: datasetIds } as KnowledgeRetrievalNodeType
@@ -29,7 +38,7 @@ describe('useKnowledgeDatasetSelection', () => {
   })
 
   it('marks the selection loaded after the lookup succeeds', async () => {
-    vi.mocked(fetchDatasets).mockResolvedValueOnce({ data: [] } as never)
+    fetchDatasets.mockResolvedValueOnce({ data: [] })
 
     const { result } = renderSelection(['dataset-1'])
 
@@ -46,11 +55,11 @@ describe('useKnowledgeDatasetSelection', () => {
   // Metadata cleanup trusts the loaded flag, so a failed lookup must not remove saved conditions.
   it('reports a failed lookup without marking the selection loaded', async () => {
     const error = createHttpError({ status: 503, statusText: '', headers: new Headers() }, {})
-    vi.mocked(fetchDatasets).mockRejectedValueOnce(error)
+    fetchDatasets.mockRejectedValueOnce(error)
 
     const { result } = renderSelection(['dataset-1'])
 
-    await waitFor(() => expect(toastRequestError).toHaveBeenCalledWith(error))
+    await waitFor(() => expect(reportRequestError).toHaveBeenCalledWith(error))
     expect(result.current.selectedDatasetsLoaded).toBe(false)
   })
 })

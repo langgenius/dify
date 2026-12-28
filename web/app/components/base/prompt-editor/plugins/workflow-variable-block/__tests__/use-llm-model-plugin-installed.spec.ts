@@ -2,7 +2,8 @@ import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/w
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { useLlmModelPluginInstalled } from '../use-llm-model-plugin-installed'
 
 const providerSummaryFixture = {

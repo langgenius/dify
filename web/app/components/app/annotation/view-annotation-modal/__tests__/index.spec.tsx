@@ -2,7 +2,7 @@ import type { consoleClient } from '@/service/console'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { List } from '../../list'
 
@@ -76,17 +76,17 @@ it('reports history failures and retries without presenting them as an empty his
   expect(await screen.findByText('appAnnotation.viewModal.noHitHistory')).toBeVisible()
 })
 
-it('shows the server message when history cannot load', async () => {
+it('shows the translated reason when history cannot load', async () => {
   api.history.mockRejectedValueOnce(
     createHttpError(new Response(null, { status: 400 }), {
-      code: 'invalid_param',
+      code: 'app_unavailable',
       message: 'Server says why',
     }),
   )
   const { user } = setup()
   await user.click(screen.getByRole('button', { name: 'Question a' }))
   await user.click(screen.getByRole('tab', { name: 'appAnnotation.viewModal.hitHistory' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Server says why')
+  expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.app_unavailable')
 })
 
 it('does not show a previous annotation response when its request completes late', async () => {

@@ -175,6 +175,21 @@ table {
 }
 
 /*
+Inherit horizontal alignment and font weight on table headers so they match body
+cells and respect ancestor typography, `text-*` utilities, and document direction
+instead of falling back to the browser's centered bold defaults.
+Preserve explicit HTML `align` presentational attributes (e.g. GFM tables).
+*/
+
+th {
+  font-weight: inherit;
+}
+
+th:not([align]) {
+  text-align: inherit;
+}
+
+/*
 1. Change the font styles in all browsers.
 2. Remove the margin in Firefox and Safari.
 3. Remove default padding in all browsers.

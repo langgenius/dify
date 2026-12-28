@@ -2,9 +2,9 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import type { RefObject } from 'react'
 import type { KnowledgeRetrievalNodeType } from '../types'
 import { produce } from 'immer'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { toastRequestError } from '@/app/query-error-toast'
-import { fetchDatasets } from '@/service/datasets'
+import { useEffect, useState } from 'react'
+import { reportRequestError } from '@/app/query-error-toast'
+import { consoleClient } from '@/service/console'
 import { RETRIEVE_TYPE } from '@/types/app'
 import { getMultipleRetrievalConfig, getSelectedDatasetsMode } from '../utils'
 
@@ -42,11 +42,8 @@ const useKnowledgeDatasetSelection = ({
       const datasetIds = currentInputs.dataset_ids
       try {
         if (datasetIds.length > 0) {
-          const { data: dataSetsWithDetail } = await fetchDatasets({
-            params: {
-              page: 1,
-              ids: datasetIds,
-            },
+          const { data: dataSetsWithDetail } = await consoleClient.datasets.get({
+            query: { page: 1, ids: datasetIds },
           })
           setSelectedDatasets(dataSetsWithDetail)
         }
@@ -54,62 +51,50 @@ const useKnowledgeDatasetSelection = ({
         // otherwise remove saved conditions after a failed load.
         setSelectedDatasetsLoaded(true)
       } catch (error) {
-        toastRequestError(error)
+        reportRequestError(error)
       }
     })()
   }, [inputRef])
 
-  const handleOnDatasetsChange = useCallback(
-    (newDatasets: DatasetDetailWithPartialMembersResponse[]) => {
-      const {
-        mixtureHighQualityAndEconomic,
-        mixtureInternalAndExternal,
-        inconsistentEmbeddingModel,
-        allInternal,
-        allExternal,
-      } = getSelectedDatasetsMode(newDatasets)
-      const noMultiModalDatasets = newDatasets.every((dataset) => !dataset.is_multimodal)
+  const handleOnDatasetsChange = (newDatasets: DatasetDetailWithPartialMembersResponse[]) => {
+    const {
+      mixtureHighQualityAndEconomic,
+      mixtureInternalAndExternal,
+      inconsistentEmbeddingModel,
+      allInternal,
+      allExternal,
+    } = getSelectedDatasetsMode(newDatasets)
+    const noMultiModalDatasets = newDatasets.every((dataset) => !dataset.is_multimodal)
 
-      const nextInputs = produce(inputs, (draft) => {
-        draft.dataset_ids = newDatasets.map((dataset) => dataset.id)
+    const nextInputs = produce(inputs, (draft) => {
+      draft.dataset_ids = newDatasets.map((dataset) => dataset.id)
 
-        if (payloadRetrievalMode === RETRIEVE_TYPE.multiWay && newDatasets.length > 0) {
-          draft.multiple_retrieval_config = getMultipleRetrievalConfig(
-            draft.multiple_retrieval_config!,
-            newDatasets,
-            selectedDatasets,
-            fallbackRerankModel,
-          )
-        }
-
-        if (noMultiModalDatasets) draft.query_attachment_selector = []
-      })
-
-      updateDatasetsDetail(newDatasets)
-      setInputs(nextInputs)
-      setSelectedDatasets(newDatasets)
-
-      if (
-        (allInternal && (mixtureHighQualityAndEconomic || inconsistentEmbeddingModel)) ||
-        mixtureInternalAndExternal ||
-        allExternal
-      ) {
-        setRerankModelOpen(true)
+      if (payloadRetrievalMode === RETRIEVE_TYPE.multiWay && newDatasets.length > 0) {
+        draft.multiple_retrieval_config = getMultipleRetrievalConfig(
+          draft.multiple_retrieval_config!,
+          newDatasets,
+          selectedDatasets,
+          fallbackRerankModel,
+        )
       }
-    },
-    [
-      fallbackRerankModel,
-      inputs,
-      payloadRetrievalMode,
-      selectedDatasets,
-      setInputs,
-      updateDatasetsDetail,
-    ],
-  )
 
-  const showImageQueryVarSelector = useMemo(() => {
-    return selectedDatasets.some((dataset) => dataset.is_multimodal)
-  }, [selectedDatasets])
+      if (noMultiModalDatasets) draft.query_attachment_selector = []
+    })
+
+    updateDatasetsDetail(newDatasets)
+    setInputs(nextInputs)
+    setSelectedDatasets(newDatasets)
+
+    if (
+      (allInternal && (mixtureHighQualityAndEconomic || inconsistentEmbeddingModel)) ||
+      mixtureInternalAndExternal ||
+      allExternal
+    ) {
+      setRerankModelOpen(true)
+    }
+  }
+
+  const showImageQueryVarSelector = selectedDatasets.some((dataset) => dataset.is_multimodal)
 
   return {
     selectedDatasets,

@@ -1,7 +1,7 @@
 import type { CustomRunFormProps, DataSourceNodeType } from '../types'
 import type { NodeTracing } from '@/types/workflow'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useShallow } from 'zustand/react/shallow'
 import {
@@ -9,9 +9,10 @@ import {
   useDataSourceStoreWithSelector,
 } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import { selectDatasourceSingleRun } from '@/app/components/rag-pipeline/utils/query-select'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars } from '@/service/workflow'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import { TransferMethod } from '@/types/app'
@@ -86,10 +87,7 @@ const useBeforeRunForm = ({
 
   const queryClient = useQueryClient()
 
-  const invalidLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, nodeId) }),
-    [queryClient, nodeId, resource],
-  )
+  const invalidLastRun = () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, nodeId)])
 
   const updateRunResult = async (data: NodeTracing | undefined) => {
     const isPaused = isPausedRef.current
@@ -108,7 +106,7 @@ const useBeforeRunForm = ({
     try {
       vars = await fetchNodeInspectVars(resource, nodeId)
     } catch (error) {
-      toastRequestError(error)
+      reportRequestError(error)
       return
     }
     const { getNodes } = store.getState()

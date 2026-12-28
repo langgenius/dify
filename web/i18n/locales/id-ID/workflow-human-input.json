@@ -52,7 +52,7 @@
   "nodes.humanInput.deliveryMethod.types.teams.description": "Kirim permintaan input melalui Teams",
   "nodes.humanInput.deliveryMethod.types.teams.title": "Teams",
   "nodes.humanInput.deliveryMethod.types.webapp.description": "Tampilkan kepada pengguna akhir di webapp",
-  "nodes.humanInput.deliveryMethod.types.webapp.title": "Webapp",
+  "nodes.humanInput.deliveryMethod.types.webapp.title": "Aplikasi web",
   "nodes.humanInput.deliveryMethod.upgradeTip": "Buka kunci pengiriman Email untuk Input Manusia",
   "nodes.humanInput.deliveryMethod.upgradeTipContent": "Kirim permintaan konfirmasi melalui email sebelum agen mengambil tindakan — berguna untuk alur kerja publikasi dan persetujuan.",
   "nodes.humanInput.deliveryMethod.upgradeTipHide": "Abaikan",

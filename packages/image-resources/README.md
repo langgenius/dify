@@ -30,7 +30,7 @@ For SVGs, the percentage compares the complete original and optimized file sizes
 
 Tracked image files anywhere in the repository are inspected, including documentation and backend assets. Selection uses image filename extensions, with no directory allowlist. Remote images, generated icon JSON, and data URLs inside application code are outside the scope. The checker does not determine whether an asset is used at runtime.
 
-The workflow runs only on pull requests and checks out the PR head commit. Checks compare the merge base of the target branch and PR head through `HEAD`, covering the entire PR diff across all commits, selecting added/modified/renamed destinations and excluding deletions. Uncommitted changes do not add paths to this selection, but selected images are read from the working tree, so local fixes can be rechecked before committing. Use `--all` to include other tracked images. Untracked images must first be added with `git add`. Full audits remain available locally with `--all`; CI never falls back to a full audit.
+The workflow runs only on pull requests that change an image, this package, or its toolchain, and checks out the PR head commit. Checks compare the merge base of the target branch and PR head through `HEAD`, covering the entire PR diff across all commits, selecting added/modified/renamed destinations and excluding deletions. Uncommitted changes do not add paths to this selection, but selected images are read from the working tree, so local fixes can be rechecked before committing. Use `--all` to include other tracked images. Untracked images must first be added with `git add`. Full audits remain available locally with `--all`; CI never falls back to a full audit.
 
 ## Ignore rules
 

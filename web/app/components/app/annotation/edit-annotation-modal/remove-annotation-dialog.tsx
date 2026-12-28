@@ -1,4 +1,3 @@
-import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialog,
   AlertDialogBody,
@@ -12,10 +11,10 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
 type RemoveAnnotationDialogProps = {
   appId: string
@@ -31,24 +30,26 @@ export function RemoveAnnotationDialog({
   onRemoved,
 }: RemoveAnnotationDialogProps) {
   const { t } = useTranslation(['appAnnotation', 'appDebug', 'common'])
-  const actionsRef = useRef<AlertDialogActions>(null)
+  const describeRequestError = useRequestErrorDescriber()
+  const [open, setOpen] = useState(false)
   const removal = useMutation(
     consoleQuery.apps.byAppId.annotations.byAnnotationId.delete.mutationOptions({
       meta: { errorToast: false },
       onSuccess: () => {
-        actionsRef.current?.close()
+        setOpen(false)
         onRemoved()
       },
     }),
   )
   return (
     <AlertDialog
-      actionsRef={actionsRef}
-      onOpenChange={(open, details) => {
-        if (!open && removal.isPending && details.reason !== 'imperative-action') details.cancel()
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && removal.isPending) details.cancel()
+        else setOpen(nextOpen)
       }}
-      onOpenChangeComplete={(open) => {
-        if (!open) removal.reset()
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) removal.reset()
       }}
     >
       <AlertDialogTrigger disabled={disabled} render={<Button variant="ghost" />}>
@@ -58,7 +59,7 @@ export function RemoveAnnotationDialog({
         />
         {t(($) => $['editModal.removeThisCache'], { ns: 'appAnnotation' })}
       </AlertDialogTrigger>
-      <AlertDialogContent backdropProps={{ forceRender: true }}>
+      <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {t(($) => $['feature.annotation.removeConfirm'], { ns: 'appDebug' })}
@@ -67,8 +68,10 @@ export function RemoveAnnotationDialog({
         {removal.isError && (
           <AlertDialogBody>
             <p role="alert" className="text-text-destructive">
-              {getRequestErrorMessage(removal.error) ??
-                t(($) => $['api.actionFailed'], { ns: 'common' })}
+              {describeRequestError(
+                removal.error,
+                t(($) => $['api.actionFailed'], { ns: 'common' }),
+              )}
             </p>
           </AlertDialogBody>
         )}

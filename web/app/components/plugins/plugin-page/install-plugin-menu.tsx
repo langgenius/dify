@@ -1,5 +1,3 @@
-'use client'
-
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { PluginCategoryEnum, UpdatePluginPayload } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -11,131 +9,74 @@ import {
   MenuGroup,
   MenuGroupLabel,
   MenuItem,
+  MenuLinkItem,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { RiAddCircleFill, RiArrowDownSLine } from '@remixicon/react'
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { noop } from 'es-toolkit/function'
-import { useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
-import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
+import { LocalPackageInstallDialog } from '@/app/components/plugins/install-plugin/install-from-local-package'
 import { beginGitHubPluginIntent } from '@/app/components/plugins/update-plugin/check-github-update'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
-import { useMarketplace } from '@/features/marketplace/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import {
   GithubInstallSourceIcon,
   LocalPackageInstallSourceIcon,
   MarketplaceInstallSourceIcon,
 } from './install-source-icons'
+import { usePluginInstallSources } from './install-sources'
+import { PluginUpgradeBadge } from './plugin-upgrade-badge'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
-  onSwitchToMarketplaceTab: () => void
-  popupClassName?: string
+  marketplaceHref?: string
+  popupAlign?: 'start' | 'end'
   rootClassName?: string
   triggerClassName?: string
   triggerLabel?: string
   triggerVariant?: ButtonProps['variant']
   installContextCategory?: PluginCategoryEnum
-  showTriggerArrow?: boolean
-}>
+}
 
-type InstallMethod = {
-  icon: React.ComponentType<{ className?: string }>
-  text: string
-  action: string
+const sourceIcons = {
+  github: GithubInstallSourceIcon,
+  local: LocalPackageInstallSourceIcon,
 }
 
 const InstallPluginMenu = ({
   disabled = false,
-  onSwitchToMarketplaceTab,
-  popupClassName,
+  marketplaceHref,
+  popupAlign = 'start',
   rootClassName,
   triggerClassName,
   triggerLabel,
   triggerVariant,
   installContextCategory,
-  showTriggerArrow = true,
 }: Props) => {
   const { t } = useTranslation(['plugin'])
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [isMenuOpen, setIsMenuOpen] = useState(false)
   const queryClient = useQueryClient()
   const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [localPackageDialog] = useState(() => createDialogHandle<File>())
   const buttonLabel = triggerLabel ?? t(($) => $.installPlugin, { ns: 'plugin' })
-  const enable_marketplace = useMarketplace() !== null
-  const { data: plugin_installation_permission } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.plugin_installation_permission,
-  })
+  const { sources, canInstallLocal, openPricing } = usePluginInstallSources()
+  if (!marketplaceHref && sources.length === 0) return null
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null
     event.target.value = ''
-    if (disabled) return
+    if (file && !disabled && canInstallLocal) localPackageDialog.openWithPayload(file)
+  }
 
-    if (file) {
-      setSelectedFile(file)
-      setIsMenuOpen(false)
+  const handleInstallMethodSelect = ({ action, requiresUpgrade }: (typeof sources)[number]) => {
+    if (requiresUpgrade) {
+      openPricing()
+      return
     }
-  }
-
-  const handleCloseLocalInstaller = () => {
-    setSelectedFile(null)
-    if (fileInputRef.current) fileInputRef.current.value = ''
-  }
-
-  // TODO TEST INSTALL : uninstall
-  // const [pluginLists, setPluginLists] = useState<any>([])
-  // useEffect(() => {
-  //   (async () => {
-  //     const list: any = await get('workspaces/current/plugin/list')
-  //   })()
-  // })
-
-  // const handleUninstall = async (id: string) => {
-  //   const res = await post('workspaces/current/plugin/uninstall', { body: { plugin_installation_id: id } })
-  //   console.log(res)
-  // }
-
-  const installMethods = useMemo<InstallMethod[]>(() => {
-    const methods: InstallMethod[] = []
-    if (enable_marketplace)
-      methods.push({
-        icon: MarketplaceInstallSourceIcon,
-        text: t(($) => $['source.marketplace'], { ns: 'plugin' }),
-        action: 'marketplace',
-      })
-
-    if (plugin_installation_permission.restrict_to_marketplace_only) return methods
-
-    methods.push({
-      icon: GithubInstallSourceIcon,
-      text: t(($) => $['source.github'], { ns: 'plugin' }),
-      action: 'github',
-    })
-    methods.push({
-      icon: LocalPackageInstallSourceIcon,
-      text: t(($) => $['source.local'], { ns: 'plugin' }),
-      action: 'local',
-    })
-    return methods
-  }, [plugin_installation_permission, enable_marketplace, t])
-
-  const handleInstallMethodSelect = (action: string) => {
-    if (disabled) return
 
     beginGitHubPluginIntent(queryClient)
     if (action === 'local') {
       fileInputRef.current?.click()
-      return
-    }
-
-    if (action === 'marketplace') {
-      onSwitchToMarketplaceTab()
       return
     }
 
@@ -144,16 +85,12 @@ const InstallPluginMenu = ({
 
   return (
     <>
-      <Menu
-        open={!disabled && isMenuOpen}
-        onOpenChange={(open) => setIsMenuOpen(disabled ? false : open)}
-        modal={false}
-      >
+      <Menu modal={false}>
         <div className={cn('relative', rootClassName)}>
           <input
             type="file"
             ref={fileInputRef}
-            disabled={disabled}
+            disabled={disabled || !canInstallLocal}
             style={{ display: 'none' }}
             onChange={handleFileChange}
             accept={SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS}
@@ -165,45 +102,59 @@ const InstallPluginMenu = ({
                 disabled={disabled}
                 title={buttonLabel}
                 className={cn(
-                  'size-full p-2 data-popup-open:bg-state-base-hover',
+                  !triggerClassName && 'size-full p-2',
+                  'data-popup-open:bg-state-base-hover',
                   triggerClassName,
                 )}
               >
-                <RiAddCircleFill className="size-4 shrink-0" />
-                <span className={cn(!showTriggerArrow && 'min-w-0 flex-1 text-start')}>
-                  {buttonLabel}
-                </span>
-                {showTriggerArrow && <RiArrowDownSLine className="size-4" />}
+                <span aria-hidden="true" className="i-ri-add-circle-fill size-4 shrink-0" />
+                <span className="min-w-0 flex-1 text-start">{buttonLabel}</span>
               </Button>
             }
           />
-          <MenuContent align="start" className={cn('w-50 pb-2', popupClassName)}>
+          <MenuContent
+            align={popupAlign}
+            className={cn(
+              'pb-2',
+              sources.some((source) => source.requiresUpgrade) ? 'min-w-60' : 'w-50',
+            )}
+          >
             <MenuGroup>
               <MenuGroupLabel>{t(($) => $.installFrom, { ns: 'plugin' })}</MenuGroupLabel>
-              {installMethods.map(({ icon: Icon, text, action }) => (
-                <MenuItem key={action} onClick={() => handleInstallMethodSelect(action)}>
-                  <div className="flex items-center gap-1">
-                    <Icon className="size-4 text-text-tertiary" />
-                    <span className="px-1 system-md-regular text-text-secondary">{text}</span>
-                  </div>
-                </MenuItem>
-              ))}
+              {marketplaceHref && (
+                <MenuLinkItem
+                  href={marketplaceHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => beginGitHubPluginIntent(queryClient)}
+                >
+                  <MarketplaceInstallSourceIcon />
+                  <span className="grow px-1 system-md-regular text-text-secondary">
+                    {t(($) => $['source.marketplace'], { ns: 'plugin' })}
+                  </span>
+                </MenuLinkItem>
+              )}
+              {sources.map((source) => {
+                const Icon = sourceIcons[source.action]
+                return (
+                  <MenuItem key={source.action} onClick={() => handleInstallMethodSelect(source)}>
+                    <Icon />
+                    <span className="grow px-1 system-md-regular text-text-secondary">
+                      {source.text}
+                    </span>
+                    {source.requiresUpgrade && <PluginUpgradeBadge />}
+                  </MenuItem>
+                )
+              })}
             </MenuGroup>
           </MenuContent>
         </div>
       </Menu>
       <GitHubInstallDialog handle={githubDialog} installContextCategory={installContextCategory} />
-      {selectedFile && (
-        <InstallFromLocalPackage
-          file={selectedFile}
-          installContextCategory={installContextCategory}
-          onClose={handleCloseLocalInstaller}
-          onSuccess={noop}
-        />
-      )}
-      {/* {pluginLists.map((item: any) => (
-        <div key={item.id} onClick={() => handleUninstall(item.id)}>{item.name} 卸载</div>
-      ))} */}
+      <LocalPackageInstallDialog
+        handle={localPackageDialog}
+        installContextCategory={installContextCategory}
+      />
     </>
   )
 }

@@ -4,6 +4,7 @@ import { zModelWithProviderEntityResponse } from '@dify/contracts/api/console/wo
 import { screen } from '@testing-library/react'
 import { ModelStatusEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -11,9 +12,11 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 import Node from '../node'
-import { ChunkStructureEnum, IndexMethodEnum, RetrievalSearchMethodEnum } from '../types'
+import { ChunkStructureEnum } from '../types'
 
 const createNodeData = (
   overrides: Partial<CommonNodeType<KnowledgeBaseNodeType>> = {},

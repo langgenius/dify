@@ -1,5 +1,5 @@
 import type { EmbeddedFile } from '@/sys'
-import { readFile, stat } from 'node:fs/promises'
+import { lstat, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
@@ -47,14 +47,14 @@ export const FROM_FIELD = z
   .describe('A local skill folder to install instead of the one built into difyctl')
 
 export async function openDir(root: string): Promise<SkillSource> {
-  const found = await stat(join(root, SKILL_FILE)).then(
-    () => true,
+  const found = await lstat(join(root, SKILL_FILE)).then(
+    (info) => info.isFile(),
     () => false,
   )
   if (!found) {
     throw new BaseError({
       code: ErrorCode.UsageInvalidFlag,
-      message: `no ${SKILL_FILE} in "${root}"`,
+      message: `"${join(root, SKILL_FILE)}" must be a regular file`,
     })
   }
   const paths: string[] = []

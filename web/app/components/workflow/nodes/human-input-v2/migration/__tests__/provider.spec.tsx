@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
-import type { SyncDraftCallback } from '@/app/components/workflow/hooks-store'
-import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
+import type {
+  Shape as HooksStoreShape,
+  SyncDraftCallback,
+} from '@/app/components/workflow/hooks-store/store'
 import type { HumanInputNodeType } from '@/app/components/workflow/nodes/human-input/types'
 import type { Node } from '@/app/components/workflow/types'
 import { ORPCError } from '@orpc/client'
@@ -153,7 +155,9 @@ it('keeps the original graph without migration UI or requests when the release g
   runtime.releaseEnabled = false
   const view = setup()
   expect(screen.getByText('Original workflow canvas')).toBeInTheDocument()
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('note', { name: 'workflow.nodes.humanInputMigration.banner.ariaLabel' }),
+  ).not.toBeInTheDocument()
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   expect(view.graph().nodes[0]!.data).toEqual(createLegacyNode().data)
   expect(postMigration).not.toHaveBeenCalled()
@@ -180,7 +184,9 @@ it('migrates the real graph through one shared dialog and updates the insertion 
   expect(postMigration).toHaveBeenCalledExactlyOnceWith({
     body: { nodes: [{ node_id: 'legacy-human-input', node_data: createLegacyNode().data }] },
   })
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('note', { name: 'workflow.nodes.humanInputMigration.banner.ariaLabel' }),
+  ).not.toBeInTheDocument()
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   await act(async () => vi.advanceTimersByTime(500))
 })
@@ -227,7 +233,7 @@ it('reports the server preflight blocker without changing the graph', async () =
   expect(screen.getByText('insertion-blocked')).toBeInTheDocument()
 })
 
-it('reports the server message when the migration preflight fails', async () => {
+it('reports the preflight failure over a generic server message', async () => {
   const view = setup({ nodes: [createLegacyNode(true)] })
   const original = view.graph()
   postMigration.mockRejectedValueOnce(
@@ -237,7 +243,9 @@ it('reports the server message when the migration preflight fails', async () => 
     }),
   )
   await confirmMigration(newUser())
-  expect(await screen.findByRole('alert')).toHaveTextContent('Server says why')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'workflow.nodes.humanInputMigration.error.preflight',
+  )
   expect(view.graph()).toEqual(original)
 })
 
