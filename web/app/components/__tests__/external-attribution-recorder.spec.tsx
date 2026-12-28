@@ -1,17 +1,19 @@
 import type { AnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { act, render, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { useSearchParams } from '@/next/navigation'
-import ExternalAttributionRecorder from '../external-attribution-recorder'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import {
+  getAnalyticsConsent,
+  setAnalyticsConsent,
+} from '@/app/components/base/analytics-consent/consent-store'
+import ExternalAttributionRecorder from '@/app/components/external-attribution-recorder'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const { mockRememberCreateAppExternalAttribution } = vi.hoisted(() => ({
   mockRememberCreateAppExternalAttribution: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: vi.fn(),
 }))
 
 vi.mock('@/utils/create-app-tracking', () => ({
@@ -19,12 +21,8 @@ vi.mock('@/utils/create-app-tracking', () => ({
     mockRememberCreateAppExternalAttribution(...args),
 }))
 
-const mockUseSearchParams = vi.mocked(useSearchParams)
-
 const setSearchParams = (search = '') => {
-  mockUseSearchParams.mockReturnValue(
-    new URLSearchParams(search) as unknown as ReturnType<typeof useSearchParams>,
-  )
+  navigation.navigate(`?${search}`)
 }
 
 const getUtmInfoCookie = () => {
@@ -33,11 +31,20 @@ const getUtmInfoCookie = () => {
 }
 
 describe('ExternalAttributionRecorder', () => {
+  let previousCookie: string | undefined
+  let previousConsent: AnalyticsConsent
   beforeEach(() => {
-    vi.clearAllMocks()
+    previousCookie = Cookies.get('utm_info')
+    previousConsent = getAnalyticsConsent()
     Cookies.remove('utm_info')
     setAnalyticsConsent('granted')
     setSearchParams()
+  })
+
+  afterEach(() => {
+    act(() => setAnalyticsConsent(previousConsent))
+    if (previousCookie === undefined) Cookies.remove('utm_info')
+    else Cookies.set('utm_info', previousCookie)
   })
 
   it.each<AnalyticsConsent>(['unknown', 'denied'])(

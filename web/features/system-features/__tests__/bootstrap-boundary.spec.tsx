@@ -2,48 +2,27 @@ import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { consoleQuery } from '@/service/console'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createDeferred } from '@/test/deferred'
 import { SystemFeaturesBootstrapBoundary } from '../bootstrap-boundary'
 
-const queryKey = ['console', 'system-features', 'get']
-
-type Deferred<T> = {
-  promise: Promise<T>
-  resolve: (value: T) => void
-}
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((nextResolve) => {
-    resolve = nextResolve
-  })
-
-  return { promise, resolve }
-}
-
 const mocks = vi.hoisted(() => ({
-  isClient: true,
   query: vi.fn(),
 }))
 
-vi.mock('../client', () => ({
-  systemFeaturesQueryOptions: () => ({
-    queryKey,
-    queryFn: mocks.query,
-    retryDelay: 0,
-    staleTime: Infinity,
-  }),
-}))
+vi.mock('../client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../client')>()
 
-vi.mock('@/app/components/full-screen-loading', () => ({
-  FullScreenLoading: () => <div role="status">Loading system features</div>,
-}))
-
-vi.mock('@/utils/client', () => ({
-  get isClient() {
-    return mocks.isClient
-  },
-}))
+  return {
+    ...actual,
+    systemFeaturesQueryOptions: () => ({
+      ...actual.systemFeaturesQueryOptions(),
+      queryFn: mocks.query,
+      retryDelay: 0,
+    }),
+  }
+})
 
 function createQueryClient() {
   return new QueryClient()
@@ -62,27 +41,29 @@ function renderBoundary(children: ReactNode, queryClient = createQueryClient()) 
 describe('SystemFeaturesBootstrapBoundary', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.isClient = true
   })
 
-  it('renders immediately from hydrated data without a client request', () => {
+  it('renders at once when the route loader already loaded the features', () => {
     const queryClient = createQueryClient()
-    queryClient.setQueryData(queryKey, createSystemFeaturesFixture())
+    queryClient.setQueryData(
+      consoleQuery.systemFeatures.get.queryKey(),
+      createSystemFeaturesFixture(),
+    )
 
     renderBoundary(<div>Application</div>, queryClient)
 
     expect(screen.getByText('Application')).toBeInTheDocument()
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
     expect(mocks.query).not.toHaveBeenCalled()
   })
 
-  it('shows loading only while the client recovers missing server data', async () => {
+  it('shows loading only until the features arrive', async () => {
     const deferred = createDeferred<ReturnType<typeof createSystemFeaturesFixture>>()
     mocks.query.mockReturnValue(deferred.promise)
 
     renderBoundary(<div>Application</div>)
 
-    expect(screen.getByRole('status')).toHaveTextContent('Loading system features')
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
     expect(screen.queryByText('Application')).not.toBeInTheDocument()
 
     await act(async () => {
@@ -90,19 +71,10 @@ describe('SystemFeaturesBootstrapBoundary', () => {
     })
 
     expect(await screen.findByText('Application')).toBeInTheDocument()
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
   })
 
-  it('does not duplicate the request during server rendering when prefetched data is missing', () => {
-    mocks.isClient = false
-
-    renderBoundary(<div>Application</div>)
-
-    expect(screen.getByRole('status')).toHaveTextContent('Loading system features')
-    expect(mocks.query).not.toHaveBeenCalled()
-  })
-
-  it('allows a manual retry after the client retry budget is exhausted', async () => {
+  it('names the page while the error is shown and allows a manual retry', async () => {
     const user = userEvent.setup()
     mocks.query.mockRejectedValue(new Error('system features unavailable'))
 
@@ -111,10 +83,12 @@ describe('SystemFeaturesBootstrapBoundary', () => {
     const retryButton = await screen.findByRole('button', {
       name: 'common.errorBoundary.tryAgain',
     })
+    expect(document.title).toBe('common.errorBoundary.title')
 
     mocks.query.mockResolvedValue(createSystemFeaturesFixture())
     await user.click(retryButton)
 
     expect(await screen.findByText('Application')).toBeInTheDocument()
+    expect(document.title).toBe('')
   })
 })

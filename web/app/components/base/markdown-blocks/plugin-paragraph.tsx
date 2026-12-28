@@ -1,49 +1,28 @@
+import type { ReactNode } from 'react'
 import type { ExtraProps } from 'streamdown'
-import type { SimplePluginInfo } from '../markdown/streamdown-wrapper'
-import * as React from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import type { SimplePluginInfo } from '@/app/components/base/markdown/streamdown-wrapper'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import ImageGallery from '@/app/components/base/image-gallery'
-import { usePluginReadmeAsset } from '@/service/use-plugins'
+import { useObjectUrl } from '@/hooks/use-object-url'
+import { pluginAssetQueryOptions } from './plugin-asset-query'
 import { getMarkdownImageURL, hasImageChild } from './utils'
-
-type HastChildNode = {
-  tagName?: string
-  properties?: { src?: string; [key: string]: unknown }
-}
 
 type PluginParagraphProps = {
   pluginInfo?: SimplePluginInfo
   node?: ExtraProps['node']
-  children?: React.ReactNode
+  children?: ReactNode
 }
 
-export const PluginParagraph: React.FC<PluginParagraphProps> = ({ pluginInfo, node, children }) => {
+export const PluginParagraph = ({ pluginInfo, node, children }: PluginParagraphProps) => {
   const { pluginUniqueIdentifier, pluginId } = pluginInfo || {}
-  const childrenNode = node?.children as HastChildNode[] | undefined
+  const childrenNode = node?.children
   const firstChild = childrenNode?.[0]
-  const isImageParagraph = firstChild?.tagName === 'img'
-  const imageSrc = isImageParagraph ? firstChild?.properties?.src : undefined
+  const isImageParagraph = firstChild?.type === 'element' && firstChild.tagName === 'img'
+  const imageSrc = isImageParagraph ? firstChild.properties.src : undefined
 
-  const { data: assetData } = usePluginReadmeAsset({
-    plugin_unique_identifier: pluginUniqueIdentifier,
-    file_name: isImageParagraph && imageSrc ? imageSrc : '',
-  })
-
-  const [blobUrl, setBlobUrl] = useState<string>()
-
-  useEffect(() => {
-    if (!assetData) {
-      setBlobUrl(undefined)
-      return
-    }
-
-    const objectUrl = URL.createObjectURL(assetData)
-    setBlobUrl(objectUrl)
-
-    return () => {
-      URL.revokeObjectURL(objectUrl)
-    }
-  }, [assetData])
+  const { data: assetData } = useQuery(pluginAssetQueryOptions(imageSrc, pluginUniqueIdentifier))
+  const blobUrl = useObjectUrl(assetData)
 
   const imageUrl = useMemo(() => {
     if (blobUrl) return blobUrl
@@ -59,7 +38,7 @@ export const PluginParagraph: React.FC<PluginParagraphProps> = ({ pluginInfo, no
 
     return (
       <div className="markdown-img-wrapper" data-testid="image-paragraph-wrapper">
-        <ImageGallery srcs={[imageUrl]} />
+        <ImageGallery key={JSON.stringify([pluginUniqueIdentifier, imageUrl])} srcs={[imageUrl]} />
         {remainingChildren && (
           <div className="mt-2" data-testid="remaining-children">
             {remainingChildren}

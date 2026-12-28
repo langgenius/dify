@@ -1,18 +1,17 @@
+import type { RagPipelineDatasourceProviderResponse } from '@dify/contracts/api/console/rag/types.gen'
 import type { OnSelectBlock, ToolWithProvider } from '../types'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect, useMemo } from 'react'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useFeaturedToolsRecommendations } from '@/service/use-plugins'
-import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-  useInvalidateAllBuiltInTools,
-} from '@/service/use-tools'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { lazy, Suspense, useEffect } from 'react'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import { useMarketplace } from '@/features/marketplace/client'
+import { consoleQuery } from '@/service/console'
+import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { basePath } from '@/utils/var'
-import { useWorkflowStore } from '../store'
-import ToolBrowser from './tool-browser'
+import { useWorkflowStore } from '../store/workflow'
+import { ToolBrowserSkeleton } from './tool-browser-skeleton'
+
+const ToolBrowser = lazy(() => import('./tool-browser'))
 
 function normalizeToolList(list: ToolWithProvider[] | undefined, currentBasePath?: string) {
   if (!list || !currentBasePath) return list
@@ -78,34 +77,38 @@ export function ToolPanel({
   tags: string[]
   onTagsChange: (tags: string[]) => void
   onSelect: OnSelectBlock
-  dataSources: ToolWithProvider[]
+  dataSources: RagPipelineDatasourceProviderResponse[]
 }) {
-  const { data: buildInTools } = useAllBuiltInTools()
-  const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
-  const { data: mcpTools } = useAllMCPTools()
-  const invalidateBuiltInTools = useInvalidateAllBuiltInTools()
-  const { data: enableMarketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (systemFeatures) => systemFeatures.enable_marketplace,
-  })
+  const { data: buildInTools } = useQuery(
+    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const { data: customTools } = useQuery(
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+  )
+  const { data: workflowTools } = useQuery(
+    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const { data: mcpTools } = useQuery(
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+  )
+  const queryClient = useQueryClient()
+  const enableMarketplace = useMarketplace() !== null
   const workflowStore = useWorkflowStore()
   const inRAGPipeline = dataSources.length > 0
-  const { plugins: featuredPlugins = [], isLoading: isFeaturedLoading } =
-    useFeaturedToolsRecommendations(enableMarketplace && !inRAGPipeline)
-  const normalizedBuiltInTools = useMemo(
-    () => normalizeToolList(buildInTools, basePath),
-    [buildInTools],
+  const { data: featuredPlugins = [], isLoading: isFeaturedLoading } = useQuery(
+    marketplaceCollectionPluginsQueryOptions({
+      collection: '__recommended-plugins-tools',
+      enabled: enableMarketplace && !inRAGPipeline,
+    }),
   )
-  const normalizedCustomTools = useMemo(
-    () => normalizeToolList(customTools, basePath),
-    [customTools],
-  )
-  const normalizedWorkflowTools = useMemo(
-    () => normalizeToolList(workflowTools, basePath),
-    [workflowTools],
-  )
-  const normalizedMcpTools = useMemo(() => normalizeToolList(mcpTools, basePath), [mcpTools])
+  const normalizedBuiltInTools = normalizeToolList(buildInTools, basePath)
+  const normalizedCustomTools = normalizeToolList(customTools, basePath)
+  const normalizedWorkflowTools = normalizeToolList(workflowTools, basePath)
+  const normalizedMcpTools = normalizeToolList(mcpTools, basePath)
 
   useEffect(() => {
     workflowStore.setState((state) => {
@@ -130,22 +133,41 @@ export function ToolPanel({
     workflowStore,
   ])
 
+  const toolCount = [
+    normalizedBuiltInTools,
+    normalizedCustomTools,
+    normalizedWorkflowTools,
+    normalizedMcpTools,
+  ].flatMap((providers) => providers?.filter(({ tools }) => tools.length > 0) ?? []).length
+
   return (
-    <ToolBrowser
-      searchText={searchText}
-      onSelect={onSelect}
-      tags={tags}
-      canNotSelectMultiple
-      buildInTools={normalizedBuiltInTools || []}
-      customTools={normalizedCustomTools || []}
-      workflowTools={normalizedWorkflowTools || []}
-      mcpTools={normalizedMcpTools || []}
-      onTagsChange={onTagsChange}
-      isInRAGPipeline={inRAGPipeline}
-      featuredPlugins={featuredPlugins}
-      featuredLoading={isFeaturedLoading}
-      showFeatured={enableMarketplace && !inRAGPipeline}
-      onFeaturedInstallSuccess={invalidateBuiltInTools}
-    />
+    <Suspense
+      fallback={
+        <ToolBrowserSkeleton
+          toolCount={enableMarketplace || inRAGPipeline ? undefined : toolCount}
+        />
+      }
+    >
+      <ToolBrowser
+        searchText={searchText}
+        onSelect={onSelect}
+        tags={tags}
+        canNotSelectMultiple
+        buildInTools={normalizedBuiltInTools || []}
+        customTools={normalizedCustomTools || []}
+        workflowTools={normalizedWorkflowTools || []}
+        mcpTools={normalizedMcpTools || []}
+        onTagsChange={onTagsChange}
+        isInRAGPipeline={inRAGPipeline}
+        featuredPlugins={featuredPlugins}
+        featuredLoading={isFeaturedLoading}
+        showFeatured={enableMarketplace && !inRAGPipeline}
+        onFeaturedInstallSuccess={async () => {
+          await invalidateQueryKeys(queryClient, [
+            consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
+          ])
+        }}
+      />
+    </Suspense>
   )
 }

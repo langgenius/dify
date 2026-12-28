@@ -1,4 +1,4 @@
-import type { ComboboxChangeEventDetails } from '@langgenius/dify-ui/combobox'
+import type { Ref } from 'react'
 import type {
   ModelSelectorModel,
   ModelSelectorModelPredicate,
@@ -6,18 +6,27 @@ import type {
   ModelSelectorValue,
 } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Combobox, ComboboxContent } from '@langgenius/dify-ui/combobox'
+import {
+  Popover,
+  PopoverPopup,
+  PopoverPortal,
+  PopoverPositioner,
+  PopoverTitle,
+} from '@langgenius/dify-ui/popover'
 import { useQueryState } from 'nuqs'
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import { ModelStatusEnum } from '../declarations'
 import { getCurrentProviderAndModel } from '../hooks'
 import { ModelSelectorTrigger } from './model-selector-trigger'
 import Popup from './popup'
-import { getModelSelectorValueLabel, isSameModelSelectorValue } from './types'
+
+// The popup scrolls within --available-height, so keep it above or below the
+// trigger instead of letting a tall list fall back beside it.
+const MODEL_SELECTOR_COLLISION_AVOIDANCE = { fallbackAxisSide: 'none' } as const
 
 const getModelProviderPluginId = (provider: string) => {
   const [organization, pluginName] = provider.split('/').filter(Boolean)
@@ -28,18 +37,25 @@ const getModelProviderPluginId = (provider: string) => {
 }
 
 type ModelSelectorBaseProps = {
+  ariaDescribedBy?: string
+  ariaInvalid?: boolean
+  ariaLabelledBy?: string
+  ariaRequired?: boolean
+  triggerRef?: Ref<HTMLButtonElement>
+  'aria-labelledby'?: string
   value?: ModelSelectorValue
   models: ModelSelectorProvider[]
   className?: string
   popupClassName?: string
   onValueChange?: (model: ModelSelectorValue) => void
+  onClear?: () => void
+  clearLabel?: string
   onHide?: () => void
   disabled?: boolean
+  loading?: boolean
   scopeFeatures?: readonly string[]
   showDeprecatedWarnIcon?: boolean
-  hideProviderSettingsFooter?: boolean
-  onConfigureEmptyState?: () => void
-  onOpenMarketplace?: () => void
+  onOpenProviderSettings?: () => void
   showModelMeta?: boolean
   modelPredicate?: ModelSelectorModelPredicate
   modelSuggestionPredicate?: ModelSelectorModelPredicate
@@ -53,21 +69,28 @@ type SplitModelSelectorProps = ModelSelectorBaseProps & {
 }
 
 function ModelSelectorRoot({
+  ariaDescribedBy,
+  ariaInvalid,
+  ariaLabelledBy,
+  ariaRequired,
+  triggerRef,
+  'aria-labelledby': labelledBy,
   value,
   models,
   className,
   popupClassName,
   onValueChange,
+  onClear,
+  clearLabel,
   onHide,
   disabled,
+  loading,
   size,
   surface,
   shape,
   scopeFeatures = [],
   showDeprecatedWarnIcon = true,
-  hideProviderSettingsFooter,
-  onConfigureEmptyState,
-  onOpenMarketplace,
+  onOpenProviderSettings,
   showModelMeta,
   modelPredicate,
   modelSuggestionPredicate,
@@ -76,113 +99,59 @@ function ModelSelectorRoot({
   surface: 'default' | 'workflow'
   shape: 'standalone' | 'split'
 }) {
+  const { t } = useTranslation(['plugin'])
   const [open, setOpen] = useState(false)
   const [inputValue, setInputValue] = useState('')
-  const [settingsDestination, setSettingsDestination] = useQueryState(
-    settingsQueryParamName,
-    settingsQueryParser,
-  )
+  const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const { currentProvider, currentModel } = getCurrentProviderAndModel(models, value)
-  const currentValue = useMemo<ModelSelectorValue | null>(() => {
-    if (!currentProvider || !currentModel) return null
 
-    return {
-      provider: currentProvider.provider,
-      model: currentModel.model,
+  const handleOpenChange = (newOpen: boolean) => {
+    if ((disabled || loading) && newOpen) return
+
+    setOpen(newOpen)
+    if (!newOpen) setInputValue('')
+  }
+
+  const handleSelect = (provider: string, model: ModelSelectorModel) => {
+    setOpen(false)
+    setInputValue('')
+
+    if (onValueChange) {
+      onValueChange({
+        provider,
+        model: model.model,
+        plugin_id: getModelProviderPluginId(provider),
+      })
     }
-  }, [currentModel, currentProvider])
+  }
 
-  const handleOpenChange = useCallback(
-    (newOpen: boolean) => {
-      if (disabled && newOpen) return
-
-      setOpen(newOpen)
-      if (!newOpen) setInputValue('')
-    },
-    [disabled],
-  )
-
-  const handleSelect = useCallback(
-    (provider: string, model: ModelSelectorModel) => {
-      setOpen(false)
-      setInputValue('')
-
-      if (onValueChange) {
-        onValueChange({
-          provider,
-          model: model.model,
-          plugin_id: getModelProviderPluginId(provider),
-        })
-      }
-    },
-    [onValueChange],
-  )
-
-  const handleHide = useCallback(() => {
+  const handleHide = () => {
     setOpen(false)
     setInputValue('')
     onHide?.()
-  }, [onHide])
+  }
 
-  const handleOpenSettings = useCallback(() => {
+  const handleOpenSettings = () => {
     handleHide()
-    setSettingsDestination('provider')
-  }, [handleHide, setSettingsDestination])
-
-  const handleValueChange = useCallback(
-    (value: ModelSelectorValue | null) => {
-      if (!value) return
-
-      const provider = models.find((model) => model.provider === value.provider)
-      const model = provider?.models.find((model) => model.model === value.model)
-
-      if (!provider || !model) return
-      if (model.status !== ModelStatusEnum.active) return
-
-      handleSelect(provider.provider, model)
-    },
-    [handleSelect, models],
-  )
-
-  const handleInputValueChange = useCallback(
-    (inputValue: string, details: ComboboxChangeEventDetails) => {
-      if (details.reason !== 'item-press') setInputValue(inputValue)
-    },
-    [],
-  )
-
-  const handleConfigureEmptyState = useCallback(() => {
-    if (onConfigureEmptyState) {
-      handleHide()
-      onConfigureEmptyState()
-      return
-    }
-    if (settingsDestination === 'provider') {
-      handleHide()
-      return
-    }
-
-    handleOpenSettings()
-  }, [handleHide, handleOpenSettings, onConfigureEmptyState, settingsDestination])
+    onOpenProviderSettings?.()
+    void setSettingsDestination('provider')
+  }
 
   return (
-    <Combobox<ModelSelectorValue>
-      disabled={disabled}
-      filter={null}
-      inputValue={inputValue}
-      isItemEqualToValue={isSameModelSelectorValue}
-      itemToStringLabel={getModelSelectorValueLabel}
-      open={open}
-      value={currentValue}
-      onInputValueChange={handleInputValueChange}
-      onOpenChange={handleOpenChange}
-      onValueChange={handleValueChange}
-    >
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <ModelSelectorTrigger
+        ref={triggerRef}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid || undefined}
+        aria-labelledby={ariaLabelledBy || labelledBy}
+        aria-required={ariaRequired}
         currentProvider={currentProvider}
         currentModel={currentModel}
         defaultModel={value}
-        disabled={disabled}
+        onClear={onClear}
+        clearLabel={clearLabel}
+        disabled={disabled || loading}
+        loading={loading}
         size={size}
         surface={surface}
         shape={shape}
@@ -195,31 +164,34 @@ function ModelSelectorRoot({
             : undefined
         }
       />
-      <ComboboxContent
-        popupClassName={cn(
-          'flex max-h-[min(624px,var(--available-height,624px))] flex-col',
-          popupClassName,
-        )}
-      >
-        <Popup
-          defaultModel={value}
-          inputValue={inputValue}
-          modelList={models}
-          scopeFeatures={scopeFeatures}
-          modelPredicate={modelPredicate}
-          modelSuggestionPredicate={modelSuggestionPredicate}
-          onOpenProviderSettings={
-            !hideProviderSettingsFooter && settingsDestination !== 'provider'
-              ? handleOpenSettings
-              : undefined
-          }
-          onConfigureEmptyState={handleConfigureEmptyState}
-          onOpenMarketplace={onOpenMarketplace}
-          onInputValueChange={setInputValue}
-          onHide={handleHide}
-        />
-      </ComboboxContent>
-    </Combobox>
+      <PopoverPortal>
+        <PopoverPositioner align="start" collisionAvoidance={MODEL_SELECTOR_COLLISION_AVOIDANCE}>
+          <PopoverPopup
+            className={cn(
+              'flex max-h-[min(624px,var(--available-height,624px))] w-(--anchor-width) max-w-[min(28rem,var(--available-width))] flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg',
+              popupClassName,
+            )}
+          >
+            <PopoverTitle className="sr-only">
+              {t(($) => $['detailPanel.configureModel'], { ns: 'plugin' })}
+            </PopoverTitle>
+            <Popup
+              defaultModel={value}
+              inputValue={inputValue}
+              modelList={models}
+              scopeFeatures={scopeFeatures}
+              modelPredicate={modelPredicate}
+              modelSuggestionPredicate={modelSuggestionPredicate}
+              onOpenProviderSettings={handleOpenSettings}
+              onConfigureEmptyState={handleOpenSettings}
+              onInputValueChange={setInputValue}
+              onSelect={handleSelect}
+              onHide={handleHide}
+            />
+          </PopoverPopup>
+        </PopoverPositioner>
+      </PopoverPortal>
+    </Popover>
   )
 }
 

@@ -1,39 +1,26 @@
+import type { ReasoningConfigValue } from './reasoning-config-form'
 import type { CredentialFormSchema } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { ToolFormSchema } from '@/app/components/tools/utils/to-form-schema'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { produce } from 'immer'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { VarType as VarKindType } from '@/app/components/workflow/nodes/tool/types'
+import { reasoningShowOnConditionMet } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
+import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { VarType } from '@/app/components/workflow/types'
-
-type ReasoningConfigInputValue = {
-  type?: VarKindType
-  value?: unknown
-  [key: string]: unknown
-} | null
-
-type ReasoningConfigInput = {
-  value: ReasoningConfigInputValue
-  auto?: 0 | 1
-}
-
-export type ReasoningConfigValue = Record<string, ReasoningConfigInput>
 
 export const getVarKindType = (type: string) => {
   if (type === FormTypeEnum.file || type === FormTypeEnum.files) return VarKindType.variable
 
-  if (
-    [
-      FormTypeEnum.select,
-      FormTypeEnum.checkbox,
-      FormTypeEnum.textNumber,
-      FormTypeEnum.array,
-      FormTypeEnum.object,
-      FormTypeEnum.date,
-      FormTypeEnum.dateRange,
-    ].includes(type as FormTypeEnum)
-  )
-    return VarKindType.constant
+  const constantInputTypes: FormTypeEnum[] = [
+    FormTypeEnum.select,
+    FormTypeEnum.checkbox,
+    FormTypeEnum.textNumber,
+    FormTypeEnum.array,
+    FormTypeEnum.object,
+    FormTypeEnum.date,
+    FormTypeEnum.dateRange,
+  ]
+  if (constantInputTypes.includes(type as FormTypeEnum)) return VarKindType.constant
 
   if (type === FormTypeEnum.textInput || type === FormTypeEnum.secretInput) return VarKindType.mixed
 
@@ -61,11 +48,16 @@ export const createFilterVar = (type: string) => {
     type === FormTypeEnum.secretInput ||
     type === FormTypeEnum.date
   )
-    return (varPayload: Var) =>
-      [VarType.string, VarType.number, VarType.secret].includes(varPayload.type)
+    return (varPayload: Var) => {
+      const textVarTypes: VarType[] = [VarType.string, VarType.number, VarType.secret]
+      return textVarTypes.includes(varPayload.type)
+    }
 
   if (type === FormTypeEnum.file || type === FormTypeEnum.files)
-    return (varPayload: Var) => [VarType.file, VarType.arrayFile].includes(varPayload.type)
+    return (varPayload: Var) => {
+      const fileVarTypes: VarType[] = [VarType.file, VarType.arrayFile]
+      return fileVarTypes.includes(varPayload.type)
+    }
 
   if (type === FormTypeEnum.checkbox)
     return (varPayload: Var) => varPayload.type === VarType.boolean
@@ -73,12 +65,37 @@ export const createFilterVar = (type: string) => {
   if (type === FormTypeEnum.object) return (varPayload: Var) => varPayload.type === VarType.object
 
   if (type === FormTypeEnum.array)
-    return (varPayload: Var) =>
-      [VarType.array, VarType.arrayString, VarType.arrayNumber, VarType.arrayObject].includes(
-        varPayload.type,
-      )
+    return (varPayload: Var) => {
+      const arrayVarTypes: VarType[] = [
+        VarType.array,
+        VarType.arrayString,
+        VarType.arrayNumber,
+        VarType.arrayObject,
+      ]
+      return arrayVarTypes.includes(varPayload.type)
+    }
 
   return undefined
+}
+
+export const coerceReasoningScalarDefault = (schema: ToolFormSchema): unknown => {
+  const raw = schema.default
+  const formType = schema.type
+  if (
+    schema._type === 'boolean' ||
+    formType === FormTypeEnum.checkbox ||
+    formType === FormTypeEnum.boolean
+  ) {
+    if (typeof raw === 'string') return raw === 'true' || raw === '1'
+    if (typeof raw === 'boolean') return raw
+    return false
+  }
+  if (formType === FormTypeEnum.textNumber) {
+    if (typeof raw === 'string' && raw !== '') return Number.parseFloat(raw)
+    if (typeof raw === 'number') return raw
+    return ''
+  }
+  return raw ?? null
 }
 
 export const getVisibleSelectOptions = (
@@ -88,10 +105,8 @@ export const getVisibleSelectOptions = (
 ) => {
   return options
     .filter((option) => {
-      if (option.show_on.length)
-        return option.show_on.every(
-          (showOnItem) => value[showOnItem.variable]?.value?.value === showOnItem.value,
-        )
+      if (option.show_on?.length)
+        return option.show_on.every((showOnItem) => reasoningShowOnConditionMet(value, showOnItem))
 
       return true
     })
@@ -171,7 +186,7 @@ export const updateVariableSelectorValue = (
   })
 }
 
-export const getFieldFlags = (type: string, varInput?: ReasoningConfigInputValue) => {
+export const getFieldFlags = (type: string, varInput?: ReasoningConfigValue[string]['value']) => {
   const isDateRange = type === FormTypeEnum.dateRange
   const isDate = type === FormTypeEnum.date
   const isString = type === FormTypeEnum.textInput || type === FormTypeEnum.secretInput
