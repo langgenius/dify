@@ -1,16 +1,14 @@
-import type { LexicalNode, SerializedLexicalNode } from 'lexical'
+import type { SerializedLexicalNode } from 'lexical'
 import { DecoratorNode } from 'lexical'
 import QueryBlockComponent from './component'
-
-type SerializedNode = SerializedLexicalNode
 
 export class QueryBlockNode extends DecoratorNode<React.JSX.Element> {
   static override getType(): string {
     return 'query-block'
   }
 
-  static override clone(): QueryBlockNode {
-    return new QueryBlockNode()
+  static override clone(node: QueryBlockNode): QueryBlockNode {
+    return new QueryBlockNode(node.__key)
   }
 
   override isInline(): boolean {
@@ -18,9 +16,9 @@ export class QueryBlockNode extends DecoratorNode<React.JSX.Element> {
   }
 
   override createDOM(): HTMLElement {
-    const div = document.createElement('div')
-    div.classList.add('inline-flex', 'items-center', 'align-middle')
-    return div
+    const span = document.createElement('span')
+    span.classList.add('inline-flex', 'items-center', 'align-middle')
+    return span
   }
 
   override updateDOM(): false {
@@ -37,10 +35,10 @@ export class QueryBlockNode extends DecoratorNode<React.JSX.Element> {
     return node
   }
 
-  override exportJSON(): SerializedNode {
+  override exportJSON(): SerializedLexicalNode {
     return {
+      ...super.exportJSON(),
       type: 'query-block',
-      version: 1,
     }
   }
 
@@ -50,10 +48,4 @@ export class QueryBlockNode extends DecoratorNode<React.JSX.Element> {
 }
 export function $createQueryBlockNode(): QueryBlockNode {
   return new QueryBlockNode()
-}
-
-export function $isQueryBlockNode(
-  node: QueryBlockNode | LexicalNode | null | undefined,
-): node is QueryBlockNode {
-  return node instanceof QueryBlockNode
 }

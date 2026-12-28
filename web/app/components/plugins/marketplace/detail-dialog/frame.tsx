@@ -1,157 +1,111 @@
-'use client'
-
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogPopup,
-  DialogPortal,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
+import { DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from '#i18n'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { isMarketplaceImagePreviewMessage } from './image-preview-message'
 
 type ReplyToMarketplaceFrame = (data: unknown) => void
 
-type MarketplaceDetailDialogFrameProps = {
-  open: boolean
-  src: string
+type MarketplaceDetailFrameProps = {
+  /** Left out while the address is not known yet, which shows the loading state. */
+  src: string | undefined
   title: string
   onMessage?: (data: unknown, reply: ReplyToMarketplaceFrame) => void
-  onOpenChange: (open: boolean) => void
 }
 
 // The iframe load event can be delayed indefinitely on a stalled connection
 // (and cross-origin load errors are not observable), so reveal the frame after
-// this timeout instead of keeping the skeleton up forever.
+// this timeout instead of keeping the spinner up forever.
 const LOADING_REVEAL_TIMEOUT_MS = 15_000
 
-export default function MarketplaceDetailDialogFrame({
-  open,
-  src,
-  title,
-  onMessage,
-  onOpenChange,
-}: MarketplaceDetailDialogFrameProps) {
+/** The dialog surface around a `MarketplaceDetailFrame`. The caller owns the `Dialog` root. */
+export function MarketplaceDetailDialogSurface({ children }: { children: ReactNode }) {
+  return (
+    <DialogContent className="h-200 max-h-[calc(100dvh-3rem)] w-300 max-w-[calc(100vw-3rem)] overflow-hidden">
+      {children}
+    </DialogContent>
+  )
+}
+
+/** One session with a Marketplace document. It starts over each time the dialog opens. */
+export function MarketplaceDetailFrame({ src, title, onMessage }: MarketplaceDetailFrameProps) {
   const { t } = useTranslation(['common'])
   const iframeRef = useRef<HTMLIFrameElement>(null)
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [imagePreview, setImagePreview] = useState({ src, dialogOpen: open, open: false })
-
-  // A controlled close/reopen or another detail URL starts a fresh frame
-  // session, including when a close transition has not finished unmounting.
-  if (imagePreview.src !== src || imagePreview.dialogOpen !== open)
-    setImagePreview({ src, dialogOpen: open, open: false })
+  // Another document starts without the preview that the previous one had open.
+  const [previewSrc, setPreviewSrc] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!open) return
+    if (!src) return
 
     const timeout = window.setTimeout(() => setIsLoading(false), LOADING_REVEAL_TIMEOUT_MS)
     return () => window.clearTimeout(timeout)
-  }, [open, src])
+  }, [src])
 
-  useEffect(() => {
-    if (!open) return
+  const handleMessage = useEffectEvent((event: MessageEvent) => {
+    // The document stays through the closing animation, when a second message must not act again.
+    if (!src || !iframeRef.current?.closest('[data-open]')) return
 
     const marketplaceOrigin = new URL(src, window.location.href).origin
-    const handleMessage = (event: MessageEvent) => {
-      if (event.source !== iframeRef.current?.contentWindow || event.origin !== marketplaceOrigin)
-        return
+    if (event.source !== iframeRef.current.contentWindow || event.origin !== marketplaceOrigin)
+      return
 
-      if (isMarketplaceImagePreviewMessage(event.data)) {
-        setImagePreview({ src, dialogOpen: open, open: event.data.open })
-        return
-      }
-
-      onMessage?.(event.data, (payload) => {
-        iframeRef.current?.contentWindow?.postMessage(payload, marketplaceOrigin)
-      })
+    if (isMarketplaceImagePreviewMessage(event.data)) {
+      setPreviewSrc(event.data.open ? src : null)
+      return
     }
 
-    window.addEventListener('message', handleMessage)
-    return () => window.removeEventListener('message', handleMessage)
-  }, [onMessage, open, src])
+    onMessage?.(event.data, (payload) => {
+      iframeRef.current?.contentWindow?.postMessage(payload, marketplaceOrigin)
+    })
+  })
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      setIsLoading(true)
-      setImagePreview({ src, dialogOpen: open, open: false })
-    }
-    onOpenChange(nextOpen)
-  }
+  useEffect(() => {
+    const listener = (event: MessageEvent) => handleMessage(event)
+    window.addEventListener('message', listener)
+    return () => window.removeEventListener('message', listener)
+  }, [])
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogPortal>
-        <DialogBackdrop />
-        {/* Keep initial focus on the visible close control: while the iframe is
-            still loading it is inert, so default focus could otherwise land on
-            an invisible cross-origin frame. */}
-        <DialogPopup
-          initialFocus={closeButtonRef}
-          className="fixed top-1/2 left-1/2 h-[min(800px,calc(100dvh-48px))] w-[min(1200px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden border-0 p-0 shadow-xl"
-        >
-          <DialogTitle className="sr-only">{title}</DialogTitle>
-          <div
-            aria-hidden
-            className={cn(
-              'absolute inset-0 bg-background-default transition-opacity',
-              isLoading ? 'opacity-100' : 'pointer-events-none opacity-0',
-            )}
-          >
-            <div className="flex h-[52px] items-center px-6">
-              <div className="h-4 w-40 animate-pulse rounded-md bg-state-base-hover motion-reduce:animate-none" />
-            </div>
-            <div className="mx-auto flex w-full max-w-[1000px] gap-8 px-12 py-8">
-              <div className="flex flex-1 flex-col gap-4">
-                <div className="h-16 w-2/3 animate-pulse rounded-xl bg-state-base-hover motion-reduce:animate-none" />
-                <div className="h-4 w-full animate-pulse rounded-md bg-state-base-hover motion-reduce:animate-none" />
-                <div className="h-4 w-5/6 animate-pulse rounded-md bg-state-base-hover motion-reduce:animate-none" />
-                <div className="mt-8 h-72 w-full animate-pulse rounded-xl bg-state-base-hover motion-reduce:animate-none" />
-              </div>
-              <div className="hidden w-60 flex-col gap-4 lg:flex">
-                <div className="h-24 animate-pulse rounded-xl bg-state-base-hover motion-reduce:animate-none" />
-                <div className="h-52 animate-pulse rounded-xl bg-state-base-hover motion-reduce:animate-none" />
-              </div>
-            </div>
-          </div>
-          <iframe
-            ref={iframeRef}
-            // While loading, remove the invisible frame from focus, pointer,
-            // and accessibility interaction until its content is presentable.
-            inert={isLoading}
-            allow="clipboard-write"
-            className={cn(
-              'size-full border-0 bg-background-default transition-opacity',
-              isLoading ? 'pointer-events-none opacity-0' : 'opacity-100',
-            )}
-            onLoad={() => setIsLoading(false)}
-            referrerPolicy="strict-origin-when-cross-origin"
-            src={src}
-            title={title}
-          />
-          {/* The image preview lives inside a different document, so its
-              backdrop cannot cover this host control through z-index. */}
-          {!imagePreview.open && (
-            <DialogClose
-              render={
-                <IconButton
-                  ref={closeButtonRef}
-                  aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                  size="lg"
-                  className="absolute top-5 right-5 z-10"
-                >
-                  <span aria-hidden className="i-ri-close-line size-4" />
-                </IconButton>
-              }
-            />
+    <>
+      <DialogTitle className="sr-only">{title}</DialogTitle>
+      {isLoading && <LoadingPlaceholder className="absolute inset-0 bg-background-default" />}
+      {src && (
+        <iframe
+          ref={iframeRef}
+          // While loading, remove the invisible frame from focus, pointer,
+          // and accessibility interaction until its content is presentable.
+          // This also leaves the close button as the first control to focus on open.
+          inert={isLoading}
+          allow="clipboard-write"
+          className={cn(
+            'size-full border-0 bg-background-default transition-opacity',
+            isLoading ? 'pointer-events-none opacity-0' : 'opacity-100',
           )}
-        </DialogPopup>
-      </DialogPortal>
-    </Dialog>
+          onLoad={() => setIsLoading(false)}
+          referrerPolicy="strict-origin-when-cross-origin"
+          src={src}
+          title={title}
+        />
+      )}
+      {/* The image preview lives inside a different document, so its
+            backdrop cannot cover this host control through z-index. */}
+      {previewSrc !== src && (
+        <DialogClose
+          render={
+            <IconButton
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+              size="lg"
+              className="absolute inset-e-5 top-5"
+            >
+              <span aria-hidden className="i-ri-close-line size-4" />
+            </IconButton>
+          }
+        />
+      )}
+    </>
   )
 }
