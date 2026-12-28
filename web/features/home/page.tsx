@@ -2,8 +2,9 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { Suspense, useState } from 'react'
 import { useLocale } from '#i18n'
 import { learnDifyQueryOptions } from '@/app/components/explore/learn-dify/queries'
-import { useLearnDifyHiddenValue } from '@/app/components/explore/learn-dify/storage'
+import { learnDifyHiddenStorage } from '@/app/components/explore/learn-dify/storage'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useStorageValue } from '@/utils/storage'
 import { HomeContent } from './home-content/home-content'
 import { HomeShell } from './home-shell'
 import { HomeSkeleton } from './home-skeleton'
@@ -19,7 +20,7 @@ export function HomePage() {
     systemFeaturesQueryOptions(),
   )
   const enableExploreBanner = systemFeatures?.enable_explore_banner ?? false
-  const isLearnDifyHidden = useLearnDifyHiddenValue()
+  const isLearnDifyHidden = useStorageValue(learnDifyHiddenStorage)
   const showLearnDify = !isLearnDifyHidden && (systemFeatures?.enable_learn_app ?? false)
   const { isContentPending, recentAppCount } = useQueries({
     queries: [homeExploreAppsQueryOptions(locale), homeRecentAppsQueryOptions()],

@@ -4,7 +4,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, final
 
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from core.app.apps.draft_variable_saver import (
@@ -18,7 +18,7 @@ from core.app.file_access import (
     FileAccessScope,
     bind_file_access_scope,
 )
-from extensions.ext_database import db
+from core.db.session_factory import session_factory
 from factories import file_factory
 from graphon.enums import NodeType
 from graphon.file import File, FileUploadConfig
@@ -65,7 +65,7 @@ class _DebuggerDraftVariableSaver:
         self._node_type = node_type
         self._node_execution_id = node_execution_id
         self._enclosing_node_id = enclosing_node_id
-        self._session_factory = sessionmaker(bind=db.engine)
+        self._session_factory = session_factory.get_session_maker()
         self._files = build_file_service(session_factory=self._session_factory)
 
     def save(self, process_data: Mapping[str, Any] | None, outputs: Mapping[str, Any] | None) -> None:

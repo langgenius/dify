@@ -19,9 +19,10 @@ import { useQuery } from '@tanstack/react-query'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useStorageValue } from '@/utils/storage'
 import { emojiCatalogOptions } from './emoji-data'
 import { recommendedEmojis } from './emoji-styles'
-import { useRecentEmojisValue } from './recent-emojis'
+import { recentEmojisStorage } from './recent-emojis'
 
 export type EmojiPickerProps = {
   ref?: Ref<HTMLInputElement>
@@ -302,7 +303,7 @@ export const EmojiPicker = ({ value, onValueChange, className, ref }: EmojiPicke
   const [search, setSearch] = useState('')
   const [highlightedIndex, setHighlightedIndex] = useState(-1)
   const deferredSearch = useDeferredValue(search)
-  const recent = useRecentEmojisValue()
+  const recent = useStorageValue(recentEmojisStorage)
   const catalog = useQuery(emojiCatalogOptions)
   const categories = catalog.data ?? emptyGroups
   const groups = useMemo(() => {

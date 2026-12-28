@@ -31,8 +31,10 @@ from core.app.entities.app_invoke_entities import (
 from core.app.entities.task_entities import WorkflowFinishStreamResponse, WorkflowStartStreamResponse
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
 from core.app.layers.trigger_post_layer import TriggerPostLayer
+from core.logging.context import get_request_id, workflow_logging_context
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
+from extensions.otel.instrumentation import bind_authenticated_context, set_correlation_span_attributes
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
 from graphon.entities import WorkflowStartReason
@@ -122,6 +124,8 @@ class AppExecutionParams(BaseModel):
     call_depth: int = 0
     root_node_id: str | None = None
     workflow_run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    # The subscription callback or fallback timer can publish after HTTP teardown.
+    request_id: str | None = None
 
     @classmethod
     def new(
@@ -158,6 +162,7 @@ class AppExecutionParams(BaseModel):
             call_depth=call_depth,
             root_node_id=root_node_id,
             workflow_run_id=workflow_run_id or str(uuid.uuid4()),
+            request_id=get_request_id() or None,
         )
 
 
@@ -612,18 +617,27 @@ def _publish_streaming_response(
 def workflow_based_app_execution_task(
     payload: str,
 ) -> Mapping[str, Any] | None:
+    """Correlate the validated execution without logging inputs, credentials or the serialized payload."""
     from extensions.ext_application_services import application_services
 
     exec_params = AppExecutionParams.model_validate_json(payload)
-
-    logger.info("workflow_based_app_execution_task run with params: %s", exec_params)
-
-    runner = _AppRunner(
-        db.engine,
-        exec_params=exec_params,
-        knowledge_retrieval=application_services().knowledge.retrieval,
-    )
-    return runner.run()
+    user = exec_params.user
+    with workflow_logging_context(
+        request_id=exec_params.request_id,
+        tenant_id=exec_params.tenant_id,
+        app_id=exec_params.app_id,
+        workflow_run_id=exec_params.workflow_run_id,
+        user_id=user.user_id if isinstance(user, _Account) else user.end_user_id,
+        user_type="account" if isinstance(user, _Account) else "enduser",
+    ):
+        set_correlation_span_attributes()
+        logger.info("Starting workflow execution for run %s", exec_params.workflow_run_id)
+        runner = _AppRunner(
+            db.engine,
+            exec_params=exec_params,
+            knowledge_retrieval=application_services().knowledge.retrieval,
+        )
+        return runner.run()
 
 
 class WorkflowTriggerPublicationError(RuntimeError):
@@ -657,8 +671,15 @@ def _resume_app_execution(
     knowledge_retrieval: KnowledgeRetriever,
     reconcile_only: bool = False,
 ) -> None:
-    """Restore the saved run and its original workflow entry before claiming the pause."""
+    """Correlate resume and reconciliation attempts, restoring the caller even after a failed claim."""
     workflow_run_id = payload["workflow_run_id"]
+    with workflow_logging_context(workflow_run_id=workflow_run_id):
+        set_correlation_span_attributes()
+        _resume_saved_run(workflow_run_id, knowledge_retrieval=knowledge_retrieval, reconcile_only=reconcile_only)
+
+
+def _resume_saved_run(workflow_run_id: str, *, knowledge_retrieval: KnowledgeRetriever, reconcile_only: bool) -> None:
+    """Restore the saved run and its original workflow entry before claiming the pause."""
 
     session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
     if _reconcile_trigger_result(
@@ -692,6 +713,16 @@ def _resume_app_execution(
             logger.warning("Workflow run %s not found during resume", workflow_run_id)
             return
 
+        bind_authenticated_context(
+            tenant_id=workflow_run.tenant_id,
+            app_id=workflow_run.app_id,
+            user_id=workflow_run.created_by,
+            user_type={
+                CreatorUserRole.ACCOUNT: "account",
+                CreatorUserRole.END_USER: "enduser",
+                CreatorUserRole.DATASET_API_KEY: "service",
+            }[workflow_run.created_by_role],
+        )
         workflow = session.get(Workflow, workflow_run.workflow_id)
         if workflow is None:
             logger.warning("Workflow %s not found during resume", workflow_run.workflow_id)

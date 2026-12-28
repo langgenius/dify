@@ -801,6 +801,7 @@ describe('useChatWithHistory', () => {
         window.dispatchEvent(
           new StorageEvent('storage', {
             key: CONVERSATION_ID_INFO,
+            storageArea: localStorage,
           }),
         )
       })

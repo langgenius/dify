@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   useConversationSelection,
-  useWebAppSidebarCollapseState,
+  webAppSidebarStateStorage,
 } from '@/app/components/base/chat/storage'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
@@ -50,6 +50,7 @@ import {
 } from '@/service/share-queries'
 import { getWebAppConversationScopeId, resolveWebAppAddress } from '@/service/webapp-address'
 import { TransferMethod } from '@/types/app'
+import { useStorageValue } from '@/utils/storage'
 import { readHistoryAgentCalls } from '../chat/agent-call-history'
 import { enrichSubmittedHumanInputFormData } from '../chat/answer/human-input-content/submitted-utils'
 import {
@@ -540,14 +541,12 @@ export const useChatWithHistory = (
     }
     setLocaleFromProps()
   }, [appData])
-  const [storedSidebarCollapseState, setStoredSidebarCollapseState] =
-    useWebAppSidebarCollapseState()
-  const sidebarCollapseState = storedSidebarCollapseState === 'collapsed'
+  const sidebarCollapseState = useStorageValue(webAppSidebarStateStorage) === 'collapsed'
   const handleSidebarCollapse = useCallback(
     (state: boolean) => {
-      if (appId) setStoredSidebarCollapseState(state ? 'collapsed' : 'expanded')
+      if (appId) webAppSidebarStateStorage.set(state ? 'collapsed' : 'expanded')
     },
-    [appId, setStoredSidebarCollapseState],
+    [appId],
   )
   const { currentConversationId, handleConversationIdInfoChange } = useConversationSelection({
     scopeId: isInstalledApp || appData?.end_user_id ? conversationScopeId : '',
