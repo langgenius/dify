@@ -1,21 +1,21 @@
-'use client'
-import type { RefObject } from 'react'
-import type { BlockEnum, OnSelectBlock } from '../types'
+import type { BlockEnum } from '../types'
 import type { ListRef } from './marketplace-plugin/list'
 import type { TriggerDefaultValue, TriggerWithProvider } from './types'
+import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
-import { getMarketplaceCategoryUrl } from '@/app/components/plugins/marketplace/utils'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
-import { useFeaturedTriggersRecommendations } from '@/service/use-plugins'
-import { useAllTriggerPlugins, useInvalidateAllTriggerPlugins } from '@/service/use-triggers'
-import { PluginCategoryEnum } from '../../plugins/types'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { useMarketplace } from '@/features/marketplace/client'
+import { consoleQuery } from '@/service/console'
+import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { BlockEnum as BlockEnumValue } from '../types'
 import { ENTRY_NODE_TYPES } from './constants'
 import FeaturedTriggers from './featured-triggers'
@@ -24,9 +24,9 @@ import StartBlocks from './start-blocks'
 import TriggerPluginList from './trigger-plugin/list'
 
 const popoverMarketplaceFooterClassName =
-  'system-sm-medium z-10 flex h-8 flex-none items-center border-t border-divider-subtle bg-components-panel-bg-blur px-4 py-1'
+  'system-sm-medium flex h-8 flex-none items-center border-t border-divider-subtle bg-components-panel-bg-blur px-4 py-1'
 const panelMarketplaceFooterClassName =
-  'system-xs-regular z-10 flex flex-none flex-col items-start gap-2 rounded-lg px-4 pt-2 pb-4'
+  'system-xs-regular flex flex-none flex-col items-start gap-2 rounded-lg px-4 pt-2 pb-4'
 const DEFAULT_TAGS: string[] = []
 
 const SectionDivider = () => (
@@ -67,18 +67,15 @@ function AllStartBlocks({
   const { t } = useTranslation(['plugin', 'workflow'])
   const [hasStartBlocksContent, setHasStartBlocksContent] = useState(false)
   const [hasPluginContent, setHasPluginContent] = useState(false)
-  const { data: enable_marketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.enable_marketplace,
-  })
+  const marketplace = useMarketplace()
   const pluginRef = useRef<ListRef>(null)
   const wrapElemRef = useRef<HTMLDivElement>(null)
 
-  const entryNodeTypes = useMemo(() => {
-    return availableBlocksTypes?.length ? availableBlocksTypes : [...ENTRY_NODE_TYPES]
-  }, [availableBlocksTypes])
+  const entryNodeTypes = availableBlocksTypes?.length ? availableBlocksTypes : [...ENTRY_NODE_TYPES]
   const enableTriggerPlugin = entryNodeTypes.includes(BlockEnumValue.TriggerPlugin)
-  const { data: triggerProviders = [] } = useAllTriggerPlugins(enableTriggerPlugin)
+  const { data: triggerProviders = [] } = useQuery(
+    allTriggerPluginsQueryOptions(enableTriggerPlugin),
+  )
   const providerMap = useMemo(() => {
     const map = new Map<string, TriggerWithProvider>()
     triggerProviders.forEach((provider) => {
@@ -91,19 +88,25 @@ function AllStartBlocks({
     })
     return map
   }, [triggerProviders])
-  const invalidateTriggers = useInvalidateAllTriggerPlugins()
+  const queryClient = useQueryClient()
+  const invalidateTriggers = () => {
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
+    ])
+  }
   const trimmedSearchText = searchText.trim()
   const hasSearchText = trimmedSearchText.length > 0
   const hasFilter = hasSearchText || tags.length > 0
-  const marketplaceFilters = useMemo(
-    () => ({ query: trimmedSearchText, tags }),
-    [tags, trimmedSearchText],
-  )
-  const debouncedMarketplaceFilters = useDebounce(marketplaceFilters, { wait: 500 })
+  const marketplaceFilters = { query: trimmedSearchText, tags }
+  const debouncedMarketplaceFilters = useDebouncedValue(marketplaceFilters, 500)
   const isMarketplaceFilterSettled = debouncedMarketplaceFilters === marketplaceFilters
-  const isMarketplaceSearchEnabled = enableTriggerPlugin && enable_marketplace && hasFilter
-  const { plugins: featuredPlugins = [], isLoading: featuredLoading } =
-    useFeaturedTriggersRecommendations(enableTriggerPlugin && enable_marketplace && !hasFilter)
+  const isMarketplaceSearchEnabled = enableTriggerPlugin && marketplace !== null && hasFilter
+  const { data: featuredPlugins = [], isLoading: featuredLoading } = useQuery(
+    marketplaceCollectionPluginsQueryOptions({
+      collection: '__recommended-plugins-triggers',
+      enabled: enableTriggerPlugin && marketplace !== null && !hasFilter,
+    }),
+  )
   const marketplaceSearchParams = useMemo(
     () =>
       isMarketplaceSearchEnabled && isMarketplaceFilterSettled
@@ -125,21 +128,20 @@ function AllStartBlocks({
     [marketplacePluginsData?.pages, providerMap],
   )
 
-  const shouldShowFeatured = enableTriggerPlugin && enable_marketplace && !hasFilter
-  const shouldShowMarketplaceFooter = enable_marketplace
+  const shouldShowFeatured = enableTriggerPlugin && marketplace !== null && !hasFilter
   const isPanelVariant = variant === 'panel'
 
-  const handleStartBlocksContentChange = useCallback((hasContent: boolean) => {
+  const handleStartBlocksContentChange = (hasContent: boolean) => {
     setHasStartBlocksContent(hasContent)
-  }, [])
+  }
 
-  const handlePluginContentChange = useCallback((hasContent: boolean) => {
+  const handlePluginContentChange = (hasContent: boolean) => {
     setHasPluginContent(hasContent)
-  }, [])
+  }
 
   const hasInstalledPluginContent = enableTriggerPlugin && hasPluginContent
   const hasMarketplaceContent =
-    enableTriggerPlugin && enable_marketplace && notInstalledPlugins.length > 0
+    enableTriggerPlugin && marketplace !== null && notInstalledPlugins.length > 0
   const hasAnyContent =
     hasStartBlocksContent ||
     hasInstalledPluginContent ||
@@ -152,7 +154,7 @@ function AllStartBlocks({
     isPanelVariant && hasStartBlocksContent && hasInstalledPluginContent
   const shouldShowMarketplaceSectionDivider =
     enableTriggerPlugin &&
-    enable_marketplace &&
+    marketplace !== null &&
     (hasStartBlocksContent || hasInstalledPluginContent) &&
     (shouldShowFeatured || hasMarketplaceContent)
 
@@ -195,7 +197,7 @@ function AllStartBlocks({
             >
               <StartBlocks
                 searchText={trimmedSearchText}
-                onSelect={onSelect as OnSelectBlock}
+                onSelect={onSelect}
                 availableBlocksTypes={entryNodeTypes}
                 hideUserInput={!allowUserInputSelection && !hasTriggerNode}
                 showMostCommonBadge
@@ -219,8 +221,9 @@ function AllStartBlocks({
 
               {shouldShowMarketplaceSectionDivider && <SectionDivider />}
 
-              {shouldShowFeatured && (
+              {marketplace && shouldShowFeatured && (
                 <FeaturedTriggers
+                  marketplace={marketplace}
                   plugins={featuredPlugins}
                   providerMap={providerMap}
                   onSelect={onSelect}
@@ -230,10 +233,11 @@ function AllStartBlocks({
                   }}
                 />
               )}
-              {enableTriggerPlugin && enable_marketplace && (
+              {enableTriggerPlugin && marketplace && (
                 <PluginList
+                  marketplace={marketplace}
                   ref={pluginRef}
-                  wrapElemRef={wrapElemRef as RefObject<HTMLElement>}
+                  wrapElemRef={wrapElemRef}
                   list={notInstalledPlugins}
                   searchText={trimmedSearchText}
                   category={PluginCategoryEnum.trigger}
@@ -253,19 +257,19 @@ function AllStartBlocks({
               <div className="text-sm font-medium text-text-secondary">
                 {t(($) => $['nodes.startPlaceholder.noTriggersFound'], { ns: 'workflow' })}
               </div>
-              <Link
-                className="inline-flex h-6 items-center rounded-md px-3 text-xs font-medium text-text-accent hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              <a
+                className={buttonVariants({ variant: 'ghost-accent', size: 'sm' })}
                 href="https://github.com/langgenius/dify-plugins/issues/new?template=plugin_request.yaml"
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 {t(($) => $['tabs.requestToCommunity'], { ns: 'workflow' })}
-              </Link>
+              </a>
             </div>
           )}
         </div>
 
-        {shouldShowMarketplaceFooter && (
+        {marketplace && (
           <footer
             className={
               isPanelVariant ? panelMarketplaceFooterClassName : popoverMarketplaceFooterClassName
@@ -274,12 +278,10 @@ function AllStartBlocks({
             {isPanelVariant && <MarketplaceFooterDivider />}
             <Link
               className={cn(
-                'inline-flex items-center rounded-md focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
-                isPanelVariant
-                  ? 'gap-1 text-text-tertiary hover:text-text-secondary'
-                  : 'text-text-accent-light-mode-only',
+                'inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                isPanelVariant && 'gap-1',
               )}
-              href={getMarketplaceCategoryUrl(PluginCategoryEnum.trigger)}
+              to={marketplace.category(PluginCategoryEnum.trigger)}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -298,7 +300,7 @@ function AllStartBlocks({
               ) : (
                 <>
                   <span>{t(($) => $.findMoreInMarketplace, { ns: 'plugin' })}</span>
-                  <span aria-hidden className="ml-0.5 i-ri-arrow-right-up-line size-3" />
+                  <span aria-hidden className="ms-0.5 i-ri-arrow-right-up-line size-3" />
                 </>
               )}
             </Link>

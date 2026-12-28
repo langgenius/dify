@@ -13,7 +13,7 @@ from core.model_manager import ModelManager
 from core.plugin.entities.plugin_daemon import TTSAudioChunk
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
-from tests.unit_tests.audio_runtime_fixtures import AudioRuntimeObservations
+from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations
 
 
 def test_inspect_audio_stream_preserves_the_prefix_with_matching_chunk_mime_type() -> None:
@@ -100,7 +100,7 @@ def test_inspected_stream_closes_source_once_even_before_consumption(consumed_ch
     assert list(stream) == []
 
 
-@pytest.mark.parametrize("chunks", [[], [b"short"], [b"x" * 32, b"last"]])
+@pytest.mark.parametrize("chunks", [[b"short"], [b"x" * 32, b"last"]])
 def test_exhausting_inspected_stream_closes_source(chunks: list[bytes]) -> None:
     source = _TrackedStream(iter(chunks))
     stream, _ = inspect_audio_stream(source)

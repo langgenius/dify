@@ -3,6 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { createData, createPanelEnvironment } from './panel-test-env'
 
+vi.mock('@/app/components/app/tracing/inherited-tracing-summary', () => ({
+  InheritedTracingSummary: ({ resource }: { resource: { appId: string } }) => (
+    <div data-testid="inherited-tracing">{resource.appId}</div>
+  ),
+}))
+
 const outputPrefix = 'workflowAgent.nodes.agent.outputVars'
 const task = () => screen.getByRole('textbox', { name: 'workflowAgent.nodes.agent.task.label' })
 const outputForm = () => within(screen.getByRole('form', { name: `${outputPrefix}.editorLabel` }))
@@ -24,6 +30,17 @@ const openOutputs = async (user: ReturnType<typeof userEvent.setup>) => {
 }
 
 describe('Agent task and declared outputs', () => {
+  it('shows the calling workflow tracing summary only inside a workflow app', () => {
+    const workflow = createPanelEnvironment({
+      resource: { kind: 'app', collaborationEnabled: false, appId: 'workflow-1', mode: 'workflow' },
+    })
+    const { unmount } = workflow.render()
+    expect(screen.getByTestId('inherited-tracing')).toHaveTextContent('workflow-1')
+    unmount()
+    createPanelEnvironment({ resource: { kind: 'snippet', snippetId: 'snippet-1' } }).render()
+    expect(screen.queryByTestId('inherited-tracing')).not.toBeInTheDocument()
+  })
+
   it('loads graph outputs alongside the built-in text output', async () => {
     const user = userEvent.setup()
     renderPanel(
@@ -52,8 +69,10 @@ describe('Agent task and declared outputs', () => {
     renderPanel()
     await user.click(screen.getByRole('button', { name: 'workflowAgent.nodes.agent.task.label' }))
     expect(
-      await screen.findByRole('link', { name: 'workflowAgent.nodes.agent.task.learnMore' }),
-    ).toHaveAttribute('href', expect.stringContaining('/use-dify/nodes/agent#give-it-a-task'))
+      await screen.findByRole('link', {
+        name: 'workflowAgent.nodes.agent.task.learnMore common.operation.opensInNewTab',
+      }),
+    ).toHaveAttribute('href', expect.stringMatching(/\/use-dify\/nodes\/agent#give-it-a-task$/))
   })
 
   it('saves task edits into the workflow graph', async () => {
@@ -87,13 +106,14 @@ describe('Agent task and declared outputs', () => {
       await user.click(
         await within(task()).findByRole('button', { name: new RegExp(`${outputPrefix}.edit`) }),
       )
-      const form = outputForm()
-      expect(form.getByRole('textbox', { name: `${outputPrefix}.nameLabel` })).toHaveValue(
-        'summary',
+      const editor = within(
+        await screen.findByRole('dialog', { name: `${outputPrefix}.editorLabel` }),
       )
-      await user.clear(form.getByRole('textbox', { name: `${outputPrefix}.nameLabel` }))
-      await user.type(form.getByRole('textbox', { name: `${outputPrefix}.nameLabel` }), 'report')
-      await user.click(form.getByRole('button', { name: `${outputPrefix}.confirm` }))
+      const name = editor.getByRole('textbox', { name: `${outputPrefix}.nameLabel` })
+      expect(name).toHaveValue('summary')
+      await user.clear(name)
+      await user.type(name, 'report')
+      await user.click(editor.getByRole('button', { name: `${outputPrefix}.confirm` }))
       await waitFor(() =>
         expect(getNodeData().agent_task).toBe('Generate [§output:report:report§]'),
       )

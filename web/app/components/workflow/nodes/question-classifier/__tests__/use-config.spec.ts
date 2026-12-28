@@ -9,13 +9,14 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { Resolution } from '@/types/app'
 import useConfig from '../use-config'
 
 // Model capabilities are external catalog data; node updates and vision reconciliation stay real.
 vi.mock('@/app/components/header/account-setting/model-provider-page/hooks', () => ({
   useModelListAndDefaultModelAndCurrentProviderAndModel: () => ({}),
   useTextGenerationCurrentProviderAndModelAndModelList: ({ model }: { model: string }) => ({
-    currentModel: { features: model === 'vision-model' ? [ModelFeatureEnum.vision] : [] },
+    currentModel: { features: model.startsWith('vision-model') ? [ModelFeatureEnum.vision] : [] },
   }),
 }))
 
@@ -36,7 +37,12 @@ const createPayload = (
 
 const setup = (
   payload = createPayload(),
-  resource: EditorResource = { kind: 'app', appId: 'app-1', mode: 'workflow' },
+  resource: EditorResource = {
+    kind: 'app',
+    collaborationEnabled: false,
+    appId: 'app-1',
+    mode: 'workflow',
+  },
 ) => {
   const { queryClient } = createConsoleQueryWrapper()
   seedToolProviders(queryClient, {
@@ -88,6 +94,25 @@ it('keeps the selected model after real vision reconciliation disables unsupport
   )
 })
 
+it('resets the vision variable once when switching between vision models', async () => {
+  const configs = { detail: Resolution.high, variable_selector: ['start', 'photo'] }
+  const { result } = setup(createPayload({ vision: { enabled: true, configs } }))
+  act(() =>
+    result.current.config.handleModelChanged({
+      provider: 'openai',
+      modelId: 'vision-model-2',
+      mode: 'chat',
+    }),
+  )
+  await waitFor(() =>
+    expect(result.current.config.inputs.vision.configs?.variable_selector).toEqual([]),
+  )
+
+  const nextConfigs = { ...configs, variable_selector: ['start', 'scan'] }
+  await act(async () => result.current.config.handleVisionResolutionChange(nextConfigs))
+  expect(result.current.config.inputs.vision).toEqual({ enabled: true, configs: nextConfigs })
+})
+
 it('persists consecutive model, completion and class edits without losing earlier changes', async () => {
   const { result } = setup()
   act(() =>
@@ -117,9 +142,22 @@ it('persists consecutive model, completion and class edits without losing earlie
 
 it.each([
   { resource: { kind: 'snippet', snippetId: 'snippet-1' } as EditorResource, selector: [] },
-  { resource: { kind: 'app', appId: 'app-1', mode: 'workflow' } as EditorResource, selector: [] },
   {
-    resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' } as EditorResource,
+    resource: {
+      kind: 'app',
+      collaborationEnabled: false,
+      appId: 'app-1',
+      mode: 'workflow',
+    } as EditorResource,
+    selector: [],
+  },
+  {
+    resource: {
+      kind: 'app',
+      collaborationEnabled: false,
+      appId: 'app-1',
+      mode: 'advanced-chat',
+    } as EditorResource,
     selector: ['start', 'sys.query'],
   },
 ])('derives the default query selector from $resource', async ({ resource, selector }) => {

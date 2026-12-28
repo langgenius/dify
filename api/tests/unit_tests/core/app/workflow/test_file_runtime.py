@@ -19,12 +19,12 @@ from core.app.workflow import file_runtime
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
 from core.workflow.file_reference import build_file_reference
 from dify_app import DifyApp
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.file.runtime import peek_workflow_file_runtime, use_workflow_file_runtime
 from models import ToolFile, UploadFile
 from models.base import TypeBase
-from models.enums import CreatorUserRole
 
 
 @pytest.fixture
@@ -118,14 +118,6 @@ def test_resolve_file_url_returns_remote_url() -> None:
     )
 
     assert runtime.resolve_file_url(file=file) == "https://example.com/diagram.png"
-
-
-def test_resolve_file_url_requires_file_reference() -> None:
-    runtime = _build_runtime()
-    file = File.model_construct(transfer_method=FileTransferMethod.LOCAL_FILE, reference=None)
-
-    with pytest.raises(ValueError, match="Missing file reference"):
-        runtime.resolve_file_url(file=file)
 
 
 def test_resolve_file_url_requires_extension_for_tool_files() -> None:

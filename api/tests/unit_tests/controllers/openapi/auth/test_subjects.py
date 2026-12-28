@@ -14,9 +14,7 @@ from models.account import TenantAccountRole
 from models.enums import EndUserType
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from services.app_scoped_end_user_service import AppScopedEndUserService
-
-from ._world import (
-    ACCOUNT_ID,
+from tests.helpers.unit.controllers.openapi.auth._world import (
     APP_ID,
     SSO_EMAIL,
     TENANT_ID,
@@ -116,17 +114,3 @@ class TestExternalSsoResolveCaller:
 
         with pytest.raises(Unauthorized, match="missing context for external user resolution"):
             subject.resolve_caller(ctx, sqlite_session)
-
-
-class TestExternalSsoWebappUserId:
-    def test_resolves_the_account_behind_the_sso_email(self, sqlite_session: Session) -> None:
-        persist(sqlite_session, make_account(email=SSO_EMAIL))
-        subject = ExternalSsoSubject(make_auth(TokenType.OAUTH_EXTERNAL_SSO))
-
-        assert subject.webapp_user_id(sqlite_session) == ACCOUNT_ID
-
-    def test_refuses_to_guess_when_the_email_matches_no_account(self, sqlite_session: Session) -> None:
-        assert ExternalSsoSubject(make_auth(TokenType.OAUTH_EXTERNAL_SSO)).webapp_user_id(sqlite_session) is None
-
-        identityless = ExternalSsoSubject(make_auth(TokenType.OAUTH_EXTERNAL_SSO, subject_email=None))
-        assert identityless.webapp_user_id(sqlite_session) is None

@@ -1,11 +1,11 @@
 import type { AvailableModelListResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { MutableRefObject } from 'react'
+import type { RefObject } from 'react'
 import type { LLMNodeType } from '../../types'
 import { act, waitFor } from '@testing-library/react'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { Type } from '../../types'
 import useLLMStructuredOutputConfig from '../use-llm-structured-output-config'
 
@@ -62,7 +62,7 @@ describe('use-llm-structured-output-config', () => {
 
     const inputRef = {
       current: createPayload(),
-    } as MutableRefObject<LLMNodeType>
+    } as RefObject<LLMNodeType>
     const handleSetInputs = vi.fn((nextInputs: LLMNodeType) => {
       inputRef.current = nextInputs
     })
@@ -145,7 +145,7 @@ describe('use-llm-structured-output-config', () => {
       useLLMStructuredOutputConfig({
         id: 'llm-node',
         model: createPayload().model,
-        inputRef: { current: createPayload() } as MutableRefObject<LLMNodeType>,
+        inputRef: { current: createPayload() },
         setInputs: vi.fn(),
         deleteNodeInspectorVars: vi.fn(),
       }),

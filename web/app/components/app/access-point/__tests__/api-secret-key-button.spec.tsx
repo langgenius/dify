@@ -2,7 +2,8 @@ import type { ReactElement } from 'react'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { ApiSecretKeyButton } from '../built-in-access-points/api-secret-key-button'
 import { EnvironmentApiKeyButton } from '../deployed-environment-access-points/environment-api-key-button'
 
@@ -15,6 +16,7 @@ const appApiKeys = {
       created_at: 1,
       last_used_at: 1,
       dataset_ids: [],
+      knowledge_space_ids: [],
     },
     {
       id: 'key-2',
@@ -23,6 +25,7 @@ const appApiKeys = {
       created_at: 2,
       last_used_at: 2,
       dataset_ids: [],
+      knowledge_space_ids: [],
     },
   ],
 }

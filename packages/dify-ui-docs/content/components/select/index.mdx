@@ -1,0 +1,185 @@
+---
+title: Select
+description: A button-triggered list that chooses one or more values, with optional filtering inside the popup.
+---
+
+import { SelectFilterDemo } from './demos/filter'
+import { SelectFilterExternalDemo } from './demos/filter-external'
+import { SelectFilterMatchingDemo } from './demos/filter-matching'
+import { SelectFilterMultipleDemo } from './demos/filter-multiple'
+import { SelectGroupsDemo } from './demos/groups'
+import { SelectHeroDemo } from './demos/hero'
+import { SelectMultipleDemo } from './demos/multiple'
+import { SelectSizesDemo } from './demos/sizes'
+import { SelectTypedValueDemo } from './demos/typed-value'
+
+<Demo preview={<SelectHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Select` when a button opens a list and the trigger keeps showing the chosen value. Wrap it in `SelectFilterProvider` when the list is long enough to need search. Use `Combobox` when the text input itself is the control, `Autocomplete` for free text with suggestions, a filterable `Menu` when choosing an item runs an action instead of keeping a value, and `RadioGroup` or `SegmentedControl` when every option should stay visible.
+- Give the trigger an accessible name: a visible `SelectLabel`, a field label, or `aria-label` when the surrounding layout already labels it visually.
+- Pass `items` to the root so `SelectValue` renders the label of the selected value, including before the popup first opens.
+- Keep the caller's value type. `Select<Value>` infers it from `value`, `defaultValue` and `items`; do not widen a union of IDs to `string`.
+- Give the `SelectInput` of a filterable select a name. Put the separator between groups at the start of the later `SelectGroup` so it hides with the groups that filtering removes.
+- Do not give the popup a fixed width: it is at least as wide as the trigger and stays inside the viewport.
+
+## Anatomy
+
+```tsx
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectIcon,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectLabel,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+```
+
+```tsx
+<Select>
+  <SelectLabel />
+  <SelectTrigger>
+    <SelectValue />
+    <SelectIcon />
+  </SelectTrigger>
+  <SelectContent>
+    <SelectItem>
+      <SelectItemText />
+      <SelectItemIndicator />
+    </SelectItem>
+    <SelectSeparator />
+    <SelectGroup>
+      <SelectGroupLabel />
+      <SelectItem />
+    </SelectGroup>
+  </SelectContent>
+</Select>
+```
+
+Render `SelectIcon` inside `SelectTrigger` for the trailing chevron, pass `children` to replace its glyph, or leave it out.
+
+Compose `SelectPortal`, `SelectPositioner`, `SelectPopup` and `SelectList` directly only when a surface needs positioning beyond `side`, `align` and their offsets, or when the select is filterable.
+
+A filterable select wraps the root in `SelectFilterProvider` and fills `SelectPopup` with `SelectInputGroup` (holding `SelectInput` and `SelectClear`), `SelectEmpty` and `SelectList`:
+
+```tsx
+<SelectFilterProvider>
+  <Select>
+    <SelectTrigger>
+      <SelectValue />
+      <SelectIcon />
+    </SelectTrigger>
+    <SelectPortal>
+      <SelectPositioner>
+        <SelectPopup>
+          <SelectInputGroup>
+            <SelectInput />
+            <SelectClear />
+          </SelectInputGroup>
+          <SelectEmpty />
+          <SelectList>
+            <SelectGroup>
+              <SelectSeparator />
+              <SelectGroupLabel />
+              <SelectItem />
+            </SelectGroup>
+          </SelectList>
+        </SelectPopup>
+      </SelectPositioner>
+    </SelectPortal>
+  </Select>
+</SelectFilterProvider>
+```
+
+## Examples
+
+### Multiple selection
+
+Pass `multiple` to choose more than one option from the list; the popup stays open as you toggle items. Type `SelectValue<Value, true>` to format the read-only array and provide placeholder text when nothing is selected.
+
+<Demo preview={<SelectMultipleDemo />}>
+  <include meta='title="multiple.tsx"'>./demos/multiple.tsx</include>
+</Demo>
+
+### Sizes
+
+`SelectTrigger` supports `sm`, `md` (default) and `lg` sizes.
+
+<Demo preview={<SelectSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### Groups and disabled items
+
+Group related items under a `SelectGroupLabel` and divide groups with `SelectSeparator`. A disabled item stays visible and can be highlighted, but not selected.
+
+<Demo preview={<SelectGroupsDemo />}>
+  <include meta='title="groups.tsx"'>./demos/groups.tsx</include>
+</Demo>
+
+### Typed controlled value
+
+Control the value with `value` and `onValueChange` when another part of the page reads it. The value keeps its domain type.
+
+<Demo preview={<SelectTypedValueDemo />}>
+  <include meta='title="typed-value.tsx"'>./demos/typed-value.tsx</include>
+</Demo>
+
+### Filtering a long list
+
+Filtering follows Base UI's preview API, which may change before it becomes stable. The input takes focus when the popup opens with a click or the keyboard. Typing filters the items and hides groups without a match, and the arrow keys move the highlight while focus stays in the input. `SelectClear` clears the typed query, not the selected value.
+
+<Demo preview={<SelectFilterDemo />}>
+  <include meta='title="filter.tsx"'>./demos/filter.tsx</include>
+</Demo>
+
+### Filtering a multiple select
+
+Choosing an item clears the query and keeps the popup open for the next pick. The right-hand indicator marks selected items in single and multiple mode alike. Cancel the clear in `onValueChange` on `SelectFilterProvider`, where `eventDetails.isItemPress` marks it, when the query should survive a pick.
+
+<Demo preview={<SelectFilterMultipleDemo />}>
+  <include meta='title="filter-multiple.tsx"'>./demos/filter-multiple.tsx</include>
+</Demo>
+
+### Matching text
+
+An item matches its rendered text by default. Pass `label` to match other text too, such as an ID the item does not show; `SelectValue` still reads labels from `items`. Use `filter` on `SelectFilterProvider` to replace the matching itself, with the locale-aware comparisons from `useSelectFilter`.
+
+<Demo preview={<SelectFilterMatchingDemo />}>
+  <include meta='title="filter-matching.tsx"'>./demos/filter-matching.tsx</include>
+</Demo>
+
+### Filtering on the server
+
+Pass `filter={null}`, control the query with `value` and `onValueChange`, and render the results yourself. Keep the selected records in `items` so `SelectValue` shows their labels when a search leaves them out. `SelectEmpty` shows while no item is rendered, so it carries the searching and no-results messages.
+
+<Demo preview={<SelectFilterExternalDemo />}>
+  <include meta='title="filter-external.tsx"'>./demos/filter-external.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                                      | Action                                                                                    |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `Enter`, `Space`, `ArrowDown`, `ArrowUp` | Opens the popup from the trigger and highlights the selected item.                        |
+| `ArrowDown`, `ArrowUp`                   | Moves the highlight between items.                                                        |
+| `Home`, `End`                            | Highlights the first or last item.                                                        |
+| Printable characters                     | Highlights the next matching item; on a closed trigger, selects it.                       |
+| `Enter`, `Space`                         | Selects the highlighted item and closes the popup. In multiple mode the popup stays open. |
+| `Escape`                                 | Closes the popup and returns focus to the trigger.                                        |
+
+In a filterable select, printable characters type into the input, and `ArrowDown` and `ArrowUp` move the highlight while focus stays there. `Space` selects the highlighted item only while the input is empty. `Tab` closes the popup, and `Shift+Tab` returns focus to the trigger.
+
+## API reference
+
+<ApiReference module="select" />
