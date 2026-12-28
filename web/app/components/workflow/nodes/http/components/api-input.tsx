@@ -1,6 +1,5 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import Selector from '../../_base/components/selector'
@@ -85,4 +84,4 @@ const ApiInput = ({ nodeId, readonly, method, onMethodChange, url, onUrlChange }
     </div>
   )
 }
-export default memo(ApiInput)
+export default ApiInput

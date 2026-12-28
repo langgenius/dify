@@ -44,7 +44,7 @@ describe('Textarea', () => {
       <Field>
         <FieldLabel>Prompt</FieldLabel>
         <Textarea
-          size="large"
+          size="lg"
           // Exercise Dify's callback merging across the Field.Control textarea adapter.
           className={(state) => (state.filled ? 'resize-none' : undefined)}
           style={(state) => ({ opacity: state.filled ? 0.5 : 1 })}

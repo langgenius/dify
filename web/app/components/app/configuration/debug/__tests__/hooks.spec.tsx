@@ -1,10 +1,11 @@
 import type { PropsWithChildren } from 'react'
+import type { EventEmitterValue } from '@/context/event-emitter'
 import { act, render, renderHook, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import DebugConfigurationContext from '@/context/debug-configuration'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
@@ -15,6 +16,7 @@ import {
 import { AgentStrategy, RETRIEVE_TYPE } from '@/types/app'
 import {
   useConfigFromDebugContext,
+  useDebugEventSubscription,
   useDebugWithSingleOrMultipleModel,
   useFormattingChangedDispatcher,
   useFormattingChangedSubscription,
@@ -23,6 +25,39 @@ import {
 describe('configuration debug hooks', () => {
   beforeEach(() => {
     localStorage.clear()
+  })
+
+  it('subscribes when an emitter becomes available and unsubscribes when it is removed', () => {
+    const emitter = new EventEmitter<EventEmitterValue>()
+    const onEvent = vi.fn()
+    const inactive = { eventEmitter: null }
+    const active = { eventEmitter: emitter }
+
+    function Subscriber() {
+      useDebugEventSubscription(onEvent)
+      return null
+    }
+
+    function Session({
+      value,
+    }: {
+      value: { eventEmitter: EventEmitter<EventEmitterValue> | null }
+    }) {
+      return (
+        <EventEmitterContext value={value}>
+          <Subscriber />
+        </EventEmitterContext>
+      )
+    }
+
+    const { rerender } = render(<Session value={inactive} />)
+    rerender(<Session value={active} />)
+    act(() => emitter.emit('subscribed'))
+
+    rerender(<Session value={inactive} />)
+    act(() => emitter.emit('unsubscribed'))
+
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith('subscribed')
   })
 
   it('should persist multiple-model debug settings in local storage', () => {
@@ -57,13 +92,32 @@ describe('configuration debug hooks', () => {
     expect(otherApp.result.current.multipleModelConfigs).toEqual([])
   })
 
-  it.each(['{', 'null'])('should fall back to default settings for stored value %s', (value) => {
-    localStorage.setItem('app-debug-with-single-or-multiple-models', value)
-
+  it('keeps this session when another tab changes the same app', () => {
+    const key = 'app-debug-with-single-or-multiple-models'
     const { result } = renderHook(() => useDebugWithSingleOrMultipleModel('app-1'))
+    act(() => result.current.handleMultipleModelConfigsChange(true, []))
 
-    expect(result.current.debugWithMultipleModel).toBe(false)
-    expect(result.current.multipleModelConfigs).toEqual([])
+    act(() => {
+      localStorage.setItem(key, JSON.stringify({ 'app-1': { multiple: false, configs: [] } }))
+      window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }))
+    })
+
+    expect(result.current.debugWithMultipleModel).toBe(true)
+    const reopened = renderHook(() => useDebugWithSingleOrMultipleModel('app-1'))
+    expect(reopened.result.current.debugWithMultipleModel).toBe(false)
+  })
+
+  it('keeps settings that another tab stored for other apps', () => {
+    const { result } = renderHook(() => useDebugWithSingleOrMultipleModel('app-1'))
+    localStorage.setItem(
+      'app-debug-with-single-or-multiple-models',
+      JSON.stringify({ 'app-2': { multiple: true, configs: [] }, 'app-3': null }),
+    )
+
+    act(() => result.current.handleMultipleModelConfigsChange(true, []))
+
+    const otherApp = renderHook(() => useDebugWithSingleOrMultipleModel('app-2'))
+    expect(otherApp.result.current.debugWithMultipleModel).toBe(true)
   })
 
   it('should derive chat config data from the debug context', () => {
@@ -98,9 +152,7 @@ describe('configuration debug hooks', () => {
 
     const { result } = renderHook(() => useConfigFromDebugContext(), {
       wrapper: ({ children }: PropsWithChildren) => (
-        <ContextSelectorProvider context={DebugConfigurationContext} value={configuration}>
-          {children}
-        </ContextSelectorProvider>
+        <DebugConfigurationContext value={configuration}>{children}</DebugConfigurationContext>
       ),
     })
 
@@ -136,13 +188,12 @@ describe('configuration debug hooks', () => {
       function Session() {
         const [formattingChanged, setFormattingChanged] = useState(initiallyChanged)
         return (
-          <ContextSelectorProvider
-            context={DebugConfigurationContext}
+          <DebugConfigurationContext
             value={createDebugConfigurationFixture({ formattingChanged, setFormattingChanged })}
           >
             <Conversation />
             <output>{formattingChanged ? 'Refresh required' : 'Up to date'}</output>
-          </ContextSelectorProvider>
+          </DebugConfigurationContext>
         )
       }
       const user = userEvent.setup()

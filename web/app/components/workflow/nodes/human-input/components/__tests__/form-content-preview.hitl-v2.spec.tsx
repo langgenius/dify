@@ -1,8 +1,10 @@
 import type { ComponentProps } from 'react'
 import type { NodeOutPutVar } from '../../../../types'
+import type { VarInInspect } from '@/types/workflow'
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createHttpError } from '@/service/http-error'
+import { VarInInspectType } from '@/types/workflow'
 import { createNode } from '../../../../__tests__/fixtures'
 import { renderWorkflowComponent } from '../../../../__tests__/workflow-test-env'
 import { BlockEnum, InputVarType, VarType } from '../../../../types'
@@ -73,6 +75,30 @@ const sourceVars: NodeOutPutVar = {
     { variable: 'options', type: VarType.arrayString },
   ],
 }
+
+const cachedSourceVars = (...cached: Pick<VarInInspect, 'name' | 'value'>[]) => ({
+  nodesWithInspectVars: [
+    {
+      nodeId: sourceNode.id,
+      nodeType: sourceNode.data.type,
+      title: sourceNode.data.title,
+      nodePayload: sourceNode.data,
+      vars: cached.map(({ name, value }) => ({
+        id: name,
+        type: VarInInspectType.node,
+        name,
+        description: '',
+        selector: [sourceNode.id, name],
+        value_type: VarType.string,
+        value,
+        edited: false,
+        visible: true,
+        is_truncated: false,
+        full_content: { size_bytes: 0, download_url: '' },
+      })),
+    },
+  ],
+})
 
 const submitPreview = async (user: ReturnType<typeof userEvent.setup>) => {
   const form = screen.getByRole('form', { name: previewLabel })
@@ -215,24 +241,21 @@ it.each([
 )
 
 it.each([
-  { selector: 'source.amount', value: 0 },
-  { selector: 'source.approved', value: false },
-  { selector: 'source.draft', value: '' },
+  { name: 'amount', value: 0 },
+  { name: 'approved', value: false },
+  { name: 'draft', value: '' },
 ])(
   'uses a cached dependency value of $value without requesting it again',
-  async ({ selector, value }) => {
-    const cachedValues = new Map<string, unknown>([[selector, value]])
+  async ({ name, value }) => {
     preview.mockResolvedValue({ form_content: 'Cached server preview', inputs: [], actions: [] })
     renderPreview(
       {
-        hooksStoreProps: {
-          doSyncWorkflowDraft: savedDraft,
-          hasSetInspectVar: (nodeId, name) => cachedValues.has(`${nodeId}.${name}`),
-        },
+        hooksStoreProps: { doSyncWorkflowDraft: savedDraft },
+        initialStoreState: cachedSourceVars({ name, value }),
       },
       false,
       {
-        content: `{{#${selector}#}}`,
+        content: `{{#source.${name}#}}`,
         availableVars: [sourceVars],
         availableNodes: [sourceNode],
       },
@@ -279,7 +302,8 @@ it('lets the user supply dependency values when cached data cannot render the se
     .mockResolvedValue({ form_content: 'Manual server preview', inputs: [], actions: [] })
   renderPreview(
     {
-      hooksStoreProps: { doSyncWorkflowDraft: savedDraft, hasSetInspectVar: () => true },
+      hooksStoreProps: { doSyncWorkflowDraft: savedDraft },
+      initialStoreState: cachedSourceVars({ name: 'draft', value: 'cached' }),
     },
     false,
     {
@@ -403,10 +427,8 @@ it('ignores a closed preview request failure after reopening with different depe
   )
   const view = renderPreview(
     {
-      hooksStoreProps: {
-        doSyncWorkflowDraft: savedDraft,
-        hasSetInspectVar: (nodeId, name) => nodeId === 'source' && name === 'draft',
-      },
+      hooksStoreProps: { doSyncWorkflowDraft: savedDraft },
+      initialStoreState: cachedSourceVars({ name: 'draft', value: 'cached' }),
     },
     false,
     {

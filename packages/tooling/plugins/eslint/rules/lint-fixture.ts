@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 /** Lints `source` with one `dify/*` rule in the real Oxlint runtime and returns the reported lines. */
-export function lintRule(rule: string, source: string) {
+export function lintRule(rule: string, source: string, fileName = 'fixture.ts') {
   const require = createRequire(import.meta.url)
   const viteRequire = createRequire(require.resolve('vite-plus/package.json'))
   const oxlintBin = join(dirname(dirname(viteRequire.resolve('oxlint'))), 'bin', 'oxlint')
@@ -23,10 +23,10 @@ export function lintRule(rule: string, source: string) {
         rules: { [`dify/${rule}`]: 'error' },
       }),
     )
-    writeFileSync(join(directory, 'fixture.ts'), source)
+    writeFileSync(join(directory, fileName), source)
     const result = spawnSync(
       process.execPath,
-      [oxlintBin, '--config', join(directory, '.oxlintrc.json'), '--format', 'json', 'fixture.ts'],
+      [oxlintBin, '--config', join(directory, '.oxlintrc.json'), '--format', 'json', fileName],
       { cwd: directory, encoding: 'utf8' },
     )
     if (result.error || (result.status !== 0 && result.status !== 1))

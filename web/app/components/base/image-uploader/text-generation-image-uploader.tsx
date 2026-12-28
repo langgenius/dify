@@ -24,8 +24,11 @@ const PasteImageLinkButton = ({ onUpload, disabled }: PasteImageLinkButtonProps)
   return (
     <Popover
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (disabled) return
+      onOpenChange={(nextOpen, details) => {
+        if (disabled) {
+          details.cancel()
+          return
+        }
         setOpen(nextOpen)
       }}
     >

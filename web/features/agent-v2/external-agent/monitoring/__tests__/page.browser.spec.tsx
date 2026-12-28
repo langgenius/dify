@@ -206,6 +206,26 @@ it('keeps Today consistent with the browser calendar while requesting account-ti
     })
 })
 
+it('filters monitoring by a Chatflow alongside Workflow apps', async () => {
+  const chatflowId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  api().monitoring.mockResolvedValue({
+    ...response(),
+    apps: [
+      { id: appId, name: 'Procurement Contract Review', type: 'workflow' },
+      { id: chatflowId, name: 'Contract Review Assistant', type: 'advanced-chat' },
+    ],
+  })
+  await setup()
+  const apps = page.getByRole('combobox', { name: 'Apps', exact: true })
+  await apps.click()
+  await expect
+    .element(page.getByRole('option', { name: 'Procurement Contract Review', exact: true }))
+    .toBeVisible()
+  await page.getByRole('option', { name: 'Contract Review Assistant', exact: true }).click()
+  await expect.element(apps).toHaveTextContent('Contract Review Assistant')
+  await expect.poll(() => api().monitoring.mock.calls.at(-1)?.[0].query.app_id).toBe(chatflowId)
+})
+
 it('keeps the Apps filter mounted during a new read and clears a removed App', async () => {
   await setup()
   const apps = page.getByRole('combobox', { name: 'Apps', exact: true })

@@ -2,19 +2,7 @@ import type { AgentV2NodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, ValueSelector } from '@/app/components/workflow/types'
 import { InputVarType } from '@/app/components/workflow/types'
-
-// Task references use the same marker and exclusions as core/agent/workflow_references.py.
-const taskMarker = /\{\{#([^{}#]+)#\}\}/g
-const reservedTaskNamespaces = new Set([
-  'sys',
-  'env',
-  'conversation',
-  'rag',
-  'current',
-  'last_run',
-  'error_message',
-  '$output',
-])
+import { getAgentTaskSelectors, isAgentTaskOutput } from './task-variables'
 
 // Enabled route conditions use Graphon's VariableTemplateParser and permit system variables.
 const routeMarker = /\{\{#([\w-]{1,50}(?:\.[a-z_]\w{0,29}){1,10})#\}\}/gi
@@ -32,12 +20,7 @@ export default function getAgentV2SingleRunFormParams({
   runInputData,
   setRunInputData,
 }: Params) {
-  const selectors = Array.from((payload.agent_task ?? '').matchAll(taskMarker), ([, path]) =>
-    path!
-      .split('.')
-      .map((part) => part.trim())
-      .filter(Boolean),
-  ).filter(([namespace = '', ...rest]) => rest.length && !reservedTaskNamespaces.has(namespace))
+  const selectors = getAgentTaskSelectors(payload.agent_task).filter(isAgentTaskOutput)
 
   if (payload.agent_output_routes?.enabled === true) {
     for (const { name } of payload.agent_output_routes.routes ?? []) {

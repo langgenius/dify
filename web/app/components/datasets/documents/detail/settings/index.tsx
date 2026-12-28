@@ -1,5 +1,4 @@
-'use client'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import DocumentSettings from './document-settings'
 import PipelineSettings from './pipeline-settings'
 
@@ -9,7 +8,8 @@ type SettingsProps = {
 }
 
 const Settings = ({ datasetId, documentId }: SettingsProps) => {
-  const runtimeMode = useDatasetDetailContextWithSelector((s) => s.dataset?.runtime_mode)
+  const { dataset } = useDatasetDetailContext()
+  const runtimeMode = dataset?.runtime_mode
   const isGeneralDataset = runtimeMode === 'general'
 
   if (isGeneralDataset) {

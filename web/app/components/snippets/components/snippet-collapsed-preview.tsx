@@ -1,5 +1,3 @@
-'use client'
-
 import type { SnippetSection } from '@/models/snippet'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'

@@ -302,6 +302,30 @@ def test_reflected_secrets_preserve_only_safe_known_task_identity(carrier: str) 
             }
 
 
+@pytest.mark.parametrize("task_id", ["task-1", "other-task"])
+def test_reflected_auth_status_keeps_only_correlated_redacted_text(task_id: str) -> None:
+    token = "private-token"
+    message = {
+        "messageId": "provider-message",
+        "taskId": task_id,
+        "contextId": "ctx-1",
+        "role": "ROLE_AGENT",
+        "metadata": {"authorizationUrl": "https://provider.example/approval"},
+        "parts": [{"text": f"Allow {token}"}, {"url": f"https://files.example/{token}"}],
+    }
+    document = task(status={"state": "TASK_STATE_AUTH_REQUIRED", "message": message})
+    with wire([response({"task": document})], auth=BearerAuth(token)) as (adapter, spec, _):
+        with pytest.raises(GatewayError) as failure:
+            adapter.send(spec, send_request(), streaming=False)
+        assert failure.value.code == "credential_reflection"
+        known = failure.value.known_receipt
+        assert known is not None
+        expected: dict[str, object] = {"state": "TASK_STATE_AUTH_REQUIRED"}
+        if task_id == "task-1":
+            expected["message"] = {"role": "ROLE_AGENT", "parts": [{"text": "Allow [REDACTED]"}]}
+        assert known.payload == {"id": "task-1", "contextId": "ctx-1", "status": expected}
+
+
 def test_cancel_task_marks_response_received_when_receipt_validation_fails() -> None:
     token = "private-token"
     document = {**task(), "artifacts": [{"artifactId": "a", "parts": [{"url": f"https://files.example/{token}"}]}]}

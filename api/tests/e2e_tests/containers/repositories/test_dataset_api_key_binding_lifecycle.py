@@ -15,40 +15,34 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
 from repositories.knowledge import dataset_api_key_bindings
+from tests.helpers.db_containers import separate_database
 
 
 @pytest.fixture(scope="module")
-def mysql_engine() -> Generator[Engine]:
-    testcontainers_mysql = pytest.importorskip("testcontainers.mysql")
-    container = testcontainers_mysql.MySqlContainer("mysql:8.0")
-    container.start()
-    engine = sa.create_engine(container.get_connection_url().replace("mysql://", "mysql+pymysql://", 1))
-    metadata = sa.MetaData()
-    sa.Table(
-        "api_tokens",
-        metadata,
-        sa.Column("id", sa.CHAR(36), primary_key=True),
-        sa.Column("app_id", sa.CHAR(36)),
-        sa.Column("tenant_id", sa.CHAR(36)),
-        sa.Column("type", sa.String(16), nullable=False),
-        sa.Column("token", sa.String(255), nullable=False),
-        sa.Column("last_used_at", sa.DateTime),
-        sa.Column("created_at", sa.DateTime, nullable=False),
-    )
-    sa.Table(
-        "dataset_api_token_bindings",
-        metadata,
-        sa.Column("id", sa.CHAR(36), primary_key=True),
-        sa.Column("api_token_id", sa.CHAR(36), nullable=False, index=True),
-        sa.Column("dataset_id", sa.CHAR(36), nullable=False, index=True),
-        sa.Column("created_at", sa.DateTime, nullable=False),
-    )
-    metadata.create_all(engine)
-    try:
+def mysql_engine(request: pytest.FixtureRequest) -> Generator[Engine]:
+    with separate_database(request, "mysql") as engine:
+        metadata = sa.MetaData()
+        sa.Table(
+            "api_tokens",
+            metadata,
+            sa.Column("id", sa.CHAR(36), primary_key=True),
+            sa.Column("app_id", sa.CHAR(36)),
+            sa.Column("tenant_id", sa.CHAR(36)),
+            sa.Column("type", sa.String(16), nullable=False),
+            sa.Column("token", sa.String(255), nullable=False),
+            sa.Column("last_used_at", sa.DateTime),
+            sa.Column("created_at", sa.DateTime, nullable=False),
+        )
+        sa.Table(
+            "dataset_api_token_bindings",
+            metadata,
+            sa.Column("id", sa.CHAR(36), primary_key=True),
+            sa.Column("api_token_id", sa.CHAR(36), nullable=False, index=True),
+            sa.Column("dataset_id", sa.CHAR(36), nullable=False, index=True),
+            sa.Column("created_at", sa.DateTime, nullable=False),
+        )
+        metadata.create_all(engine)
         yield engine
-    finally:
-        engine.dispose()
-        container.stop()
 
 
 def test_concurrent_last_binding_deletes_revoke_token_after_old_snapshot(mysql_engine: Engine) -> None:

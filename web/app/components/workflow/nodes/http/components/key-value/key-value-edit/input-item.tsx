@@ -1,7 +1,6 @@
-'use client'
 import type { MouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
@@ -48,13 +47,10 @@ const InputItem = ({
     filterVar: isSupportFile ? isTextOrFileVar : isTextVar,
   })
 
-  const handleRemove = useCallback(
-    (e: MouseEvent) => {
-      e.stopPropagation()
-      onRemove?.()
-    },
-    [onRemove],
-  )
+  const handleRemove = (e: MouseEvent) => {
+    e.stopPropagation()
+    onRemove?.()
+  }
 
   return (
     <div className={cn(className, 'hover:cursor-text hover:bg-state-base-hover', 'relative flex')}>
@@ -116,4 +112,4 @@ const InputItem = ({
     </div>
   )
 }
-export default memo(InputItem)
+export default InputItem

@@ -1,4 +1,3 @@
-'use client'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ReactElement } from 'react'
 import type { Authorization as AuthorizationPayloadType } from '../../types'
@@ -16,7 +15,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
 import { produce } from 'immer'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputSupportSelectVar from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import { isTextVar } from '@/app/components/workflow/nodes/_base/components/variable/text-var-types'
@@ -71,58 +70,34 @@ function AuthorizationForm({
   })
 
   const [tempPayload, setTempPayload] = useState<AuthorizationPayloadType>(payload)
-  const handleAuthTypeChange = useCallback(
-    (type: string) => {
-      const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
-        draft.type = type as AuthorizationType
-        if (draft.type === AuthorizationType.apiKey && !draft.config) {
-          draft.config = {
-            type: APIType.basic,
-            api_key: '',
-          }
+  const handleAuthTypeChange = (type: string) => {
+    const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
+      draft.type = type as AuthorizationType
+      if (draft.type === AuthorizationType.apiKey && !draft.config) {
+        draft.config = {
+          type: APIType.basic,
+          api_key: '',
         }
-      })
-      setTempPayload(newPayload)
-    },
-    [tempPayload, setTempPayload],
-  )
-
-  const handleAuthAPITypeChange = useCallback(
-    (type: string) => {
-      const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
-        if (!draft.config) {
-          draft.config = {
-            type: APIType.basic,
-            api_key: '',
-          }
-        }
-        draft.config.type = type as APIType
-      })
-      setTempPayload(newPayload)
-    },
-    [tempPayload, setTempPayload],
-  )
-
-  const handleAPIKeyOrHeaderChange = useCallback(
-    (type: 'api_key' | 'header') => {
-      return (value: string) => {
-        const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
-          if (!draft.config) {
-            draft.config = {
-              type: APIType.basic,
-              api_key: '',
-            }
-          }
-          draft.config[type] = value
-        })
-        setTempPayload(newPayload)
       }
-    },
-    [tempPayload, setTempPayload],
-  )
+    })
+    setTempPayload(newPayload)
+  }
 
-  const handleAPIKeyChange = useCallback(
-    (str: string) => {
+  const handleAuthAPITypeChange = (type: string) => {
+    const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
+      if (!draft.config) {
+        draft.config = {
+          type: APIType.basic,
+          api_key: '',
+        }
+      }
+      draft.config.type = type as APIType
+    })
+    setTempPayload(newPayload)
+  }
+
+  const handleAPIKeyOrHeaderChange = (type: 'api_key' | 'header') => {
+    return (value: string) => {
       const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
         if (!draft.config) {
           draft.config = {
@@ -130,12 +105,24 @@ function AuthorizationForm({
             api_key: '',
           }
         }
-        draft.config.api_key = str
+        draft.config[type] = value
       })
       setTempPayload(newPayload)
-    },
-    [tempPayload, setTempPayload],
-  )
+    }
+  }
+
+  const handleAPIKeyChange = (str: string) => {
+    const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
+      if (!draft.config) {
+        draft.config = {
+          type: APIType.basic,
+          api_key: '',
+        }
+      }
+      draft.config.api_key = str
+    })
+    setTempPayload(newPayload)
+  }
 
   return (
     <>

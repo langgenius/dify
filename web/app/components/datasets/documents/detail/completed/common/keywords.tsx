@@ -1,6 +1,5 @@
 import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import TagInput from '@/app/components/base/tag-input'
 
@@ -45,4 +44,4 @@ const Keywords = ({
 
 Keywords.displayName = 'Keywords'
 
-export default memo(Keywords)
+export default Keywords
