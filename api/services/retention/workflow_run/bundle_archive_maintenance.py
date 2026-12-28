@@ -32,7 +32,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.ext_database import db
+from core.db.session_factory import get_session_maker
 from libs.archive_storage import (
     ArchiveStorage,
     ArchiveStorageError,
@@ -255,7 +255,7 @@ class WorkflowRunBundleArchiveMaintenance:
         self.dry_run = dry_run
         self.strict_content_validation = strict_content_validation
         self.storage = storage
-        self.session_factory = session_factory or sessionmaker(bind=db.engine, expire_on_commit=False)
+        self.session_factory = session_factory or get_session_maker()
 
     def delete_batch(
         self,
