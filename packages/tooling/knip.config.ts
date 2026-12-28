@@ -29,6 +29,8 @@ const config: KnipConfig = {
         'app/components/plugins/marketplace/standalone/client.ts!',
         // Host SDK surface consumed by packages/extensions/* via @dify/web-sdk/*.
         'sdk/*.ts!',
+        'test/sdk-testing.ts',
+        'test/sdk-testing-browser.ts',
         // Build-time extension catalog consumed by Vite plugins and scripts (excluded from production project).
         'extensions/catalog.ts!',
       ],

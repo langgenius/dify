@@ -68,10 +68,14 @@ export type AnalysisEvidence = {
   }
 }
 
-export function createAnalysisContext(root: string, adapters: readonly TranslationAdapter[] = []) {
+export function createAnalysisContext(
+  root: string,
+  adapters: readonly TranslationAdapter[] = [],
+  localesDirs?: readonly string[],
+) {
   return {
     adapters,
-    translations: readTranslationCatalog(root),
+    translations: readTranslationCatalog(root, localesDirs),
     compilerOptions: readCompilerOptions(root),
   }
 }

@@ -45,6 +45,7 @@ export type AnalysisReport = {
 export function i18nAnalysisPlugin(
   options: {
     adapters?: readonly TranslationAdapter[]
+    localesDirs?: readonly string[]
     routes?: readonly AnalyzedRoute[] | (() => readonly AnalyzedRoute[])
     onAnalysis?: (report: AnalysisReport) => void
     strictNamespaces?: boolean
@@ -96,6 +97,7 @@ export function i18nAnalysisPlugin(
         modules: graph.modules,
         resolutions: graph.resolutions,
         adapters: options.adapters ?? [],
+        localesDirs: options.localesDirs,
       })
       metrics.setupMs += result.setupMs
       environments.set(environment, {
