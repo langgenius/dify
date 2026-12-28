@@ -372,9 +372,7 @@ class TestLogMessageIconEnrichment:
     stall or fail an Agent run.
     """
 
-    def test_plugin_daemon_called_once_for_multiple_log_messages(
-        self, transformer: AgentMessageTransformer
-    ) -> None:
+    def test_plugin_daemon_called_once_for_multiple_log_messages(self, transformer: AgentMessageTransformer) -> None:
         """#41143: ``PluginInstaller.list_plugins`` and
         ``BuiltinToolManageService.list_builtin_tools`` must each be
         called exactly once per ``transform()`` invocation, regardless
