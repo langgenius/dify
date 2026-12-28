@@ -1,21 +1,19 @@
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { seedSystemFeatures } from '@/test/console/query-data'
+import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { ContactImBindingContent } from '../binding-dialog'
 import { providerMetadata } from '../credentials'
 import { ContactEmailConfigContent } from '../email-config-dialog'
-
-// boundary: documentation routing is covered separately from credential session lifetime.
-vi.mock('../use-channel-doc-link', () => ({
-  useChannelDocLink: () => () => 'https://docs.dify.ai',
-}))
 
 it.each(['feishu', 'resend'] as const)(
   'keeps the %s credential draft until the closing content session unmounts',
   async (provider) => {
     const user = userEvent.setup()
     const client = new QueryClient()
+    seedSystemFeatures(client)
     const close = vi.fn()
     const metadata = providerMetadata[provider]
     const definition = {
@@ -24,26 +22,26 @@ it.each(['feishu', 'resend'] as const)(
       requiredFields: metadata.fields,
     }
     const content = (open: boolean) => (
-      <QueryClientProvider client={client}>
-        <Dialog open={open}>
+      <QueryClientTestProvider queryClient={client}>
+        <Dialog open={open} onOpenChange={close}>
           <DialogContent>
             {provider === 'feishu' ? (
               <ContactImBindingContent
                 integration={null}
                 provider={definition}
                 replaceActiveProvider={false}
-                onOpenChange={close}
+                onClose={vi.fn()}
               />
             ) : (
               <ContactEmailConfigContent
                 integration={null}
                 provider={definition}
-                onOpenChange={close}
+                onClose={vi.fn()}
               />
             )}
           </DialogContent>
         </Dialog>
-      </QueryClientProvider>
+      </QueryClientTestProvider>
     )
     const view = render(content(true))
     const label =
@@ -53,7 +51,7 @@ it.each(['feishu', 'resend'] as const)(
     const input = await screen.findByLabelText(label)
     await user.type(input, 'unsaved-secret')
     await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
-    expect(close).toHaveBeenCalledWith(false)
+    expect(close).toHaveBeenCalledWith(false, expect.anything())
     expect(input).toHaveValue('unsaved-secret')
     view.rerender(content(false))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

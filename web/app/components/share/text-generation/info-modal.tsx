@@ -2,20 +2,20 @@ import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { appDefaultIconBackground } from '@/config'
 
-type Props = Readonly<{
+type Props = {
   data?: SiteInfo
   isShow: boolean
   onClose: () => void
-}>
+}
 
 const InfoModal = ({ isShow, onClose, data }: Props) => {
   const { t } = useTranslation(['common'])
-  const [currentYear] = React.useState(() => new Date().getFullYear())
+  const [currentYear] = useState(() => new Date().getFullYear())
 
   return (
     <Dialog

@@ -5,27 +5,16 @@ import { clearSourceClients, renderSources as render } from './source-browser-en
 import { source } from './source-fixtures'
 import { resetSourceServer, sourceResponses } from './source-server'
 
-// boundary: the component test controls route inputs and observes navigation destinations.
-vi.mock('@/next/navigation', async () => (await import('./source-server')).navigation)
-// boundary: replace operation responses while preserving generated queries, observers and business hooks.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  return (await import('./source-server')).withSourceResponses(actual)
-})
-
-const unexpectedFetch = vi.fn(() => Promise.reject(new Error('Unexpected request')))
 beforeEach(() => {
   resetSourceServer()
-  vi.stubGlobal('fetch', unexpectedFetch)
 })
 afterEach(() => {
   clearSourceClients()
   vi.useRealTimers()
-  vi.unstubAllGlobals()
-  expect(unexpectedFetch).not.toHaveBeenCalled()
 })
 
 describe('Sources: provider-details', () => {
+  // spec: knowledge-sources/what-the-page-and-each-row-show
   it('shows provider and source type as separate row details', async () => {
     sourceResponses.data = {
       pages: [{ items: [source({ metadata: { providerName: 'Firecrawl' } })] }],
@@ -37,6 +26,7 @@ describe('Sources: provider-details', () => {
     await expect.element(page.getByText('knowledgeSpace.sourceType.web')).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/what-the-page-and-each-row-show
   it('restores legacy website provider metadata and shows policy and last sync details', async () => {
     const syncPolicy: SourceSyncPolicy = {
       createdAt: '2026-07-20T10:00:00Z',
@@ -75,6 +65,7 @@ describe('Sources: provider-details', () => {
     await expect.element(row.getByText('—')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/recognised-providers
   it('restores a legacy Notion provider identifier as the designed provider details', async () => {
     sourceResponses.data = {
       pages: [

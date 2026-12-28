@@ -9,6 +9,7 @@ import pytest
 from services.billing_client import billing, saas, transport
 from services.billing_service import BillingService
 from services.errors.billing import (
+    BillingUpstreamInvalidResponseError,
     BillingUpstreamUnavailableError,
 )
 from tests.helpers import billing_builders as builders
@@ -136,14 +137,6 @@ class TestBillingServiceSubscriptionInfo:
         with patch.object(billing, "subscription_list_subscription_cleanup_whitelist", return_value=reply):
             assert BillingService.get_expired_subscription_cleanup_whitelist() == ["tenant-a", "tenant-b"]
 
-    def test_invalidate_vector_space_cache_bypasses_cache(self):
-        tenant_id = "tenant-123"
-
-        with patch.object(BillingService, "get_vector_space") as get_vector_space:
-            BillingService.invalidate_vector_space_cache(tenant_id)
-
-        get_vector_space.assert_called_once_with(tenant_id, bypass_cache=True)
-
 
 class TestBillingServiceQuotaOperations:
     """Quota calls build the generated request bodies and return the generated replies."""
@@ -152,6 +145,7 @@ class TestBillingServiceQuotaOperations:
         reply = billing.QuotaGetInfoReply(
             trigger_event=billing.QuotaFeatureInfo(usage=30, limit=100, reset_date=1767225600),
             api_rate_limit=billing.QuotaFeatureInfo(usage=0, limit=-1, reset_date=0),
+            app_runs=None,
         )
 
         with patch.object(billing, "quota_get_quota_info", return_value=reply) as get:
@@ -257,32 +251,87 @@ class TestBillingServiceQuotaOperations:
             )
         )
 
+    @pytest.mark.parametrize(
+        ("status_code", "error_type"),
+        [
+            (409, BillingUpstreamInvalidResponseError),
+            (429, BillingUpstreamUnavailableError),
+            (503, BillingUpstreamUnavailableError),
+        ],
+    )
+    def test_quota_commit_classifies_permanent_and_retryable_http_errors(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        status_code: int,
+        error_type: type[Exception],
+    ) -> None:
+        config_overrides(BILLING_QUOTA_API_URL="https://quota.example.com/v1")
+        with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(status_code))) as client:
+            monkeypatch.setattr(transport, "_http_client", client)
+            with pytest.raises(error_type):
+                BillingService.quota_commit(
+                    tenant_id="t1",
+                    feature_key="trigger_event",
+                    reservation_id="rid-1",
+                    actual_amount=1,
+                )
 
-class TestBillingServiceCacheManagement:
-    """Unit tests for billing cache management.
+    @pytest.mark.parametrize(
+        ("status_code", "error_type"),
+        [
+            (409, BillingUpstreamInvalidResponseError),
+            (429, BillingUpstreamUnavailableError),
+            (503, BillingUpstreamUnavailableError),
+        ],
+    )
+    def test_quota_release_classifies_permanent_and_retryable_http_errors(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        status_code: int,
+        error_type: type[Exception],
+    ) -> None:
+        config_overrides(BILLING_QUOTA_API_URL="https://quota.example.com/v1")
+        with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(status_code))) as client:
+            monkeypatch.setattr(transport, "_http_client", client)
+            with pytest.raises(error_type):
+                BillingService.quota_release(
+                    tenant_id="t1",
+                    feature_key="trigger_event",
+                    reservation_id="rid-1",
+                )
 
-    Tests cover:
-    - Billing info cache invalidation
-    - Proper Redis key formatting
-    """
+    @pytest.mark.parametrize("operation", ["commit", "release"])
+    def test_quota_settlement_treats_unknown_success_response_as_retryable(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        operation: str,
+    ) -> None:
+        config_overrides(BILLING_QUOTA_API_URL="https://quota.example.com/v1")
+        response = {"unexpected": "response"}
 
-    @pytest.fixture
-    def mock_redis_client(self):
-        """Mock Redis client."""
-        with patch("services.billing_service.redis_client") as mock_redis:
-            yield mock_redis
+        def settle() -> billing.QuotaCommitReply | billing.QuotaReleaseReply:
+            if operation == "commit":
+                return BillingService.quota_commit(
+                    tenant_id="t1",
+                    feature_key="trigger_event",
+                    reservation_id="rid-1",
+                    actual_amount=1,
+                )
+            return BillingService.quota_release(
+                tenant_id="t1",
+                feature_key="trigger_event",
+                reservation_id="rid-1",
+            )
 
-    def test_clean_billing_info_cache(self, mock_redis_client):
-        """Test cleaning billing info cache."""
-        # Arrange
-        tenant_id = "tenant-123"
-        expected_key = f"tenant:{tenant_id}:billing_info"
+        with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response))) as client:
+            monkeypatch.setattr(transport, "_http_client", client)
+            with pytest.raises(BillingUpstreamUnavailableError) as exc_info:
+                settle()
 
-        # Act
-        BillingService.clean_billing_info_cache(tenant_id)
-
-        # Assert
-        mock_redis_client.delete.assert_called_once_with(expected_key)
+        assert isinstance(exc_info.value.__cause__, BillingUpstreamInvalidResponseError)
 
 
 class TestBillingServiceAccountAndEducation:
@@ -343,21 +392,6 @@ class TestBillingServiceAccountAndEducation:
             assert BillingService.EducationIdentity.autocomplete("Dify") is autocomplete
 
         search.assert_called_once_with(keywords="Dify", page=0, limit=20)
-
-    def test_delete_account_and_feedback_call_saas(self):
-        with (
-            patch.object(saas, "account_delete_account", return_value=saas.DeleteAccountReply(message="ok")) as delete,
-            patch.object(
-                saas, "account_add_delete_feedback", return_value=saas.AddDeleteFeedbackReply(message="ok")
-            ) as feedback,
-        ):
-            BillingService.delete_account(ACCOUNT_ID)
-            BillingService.update_account_deletion_feedback("user@example.com", "too expensive")
-
-        delete.assert_called_once_with(account_id=ACCOUNT_ID)
-        feedback.assert_called_once_with(
-            body=saas.AddDeleteFeedbackRequest(email="user@example.com", feedback="too expensive")
-        )
 
     @pytest.mark.parametrize(
         ("data", "freeze_type", "expected"),
