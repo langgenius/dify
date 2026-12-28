@@ -1,12 +1,7 @@
-'use client'
-
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import type { FormInputSchema } from '../form-input-item.helpers'
 import type { HoverPopup } from './var-reference-picker.trigger'
-import type {
-  CredentialFormSchemaSelect,
-  FormOption,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { CredentialFormSchemaSelect } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Tool } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import type {
@@ -19,24 +14,25 @@ import type {
 } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { isValidElement, memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useReactFlow, useStoreApi } from 'reactflow'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 // import type { BaseResource, BaseResourceProvider } from '@/app/components/workflow/nodes/_base/types'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
-import { useStore as useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore as useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
-import { useFetchDynamicOptions } from '@/service/use-plugins'
+import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
+import { consoleQuery } from '@/service/console'
+import { selectDynamicOptions } from '@/service/plugin-list-queries'
 import { useWorkflowVariables } from '../../../../hooks/use-workflow-variables'
 import useAvailableVarList from '../../hooks/use-available-var-list'
-import { removeFileVars, varTypeToStructType } from './utils'
+import { removeFileVars } from './utils'
 import VarFullPathPanel from './var-full-path-panel'
 import {
   getDynamicSelectSchema,
@@ -55,10 +51,11 @@ import {
 } from './var-reference-picker.helpers'
 import VarReferencePickerTrigger from './var-reference-picker.trigger'
 import VarReferencePopup from './var-reference-popup'
+import { varTypeToStructType } from './var-type'
 
 const TRIGGER_DEFAULT_WIDTH = 227
 
-type Props = Readonly<{
+type Props = {
   className?: string
   nodeId: string
   isShowNodeName?: boolean
@@ -74,7 +71,7 @@ type Props = Readonly<{
   availableNodes?: Node[]
   availableVars?: NodeOutPutVar[]
   isAddBtnTrigger?: boolean
-  trigger?: React.ReactNode
+  trigger?: ReactNode
   isJustShowValue?: boolean
   schema?: Partial<Omit<FormInputSchema, 'default'>>
   valueTypePlaceHolder?: string
@@ -88,11 +85,11 @@ type Props = Readonly<{
   currentTool?: Tool
   currentProvider?: ToolWithProvider | TriggerWithProvider
   preferSchemaType?: boolean
-}>
+}
 
 const DEFAULT_VALUE_SELECTOR: Props['value'] = []
 
-const VarReferencePicker: FC<Props> = ({
+const VarReferencePicker = ({
   nodeId,
   readonly,
   className,
@@ -122,7 +119,7 @@ const VarReferencePicker: FC<Props> = ({
   currentTool,
   currentProvider,
   preferSchemaType,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'] as const)
   const store = useStoreApi()
   const nodes = useNodes<CommonNodeType>()
@@ -164,9 +161,10 @@ const VarReferencePicker: FC<Props> = ({
   }, [passedInAvailableVars, availableVars, isFilterFileVar])
 
   const [open, setOpen] = useState(false)
-  useEffect(() => {
-    onOpen()
-  }, [open, onOpen])
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen)
+    if (nextOpen) onOpen()
+  }
   const hasValue = getHasValue(!!isConstant, value)
 
   const isIterationVar = useMemo(
@@ -174,10 +172,7 @@ const VarReferencePicker: FC<Props> = ({
     [isInIteration, node?.parentId, value],
   )
 
-  const isLoopVar = useMemo(
-    () => getIsLoopVar(isInLoop, value, node?.parentId),
-    [isInLoop, node?.parentId, value],
-  )
+  const isLoopVar = getIsLoopVar(isInLoop, value, node?.parentId)
 
   const outputVarNodeId = getOutputVarNodeId(hasValue, value)
   const outputVarNode = useMemo(
@@ -210,18 +205,15 @@ const VarReferencePicker: FC<Props> = ({
 
   const isShowAPart = isShowAPartSelector(value)
 
-  const varName = useMemo(() => getVarDisplayName(hasValue, value), [hasValue, value])
+  const varName = getVarDisplayName(hasValue, value)
 
   const varKindTypes = getVarKindOptions()
 
-  const handleVarKindTypeChange = useCallback(
-    (value: VarKindType) => {
-      setVarKindType(value)
-      if (value === VarKindType.constant) onChange('', value)
-      else onChange([], value)
-    },
-    [onChange],
-  )
+  const handleVarKindTypeChange = (value: VarKindType) => {
+    setVarKindType(value)
+    if (value === VarKindType.constant) onChange('', value)
+    else onChange([], value)
+  }
 
   const inputRef = useRef<HTMLInputElement>(null)
   const [controlFocus, setControlFocus] = useState(0)
@@ -230,48 +222,42 @@ const VarReferencePicker: FC<Props> = ({
     if (controlFocus && inputRef.current) inputRef.current.focus()
   }, [controlFocus])
 
-  const handleVarReferenceChange = useCallback(
-    (value: ValueSelector, varInfo: Var) => {
-      // sys var not passed to backend
-      const newValue = produce(value, (draft) => {
-        if (draft[1] && draft[1].startsWith('sys.')) {
-          draft.shift()
-          const paths = draft[0]!.split('.')
-          paths.forEach((p, i) => {
-            draft[i] = p
-          })
-        }
-      })
-      onChange(newValue, varKindType, varInfo)
-      setOpen(false)
-    },
-    [onChange, varKindType],
-  )
+  const handleVarReferenceChange = (value: ValueSelector, varInfo: Var) => {
+    // sys var not passed to backend
+    const newValue = produce(value, (draft) => {
+      if (draft[1] && draft[1].startsWith('sys.')) {
+        draft.shift()
+        const paths = draft[0]!.split('.')
+        paths.forEach((p, i) => {
+          draft[i] = p
+        })
+      }
+    })
+    onChange(newValue, varKindType, varInfo)
+    setOpen(false)
+  }
 
-  const handleClearVar = useCallback(() => {
+  const handleClearVar = () => {
     if (varKindType === VarKindType.constant) onChange('', varKindType)
     else onChange([], varKindType)
-  }, [onChange, varKindType])
+  }
 
-  const handleVariableJump = useCallback(
-    (nodeId: string) => {
-      const currentNodeIndex = availableNodes.findIndex((node) => node.id === nodeId)
-      const currentNode = availableNodes[currentNodeIndex]
+  const handleVariableJump = (nodeId: string) => {
+    const currentNodeIndex = availableNodes.findIndex((node) => node.id === nodeId)
+    const currentNode = availableNodes[currentNodeIndex]
 
-      const workflowContainer = document.getElementById('workflow-container')
-      const { clientWidth, clientHeight } = workflowContainer!
-      const { setViewport } = reactflow
-      const { transform } = store.getState()
-      const zoom = transform[2]
-      const position = currentNode!.position
-      setViewport({
-        x: (clientWidth - 400 - currentNode!.width! * zoom) / 2 - position.x * zoom,
-        y: (clientHeight - currentNode!.height! * zoom) / 2 - position.y * zoom,
-        zoom: transform[2],
-      })
-    },
-    [availableNodes, reactflow, store],
-  )
+    const workflowContainer = document.getElementById('workflow-container')
+    const { clientWidth, clientHeight } = workflowContainer!
+    const { setViewport } = reactflow
+    const { transform, nodeInternals } = store.getState()
+    const zoom = transform[2]
+    const { position } = nodeInternals.get(nodeId) ?? currentNode!
+    setViewport({
+      x: (clientWidth - 400 - currentNode!.width! * zoom) / 2 - position.x * zoom,
+      y: (clientHeight - currentNode!.height! * zoom) / 2 - position.y * zoom,
+      zoom: transform[2],
+    })
+  }
 
   const type = getCurrentVariableType({
     parentNode: isInIteration ? iterationNode : loopNode,
@@ -286,10 +272,7 @@ const VarReferencePicker: FC<Props> = ({
     () => getVariableMeta(outputVarNode, value, varName, outputVars, isWorkflowDataLoaded),
     [isWorkflowDataLoaded, outputVarNode, outputVars, value, varName],
   )
-  const isException = useMemo(
-    () => isExceptionVariable(varName, outputVarNode?.type),
-    [outputVarNode?.type, varName],
-  )
+  const isException = isExceptionVariable(varName, outputVarNode?.type)
   const showErrorIcon = hasValue && !isValidVar
   const shouldShowNodeName = isShowNodeName && !isEnv && !isChatVar && !isGlobal && !isRagVar
   const visibleNodeTitle = shouldShowNodeName ? outputVarNode?.title || '' : ''
@@ -309,7 +292,7 @@ const VarReferencePicker: FC<Props> = ({
         kind: 'full-path',
         panel: (
           <VarFullPathPanel
-            nodeName={outputVarNode?.title}
+            nodeName={outputVarNode?.title ?? ''}
             path={(value as ValueSelector).slice(1)}
             varType={varTypeToStructType(type)}
             nodeType={outputVarNode?.type}
@@ -326,46 +309,41 @@ const VarReferencePicker: FC<Props> = ({
     return null
   }, [isValidVar, isShowAPart, hasValue, t, outputVarNode?.title, outputVarNode?.type, value, type])
 
-  const [dynamicOptions, setDynamicOptions] = useState<FormOption[] | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const { mutateAsync: fetchDynamicOptions } = useFetchDynamicOptions(
-    currentProvider?.plugin_id || '',
-    currentProvider?.name || '',
-    currentTool?.name || '',
-    (schema as CredentialFormSchemaSelect)?.variable || '',
-    'tool',
-  )
-  const handleFetchDynamicOptions = useCallback(async () => {
-    if (schema?.type !== FormTypeEnum.dynamicSelect || !currentTool || !currentProvider) return
-    setIsLoading(true)
-    try {
-      const data = await fetchDynamicOptions()
-      setDynamicOptions(data?.options || [])
-    } finally {
-      setIsLoading(false)
-    }
-  }, [currentProvider, currentTool, fetchDynamicOptions, schema?.type])
-  useEffect(() => {
-    handleFetchDynamicOptions()
-  }, [handleFetchDynamicOptions])
-
-  const schemaWithDynamicSelect = useMemo(
-    () => getDynamicSelectSchema({ dynamicOptions, isLoading, schema, value }),
-    [dynamicOptions, isLoading, schema, value],
+  const canFetchDynamicOptions =
+    schema?.type === FormTypeEnum.dynamicSelect && !!currentTool && !!currentProvider
+  const { data: dynamicOptions = null, isLoading } = useQuery(
+    consoleQuery.workspaces.current.plugin.parameters.dynamicOptions.get.queryOptions({
+      input: canFetchDynamicOptions
+        ? {
+            query: {
+              plugin_id: currentProvider.plugin_id || '',
+              provider: currentProvider.name || '',
+              action: currentTool.name || '',
+              parameter: (schema as CredentialFormSchemaSelect)?.variable || '',
+              provider_type: 'tool',
+            },
+          }
+        : skipToken,
+      select: selectDynamicOptions,
+    }),
   )
 
-  const variableCategory = useMemo(
-    () => getVariableCategory({ isChatVar, isEnv, isGlobal, isLoopVar, isRagVar }),
-    [isChatVar, isEnv, isGlobal, isLoopVar, isRagVar],
-  )
+  const schemaWithDynamicSelect = getDynamicSelectSchema({
+    dynamicOptions,
+    isLoading,
+    schema,
+    value,
+  })
+
+  const variableCategory = getVariableCategory({ isChatVar, isEnv, isGlobal, isLoopVar, isRagVar })
 
   const triggerPlaceholder =
     placeholder ?? t(($) => $['common.setVarValuePlaceholder'], { ns: 'workflow' })
-  const resolvedTrigger = React.isValidElement(trigger) ? trigger : <div>{trigger}</div>
+  const resolvedTrigger = isValidElement(trigger) ? trigger : <div>{trigger}</div>
 
   return (
     <div className={cn(className)}>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open} onOpenChange={handleOpenChange}>
         {!!trigger && (
           <PopoverTrigger
             render={resolvedTrigger}
@@ -443,4 +421,4 @@ const VarReferencePicker: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(VarReferencePicker)
+export default memo(VarReferencePicker)

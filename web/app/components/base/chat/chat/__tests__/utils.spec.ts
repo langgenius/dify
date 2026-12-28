@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { InputForm } from '../type'
 import { InputVarType } from '@/app/components/workflow/types'
 import { getProcessedInputs, processInputFileFromServer, processOpeningStatement } from '../utils'
@@ -87,6 +89,12 @@ describe('chat/chat/utils.ts', () => {
       const inputsForm = [inputForm('test', InputVarType.textInput)]
       const result = getProcessedInputs(inputs, inputsForm)
       expect(result).toEqual({ test: null })
+    })
+
+    it('preserves an explicitly cleared single file in the serialized request body', () => {
+      const inputs = getProcessedInputs({ file: '' }, [inputForm('file', InputVarType.singleFile)])
+
+      expect(JSON.stringify({ inputs })).toBe('{"inputs":{"file":""}}')
     })
 
     it('processes singleFile using transfer_method logic', () => {

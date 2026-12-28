@@ -2,7 +2,7 @@ import type { ReactElement } from 'react'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { PluginSource } from '../../types'
 import { OperationMenu } from '../operation-menu'
 
@@ -20,10 +20,13 @@ describe('OperationMenu', () => {
   const mockOnViewReadme = vi.fn()
   const defaultProps = {
     source: PluginSource.github,
-    detailUrl: 'https://github.com/test/repo',
+    marketplacePlugin: { org: 'test', name: 'repo' },
+    repo: 'test/repo',
     onInfo: mockOnInfo,
     onCheckVersion: mockOnCheckVersion,
     onRemove: mockOnRemove,
+    showCheckVersion: true,
+    showRemove: true,
   }
 
   beforeEach(() => {
@@ -39,7 +42,9 @@ describe('OperationMenu', () => {
 
       expect(screen.queryByText('plugin.detailPanel.operation.info')).not.toBeInTheDocument()
       expect(screen.queryByText('plugin.detailPanel.operation.checkUpdate')).not.toBeInTheDocument()
-      expect(screen.getByText('plugin.detailPanel.operation.viewDetail')).toBeInTheDocument()
+      expect(
+        screen.getByText('plugin.detailPanel.operation.viewDetail').closest('a')?.href,
+      ).toContain('/plugins/test/repo')
       expect(screen.getByText('plugin.detailPanel.operation.remove')).toBeInTheDocument()
     })
 

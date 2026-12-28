@@ -20,7 +20,12 @@ class RoleService:
         self._settings = settings
 
     def catalog(self, context: RequestContext, *, language: str | None) -> PermissionCatalogResponse:
-        return self._catalog.workspace(context.active_workspace_id, context.account_id, language=language)
+        return self._catalog.workspace(
+            context.active_workspace_id,
+            context.account_id,
+            billing_enabled=self._settings.billing_enabled,
+            language=language,
+        )
 
     def list(
         self, context: RequestContext, *, options: ListOption, include_owner: int, language: str | None
@@ -36,7 +41,7 @@ class RoleService:
             context.account_id,
             options=options,
             include_owner=include_owner,
-            biiling_enabled=self._settings.billing_enabled,
+            billing_enabled=self._settings.billing_enabled,
             language=language,
         )
 

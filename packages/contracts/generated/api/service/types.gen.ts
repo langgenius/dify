@@ -20,8 +20,19 @@ export type AgentThought = {
   position: number
   thought?: string | null
   tool?: string | null
+  tool_activity?: AgentToolActivity | null
   tool_input?: string | null
   tool_labels: AnyJsonValue
+}
+
+export type AgentToolActivity = {
+  call_limit?: ToolCallLimitMetadata | null
+  error?: string | null
+  id: string
+  run_id: string
+  status: 'cancelled' | 'failed' | 'not_executed' | 'running' | 'started' | 'succeeded'
+  tool_call_id: string
+  tool_name: string
 }
 
 export type AgentVersionNotFoundError = ErrorResponse & {
@@ -137,6 +148,15 @@ export type ArchivedDocumentImmutableError = ErrorResponse & {
   status: 403
 }
 
+export type AttachmentInfoDict = {
+  extension: string
+  id: string
+  mime_type: string | null
+  name: string
+  size: number
+  source_url: string
+}
+
 export type AudioBinaryResponse = Blob | File
 
 export type AudioTooLargeError = ErrorResponse & {
@@ -162,20 +182,29 @@ export type BlockingRetrieverResourceResponse = {
   data_source_type?: string | null
   dataset_id?: string | null
   dataset_name?: string | null
+  doc_metadata?: {
+    [key: string]: JsonValue
+  } | null
+  document_asset_id?: string | null
   document_id?: string | null
   document_name?: string | null
+  document_revision?: number | null
+  document_version?: number | null
+  files?: Array<AttachmentInfoDict> | null
   hit_count?: number | null
   id?: string | null
   index_node_hash?: string | null
   knowledge_fs_citation?: KnowledgeFsCitation | null
   message_id?: string | null
+  page?: number | null
   position: number
+  retriever_from?: string | null
   score?: number | null
   segment_id?: string | null
   segment_position?: number | null
   summary?: string | null
+  title?: string | null
   word_count?: number | null
-  [key: string]: unknown
 }
 
 export type BlockingUsageResponse = {
@@ -507,6 +536,11 @@ export type Condition = {
   value?: string | Array<string> | number | null
 }
 
+export type ConversationCursorNotFoundError = ErrorResponse & {
+  code: 'conversation_cursor_not_found'
+  status: 404
+}
+
 export type ConversationFirstMessageNotFoundError = ErrorResponse & {
   code: 'conversation_first_message_not_found'
   status: 404
@@ -566,6 +600,11 @@ export type ConversationVariableInfiniteScrollPaginationResponse = {
   limit: number
 }
 
+export type ConversationVariableNotFoundError = ErrorResponse & {
+  code: 'conversation_variable_not_found'
+  status: 404
+}
+
 export type ConversationVariableResponse = {
   created_at?: number | null
   description?: string | null
@@ -576,13 +615,18 @@ export type ConversationVariableResponse = {
   value_type: string
 }
 
+export type ConversationVariableTypeMismatchError = ErrorResponse & {
+  code: 'conversation_variable_type_mismatch'
+  status: 400
+}
+
 export type ConversationVariableUpdatePayload = {
-  value: unknown
+  value: JsonValue
 }
 
 export type ConversationVariableUpdatePayloadWithUser = {
   user?: string
-  value: unknown
+  value: JsonValue
 }
 
 export type ConversationVariablesQuery = {
@@ -601,6 +645,11 @@ export type DatasetBoundTagListResponse = {
 export type DatasetBoundTagResponse = {
   id: string
   name: string
+}
+
+export type DatasetConcurrentUpdateError = ErrorResponse & {
+  code: 'dataset_concurrent_update'
+  status: 409
 }
 
 export type DatasetCreatePayload = {
@@ -795,6 +844,11 @@ export type DatasetMetadataResponse = {
 export type DatasetNameDuplicateError = ErrorResponse & {
   code: 'dataset_name_duplicate'
   status: 409
+}
+
+export type DatasetNotInitializedError = ErrorResponse & {
+  code: 'dataset_not_initialized'
+  status: 400
 }
 
 export type DatasetRerankingModelResponse = {
@@ -1139,6 +1193,15 @@ export type EventStreamResponse = string
 
 export type ExecutionContentType = 'human_input'
 
+export type ExternalHitTestingRecordResponse = {
+  content?: string | null
+  metadata?: {
+    [key: string]: unknown
+  } | null
+  score?: number | null
+  title?: string | null
+}
+
 export type FeedbackListQuery = {
   limit?: number
   page?: number
@@ -1248,6 +1311,12 @@ export type HitTestingDocument = {
   name: string
 }
 
+export type HitTestingExternalRetrievalModel = {
+  score_threshold?: number | null
+  score_threshold_enabled?: boolean | null
+  top_k?: number | null
+}
+
 export type HitTestingFile = {
   extension: string
   id: string
@@ -1259,11 +1328,7 @@ export type HitTestingFile = {
 
 export type HitTestingPayload = {
   attachment_ids?: Array<string> | null
-  external_retrieval_model?: {
-    score_threshold?: number
-    score_threshold_enabled?: boolean
-    top_k?: number
-  } | null
+  external_retrieval_model?: HitTestingExternalRetrievalModel | null
   query: string
   retrieval_model?: RetrievalModel | null
 }
@@ -1283,7 +1348,7 @@ export type HitTestingRecord = {
 
 export type HitTestingResponse = {
   query: HitTestingQuery
-  records: Array<HitTestingRecord>
+  records: Array<HitTestingRecord | ExternalHitTestingRecordResponse>
 }
 
 export type HitTestingSegment = {
@@ -1312,12 +1377,35 @@ export type HitTestingSegment = {
   word_count: number
 }
 
+export type HumanInputActionResponse = {
+  button_style: ButtonStyle
+  id: string
+  title: string
+}
+
 export type HumanInputContent = {
   form_definition?: HumanInputFormDefinition | null
   form_submission_data?: HumanInputFormSubmissionData | null
   submitted: boolean
   type?: ExecutionContentType
   workflow_run_id: string
+}
+
+export type HumanInputFileListResponse = {
+  allowed_file_extensions: Array<string>
+  allowed_file_types: Array<FileType>
+  allowed_file_upload_methods: Array<FileTransferMethod>
+  number_limits: number
+  output_variable_name: string
+  type: 'file-list'
+}
+
+export type HumanInputFileResponse = {
+  allowed_file_extensions: Array<string>
+  allowed_file_types: Array<FileType>
+  allowed_file_upload_methods: Array<FileTransferMethod>
+  output_variable_name: string
+  type: 'file'
 }
 
 export type HumanInputFormDefinition = {
@@ -1327,6 +1415,7 @@ export type HumanInputFormDefinition = {
   form_content: string
   form_id: string
   form_token?: string | null
+  form_version?: '1' | '2'
   inputs?: Array<FormInputConfig>
   node_id: string
   node_title: string
@@ -1338,11 +1427,11 @@ export type HumanInputFormDefinition = {
 export type HumanInputFormDefinitionResponse = {
   expiration_time?: number | null
   form_content: string
-  inputs: Array<FormInputConfig>
+  inputs: Array<HumanInputResponse>
   resolved_default_values: {
     [key: string]: string
   }
-  user_actions: Array<UserActionConfig>
+  user_actions: Array<HumanInputActionResponse>
 }
 
 export type HumanInputFormExpiredError = ErrorResponse & {
@@ -1377,12 +1466,50 @@ export type HumanInputFormSubmitPayloadWithUser = {
 }
 
 export type HumanInputFormSubmitResponse = {
-  [key: string]: never
+  [key: string]: unknown
 }
 
 export type HumanInputFormSubmittedError = ErrorResponse & {
   code: 'human_input_form_submitted'
   status: 412
+}
+
+export type HumanInputParagraphResponse = {
+  default: HumanInputStringSourceResponse | null
+  output_variable_name: string
+  type: 'paragraph'
+}
+
+export type HumanInputResponse =
+  | ({
+      type: 'paragraph'
+    } & HumanInputParagraphResponse)
+  | ({
+      type: 'select'
+    } & HumanInputSelectResponse)
+  | ({
+      type: 'file'
+    } & HumanInputFileResponse)
+  | ({
+      type: 'file-list'
+    } & HumanInputFileListResponse)
+
+export type HumanInputSelectResponse = {
+  option_source: HumanInputStringListSourceResponse
+  output_variable_name: string
+  type: 'select'
+}
+
+export type HumanInputStringListSourceResponse = {
+  selector: Array<string>
+  type: ValueSourceType
+  value: Array<string>
+}
+
+export type HumanInputStringSourceResponse = {
+  selector: Array<string>
+  type: ValueSourceType
+  value: string
 }
 
 export type IndexInfoResponse = {
@@ -1424,6 +1551,7 @@ export type KnowledgeFsActiveProfileRevisions = {
 export type KnowledgeFsAdmittedQueryRequest = {
   activeDocumentIds?: Array<string>
   activeEntityIds?: Array<string>
+  filters?: KnowledgeFsRetrievalMetadataFilters | null
   knowledgeSpaceId: string
   mode?: 'auto' | 'deep' | 'fast' | 'research' | null
   query?: string | null
@@ -1757,6 +1885,8 @@ export type KnowledgeFsDocumentProcessingTaskResponse = {
     | 'DOCUMENT_PARSER_UNAVAILABLE'
     | 'DOCUMENT_PARSER_UNSUPPORTED_TYPE'
     | 'DOCUMENT_PDF_RENDER_FAILED'
+    | 'DOCUMENT_SEMANTIC_GROUNDING_FAILED'
+    | 'DOCUMENT_SOURCE_NOT_FOUND'
     | 'DURABLE_DELETION_IDEMPOTENCY_CONFLICT'
     | 'EMBEDDING_DIMENSION_INVALID'
     | 'EMBEDDING_DIMENSION_UNSUPPORTED'
@@ -1993,6 +2123,10 @@ export type KnowledgeFsEmbeddingSettingsResponse = {
   vector_space_id?: string | null
 }
 
+export type KnowledgeFsLogicalDocumentDeletePayload = {
+  expectedRevision: number
+}
+
 export type KnowledgeFsLogicalDocumentListResponse = {
   data: Array<KnowledgeFsLogicalDocumentResponse>
   next_cursor?: string | null
@@ -2130,6 +2264,8 @@ export type KnowledgeFsPublicFailureResponse = {
     | 'DOCUMENT_PARSER_UNAVAILABLE'
     | 'DOCUMENT_PARSER_UNSUPPORTED_TYPE'
     | 'DOCUMENT_PDF_RENDER_FAILED'
+    | 'DOCUMENT_SEMANTIC_GROUNDING_FAILED'
+    | 'DOCUMENT_SOURCE_NOT_FOUND'
     | 'DURABLE_DELETION_IDEMPOTENCY_CONFLICT'
     | 'EMBEDDING_DIMENSION_INVALID'
     | 'EMBEDDING_DIMENSION_UNSUPPORTED'
@@ -2237,6 +2373,7 @@ export type KnowledgeFsQueryAdmissionResponse = {
 export type KnowledgeFsQueryCreatePayload = {
   activeDocumentIds?: Array<string>
   activeEntityIds?: Array<string>
+  filters?: KnowledgeFsRetrievalMetadataFilters | null
   mode?: 'auto' | 'deep' | 'fast' | 'research' | null
   query?: string | null
   queryImages?: Array<KnowledgeFsQueryImageReference>
@@ -2390,6 +2527,49 @@ export type KnowledgeFsResearchTaskRetrievalPlanResponse = {
 export type KnowledgeFsResolvedDocumentReferenceResponse = {
   document_id: string
   revision: number
+}
+
+export type KnowledgeFsRetrievalCustomMetadataCondition = {
+  comparisonOperator:
+    | '<'
+    | '='
+    | '>'
+    | 'after'
+    | 'before'
+    | 'contains'
+    | 'empty'
+    | 'end with'
+    | 'in'
+    | 'is'
+    | 'is not'
+    | 'not contains'
+    | 'not empty'
+    | 'not in'
+    | 'start with'
+    | '≠'
+    | '≤'
+    | '≥'
+  fieldType: 'number' | 'string' | 'time'
+  name: string
+  value?: string | number | number | null
+}
+
+export type KnowledgeFsRetrievalCustomMetadataFilter = {
+  conditions?: Array<KnowledgeFsRetrievalCustomMetadataCondition>
+  logicalOperator?: 'and' | 'or'
+}
+
+export type KnowledgeFsRetrievalMetadataFilters = {
+  createdAfter?: string | null
+  createdBefore?: string | null
+  customMetadata?: KnowledgeFsRetrievalCustomMetadataFilter | null
+  documentTypes?: Array<string> | null
+  entities?: Array<string> | null
+  freshnessStatuses?: Array<string> | null
+  languages?: Array<string> | null
+  nodeKinds?: Array<'chunk' | 'image' | 'section' | 'summary' | 'table'> | null
+  sourceIds?: Array<string> | null
+  tags?: Array<string> | null
 }
 
 export type KnowledgeFsRetrievalSettingsResponse = {
@@ -2554,6 +2734,8 @@ export type KnowledgeFsSourceCredentialTestResponse = {
     | 'DOCUMENT_PARSER_UNAVAILABLE'
     | 'DOCUMENT_PARSER_UNSUPPORTED_TYPE'
     | 'DOCUMENT_PDF_RENDER_FAILED'
+    | 'DOCUMENT_SEMANTIC_GROUNDING_FAILED'
+    | 'DOCUMENT_SOURCE_NOT_FOUND'
     | 'DURABLE_DELETION_IDEMPOTENCY_CONFLICT'
     | 'EMBEDDING_DIMENSION_INVALID'
     | 'EMBEDDING_DIMENSION_UNSUPPORTED'
@@ -2730,6 +2912,8 @@ export type KnowledgeFsSourceImportFailureResponse = {
     | 'DOCUMENT_PARSER_UNAVAILABLE'
     | 'DOCUMENT_PARSER_UNSUPPORTED_TYPE'
     | 'DOCUMENT_PDF_RENDER_FAILED'
+    | 'DOCUMENT_SEMANTIC_GROUNDING_FAILED'
+    | 'DOCUMENT_SOURCE_NOT_FOUND'
     | 'DURABLE_DELETION_IDEMPOTENCY_CONFLICT'
     | 'EMBEDDING_DIMENSION_INVALID'
     | 'EMBEDDING_DIMENSION_UNSUPPORTED'
@@ -2861,6 +3045,7 @@ export type KnowledgeFsSourceListResponse = {
 }
 
 export type KnowledgeFsSourcePageResponse = {
+  has_children?: boolean | null
   last_edited_time?: string | null
   page_id: string
   page_name: string
@@ -2871,6 +3056,8 @@ export type KnowledgeFsSourcePageResponse = {
 export type KnowledgeFsSourcePagesQuery = {
   cursor?: string | null
   limit?: number
+  parentId?: string | null
+  view?: 'tree' | null
 }
 
 export type KnowledgeFsSourcePagesResponse = {
@@ -3020,6 +3207,8 @@ export type KnowledgeFsSourceWorkflowResponse = {
     | 'DOCUMENT_PARSER_UNAVAILABLE'
     | 'DOCUMENT_PARSER_UNSUPPORTED_TYPE'
     | 'DOCUMENT_PDF_RENDER_FAILED'
+    | 'DOCUMENT_SEMANTIC_GROUNDING_FAILED'
+    | 'DOCUMENT_SOURCE_NOT_FOUND'
     | 'DURABLE_DELETION_IDEMPOTENCY_CONFLICT'
     | 'EMBEDDING_DIMENSION_INVALID'
     | 'EMBEDDING_DIMENSION_UNSUPPORTED'
@@ -3464,6 +3653,9 @@ export type Parameters = {
   sensitive_word_avoidance: {
     enabled?: boolean
   }
+  show_thoughts?: {
+    enabled?: boolean
+  }
   speech_to_text: {
     enabled?: boolean
   }
@@ -3869,11 +4061,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -4077,6 +4264,49 @@ export type SelectInputConfig = {
   type?: 'select'
 }
 
+export type ServiceSpeechPayload = (
+  | {
+      message_id: string
+      streaming?: boolean | null
+      text?: string | null
+      voice?: string | null
+    }
+  | {
+      message_id?: string | null
+      streaming?: boolean | null
+      text: string
+      voice?: string | null
+    }
+) & {
+  message_id?: string | null
+  streaming?: boolean | null
+  text?: string | null
+  voice?: string | null
+}
+
+export type ServiceSpeechPayloadWithUser = (
+  | {
+      message_id: string
+      streaming?: boolean | null
+      text?: string | null
+      user?: string
+      voice?: string | null
+    }
+  | {
+      message_id?: string | null
+      streaming?: boolean | null
+      text: string
+      user?: string
+      voice?: string | null
+    }
+) & {
+  message_id?: string | null
+  streaming?: boolean | null
+  text?: string | null
+  user?: string
+  voice?: string | null
+}
+
 export type SimpleAccountResponse = {
   email: string
   id: string
@@ -4188,24 +4418,17 @@ export type TagUpdatePayload = {
   tag_id: string
 }
 
-export type TextToAudioPayload = {
-  message_id?: string | null
-  streaming?: boolean | null
-  text?: string | null
-  voice?: string | null
-}
-
-export type TextToAudioPayloadWithUser = {
-  message_id?: string | null
-  streaming?: boolean | null
-  text?: string | null
-  user?: string
-  voice?: string | null
-}
-
 export type TooManyFilesError = ErrorResponse & {
   code: 'too_many_files'
   status: 400
+}
+
+export type ToolCallLimitMetadata = {
+  execution_status: 'executed' | 'not_executed' | 'unconfirmed'
+  limit: number
+  reason?: 'call_limit_reached' | 'duplicate_tool_call' | null
+  tool_identity: string
+  used: number
 }
 
 export type ToolIcon = {
@@ -4506,7 +4729,7 @@ export type WorkspaceNotFoundError = ErrorResponse & {
 }
 
 export type HumanInputFormSubmitResponseWritable = {
-  [key: string]: never
+  [key: string]: unknown
 }
 
 export type MessageInfiniteScrollPaginationWritable = {
@@ -4831,12 +5054,18 @@ export type PostAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
+  403:
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
   500: ErrorResponse
@@ -4927,7 +5156,7 @@ export type PostCompletionMessagesErrors = {
     | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
-  429: ErrorResponse
+  429: RateLimitError | ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
 }
@@ -4983,8 +5212,16 @@ export type GetConversationsData = {
 export type GetConversationsErrors = {
   400: NotChatAppError | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
-  404: ErrorResponse
+  403:
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  404: ConversationCursorNotFoundError | ConversationNotFoundError | ErrorResponse
+  422: ErrorResponse
   default: ErrorResponse
 }
 
@@ -5082,8 +5319,16 @@ export type GetConversationsByConversationIdVariablesData = {
 export type GetConversationsByConversationIdVariablesErrors = {
   400: NotChatAppError | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
-  404: ErrorResponse
+  403:
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  404: ConversationNotFoundError | ConversationVariableNotFoundError | ErrorResponse
+  422: ErrorResponse
   default: ErrorResponse
 }
 
@@ -5108,10 +5353,18 @@ export type PutConversationsByConversationIdVariablesByVariableIdData = {
 }
 
 export type PutConversationsByConversationIdVariablesByVariableIdErrors = {
-  400: NotChatAppError | ErrorResponse
+  400: ConversationVariableTypeMismatchError | NotChatAppError | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
-  404: ErrorResponse
+  403:
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  404: ConversationNotFoundError | ConversationVariableNotFoundError | ErrorResponse
+  422: ErrorResponse
   default: ErrorResponse
 }
 
@@ -5406,6 +5659,7 @@ export type PatchDatasetsByDatasetIdErrors = {
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -5434,8 +5688,10 @@ export type PostDatasetsByDatasetIdDocumentCreateByFileData = {
 export type PostDatasetsByDatasetIdDocumentCreateByFileErrors = {
   400:
     | FilenameNotExistsError
+    | ModelCurrentlyNotSupportError
     | NoFileUploadedError
     | ProviderNotInitializeError
+    | ProviderQuotaExceededError
     | TooManyFilesError
     | ErrorResponse
   401: ErrorResponse
@@ -5466,7 +5722,11 @@ export type PostDatasetsByDatasetIdDocumentCreateByTextData = {
 }
 
 export type PostDatasetsByDatasetIdDocumentCreateByTextErrors = {
-  400: ProviderNotInitializeError | ErrorResponse
+  400:
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -5499,8 +5759,10 @@ export type PostDatasetsByDatasetIdDocumentCreateByFile2Data = {
 export type PostDatasetsByDatasetIdDocumentCreateByFile2Errors = {
   400:
     | FilenameNotExistsError
+    | ModelCurrentlyNotSupportError
     | NoFileUploadedError
     | ProviderNotInitializeError
+    | ProviderQuotaExceededError
     | TooManyFilesError
     | ErrorResponse
   401: ErrorResponse
@@ -5531,7 +5793,11 @@ export type PostDatasetsByDatasetIdDocumentCreateByText2Data = {
 }
 
 export type PostDatasetsByDatasetIdDocumentCreateByText2Errors = {
-  400: ProviderNotInitializeError | ErrorResponse
+  400:
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -5759,7 +6025,13 @@ export type PatchDatasetsByDatasetIdDocumentsByDocumentIdData = {
 }
 
 export type PatchDatasetsByDatasetIdDocumentsByDocumentIdErrors = {
-  400: FilenameNotExistsError | ProviderNotInitializeError | TooManyFilesError | ErrorResponse
+  400:
+    | FilenameNotExistsError
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | TooManyFilesError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -5938,7 +6210,7 @@ export type PostDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdData 
 }
 
 export type PostDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdErrors = {
-  400: ProviderNotInitializeError | ErrorResponse
+  400: InvalidActionError | ProviderNotInitializeError | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6099,7 +6371,13 @@ export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByFileData = {
 }
 
 export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByFileErrors = {
-  400: FilenameNotExistsError | ProviderNotInitializeError | TooManyFilesError | ErrorResponse
+  400:
+    | FilenameNotExistsError
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | TooManyFilesError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6130,7 +6408,11 @@ export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextData = {
 }
 
 export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextErrors = {
-  400: ProviderNotInitializeError | ErrorResponse
+  400:
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6162,7 +6444,13 @@ export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByFile2Data = {
 }
 
 export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByFile2Errors = {
-  400: FilenameNotExistsError | ProviderNotInitializeError | TooManyFilesError | ErrorResponse
+  400:
+    | FilenameNotExistsError
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | TooManyFilesError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6193,7 +6481,11 @@ export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByText2Data = {
 }
 
 export type PostDatasetsByDatasetIdDocumentsByDocumentIdUpdateByText2Errors = {
-  400: ProviderNotInitializeError | ErrorResponse
+  400:
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
   401: ErrorResponse
   403: ErrorResponse
   404: ErrorResponse
@@ -6223,6 +6515,7 @@ export type PostDatasetsByDatasetIdHitTestingData = {
 export type PostDatasetsByDatasetIdHitTestingErrors = {
   400:
     | CompletionRequestError
+    | DatasetNotInitializedError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
@@ -6231,6 +6524,7 @@ export type PostDatasetsByDatasetIdHitTestingErrors = {
   403: ErrorResponse
   404: ErrorResponse
   500: ErrorResponse
+  503: ErrorResponse
   default: ErrorResponse
 }
 
@@ -6502,6 +6796,7 @@ export type PostDatasetsByDatasetIdRetrieveData = {
 export type PostDatasetsByDatasetIdRetrieveErrors = {
   400:
     | CompletionRequestError
+    | DatasetNotInitializedError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
@@ -6510,6 +6805,7 @@ export type PostDatasetsByDatasetIdRetrieveErrors = {
   403: ErrorResponse
   404: ErrorResponse
   500: ErrorResponse
+  503: ErrorResponse
   default: ErrorResponse
 }
 
@@ -7381,6 +7677,40 @@ export type GetKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsResponses = {
 
 export type GetKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsResponse =
   GetKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsResponses[keyof GetKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsResponses]
+
+export type DeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdData = {
+  body: KnowledgeFsLogicalDocumentDeletePayload
+  headers: {
+    'Idempotency-Key': string
+  }
+  path: {
+    control_space_id: string
+    document_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/logical-documents/{document_id}'
+}
+
+export type DeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  401: KnowledgeFsInvalidCredentialError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | ErrorResponse
+  409: KnowledgeFsConflictError | ErrorResponse
+  502: KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type DeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdError =
+  DeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdErrors[keyof DeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdErrors]
+
+export type DeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdResponses = {
+  202: KnowledgeFsDurableDeletionAcceptedResponse
+}
+
+export type DeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdResponse =
+  DeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdResponses[keyof DeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdResponses]
 
 export type GetKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdData = {
   body?: never
@@ -8541,6 +8871,8 @@ export type GetKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdPagesData = {
   query?: {
     cursor?: string
     limit?: number
+    parentId?: string
+    view?: string
   }
   url: '/knowledge-fs/spaces/{control_space_id}/sources/{source_id}/pages'
 }
@@ -9067,7 +9399,7 @@ export type GetSiteResponses = {
 export type GetSiteResponse = GetSiteResponses[keyof GetSiteResponses]
 
 export type PostTextToAudioData = {
-  body: TextToAudioPayloadWithUser
+  body: ServiceSpeechPayloadWithUser
   path?: never
   query?: never
   url: '/text-to-audio'
@@ -9082,7 +9414,15 @@ export type PostTextToAudioErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
+  403:
+    | AppAbnormalStatusError
+    | AppApiDisabledError
+    | AppNotFoundError
+    | ForbiddenError
+    | WorkspaceArchivedError
+    | WorkspaceNotFoundError
+    | ErrorResponse
+  422: ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
 }
@@ -9090,7 +9430,7 @@ export type PostTextToAudioErrors = {
 export type PostTextToAudioError = PostTextToAudioErrors[keyof PostTextToAudioErrors]
 
 export type PostTextToAudioResponses = {
-  200: Blob | File
+  200: null | Blob | File
 }
 
 export type PostTextToAudioResponse = PostTextToAudioResponses[keyof PostTextToAudioResponses]

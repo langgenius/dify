@@ -51,6 +51,16 @@ it.each([
   expect(amplitude.track).not.toHaveBeenCalled()
 })
 
+it.each([
+  ['overview', 'External Agent Overview'],
+  ['monitoring', 'External Agent Monitoring'],
+])('names the External Agent %s view from its captured URL', async (view, title) => {
+  const result = await getPlugin().execute!(
+    pageView(`https://cloud.dify.ai/external-agent/agent-a/${view}/?from=studio`),
+  )
+  expect(result?.event_properties).toMatchObject({ '[Amplitude] Page Title': title })
+})
+
 it('uses the associated App ID from the cached Agent query', async () => {
   const options = consoleQuery.agent.byAgentId.get.queryOptions({
     input: { params: { agent_id: 'agent-a' } },

@@ -3,7 +3,7 @@ import logging
 from typing import Any, override
 from uuid import uuid4
 
-from opensearchpy import OpenSearch, Urllib3AWSV4SignerAuth, Urllib3HttpConnection, helpers
+from opensearchpy import NotFoundError, OpenSearch, Urllib3AWSV4SignerAuth, Urllib3HttpConnection, helpers
 from opensearchpy.helpers import BulkIndexError
 from pydantic import BaseModel, model_validator
 from sqlalchemy.orm import Session
@@ -192,7 +192,7 @@ class OpenSearchVector(BaseVector):
         try:
             self._client.get(index=self._collection_name.lower(), id=id)
             return True
-        except Exception:
+        except NotFoundError:
             return False
 
     @override
@@ -246,7 +246,10 @@ class OpenSearchVector(BaseVector):
 
     @override
     def search_by_full_text(self, query: str, **kwargs: Any) -> list[Document]:
-        full_text_query = {"query": {"bool": {"must": [{"match": {Field.CONTENT_KEY.value: query}}]}}}
+        full_text_query: dict[str, Any] = {
+            "size": kwargs.get("top_k", 4),
+            "query": {"bool": {"must": [{"match": {Field.CONTENT_KEY.value: query}}]}},
+        }
         document_ids_filter = kwargs.get("document_ids_filter")
         if document_ids_filter:
             full_text_query["query"]["bool"]["filter"] = [{"terms": {"metadata.document_id": document_ids_filter}}]

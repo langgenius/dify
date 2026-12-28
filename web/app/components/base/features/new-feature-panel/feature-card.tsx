@@ -1,20 +1,21 @@
+import type { ReactNode } from 'react'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
+import { useId } from 'react'
 
-type Props = Readonly<{
-  icon: React.ReactNode
-  title: React.ReactNode
-  tooltip?: React.ReactNode
+type Props = {
+  icon: ReactNode
+  title: ReactNode
+  tooltip?: ReactNode
   value: boolean | undefined
   description?: string
-  children?: React.ReactNode
+  children?: ReactNode
   disabled?: boolean
   loading?: boolean
   onChange?: (state: boolean) => void
   onMouseEnter?: () => void
   onMouseLeave?: () => void
-}>
+}
 
 const FeatureCard = ({
   icon,
@@ -29,11 +30,11 @@ const FeatureCard = ({
   onMouseEnter,
   onMouseLeave,
 }: Props) => {
-  const titleId = React.useId()
+  const titleId = useId()
 
   return (
     <div
-      className="mb-1 rounded-xl border-t-[0.5px] border-l-[0.5px] border-effects-highlight bg-background-section-burn p-3"
+      className="group/feature-card mb-1 rounded-xl border-s-[0.5px] border-t-[0.5px] border-effects-highlight bg-background-section-burn p-3"
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
@@ -43,7 +44,7 @@ const FeatureCard = ({
           <span id={titleId}>{title}</span>
           {!!tooltip && (
             <Infotip>
-              <InfotipTrigger aria-labelledby={titleId} className="ml-0.5 size-3.5" />
+              <InfotipTrigger aria-labelledby={titleId} className="ms-0.5" />
               <InfotipContent aria-labelledby={titleId}>{tooltip}</InfotipContent>
             </Infotip>
           )}
