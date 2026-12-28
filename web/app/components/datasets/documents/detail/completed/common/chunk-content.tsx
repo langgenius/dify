@@ -1,150 +1,166 @@
-import type { TextareaProps } from '@langgenius/dify-ui/textarea'
-import type { FC } from 'react'
+import type { ComponentProps, RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import { ChunkingMode } from '@/models/datasets'
-type IAutoResizeTextAreaProps = Omit<TextareaProps, 'defaultValue' | 'onValueChange' | 'value'> & {
+type TextValueChange = (value: string) => void
+
+const bareTextareaClassName =
+  'w-full min-h-0 resize-none appearance-none border-0 bg-transparent p-0 tracking-[-0.07px] text-text-secondary caret-[#295EFF] outline-hidden -outline-offset-2 outline-state-accent-solid placeholder:text-components-input-text-placeholder focus:outline-2 focus:outline-solid disabled:cursor-not-allowed'
+
+type IAutoResizeTextAreaProps = Omit<
+  ComponentProps<'textarea'>,
+  'defaultValue' | 'onChange' | 'value'
+> & {
   value: string
-  onValueChange: (value: string) => void
-  containerRef: React.RefObject<HTMLDivElement | null>
-  labelRef: React.RefObject<HTMLDivElement | null>
+  onValueChange: TextValueChange
+  containerRef: RefObject<HTMLDivElement | null>
+  labelRef: RefObject<HTMLDivElement | null>
+  focusOnMount?: boolean
 }
 
-const AutoResizeTextArea: FC<IAutoResizeTextAreaProps> = React.memo(
-  ({ className, placeholder, value, onValueChange, disabled, containerRef, labelRef, ...rest }) => {
-    const textareaRef = useRef<HTMLTextAreaElement>(null)
-    const observerRef = useRef<ResizeObserver>(null)
-    const [maxHeight, setMaxHeight] = useState(0)
+const AutoResizeTextArea = ({
+  className,
+  placeholder,
+  value,
+  onValueChange,
+  disabled,
+  containerRef,
+  labelRef,
+  focusOnMount,
+  ...rest
+}: IAutoResizeTextAreaProps) => {
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const observerRef = useRef<ResizeObserver>(null)
+  const [maxHeight, setMaxHeight] = useState(0)
 
-    useEffect(() => {
-      const textarea = textareaRef.current
-      if (!textarea) return
-      textarea.style.height = 'auto'
-      const lineHeight = Number.parseInt(getComputedStyle(textarea).lineHeight)
-      const textareaHeight = Math.max(textarea.scrollHeight, lineHeight)
-      textarea.style.height = `${textareaHeight}px`
-    }, [value])
+  useEffect(() => {
+    if (focusOnMount && !disabled) textareaRef.current?.focus()
+  }, [focusOnMount, disabled])
 
-    useEffect(() => {
-      const container = containerRef.current
-      const label = labelRef.current
-      if (!container || !label) return
-      const updateMaxHeight = () => {
-        const containerHeight = container.clientHeight
-        const labelHeight = label.clientHeight
-        const padding = 32
-        const space = 12
-        const maxHeight = Math.floor((containerHeight - 2 * labelHeight - padding - space) / 2)
-        setMaxHeight(maxHeight)
-      }
-      updateMaxHeight()
-      observerRef.current = new ResizeObserver(updateMaxHeight)
-      observerRef.current.observe(container)
-      return () => {
-        observerRef.current?.disconnect()
-      }
-    }, [])
+  useEffect(() => {
+    const container = containerRef.current
+    const label = labelRef.current
+    if (!container || !label) return
+    const updateMaxHeight = () => {
+      const containerHeight = container.clientHeight
+      const labelHeight = label.clientHeight
+      const padding = 32
+      const space = 12
+      const maxHeight = Math.floor((containerHeight - 2 * labelHeight - padding - space) / 2)
+      setMaxHeight(maxHeight)
+    }
+    updateMaxHeight()
+    observerRef.current = new ResizeObserver(updateMaxHeight)
+    observerRef.current.observe(container)
+    return () => {
+      observerRef.current?.disconnect()
+    }
+  }, [containerRef, labelRef])
 
-    return (
-      <Textarea
-        ref={textareaRef}
-        className={cn(
-          'min-h-0 resize-none rounded-none border-none bg-transparent p-0 hover:border-none hover:bg-transparent focus:border-none focus:bg-transparent focus-visible:ring-inset disabled:bg-transparent disabled:text-text-secondary disabled:hover:bg-transparent',
-          className,
-        )}
-        style={{
-          maxHeight,
-        }}
-        placeholder={placeholder}
-        value={value}
-        onValueChange={onValueChange}
-        disabled={disabled}
-        {...rest}
-      />
-    )
-  },
-)
+  return (
+    <textarea
+      ref={textareaRef}
+      rows={2}
+      className={cn(bareTextareaClassName, 'block field-sizing-content min-h-5 min-w-0', className)}
+      style={{
+        maxHeight,
+      }}
+      placeholder={placeholder}
+      value={value}
+      onChange={(event) => onValueChange(event.target.value)}
+      disabled={disabled}
+      {...rest}
+    />
+  )
+}
 
 AutoResizeTextArea.displayName = 'AutoResizeTextArea'
 
 type IQATextAreaProps = {
   question: string
   answer?: string
-  onQuestionChange: (question: string) => void
-  onAnswerChange?: (answer: string) => void
+  onQuestionChange: TextValueChange
+  onAnswerChange?: TextValueChange
   isEditMode?: boolean
 }
 
-const QATextArea: FC<IQATextAreaProps> = React.memo(
-  ({ question, answer, onQuestionChange, onAnswerChange, isEditMode = true }) => {
-    const { t } = useTranslation(['datasetDocuments'])
-    const containerRef = useRef<HTMLDivElement>(null)
-    const labelRef = useRef<HTMLDivElement>(null)
-    const questionLabelId = React.useId()
-    const answerLabelId = React.useId()
+const QATextArea = ({
+  question,
+  answer,
+  onQuestionChange,
+  onAnswerChange,
+  isEditMode = true,
+}: IQATextAreaProps) => {
+  const { t } = useTranslation(['datasetDocuments'])
+  const containerRef = useRef<HTMLDivElement>(null)
+  const labelRef = useRef<HTMLDivElement>(null)
+  const questionLabelId = useId()
+  const answerLabelId = useId()
 
-    return (
-      <div ref={containerRef} className="h-full overflow-hidden">
-        <div
-          id={questionLabelId}
-          ref={labelRef}
-          className="mb-1 text-xs font-medium text-text-tertiary"
-        >
-          QUESTION
-        </div>
-        <AutoResizeTextArea
-          className="text-sm tracking-[-0.07px] text-text-secondary caret-[#295EFF]"
-          value={question}
-          aria-labelledby={questionLabelId}
-          placeholder={t(($) => $['segment.questionPlaceholder'], { ns: 'datasetDocuments' }) || ''}
-          onValueChange={(value) => onQuestionChange(value)}
-          disabled={!isEditMode}
-          containerRef={containerRef}
-          labelRef={labelRef}
-        />
-        <div id={answerLabelId} className="mt-6 mb-1 text-xs font-medium text-text-tertiary">
-          ANSWER
-        </div>
-        <AutoResizeTextArea
-          className="text-sm tracking-[-0.07px] text-text-secondary caret-[#295EFF]"
-          value={answer ?? ''}
-          aria-labelledby={answerLabelId}
-          placeholder={t(($) => $['segment.answerPlaceholder'], { ns: 'datasetDocuments' }) || ''}
-          onValueChange={(value) => onAnswerChange?.(value)}
-          disabled={!isEditMode}
-          autoFocus
-          containerRef={containerRef}
-          labelRef={labelRef}
-        />
+  return (
+    <div ref={containerRef} className="h-full overflow-hidden">
+      <div
+        id={questionLabelId}
+        ref={labelRef}
+        className="mb-1 text-xs font-medium text-text-tertiary"
+      >
+        QUESTION
       </div>
-    )
-  },
-)
+      <AutoResizeTextArea
+        className="text-sm"
+        value={question}
+        aria-labelledby={questionLabelId}
+        placeholder={t(($) => $['segment.questionPlaceholder'], { ns: 'datasetDocuments' })}
+        onValueChange={onQuestionChange}
+        disabled={!isEditMode}
+        containerRef={containerRef}
+        labelRef={labelRef}
+      />
+      <div id={answerLabelId} className="mt-6 mb-1 text-xs font-medium text-text-tertiary">
+        ANSWER
+      </div>
+      <AutoResizeTextArea
+        className="text-sm"
+        value={answer ?? ''}
+        aria-labelledby={answerLabelId}
+        placeholder={t(($) => $['segment.answerPlaceholder'], { ns: 'datasetDocuments' })}
+        onValueChange={(value) => onAnswerChange?.(value)}
+        disabled={!isEditMode}
+        focusOnMount
+        containerRef={containerRef}
+        labelRef={labelRef}
+      />
+    </div>
+  )
+}
 
 QATextArea.displayName = 'QATextArea'
 
 type IChunkContentProps = {
   question: string
   answer?: string
-  onQuestionChange: (question: string) => void
-  onAnswerChange?: (answer: string) => void
+  onQuestionChange: TextValueChange
+  onAnswerChange?: TextValueChange
   isEditMode?: boolean
   docForm: ChunkingMode
 }
 
-const ChunkContent: FC<IChunkContentProps> = ({
+const ChunkContent = ({
   question,
   answer,
   onQuestionChange,
   onAnswerChange,
   isEditMode,
   docForm,
-}) => {
+}: IChunkContentProps) => {
   const { t } = useTranslation(['datasetDocuments'])
+  const contentTextareaRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    if (docForm !== ChunkingMode.qa && isEditMode) contentTextareaRef.current?.focus()
+  }, [docForm, isEditMode])
 
   if (docForm === ChunkingMode.qa) {
     return (
@@ -169,18 +185,18 @@ const ChunkContent: FC<IChunkContentProps> = ({
   }
 
   return (
-    <Textarea
-      className="h-full min-h-0 w-full resize-none rounded-none border-none bg-transparent p-0 pb-6 body-md-regular tracking-[-0.07px] text-text-secondary caret-[#295EFF] hover:border-none hover:bg-transparent focus:border-none focus:bg-transparent focus-visible:ring-inset disabled:bg-transparent disabled:text-text-secondary disabled:hover:bg-transparent"
+    <textarea
+      ref={contentTextareaRef}
+      className={cn(bareTextareaClassName, 'h-full pb-6 system-sm-regular')}
       value={question}
-      aria-label={t(($) => $['segment.contentPlaceholder'], { ns: 'datasetDocuments' }) || ''}
-      placeholder={t(($) => $['segment.contentPlaceholder'], { ns: 'datasetDocuments' }) || ''}
-      onValueChange={(value) => onQuestionChange(value)}
+      aria-label={t(($) => $['segment.contentPlaceholder'], { ns: 'datasetDocuments' })}
+      placeholder={t(($) => $['segment.contentPlaceholder'], { ns: 'datasetDocuments' })}
+      onChange={(event) => onQuestionChange(event.target.value)}
       disabled={!isEditMode}
-      autoFocus
     />
   )
 }
 
 ChunkContent.displayName = 'ChunkContent'
 
-export default React.memo(ChunkContent)
+export default ChunkContent

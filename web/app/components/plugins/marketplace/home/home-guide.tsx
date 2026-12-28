@@ -1,5 +1,3 @@
-'use client'
-
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { useLocale } from '#i18n'
 import {

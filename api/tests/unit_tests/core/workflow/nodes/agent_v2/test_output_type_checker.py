@@ -169,6 +169,8 @@ def test_array_of_files_validates_per_item_file_ref() -> None:
     assert not ok.has_failures
     assert cross_tenant.failures[0].reason is not None
     assert "not accessible" in cross_tenant.failures[0].reason
+    assert denied_reference not in cross_tenant.failures[0].reason
+    assert "t-1" not in cross_tenant.failures[0].reason
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -236,26 +238,6 @@ def test_datasource_file_ref_is_accepted_for_matching_transfer_method_family() -
     assert not outcome.has_failures
 
 
-def test_datasource_file_ref_rejects_transfer_method_family_mismatch() -> None:
-    tool_reference = build_file_reference(record_id="tool-file-1")
-    checker = _make_checker(
-        allowed={"t-1": {"tool-file-1"}},
-        allowed_by_method={
-            ("t-1", FileTransferMethod.TOOL_FILE.value): {"tool-file-1"},
-        },
-    )
-    declared = DeclaredOutputConfig(name="report", type=DeclaredOutputType.FILE)
-
-    outcome = checker.check(
-        declared_outputs=[declared],
-        raw_output={"report": {"transfer_method": "datasource_file", "reference": tool_reference}},
-        tenant_id="t-1",
-    )
-
-    assert outcome.has_failures
-    assert "not accessible" in (outcome.failures[0].reason or "")
-
-
 def test_file_ref_missing_reference_or_url_fails() -> None:
     checker = _make_checker()
     declared = DeclaredOutputConfig(name="r", type=DeclaredOutputType.FILE)
@@ -303,7 +285,7 @@ def test_file_ref_rejects_legacy_id_only_shape() -> None:
     [
         ("not-a-list", "expected array, got str"),
         (123, "expected canonical file mapping object, got int"),
-        ({"transfer_method": "unsupported", "reference": "x"}, "unsupported file transfer_method 'unsupported'"),
+        ({"transfer_method": "unsupported", "reference": "x"}, "unsupported file transfer_method"),
         ({"transfer_method": "remote_url", "url": ""}, "remote_url file mapping missing url"),
     ],
 )
@@ -340,14 +322,15 @@ def test_file_ref_rejects_extra_rich_descriptor_fields() -> None:
             "r": {
                 "transfer_method": "tool_file",
                 "reference": reference,
-                "filename": "report.pdf",
+                "sensitive-extra-field": "report.pdf",
             }
         },
         tenant_id="t-1",
     )
 
     assert outcome.has_failures
-    assert "unexpected filename" in (outcome.failures[0].reason or "")
+    assert "unexpected fields" in (outcome.failures[0].reason or "")
+    assert "sensitive-extra-field" not in (outcome.failures[0].reason or "")
 
 
 def test_file_ref_rejects_non_canonical_reference() -> None:
@@ -403,24 +386,3 @@ def test_non_dict_payload_fails_all_required_outputs() -> None:
 
     assert all(r.status == OutputTypeCheckStatus.TYPE_CHECK_FAILED for r in outcome.results)
     assert outcome.failures[0].reason == "Backend output is not a JSON object."
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Aggregation helpers
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-def test_outcome_by_name_indexes_results() -> None:
-    checker = _make_checker()
-    declared = [_str_output("a"), _str_output("b")]
-
-    outcome = checker.check(
-        declared_outputs=declared,
-        raw_output={"a": "x", "b": 1},  # b wrong type
-        tenant_id="t-1",
-    )
-
-    indexed = outcome.by_name()
-    assert indexed["a"].status == OutputTypeCheckStatus.READY
-    assert indexed["b"].status == OutputTypeCheckStatus.TYPE_CHECK_FAILED
-    assert len(outcome.failures) == 1

@@ -12,7 +12,7 @@ import {
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
 import CurrentBlockReplacementBlock from '../current-block-replacement-block'
-import { CurrentBlockNode } from '../index'
+import { CurrentBlockNode } from '../node'
 
 const renderReplacementPlugin = (props?: {
   generatorType?: GeneratorType

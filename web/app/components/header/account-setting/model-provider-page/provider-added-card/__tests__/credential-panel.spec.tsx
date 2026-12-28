@@ -4,12 +4,14 @@ import { useQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import {
   createCatalogModelFixture,
   createModelCatalogFixture,
   createProviderSummaryFixture,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import {
   ConfigurationMethodEnum,
@@ -60,19 +62,6 @@ vi.mock('@/service/console', async (importOriginal) => {
 
 vi.mock('../use-trial-credits', () => ({
   useTrialCredits: () => mockTrialCredits,
-}))
-
-// Credential editing is covered in the auth flow; retain the real dropdown and priority controls.
-vi.mock('../../model-auth/hooks', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model-auth/hooks')>()),
-  useAuth: () => ({
-    openConfirmDelete: vi.fn(),
-    closeConfirmDelete: vi.fn(),
-    doingAction: false,
-    handleConfirmDelete: vi.fn(),
-    deleteCredentialId: null,
-    handleOpenModal: vi.fn(),
-  }),
 }))
 
 const createProvider = (overrides: Partial<ModelProvider> = {}): ModelProvider =>
@@ -130,7 +119,10 @@ function CatalogConsumer() {
   )
 }
 const renderWithQueryClient = (provider: ModelProvider, observeCatalog = false) => {
-  const queryClient = createConsoleQueryClient()
+  // The catalogs refresh after a write through the invalidation fallback, as in the app.
+  const queryClient = createConsoleQueryClient(
+    observeCatalog ? { invalidation: createMutationInvalidation() } : undefined,
+  )
   if (observeCatalog) {
     queryClient.setQueryData(
       consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
@@ -338,7 +330,7 @@ describe('CredentialPanel', () => {
     await waitFor(() =>
       expect(mockToastNotify).toHaveBeenCalledWith({
         type: 'error',
-        message: 'common.actionMsg.modifiedUnsuccessfully',
+        message: 'Unavailable',
       }),
     )
     expect(apiKey).toBeEnabled()

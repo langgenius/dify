@@ -7,13 +7,14 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { isDocumentDisplayStatus } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { asyncRunSafe } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
+import { useDocumentStatusMutation } from '../hooks/use-document-status-mutation'
 import { useIndexStatus } from './hooks'
 
 const STATUS_TEXT_COLOR_MAP: Record<StatusDotStatus, string> = {
@@ -49,44 +50,59 @@ const StatusItem = ({
   onUpdate,
   canEdit = false,
 }: StatusItemProps) => {
-  const statusLabelId = React.useId()
+  const statusLabelId = useId()
 
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const DOC_INDEX_STATUS_MAP = useIndexStatus()
-  const localStatus = status.toLowerCase() as keyof typeof DOC_INDEX_STATUS_MAP
-  const statusItem = DOC_INDEX_STATUS_MAP[localStatus]
-  const { enabled = false, archived = false, id = '' } = detail || {}
+  const { id = '' } = detail || {}
   const documents = consoleQuery.datasets.byDatasetId.documents
-  const { mutateAsync: changeDocumentStatus } = useMutation(
-    documents.status.byAction.batch.patch.mutationOptions(),
+  const {
+    optimisticStatus: optimisticFields,
+    isLocalStatusMutationPending,
+    mutateDocumentStatus,
+  } = useDocumentStatusMutation({
+    datasetId,
+    documentId: id,
+    currentStatus: {
+      enabled: detail?.enabled,
+      archived: detail?.archived,
+      display_status: status,
+    },
+  })
+  const { mutateAsync: deleteDocuments } = useMutation(
+    documents.delete.mutationOptions({ meta: { errorToast: false } }),
   )
-  const { mutateAsync: deleteDocuments } = useMutation(documents.delete.mutationOptions())
+  const enabled = optimisticFields?.enabled ?? detail?.enabled ?? false
+  const archived = optimisticFields?.archived ?? detail?.archived ?? false
+  const effectiveStatus = isDocumentDisplayStatus(optimisticFields?.display_status)
+    ? optimisticFields.display_status
+    : status
+  const localStatus = effectiveStatus.toLowerCase() as keyof typeof DOC_INDEX_STATUS_MAP
+  const statusItem = DOC_INDEX_STATUS_MAP[localStatus]
   const onOperate = async (operationName: OperationName) => {
     if (!canEdit) return
+    const isStatusMutation = operationName === 'enable' || operationName === 'disable'
+    if (isStatusMutation && isLocalStatusMutationPending()) return
 
     const [e] = await asyncRunSafe(
-      operationName === 'enable' || operationName === 'disable'
-        ? changeDocumentStatus({
-            params: { dataset_id: datasetId, action: operationName },
-            query: { document_id: [id] },
-          })
+      isStatusMutation
+        ? mutateDocumentStatus(operationName)
         : deleteDocuments({ params: { dataset_id: datasetId }, query: { document_id: [id] } }),
     )
     if (!e) {
       onUpdate?.(operationName)
     } else {
-      toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+      toast.error(
+        getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+      )
     }
   }
-  const { run: handleSwitch } = useDebounceFn(
-    (operationName: OperationName) => {
-      if (!canEdit) return
-      if (operationName === 'enable' && enabled) return
-      if (operationName === 'disable' && !enabled) return
-      onOperate(operationName)
-    },
-    { wait: 500 },
-  )
+  const handleSwitch = (operationName: 'enable' | 'disable') => {
+    if (!canEdit || isLocalStatusMutationPending() || archived) return
+    if (operationName === 'enable' && enabled) return
+    if (operationName === 'disable' && !enabled) return
+    void onOperate(operationName)
+  }
   const embedding = useMemo(() => {
     return ['queuing', 'indexing', 'paused'].includes(localStatus)
   }, [localStatus])
@@ -141,4 +157,4 @@ const StatusItem = ({
     </div>
   )
 }
-export default React.memo(StatusItem)
+export default memo(StatusItem)

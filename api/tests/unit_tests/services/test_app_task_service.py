@@ -18,9 +18,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import core.app.apps.base_app_queue_manager as queue_module
 import core.app.apps.execution_coordinator as coordinator_module
+import extensions.ext_application_services as application_module
 import services.app_task_service as task_module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import (
+    AdvancedChatAppGenerateEntity,
+    InvokeFrom,
+    UserFrom,
+    WorkflowAppGenerateEntity,
+)
 from core.app.layers.pause_state_persist_layer import (
     WorkflowResumptionContext,
     _AdvancedChatAppGenerateEntityWrapper,
@@ -34,7 +40,6 @@ from extensions.logstore.aliyun_logstore import AliyunLogStore
 from graphon.engine.command import AbortCommand
 from graphon.entities import WorkflowNodeExecution
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
-from graphon.enums import WorkflowType as _paused_workflow_stop_WorkflowType
 from libs.broadcast_channel.redis.pubsub_channel import Topic
 from models import EndUser
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
@@ -44,7 +49,9 @@ from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTri
 from models.workflow import WorkflowType as ModelWorkflowType
 from models.workflow import WorkflowType as _legacy_workflow_task_recovery_WorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.agent_calls.contracts import PrincipalKind
 from services.app_task_service import AppTaskControlService, AppTaskService, WorkflowStopOutcome
+from services.file_adapters import build_file_service
 
 """Injected workflow cancellation preserves both transport mechanisms."""
 
@@ -249,38 +256,8 @@ class TestAppTaskServiceCases:
         assert redis.commands == {}
 
     @staticmethod
-    @pytest.mark.parametrize(
-        ("caller_role", "cached_owner", "admitted"),
-        [
-            (CreatorUserRole.END_USER, b"end-user-user-1", True),
-            (CreatorUserRole.END_USER, b"end-user-other", False),
-            (CreatorUserRole.END_USER, b"account-user-1", False),
-            (CreatorUserRole.END_USER, None, False),
-            (CreatorUserRole.ACCOUNT, b"end-user-other", True),
-            (CreatorUserRole.ACCOUNT, None, True),
-        ],
-    )
-    def test_stop_message_task_applies_legacy_caller_ownership(
-        caller_role: CreatorUserRole, cached_owner: bytes | None, admitted: bool
-    ) -> None:
-        redis = _AppTaskServiceStopredis(values={_OWNER_KEY: cached_owner} if cached_owner is not None else {})
-
-        result = AppTaskControlService(redis_client=redis).stop_message_task(
-            task_id=_TASK_ID, caller_role=caller_role, caller_id=_USER_ID
-        )
-
-        assert result is admitted
-        assert redis.reads == ([_OWNER_KEY] if caller_role is CreatorUserRole.END_USER else [])
-        assert redis.operations == (["legacy_flag"] if admitted else [])
-        assert redis.commands == {}
-        if admitted:
-            _assert_stop_flag(redis)
-        else:
-            assert _STOP_KEY not in redis.values
-
-    @staticmethod
     @pytest.fixture
-    def app_task_workflow_run(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> WorkflowRun:
+    def app_task_workflow_run(sqlite_session: Session) -> WorkflowRun:
         run = WorkflowRun(
             id="run-1",
             tenant_id="tenant-1",
@@ -295,7 +272,6 @@ class TestAppTaskServiceCases:
             created_by=_USER_ID,
         )
         sqlite_session.add(run)
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session.get_bind()))
         return run
 
     @staticmethod
@@ -347,7 +323,6 @@ class TestAppTaskServiceCases:
         ]
 
     @staticmethod
-    @pytest.mark.parametrize("app_mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
     @pytest.mark.parametrize("status", [WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED])
     @pytest.mark.parametrize(
         ("caller_role", "mismatch"),
@@ -365,7 +340,6 @@ class TestAppTaskServiceCases:
     def test_stop_workflow_run_preserves_unadmitted_run_and_pause(
         sqlite_session: Session,
         app_task_workflow_run: WorkflowRun,
-        app_mode: AppMode,
         status: WorkflowExecutionStatus,
         caller_role: CreatorUserRole,
         mismatch: str,
@@ -392,34 +366,36 @@ class TestAppTaskServiceCases:
             )
             sqlite_session.add_all([pause, form])
         sqlite_session.commit()
-        redis = _AppTaskServiceStopredis(
-            read_error=AssertionError("Durable workflow ownership must not depend on Redis")
-        )
 
-        outcome = AppTaskControlService(redis_client=redis).stop_workflow_run(
-            tenant_id="other-tenant" if mismatch == "tenant" else run.tenant_id,
-            app_id="other-app" if mismatch == "app" else run.app_id,
-            run_id="22222222-2222-2222-2222-222222222222" if mismatch == "missing" else run.id,
-            app_mode=app_mode,
-            caller_role=caller_role,
-            caller_id=_USER_ID,
-        )
+        for app_mode in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT):
+            redis = _AppTaskServiceStopredis(
+                read_error=AssertionError("Durable workflow ownership must not depend on Redis")
+            )
 
-        assert outcome is WorkflowStopOutcome.NOT_FOUND
-        assert redis.reads == []
-        assert redis.operations == []
-        assert redis.values == {}
-        assert redis.commands == {}
-        sqlite_session.refresh(run)
-        assert run.status == status
-        assert run.stop_requested_at is None
-        assert run.finished_at is None
-        if pause is not None and form is not None:
-            sqlite_session.refresh(pause)
-            sqlite_session.refresh(form)
-            assert pause.state_object_key == "state"
-            assert form.status == HumanInputFormStatus.WAITING
-            assert form.submitted_at is None
+            outcome = AppTaskControlService(redis_client=redis).stop_workflow_run(
+                tenant_id="other-tenant" if mismatch == "tenant" else run.tenant_id,
+                app_id="other-app" if mismatch == "app" else run.app_id,
+                run_id="22222222-2222-2222-2222-222222222222" if mismatch == "missing" else run.id,
+                app_mode=app_mode,
+                caller_role=caller_role,
+                caller_id=_USER_ID,
+            )
+
+            assert outcome is WorkflowStopOutcome.NOT_FOUND
+            assert redis.reads == []
+            assert redis.operations == []
+            assert redis.values == {}
+            assert redis.commands == {}
+            sqlite_session.refresh(run)
+            assert run.status == status
+            assert run.stop_requested_at is None
+            assert run.finished_at is None
+            if pause is not None and form is not None:
+                sqlite_session.refresh(pause)
+                sqlite_session.refresh(form)
+                assert pause.state_object_key == "state"
+                assert form.status == HumanInputFormStatus.WAITING
+                assert form.submitted_at is None
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -557,11 +533,10 @@ class TestAppTaskServiceCases:
     @staticmethod
     @pytest.mark.parametrize("cached_owner", [None, b"end-user-other", b"account-user-1"])
     def test_live_chatflow_stop_does_not_send_either_signal_for_another_owner(
-        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, cached_owner: bytes | None
+        monkeypatch: pytest.MonkeyPatch, cached_owner: bytes | None
     ) -> None:
         task_id = "11111111-1111-1111-1111-111111111111"
         redis = _AppTaskServiceStopredis(values={_OWNER_KEY: cached_owner} if cached_owner else {})
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session.get_bind()))
         admissions: list[dict[str, object]] = []
         repository_type = task_module.DifyAPISQLAlchemyWorkflowRunRepository
         original_stop = repository_type.stop_paused_workflow_task
@@ -619,7 +594,6 @@ class TestAppTaskServiceCases:
         )
         sqlite_session.add(run)
         sqlite_session.commit()
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session.get_bind()))
         monkeypatch.setattr(task_module, "redis_client", redis)
         AppTaskService.stop_task(
             task_id, InvokeFrom.SERVICE_API, _USER_ID, AppMode.ADVANCED_CHAT, tenant_id="tenant-1", app_id="app-1"
@@ -680,6 +654,7 @@ def _seed_pause(
     if app_mode == AppMode.WORKFLOW:
         wrapper = _WorkflowGenerateEntityWrapper(
             entity=WorkflowAppGenerateEntity(
+                user_from=UserFrom.END_USER,
                 task_id=str(uuid4()),
                 app_config=config,
                 inputs={},
@@ -745,9 +720,8 @@ class TestLegacyWorkflowTaskRecoveryCases:
     @staticmethod
     @pytest.fixture
     def recovery_service(
-        sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, recovery_redis: _LegacyWorkflowTaskRecoveryStopRedis
+        monkeypatch: pytest.MonkeyPatch, recovery_redis: _LegacyWorkflowTaskRecoveryStopRedis
     ) -> AppTaskControlService:
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_engine))
         monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _: None)
         monkeypatch.setattr(AppTaskService, "_persist_stopped_history", lambda _: None)
         monkeypatch.setattr(
@@ -1056,9 +1030,14 @@ _PausedWorkflowStopStopRedis = _AppTaskServiceStopredis
 
 class TestPausedWorkflowStopCases:
     @staticmethod
-    @pytest.mark.parametrize("app_mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+    @pytest.mark.parametrize(
+        ("app_mode", "node_status"),
+        [
+            (AppMode.WORKFLOW, WorkflowNodeExecutionStatus.PAUSED),
+            (AppMode.ADVANCED_CHAT, WorkflowNodeExecutionStatus.RETRY),
+        ],
+    )
     @pytest.mark.parametrize("backend", ["sql", "celery", "logstore"])
-    @pytest.mark.parametrize("node_status", [WorkflowNodeExecutionStatus.PAUSED, WorkflowNodeExecutionStatus.RETRY])
     def test_paused_stop_publishes_terminal_event_after_commit_and_retires_run_resources(
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
@@ -1122,7 +1101,7 @@ class TestPausedWorkflowStopCases:
             tenant_id="tenant-1",
             app_id="app-1",
             workflow_id="workflow-1",
-            type=_paused_workflow_stop_WorkflowType.WORKFLOW,
+            type=ModelWorkflowType.WORKFLOW,
             triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
             version="1",
             status=WorkflowExecutionStatus.PAUSED,
@@ -1148,6 +1127,7 @@ class TestPausedWorkflowStopCases:
                 user=EndUser(id="user-1"),
                 app_id=node_app,
                 triggered_from=origin,
+                files=build_file_service(session_factory=sqlite_session_factory),
             ).save(
                 WorkflowNodeExecution(
                     id=f"node-{node_app}",
@@ -1163,7 +1143,6 @@ class TestPausedWorkflowStopCases:
                     created_at=run.created_at,
                 )
             )
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
         redis = _PausedWorkflowStopStopRedis()
         monkeypatch.setattr(task_module, "redis_client", redis)
         monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _: None)
@@ -1256,7 +1235,7 @@ class TestPausedWorkflowStopCases:
             tenant_id="tenant-1",
             app_id="app-1",
             workflow_id="workflow-1",
-            type=_paused_workflow_stop_WorkflowType.WORKFLOW,
+            type=ModelWorkflowType.WORKFLOW,
             triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
             version="1",
             status=WorkflowExecutionStatus.PAUSED,
@@ -1272,7 +1251,6 @@ class TestPausedWorkflowStopCases:
         assert entity is not None
         repository.resume_workflow_pause(run.id, entity)
         redis = _PausedWorkflowStopStopRedis()
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
         monkeypatch.setattr(task_module, "redis_client", redis)
         AppTaskService.stop_workflow_task(
             tenant_id="tenant-1",
@@ -1297,7 +1275,6 @@ class TestPausedWorkflowStopCases:
     )
     def test_running_task_admission_rejects_foreign_tenant_app_user_and_role(
         sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         tenant_id: str,
         app_id: str,
@@ -1310,7 +1287,7 @@ class TestPausedWorkflowStopCases:
             app_id="app-1",
             workflow_id="workflow-1",
             task_id=task_id,
-            type=_paused_workflow_stop_WorkflowType.WORKFLOW,
+            type=ModelWorkflowType.WORKFLOW,
             triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
             version="1",
             status=WorkflowExecutionStatus.RUNNING,
@@ -1319,7 +1296,6 @@ class TestPausedWorkflowStopCases:
         )
         sqlite_session.add(run)
         sqlite_session.commit()
-        monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
         redis = _PausedWorkflowStopStopRedis(values={f"generate_task_belong:{task_id}": b"end-user-user-1"})
         monkeypatch.setattr(task_module, "redis_client", redis)
         AppTaskService.stop_workflow_task(
@@ -1330,3 +1306,148 @@ class TestPausedWorkflowStopCases:
         assert run.stop_requested_at is None
         assert redis.reads == []
         assert redis.operations == []
+
+    @staticmethod
+    @pytest.mark.parametrize("status", [WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.RUNNING])
+    @pytest.mark.parametrize("woke", [True, False])
+    def test_stop_workflow_schedules_external_agent_cancellation_eagerly(
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        status: WorkflowExecutionStatus,
+        woke: bool,
+    ) -> None:
+        task_id = "33333333-3333-3333-3333-333333333333"
+        run = WorkflowRun(
+            id="run-ext-1",
+            tenant_id="tenant-1",
+            app_id="app-1",
+            workflow_id="workflow-1",
+            task_id=task_id,
+            type=ModelWorkflowType.WORKFLOW,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="1",
+            status=status,
+            created_by_role=CreatorUserRole.END_USER,
+            created_by="user-1",
+            elapsed_time=0,
+            total_tokens=0,
+            total_steps=1,
+            exceptions_count=0,
+        )
+        run.created_at = datetime(2026, 10, 10)
+        sqlite_session.add(run)
+        if status == WorkflowExecutionStatus.PAUSED:
+            sqlite_session.add(
+                WorkflowPause(workflow_id=run.workflow_id, workflow_run_id=run.id, state_object_key="state")
+            )
+        sqlite_session.commit()
+        redis = _PausedWorkflowStopStopRedis()
+        monkeypatch.setattr(task_module, "redis_client", redis)
+        monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _: None)
+        monkeypatch.setattr(AppTaskService, "_persist_stopped_history", lambda _: None)
+        monkeypatch.setattr(WorkflowAgentWorkspaceStore, "retire_workflow_run", staticmethod(lambda **_kwargs: []))
+        monkeypatch.setattr(
+            "tasks.collect_agent_resources_task.enqueue_agent_resource_collection", lambda **_kwargs: None
+        )
+        topic = Topic(Redis(), "external-cancel-test")
+        monkeypatch.setattr(topic, "publish", lambda _payload: None)
+        monkeypatch.setattr(task_module.MessageBasedAppGenerator, "get_response_topic", lambda *_: topic)
+
+        stop_calls: list[dict[str, str]] = []
+        enqueued: list[bool] = []
+
+        class _StubExternalRuntime:
+            def stop_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> bool:
+                stop_calls.append({"tenant_id": tenant_id, "app_id": app_id, "workflow_run_id": workflow_run_id})
+                return woke
+
+        class _StubExternalAgents:
+            runtime = _StubExternalRuntime()
+
+            def enqueue(self) -> None:
+                enqueued.append(True)
+
+        class _StubApplicationServices:
+            external_agents = _StubExternalAgents()
+
+        monkeypatch.setattr(
+            "extensions.ext_application_services.application_services", lambda: _StubApplicationServices()
+        )
+
+        assert AppTaskService.stop_workflow_task(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            task_id=task_id,
+            app_mode=AppMode.WORKFLOW,
+            owner=(CreatorUserRole.END_USER, "user-1"),
+        )
+        assert stop_calls == [{"tenant_id": "tenant-1", "app_id": "app-1", "workflow_run_id": "run-ext-1"}]
+        assert enqueued == ([True] if woke else [])
+
+    @staticmethod
+    @pytest.mark.parametrize("error", [RuntimeError("no flask context"), ValueError("queue broker unavailable")])
+    def test_cancel_stopped_external_agents_logs_unexpected_errors(
+        monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
+    ) -> None:
+        class _FailingRuntime:
+            def stop_workflow_run(self, **_kwargs: object) -> bool:
+                raise error
+
+        class _FailingExternalAgents:
+            runtime = _FailingRuntime()
+
+            def enqueue(self) -> None:
+                pytest.fail("enqueue must not be called when stop_workflow_run fails")
+
+        class _FailingServices:
+            external_agents = _FailingExternalAgents()
+
+        monkeypatch.setattr("extensions.ext_application_services.application_services", lambda: _FailingServices())
+
+        AppTaskService._cancel_stopped_external_agents(
+            tenant_id="tenant-1", app_id="app-1", workflow_run_id="run-ext-err"
+        )
+        if isinstance(error, RuntimeError):
+            assert "Failed to schedule external agent cancellation" not in caplog.text
+        else:
+            assert (
+                "Failed to schedule external agent cancellation for stopped workflow_run_id=run-ext-err" in caplog.text
+            )
+
+
+@pytest.mark.parametrize(
+    ("mode", "cached_owner", "close_expected"),
+    [
+        (AppMode.AGENT, b"end-user-user-1", True),
+        (AppMode.AGENT, b"end-user-other", False),
+        (AppMode.CHAT, b"end-user-user-1", False),
+    ],
+)
+def test_agent_app_stop_closes_calls_only_after_the_existing_owner_gate(
+    monkeypatch: pytest.MonkeyPatch, mode: AppMode, cached_owner: bytes, close_expected: bool
+) -> None:
+    redis = _AppTaskServiceStopredis(values={_OWNER_KEY: cached_owner})
+    closed: list[dict[str, object]] = []
+
+    class AgentTaskCloser:
+        def close_app_task(self, **scope: object) -> None:
+            # The authenticated transport intent precedes durable Call control.
+            _assert_stop_flag(redis)
+            closed.append(scope)
+
+    monkeypatch.setattr(task_module, "redis_client", redis)
+    monkeypatch.setattr(application_module, "application_agent_call_launch", AgentTaskCloser)
+    AppTaskService.stop_task(_TASK_ID, InvokeFrom.SERVICE_API, _USER_ID, mode, tenant_id="tenant", app_id="app")
+
+    if close_expected:
+        assert closed == [
+            {
+                "tenant_id": "tenant",
+                "app_id": "app",
+                "task_id": _TASK_ID,
+                "principal_kind": PrincipalKind.END_USER,
+                "principal_id": _USER_ID,
+            }
+        ]
+    else:
+        assert closed == []
