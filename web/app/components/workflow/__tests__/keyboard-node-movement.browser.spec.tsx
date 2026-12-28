@@ -3,18 +3,16 @@ import { useState } from 'react'
 import ReactFlow, { Handle, Position, ReactFlowProvider, useStoreApi } from 'reactflow'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { WorkflowContext } from '../context'
-import { HooksStoreContext } from '../hooks-store/provider'
-import { createHooksStore, fullWorkflowAccessControl } from '../hooks-store/store'
+import {
+  createHooksStore,
+  fullWorkflowAccessControl,
+  HooksStoreContext,
+} from '../hooks-store/store'
 import { useNodeKeyboardInteractions } from '../hooks/use-node-keyboard-interactions'
-import { createWorkflowStore } from '../store/workflow'
+import { createWorkflowStore, WorkflowContext } from '../store/workflow'
 import 'reactflow/dist/style.css'
 import '../style.css'
 
-// boundary: draft sync ends in a network save.
-vi.mock('../hooks/use-nodes-sync-draft', () => ({
-  useNodesSyncDraft: () => ({ handleSyncWorkflowDraft: vi.fn() }),
-}))
 // boundary: collaboration broadcasts over a realtime connection.
 vi.mock('../collaboration/core/collaboration-manager', () => ({
   collaborationManager: {

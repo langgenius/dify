@@ -120,7 +120,16 @@ def test_anonymous_tool_preserves_response_and_dispatch_after_repository_session
 ) -> None:
     harness.set_role(role)
     daemon.provider = _tool_provider()
-    _options_response(daemon)
+    daemon.response_data = {
+        "options": [
+            {
+                "value": 101,
+                "label": {"en_US": "Branch 101"},
+                "icon": None,
+                "show_on": [{"variable": "mode", "value": "advanced"}],
+            }
+        ]
+    }
 
     response = Context().run(harness.call, "GET", url=f"{_url('GET')}&tenant_id={uuid4()}")
 
@@ -132,6 +141,7 @@ def test_anonymous_tool_preserves_response_and_dispatch_after_repository_session
                 "value": "101",
                 "label": dict.fromkeys(("en_US", "zh_Hans", "pt_BR", "ja_JP"), "Branch 101"),
                 "icon": None,
+                "show_on": [{"variable": "mode", "value": "advanced"}],
             }
         ]
     }
@@ -201,8 +211,22 @@ def test_dynamic_option_rejection_preserves_plugin_message(harness: _Harness, da
     response = Context().run(harness.call, "GET", url=_url("GET"))
 
     assert response.status_code == HTTPStatus.BAD_REQUEST
-    assert response.get_json()["code"] == "invalid_param"
+    assert response.get_json()["code"] == "plugin_error"
     assert response.get_json()["message"] == "plugin daemon: branch permission denied, code: 1"
+    assert [request.method for request in daemon.requests] == ["GET", "POST"]
+    assert all(not request.open_transactions for request in daemon.requests)
+
+
+def test_dynamic_option_internal_error_keeps_500_without_leaking_message(harness: _Harness, daemon: _Daemon) -> None:
+    daemon.provider = _tool_provider()
+    daemon.response_code = -500
+    daemon.response_message = "secret-token-leak"
+    daemon.response_data = None
+
+    response = Context().run(harness.call, "GET", url=_url("GET"))
+
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert "secret-token-leak" not in str(response.get_json())
     assert [request.method for request in daemon.requests] == ["GET", "POST"]
     assert all(not request.open_transactions for request in daemon.requests)
 

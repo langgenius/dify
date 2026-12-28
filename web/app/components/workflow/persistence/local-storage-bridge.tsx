@@ -1,19 +1,18 @@
 import { useEffect, useLayoutEffect } from 'react'
-import { useStore, useWorkflowStore } from '../store'
+import { useStorageValue } from '@/utils/storage'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import {
-  isControlMode,
-  isFiniteNumber,
-  useDebugPreviewPanelWidthValue,
-  useWorkflowNodePanelWidthValue,
-  useWorkflowOperationMode,
-  useWorkflowVariableInspectPanelHeightValue,
+  controlModeStorage,
+  nodePanelWidthStorage,
+  previewPanelWidthStorage,
+  variableInspectPanelHeightStorage,
 } from './local-storage-options'
 
 export const WorkflowLocalStorageBridge = () => {
-  const storedNodePanelWidth = useWorkflowNodePanelWidthValue()
-  const storedPreviewPanelWidth = useDebugPreviewPanelWidthValue()
-  const storedVariableInspectPanelHeight = useWorkflowVariableInspectPanelHeightValue()
-  const [storedControlMode, setControlModeStorage] = useWorkflowOperationMode()
+  const storedNodePanelWidth = useStorageValue(nodePanelWidthStorage)
+  const storedPreviewPanelWidth = useStorageValue(previewPanelWidthStorage)
+  const storedVariableInspectPanelHeight = useStorageValue(variableInspectPanelHeightStorage)
+  const storedControlMode = useStorageValue(controlModeStorage)
 
   const workflowStore = useWorkflowStore()
   const setNodePanelWidth = useStore((state) => state.setNodePanelWidth)
@@ -23,23 +22,23 @@ export const WorkflowLocalStorageBridge = () => {
   const setControlMode = useStore((state) => state.setControlMode)
 
   useLayoutEffect(() => {
-    if (!isFiniteNumber(storedNodePanelWidth)) return
+    if (storedNodePanelWidth === null) return
 
     setNodePanelWidth(storedNodePanelWidth)
     setPanelWidth(storedNodePanelWidth)
   }, [setNodePanelWidth, setPanelWidth, storedNodePanelWidth])
 
   useLayoutEffect(() => {
-    if (isFiniteNumber(storedPreviewPanelWidth)) setPreviewPanelWidth(storedPreviewPanelWidth)
+    if (storedPreviewPanelWidth !== null) setPreviewPanelWidth(storedPreviewPanelWidth)
   }, [setPreviewPanelWidth, storedPreviewPanelWidth])
 
   useLayoutEffect(() => {
-    if (isFiniteNumber(storedVariableInspectPanelHeight))
+    if (storedVariableInspectPanelHeight !== null)
       setVariableInspectPanelHeight(storedVariableInspectPanelHeight)
   }, [setVariableInspectPanelHeight, storedVariableInspectPanelHeight])
 
   useLayoutEffect(() => {
-    if (isControlMode(storedControlMode)) setControlMode(storedControlMode)
+    if (storedControlMode) setControlMode(storedControlMode)
   }, [setControlMode, storedControlMode])
 
   useEffect(() => {
@@ -48,10 +47,10 @@ export const WorkflowLocalStorageBridge = () => {
     return workflowStore.subscribe((state) => {
       if (state.controlMode !== previousControlMode) {
         previousControlMode = state.controlMode
-        setControlModeStorage(state.controlMode)
+        controlModeStorage.set(state.controlMode)
       }
     })
-  }, [setControlModeStorage, workflowStore])
+  }, [workflowStore])
 
   return null
 }

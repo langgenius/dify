@@ -1,7 +1,7 @@
 import type { ConversationVariable } from '@/app/components/workflow/types'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { useState } from 'react'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { ChatVarType } from '../../type'
 import VariableModalTrigger from '../variable-modal-trigger'
@@ -25,7 +25,7 @@ describe('VariableModalTrigger', () => {
     const onClose = vi.fn()
     const onSave = vi.fn()
     const Harness = () => {
-      const [open, setOpen] = React.useState(false)
+      const [open, setOpen] = useState(false)
       return (
         <VariableModalTrigger
           open={open}
@@ -72,7 +72,7 @@ describe('VariableModalTrigger', () => {
     const onClose = vi.fn()
 
     const TriggerHarness = () => {
-      const [open, setOpen] = React.useState(true)
+      const [open, setOpen] = useState(true)
 
       return (
         <VariableModalTrigger

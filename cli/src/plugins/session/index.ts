@@ -22,6 +22,8 @@ const LOGIN_SCHEMA = z.object({
     .default(null),
   workspace_id: z.string().nullable().default(null),
   insecure: z.boolean().default(false),
+  // The config dir's installation id at login; null for a login saved before device ids.
+  device_id: z.string().nullable().default(null),
 })
 
 type LoginDoc = z.infer<typeof LOGIN_SCHEMA>
@@ -33,6 +35,7 @@ export type Login = Readonly<{
   workspaceId: string | null
   tokenStorage: StorageMode
   insecure: boolean
+  deviceId: string | null
 }>
 
 export type SessionService = {
@@ -52,6 +55,7 @@ function loginToDoc(login: Login): LoginDoc {
     workspace_id: login.workspaceId,
     token_storage: login.tokenStorage,
     insecure: login.insecure,
+    device_id: login.deviceId,
   }
 }
 
@@ -63,6 +67,7 @@ function docToLogin(doc: LoginDoc): Login {
     workspaceId: doc.workspace_id,
     tokenStorage: doc.token_storage,
     insecure: doc.insecure,
+    deviceId: doc.device_id,
   }
 }
 
@@ -87,6 +92,7 @@ export const session = definePlugin({
           workspaceId: envWorkspaceId ?? null,
           tokenStorage: 'file',
           insecure: false,
+          deviceId: null,
         }
       : null
 

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync } from 'jotai'
 import { useEffect, useRef } from 'react'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { taskIsActive } from '../model'
 import { DOCUMENT_FILTERS } from '../query-state'
 import { taskPermissionDeniedAtom } from '../state/queries'
@@ -39,13 +40,12 @@ export function useDocumentStatusRefresh({
     if (!changed || permissionDenied || taskPermissionDenied) return
 
     // Invalidate inactive filters too, while leaving unfiltered/search-only lists alone.
-    void Promise.allSettled(
+    void invalidateQueryKeys(
+      queryClient,
       DOCUMENT_FILTERS.filter((status) => status !== 'all').map((status) =>
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key({
-            type: 'infinite',
-            input: { params: { control_space_id: knowledgeSpaceId }, query: { status } },
-          }),
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key({
+          type: 'infinite',
+          input: { params: { control_space_id: knowledgeSpaceId }, query: { status } },
         }),
       ),
     )
