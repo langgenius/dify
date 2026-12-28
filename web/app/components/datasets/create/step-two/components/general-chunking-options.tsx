@@ -1,5 +1,3 @@
-'use client'
-
 import type { PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
 import type { MouseEventHandler } from 'react'
 import type { SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
@@ -107,7 +105,7 @@ export const GeneralChunkingOptions = ({
         <img
           width={20}
           height={20}
-          src={SettingCog.src}
+          src={SettingCog}
           alt={t(($) => $['stepTwo.general'], { ns: 'datasetCreation' })}
         />
       }

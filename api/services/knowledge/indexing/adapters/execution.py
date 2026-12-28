@@ -371,11 +371,7 @@ class IndexingExecutionAdapter:
                 )
                 vector = Vector(dataset, session=None, vector_type=vector_type)
                 if document.doc_form == IndexStructureType.PARENT_CHILD_INDEX:
-                    child_documents = [
-                        Document.model_validate(child.model_dump())
-                        for chunk in chunks
-                        for child in chunk.children or []
-                    ]
+                    child_documents = [child.to_document() for chunk in chunks for child in chunk.children or []]
                     if child_documents:
                         vector.create(child_documents)
                 else:

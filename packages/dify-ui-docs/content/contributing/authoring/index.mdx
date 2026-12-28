@@ -67,6 +67,8 @@ Document every prop the package declares, or whose upstream default it changes, 
 
 Place each page at `content/<section>/<slug>/index.mdx`. Set its title and description in frontmatter and list its slug in the section’s `meta.json` in sidebar order. The root `content/meta.json` determines section order. Use absolute site paths for links.
 
+Every sentence helps the reader choose, states something the reader must do, or describes what the user experiences. Leave out how the component is built: rendered elements, internal CSS variables and pixel values belong on the page only when the reader has to act on them, next to the example that needs them. State a rule once per page, and let related components link to the page that owns a shared rule.
+
 ## Documentation demos
 
 Give every visible text-entry control a placeholder that hints at the expected format or offers a Dify-specific example, even when it starts with a value; never repeat or stand in for the label. Start free-text examples with "e.g."; show formatted values such as URLs and email addresses as the pattern itself. The hero demo of a text-entry component shows its empty state with the placeholder visible unless an initial value is essential to what it demonstrates. Omit placeholders only for hidden inputs, controls whose disabled empty state is intentional, and number fields where a hint adds nothing.

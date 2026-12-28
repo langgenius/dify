@@ -72,7 +72,7 @@ class ProviderUrlValidationData(BaseModel):
     """Data required for URL validation, extracted from database to perform network operations outside of session"""
 
     current_server_url_hash: str
-    headers: dict[str, str]
+    masked_headers: dict[str, str]
     timeout: float | None
     sse_read_timeout: float | None
 
@@ -313,6 +313,7 @@ class MCPToolManageService:
             mcp_provider.server_identifier = server_identifier
 
             # Update server URL if changed
+            server_url_changed = server_url_hash is not None and server_url_hash != mcp_provider.server_url_hash
             if encrypted_server_url and server_url_hash:
                 mcp_provider.server_url = encrypted_server_url
                 mcp_provider.server_url_hash = server_url_hash
@@ -327,7 +328,9 @@ class MCPToolManageService:
 
             # Update headers if provided
             if headers is not None:
-                mcp_provider.encrypted_headers = self._process_headers(headers, mcp_provider, tenant_id)
+                mcp_provider.encrypted_headers = self._process_headers(
+                    headers, mcp_provider, tenant_id, server_url_changed=server_url_changed
+                )
 
             # Update credentials if provided
             if authentication and authentication.client_id:
@@ -644,7 +647,7 @@ class MCPToolManageService:
         provider_entity = provider.to_entity()
         return ProviderUrlValidationData(
             current_server_url_hash=provider.server_url_hash,
-            headers=provider_entity.headers,
+            masked_headers=provider_entity.masked_headers(),
             timeout=provider_entity.timeout,
             sse_read_timeout=provider_entity.sse_read_timeout,
         )
@@ -654,6 +657,7 @@ class MCPToolManageService:
         *,
         tenant_id: str,
         new_server_url: str,
+        headers: Mapping[str, str],
         validation_data: ProviderUrlValidationData,
     ) -> ServerUrlValidationResult:
         """
@@ -664,10 +668,15 @@ class MCPToolManageService:
         Args:
             tenant_id: Tenant ID for encryption
             new_server_url: The new server URL to validate
+            headers: The headers sent with the new URL; the new server is tested with exactly these
             validation_data: Provider data obtained from get_provider_for_url_validation
 
         Returns:
             ServerUrlValidationResult: Validation result with connection status and tools if successful
+
+        Raises:
+            ValueError: the URL is not valid, the new server refuses the connection, or the URL changes while a
+                header still holds its masked value, which would hand the saved secret to the new server
         """
         # Handle hidden/unchanged URL
         if UNCHANGED_SERVER_URL_PLACEHOLDER in new_server_url:
@@ -691,10 +700,16 @@ class MCPToolManageService:
                 server_url_hash=new_server_url_hash,
             )
 
+        still_masked = [
+            name for name, value in headers.items() if value and value == validation_data.masked_headers.get(name)
+        ]
+        if still_masked:
+            raise ValueError(f"The server URL changed, so enter these headers again: {', '.join(still_masked)}")
+
         # Perform network validation - this is the expensive operation that should be outside session
         reconnect_result = MCPToolManageService._reconnect_with_url(
             server_url=new_server_url,
-            headers=validation_data.headers,
+            headers=dict(headers),
             timeout=validation_data.timeout,
             sse_read_timeout=validation_data.sse_read_timeout,
         )
@@ -806,10 +821,18 @@ class MCPToolManageService:
             if value is not None:
                 setattr(mcp_provider, field, value)
 
-    def _process_headers(self, headers: dict[str, str], mcp_provider: MCPToolProvider, tenant_id: str) -> str | None:
-        """Process headers update, handling empty dict to clear headers."""
+    def _process_headers(
+        self, headers: dict[str, str], mcp_provider: MCPToolProvider, tenant_id: str, *, server_url_changed: bool
+    ) -> str | None:
+        """Process headers update, handling empty dict to clear headers.
+
+        A masked value keeps the saved one only while the URL stays the same: a saved secret never follows the
+        provider to a new server.
+        """
         if not headers:
             return None
+        if server_url_changed:
+            return self._prepare_encrypted_dict(headers, tenant_id)
 
         # Merge with existing headers to preserve masked values
         final_headers = self._merge_headers_with_masked(incoming_headers=headers, mcp_provider=mcp_provider)

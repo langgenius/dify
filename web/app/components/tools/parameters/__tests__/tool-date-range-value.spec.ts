@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { parseToolDateRangeValue, stringifyToolDateRangeValue } from '../tool-date-range-value'
 
 it('round-trips the tool parameter JSON contract and clears empty ranges', () => {

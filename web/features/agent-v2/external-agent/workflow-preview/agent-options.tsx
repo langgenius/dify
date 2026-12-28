@@ -1,10 +1,10 @@
 import type { ExternalAgentAssetResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { WorkflowAgentSelectorSkeleton } from '@/app/components/workflow/block-selector/workflow-agent-selector-skeleton'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
 import { toExternalAgentListItem } from '../model'
@@ -44,7 +44,7 @@ export function ExternalAgentOptions({
     }),
   )
   if (agents.isPending || workspaceLoading)
-    return showInitialLoading ? <WorkflowAgentSelectorSkeleton /> : null
+    return showInitialLoading ? <ExternalAgentOptionsSkeleton /> : null
   if (!agents.data)
     return showError ? (
       <p role="status" className="p-3 system-xs-regular text-text-tertiary">
@@ -105,5 +105,20 @@ export function ExternalAgentOptions({
         </p>
       )}
     </>
+  )
+}
+
+function ExternalAgentOptionsSkeleton() {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div role="status" aria-label={t(($) => $.loading)}>
+      {[1, 2, 3, 4].map((row) => (
+        <div key={row} className="flex h-8 w-full items-center gap-2 ps-3 pe-2">
+          <Skeleton className="size-6 rounded-full" />
+          <SkeletonText className="w-32 system-sm-medium" />
+        </div>
+      ))}
+    </div>
   )
 }

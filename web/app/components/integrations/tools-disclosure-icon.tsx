@@ -1,5 +1,3 @@
-'use client'
-
 export function ToolsDisclosureIcon({ className }: { className?: string }) {
   return (
     <svg

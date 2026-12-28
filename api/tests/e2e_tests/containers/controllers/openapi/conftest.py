@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from unittest.mock import patch
 
 import pytest
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
+from controllers.openapi.auth.data import AuthContext, reset_auth_ctx, set_auth_ctx
 from controllers.openapi.auth.loaders import PathParam, load_app
 from controllers.openapi.auth.requirements import Requirement, ResolveCaller
 from controllers.openapi.auth.subjects import subject_from_auth
@@ -87,6 +88,16 @@ def _account_auth(
         token_type=TokenType.OAUTH_ACCOUNT,
         expires_at=None,
     )
+
+
+@contextmanager
+def signed_in(account: Account) -> Generator[None]:
+    """Publish the identity the auth pipeline would, for a handler called directly."""
+    reset_token = set_auth_ctx(_account_auth(account))
+    try:
+        yield
+    finally:
+        reset_auth_ctx(reset_token)
 
 
 def context_for(

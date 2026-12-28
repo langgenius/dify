@@ -1,9 +1,8 @@
-'use client'
 import type { VariantProps } from 'class-variance-authority'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { cva } from 'class-variance-authority'
-import { memo, useCallback, useId } from 'react'
+import { memo, useId } from 'react'
 
 const variants = cva([], {
   variants: {
@@ -39,10 +38,10 @@ const OptionCard = ({
 }: Props) => {
   const titleId = useId()
 
-  const handleSelect = useCallback(() => {
+  const handleSelect = () => {
     if (selected || disabled) return
     onSelect()
-  }, [onSelect, selected, disabled])
+  }
 
   return (
     <div

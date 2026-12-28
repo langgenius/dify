@@ -7,17 +7,10 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import List from '..'
 import Header from '../../header'
 
-vi.mock('@/next/link', () => ({
-  default: ({
-    children,
-    replace: _replace,
-    ...props
-  }: React.ComponentProps<'a'> & { replace?: boolean }) => <a {...props}>{children}</a>,
-}))
 const original = {
   id: 'template-1',
   name: 'Legal documents',

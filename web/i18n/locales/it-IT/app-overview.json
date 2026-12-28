@@ -71,7 +71,7 @@
   "overview.appInfo.settings.more.inputPlaceholderPlaceholder": "Parla con il bot",
   "overview.appInfo.settings.more.inputPlaceholderTip": "Personalizza il testo segnaposto del campo di input della chat. Lascia vuoto per usare il valore predefinito.",
   "overview.appInfo.settings.more.inputPlaceholderTooltip": "Esegui l'upgrade per personalizzare il segnaposto",
-  "overview.appInfo.settings.more.privacyPolicy": "Privacy Policy",
+  "overview.appInfo.settings.more.privacyPolicy": "Informativa sulla privacy",
   "overview.appInfo.settings.more.privacyPolicyPlaceholder": "Inserisci il link alla privacy policy",
   "overview.appInfo.settings.more.privacyPolicyTip": "Aiuta i visitatori a capire i dati raccolti dall'applicazione, vedi la <privacyPolicyLink>Privacy Policy</privacyPolicyLink> di Dify.",
   "overview.appInfo.settings.multiEnvironmentNotice": "Le impostazioni dell'app web si applicano a tutti gli ambienti.",

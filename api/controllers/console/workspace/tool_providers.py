@@ -1512,6 +1512,7 @@ class ToolProviderMCPApi(Resource):
         validation_result = MCPToolManageService.validate_server_url_standalone(
             tenant_id=current_tenant_id,
             new_server_url=req_data.server_url,
+            headers=req_data.headers or {},
             validation_data=validation_data,
         )
 

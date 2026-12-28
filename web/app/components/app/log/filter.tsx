@@ -1,4 +1,3 @@
-'use client'
 import type { LogExportIdentityLabel } from '@dify/contracts/api/console/apps/types.gen'
 import type { LogFilterOptions, QueryParam } from './log-filters'
 import { useTranslation } from 'react-i18next'

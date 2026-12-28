@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from functools import cache
 from typing import Unpack, override
 from uuid import uuid4
 
@@ -18,6 +19,7 @@ from graphon.graph import Graph
 from graphon.runtime import RuntimeState
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent_call import AgentCall, AgentCallParentRun
 from models.base import TypeBase
 from models.enums import ConversationFromSource, CreatorUserRole, WorkflowRunTriggeredFrom
 from models.external_agent import (
@@ -30,7 +32,7 @@ from models.external_agent import (
     ExternalWorkflowBudget,
 )
 from models.external_agent_trace import ExternalAgentDataTombstone, ExternalAgentTraceUsageSummary
-from models.model import App, AppMode, Conversation, EndUser
+from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import (
     Workflow,
     WorkflowDraftVariable,
@@ -130,27 +132,48 @@ def uid() -> str:
     return str(uuid4())
 
 
+_DOMAIN_MODELS = (
+    Account,
+    App,
+    EndUser,
+    Tenant,
+    TenantAccountJoin,
+    Agent,
+    ExternalAgentHead,
+    ExternalAgentConnectionRevision,
+    ExternalAgentCommand,
+    ExternalAgentContextSlot,
+    ExternalAgentFileLease,
+    ExternalAgentInvocation,
+    ExternalWorkflowBudget,
+    ExternalAgentDataTombstone,
+    ExternalAgentTraceUsageSummary,
+    AgentCall,
+    AgentCallParentRun,
+    Message,
+    Workflow,
+    WorkflowRun,
+    WorkflowNodeExecutionModel,
+    WorkflowPause,
+    Conversation,
+    WorkflowAgentNodeBinding,
+    WorkflowNodeExecutionOffload,
+    WorkflowDraftVariable,
+    WorkflowDraftVariableFile,
+)
+_DOMAIN_TABLES = tuple(TypeBase.metadata.tables[model.__tablename__] for model in _DOMAIN_MODELS)
+
+
+@cache
+def _get_runtime_engine() -> Engine:
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    TypeBase.metadata.create_all(engine, tables=list(_DOMAIN_TABLES))
+    return engine
+
+
 @pytest.fixture
 def domain() -> Iterator[Domain]:
-    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-    models = (
-        Account,
-        App,
-        EndUser,
-        Tenant,
-        TenantAccountJoin,
-        Agent,
-        ExternalAgentHead,
-        ExternalAgentConnectionRevision,
-        ExternalAgentCommand,
-        ExternalAgentContextSlot,
-        ExternalAgentFileLease,
-        ExternalAgentInvocation,
-        ExternalWorkflowBudget,
-        ExternalAgentDataTombstone,
-        ExternalAgentTraceUsageSummary,
-    )
-    TypeBase.metadata.create_all(engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in models])
+    engine = _get_runtime_engine()
     sessions = sessionmaker(engine, expire_on_commit=False)
     with sessions.begin() as session:
         tenant, account = Tenant(name="workspace"), Account(name="owner", email="runtime@example.com")
@@ -188,8 +211,18 @@ def domain() -> Iterator[Domain]:
         session.add(
             ExternalAgentHead(agent_id=agent.id, tenant_id=tenant.id, active_connection_revision_id=revision.id)
         )
-    yield ExternalRuntimeRepository(sessions, RuntimeSettings()), sessions, scope, agent.id, revision.id
-    engine.dispose()
+    try:
+        yield ExternalRuntimeRepository(sessions, RuntimeSettings()), sessions, scope, agent.id, revision.id
+    finally:
+        with engine.begin() as conn:
+            table_names = [
+                row[0]
+                for row in conn.exec_driver_sql(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                )
+            ]
+            for name in reversed(table_names):
+                conn.exec_driver_sql(f'DELETE FROM "{name}"')
 
 
 def draft(agent_id: str, **changes: Unpack[DraftChanges]) -> InvocationDraft:
@@ -1361,21 +1394,6 @@ def test_explicit_cancel_reapplies_after_a_real_concurrent_state_cas(domain: Dom
 @pytest.fixture
 def workflow_domain(domain: Domain) -> WorkflowDomain:
     repo, sessions, scope, agent, revision = domain
-    TypeBase.metadata.create_all(
-        bound_engine(sessions),
-        tables=[
-            TypeBase.metadata.tables[model.__tablename__]
-            for model in (
-                App,
-                Workflow,
-                WorkflowRun,
-                WorkflowNodeExecutionModel,
-                WorkflowPause,
-                Conversation,
-                WorkflowAgentNodeBinding,
-            )
-        ],
-    )
     app_id, workflow_id, run_id, execution_id = uid(), uid(), uid(), uid()
     from services.external_agents.workflow_runtime import ExternalNodeJob
 
@@ -1609,9 +1627,6 @@ def test_external_result_consumption_mirrors_exact_caller_before_async_history_a
 
     domain, identity, workflow_id, _ = workflow_domain
     _, sessions, scope, *_ = domain
-    TypeBase.metadata.create_all(
-        bound_engine(sessions), tables=[TypeBase.metadata.tables[WorkflowNodeExecutionOffload.__tablename__]]
-    )
     with sessions() as session:
         account = stored(session, Account, scope.initiator_id)
 
@@ -1886,17 +1901,6 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
 
     domain, identity, workflow_id, job = workflow_domain
     repo, sessions, scope, agent, _ = domain
-    TypeBase.metadata.create_all(
-        bound_engine(sessions),
-        tables=[
-            TypeBase.metadata.tables[model.__tablename__]
-            for model in (
-                WorkflowDraftVariable,
-                WorkflowDraftVariableFile,
-                WorkflowNodeExecutionOffload,
-            )
-        ],
-    )
     scope = replace(scope, origin=ExternalOrigin.NODE_DEBUG)
     caller_pk = uid() if distinct_caller_pk else identity.execution_id
     with sessions.begin() as session:
@@ -3131,3 +3135,28 @@ def test_real_sql_query_leases_enforce_workspace_and_endpoint_caps(domain: Domai
     repo.complete_command(third)
     assert gateway.reads == 0
     assert len(gateway.sent) == 4
+
+
+def test_close_unavailable_executions_ignores_agent_call_origin_and_keeps_parent_workflow_running(
+    workflow_domain: WorkflowDomain,
+) -> None:
+    """1s Beat sweep must not close origin=agent_call invocations or force-fail active parent WorkflowRuns."""
+    domain, identity, _, _ = workflow_domain
+    repo, sessions, scope, agent, _ = domain
+    runtime, clock, *_ = service(domain, RemoteAgent())
+    value = runtime.start(scope, draft(agent, identity=identity))
+    command(domain, runtime, clock, "dispatch")
+    with sessions.begin() as session:
+        row = session.get_one(ExternalAgentInvocation, value.id)
+        assert identity.workflow_run_id is not None
+        assert row.workflow_run_id == identity.workflow_run_id
+        row.origin = ExternalOrigin.AGENT_CALL
+        row.local_state = LocalState.WAITING
+        row.logical_deadline = (clock.value - timedelta(seconds=10)).replace(tzinfo=None)
+    closed = repo.close_unavailable_executions(now=clock.value, limit=100)
+    assert closed == 0
+    with sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, value.id)
+        assert row.local_state == LocalState.WAITING
+        parent = session.get_one(WorkflowRun, identity.workflow_run_id)
+        assert parent.status == WorkflowExecutionStatus.RUNNING

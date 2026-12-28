@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { NotionPage } from '@/models/common'
 import type { CrawlResultItem, CustomFile } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'

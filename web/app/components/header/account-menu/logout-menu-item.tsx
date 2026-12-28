@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps } from 'react'
 import { MenuItem } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'

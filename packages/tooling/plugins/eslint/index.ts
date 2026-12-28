@@ -10,6 +10,7 @@ import noExtraKeys from './rules/no-extra-keys.ts'
 import noFileWideDisable from './rules/no-file-wide-disable.ts'
 import noFocusOutlineTransition from './rules/no-focus-outline-transition.ts'
 import noFocusRing from './rules/no-focus-ring.ts'
+import noHandwrittenSkeleton from './rules/no-handwritten-skeleton.ts'
 import noManualQueryKeyConcat from './rules/no-manual-query-key-concat.ts'
 import noModuleScopeClock from './rules/no-module-scope-clock.ts'
 import noMutationPolicyBypass from './rules/no-mutation-policy-bypass.ts'
@@ -19,6 +20,7 @@ import noRawReactflowGraphWrite from './rules/no-raw-reactflow-graph-write.ts'
 import noRedundantCursorPointer from './rules/no-redundant-cursor-pointer.ts'
 import noRestrictedDisable from './rules/no-restricted-disable.ts'
 import noTestImportsInProd from './rules/no-test-imports-in-prod.ts'
+import noUseClient from './rules/no-use-client.ts'
 import preferFieldset from './rules/prefer-fieldset.ts'
 import preferInvalidateQueryKeys from './rules/prefer-invalidate-query-keys.ts'
 import preferKeepPreviousDataForKey from './rules/prefer-keep-previous-data-for-key.ts'
@@ -47,6 +49,7 @@ const plugin: ESLint.Plugin = {
     'no-file-wide-disable': noFileWideDisable,
     'no-focus-outline-transition': noFocusOutlineTransition,
     'no-focus-ring': noFocusRing,
+    'no-handwritten-skeleton': noHandwrittenSkeleton,
     'no-manual-query-key-concat': noManualQueryKeyConcat,
     'no-module-scope-clock': noModuleScopeClock,
     'no-mutation-policy-bypass': noMutationPolicyBypass,
@@ -56,6 +59,7 @@ const plugin: ESLint.Plugin = {
     'no-redundant-cursor-pointer': noRedundantCursorPointer,
     'no-restricted-disable': noRestrictedDisable,
     'no-test-imports-in-prod': noTestImportsInProd,
+    'no-use-client': noUseClient,
     'prefer-fieldset': preferFieldset,
     'prefer-invalidate-query-keys': preferInvalidateQueryKeys,
     'prefer-keep-previous-data-for-key': preferKeepPreviousDataForKey,
