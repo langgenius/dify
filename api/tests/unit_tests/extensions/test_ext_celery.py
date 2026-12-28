@@ -18,8 +18,17 @@ from celery.contrib.testing.app import TestApp, setup_default_app
 from celery.exceptions import Retry
 from kombu.message import Message
 from kombu.simple import SimpleQueue
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 
 from configs.feature import CeleryScheduleTasksConfig, LoggingConfig
+from core.logging.context import (
+    LoggingContext,
+    clear_request_context,
+    get_logging_context,
+    set_identity_context,
+    task_logging_context,
+    workflow_logging_context,
+)
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions import ext_celery
@@ -36,6 +45,60 @@ from tests.helpers.unit.config_override import apply_config_overrides, config_ov
 from tests.helpers.unit.worker_bootstrap import preserve_worker_bootstrap_state
 
 """Tests for Celery SSL configuration."""
+
+
+def test_task_correlation_and_worker_reuse_after_failure_and_success() -> None:
+    clear_request_context()
+    tracer = TracerProvider().get_tracer(__name__)
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(CELERY_BROKER_URL="memory://", CELERY_BACKEND="disabled", DISABLE_TELEMETRY=True),
+        init_app(DifyApp(__name__)) as app,
+    ):
+        entered: list[LoggingContext] = []
+
+        @app.task(name="test.correlation", shared=False)
+        def execute(tenant: str) -> None:
+            entered.append(get_logging_context())
+            set_identity_context(
+                tenant_id=tenant, user_id=f"user-{tenant}", user_type="account", app_id=f"app-{tenant}"
+            )
+            with workflow_logging_context(tenant_id=tenant, app_id=f"app-{tenant}", workflow_run_id=f"run-{tenant}"):
+                assert get_logging_context().workflow_run_id == f"run-{tenant}"
+                if tenant == "a":
+                    raise ValueError("first task failed")
+
+        with (
+            app.connection_for_write() as connection,
+            SimpleQueue(connection, "correlation-test") as inbox,
+            task_logging_context("req-a"),
+        ):
+            set_identity_context(tenant_id="publisher", app_id="publisher-app")
+            execute.apply_async(args=("a",), queue="correlation-test")
+            delivery = inbox.get(block=False)
+            assert delivery.headers["X-Request-ID"] == "req-a"
+            assert "publisher" not in str(delivery.headers)
+            delivery.ack()
+
+        with tracer.start_as_current_span("first") as first, pytest.raises(ValueError, match="first task failed"):
+            execute.apply(args=("a",), headers=delivery.headers, throw=True)
+        assert isinstance(first, ReadableSpan)
+        assert first.attributes is not None
+        assert first.attributes["dify.request_id"] == "req-a"
+        assert get_logging_context() == LoggingContext()
+        with tracer.start_as_current_span("second") as second:
+            execute.apply(args=("b",), headers={"X-Request-ID": "req-b"}, throw=True)
+        assert isinstance(second, ReadableSpan)
+        assert second.attributes is not None
+        assert second.attributes["dify.request_id"] == "req-b"
+        assert entered == [LoggingContext(request_id="req-a"), LoggingContext(request_id="req-b")]
+        assert get_logging_context() == LoggingContext()
+
+        with task_logging_context("outer"):
+            execute.apply(args=("c",), headers={"X-Request-ID": "rejected value"}, throw=True)
+            assert entered[-1] == LoggingContext()
+            assert get_logging_context() == LoggingContext(request_id="outer")
+        assert get_logging_context() == LoggingContext()
 
 
 class _CeleryTaskAnnotation(TypedDict, total=False):

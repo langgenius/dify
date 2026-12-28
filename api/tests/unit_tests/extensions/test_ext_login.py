@@ -5,10 +5,11 @@ from unittest import mock
 
 import pytest
 from flask import Flask, Response, request
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from sqlalchemy.orm import Session
 
 from constants import COOKIE_NAME_ACCESS_TOKEN
-from core.logging.context import clear_request_context, get_identity_context
+from core.logging.context import clear_request_context, get_identity_context, get_logging_context, start_http_request
 from extensions import ext_login
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import unauthorized_handler
@@ -43,22 +44,33 @@ def test_on_user_logged_in_sets_account_logging_identity() -> None:
     account._current_tenant.id = "tenant-id"
     clear_request_context()
 
-    ext_login.on_user_logged_in(None, account)
+    start_http_request("console-id")
+    with TracerProvider().get_tracer(__name__).start_as_current_span("console") as span:
+        ext_login.on_user_logged_in(None, account)
 
     assert get_identity_context() == ("tenant-id", "account-id", "account")
+    assert isinstance(span, ReadableSpan)
+    assert span.attributes is not None
+    assert span.attributes["dify.tenant_id"] == "tenant-id"
+    assert span.attributes["dify.user_type"] == "account"
+    assert span.attributes["dify.user_id"] == "account-id"
+    assert span.attributes["dify.request_id"] == "console-id"
+    assert "dify.app_id" not in span.attributes
 
 
 def test_on_user_logged_in_sets_end_user_logging_identity() -> None:
     end_user = ext_login.EndUser(
         id="end-user-id",
         tenant_id="tenant-id",
+        app_id="app-id",
         type=EndUserType.BROWSER,
     )
     clear_request_context()
 
     ext_login.on_user_logged_in(None, end_user)
 
-    assert get_identity_context() == ("tenant-id", "end-user-id", "browser")
+    assert get_identity_context() == ("tenant-id", "end-user-id", "enduser")
+    assert get_logging_context().app_id == "app-id"
 
 
 def test_on_user_logged_in_does_not_break_auth_when_identity_is_unavailable(caplog: pytest.LogCaptureFixture) -> None:

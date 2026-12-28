@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from celery import Celery, Task
 from celery.schedules import crontab
-from celery.signals import beat_init
+from celery.signals import beat_init, before_task_publish
 from typing_extensions import TypedDict
 
 from configs import dify_config
@@ -95,6 +95,16 @@ def _enqueue_initial_community_telemetry_heartbeat(sender: Any, **_: Any) -> Non
 
 
 beat_init.connect(_enqueue_initial_community_telemetry_heartbeat, weak=False)
+
+
+@before_task_publish.connect(weak=False)
+def _propagate_request_id(headers: dict[str, object] | None = None, **_: object) -> None:
+    """Forward only the validated correlation ID to downstream tasks, including retries."""
+    from core.logging.context import get_request_id
+
+    request_id = get_request_id()
+    if headers is not None and request_id:
+        headers["X-Request-ID"] = request_id
 
 
 def get_celery_ssl_options() -> CelerySSLOptionsDict | None:
@@ -196,11 +206,13 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
 
     class FlaskTask(Task):
         def __call__(self, *args: object, **kwargs: object) -> object:
-            from core.logging.context import init_request_context
+            """Run each task with fresh logging state and unwind it even if Flask teardown fails."""
+            from core.logging.context import task_logging_context
+            from extensions.otel.instrumentation import set_correlation_span_attributes
 
-            with app.app_context():
-                # Initialize logging context for this task (similar to before_request in Flask)
-                init_request_context()
+            headers = self.request.headers or {}
+            with task_logging_context(headers.get("X-Request-ID") or headers.get("request_id")), app.app_context():
+                set_correlation_span_attributes()
                 return self.run(*args, **kwargs)
 
     broker_transport_options = get_celery_broker_transport_options()

@@ -6,16 +6,22 @@ Test objectives:
 2. Verify span attribute mapping correctness
 """
 
+from dataclasses import dataclass
 from unittest.mock import MagicMock
 
+import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 from sqlalchemy import Engine
 
+from core.app.app_config.entities import WorkflowUIBasedAppConfig
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.logging.context import get_logging_context, task_logging_context
 from extensions.otel.decorators.handlers.workflow_app_runner_handler import WorkflowAppRunnerHandler
 from extensions.otel.semconv import DifySpanAttributes, GenAIAttributes
+from models.model import AppMode
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.services.test_workflow_run_agg import make_workflow_runner
@@ -36,8 +42,55 @@ def test_service_driver_emits_workflow_span(sqlite_engine: Engine) -> None:
         assert attributes[DifySpanAttributes.WORKFLOW_ID] == runner.application_generate_entity.app_config.workflow_id
         assert attributes[DifySpanAttributes.APP_ID] == runner.application_generate_entity.app_config.app_id
         assert attributes[GenAIAttributes.USER_ID] == runner.application_generate_entity.user_id
+        assert (
+            attributes[DifySpanAttributes.WORKFLOW_RUN_ID] == runner.application_generate_entity.workflow_execution_id
+        )
     finally:
         provider.shutdown()
+
+
+def test_chat_runner_scope_unwinds_on_error(
+    tracer_provider_with_memory_exporter: TracerProvider, memory_span_exporter: InMemorySpanExporter
+) -> None:
+    @dataclass
+    class ChatRunner:
+        application_generate_entity: AdvancedChatAppGenerateEntity
+
+    runner = ChatRunner(
+        AdvancedChatAppGenerateEntity(
+            app_config=WorkflowUIBasedAppConfig(
+                tenant_id="tenant", app_id="app", app_mode=AppMode.ADVANCED_CHAT, workflow_id="workflow"
+            ),
+            task_id="task",
+            inputs={},
+            files=[],
+            stream=True,
+            query="",
+            user_id="user",
+            invoke_from=InvokeFrom.WEB_APP,
+            workflow_run_id="run",
+        )
+    )
+
+    def fail(runner: ChatRunner) -> None:
+        ctx = get_logging_context()
+        assert ctx.attributes() == {"request_id": "request", "app_id": "app", "workflow_run_id": "run"}
+        assert ctx.identity.tenant_id == "tenant"
+        raise ValueError("workflow failed")
+
+    with task_logging_context("request"):
+        tracer = tracer_provider_with_memory_exporter.get_tracer(__name__)
+        with pytest.raises(ValueError, match="workflow failed"):
+            WorkflowAppRunnerHandler().wrapper(tracer, fail, runner)
+        assert get_logging_context().attributes() == {"request_id": "request"}
+    (span,) = memory_span_exporter.get_finished_spans()
+    assert span.status.status_code == StatusCode.ERROR
+    assert span.attributes is not None
+    assert span.attributes["dify.request_id"] == "request"
+    assert span.attributes["dify.workflow_run_id"] == "run"
+    assert span.attributes["dify.app_id"] == "app"
+    assert span.attributes["dify.tenant_id"] == "tenant"
+    assert "unknown" not in span.attributes.values()
 
 
 class TestWorkflowAppRunnerHandler:
@@ -86,6 +139,7 @@ class TestWorkflowAppRunnerHandler:
         test_workflow_id = "wf-666"
 
         mock_workflow_runner.application_generate_entity.user_id = test_user_id
+        mock_workflow_runner.application_generate_entity.workflow_execution_id = "run-123"
         mock_workflow_runner.application_generate_entity.stream = False
         mock_workflow_runner.application_generate_entity.app_config.app_id = test_app_id
         mock_workflow_runner.application_generate_entity.app_config.tenant_id = test_tenant_id
