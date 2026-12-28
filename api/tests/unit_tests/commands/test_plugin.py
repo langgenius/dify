@@ -11,9 +11,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
-from commands.plugin import setup_datasource_oauth_client, setup_system_trigger_oauth_client
+from commands.plugin import (
+    setup_datasource_oauth_client,
+    setup_system_tool_oauth_client,
+    setup_system_trigger_oauth_client,
+)
 from core.tools.utils.system_encryption import decrypt_system_params, encrypt_system_params
 from models.oauth import DatasourceOauthParamConfig
+from models.tools import ToolOAuthSystemClient
 from models.trigger import TriggerOAuthSystemClient
 
 type OAuthConfig = TriggerOAuthSystemClient | DatasourceOauthParamConfig
@@ -143,3 +148,41 @@ def test_oauth_setup_invalid_json_keeps_existing_config(
         remaining = session.scalars(select(model)).one()
         assert remaining.id == existing.id
         assert _client_id(remaining) == "original"
+
+
+def test_system_tool_oauth_setup_uses_shared_session_factory(
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+) -> None:
+    runner = CliRunner()
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+
+    first = runner.invoke(
+        setup_system_tool_oauth_client,
+        ["--provider", _PROVIDER_ID, "--client-params", json.dumps({"client_id": "first"})],
+    )
+    assert first.exit_code == 0, first.exception
+    assert pool.checkedout() == 0
+    with sqlite_session_factory() as session:
+        created = session.scalars(
+            select(ToolOAuthSystemClient).where(
+                ToolOAuthSystemClient.plugin_id == _PLUGIN_ID, ToolOAuthSystemClient.provider == _PROVIDER
+            )
+        ).one()
+        created_id = created.id
+        assert decrypt_system_params(created.encrypted_oauth_params) == {"client_id": "first"}
+        assert f"OAuth Client parameters saved. id: {created_id}" in first.output
+
+    second = runner.invoke(
+        setup_system_tool_oauth_client,
+        ["--provider", _PROVIDER_ID, "--client-params", json.dumps({"client_id": "second"})],
+    )
+    assert second.exit_code == 0, second.exception
+    assert pool.checkedout() == 0
+    with sqlite_session_factory() as session:
+        rows = list(session.scalars(select(ToolOAuthSystemClient)))
+        assert len(rows) == 1
+        assert rows[0].id == created_id
+        assert decrypt_system_params(rows[0].encrypted_oauth_params) == {"client_id": "second"}
+        assert f"OAuth Client parameters saved. id: {created_id}" in second.output
