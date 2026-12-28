@@ -1,9 +1,8 @@
-'use client'
-
 import type { Ref } from 'react'
 import type { Area, CropperProps } from 'react-easy-crop'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import {
   Slider,
   SliderControl,
@@ -12,12 +11,11 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Cropper from 'react-easy-crop'
 import { useTranslation } from 'react-i18next'
 import { ALLOW_FILE_EXTENSIONS } from '@/types/app'
 import { checkIsAnimatedImage } from './image-crop'
-import { useImageDrop } from './image-input-drag'
 
 export type ImageIconInputValue =
   | { type: 'file'; file: File }
@@ -29,25 +27,32 @@ export type ImageIconInputProps = {
   disabled?: boolean
   className?: string
   cropShape?: CropperProps['cropShape']
+  /** Receives every new value, including a crop recomputed because the crop area was resized. */
   onChange?: (value: ImageIconInputValue | null) => void
+  /** The user picks another image or adjusts the crop. */
+  onEdit?: () => void
 }
 
 export function ImageIconInput({
   className,
   cropShape,
   onChange,
+  onEdit,
   initialFocusRef,
   previewUrl,
   disabled = false,
 }: ImageIconInputProps) {
-  const { t } = useTranslation(['common', 'app'])
+  const { t } = useTranslation(['common', 'app', 'datasetCreation'])
   const [inputImage, setInputImage] = useState<{ file: File; url: string; animated: boolean }>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [crop, setCrop] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
-  const inputRef = useRef<HTMLInputElement>(null)
   const selectionRef = useRef(0)
+  const hintId = useId()
+  const errorId = useId()
+  const emptyDescribedBy = error ? `${hintId} ${errorId}` : hintId
+  const changeDescribedBy = error ? errorId : undefined
   useEffect(
     () => () => {
       selectionRef.current += 1
@@ -62,7 +67,6 @@ export function ImageIconInput({
   )
 
   const selectFile = async (file: File) => {
-    if (disabled) return
     if (!ALLOW_FILE_EXTENSIONS.includes(file.type.split('/')[1]!) || file.size > 3 * 1024 * 1024) {
       setError(
         file.size > 3 * 1024 * 1024
@@ -75,6 +79,7 @@ export function ImageIconInput({
     setPending(true)
     setError('')
     setInputImage(undefined)
+    onEdit?.()
     onChange?.(null)
     try {
       const animated = await checkIsAnimatedImage(file)
@@ -90,8 +95,11 @@ export function ImageIconInput({
       if (selection === selectionRef.current) setPending(false)
     }
   }
+  const handleZoomChange = (value: number) => {
+    onEdit?.()
+    setZoom(value)
+  }
   const showPreview = !inputImage && !!previewUrl
-  const { isDragActive, ...dropHandlers } = useImageDrop((file) => void selectFile(file), disabled)
   const handleImageError = () => {
     setInputImage(undefined)
     onChange?.(null)
@@ -99,29 +107,27 @@ export function ImageIconInput({
   }
 
   return (
-    <div className={cn('w-full p-3', className)}>
-      <input
-        ref={inputRef}
-        type="file"
-        disabled={disabled}
-        className="hidden"
-        accept={ALLOW_FILE_EXTENSIONS.map((ext) => `.${ext}`).join(',')}
-        onChange={(event) => {
-          const file = event.target.files?.[0]
-          event.target.value = ''
-          if (file) void selectFile(file)
-        }}
-        data-testid="image-input"
-      />
+    <FileDrop
+      accept={ALLOW_FILE_EXTENSIONS.flatMap((ext) => [`.${ext}`, `image/${ext}`]).join(',')}
+      disabled={disabled}
+      onFileSelect={(file) => void selectFile(file)}
+      onFilesReject={(rejections) => {
+        setError(
+          rejections.some(({ reason }) => reason === 'count')
+            ? t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' })
+            : t(($) => $['imageInput.supportedFormats'], { ns: 'common' }),
+        )
+      }}
+      className={cn('group/image-drop flex w-full flex-col p-3', className)}
+      data-testid="image-drop"
+    >
       <div
-        {...dropHandlers}
         className={cn(
-          'relative flex flex-col items-center justify-center overflow-hidden text-center',
+          'relative flex flex-1 flex-col items-center justify-center overflow-hidden text-center',
           showPreview
-            ? 'h-46 gap-3'
-            : 'h-60 gap-2 rounded-[10px] border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-4 py-3 text-text-secondary',
-          isDragActive &&
-            'border-components-dropzone-border-accent bg-components-dropzone-bg-accent',
+            ? 'min-h-46 gap-3'
+            : 'min-h-60 gap-2 rounded-[10px] border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-4 py-3 text-text-secondary',
+          'group-data-dragging/image-drop:border-components-dropzone-border-accent group-data-dragging/image-drop:bg-components-dropzone-bg-accent',
         )}
       >
         {showPreview ? (
@@ -131,20 +137,20 @@ export function ImageIconInput({
               alt={t(($) => $['iconPicker.image'], { ns: 'app' })}
               className="size-16 rounded-2xl object-contain"
             />
-            <Button
+            <FileDropTrigger
               ref={initialFocusRef}
-              disabled={disabled}
-              onClick={() => inputRef.current?.click()}
+              aria-describedby={changeDescribedBy}
+              render={<Button />}
             >
               {t(($) => $['operation.change'], { ns: 'common' })}
-            </Button>
+            </FileDropTrigger>
           </>
         ) : inputImage ? (
           inputImage.animated ? (
             <img
               src={inputImage.url}
               alt={t(($) => $['iconPicker.image'], { ns: 'app' })}
-              className="h-full w-full object-contain"
+              className="absolute inset-0 size-full object-contain"
               data-testid="animated-image"
               onError={handleImageError}
             />
@@ -157,7 +163,8 @@ export function ImageIconInput({
                 aspect={1}
                 cropShape={cropShape}
                 onCropChange={setCrop}
-                onZoomChange={setZoom}
+                onZoomChange={handleZoomChange}
+                onInteractionStart={onEdit}
                 mediaProps={{ onError: handleImageError }}
                 cropperProps={{
                   role: 'group',
@@ -183,17 +190,15 @@ export function ImageIconInput({
             <span className="i-ri-image-add-line size-5 text-text-tertiary" aria-hidden="true" />
             <div className="system-sm-medium">
               {t(($) => $['imageInput.dropImageHere'], { ns: 'common' })}{' '}
-              <button
-                type="button"
+              <FileDropTrigger
                 ref={initialFocusRef}
-                disabled={disabled}
-                className="rounded-sm text-text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
-                onClick={() => inputRef.current?.click()}
+                aria-describedby={emptyDescribedBy}
+                className="rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
               >
                 {t(($) => $['imageInput.browse'], { ns: 'common' })}
-              </button>
+              </FileDropTrigger>
             </div>
-            <div className="system-xs-regular text-text-tertiary">
+            <div id={hintId} className="system-xs-regular text-text-tertiary">
               {t(($) => $['imageInput.supportedFormats'], { ns: 'common' })}
             </div>
           </>
@@ -201,7 +206,7 @@ export function ImageIconInput({
       </div>
       {pending && <p role="status">{t(($) => $.loading, { ns: 'common' })}</p>}
       {error && (
-        <p role="alert" className="mt-2 text-text-destructive">
+        <p id={errorId} role="alert" className="mt-2 text-text-destructive">
           {error}
         </p>
       )}
@@ -214,7 +219,7 @@ export function ImageIconInput({
               max={3}
               step={0.1}
               value={zoom}
-              onValueChange={setZoom}
+              onValueChange={handleZoomChange}
               className="min-w-0 flex-1 items-center gap-2"
             >
               <SliderLabel className="shrink-0 system-xs-regular">
@@ -228,11 +233,11 @@ export function ImageIconInput({
               </SliderControl>
             </Slider>
           )}
-          <Button disabled={disabled} onClick={() => inputRef.current?.click()}>
+          <FileDropTrigger aria-describedby={changeDescribedBy} render={<Button />}>
             {t(($) => $['operation.change'], { ns: 'common' })}
-          </Button>
+          </FileDropTrigger>
         </div>
       )}
-    </div>
+    </FileDrop>
   )
 }
