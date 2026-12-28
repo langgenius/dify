@@ -17,6 +17,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import NonRecordingSpan, SpanContext, SpanKind, use_span
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.test import Client
 
 from core.logging.context import (
     LoggingContext,
@@ -407,11 +408,11 @@ def test_parallel_requests_and_cancelled_stream_clear_all_context(monkeypatch: p
 )
 def test_request_id_uses_transport_peer(proxy_cidrs: str, peer: str, forwarded: str, trusted: bool) -> None:
     app = Flask(__name__)
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+    client = Client(ProxyFix(app, x_for=1))
     app.add_url_rule("/", view_func=get_request_id)
     init_app(app)
     with config_overrides_context(REQUEST_ID_TRUSTED_PROXY_CIDRS=proxy_cidrs):
-        response = app.test_client().get(
+        response = client.get(
             "/",
             headers={"X-Request-ID": "gateway-id", "X-Forwarded-For": forwarded},
             environ_overrides={"REMOTE_ADDR": peer},

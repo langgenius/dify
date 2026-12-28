@@ -55,7 +55,7 @@ from controllers.console.wraps import (
 from enums import CloudPlan, DeploymentEdition
 from libs.external_api import ExternalApi, register_external_error_handlers
 from libs.login import AccountWithTenant
-from machinery.context import RequestContext
+from machinery.context import AccountRequestContext, RequestContext
 from machinery.errors import ActiveWorkspaceRequiredError
 from models import Account, DifySetup, Tenant
 from models.account import AccountStatus, TenantAccountRole
@@ -233,7 +233,9 @@ class TestCurrentContextInjection:
         account_initialization_required.assert_called_once()
 
     @pytest.mark.parametrize(("otel_trace_id", "expected"), [("", None), ("local-trace", "local-trace")])
-    def test_personal_account_admission_ignores_external_trace_header(self, otel_trace_id, expected):
+    def test_personal_account_admission_ignores_external_trace_header(
+        self, otel_trace_id: str, expected: str | None
+    ) -> None:
         account = make_account()
         account.status = AccountStatus.ACTIVE
         with (
@@ -248,11 +250,13 @@ class TestCurrentContextInjection:
 
             class Handler:
                 @flask_admission.console_personal_account_admission
-                def get(self, request_context):
+                def get(self, request_context: AccountRequestContext) -> AccountRequestContext:
                     return request_context
 
             with Flask(__name__).test_request_context(headers={"X-Trace-Id": "untrusted-audit-value"}):
-                assert Handler().get().trace_id == expected
+                context = Handler().get()
+                assert isinstance(context, AccountRequestContext)
+                assert context.trace_id == expected
 
     @pytest.mark.parametrize(
         ("status", "admitted"),

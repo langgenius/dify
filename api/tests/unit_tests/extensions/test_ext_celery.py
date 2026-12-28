@@ -133,10 +133,11 @@ def test_deferred_publish_and_non_eager_failure_preserve_delivery_correlation(
             assert is_trace_correlation_suppressed()
             raise ValueError("synthetic failure")
 
+        def publish() -> None:
+            execute.apply_async(queue="deferred-correlation-test")
+
         with task_logging_context("original-request", suppress_trace_correlation=True):
-            subscribe = AppGenerateService._build_streaming_task_on_subscribe(
-                lambda: execute.apply_async(queue="deferred-correlation-test")
-            )
+            subscribe = AppGenerateService._build_streaming_task_on_subscribe(publish)
         if transport == "streams":
             # The first subscriber can run after the originating request has exited.
             with task_logging_context("unrelated-request"):
