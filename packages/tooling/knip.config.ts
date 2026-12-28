@@ -27,6 +27,8 @@ const config: KnipConfig = {
         'app/components/plugins/marketplace/detail-dialog/image-preview-message.ts!',
         'app/components/plugins/marketplace/standalone/server.ts!',
         'app/components/plugins/marketplace/standalone/client.ts!',
+        // Host SDK surface consumed by packages/extensions/* via @dify/web-sdk/*.
+        'sdk/*.ts!',
       ],
       project: [
         '**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,css,mdx}!',

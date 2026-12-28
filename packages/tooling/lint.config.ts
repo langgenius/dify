@@ -220,6 +220,7 @@ export const lintConfig = {
         'web/**/*.spec.{ts,tsx}',
         'web/**/*.test.{ts,tsx}',
       ],
+      excludeFiles: ['web/service/**'],
       rules: {
         'no-restricted-imports': restrictImports(
           webExtensionHostRestrictedImports,
