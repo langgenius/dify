@@ -16,7 +16,7 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { produce } from 'immer'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppPublisher } from '@/app/components/app/app-publisher'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -90,13 +90,13 @@ const FeaturesWrappedAppPublisher = (props: Props) => {
     setRestoreConfirmOpen(false)
   }
 
-  const handlePublish = useCallback(
-    (params?: AppPublisherPublishParams, options?: AppPublisherPublishOptions) => {
-      if (options) return props.onPublish?.(params, features, options)
-      return props.onPublish?.(params, features)
-    },
-    [features, props],
-  )
+  const handlePublish = (
+    params?: AppPublisherPublishParams,
+    options?: AppPublisherPublishOptions,
+  ) => {
+    if (options) return props.onPublish?.(params, features, options)
+    return props.onPublish?.(params, features)
+  }
 
   return (
     <>

@@ -1,8 +1,8 @@
-'use client'
+import type { TextareaProps } from '@langgenius/dify-ui/textarea'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { VarType } from '@/app/components/workflow/types'
@@ -16,7 +16,7 @@ type Props = {
   valueSelector?: ValueSelector
   onValueSelectorChange?: (valueSelector: ValueSelector | string) => void
   value?: string
-  onValueChange?: (value: string) => void
+  onValueChange?: TextareaProps['onValueChange']
 }
 
 const i18nPrefix = 'nodes.humanInput.insertInputField'
@@ -74,13 +74,10 @@ const PrePopulate = ({
 }: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const [onPlaceholderClicked, setOnPlaceholderClicked] = useState(false)
-  const handleTypeChange = useCallback(
-    (isVar: boolean) => {
-      setOnPlaceholderClicked(true)
-      onIsVariableChange?.(isVar)
-    },
-    [onIsVariableChange],
-  )
+  const handleTypeChange = (isVar: boolean) => {
+    setOnPlaceholderClicked(true)
+    onIsVariableChange?.(isVar)
+  }
 
   const [isFocus, setIsFocus] = useState(false)
   const staticTextareaRef = useRef<HTMLTextAreaElement>(null)
@@ -132,7 +129,7 @@ const PrePopulate = ({
         value={value || ''}
         // oxlint-disable-next-line shadcn/no-restyle -- The enclosing pre-population surface paints the focus outline around the textarea and type switch.
         className="h-10.75 min-h-10.75 rounded-none border-none bg-transparent px-3 hover:bg-transparent focus:bg-transparent focus:outline-none"
-        onValueChange={(value) => onValueChange?.(value)}
+        onValueChange={(nextValue, eventDetails) => onValueChange?.(nextValue, eventDetails)}
         onFocus={() => {
           setOnPlaceholderClicked(true)
           setIsFocus(true)
@@ -147,4 +144,4 @@ const PrePopulate = ({
     </div>
   )
 }
-export default memo(PrePopulate)
+export default PrePopulate

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ImSyncResultItem } from '@dify/contracts/api/console/workspaces/types.gen'
 import { parseAsString, parseAsStringEnum, useQueryState } from 'nuqs'
 

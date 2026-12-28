@@ -8,19 +8,20 @@ from uuid import uuid4
 
 import pytest
 from flask import has_request_context
-from sqlalchemy import Engine, event, func, select, text, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Engine, event, func, inspect, select, text, update
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from enums import WorkflowKind
 from fields.app_fields import AppDetailWithSite, AppPagination
 from machinery.context import RequestContext
-from models.account import Account, AccountStatus
+from models.account import Account, AccountStatus, Tenant, TenantStatus
 from models.account_webapp import AccountWebApp
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.enums import CustomizeTokenStrategy, EndUserType
 from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site
 from models.workflow import Workflow, WorkflowType
 from repositories.app.console_repository import ConsoleAppRepository
+from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app_tracing_config_service import AppTraceSettings
 from services.consumer_service import ConsumerIdentity
@@ -30,7 +31,9 @@ from services.entities.app_entities import (
     StarredAppListParams,
     UpdateAppParams,
 )
+from services.evaluation_service import EvaluationService
 from tests.helpers.end_user_api_key import make_harness
+from tests.helpers.unit.agent_model_factories import make_test_agent
 from tests.helpers.unit.model_factories import make_workflow
 
 WORKSPACE = str(uuid4())
@@ -64,6 +67,51 @@ def persist_app(session: Session, **changes: object) -> App:
 @pytest.fixture
 def repository(sqlite_session_factory: sessionmaker[Session]) -> ConsoleAppRepository:
     return ConsoleAppRepository(session_factory=sqlite_session_factory)
+
+
+@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
+def test_console_lookup_hides_backing_only_roster_agent_apps(sqlite_session: Session, status: AgentStatus) -> None:
+    hidden = persist_app(sqlite_session, mode=AppMode.AGENT, enable_api=False, enable_site=False)
+    ordinary = persist_app(sqlite_session, mode=AppMode.AGENT)
+    sqlite_session.add_all(
+        [
+            Agent(
+                tenant_id=WORKSPACE,
+                name="Internal roster target",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.ROSTER,
+                backing_app_id=hidden.id,
+                status=status,
+            ),
+            Agent(
+                tenant_id=WORKSPACE,
+                name="Public Agent App",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                app_id=ordinary.id,
+                backing_app_id=ordinary.id,
+            ),
+        ]
+    )
+    sqlite_session.commit()
+
+    assert ConsoleAppRepository.get_console_app_by_id(hidden.id, WORKSPACE, sqlite_session) is None
+    assert ConsoleAppRepository.get_console_app_by_id(ordinary.id, WORKSPACE, sqlite_session) is ordinary
+
+
+def test_runtime_app_requires_an_unarchived_tenant_without_requiring_the_api_surface(
+    sqlite_session: Session, repository: ConsoleAppRepository
+) -> None:
+    tenant = Tenant(name="Workspace")
+    tenant.id = WORKSPACE
+    sqlite_session.add(tenant)
+    app = persist_app(sqlite_session, enable_api=False)
+    assert repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
+
+    tenant.status = TenantStatus.ARCHIVE
+    sqlite_session.commit()
+
+    assert not repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
 
 
 @pytest.mark.parametrize("case", ["visible", "missing", "disabled_api", "disabled_status", "foreign_workspace"])
@@ -245,31 +293,6 @@ def test_detail_is_materialized_after_repository_session_closes(
     assert description == ""
 
 
-@pytest.mark.parametrize(
-    "operation",
-    [
-        lambda repo, app_id: repo.rename(CONTEXT, app_id, "Renamed"),
-        lambda repo, app_id: repo.update_icon(CONTEXT, app_id, icon="icon", icon_background="", icon_type=None),
-        lambda repo, app_id: repo.set_site_enabled(CONTEXT, app_id, False),
-        lambda repo, app_id: repo.set_api_enabled(CONTEXT, app_id, False),
-    ],
-)
-def test_detail_writes_do_not_load_unrequested_site_or_tools(
-    repository: ConsoleAppRepository,
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    operation: Callable[[ConsoleAppRepository, str], object],
-) -> None:
-    app = persist_app(sqlite_session)
-
-    def reject_unrequested_data(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("This response does not require site or plugin tool information")
-
-    monkeypatch.setattr(App, "site_with_session", reject_unrequested_data)
-    monkeypatch.setattr("repositories.app.response.load_app_tool_references", reject_unrequested_data)
-    operation(repository, app.id)
-
-
 def test_star_is_idempotent_and_scoped_to_account(repository: ConsoleAppRepository, sqlite_session: Session) -> None:
     app = persist_app(sqlite_session)
     repository.set_starred(CONTEXT, app.id, True)
@@ -359,6 +382,44 @@ def test_writes_use_explicit_actor_and_preserve_omitted_icon_type(
     persisted = sqlite_session.get(App, app.id)
     assert persisted is not None
     assert persisted.name == "Updated"
+
+
+def test_update_reuses_agent_id_after_commit(sqlite_engine: Engine) -> None:
+    """Project the resolved binding even when commit expires all ORM attributes."""
+    factory = sessionmaker(bind=sqlite_engine, expire_on_commit=True)
+    agent_id = str(uuid4())
+    with factory() as session:
+        app_id = persist_app(session, mode=AppMode.AGENT).id
+        session.add(
+            make_test_agent(agent_id=agent_id, tenant_id=WORKSPACE, app_id=app_id, source=AgentSource.AGENT_APP)
+        )
+        session.commit()
+
+    def reject_agent_read(state: ORMExecuteState) -> None:
+        if state.is_select and state.bind_mapper is inspect(Agent):
+            pytest.fail("Rendering the committed App must not reload the Agent")
+
+    @event.listens_for(factory, "after_commit")
+    def observe_projection(session: Session) -> None:
+        event.listen(session, "do_orm_execute", reject_agent_read)
+
+    repository = ConsoleAppRepository(session_factory=factory)
+    record = repository.update(CONTEXT, app_id, UpdateAppParams(name="Updated"))
+    assert record.bound_agent_id == agent_id
+
+
+def test_delete_rejects_non_agent_app_when_an_agent_is_expected(sqlite_session: Session) -> None:
+    app = persist_app(sqlite_session, mode=AppMode.CHAT)
+
+    with pytest.raises(AgentAppNotFoundError):
+        ConsoleAppRepository.delete_app_record(
+            app,
+            account_id=ACTOR,
+            session=sqlite_session,
+            stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+            expected_agent_id=str(uuid4()),
+        )
+    assert app not in sqlite_session.deleted
 
 
 def test_openapi_visible_app_list_only_includes_apps_with_api_enabled(

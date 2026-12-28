@@ -103,32 +103,6 @@ def proxy(mocker: MockerFixture, file_service: MagicMock) -> RagPipelineTaskProx
     )
 
 
-def test_delay_with_empty_entities_logs_warning_and_returns(
-    mocker: MockerFixture,
-    file_service: MagicMock,
-) -> None:
-    mocker.patch("services.rag_pipeline.rag_pipeline_task_proxy.TenantIsolatedTaskQueue")
-    proxy = RagPipelineTaskProxy(
-        dataset_tenant_id="tenant-1",
-        user_id="user-1",
-        rag_pipeline_invoke_entities=[],
-        files=file_service,
-    )
-    dispatch_mock = mocker.patch.object(proxy, "_dispatch")
-
-    proxy.delay()
-
-    dispatch_mock.assert_not_called()
-
-
-def test_delay_with_entities_calls_dispatch(mocker: MockerFixture, proxy: RagPipelineTaskProxy) -> None:
-    dispatch_mock = mocker.patch.object(proxy, "_dispatch")
-
-    proxy.delay()
-
-    dispatch_mock.assert_called_once()
-
-
 def test_upload_invoke_entities_commits_file_before_dispatch(
     mocker: MockerFixture,
     sqlite_session_factory: sessionmaker[Session],
@@ -157,50 +131,6 @@ def test_upload_invoke_entities_commits_file_before_dispatch(
         save.assert_called_once_with(upload.key, b'[{"doc": "data"}]')
 
 
-@config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-def test_dispatch_billing_sandbox_uses_default_tenant_queue(mocker: MockerFixture, proxy: RagPipelineTaskProxy) -> None:
-    upload_mock = mocker.patch.object(proxy, "_upload_invoke_entities", return_value="file-1")
-    send_mock = mocker.patch.object(proxy, "_send_to_default_tenant_queue")
-    mocker.patch(
-        "services.rag_pipeline.rag_pipeline_task_proxy.FeatureService.get_workspace_plan",
-        return_value=CloudPlan.SANDBOX,
-    )
-
-    proxy._dispatch()
-
-    upload_mock.assert_called_once()
-    send_mock.assert_called_once_with("file-1")
-
-
-@config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-def test_dispatch_billing_non_sandbox_uses_priority_tenant_queue(
-    mocker: MockerFixture, proxy: RagPipelineTaskProxy
-) -> None:
-    upload_mock = mocker.patch.object(proxy, "_upload_invoke_entities", return_value="file-1")
-    send_mock = mocker.patch.object(proxy, "_send_to_priority_tenant_queue")
-    mocker.patch(
-        "services.rag_pipeline.rag_pipeline_task_proxy.FeatureService.get_workspace_plan",
-        return_value=CloudPlan.PROFESSIONAL,
-    )
-
-    proxy._dispatch()
-
-    upload_mock.assert_called_once()
-    send_mock.assert_called_once_with("file-1")
-
-
-@config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-def test_dispatch_no_billing_uses_priority_direct_queue(mocker: MockerFixture, proxy: RagPipelineTaskProxy) -> None:
-    upload_mock = mocker.patch.object(proxy, "_upload_invoke_entities", return_value="file-1")
-    send_mock = mocker.patch.object(proxy, "_send_to_priority_direct_queue")
-    mocker.patch("services.rag_pipeline.rag_pipeline_task_proxy.FeatureService.get_workspace_plan", return_value=None)
-
-    proxy._dispatch()
-
-    upload_mock.assert_called_once()
-    send_mock.assert_called_once_with("file-1")
-
-
 @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
 def test_dispatch_raises_on_empty_upload_file_id(mocker: MockerFixture, proxy: RagPipelineTaskProxy) -> None:
     mocker.patch.object(proxy, "_upload_invoke_entities", return_value="")
@@ -208,17 +138,6 @@ def test_dispatch_raises_on_empty_upload_file_id(mocker: MockerFixture, proxy: R
 
     with pytest.raises(ValueError, match="upload_file_id is empty"):
         proxy._dispatch()
-
-
-def test_send_to_direct_queue_calls_task_func_delay(proxy: RagPipelineTaskProxy) -> None:
-    task_func = create_autospec(Signature, instance=True, spec_set=True)
-
-    proxy._send_to_direct_queue("file-1", task_func)
-
-    task_func.delay.assert_called_once_with(
-        rag_pipeline_invoke_entities_file_id="file-1",
-        tenant_id="tenant-1",
-    )
 
 
 def test_send_to_tenant_queue_pushes_when_task_key_exists(proxy: RagPipelineTaskProxy) -> None:

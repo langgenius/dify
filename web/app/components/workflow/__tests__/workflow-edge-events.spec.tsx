@@ -17,13 +17,20 @@ import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 import { WORKFLOW_DATA_UPDATE } from '../constants'
 import WorkflowWithDefaultContext, { Workflow } from '../index'
 import codeNodeDefault from '../nodes/code/default'
 import { BlockEnum } from '../types'
 import { createEdge, createNode } from './fixtures'
-import { renderWorkflowComponent } from './workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from './workflow-test-env'
+
+const navigation = createTestNavigation({ url: '/app/app-1/workflow', params: { appId: 'app-1' } })
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   comments:
@@ -44,13 +51,6 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.apps.byAppId.workflow.comments.byCommentId.resolve.post
     >(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/app/app-1/workflow',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -78,7 +78,6 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-const WorkflowEventProvider = EventEmitterContext.Provider
 const nodes = [
   createNode({
     id: 'code',
@@ -166,7 +165,7 @@ function renderSubject({
   const saveOnClose = vi.fn<HooksStoreShape['syncWorkflowDraftWhenPageClose']>()
   const subject = (props: Partial<WorkflowProps> = {}) => (
     <NuqsTestingAdapter>
-      <WorkflowEventProvider value={{ eventEmitter }}>
+      <EventEmitterContext value={{ eventEmitter }}>
         <WorkflowWithDefaultContext nodes={graphNodes} edges={edges}>
           <Workflow
             nodes={graphNodes}
@@ -177,7 +176,7 @@ function renderSubject({
             <GraphApi apiRef={graph} />
           </Workflow>
         </WorkflowWithDefaultContext>
-      </WorkflowEventProvider>
+      </EventEmitterContext>
     </NuqsTestingAdapter>
   )
   const view = renderWorkflowComponent(subject(), {
@@ -238,7 +237,8 @@ it('reports the translated reason when the final save fails', async () => {
     ),
   )
   await act(async () => unmount())
-  expect(toast.error).toHaveBeenCalledWith('requestErrors.code.draft_workflow_not_sync', {
+  expect(toast.error).toHaveBeenCalledWith('workflow.common.draftSaveFailed', {
+    description: 'requestErrors.code.draft_workflow_not_sync',
     timeout: 0,
   })
 })

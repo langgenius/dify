@@ -3,7 +3,11 @@
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.application_services.agent import build_agent_app_repository, build_agent_app_services
+from extensions.application_services.agent import (
+    build_agent_app_repository,
+    build_agent_app_services,
+    build_workspace_skill_reader,
+)
 from machinery.context import RequestContext
 from models.agent import (
     Agent,
@@ -67,6 +71,7 @@ def test_access_only_lists_current_published_workflow_references(
         )
     sqlite_session.commit()
     service = build_agent_app_services(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
         database_client=sqlite_session_factory,
         rbac_members=rbac_domain.rbac.members,
@@ -108,6 +113,7 @@ def test_access_requires_public_agent_app(
     sqlite_session.add_all([make_app(app_id="agent-app", mode=AppMode.AGENT), agent])
     sqlite_session.commit()
     service = build_agent_app_services(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
         database_client=sqlite_session_factory,
         rbac_members=rbac_domain.rbac.members,

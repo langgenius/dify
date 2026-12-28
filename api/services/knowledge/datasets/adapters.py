@@ -53,6 +53,7 @@ from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
 from services.rbac import contracts as rbac_contracts
 from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
+from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
 
 
 def require_dataset(session: Session, ref: DatasetRef) -> Dataset:
@@ -311,11 +312,12 @@ class SQLAlchemyDatasetOperations:
     def initialize_creator_access(context: RequestContext, dataset_id: str) -> None:
         if not dify_config.RBAC_ENABLED:
             return
+        auto_include = dify_config.RBAC_DATASET_AUTO_INCLUDE_WORKSPACE_MEMBERS
         rbac_service.RBACService.DatasetAccess.replace_whitelist(
             context.active_workspace_id,
             context.account_id,
             dataset_id,
-            rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=False),
+            rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=auto_include),
         )
         rbac_service.sync_creator_access_policy_member_bindings(
             context.active_workspace_id,
@@ -323,6 +325,10 @@ class SQLAlchemyDatasetOperations:
             rbac_contracts.RBACResourceType.DATASET,
             dataset_id,
         )
+        if auto_include:
+            initialize_created_app_rbac_access_task.delay(
+                context.active_workspace_id, context.account_id, dataset_id=dataset_id
+            )
 
     def get_dataset(self, context: RequestContext, ref: DatasetRef) -> DatasetDetailRecord:
         with self._sessions() as session:
