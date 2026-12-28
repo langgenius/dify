@@ -412,9 +412,7 @@ class TestCotAgentOutputParserFenceRecovery:
     def _text(result: list[str | AgentScratchpadUnit.Action]) -> str:
         return "".join(item for item in result if isinstance(item, str))
 
-    def test_non_json_fence_then_raw_json_action(
-        self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]
-    ) -> None:
+    def test_non_json_fence_then_raw_json_action(self, make_chunk: _MakeChunk, usage_dict: dict[str, LLMUsage]) -> None:
         content = 'Thought: example\n```python\nprint(1)\n```\nAction: {"action": "run", "action_input": "1"}'
         chunks = [make_chunk(content)]
         result = list(CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict))
