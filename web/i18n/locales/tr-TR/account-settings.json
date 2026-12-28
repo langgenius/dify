@@ -70,7 +70,7 @@
   "mcpServer.disconnectTitle": "{{name}} bağlantısı kesilsin mi?",
   "mcpServer.endsIfUnused": "Kullanılmazsa sona erer",
   "mcpServer.noAgents": "Bağlı ajan yok",
-  "mcpServer.offDescription": "Bir yönetici açana kadar ajanlar bağlanamaz. Kapalı olduğu sürece mevcut bağlantılar da çalışmaz.",
+  "mcpServer.offDescription": "MCP sunucusu kapalıyken ajanlar bağlanamaz ve mevcut bağlantılar çalışmaz.",
   "mcpServer.offTitle": "MCP sunucusu bu kurulumda kapalı",
   "mcpServer.statusOff": "MCP: Kapalı",
   "mcpServer.statusOn": "MCP: Açık",

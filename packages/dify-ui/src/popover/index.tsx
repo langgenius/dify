@@ -90,7 +90,7 @@ function PopoverPopup({ className, ...props }: PopoverPopupProps) {
     <BasePopover.Popup
       className={(state) =>
         cn(
-          'outline-hidden focus:outline-hidden focus-visible:outline-hidden',
+          'max-w-(--available-width) outline-hidden',
           floatingPopupAnimationClassName,
           resolveClassName(className, state),
         )

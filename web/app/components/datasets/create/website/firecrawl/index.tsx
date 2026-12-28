@@ -1,7 +1,6 @@
-'use client'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -12,6 +11,7 @@ import { DataSourceProvider } from '@/models/common'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
 import CrawledResult from '../base/crawled-result'
 import Crawling from '../base/crawling'
 import ErrorMessage from '../base/error-message'
@@ -172,7 +172,7 @@ const FireCrawl = ({
         if (!isMountedRef.current) return cancelledResult
         return {
           isError: true,
-          errorMessage: e instanceof Error ? e.message : undefined,
+          errorMessage: getErrorMessage(e),
           data: {
             data: [],
           },
@@ -237,7 +237,7 @@ const FireCrawl = ({
           <div className="relative -inset-s-4 mt-3 w-[calc(100%+32px)] rounded-b-xl">
             {isRunning && (
               <Crawling
-                className="mt-2"
+                className="mb-2"
                 crawledNum={crawlResult?.current || 0}
                 totalNum={
                   crawlResult?.total || Number.parseFloat(crawlOptions.limit as string) || 0
@@ -267,4 +267,4 @@ const FireCrawl = ({
     </div>
   )
 }
-export default memo(FireCrawl)
+export default FireCrawl

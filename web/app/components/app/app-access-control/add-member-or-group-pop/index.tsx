@@ -1,5 +1,3 @@
-'use client'
-
 import type { Subject as ApiSubject } from '@dify/contracts/enterprise/types.gen'
 import type { InfiniteData } from '@tanstack/react-query'
 import type { AccessControlSubjects } from '../specific-groups-or-members'

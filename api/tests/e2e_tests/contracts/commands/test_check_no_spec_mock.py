@@ -6,8 +6,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 REPO_ROOT = Path(__file__).resolve().parents[5]
 SCRIPT = REPO_ROOT / "scripts" / "check_no_spec_mock.py"
 
@@ -18,21 +16,33 @@ def scan(tmp_path: Path, source: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(SCRIPT), str(path)], text=True, capture_output=True, check=False)
 
 
-@pytest.mark.parametrize(
-    "constructor",
-    ["Mock", "MagicMock", "AsyncMock", "NonCallableMock", "NonCallableMagicMock", "mock.Mock", "mocker.MagicMock"],
-)
-@pytest.mark.parametrize("arguments", ["spec=Model", "name='value', spec_set=Model", "Model", "Model, name='value'"])
-def test_rejects_spec_constructors(tmp_path: Path, constructor: str, arguments: str) -> None:
-    result = scan(tmp_path, f"value = {constructor}({arguments})\n")
-    assert result.returncode == 1
-    assert "sample.py:1:" in result.stdout + result.stderr
-    assert "no-spec-mock" in result.stdout + result.stderr
+def test_rejects_spec_constructors(tmp_path: Path) -> None:
+    constructors = [
+        "Mock",
+        "MagicMock",
+        "AsyncMock",
+        "NonCallableMock",
+        "NonCallableMagicMock",
+        "mock.Mock",
+        "mocker.MagicMock",
+    ]
+    argument_lists = ["spec=Model", "name='value', spec_set=Model", "Model", "Model, name='value'"]
+    files: list[Path] = []
+    for idx, (constructor, arguments) in enumerate((c, a) for c in constructors for a in argument_lists):
+        path = tmp_path / f"case_{idx:02d}.py"
+        path.write_text(f"value = {constructor}({arguments})\n", encoding="utf-8")
+        files.append(path)
+
+    result = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path)], text=True, capture_output=True, check=False)
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert "no-spec-mock" in output
+    for path in files:
+        assert f"{path.name}:1:" in output, f"Missing violation for {path.name}: {path.read_text()}"
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_rejects_aliases_and_multiline_calls(tmp_path: Path) -> None:
+    sources = [
         "from unittest.mock import Mock as Fake\nvalue = Fake(spec=Model)\n",
         "from unittest.mock import (MagicMock as Fake, patch)\nvalue = Fake(Model)\n",
         "factory = mock.AsyncMock\nvalue = factory(spec_set=Client)\n",
@@ -41,17 +51,23 @@ def test_rejects_spec_constructors(tmp_path: Path, constructor: str, arguments: 
         'value = Mock(**{"name": "fixture", "spec_set": Model})\n',
         "value = unittest.mock.MagicMock(\n    name='value',\n    spec=Model,\n)\n",
         "value = Mock(\n    # A positional argument is also a spec.\n    Model,\n)\n",
-    ],
-)
-def test_rejects_aliases_and_multiline_calls(tmp_path: Path, source: str) -> None:
-    result = scan(tmp_path, source)
-    assert result.returncode == 1
-    assert "no-spec-mock" in result.stdout + result.stderr
+    ]
+    files: list[Path] = []
+    for idx, source in enumerate(sources):
+        path = tmp_path / f"alias_{idx:02d}.py"
+        path.write_text(source, encoding="utf-8")
+        files.append(path)
+
+    result = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path)], text=True, capture_output=True, check=False)
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert "no-spec-mock" in output
+    for path in files:
+        assert path.name in output, f"Missing violation for {path.name}: {path.read_text()}"
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_allows_non_spec_mocks_and_unrelated_syntax(tmp_path: Path) -> None:
+    sources = [
         "value = Mock()\n",
         "value = Mock(name='value', return_value=Model())\n",
         "value = MagicMock(side_effect=RuntimeError('failed'))\n",
@@ -65,10 +81,11 @@ def test_rejects_aliases_and_multiline_calls(tmp_path: Path, source: str) -> Non
         "value = Schema(spec=Model)\n",
         "from other_library import Mock as Builder\nvalue = Builder(spec=Model)\n",
         "# value = Mock(spec=Model)\ntext = 'MagicMock(Model)'\n",
-    ],
-)
-def test_allows_non_spec_mocks_and_unrelated_syntax(tmp_path: Path, source: str) -> None:
-    result = scan(tmp_path, source)
+    ]
+    for idx, source in enumerate(sources):
+        (tmp_path / f"allowed_{idx:02d}.py").write_text(source, encoding="utf-8")
+
+    result = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path)], text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

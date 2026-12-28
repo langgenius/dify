@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   ExternalAgentAssetResponse,
   ExternalAgentInfoPayload,
@@ -153,9 +151,10 @@ function EditAgentInfo({
             }
           >
             <IconPickerTrigger
+              size="3xl"
+              shape="circle"
               disabled={pending}
               aria-label={t(($) => $['roster.createForm.changeIcon'])}
-              className="group/icon relative size-16 shrink-0 cursor-pointer overflow-hidden rounded-full"
             >
               <AppIcon
                 icon={icon}
@@ -167,12 +166,6 @@ function EditAgentInfo({
                   background: 'var(--color-components-icon-bg-midnight-soft)',
                 }}
               />
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background-overlay-alt opacity-0 transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100 motion-reduce:transition-none"
-              >
-                <span className="i-ri-edit-line size-5 text-text-primary-on-surface" />
-              </span>
             </IconPickerTrigger>
             <IconPickerContent />
           </IconPicker>
@@ -252,12 +245,12 @@ function EditAgentInfoLoader({
   onReset: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const detail = useQuery(
-    consoleQuery.externalAgents.byAgentId.get.queryOptions({
+  const detail = useQuery({
+    ...consoleQuery.externalAgents.byAgentId.get.queryOptions({
       input: { params: { agent_id: agentId } },
     }),
-  )
-  const [reload, setReload] = useState(0)
+    refetchOnWindowFocus: false,
+  })
   const activeRef = useRef(false)
   useEffect(() => {
     activeRef.current = true
@@ -290,17 +283,14 @@ function EditAgentInfoLoader({
   }
   return (
     <EditAgentInfo
-      key={reload}
+      key={detail.data.asset.metadata_revision}
       asset={detail.data.asset}
       pending={pending}
       error={error}
       onSubmit={onSubmit}
       onReload={() => {
         void detail.refetch().then((result) => {
-          if (activeRef.current && result.data && !result.error) {
-            onReset()
-            setReload((current) => current + 1)
-          }
+          if (activeRef.current && result.data && !result.error) onReset()
         })
       }}
     />
@@ -401,12 +391,16 @@ function ExternalAgentConfirmationSession({
   const { t } = useTranslation(['agentRoster', 'common'])
   const { agent, kind } = request
   const deleting = kind === 'delete'
+  const needsImpact = deleting || agent.enabled
   const references = useQuery(
     consoleQuery.externalAgents.byAgentId.references.get.queryOptions({
-      input: deleting ? { params: { agent_id: agent.key } } : skipToken,
+      input: needsImpact ? { params: { agent_id: agent.key } } : skipToken,
+      refetchOnMount: 'always',
       retry: false,
     }),
   )
+  const hasAgentCallers = references.data?.apps.some((app) => app.agent_id)
+  const confirmLoading = pending || (needsImpact && references.isRefetching)
   const title = deleting
     ? t(($) => $['external.deleteDialog.title'])
     : agent.enabled
@@ -424,11 +418,15 @@ function ExternalAgentConfirmationSession({
         {deleting && <p className="system-xs-regular text-text-tertiary">{agent.name}</p>}
       </AlertDialogHeader>
       <AlertDialogBody>
-        {deleting ? (
+        {needsImpact ? (
           <>
             {references.isError ? (
               <Alert type="error">
-                <AlertTitle>{t(($) => $['external.deleteDialog.impactLoadFailed'])}</AlertTitle>
+                <AlertTitle>
+                  {deleting
+                    ? t(($) => $['external.deleteDialog.impactLoadFailed'])
+                    : t(($) => $['errorBoundary.title'], { ns: 'common' })}
+                </AlertTitle>
                 <AlertActions>
                   <Button
                     variant="secondary"
@@ -443,19 +441,35 @@ function ExternalAgentConfirmationSession({
             ) : references.data ? (
               <AlertDialogDescription render={<div />}>
                 <p>
-                  <Trans
-                    i18nKey={($) => $['external.deleteDialog.usage']}
-                    ns="agentRoster"
-                    count={references.data.apps.length}
-                    values={{ count: references.data.apps.length }}
-                    components={{ apps: <span className="system-md-semibold" /> }}
-                  />
+                  {deleting && !hasAgentCallers ? (
+                    <Trans
+                      i18nKey={($) => $['external.deleteDialog.usage']}
+                      ns="agentRoster"
+                      count={references.data.apps.length}
+                      values={{ count: references.data.apps.length }}
+                      components={{ apps: <span className="system-md-semibold" /> }}
+                    />
+                  ) : (
+                    t(($) => $['external.connection.affectedApps'], {
+                      count: references.data.apps.length,
+                    })
+                  )}
                   {references.data.may_have_in_flight && (
                     <> {t(($) => $['external.api.inFlight'])}</>
                   )}
                 </p>
+                {hasAgentCallers && (
+                  <p className="mt-1">{t(($) => $['roster.references.agentImpact'])}</p>
+                )}
+                {references.data.apps.length > 0 && (
+                  <p className="mt-1 wrap-anywhere text-text-tertiary">
+                    {references.data.apps.map((app) => app.name).join(', ')}
+                  </p>
+                )}
                 <p className="mt-2 text-text-tertiary">
-                  {t(($) => $['external.deleteDialog.retention'])}
+                  {deleting
+                    ? t(($) => $['external.deleteDialog.retention'])
+                    : t(($) => $['external.disableDialog.description'])}
                 </p>
               </AlertDialogDescription>
             ) : (
@@ -464,9 +478,7 @@ function ExternalAgentConfirmationSession({
           </>
         ) : (
           <AlertDialogDescription>
-            {agent.enabled
-              ? t(($) => $['external.disableDialog.description'])
-              : t(($) => $['external.enableDialog.description'])}
+            {t(($) => $['external.enableDialog.description'])}
           </AlertDialogDescription>
         )}
         {Boolean(error) && (
@@ -488,10 +500,10 @@ function ExternalAgentConfirmationSession({
           variant="primary"
           size="lg"
           tone={deleting ? 'destructive' : undefined}
-          loading={pending}
-          disabled={deleting && (!references.data || references.isFetching || references.isError)}
+          loading={confirmLoading}
+          disabled={needsImpact && (!references.data || references.isError)}
           onClick={() => {
-            if (pending) return
+            if (confirmLoading) return
             onConfirm()
           }}
         >

@@ -179,6 +179,23 @@ def standard_cases(
     return cases
 
 
+_ROUTE_APPS: dict[tuple[tuple[type[Resource], str], ...], Flask] = {}
+
+
+def _get_route_app(routes: tuple[tuple[type[Resource], str], ...]) -> Flask:
+    app = _ROUTE_APPS.get(routes)
+    if app is None:
+        app = Flask(__name__)
+        app.config["RESTX_ERROR_404_HELP"] = False
+        blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+        api = ExternalApi(blueprint)
+        for resource, path in routes:
+            api.add_resource(resource, path)
+        app.register_blueprint(blueprint)
+        _ROUTE_APPS[routes] = app
+    return app
+
+
 def build_route_client(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
@@ -229,11 +246,4 @@ def build_route_client(
 
     monkeypatch.setattr(import_initial_source, "delay", queue_initial_source)
     monkeypatch.setattr(finalize_source_import, "delay", queue_finalize)
-    app = Flask(__name__)
-    app.config["RESTX_ERROR_404_HELP"] = False
-    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-    api = ExternalApi(blueprint)
-    for resource, path in routes:
-        api.add_resource(resource, path)
-    app.register_blueprint(blueprint)
-    return app.test_client()
+    return _get_route_app(tuple(routes)).test_client()

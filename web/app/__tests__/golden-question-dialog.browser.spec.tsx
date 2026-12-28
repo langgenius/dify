@@ -1,15 +1,15 @@
+import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { GoldenQuestionDialog } from '@/features/new-rag/quality/golden-question-dialog'
+import { GoldenQuestionDialogContent } from '@/features/new-rag/quality/golden-question-dialog'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 
 const longSaveError =
   'Save failed because the knowledge space has reached its maximum number of active golden questions for the current plan. Archive or delete some golden questions, or upgrade the plan, and then try again.'
 
 function DialogHarness({ saveError = 'Save failed' }: { saveError?: string }) {
-  const [open, setOpen] = useState(false)
   const [error, setError] = useState<string>()
   const [queryClient] = useState(
     () =>
@@ -23,24 +23,29 @@ function DialogHarness({ saveError = 'Save failed' }: { saveError?: string }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <button type="button" onClick={() => setOpen(true)}>
-        Open dialog
-      </button>
-      <GoldenQuestionDialog
-        initialValue={{
-          annotation: '',
-          expectedEvidenceIds: [],
-          matchPolicy: 'all',
-          question: 'What is the refund policy?',
-          tags: [],
+      <Dialog
+        disablePointerDismissal
+        onOpenChange={(open) => {
+          if (!open) setError(undefined)
         }}
-        knowledgeSpaceId="space-1"
-        mode="edit"
-        open={open}
-        onOpenChange={setOpen}
-        error={error}
-        onSubmit={async () => setError(saveError)}
-      />
+      >
+        <DialogTrigger render={<button type="button" />}>Open dialog</DialogTrigger>
+        <DialogContent className="w-140">
+          <GoldenQuestionDialogContent
+            initialValue={{
+              annotation: '',
+              expectedEvidenceIds: [],
+              matchPolicy: 'all',
+              question: 'What is the refund policy?',
+              tags: [],
+            }}
+            knowledgeSpaceId="space-1"
+            mode="edit"
+            error={error}
+            onSubmit={async () => setError(saveError)}
+          />
+        </DialogContent>
+      </Dialog>
     </QueryClientProvider>
   )
 }

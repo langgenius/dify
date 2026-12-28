@@ -318,8 +318,6 @@ describe('useUpdateDSLModal', () => {
     })
 
     it('should switch to version mismatch modal on PENDING status', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       mockImportDSL.mockResolvedValue({
         id: 'import-id',
         status: DSLImportStatus.PENDING,
@@ -335,17 +333,14 @@ describe('useUpdateDSLModal', () => {
 
       await act(async () => {
         await (result.current.handleImport as AsyncFn)()
-        await vi.advanceTimersByTimeAsync(350)
       })
 
-      expect(result.current.show).toBe(false)
       expect(result.current.showErrorModal).toBe(true)
+      expect(result.current.loading).toBe(false)
       expect(result.current.versions).toEqual({
         importedVersion: '0.8.0',
         systemVersion: '1.0.0',
       })
-
-      vi.useRealTimers()
     })
 
     it('should notify error on FAILED status', async () => {
@@ -454,8 +449,6 @@ describe('useUpdateDSLModal', () => {
 
   describe('onUpdateDSLConfirm', () => {
     const setupPendingState = async (result: { current: ReturnType<typeof useUpdateDSLModal> }) => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-
       mockImportDSL.mockResolvedValue({
         id: 'import-id',
         status: DSLImportStatus.PENDING,
@@ -470,10 +463,8 @@ describe('useUpdateDSLModal', () => {
 
       await act(async () => {
         await (result.current.handleImport as AsyncFn)()
-        await vi.advanceTimersByTimeAsync(350)
       })
 
-      vi.useRealTimers()
       vi.clearAllMocks()
       mockHandleCheckPluginDependencies.mockResolvedValue(undefined)
     }

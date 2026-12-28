@@ -194,6 +194,13 @@ class Import(BaseModel):
     error: str = ""
     warnings: list[DslImportWarning] = Field(default_factory=list)
 
+    @property
+    def created_app_id(self) -> str | None:
+        """The app id when the import completed by creating a new app; None for overwrites and unfinished imports."""
+        if self.app_created and self.status in {ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS}:
+            return self.app_id
+        return None
+
 
 class CheckDependenciesResult(BaseModel):
     leaked_dependencies: list[PluginDependency] = Field(default_factory=list)

@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import httpx
@@ -6,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from enums import WebAppAccessMode
+from services.app.webapp_access_settings import AllowedGroup, AllowedMember, AllowedSubjects, WebAppAccessChange
 from services.enterprise.enterprise_service import WebAppSettings
 from services.errors.enterprise import EnterpriseAPIError, EnterpriseAPINotFoundError
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
@@ -20,6 +22,8 @@ class EnterpriseWebAppAuthStub:
     permission_error: Exception | None = None
     access_mode_calls: list[str] = field(default_factory=list)
     permission_calls: list[tuple[str, str]] = field(default_factory=list)
+    subjects: object = None
+    updates: list[tuple[str, str, Sequence[str], Sequence[str]]] = field(default_factory=list)
 
     def get_app_access_mode_by_id(self, app_id: str) -> WebAppSettings:
         self.access_mode_calls.append(app_id)
@@ -27,9 +31,16 @@ class EnterpriseWebAppAuthStub:
             raise self.access_mode_error
         return WebAppSettings(accessMode=self.access_mode)
 
-    def update_app_access_mode(self, app_id: str, access_mode: str) -> None:
-        del app_id
-        self.access_mode = access_mode
+    def get_app_allowed_subjects(self, app_id: str) -> object:
+        assert app_id == "app-1"
+        return self.subjects
+
+    def update_app_access_mode(
+        self, app_id: str, access_mode: str, *, group_ids: Sequence[str], member_ids: Sequence[str]
+    ) -> None:
+        if self.access_mode_error is not None:
+            raise self.access_mode_error
+        self.updates.append((app_id, access_mode, group_ids, member_ids))
 
     def is_user_allowed_to_access_webapp(self, user_id: str, app_id: str) -> object:
         self.permission_calls.append((user_id, app_id))
@@ -122,3 +133,39 @@ def test_sso_update_must_be_an_aware_time(monkeypatch: pytest.MonkeyPatch, exter
     monkeypatch.setattr("services.enterprise.base.EnterpriseRequest.send_request", lambda *_args: timestamp)
     with pytest.raises(WebAppAccessUnavailableError):
         gateway.sso_updated_at(external=external)
+
+
+def test_allowed_subjects_are_read_from_the_enterprise_answer() -> None:
+    webapp_auth = EnterpriseWebAppAuthStub(
+        subjects={
+            "groups": [{"id": "group-1", "name": "Support", "groupSize": 0}],
+            "members": [{"id": "account-1", "name": "Ada", "email": "ada@example.com", "avatar": ""}],
+        }
+    )
+
+    assert EnterpriseWebAppAccessPolicyGateway(webapp_auth=webapp_auth).get_allowed_subjects(
+        "app-1"
+    ) == AllowedSubjects(
+        groups=[AllowedGroup(id="group-1", name="Support", size=0)],
+        members=[AllowedMember(id="account-1", name="Ada", email="ada@example.com", avatar="")],
+    )
+
+
+@pytest.mark.parametrize("answer", [None, {}, {"groups": [], "members": [{"id": "account-1"}]}])
+def test_an_incomplete_list_is_unavailable_instead_of_looking_empty(answer: object) -> None:
+    gateway = EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseWebAppAuthStub(subjects=answer))
+    with pytest.raises(WebAppAccessUnavailableError):
+        gateway.get_allowed_subjects("app-1")
+
+
+def test_an_update_sends_the_mode_with_its_list_and_maps_failures() -> None:
+    webapp_auth = EnterpriseWebAppAuthStub()
+    gateway = EnterpriseWebAppAccessPolicyGateway(webapp_auth=webapp_auth)
+    change = WebAppAccessChange(mode=WebAppAccessMode.PRIVATE, group_ids=["group-1"], member_ids=["account-1"])
+
+    gateway.update_access("app-1", change)
+
+    assert webapp_auth.updates == [("app-1", WebAppAccessMode.PRIVATE, ["group-1"], ["account-1"])]
+    webapp_auth.access_mode_error = EnterpriseAPIError()
+    with pytest.raises(WebAppAccessUnavailableError):
+        gateway.update_access("app-1", change)
