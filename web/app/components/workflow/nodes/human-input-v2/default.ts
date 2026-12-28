@@ -3,7 +3,7 @@ import type { HumanInputV2NodeType } from './types'
 import type { NodeDefault } from '@/app/components/workflow/types'
 import { BlockClassification } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { ENABLE_HITL_IM } from '@/config'
 import {
   buildHumanInputOutputVars,

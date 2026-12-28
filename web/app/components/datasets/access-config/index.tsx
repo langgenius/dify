@@ -1,28 +1,17 @@
-'use client'
-
 import type { AccessPolicyMemberBindingRemoval } from '@/app/components/access-rules-editor'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import AccessRulesEditor from '@/app/components/access-rules-editor'
+import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/app/components/access-rules-editor/constants'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom } from '@/context/permission-state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/service/access-control/constants'
-import {
-  useDatasetAccessRules,
-  useDatasetResourceWhitelist,
-  useDatasetResourceWhitelistConfig,
-  useDatasetUserAccessSettings,
-  useRemoveDatasetAccessPolicyMemberBindings,
-  useUpdateDatasetAutomaticIncludeWorkspaceMembers,
-  useUpdateDatasetUserAccessSettings,
-} from '@/service/access-control/use-dataset-access-config'
+import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 
 type DatasetAccessConfigPageProps = {
@@ -35,46 +24,47 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
   const language = useMemo(() => getAccessControlTemplateLanguage(locale), [locale])
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(RESOURCE_ACCESS_SETTINGS_PAGE_SIZE)
-  const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: ({ rbac_enabled }) => rbac_enabled,
-  })
-  const canAccessConfig = getDatasetACLCapabilities(dataset?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: dataset?.maintainer,
-    workspacePermissionKeys,
-    isRbacEnabled,
-  }).canAccessConfig
-  const { data: datasetAccessRulesResponse, isLoading: isLoadingDatasetAccessRules } =
-    useDatasetAccessRules(datasetId, language, { enabled: canAccessConfig })
+  const { dataset } = useDatasetDetailContext()
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const canAccessConfig = getDatasetACLCapabilities(dataset, permissionContext).canAccessConfig
+  const resource = consoleQuery.workspaces.current.rbac.datasets.byDatasetId
+  const params = { dataset_id: datasetId }
+  const { data: datasetAccessRulesResponse, isLoading: isLoadingDatasetAccessRules } = useQuery(
+    resource.accessPolicy.get.queryOptions({
+      input: { params, query: { language } },
+      enabled: canAccessConfig,
+    }),
+  )
   const {
     data: datasetUserAccessSettingsResponse,
     isLoading: isLoadingDatasetUserAccessSettings,
     isPlaceholderData: isChangingDatasetUserAccessSettingsPage,
-  } = useDatasetUserAccessSettings(datasetId, language, currentPage, pageSize, {
-    enabled: canAccessConfig,
-  })
-  const { data: datasetResourceWhitelist } = useDatasetResourceWhitelist(datasetId, {
-    enabled: canAccessConfig,
-  })
-  const { data: datasetResourceWhitelistConfig } = useDatasetResourceWhitelistConfig(datasetId, {
-    enabled: canAccessConfig,
-  })
+  } = useQuery(
+    resource.userAccessPolicies.get.queryOptions({
+      input: { params, query: { language, limit: pageSize, page: currentPage, reverse: false } },
+      enabled: canAccessConfig,
+      placeholderData: keepPreviousDataForKey(
+        resource.userAccessPolicies.get.key({ input: { params }, type: 'query' }),
+      ),
+    }),
+  )
+  const { data: datasetResourceWhitelist } = useQuery(
+    resource.whitelist.get.queryOptions({ input: { params }, enabled: canAccessConfig }),
+  )
+  const { data: datasetResourceWhitelistConfig } = useQuery(
+    resource.whitelistConfig.get.queryOptions({ input: { params }, enabled: canAccessConfig }),
+  )
   const {
     mutate: updateDatasetAutomaticIncludeWorkspaceMembers,
     isPending: isUpdatingDatasetAutomaticIncludeWorkspaceMembers,
-  } = useUpdateDatasetAutomaticIncludeWorkspaceMembers(datasetId)
-  const { mutate: updateDatasetUserAccessSettings } = useUpdateDatasetUserAccessSettings(datasetId)
+  } = useMutation(resource.whitelist.put.mutationOptions())
+  const { mutate: updateDatasetUserAccessSettings } = useMutation(
+    resource.users.byTargetAccountId.accessPolicies.put.mutationOptions(),
+  )
   const {
-    mutate: removeDatasetAccessPolicyMemberBindings,
-    mutateAsync: removeDatasetAccessPolicyMemberBindingsAsync,
-  } = useRemoveDatasetAccessPolicyMemberBindings(datasetId)
+    mutate: removeDatasetAccessPolicyMemberBinding,
+    mutateAsync: removeDatasetAccessPolicyMemberBindingAsync,
+  } = useMutation(resource.accessPolicies.byPolicyId.memberBindings.delete.mutationOptions())
   const [
     optimisticAutomaticIncludeWorkspaceMembers,
     setOptimisticAutomaticIncludeWorkspaceMembers,
@@ -88,136 +78,122 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
     datasetUserAccessSettings.length === 0 &&
     (isChangingDatasetUserAccessSettingsPage ||
       (currentPage > 1 &&
-        datasetUserAccessSettingsPagination !== undefined &&
-        currentPage > datasetUserAccessSettingsPagination.total_pages))
+        currentPage > (datasetUserAccessSettingsPagination?.total_pages ?? currentPage)))
   const automaticIncludeWorkspaceMembers =
     optimisticAutomaticIncludeWorkspaceMembers ??
     datasetResourceWhitelistConfig?.automatic_include_workspace_members
 
-  const handleAutomaticIncludeWorkspaceMembersChange = useCallback(
-    (nextValue: boolean) => {
-      if (!canAccessConfig) return
-      if (nextValue === automaticIncludeWorkspaceMembers) return
+  const handleAutomaticIncludeWorkspaceMembersChange = (nextValue: boolean) => {
+    if (!canAccessConfig) return
+    if (nextValue === automaticIncludeWorkspaceMembers) return
 
-      if (!nextValue) setCurrentPage(1)
-      setOptimisticAutomaticIncludeWorkspaceMembers(nextValue)
-      updateDatasetAutomaticIncludeWorkspaceMembers(nextValue, {
+    if (!nextValue) setCurrentPage(1)
+    setOptimisticAutomaticIncludeWorkspaceMembers(nextValue)
+    updateDatasetAutomaticIncludeWorkspaceMembers(
+      {
+        params: { dataset_id: datasetId },
+        body: { automatic_include_workspace_members: nextValue },
+      },
+      {
         onError: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
         onSuccess: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
-      })
-    },
-    [
-      automaticIncludeWorkspaceMembers,
-      canAccessConfig,
-      updateDatasetAutomaticIncludeWorkspaceMembers,
-    ],
-  )
+      },
+    )
+  }
 
-  const handleUserAccessPoliciesChange = useCallback(
-    (accountId: string, accessPolicyIds: string[]) => {
-      if (!canAccessConfig) return
+  const handleUserAccessPoliciesChange = (accountId: string, accessPolicyIds: string[]) => {
+    if (!canAccessConfig) return
 
-      setUpdatingAccountId(accountId)
-      updateDatasetUserAccessSettings(
-        { accountId, accessPolicyIds },
-        { onSettled: () => setUpdatingAccountId(null) },
-      )
-    },
-    [canAccessConfig, updateDatasetUserAccessSettings],
-  )
+    setUpdatingAccountId(accountId)
+    updateDatasetUserAccessSettings(
+      {
+        params: { dataset_id: datasetId, target_account_id: accountId },
+        body: { access_policy_ids: accessPolicyIds },
+      },
+      { onSettled: () => setUpdatingAccountId(null) },
+    )
+  }
 
-  const handleAddAccessSubject = useCallback(
-    (accountId: string, accessPolicyIds: string[]) => {
-      if (!canAccessConfig) return
-      if (automaticIncludeWorkspaceMembers) return
+  const handleAddAccessSubject = (accountId: string, accessPolicyIds: string[]) => {
+    if (!canAccessConfig) return
+    if (automaticIncludeWorkspaceMembers) return
 
-      const existingAccountCount =
-        datasetUserAccessSettingsPagination?.total_count ??
-        datasetResourceWhitelist?.account_ids?.length ??
-        0
-      const lastPageAfterAdd = Math.max(Math.ceil((existingAccountCount + 1) / pageSize), 1)
+    const existingAccountCount =
+      datasetUserAccessSettingsPagination?.total_count ??
+      datasetResourceWhitelist?.account_ids?.length ??
+      0
+    const lastPageAfterAdd = Math.max(Math.ceil((existingAccountCount + 1) / pageSize), 1)
 
-      setUpdatingAccountId(accountId)
-      updateDatasetUserAccessSettings(
-        { accountId, accessPolicyIds },
-        {
-          onSuccess: () => setCurrentPage(lastPageAfterAdd),
-          onSettled: () => setUpdatingAccountId(null),
-        },
-      )
-    },
-    [
-      canAccessConfig,
-      datasetResourceWhitelist?.account_ids?.length,
-      datasetUserAccessSettingsPagination?.total_count,
-      automaticIncludeWorkspaceMembers,
-      pageSize,
-      updateDatasetUserAccessSettings,
-    ],
-  )
+    setUpdatingAccountId(accountId)
+    updateDatasetUserAccessSettings(
+      {
+        params: { dataset_id: datasetId, target_account_id: accountId },
+        body: { access_policy_ids: accessPolicyIds },
+      },
+      {
+        onSuccess: () => setCurrentPage(lastPageAfterAdd),
+        onSettled: () => setUpdatingAccountId(null),
+      },
+    )
+  }
 
-  const handlePageSizeChange = useCallback((nextPageSize: number) => {
+  const handlePageSizeChange = (nextPageSize: number) => {
     setCurrentPage(1)
     setPageSize(nextPageSize)
-  }, [])
+  }
 
-  const handleRemoveAccessPolicyMemberBinding = useCallback(
-    (accountId: string, accessPolicyId: string) => {
-      if (!canAccessConfig) return
-      if (automaticIncludeWorkspaceMembers) return
+  const handleRemoveAccessPolicyMemberBinding = (accountId: string, accessPolicyId: string) => {
+    if (!canAccessConfig) return
+    if (automaticIncludeWorkspaceMembers) return
 
-      const shouldReturnToPreviousPage =
-        currentPage > 1 &&
-        currentPage === datasetUserAccessSettingsPagination?.total_pages &&
-        datasetUserAccessSettings.length === 1
+    const shouldReturnToPreviousPage =
+      currentPage > 1 &&
+      currentPage === datasetUserAccessSettingsPagination?.total_pages &&
+      datasetUserAccessSettings.length === 1
 
-      setUpdatingAccountId(accountId)
-      removeDatasetAccessPolicyMemberBindings([{ accessPolicyId, accountIds: [accountId] }], {
+    setUpdatingAccountId(accountId)
+    removeDatasetAccessPolicyMemberBinding(
+      {
+        params: { dataset_id: datasetId, policy_id: accessPolicyId },
+        body: { account_ids: [accountId] },
+      },
+      {
         onSuccess: () => {
           if (shouldReturnToPreviousPage) {
             setCurrentPage((page) => (page === currentPage ? page - 1 : page))
           }
         },
         onSettled: () => setUpdatingAccountId(null),
-      })
-    },
-    [
-      automaticIncludeWorkspaceMembers,
-      canAccessConfig,
-      currentPage,
-      datasetUserAccessSettings.length,
-      datasetUserAccessSettingsPagination?.total_pages,
-      removeDatasetAccessPolicyMemberBindings,
-    ],
-  )
+      },
+    )
+  }
 
-  const handleBatchRemoveAccessPolicyMemberBindings = useCallback(
-    async (removals: AccessPolicyMemberBindingRemoval[]) => {
-      if (!canAccessConfig || automaticIncludeWorkspaceMembers) return
+  const handleBatchRemoveAccessPolicyMemberBindings = async (
+    removals: AccessPolicyMemberBindingRemoval[],
+  ) => {
+    if (!canAccessConfig || automaticIncludeWorkspaceMembers) return
 
-      const removedAccountCount = removals.reduce(
-        (count, removal) => count + removal.accountIds.length,
-        0,
-      )
-      const shouldReturnToPreviousPage =
-        currentPage > 1 &&
-        currentPage === datasetUserAccessSettingsPagination?.total_pages &&
-        removedAccountCount >= datasetUserAccessSettings.length
+    const removedAccountCount = removals.reduce(
+      (count, removal) => count + removal.accountIds.length,
+      0,
+    )
+    const shouldReturnToPreviousPage =
+      currentPage > 1 &&
+      currentPage === datasetUserAccessSettingsPagination?.total_pages &&
+      removedAccountCount >= datasetUserAccessSettings.length
 
-      await removeDatasetAccessPolicyMemberBindingsAsync(removals)
-      if (shouldReturnToPreviousPage) {
-        setCurrentPage((page) => (page === currentPage ? page - 1 : page))
-      }
-    },
-    [
-      automaticIncludeWorkspaceMembers,
-      canAccessConfig,
-      currentPage,
-      datasetUserAccessSettings.length,
-      datasetUserAccessSettingsPagination?.total_pages,
-      removeDatasetAccessPolicyMemberBindingsAsync,
-    ],
-  )
+    await Promise.all(
+      removals.map(({ accessPolicyId, accountIds }) =>
+        removeDatasetAccessPolicyMemberBindingAsync({
+          params: { dataset_id: datasetId, policy_id: accessPolicyId },
+          body: { account_ids: accountIds },
+        }),
+      ),
+    )
+    if (shouldReturnToPreviousPage) {
+      setCurrentPage((page) => (page === currentPage ? page - 1 : page))
+    }
+  }
 
   if (!canAccessConfig) return <LoadingPlaceholder className="h-full" />
 
@@ -231,7 +207,7 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
           {t(($) => $['accessRule.datasetDescription'], { ns: 'permission' })}
         </p>
       </header>
-      <div className="flex min-h-0 w-full max-w-240 flex-1 flex-col px-6 pt-8 pb-10 sm:pr-20 sm:pl-12.5">
+      <div className="flex min-h-0 w-full max-w-240 flex-1 flex-col px-6 pt-8 pb-10 sm:ps-12.5 sm:pe-20">
         <AccessRulesEditor
           className="min-h-0 w-full flex-1"
           rules={datasetAccessRules}
