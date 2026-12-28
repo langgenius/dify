@@ -6,7 +6,10 @@ import type { Script } from '@/app/components/base/script'
 import { noop, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
+import {
+  COUNT_DOWN_TIME_MS,
+  verificationCodeResendAtStorage,
+} from '@/app/components/signin/storage'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
@@ -124,7 +127,7 @@ const accountProfile: GetAccountProfileResponse = {
 describe('CheckCode', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    localStorage.setItem(COUNT_DOWN_KEY, '0')
+    verificationCodeResendAtStorage.reset()
     serviceBaseMocks.request.mockReset()
     vi.mocked(consoleClient.emailCodeLogin.validity.post)
       .mockReset()
@@ -171,7 +174,7 @@ describe('CheckCode', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
-    localStorage.removeItem(COUNT_DOWN_KEY)
+    verificationCodeResendAtStorage.reset()
   })
 
   it('associates one localized error with an incomplete verification code', async () => {
@@ -300,6 +303,8 @@ describe('CheckCode', () => {
     await waitFor(() => {
       expect(verifyButton).toBeEnabled()
     })
+    expect(verificationCodeResendAtStorage.get()).toBeNull()
+    expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeEnabled()
   })
 
   it('requires a fresh verify-action Turnstile token after every Cloud login attempt', async () => {
@@ -535,6 +540,7 @@ describe('CheckCode', () => {
     expect(screen.queryByRole('button', { name: /verify-turnstile-/ })).not.toBeInTheDocument()
     const resendButton = screen.getByRole('button', { name: 'login.checkCode.resend' })
     expect(resendButton).toBeEnabled()
+    const before = Date.now()
     await user.click(resendButton)
 
     expect(consoleClient.emailCodeLogin.post).toHaveBeenCalledWith({
@@ -545,8 +551,11 @@ describe('CheckCode', () => {
         screen.queryByRole('button', { name: 'login.checkCode.resend' }),
       ).not.toBeInTheDocument(),
     )
-    expect(Number(localStorage.getItem(COUNT_DOWN_KEY))).toBeGreaterThan(0)
-    expect(Number(localStorage.getItem(COUNT_DOWN_KEY))).toBeLessThanOrEqual(COUNT_DOWN_TIME_MS)
+    const after = Date.now()
+    const resendAt = verificationCodeResendAtStorage.get()
+    expect(resendAt).not.toBeNull()
+    expect(resendAt!).toBeGreaterThanOrEqual(before + COUNT_DOWN_TIME_MS)
+    expect(resendAt!).toBeLessThanOrEqual(after + COUNT_DOWN_TIME_MS)
     const redirect = new URL(navigation.router.replace.mock.calls[0]![0], 'http://localhost')
     expect(redirect.pathname).toBe('/signin/check-code')
     expect(redirect.searchParams.get('token')).toBe('new-login-token')

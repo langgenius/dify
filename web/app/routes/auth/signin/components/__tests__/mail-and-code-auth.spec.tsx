@@ -3,7 +3,10 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
+import {
+  COUNT_DOWN_TIME_MS,
+  verificationCodeResendAtStorage,
+} from '@/app/components/signin/storage'
 import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import MailAndCodeAuth from '../mail-and-code-auth'
@@ -73,7 +76,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 describe('MailAndCodeAuth', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    localStorage.removeItem(COUNT_DOWN_KEY)
+    verificationCodeResendAtStorage.reset()
     turnstileOptions = undefined
     mocks.turnstileSiteKey = 'site-key-for-tests'
     navigation.navigate('?')
@@ -88,7 +91,7 @@ describe('MailAndCodeAuth', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
-    localStorage.removeItem(COUNT_DOWN_KEY)
+    verificationCodeResendAtStorage.reset()
   })
 
   it('sends End User mode and preserves the handoff parameters on the verification page', async () => {
@@ -154,6 +157,7 @@ describe('MailAndCodeAuth', () => {
 
   it('submits the SaaS email-code login after Turnstile verification succeeds', async () => {
     const user = userEvent.setup()
+    const before = Date.now()
     renderMailAndCodeAuth()
 
     await user.type(screen.getByRole('textbox', { name: 'login.email' }), 'user@example.com')
@@ -170,7 +174,11 @@ describe('MailAndCodeAuth', () => {
         body: { email: 'user@example.com', language: 'en-US', turnstile_token: 'turnstile-token' },
       })
     })
-    expect(localStorage.getItem(COUNT_DOWN_KEY)).toBe(String(COUNT_DOWN_TIME_MS))
+    const after = Date.now()
+    const resendAt = verificationCodeResendAtStorage.get()
+    expect(resendAt).not.toBeNull()
+    expect(resendAt!).toBeGreaterThanOrEqual(before + COUNT_DOWN_TIME_MS)
+    expect(resendAt!).toBeLessThanOrEqual(after + COUNT_DOWN_TIME_MS)
     const destination = new URL(navigation.router.push.mock.calls[0]![0], 'https://dify.test')
     expect(destination.pathname).toBe('/signin/check-code')
     expect(decodeURIComponent(destination.searchParams.get('email')!)).toBe('user@example.com')

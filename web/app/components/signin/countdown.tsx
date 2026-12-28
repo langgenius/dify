@@ -1,7 +1,13 @@
-import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCountdown } from '@/hooks/use-countdown'
-import { COUNT_DOWN_TIME_MS, countdownLeftTimeStorage } from './storage'
+import { useStorageValue } from '@/utils/storage'
+import {
+  COUNT_DOWN_TIME_MS,
+  startVerificationCodeCountdown,
+  verificationCodeResendAtStorage,
+} from './storage'
 
 type CountdownProps = {
   onResend?: () => void
@@ -9,19 +15,16 @@ type CountdownProps = {
   restartOnResend?: boolean
 }
 
-type CountdownTimerProps = {
-  durationMs: number
-  onEnd: () => void
-}
+const getRemainingMs = (resendAt: number | null) =>
+  resendAt === null ? 0 : Math.min(Math.max(0, resendAt - Date.now()), COUNT_DOWN_TIME_MS)
 
-function CountdownTimer({ durationMs, onEnd }: CountdownTimerProps) {
-  const time = useCountdown(durationMs, onEnd)
+function ActiveCountdown({ resendAt, children }: { resendAt: number | null; children: ReactNode }) {
+  const [durationMs] = useState(() => getRemainingMs(resendAt))
+  const time = useCountdown(durationMs, () => {
+    verificationCodeResendAtStorage.reset()
+  })
 
-  useEffect(() => {
-    if (time > 0) countdownLeftTimeStorage.set(time)
-  }, [time])
-
-  return <span>{Math.round(time / 1000)}s</span>
+  return time > 0 ? <span>{Math.round(time / 1000)}s</span> : children
 }
 
 export default function Countdown({
@@ -30,30 +33,17 @@ export default function Countdown({
   restartOnResend = true,
 }: CountdownProps) {
   const { t } = useTranslation(['login'])
-  const [durationMs, setDurationMs] = useState<number | null>(() => {
-    const leftTime = countdownLeftTimeStorage.get()
-    return leftTime > 0 ? leftTime : null
-  })
-
-  const handleEnd = () => {
-    setDurationMs(null)
-    countdownLeftTimeStorage.set(0)
-  }
+  const resendAt = useStorageValue(verificationCodeResendAtStorage)
 
   const resend = () => {
-    if (restartOnResend) {
-      setDurationMs(COUNT_DOWN_TIME_MS)
-      countdownLeftTimeStorage.set(COUNT_DOWN_TIME_MS)
-    }
+    if (restartOnResend) startVerificationCodeCountdown()
     onResend?.()
   }
 
   return (
     <p className="system-xs-regular text-text-tertiary">
       <span>{t(($) => $['checkCode.didNotReceiveCode'], { ns: 'login' })}</span>
-      {durationMs !== null ? (
-        <CountdownTimer durationMs={durationMs} onEnd={handleEnd} />
-      ) : (
+      <ActiveCountdown key={resendAt} resendAt={resendAt}>
         <button
           type="button"
           className="border-none bg-transparent p-0 text-start system-xs-medium text-text-accent-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled"
@@ -62,7 +52,7 @@ export default function Countdown({
         >
           {t(($) => $['checkCode.resend'], { ns: 'login' })}
         </button>
-      )}
+      </ActiveCountdown>
     </p>
   )
 }

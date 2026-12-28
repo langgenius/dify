@@ -1,5 +1,5 @@
 import pytest
-from dify_agent.protocol.knowledge_fs import KnowledgeFsError
+from dify_agent.protocol.knowledge_fs import KnowledgeFsBinding, KnowledgeFsError
 
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from graphon.model_runtime.entities.model_entities import ModelFeature
@@ -14,7 +14,14 @@ def soul() -> AgentSoulConfig:
         {
             "model": {"plugin_id": "author/plugin", "model_provider": "provider", "model": "model"},
             "knowledge": {
-                "spaces": [{"id": "docs", "control_space_id": "00000000-0000-4000-8000-000000000001", "name": "Docs"}]
+                "spaces": [
+                    {
+                        "id": "docs",
+                        "control_space_id": "00000000-0000-4000-8000-000000000001",
+                        "name": "Docs",
+                        "description": "Product docs",
+                    }
+                ]
             },
         }
     )
@@ -41,7 +48,14 @@ def test_knowledge_vision_is_owned_by_agent_model_without_provider_env(
     config = mapping.build_knowledge_fs_layer_config(soul(), run_context=context)
     assert config is not None
     assert config.agent_supports_vision is vision
-    assert config.spaces[0].name == "Docs"
+    assert config.spaces == [
+        KnowledgeFsBinding(
+            id="docs",
+            control_space_id="00000000-0000-4000-8000-000000000001",
+            name="Docs",
+            description="Product docs",
+        )
+    ]
     assert len(factory.run_contexts) == 1
     assert factory.run_contexts[0] is context
     assert factory.model_lookups == [("provider", "model")]

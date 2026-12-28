@@ -67,7 +67,6 @@ vi.mock('@/app/components/workflow/workflow-preview', () => ({
 }))
 
 vi.mock('@/service/workflow-generator', () => ({
-  fetchWorkflowInstructionSuggestions: (...args: unknown[]) => mockFetchSuggestions(...args),
   generateWorkflow: (...args: unknown[]) => mockGenerateWorkflow(...args),
   generateWorkflowStream: (...args: unknown[]) => mockGenerateWorkflowStream(...args),
 }))
@@ -75,8 +74,11 @@ vi.mock('@/service/workflow-generator', () => ({
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: async (url: string, _init: RequestInit, { request }: { request: Request }) => {
-    if (request.method === 'GET' && new URL(url).pathname.endsWith('/workflows/draft'))
-      return Response.json(await mockFetchWorkflowDraft(new URL(url).pathname))
+    const pathname = new URL(url).pathname
+    if (request.method === 'GET' && pathname.endsWith('/workflows/draft'))
+      return Response.json(await mockFetchWorkflowDraft(pathname))
+    if (request.method === 'POST' && pathname.endsWith('/workflow-generate/suggestions'))
+      return Response.json(await mockFetchSuggestions())
     throw new Error(`Unexpected request: ${request.method} ${url}`)
   },
 }))
@@ -86,8 +88,7 @@ describe('WorkflowGeneratorModal', () => {
     vi.resetAllMocks()
     mockFetchSuggestions.mockResolvedValue({ suggestions: [] })
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith('workflow-gen-workflow-') || key === 'workflow-gen-suggestions-workflow')
-        sessionStorage.removeItem(key)
+      if (key.startsWith('workflow-gen-workflow-')) sessionStorage.removeItem(key)
     }
     useWorkflowGeneratorStore.setState({
       isOpen: true,

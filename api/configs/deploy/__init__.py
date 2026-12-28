@@ -48,6 +48,12 @@ class DeploymentConfig(BaseSettings):
         default=False,
     )
 
+    REQUEST_ID_TRUSTED_PROXY_CIDRS: str = Field(
+        description="Comma-separated CIDRs of immediate proxies that replace X-Request-ID on every request. "
+        "An empty list makes the API generate all request IDs.",
+        default="",
+    )
+
     DEPLOYMENT_EDITION: DeploymentEdition = Field(
         description="Product edition of the application.",
         default=DeploymentEdition.COMMUNITY,

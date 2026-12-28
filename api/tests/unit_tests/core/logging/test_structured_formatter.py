@@ -4,7 +4,12 @@ import json
 import logging
 import re
 import sys
+from pathlib import Path
 
+from opentelemetry.trace import NonRecordingSpan, SpanContext, use_span
+
+from core.logging.context import task_logging_context, workflow_logging_context
+from core.logging.filters import IdentityContextFilter, TraceContextFilter
 from core.logging.structured_formatter import StructuredJSONFormatter
 
 
@@ -81,13 +86,46 @@ class TestStructuredJSONFormatter:
 
     def test_trace_context_included(self) -> None:
         record = _make_record()
-        record.trace_id = "5b8aa5a2d2c872e8321cf37308d69df2"
-        record.span_id = "051581bf3bb55c45"
+        span = NonRecordingSpan(SpanContext(0x5B8AA5A2D2C872E8321CF37308D69DF2, 0x051581BF3BB55C45, False))
+        with use_span(span):
+            TraceContextFilter().filter(record)
 
         log_dict = json.loads(StructuredJSONFormatter().format(record))
 
         assert log_dict["trace_id"] == "5b8aa5a2d2c872e8321cf37308d69df2"
         assert log_dict["span_id"] == "051581bf3bb55c45"
+
+    def test_correlation_snapshot_and_business_attributes(self) -> None:
+        record = _make_record(lineno=42)
+        record.pathname = str(Path(__file__).parents[4] / "core/logging/filters.py")
+        extras = {"order_id": "order", "request_id": "ignored"}
+        record.attributes = extras
+        record.trace_id = "1" * 32
+        record.span_id = "1" * 16
+        with (
+            use_span(NonRecordingSpan(SpanContext(1, 0, False))),
+            task_logging_context("req-1"),
+            workflow_logging_context(tenant_id="tenant", app_id="app", workflow_run_id="run"),
+        ):
+            TraceContextFilter().filter(record)
+            IdentityContextFilter().filter(record)
+
+        event = json.loads(StructuredJSONFormatter().format(record))
+        assert event["caller"] == "core/logging/filters.py:42"
+        assert "trace_id" not in event
+        assert "span_id" not in event
+        assert event["identity"] == {"tenant_id": "tenant"}
+        assert event["attributes"] == {
+            "request_id": "req-1",
+            "app_id": "app",
+            "workflow_run_id": "run",
+            "order_id": "order",
+        }
+        assert extras == {"order_id": "order", "request_id": "ignored"}
+
+    def test_caller_hides_external_package_path(self) -> None:
+        record = logging.LogRecord("ext", logging.INFO, "/opt/site-packages/lib/worker.py", 9, "test", (), None)
+        assert json.loads(StructuredJSONFormatter().format(record))["caller"] == "worker.py:9"
 
     def test_identity_context_included(self) -> None:
         record = _make_record()

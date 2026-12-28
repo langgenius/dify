@@ -68,6 +68,11 @@ it('offers replacement and shows the published Dify card and version side by sid
   const version = details.getByRole('heading', { name: 'Published version', exact: true })
   await expect.element(about).toBeVisible()
   await expect.element(version).toBeVisible()
+  await expect.element(details.getByText('Default input formats', { exact: true })).toBeVisible()
+  await expect.element(details.getByText('Default output formats', { exact: true })).toBeVisible()
+  await expect
+    .element(details.getByRole('button', { name: 'Example requests' }))
+    .not.toBeInTheDocument()
   const aboutBounds = about.element().getBoundingClientRect()
   const versionBounds = version.element().getBoundingClientRect()
   expect(versionBounds.left).toBeGreaterThan(aboutBounds.right)

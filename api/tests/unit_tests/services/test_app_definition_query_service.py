@@ -5,6 +5,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 import services.app_definition_query_service as module
+from constants.end_user_connections import ConnectionCredentialType
 from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from core.tools.entities.common_entities import I18nObject
 from models.account import Tenant
@@ -309,6 +310,7 @@ def test_web_parameters_include_version_and_requirements_without_changing_public
     assert requirement.node_id == "tool-1"
     assert requirement.node_ids == ("tool-1", "tool-2")
     assert requirement.provider == "vendor/calendar/calendar"
+    assert requirement.allowed_credential_types == (ConnectionCredentialType.API_KEY,)
     assert requirement.provider_label == expected_label
     assert requirement.plugin_unique_identifier == providers[0].plugin_unique_identifier
     assert requirement.verified is False
