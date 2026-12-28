@@ -7,9 +7,11 @@ from typing import Any, override
 from unittest.mock import MagicMock, patch
 
 import pytest
+import weaviate.classes.config as wc
 from dify_vdb_weaviate import weaviate_vector as weaviate_vector_module
 from dify_vdb_weaviate.weaviate_vector import (
     _INTEGRATION_NAME,
+    WeaviateClientLike,
     WeaviateConfig,
     WeaviateVector,
     _integration_version,
@@ -86,7 +88,7 @@ class _FakeCollections:
     def exists(self, name: str) -> bool:
         return False
 
-    def create(self, *, name: str, properties: list, vector_config: Any) -> None:
+    def create(self, *, name: str, properties: list[wc.Property], vector_config: wc.Configure.Vectors) -> None:
         return None
 
     def use(self, name: str) -> "_FakeCollections":
@@ -105,7 +107,7 @@ class _FakeClient:
 
 def _build_vector(
     collection_name: str = "Test_Collection",
-    client: MagicMock | None = None,
+    client: WeaviateClientLike | None = None,
     attributes: list[str] | None = None,
 ) -> WeaviateVector:
     """Build a ``WeaviateVector`` through its real ``__init__``.
@@ -114,14 +116,17 @@ def _build_vector(
     never tries to connect, and tests that exercise ``_init_client``
     itself still call the real method afterwards.
     """
-    injected_client = client if client is not None else _FakeClient()
+    injected_client: WeaviateClientLike = client if client is not None else _FakeClient()
+
+    def client_factory(config: WeaviateConfig) -> WeaviateClientLike:
+        return injected_client
     return WeaviateVector(
         collection_name=collection_name,
         config=WeaviateConfig(endpoint="https://weaviate.example.com"),
         attributes=attributes
         if attributes is not None
         else ["doc_id", "dataset_id", "document_id", "doc_hash", "doc_type"],
-        client_factory=lambda _config: injected_client,
+        client_factory=client_factory,
     )
 
 
@@ -638,7 +643,7 @@ class TestWeaviateVector(unittest.TestCase):
         mock_redis.set.assert_not_called()
 
     @patch("dify_vdb_weaviate.weaviate_vector.redis_client")
-    def test_create_collection_logs_and_reraises_errors(self, mock_redis):
+    def test_create_collection_logs_and_reraises_errors(self, mock_redis, caplog: pytest.LogCaptureFixture):
         mock_lock = MagicMock()
         mock_lock.__enter__ = MagicMock()
         mock_lock.__exit__ = MagicMock(return_value=False)
@@ -649,13 +654,10 @@ class TestWeaviateVector(unittest.TestCase):
         wv = _build_vector(collection_name=self.collection_name, client=client)
         client.collections.exists.side_effect = RuntimeError("create failed")
 
-        with (
-            patch.object(weaviate_vector_module.logger, "exception") as mock_exception,
-            pytest.raises(RuntimeError, match="create failed"),
-        ):
+        with caplog.at_level("ERROR"), pytest.raises(RuntimeError, match="create failed"):
             wv._create_collection()
 
-        mock_exception.assert_called_once()
+        assert "Error creating collection" in caplog.text
 
     @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
     def test_ensure_properties_adds_missing_doc_type(self, mock_weaviate_module):
