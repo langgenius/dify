@@ -83,7 +83,6 @@ function LivePanel() {
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: () => {},
           runResult: null,
         }}
@@ -93,7 +92,7 @@ function LivePanel() {
   )
 }
 const readCases = (): IfElseNodeType['cases'] =>
-  JSON.parse(screen.getByRole('status', { name: 'Saved cases' }).textContent!)
+  JSON.parse(screen.getByRole('status', { name: 'Saved cases' }).textContent)
 const renderPanel = (data: IfElseNodeType) =>
   render(<LivePanel />, {
     nodes: [

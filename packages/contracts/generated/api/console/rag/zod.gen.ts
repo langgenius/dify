@@ -35,25 +35,6 @@ export const zSimpleDataResponse = z.object({
 })
 
 /**
- * RagPipelineDatasetImportPayload
- */
-export const zRagPipelineDatasetImportPayload = z.object({
-  yaml_content: z.string(),
-})
-
-/**
- * DatasetNameDuplicateError
- *
- * The dataset name already exists. Please modify your dataset name.
- */
-export const zDatasetNameDuplicateError = zErrorResponse.and(
-  z.object({
-    code: z.literal('dataset_name_duplicate'),
-    status: z.literal(409),
-  }),
-)
-
-/**
  * PipelineTemplateDetailResponse
  */
 export const zPipelineTemplateDetailResponse = z.object({
@@ -77,7 +58,7 @@ export const zRagPipelineImportPayload = z.object({
   icon_type: z.string().nullish(),
   mode: z.string(),
   name: z.string().nullish(),
-  pipeline_id: z.string().nullish(),
+  pipeline_id: z.uuid().nullish(),
   yaml_content: z.string().nullish(),
   yaml_url: z.string().nullish(),
 })
@@ -102,6 +83,18 @@ export const zRagPipelineTransformResponse = z.object({
   pipeline_id: z.string(),
   status: z.string(),
 })
+
+/**
+ * DatasetConcurrentUpdateError
+ *
+ * The dataset changed while it was being updated. Please retry the request.
+ */
+export const zDatasetConcurrentUpdateError = zErrorResponse.and(
+  z.object({
+    code: z.literal('dataset_concurrent_update'),
+    status: z.literal(409),
+  }),
+)
 
 /**
  * SimpleResultResponse
@@ -221,12 +214,36 @@ export const zRateLimitError = zErrorResponse.and(
 )
 
 /**
- * WorkflowDraftVariablePatchPayload
+ * WorkflowDraftVariableUpdatePayload
  */
-export const zWorkflowDraftVariablePatchPayload = z.object({
+export const zWorkflowDraftVariableUpdatePayload = z.object({
   name: z.string().nullish(),
   value: z.unknown().nullish(),
 })
+
+/**
+ * ConflictError
+ *
+ * The resource changed while the request was being processed. Please retry.
+ */
+export const zConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * SecretVariableResetUnsupportedError
+ *
+ * This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.
+ */
+export const zSecretVariableResetUnsupportedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('secret_variable_reset_unsupported'),
+    status: z.literal(409),
+  }),
+)
 
 /**
  * RagPipelineWorkflowPublishResponse
@@ -264,6 +281,24 @@ export const zPublishedWorkflowRunPayload = z.object({
 export const zWorkflowUpdatePayload = z.object({
   marked_comment: z.string().max(100).nullish(),
   marked_name: z.string().max(20).nullish(),
+})
+
+/**
+ * IconInfo
+ */
+export const zRagPipelineIconInfo = z.object({
+  icon: z.string(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  icon_url: z.string().nullish(),
+})
+
+/**
+ * RagPipelineDatasetImportPayload
+ */
+export const zRagPipelineDatasetImportPayload = z.object({
+  icon_info: zRagPipelineIconInfo.nullish(),
+  yaml_content: z.string(),
 })
 
 /**
@@ -1087,11 +1122,25 @@ export const zDatasourceProviderIdentity = z.object({
 export const zToolParameterForm = z.enum(['form', 'llm', 'schema'])
 
 /**
+ * PluginParameterShowOnCondition
+ *
+ * YAML ``show_on`` entry: AND-joined sibling parameter visibility.
+ *
+ * The field (or select option) is shown only when every listed sibling's
+ * configured value equals the given string literal.
+ */
+export const zPluginParameterShowOnCondition = z.object({
+  value: z.string(),
+  variable: z.string(),
+})
+
+/**
  * PluginParameterOption
  */
 export const zPluginParameterOption = z.object({
   icon: z.string().nullish(),
   label: zI18nObject,
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   value: z.string(),
 })
 
@@ -1186,6 +1235,7 @@ export const zToolParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zToolParameterType,
 })
@@ -1272,6 +1322,7 @@ export const zDatasourceParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zDatasourceParameterType,
 })
@@ -1400,7 +1451,7 @@ export const zPostRagPipelinesImportsByImportIdConfirmPath = z.object({
 export const zPostRagPipelinesImportsByImportIdConfirmResponse = zRagPipelineImportResponse
 
 export const zGetRagPipelinesImportsByPipelineIdCheckDependenciesPath = z.object({
-  pipeline_id: z.string(),
+  pipeline_id: z.uuid(),
 })
 
 /**
@@ -1439,7 +1490,7 @@ export const zPostRagPipelinesByPipelineIdCustomizedPublishPath = z.object({
 export const zPostRagPipelinesByPipelineIdCustomizedPublishResponse = z.void()
 
 export const zGetRagPipelinesByPipelineIdExportsPath = z.object({
-  pipeline_id: z.string(),
+  pipeline_id: z.uuid(),
 })
 
 export const zGetRagPipelinesByPipelineIdExportsQuery = z.object({
@@ -1766,7 +1817,7 @@ export const zGetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResp
   zWorkflowDraftVariableResponse
 
 export const zPatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdBody =
-  zWorkflowDraftVariablePatchPayload
+  zWorkflowDraftVariableUpdatePayload
 
 export const zPatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdPath = z.object({
   pipeline_id: z.uuid(),
@@ -1880,7 +1931,7 @@ export const zPostRagPipelinesByPipelineIdWorkflowsPublishedRunResponse =
 
 export const zDeleteRagPipelinesByPipelineIdWorkflowsByWorkflowIdPath = z.object({
   pipeline_id: z.uuid(),
-  workflow_id: z.string(),
+  workflow_id: z.uuid(),
 })
 
 /**
@@ -1892,7 +1943,7 @@ export const zPatchRagPipelinesByPipelineIdWorkflowsByWorkflowIdBody = zWorkflow
 
 export const zPatchRagPipelinesByPipelineIdWorkflowsByWorkflowIdPath = z.object({
   pipeline_id: z.uuid(),
-  workflow_id: z.string(),
+  workflow_id: z.uuid(),
 })
 
 /**
@@ -1902,7 +1953,7 @@ export const zPatchRagPipelinesByPipelineIdWorkflowsByWorkflowIdResponse = zWork
 
 export const zPostRagPipelinesByPipelineIdWorkflowsByWorkflowIdRestorePath = z.object({
   pipeline_id: z.uuid(),
-  workflow_id: z.string(),
+  workflow_id: z.uuid(),
 })
 
 /**

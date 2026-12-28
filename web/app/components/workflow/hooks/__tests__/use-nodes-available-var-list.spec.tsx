@@ -14,6 +14,7 @@ import useNodesAvailableVarList, {
 
 const source = createNode({ id: 'source', data: { outputs: { answer: { type: VarType.string } } } })
 const current = createNode({ id: 'current' })
+const graphNodes = [source, current]
 const edges = [createEdge({ source: source.id, target: current.id })]
 
 function options() {
@@ -25,7 +26,7 @@ function options() {
     mcpTools: [],
   })
   queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
-  return { queryClient, nodes: [source, current], edges }
+  return { queryClient, nodes: graphNodes, edges }
 }
 
 describe('useNodesAvailableVarList', () => {
@@ -46,17 +47,19 @@ describe('useNodesAvailableVarList', () => {
       },
     })
     const child = createNode({ id: 'child', parentId: loop.id, data: { isInLoop: true } })
+    const nodes = [source, loop, child]
+    const connections = [createEdge({ source: source.id, target: loop.id })]
     const { result } = renderWorkflowCanvasHook(
       () =>
-        useNodesAvailableVarList([loop, child], {
+        useNodesAvailableVarList(nodes, connections, {
           filterVar: () => true,
           hideEnv: true,
           hideChatVar: true,
         }),
       {
         ...options(),
-        nodes: [source, loop, child],
-        edges: [createEdge({ source: source.id, target: loop.id })],
+        nodes,
+        edges: connections,
         resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
         initialStoreState: {
           environmentVariables: [
@@ -89,7 +92,7 @@ describe('useNodesAvailableVarList', () => {
       .setInputFields([
         { type: PipelineInputVarType.textInput, label: 'Topic', variable: 'topic', required: true },
       ])
-    const { result } = renderWorkflowCanvasHook(() => useNodesAvailableVarList([current]), {
+    const { result } = renderWorkflowCanvasHook(() => useNodesAvailableVarList(graphNodes, edges), {
       ...options(),
       resource: { kind: 'snippet', snippetId: 'snippet-1' },
     })
@@ -105,7 +108,7 @@ describe('useNodesAvailableVarList', () => {
   })
 
   it('filters system variables on snippet canvases', () => {
-    const { result } = renderWorkflowCanvasHook(() => useNodesAvailableVarList([current]), {
+    const { result } = renderWorkflowCanvasHook(() => useNodesAvailableVarList(graphNodes, edges), {
       ...options(),
       resource: { kind: 'snippet', snippetId: 'snippet-1' },
     })
@@ -118,7 +121,7 @@ describe('useNodesAvailableVarList', () => {
   })
 
   it('keeps system variables outside snippet canvases', () => {
-    const { result } = renderWorkflowCanvasHook(() => useNodesAvailableVarList([current]), {
+    const { result } = renderWorkflowCanvasHook(() => useNodesAvailableVarList(graphNodes, edges), {
       ...options(),
       resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
     })
@@ -174,7 +177,7 @@ describe('useNodesAvailableVarList', () => {
     const passedInAvailableNodes = [source]
     const { result, rerender } = renderWorkflowCanvasHook(
       () => ({
-        availability: useNodesAvailableVarList([first, second], {
+        availability: useNodesAvailableVarList([first, second], [], {
           passedInAvailableNodes,
           filterVar: () => true,
         }),

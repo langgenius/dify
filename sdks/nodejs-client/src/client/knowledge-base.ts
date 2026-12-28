@@ -1,6 +1,9 @@
 import type { SdkFormData } from '../http/form-data'
 import type { DifyResponse, DifyStream, QueryParams } from '../types/common'
 import type {
+  ChildChunkCreateRequest,
+  ChildChunkListOptions,
+  ChildChunkUpdateRequest,
   DatasetCreateRequest,
   DatasetListOptions,
   DatasetTagBindingRequest,
@@ -9,26 +12,23 @@ import type {
   DatasetTagUnbindingRequest,
   DatasetTagUpdateRequest,
   DatasetUpdateRequest,
+  DatasourceNodeRunRequest,
+  DatasourcePluginListOptions,
   DocumentGetOptions,
   DocumentListOptions,
   DocumentStatusAction,
   DocumentTextCreateRequest,
   DocumentTextUpdateRequest,
-  SegmentCreateRequest,
-  SegmentListOptions,
-  SegmentUpdateRequest,
-  ChildChunkCreateRequest,
-  ChildChunkListOptions,
-  ChildChunkUpdateRequest,
+  HitTestingRequest,
+  KnowledgeBaseResponse,
   MetadataCreateRequest,
   MetadataOperationRequest,
   MetadataUpdateRequest,
-  HitTestingRequest,
-  DatasourcePluginListOptions,
-  DatasourceNodeRunRequest,
   PipelineRunRequest,
-  KnowledgeBaseResponse,
   PipelineStreamEvent,
+  SegmentCreateRequest,
+  SegmentListOptions,
+  SegmentUpdateRequest,
 } from '../types/knowledge-base'
 import { FileUploadError, ValidationError } from '../errors/dify-error'
 import { isFormData } from '../http/form-data'
@@ -590,11 +590,12 @@ export class KnowledgeBaseClient extends DifyClient {
     request: HitTestingRequest,
   ): Promise<DifyResponse<KnowledgeBaseResponse>> {
     ensureNonEmptyString(datasetId, 'datasetId')
-    if (request.query !== undefined && request.query !== null) {
-      ensureOptionalString(request.query, 'query')
-    }
-    if (request.attachment_ids && request.attachment_ids.length > 0) {
+    const hasAttachments = Boolean(request.attachment_ids?.length)
+    if (hasAttachments) {
       ensureStringArray(request.attachment_ids, 'attachment_ids')
+    }
+    if (request.query !== '' || !hasAttachments) {
+      ensureOptionalString(request.query, 'query')
     }
     return this.http.request({
       method: 'POST',

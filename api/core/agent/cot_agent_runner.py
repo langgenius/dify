@@ -28,6 +28,7 @@ from graphon.model_runtime.entities.message_entities import (
     ToolPromptMessage,
     UserPromptMessage,
 )
+from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
 from models.model import Message
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,14 @@ class ActionDict(TypedDict):
 
     action: str
     action_input: dict[str, Any] | str
+
+
+class CotAgentRequestMetadata(TypedDict):
+    """Credit-usage metadata attached to a CoT agent model request."""
+
+    app_id: str
+    app_type: CreditUsageAppType
+    created_by: CreditUsageCreatedBy
 
 
 class CotAgentRunner(BaseAgentRunner, ABC):
@@ -138,7 +147,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             session.close()
 
             # invoke model
-            request_metadata: dict[str, object] = {
+            request_metadata: CotAgentRequestMetadata = {
                 "app_id": self.app_config.app_id,
                 "app_type": CreditUsageAppType.AGENT,
                 "created_by": CreditUsageCreatedBy.APP,
@@ -155,7 +164,8 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             )
 
             usage_dict: dict[str, LLMUsage | None] = {}
-            react_chunks = CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict)
+            result = LLMResultAccumulator()
+            react_chunks = CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict, result=result)
             scratchpad = AgentScratchpadUnit(
                 agent_response="",
                 thought="",
@@ -248,6 +258,12 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                         tool_instances=tool_instances,
                         message_file_ids=message_file_ids,
                         trace_scope=trace_scope,
+                    )
+                    self._current_thoughts.extend(
+                        (
+                            result.to_result(model=model_instance.model_name, prompt_messages=prompt_messages).message,
+                            UserPromptMessage(content=f"Observation: {tool_invoke_response}\n\ncontinue"),
+                        )
                     )
                     scratchpad.observation = tool_invoke_response
                     scratchpad.agent_response = tool_invoke_response
@@ -388,6 +404,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
         """
         self._query = query
         self._agent_scratchpad = []
+        self._current_thoughts = []
         self._historic_prompt_messages = self._organize_historic_prompt_messages()
 
     @abstractmethod

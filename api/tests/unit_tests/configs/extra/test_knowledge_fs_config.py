@@ -19,28 +19,6 @@ class _DeployedKnowledgeFSConfig(InitSettingsOnly, DifyConfig):
 
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[5]
-_KNOWLEDGE_FS_DOCKER_VARIABLES = (
-    "KNOWLEDGE_FS_ENABLED",
-    "KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED",
-    "KNOWLEDGE_FS_BASE_URL",
-    "KNOWLEDGE_FS_LIFECYCLE_WORKER_ENABLED",
-    "KNOWLEDGE_FS_INTEGRATED_PROVISION_READY",
-    "KNOWLEDGE_FS_LEGACY_ACL_FREEZE_READY",
-    "KNOWLEDGE_FS_LIFECYCLE_POLL_INTERVAL_SECONDS",
-    "KNOWLEDGE_FS_LIFECYCLE_LEASE_SECONDS",
-    "KNOWLEDGE_FS_LIFECYCLE_BATCH_SIZE",
-    "KNOWLEDGE_FS_CAPABILITY_V2_ENABLED",
-    "KNOWLEDGE_FS_CAPABILITY_V2_SIGNING_KID",
-    "KNOWLEDGE_FS_CAPABILITY_V2_PRIVATE_KEY_PEM",
-    "KNOWLEDGE_FS_CAPABILITY_V2_PREVIOUS_PUBLIC_JWKS",
-    "KNOWLEDGE_FS_CAPABILITY_V2_ISSUER",
-    "KNOWLEDGE_FS_CAPABILITY_V2_AUDIENCE",
-    "KNOWLEDGE_FS_CAPABILITY_V2_MAX_TTL_SECONDS",
-    "KNOWLEDGE_FS_JWKS_CACHE_MAX_AGE_SECONDS",
-    "KNOWLEDGE_FS_PRODUCT_MAX_RESPONSE_BYTES",
-    "KNOWLEDGE_FS_RETRIEVAL_TEST_TIMEOUT_SECONDS",
-    "KNOWLEDGE_FS_TIMEOUT_SECONDS",
-)
 
 
 def test_knowledge_fs_config_normalizes_complete_connection() -> None:
@@ -67,16 +45,6 @@ def test_knowledge_fs_config_treats_blank_connection_as_disabled() -> None:
 
     assert config.KNOWLEDGE_FS_BASE_URL is None
     assert config.KNOWLEDGE_FS_ENABLED is False
-
-
-def test_knowledge_fs_lifecycle_worker_is_disabled_by_default() -> None:
-    config = KnowledgeFSConfig()
-
-    assert config.KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED is False
-    assert config.KNOWLEDGE_FS_LIFECYCLE_WORKER_ENABLED is False
-    assert config.KNOWLEDGE_FS_INTEGRATED_PROVISION_READY is False
-    assert config.KNOWLEDGE_FS_LEGACY_ACL_FREEZE_READY is False
-    assert config.KNOWLEDGE_FS_CAPABILITY_V2_ENABLED is False
 
 
 def test_capability_v2_requires_private_signing_configuration_when_enabled() -> None:
@@ -120,13 +88,14 @@ def test_disabled_knowledge_fs_config_allows_partial_connection() -> None:
     assert config.KNOWLEDGE_FS_ENABLED is False
 
 
-def test_knowledge_fs_docker_config_is_not_shadowed_by_root_env() -> None:
-    root_env_example = (_REPOSITORY_ROOT / "docker/.env.example").read_text(encoding="utf-8")
-    api_env_example = (_REPOSITORY_ROOT / "docker/envs/core-services/api.defaults").read_text(encoding="utf-8")
-
-    for variable in _KNOWLEDGE_FS_DOCKER_VARIABLES:
-        assert f"{variable}=" not in root_env_example
-        assert f"{variable}=" in api_env_example
+@pytest.mark.parametrize(
+    "filename", [".env.example", "envs/core-services/api.defaults", "envs/core-services/api-worker.defaults"]
+)
+def test_community_docker_defaults_omit_knowledge_fs_configuration(filename: str) -> None:
+    """Read each shipped Community env template and reject KnowledgeFS deployment options."""
+    defaults = (_REPOSITORY_ROOT / "docker" / filename).read_text(encoding="utf-8")
+    assert "KNOWLEDGE_FS_" not in defaults
+    assert "KNOWLEDGE_AGENT_ACCESS_ENABLED" not in defaults
 
 
 def test_enabled_knowledge_fs_config_requires_capability_v2() -> None:
@@ -200,3 +169,28 @@ def test_nonproduction_or_loopback_knowledge_fs_transport_allows_http() -> None:
 
     assert development.KNOWLEDGE_FS_BASE_URL == "http://knowledge-fs.test"
     assert loopback.KNOWLEDGE_FS_BASE_URL == "http://127.0.0.1:8788"
+
+
+def test_production_knowledge_fs_transport_allows_http_only_when_explicitly_enabled() -> None:
+    internal = _DeployedKnowledgeFSConfig(
+        KNOWLEDGE_FS_BASE_URL="http://knowledge-fs-svc.production.svc.cluster.local:8787",
+        KNOWLEDGE_FS_ALLOW_INSECURE_HTTP=True,
+    )
+
+    assert internal.KNOWLEDGE_FS_BASE_URL == "http://knowledge-fs-svc.production.svc.cluster.local:8787"
+    assert _DeployedKnowledgeFSConfig().KNOWLEDGE_FS_ALLOW_INSECURE_HTTP is False
+    with pytest.raises(ValidationError, match="HTTPS in production"):
+        _DeployedKnowledgeFSConfig(
+            KNOWLEDGE_FS_BASE_URL="http://knowledge-fs-svc.production.svc.cluster.local:8787",
+            KNOWLEDGE_FS_ALLOW_INSECURE_HTTP=False,
+        )
+
+
+def test_binding_key_is_optional_and_secret() -> None:
+    assert KnowledgeFSConfig(KNOWLEDGE_TIDB_BINDING_KEY="  ").KNOWLEDGE_TIDB_BINDING_KEY is None
+    secret = bytes(range(32)).hex()
+    config = KnowledgeFSConfig(KNOWLEDGE_TIDB_BINDING_KEY=secret)
+    assert config.KNOWLEDGE_TIDB_BINDING_KEY is not None
+    assert config.KNOWLEDGE_TIDB_BINDING_KEY.get_secret_value() == secret
+    assert secret not in repr(config)
+    assert secret not in config.model_dump_json()

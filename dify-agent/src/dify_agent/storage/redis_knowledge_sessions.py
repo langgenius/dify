@@ -101,7 +101,10 @@ class RedisKnowledgeSessionStore:
         agent_supports_vision: bool,
         resume_budget_id: str | None = None,
     ) -> KnowledgeFsSession:
-        identity = execution_context.model_dump(exclude={"trace_id", "node_execution_id", "workflow_run_id"})
+        identity = execution_context.model_dump(
+            mode="json",
+            exclude={"trace_id", "node_execution_id", "workflow_run_id", "temporary_call", "agent_call_authority"},
+        )
         fingerprint = hashlib.sha256(
             json.dumps(
                 {
