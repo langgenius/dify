@@ -1,7 +1,7 @@
 import type { ToolNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -10,9 +10,8 @@ import StructureOutputItem from '@/app/components/workflow/nodes/_base/component
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { wrapStructuredVarItem } from '@/app/components/workflow/utils/tool'
 import Split from '../_base/components/split'
-import useMatchSchemaType, {
-  getMatchedSchemaType,
-} from '../_base/components/variable/use-match-schema-type'
+import { getMatchedSchemaType } from '../_base/components/variable/match-schema-type'
+import useMatchSchemaType from '../_base/components/variable/use-match-schema-type'
 import { getToolAuthorizationTab } from './authorization-config'
 import ToolForm from './components/tool-form'
 import useConfig from './hooks/use-config'
@@ -147,4 +146,4 @@ const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

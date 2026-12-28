@@ -1,10 +1,8 @@
-'use client'
-
+import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { EnvScope, EnvVariable } from '@/features/agent-v2/agent-composer/form-state'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
@@ -56,8 +54,6 @@ const envImportTipKeys = {
 const maskedEnvValue = '••••••••••••'
 
 const getCurrentEnvImportPlatform = () => {
-  if (typeof navigator === 'undefined') return 'other'
-
   const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
     .userAgentData
 
@@ -93,7 +89,7 @@ function EnvEditorScope({
 }: {
   editable?: boolean
   scope: EnvScope
-  onChange?: (scope: EnvScope) => void
+  onChange?: (scope: EnvScope, eventDetails: SelectChangeEventDetails) => void
 }) {
   const { t } = useTranslation(['agentV2'])
 
@@ -108,10 +104,10 @@ function EnvEditorScope({
   return (
     <Select<EnvScope>
       value={scope}
-      onValueChange={(nextValue) => {
+      onValueChange={(nextValue, eventDetails) => {
         if (!nextValue) return
 
-        onChange?.(nextValue)
+        onChange?.(nextValue, eventDetails)
       }}
     >
       <SelectTrigger
@@ -149,7 +145,7 @@ function EnvEditorCell({
   return (
     <Cell
       scope={header ? 'col' : undefined}
-      className="h-7 min-w-0 border-e border-divider-subtle p-0 text-start align-middle font-normal last:border-e-0"
+      className="h-7 min-w-0 border-e border-divider-subtle p-0 text-start align-middle font-normal last:border-e-0 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid"
     >
       <div className={cn('flex h-full min-h-7 min-w-0 items-center', className)}>{children}</div>
     </Cell>
@@ -163,11 +159,11 @@ function EnvEditorInput({
   value,
   onValueChange,
 }: {
+  onValueChange?: (value: string) => void
   'aria-label': string
   placeholder: string
   shouldFocus?: boolean
   value: string
-  onValueChange: (value: string) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -176,14 +172,15 @@ function EnvEditorInput({
   }, [shouldFocus])
 
   return (
-    <Input
+    <input
       ref={inputRef}
+      type="text"
       aria-label={ariaLabel}
       autoComplete="off"
-      className="h-full rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary shadow-none -outline-offset-2 hover:bg-state-base-hover focus-visible:bg-state-base-hover"
+      className="h-full w-full min-w-0 bg-transparent px-3 py-0 system-xs-regular text-text-secondary caret-primary-600 outline-none placeholder:text-text-quaternary"
       placeholder={placeholder}
       value={value}
-      onValueChange={onValueChange}
+      onChange={(event) => onValueChange?.(event.target.value)}
     />
   )
 }
@@ -204,8 +201,8 @@ function EnvEditorRow({
   editable?: boolean
   isHighlighted?: boolean
   onDelete: () => void
-  onKeyChange?: (key: string) => void
-  onScopeChange: (scope: EnvScope) => void
+  onKeyChange?: (value: string) => void
+  onScopeChange: (scope: EnvScope, eventDetails: SelectChangeEventDetails) => void
   onValueChange?: (value: string) => void
   showScope?: boolean
 }) {
@@ -228,6 +225,7 @@ function EnvEditorRow({
       className={cn(
         'border-t border-divider-subtle',
         isHighlighted && 'bg-background-default-hover',
+        editable && 'hover:bg-state-base-hover',
       )}
     >
       <EnvEditorCell>
@@ -239,7 +237,7 @@ function EnvEditorRow({
             )}
             shouldFocus={autoFocusField === 'key'}
             value={variable.key}
-            onValueChange={onKeyChange ?? (() => {})}
+            onValueChange={onKeyChange}
           />
         ) : (
           <span
@@ -261,7 +259,7 @@ function EnvEditorRow({
             )}
             shouldFocus={autoFocusField === 'value'}
             value={displayedValue}
-            onValueChange={onValueChange ?? (() => {})}
+            onValueChange={onValueChange}
           />
         ) : (
           <span className="min-w-0 truncate px-3 system-xs-regular text-text-secondary">
@@ -518,9 +516,7 @@ export function AgentEnvEditor() {
   const setEnvVariableKey = useSetAtom(setEnvVariableKeyAtom)
   const setEnvVariableScope = useSetAtom(setEnvVariableScopeAtom)
   const setEnvVariableValue = useSetAtom(setEnvVariableValueAtom)
-  const starterVariableRef = useRef<EnvVariable | undefined>(undefined)
-  if (!starterVariableRef.current) starterVariableRef.current = createEnvVariable()
-  const starterVariable = starterVariableRef.current
+  const [starterVariable] = useState(createEnvVariable)
   const [focusedVariable, setFocusedVariable] = useState<{ id: string; field: 'key' | 'value' }>()
   const envImportInputRef = useRef<HTMLInputElement>(null)
 

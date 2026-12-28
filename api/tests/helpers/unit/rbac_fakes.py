@@ -97,6 +97,7 @@ def build_rbac_domain(sessions: sessionmaker[Session], monkeypatch: pytest.Monke
     redis = create_autospec(RedisClientWrapper, instance=True, spec_set=True)
     redis.lock.side_effect = WorkspaceQuotaLocks().lock
     members, _ = build_workspace_membership_services(
+        database_client=sessions,
         workspaces=workspaces,
         accounts=SQLAlchemyAccountRepository(sessions),
         invitation_tokens=RedisInvitationTokenStore(redis=redis),

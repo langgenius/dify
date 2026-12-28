@@ -12,7 +12,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 import Node from '../node'
 import { ChunkStructureEnum } from '../types'

@@ -16,7 +16,7 @@ from adapters.external_agents.files import DifyFileAdapter, RemoteFileRequester
 from adapters.external_agents.gateway import A2AGateway
 from adapters.external_agents.runtime_io import ExternalOutputNormalizer, ExternalRequestPartsBuilder
 from adapters.external_agents.secret_codec import WorkspaceExternalSecretCodec
-from adapters.external_agents.transport import BoundedTransport, SSRFRequester
+from adapters.external_agents.transport import BoundedTransport, Requester, SSRFRequester
 from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
 from configs import dify_config
 from extensions.ext_storage import storage
@@ -57,6 +57,9 @@ if TYPE_CHECKING:
     from extensions.application_services.rbac import RBACServices
     from extensions.application_services.tracing import TracingServices
     from repositories.workspace.workspace_repository import WorkspaceRepository
+    from services.agent_calls.external_contracts import ExternalCallTransport
+    from services.agent_calls.files import ExternalCallFileWriter
+    from services.external_agents.agent_call_trace import ExternalCallInternalTrace
     from services.external_agents.asset_service import ExternalAssetService
     from services.external_agents.test_file_access import ExternalTestFileAccessService
     from services.external_agents.test_service import ExternalTestService
@@ -102,6 +105,9 @@ class ExternalAgentServices:
     bindings: ExternalWorkflowBindingService
     runtime: ExternalInvocationService
     repository: ExternalRuntimeRepository
+    call_transport: ExternalCallTransport
+    call_internal_trace: ExternalCallInternalTrace
+    call_facts: ExternalObservabilityRepository
     execution_usage: ExternalExecutionUsageQuery
     clock: RuntimeClock
     observability: ExternalObservabilityService
@@ -201,6 +207,16 @@ class _TaskObservationAccess:
         raise ObservationAccessDeniedError("External observation requires Console admission.")
 
 
+def _bounded_transport(requester: Requester, limits: ExternalAgentLimits) -> BoundedTransport:
+    """Bind the configured I/O budget to one process-local External requester."""
+    return BoundedTransport(
+        requester,
+        max_concurrent_io=dify_config.EXTERNAL_AGENTS_IO_CONCURRENCY,
+        connect_timeout_seconds=limits.connect_timeout_seconds,
+        request_timeout_seconds=limits.request_timeout_seconds,
+    )
+
+
 def _build_runtime(
     *,
     sessions: sessionmaker[Session],
@@ -256,13 +272,8 @@ def _build_runtime(
         endpoint_query_concurrency=limits.endpoint_query_concurrency,
         query_defer_seconds=limits.query_defer_seconds,
     )
-    transport_settings = {
-        "max_concurrent_io": dify_config.EXTERNAL_AGENTS_IO_CONCURRENCY,
-        "connect_timeout_seconds": limits.connect_timeout_seconds,
-        "request_timeout_seconds": limits.request_timeout_seconds,
-    }
-    gateway = A2AGateway(BoundedTransport(SSRFRequester(), **transport_settings), credential_decoder=codec)
-    remote = BoundedTransport(RemoteFileRequester(), **transport_settings)
+    gateway = A2AGateway(_bounded_transport(SSRFRequester(), limits), credential_decoder=codec)
+    remote = _bounded_transport(RemoteFileRequester(), limits)
     temporary_copies = DatabaseTemporaryTestFileRemover(sessions=sessions, storage=storage)
     file_adapter = DifyFileAdapter(
         sessions=sessions,
@@ -362,8 +373,10 @@ def build_external_agent_services(
     rbac: RBACServices,
     tracing: TracingServices,
     files: FileService,
+    call_files: ExternalCallFileWriter | None = None,
 ) -> ExternalAgentServices:
     """Compose the public control plane on the same durable runtime as the worker."""
+    from adapters.external_agents.agent_call import ExternalAgentCallAdapter
     from adapters.external_agents.control_adapters import DifyExternalIconURLs, WorkspaceExternalAssetAccess
     from adapters.external_agents.test_file_urls import DifyTestFileURLSigner
     from adapters.external_agents.test_files import ExternalTestFileUpload
@@ -371,6 +384,7 @@ def build_external_agent_services(
     from repositories.external_agents.test_file_access_repository import ExternalTestFileAccessRepository
     from repositories.external_agents.test_file_repository import ExternalTestFileRepository
     from repositories.external_agents.workflow_bindings import ExternalWorkflowBindingRepository
+    from services.external_agents.agent_call_trace import ExternalCallInternalTrace
     from services.external_agents.asset_service import ExternalAssetService
     from services.external_agents.test_file_access import ExternalTestFileAccessService
     from services.external_agents.test_service import ExternalTestService
@@ -435,6 +449,20 @@ def build_external_agent_services(
         ),
         runtime=runtime,
         repository=repository,
+        call_transport=ExternalAgentCallAdapter(
+            repository=repository,
+            observations=observation_service,
+            gateway=gateway,
+            now=clock.now,
+            io_timeout_seconds=settings.io_timeout_seconds,
+            sse_window_seconds=settings.sse_window_seconds,
+            max_payload_bytes=dify_config.MAX_VARIABLE_SIZE,
+            call_files=call_files,
+            file_transport=_bounded_transport(SSRFRequester(), limits) if call_files is not None else None,
+            file_limits=file_limits,
+        ),
+        call_internal_trace=ExternalCallInternalTrace(store=observations, access=observation_access),
+        call_facts=observations,
         execution_usage=observations,
         clock=clock,
         observability=observation_service,

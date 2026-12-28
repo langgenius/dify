@@ -19,7 +19,7 @@ def tidb_module():
     return importlib.reload(module)
 
 
-def _config(tidb_module):
+def _config(tidb_module, *, enable_fulltext_search: bool = False):
     return tidb_module.TiDBVectorConfig(
         host="localhost",
         port=4000,
@@ -27,7 +27,25 @@ def _config(tidb_module):
         password="secret",
         database="dify",
         program_name="dify-app",
-        enable_fulltext_search=False,
+        enable_fulltext_search=enable_fulltext_search,
+    )
+
+
+def _build_vector(
+    tidb_module,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    collection_name: str = "collection_1",
+    distance_func: str = "cosine",
+    enable_fulltext_search: bool = False,
+    engine=None,
+):
+    resolved_engine = MagicMock() if engine is None else engine
+    monkeypatch.setattr(tidb_module, "create_engine", lambda _url: resolved_engine)
+    return tidb_module.TiDBVector(
+        collection_name,
+        _config(tidb_module, enable_fulltext_search=enable_fulltext_search),
+        distance_func=distance_func,
     )
 
 
@@ -96,9 +114,8 @@ def test_table_builds_columns_with_tidb_vector_type(tidb_module, monkeypatch: py
     assert tidb_module.Field.TEXT_KEY in column_names
 
 
-def test_create_calls_collection_and_add_texts(tidb_module):
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._collection_name = "collection_1"
+def test_create_calls_collection_and_add_texts(tidb_module, monkeypatch: pytest.MonkeyPatch):
+    vector = _build_vector(tidb_module, monkeypatch)
     vector._create_collection = MagicMock()
     vector.add_texts = MagicMock()
 
@@ -118,10 +135,7 @@ def test_create_collection_skips_when_cache_hit(tidb_module, monkeypatch: pytest
     monkeypatch.setattr(tidb_module.redis_client, "get", MagicMock(return_value=1))
     monkeypatch.setattr(tidb_module.redis_client, "set", MagicMock())
 
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._collection_name = "collection_1"
-    vector._engine = MagicMock()
-    vector._client_config = _config(tidb_module)
+    vector = _build_vector(tidb_module, monkeypatch)
 
     tidb_module.Session = MagicMock()
 
@@ -152,11 +166,7 @@ def test_create_collection_executes_create_sql_and_sets_cache(tidb_module, monke
     mock_sm = MagicMock(begin=MagicMock(return_value=_BeginCtx()))
     monkeypatch.setattr(tidb_module, "sessionmaker", lambda **kwargs: mock_sm)
 
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._collection_name = "collection_1"
-    vector._engine = MagicMock()
-    vector._distance_func = "l2"
-    vector._client_config = _config(tidb_module)
+    vector = _build_vector(tidb_module, monkeypatch, distance_func="l2")
 
     vector._create_collection(3)
 
@@ -187,11 +197,7 @@ def test_create_collection_adds_fulltext_index_when_enabled(tidb_module, monkeyp
     mock_sm = MagicMock(begin=MagicMock(return_value=_BeginCtx()))
     monkeypatch.setattr(tidb_module, "sessionmaker", lambda **kwargs: mock_sm)
 
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._collection_name = "collection_1"
-    vector._engine = MagicMock()
-    vector._distance_func = "cosine"
-    vector._client_config = _config(tidb_module).model_copy(update={"enable_fulltext_search": True})
+    vector = _build_vector(tidb_module, monkeypatch, enable_fulltext_search=True)
 
     vector._create_collection(3)
 
@@ -222,11 +228,7 @@ def test_create_collection_ensures_fulltext_index_when_enabled(tidb_module, monk
     mock_sm = MagicMock(begin=MagicMock(return_value=_BeginCtx()))
     monkeypatch.setattr(tidb_module, "sessionmaker", lambda **kwargs: mock_sm)
 
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._collection_name = "collection_1"
-    vector._engine = MagicMock()
-    vector._distance_func = "cosine"
-    vector._client_config = _config(tidb_module).model_copy(update={"enable_fulltext_search": True})
+    vector = _build_vector(tidb_module, monkeypatch, enable_fulltext_search=True)
 
     vector._create_collection(3)
 
@@ -263,8 +265,7 @@ def test_add_texts_batches_inserts_and_returns_ids(tidb_module, monkeypatch: pyt
     engine = MagicMock()
     engine.connect.return_value = connection_ctx
 
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._engine = engine
+    vector = _build_vector(tidb_module, monkeypatch, engine=engine)
     vector._table = MagicMock(return_value="table")
 
     docs = [Document(page_content=f"text-{i}", metadata={"doc_id": f"id-{i}"}) for i in range(501)]
@@ -279,9 +280,7 @@ def test_add_texts_batches_inserts_and_returns_ids(tidb_module, monkeypatch: pyt
 
 @pytest.fixture
 def tidb_vector_with_session(tidb_module, monkeypatch: pytest.MonkeyPatch):
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._collection_name = "collection_1"
-    vector._engine = MagicMock()
+    vector = _build_vector(tidb_module, monkeypatch)
     session = MagicMock()
 
     class _SessionCtx:
@@ -297,15 +296,14 @@ def tidb_vector_with_session(tidb_module, monkeypatch: pytest.MonkeyPatch):
 
 # 1. search_by_full_text returns empty when disabled
 def test_search_by_full_text_returns_empty_when_disabled(tidb_vector_with_session):
-    vector, session, tidb_module = tidb_vector_with_session
-    vector._client_config = _config(tidb_module)
+    vector, session, _ = tidb_vector_with_session
     assert vector.search_by_full_text("query") == []
     session.execute.assert_not_called()
 
 
-def test_search_by_full_text_queries_tidb_fts_and_scores(tidb_vector_with_session):
-    vector, session, tidb_module = tidb_vector_with_session
-    vector._client_config = _config(tidb_module).model_copy(update={"enable_fulltext_search": True})
+def test_search_by_full_text_queries_tidb_fts_and_scores(tidb_vector_with_session, monkeypatch: pytest.MonkeyPatch):
+    _, session, tidb_module = tidb_vector_with_session
+    vector = _build_vector(tidb_module, monkeypatch, enable_fulltext_search=True)
     session.execute.return_value = [
         ('{"doc_id":"id-1","document_id":"d-1"}', "text-1", 0.8),
         ('{"doc_id":"id-2","document_id":"d-2"}', "text-2", 0.6),
@@ -352,26 +350,18 @@ def test_text_exists_returns_false_when_no_ids(tidb_vector_with_session):
 
 # 4. delete_by_ids delegates to _delete_by_ids when ids found
 def test_delete_by_ids_delegates_to_internal_delete(tidb_vector_with_session):
-    vector, session, tidb_module = tidb_vector_with_session
+    vector, session, _ = tidb_vector_with_session
     session.execute.return_value.fetchall.return_value = [("id-a",), ("id-b",)]
     vector._delete_by_ids = MagicMock()
-    # Use real get_ids_by_metadata_field
-    vector.get_ids_by_metadata_field = tidb_module.TiDBVector.get_ids_by_metadata_field.__get__(
-        vector, tidb_module.TiDBVector
-    )
     vector.delete_by_ids(["doc-a", "doc-b"])
     vector._delete_by_ids.assert_called_once_with(["id-a", "id-b"])
 
 
 # 5. delete_by_ids skips when no ids found
 def test_delete_by_ids_skips_when_no_ids_found(tidb_vector_with_session):
-    vector, session, tidb_module = tidb_vector_with_session
+    vector, session, _ = tidb_vector_with_session
     session.execute.return_value.fetchall.return_value = []
     vector._delete_by_ids = MagicMock()
-    # Use real get_ids_by_metadata_field
-    vector.get_ids_by_metadata_field = tidb_module.TiDBVector.get_ids_by_metadata_field.__get__(
-        vector, tidb_module.TiDBVector
-    )
     vector.delete_by_ids(["doc-c"])
     vector._delete_by_ids.assert_not_called()
 
@@ -388,14 +378,14 @@ def test_get_ids_by_metadata_field_returns_ids_and_returns_none(tidb_vector_with
 
 
 # 1. _delete_by_ids raises on None
-def test__delete_by_ids_raises_on_none(tidb_module):
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
+def test__delete_by_ids_raises_on_none(tidb_module, monkeypatch: pytest.MonkeyPatch):
+    vector = _build_vector(tidb_module, monkeypatch)
     with pytest.raises(ValueError, match="No ids provided"):
         vector._delete_by_ids(None)
 
 
 # 2. _delete_by_ids returns True and calls execute
-def test__delete_by_ids_returns_true_and_calls_execute(tidb_module):
+def test__delete_by_ids_returns_true_and_calls_execute(tidb_module, monkeypatch: pytest.MonkeyPatch):
     class _IDColumn:
         def in_(self, ids):
             return ids
@@ -413,17 +403,18 @@ def test__delete_by_ids_returns_true_and_calls_execute(tidb_module):
     conn_ctx = MagicMock()
     conn_ctx.__enter__.return_value = conn
     conn_ctx.__exit__.return_value = None
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._collection_name = "collection_1"
-    vector._dimension = 2
-    vector._engine = SimpleNamespace(connect=MagicMock(return_value=conn_ctx))
+    vector = _build_vector(
+        tidb_module,
+        monkeypatch,
+        engine=SimpleNamespace(connect=MagicMock(return_value=conn_ctx)),
+    )
     vector._table = MagicMock(return_value=table)
     assert vector._delete_by_ids(["id-1"]) is True
     conn.execute.assert_called_once()
 
 
 # 3. _delete_by_ids returns False on RuntimeError
-def test__delete_by_ids_returns_false_on_runtime_error(tidb_module):
+def test__delete_by_ids_returns_false_on_runtime_error(tidb_module, monkeypatch: pytest.MonkeyPatch):
     class _IDColumn:
         def in_(self, ids):
             return ids
@@ -442,17 +433,18 @@ def test__delete_by_ids_returns_false_on_runtime_error(tidb_module):
     conn_ctx.__enter__.return_value = conn
     conn_ctx.__exit__.return_value = None
     conn.execute.side_effect = RuntimeError("delete failed")
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._collection_name = "collection_1"
-    vector._dimension = 2
-    vector._engine = SimpleNamespace(connect=MagicMock(return_value=conn_ctx))
+    vector = _build_vector(
+        tidb_module,
+        monkeypatch,
+        engine=SimpleNamespace(connect=MagicMock(return_value=conn_ctx)),
+    )
     vector._table = MagicMock(return_value=table)
     assert vector._delete_by_ids(["id-2"]) is False
 
 
 # 4. delete_by_metadata_field calls _delete_by_ids when ids found
-def test_delete_by_metadata_field_calls__delete_by_ids_when_ids_found(tidb_module):
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
+def test_delete_by_metadata_field_calls__delete_by_ids_when_ids_found(tidb_module, monkeypatch: pytest.MonkeyPatch):
+    vector = _build_vector(tidb_module, monkeypatch)
     vector.get_ids_by_metadata_field = MagicMock(return_value=["id-3"])
     vector._delete_by_ids = MagicMock()
     vector.delete_by_metadata_field("doc_id", "doc-3")
@@ -460,8 +452,8 @@ def test_delete_by_metadata_field_calls__delete_by_ids_when_ids_found(tidb_modul
 
 
 # 5. delete_by_metadata_field does nothing when no ids
-def test_delete_by_metadata_field_does_nothing_when_no_ids(tidb_module):
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
+def test_delete_by_metadata_field_does_nothing_when_no_ids(tidb_module, monkeypatch: pytest.MonkeyPatch):
+    vector = _build_vector(tidb_module, monkeypatch)
     vector.get_ids_by_metadata_field = MagicMock(return_value=[])
     vector._delete_by_ids = MagicMock()
     vector.delete_by_metadata_field("doc_id", "doc-4")
@@ -485,10 +477,7 @@ def test_search_by_vector_filters_and_scores(tidb_module, monkeypatch: pytest.Mo
             return False
 
     monkeypatch.setattr(tidb_module, "Session", lambda _engine: _SessionCtx())
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._collection_name = "collection_1"
-    vector._engine = MagicMock()
-    vector._distance_func = "cosine"
+    vector = _build_vector(tidb_module, monkeypatch)
     docs = vector.search_by_vector(
         [0.1, 0.2],
         top_k=2,
@@ -523,9 +512,7 @@ def test_delete_drops_table(tidb_module, monkeypatch: pytest.MonkeyPatch):
 
     mock_sm = MagicMock(begin=MagicMock(return_value=_BeginCtx()))
     monkeypatch.setattr(tidb_module, "sessionmaker", lambda **kwargs: mock_sm)
-    vector = tidb_module.TiDBVector.__new__(tidb_module.TiDBVector)
-    vector._collection_name = "collection_1"
-    vector._engine = MagicMock()
+    vector = _build_vector(tidb_module, monkeypatch)
     vector.delete()
     drop_sql = str(session.execute.call_args.args[0])
     assert "DROP TABLE IF EXISTS collection_1" in drop_sql
