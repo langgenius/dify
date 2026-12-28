@@ -1205,7 +1205,7 @@ class TestModelCases:
         message.inputs = {"file": _build_local_file_mapping("upload-1")}
 
         with patch(
-            "models.model.build_file_from_input_mapping",
+            "models.model.build_file_from_input_mapping_with_session",
             side_effect=lambda **kwargs: kwargs["tenant_resolver"](),
         ):
             inputs = message.inputs_with_session(session=sqlite_session)

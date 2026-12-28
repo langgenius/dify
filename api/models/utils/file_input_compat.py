@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import Any
 
 from pydantic import JsonValue
+from sqlalchemy.orm import Session
 
 from core.workflow.file_reference import parse_file_reference
 from graphon.file import File, FileTransferMethod, FileType
@@ -226,6 +227,27 @@ def rebuild_serialized_graph_files_without_lookup(value: Any) -> Any:
             return value
 
 
+def _prepare_stored_file_mapping(
+    file_mapping: Mapping[str, Any],
+) -> tuple[dict[str, Any], FileTransferMethod, str | None]:
+    mapping = dict(file_mapping)
+    mapping.pop("tenant_id", None)
+    record_id = resolve_file_record_id(mapping)
+    transfer_method = FileTransferMethod.value_of(mapping["transfer_method"])
+
+    match transfer_method:
+        case FileTransferMethod.TOOL_FILE if record_id:
+            mapping["tool_file_id"] = record_id
+        case FileTransferMethod.LOCAL_FILE | FileTransferMethod.REMOTE_URL if record_id:
+            mapping["upload_file_id"] = record_id
+        case FileTransferMethod.DATASOURCE_FILE if record_id:
+            mapping["datasource_file_id"] = record_id
+        case _:
+            pass
+
+    return mapping, transfer_method, record_id
+
+
 def build_file_from_stored_mapping(
     *,
     file_mapping: Mapping[str, Any],
@@ -243,20 +265,7 @@ def build_file_from_stored_mapping(
     # NOTE: It's not the best way to implement this, but it's the only way to avoid circular import for now.
     from factories import file_factory
 
-    mapping = dict(file_mapping)
-    mapping.pop("tenant_id", None)
-    record_id = resolve_file_record_id(mapping)
-    transfer_method = FileTransferMethod.value_of(mapping["transfer_method"])
-
-    match transfer_method:
-        case FileTransferMethod.TOOL_FILE if record_id:
-            mapping["tool_file_id"] = record_id
-        case FileTransferMethod.LOCAL_FILE | FileTransferMethod.REMOTE_URL if record_id:
-            mapping["upload_file_id"] = record_id
-        case FileTransferMethod.DATASOURCE_FILE if record_id:
-            mapping["datasource_file_id"] = record_id
-        case _:
-            pass
+    mapping, transfer_method, record_id = _prepare_stored_file_mapping(file_mapping)
 
     if transfer_method == FileTransferMethod.REMOTE_URL and record_id is None:
         return build_file_from_mapping_without_lookup(file_mapping=mapping)
@@ -265,6 +274,29 @@ def build_file_from_stored_mapping(
         mapping=mapping,
         tenant_id=tenant_id,
         access_controller=_get_file_access_controller(),
+    )
+
+
+def build_file_from_stored_mapping_with_session(
+    *,
+    file_mapping: Mapping[str, Any],
+    tenant_id: str,
+    session: Session,
+) -> File:
+    """Rebuild a stored file mapping using the caller-supplied session."""
+
+    from factories import file_factory
+
+    mapping, transfer_method, record_id = _prepare_stored_file_mapping(file_mapping)
+
+    if transfer_method == FileTransferMethod.REMOTE_URL and record_id is None:
+        return build_file_from_mapping_without_lookup(file_mapping=mapping)
+
+    return file_factory.build_from_mapping_with_session(
+        mapping=mapping,
+        tenant_id=tenant_id,
+        access_controller=_get_file_access_controller(),
+        session=session,
     )
 
 
@@ -294,6 +326,31 @@ def build_file_from_input_mapping(
     return build_file_from_stored_mapping(
         file_mapping=file_mapping,
         tenant_id=tenant_id,
+    )
+
+
+def build_file_from_input_mapping_with_session(
+    *,
+    file_mapping: Mapping[str, Any],
+    tenant_resolver: Callable[[], str],
+    session: Session,
+) -> File:
+    """Rehydrate persisted model input payloads using the caller-supplied session."""
+
+    transfer_method = FileTransferMethod.value_of(file_mapping["transfer_method"])
+    record_id = resolve_file_record_id(file_mapping)
+    if transfer_method == FileTransferMethod.REMOTE_URL and record_id is None:
+        return build_file_from_stored_mapping_with_session(
+            file_mapping=file_mapping,
+            tenant_id="",
+            session=session,
+        )
+
+    tenant_id = resolve_file_mapping_tenant_id(file_mapping=file_mapping, tenant_resolver=tenant_resolver)
+    return build_file_from_stored_mapping_with_session(
+        file_mapping=file_mapping,
+        tenant_id=tenant_id,
+        session=session,
     )
 
 

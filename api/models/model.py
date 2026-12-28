@@ -30,7 +30,7 @@ from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from libs.helper import generate_string  # type: ignore[import-not-found]
 from libs.url_utils import normalize_api_base_url
 from libs.uuid_utils import uuidv7
-from models.utils.file_input_compat import build_file_from_input_mapping
+from models.utils.file_input_compat import build_file_from_input_mapping_with_session
 
 from .account import Account, Tenant
 from .base import Base, TypeBase, gen_uuidv4_string
@@ -1251,9 +1251,10 @@ class Conversation(TypeBase):
             match value:
                 case dict() if cast(dict[str, Any], value).get("dify_model_identity") == FILE_MODEL_IDENTITY:
                     value_dict = cast(dict[str, Any], value)
-                    inputs[key] = build_file_from_input_mapping(
+                    inputs[key] = build_file_from_input_mapping_with_session(
                         file_mapping=value_dict,
                         tenant_resolver=tenant_resolver,
+                        session=session,
                     )
                 case list():
                     value_list = value
@@ -1268,9 +1269,10 @@ class Conversation(TypeBase):
                                 continue
                             item_dict = cast(dict[str, Any], item)
                             file_list.append(
-                                build_file_from_input_mapping(
+                                build_file_from_input_mapping_with_session(
                                     file_mapping=item_dict,
                                     tenant_resolver=tenant_resolver,
+                                    session=session,
                                 )
                             )
                         inputs[key] = file_list
@@ -1577,9 +1579,10 @@ class Message(TypeBase):
             match value:
                 case dict() if cast(dict[str, Any], value).get("dify_model_identity") == FILE_MODEL_IDENTITY:
                     value_dict = cast(dict[str, Any], value)
-                    inputs[key] = build_file_from_input_mapping(
+                    inputs[key] = build_file_from_input_mapping_with_session(
                         file_mapping=value_dict,
                         tenant_resolver=tenant_resolver,
+                        session=session,
                     )
                 case list():
                     value_list = value
@@ -1594,9 +1597,10 @@ class Message(TypeBase):
                                 continue
                             item_dict = cast(dict[str, Any], item)
                             file_list.append(
-                                build_file_from_input_mapping(
+                                build_file_from_input_mapping_with_session(
                                     file_mapping=item_dict,
                                     tenant_resolver=tenant_resolver,
+                                    session=session,
                                 )
                             )
                         inputs[key] = file_list
@@ -1676,7 +1680,7 @@ class Message(TypeBase):
                 case FileTransferMethod.LOCAL_FILE:
                     if message_file.upload_file_id is None:
                         raise ValueError(f"MessageFile {message_file.id} is a local file but has no upload_file_id")
-                    file = file_factory.build_from_mapping(
+                    file = file_factory.build_from_mapping_with_session(
                         mapping={
                             "id": message_file.id,
                             "type": message_file.type,
@@ -1685,11 +1689,12 @@ class Message(TypeBase):
                         },
                         tenant_id=current_app.tenant_id,
                         access_controller=_get_file_access_controller(),
+                        session=session,
                     )
                 case FileTransferMethod.REMOTE_URL:
                     if message_file.url is None:
                         raise ValueError(f"MessageFile {message_file.id} is a remote url but has no url")
-                    file = file_factory.build_from_mapping(
+                    file = file_factory.build_from_mapping_with_session(
                         mapping={
                             "id": message_file.id,
                             "type": message_file.type,
@@ -1699,6 +1704,7 @@ class Message(TypeBase):
                         },
                         tenant_id=current_app.tenant_id,
                         access_controller=_get_file_access_controller(),
+                        session=session,
                     )
                 case FileTransferMethod.TOOL_FILE:
                     if message_file.upload_file_id is None:
@@ -1710,10 +1716,11 @@ class Message(TypeBase):
                         "transfer_method": message_file.transfer_method,
                         "tool_file_id": message_file.upload_file_id,
                     }
-                    file = file_factory.build_from_mapping(
+                    file = file_factory.build_from_mapping_with_session(
                         mapping=mapping,
                         tenant_id=current_app.tenant_id,
                         access_controller=_get_file_access_controller(),
+                        session=session,
                     )
                 case FileTransferMethod.DATASOURCE_FILE:
                     raise ValueError(
