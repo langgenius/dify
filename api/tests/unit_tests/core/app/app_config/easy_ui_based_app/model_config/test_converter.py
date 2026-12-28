@@ -508,13 +508,36 @@ class TestModelConfigConverter:
         # `parameters` and moved it onto the entity field. The converter must
         # still surface it on `ModelConfigWithCredentialsEntity.stop`, so the
         # value reaches the model runtime at generation time.
+        # A full saved config: `ModelConfigManager.convert` only reads `model`,
+        # but the dict has to satisfy `AppModelConfigDict` as a whole.
         saved_config: AppModelConfigDict = {
+            "opening_statement": None,
+            "suggested_questions": [],
+            "suggested_questions_after_answer": {"enabled": False},
+            "speech_to_text": {"enabled": False},
+            "text_to_speech": {"enabled": False},
+            "retriever_resource": {"enabled": False},
+            "annotation_reply": {"enabled": False},
+            "more_like_this": {"enabled": False},
+            "sensitive_word_avoidance": {"enabled": False, "type": "", "config": {}},
+            "external_data_tools": [],
             "model": {
                 "provider": PROVIDER_ID,
                 "name": MODEL_NAME,
                 "mode": "chat",
                 "completion_params": {"temperature": 0.5, "stop": ["###"]},
-            }
+            },
+            "user_input_form": [],
+            "dataset_query_variable": None,
+            "pre_prompt": None,
+            "agent_mode": {"enabled": False, "tools": [], "prompt": None},
+            "prompt_type": "simple",
+            "chat_prompt_config": {},
+            "completion_prompt_config": {"prompt": {"text": ""}},
+            "dataset_configs": {"retrieval_model": "multiple"},
+            "file_upload": {
+                "image": {"enabled": False, "number_limits": 0, "detail": "high", "transfer_methods": []}
+            },
         }
 
         model_entity = ModelConfigManager.convert(saved_config)
