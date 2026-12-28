@@ -1,8 +1,7 @@
+import json
 from types import SimpleNamespace
-
 import pytest
 from pydantic import ValidationError
-
 import dify_agent.layers.dify_plugin as dify_plugin_exports
 from dify_agent.layers.dify_plugin import (
     DifyPluginLLMLayerConfig,
@@ -18,8 +17,7 @@ from dify_agent.layers.dify_plugin import (
 
 def test_dify_plugin_package_exports_client_safe_config_symbols_only() -> None:
     assert dify_plugin_exports.__all__ == [
-        "DIFY_PLUGIN_LLM_LAYER_TYPE_ID",
-        "DIFY_PLUGIN_TOOLS_LAYER_TYPE_ID",
+        "DifyModelModality",
         "DifyPluginCredentialValue",
         "DifyPluginLLMLayerConfig",
         "DifyPluginToolCredentialType",
@@ -31,8 +29,6 @@ def test_dify_plugin_package_exports_client_safe_config_symbols_only() -> None:
         "DifyPluginToolsLayerConfig",
         "DifyPluginToolValue",
     ]
-    assert dify_plugin_exports.DIFY_PLUGIN_LLM_LAYER_TYPE_ID == "dify.plugin.llm"
-    assert dify_plugin_exports.DIFY_PLUGIN_TOOLS_LAYER_TYPE_ID == "dify.plugin.tools"
     assert not hasattr(dify_plugin_exports, "DifyPluginLLMLayer")
 
 
@@ -44,36 +40,28 @@ def test_dify_plugin_llm_config_discards_legacy_credentials() -> None:
             "model": "gpt-4o-mini",
             "credentials": {"api_key": "secret", "nested": {"legacy": True}},
             "model_settings": {"temperature": 0.2, "max_tokens": 64},
-            "context_window_tokens": 128_000,
+            "context_window_tokens": 128000,
         }
     )
-
     assert config.plugin_id == "langgenius/openai"
     assert config.model_provider == "openai"
     assert not hasattr(config, "credentials")
     assert "credentials" not in config.model_dump(mode="json")
     assert config.model_settings == {"temperature": 0.2, "max_tokens": 64}
-    assert config.context_window_tokens == 128_000
+    assert config.context_window_tokens == 128000
 
 
 def test_dify_plugin_llm_config_rejects_old_provider_field() -> None:
     with pytest.raises(ValidationError):
         _ = DifyPluginLLMLayerConfig.model_validate(
-            {
-                "provider": "openai",
-                "plugin_id": "langgenius/openai",
-                "model": "gpt-4o-mini",
-            }
+            {"provider": "openai", "plugin_id": "langgenius/openai", "model": "gpt-4o-mini"}
         )
 
 
 def test_dify_plugin_llm_config_rejects_non_positive_context_window() -> None:
     with pytest.raises(ValidationError):
         _ = DifyPluginLLMLayerConfig(
-            plugin_id="langgenius/openai",
-            model_provider="openai",
-            model="gpt-4o-mini",
-            context_window_tokens=0,
+            plugin_id="langgenius/openai", model_provider="openai", model="gpt-4o-mini", context_window_tokens=0
         )
 
 
@@ -102,15 +90,13 @@ def test_dify_plugin_tools_layer_config_accepts_prepared_parameters_and_schema()
                 ],
                 parameters_json_schema={
                     "type": "object",
-                    "properties": {
-                        "query": {"type": "string", "description": "Search query"},
-                    },
+                    "properties": {"query": {"type": "string", "description": "Search query"}},
                     "required": ["query"],
                 },
+                plugin_unique_identifier="langgenius/tools:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             )
         ]
     )
-
     assert config.tools[0].plugin_id == "langgenius/tools"
     assert config.tools[0].provider == "search"
     assert config.tools[0].tool_name == "web_search"
@@ -134,15 +120,9 @@ def test_dify_plugin_tool_parameter_accepts_api_tool_parameter_dump_shape() -> N
             "default": "dify",
             "llm_description": "Search query",
             "input_schema": {"type": "string"},
-            "options": [
-                {
-                    "value": "dify",
-                    "label": {"en_US": "Dify"},
-                }
-            ],
+            "options": [{"value": "dify", "label": {"en_US": "Dify"}}],
         }
     )
-
     assert parameter.name == "query"
     assert parameter.type is DifyPluginToolParameterType.SELECT
     assert parameter.form is DifyPluginToolParameterForm.LLM
@@ -166,7 +146,6 @@ def test_dify_plugin_tool_parameter_accepts_api_tool_parameter_attributes() -> N
             options=[SimpleNamespace(value="en", label=SimpleNamespace(en_US="English"))],
         )
     )
-
     assert parameter.name == "language"
     assert parameter.type is DifyPluginToolParameterType.STRING
     assert parameter.form is DifyPluginToolParameterForm.FORM
@@ -183,6 +162,7 @@ def test_dify_plugin_tool_config_rejects_non_json_runtime_parameters() -> None:
                 "tool_name": "web_search",
                 "credential_type": "api-key",
                 "runtime_parameters": {"bad": object()},
+                "plugin_unique_identifier": "langgenius/tools:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             }
         )
 
@@ -196,6 +176,7 @@ def test_dify_plugin_tool_config_rejects_non_json_schema_values() -> None:
                 "tool_name": "web_search",
                 "credential_type": "api-key",
                 "parameters_json_schema": {"type": object()},
+                "plugin_unique_identifier": "langgenius/tools:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             }
         )
 
@@ -209,6 +190,7 @@ def test_dify_plugin_tool_config_rejects_strict_flag() -> None:
                 "tool_name": "web_search",
                 "credential_type": "api-key",
                 "strict": True,
+                "plugin_unique_identifier": "langgenius/tools:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             }
         )
 
@@ -220,5 +202,54 @@ def test_dify_plugin_tool_config_requires_explicit_credential_type() -> None:
                 "plugin_id": "langgenius/tools",
                 "provider": "search",
                 "tool_name": "web_search",
+                "plugin_unique_identifier": "langgenius/tools:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             }
         )
+
+
+@pytest.mark.parametrize("limit", [None, 1, 3, 10**40 + 123])
+def test_tool_call_limit_accepts_null_or_strict_positive_integer_at_native_and_json_boundaries(
+    limit: int | None,
+) -> None:
+    payload = {
+        "plugin_id": "langgenius/github",
+        "provider": "github",
+        "tool_name": "search",
+        "credential_type": "api-key",
+    } | {"max_calls_per_run": limit}
+    config = DifyPluginToolConfig.model_validate(payload)
+    layer = DifyPluginToolsLayerConfig.model_validate_json(json.dumps({"tools": [payload]}))
+    assert config.max_calls_per_run == limit
+    assert layer.tools[0].max_calls_per_run == limit
+    serialized_tool = json.loads(layer.model_dump_json())["tools"][0]
+    if limit is None:
+        assert "max_calls_per_run" not in serialized_tool
+    else:
+        assert serialized_tool["max_calls_per_run"] == limit
+
+
+def test_legacy_tool_configuration_without_call_limit_remains_unlimited() -> None:
+    payload = {
+        "plugin_id": "langgenius/github",
+        "provider": "github",
+        "tool_name": "search",
+        "credential_type": "api-key",
+    }
+    assert DifyPluginToolConfig.model_validate(payload).max_calls_per_run is None
+    layer = DifyPluginToolsLayerConfig.model_validate_json(json.dumps({"tools": [payload]}))
+    assert layer.tools[0].max_calls_per_run is None
+    assert "max_calls_per_run" not in layer.model_dump(mode="json")["tools"][0]
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1.0, 1.5, True, False, "3", "", [], {}])
+def test_tool_call_limit_rejects_non_positive_or_coerced_values_at_native_and_json_boundaries(limit: object) -> None:
+    payload = {
+        "plugin_id": "langgenius/github",
+        "provider": "github",
+        "tool_name": "search",
+        "credential_type": "api-key",
+    } | {"max_calls_per_run": limit}
+    with pytest.raises(ValidationError, match="max_calls_per_run"):
+        DifyPluginToolConfig.model_validate(payload)
+    with pytest.raises(ValidationError, match="max_calls_per_run"):
+        DifyPluginToolsLayerConfig.model_validate_json(json.dumps({"tools": [payload]}))

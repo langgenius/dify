@@ -1,32 +1,69 @@
 import type { MarketPlaceInputs, PluginsSearchParams } from '@dify/contracts/marketplace'
+import type { QueryKey } from '@tanstack/react-query'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { marketplaceQuery } from '@/service/client'
-import { getMarketplaceCollectionsAndPlugins, getMarketplacePlugins } from './utils'
+import { isEqualWith } from 'es-toolkit/predicate'
+import {
+  getMarketplaceCollectionsAndPluginsQueryOptions,
+  getMarketplacePluginsInfiniteQueryOptions,
+} from './query-options'
+
+/** Cache lifetimes for panels that keep the catalog longer than the app default. */
+type MarketplaceCacheOptions = {
+  staleTime?: number
+  gcTime?: number
+}
+
+/** The catalog cache the settings and picker panels use: fresh for 5 minutes, kept for 10. */
+export const MARKETPLACE_PANEL_CACHE_OPTIONS = {
+  staleTime: 1000 * 60 * 5,
+  gcTime: 1000 * 60 * 10,
+} satisfies MarketplaceCacheOptions
+
+/** Placeholder data for a list that is asked for again only because the installed plugins changed. */
+const keepListWhileExcluding =
+  (queryKey: QueryKey) =>
+  <TData>(previousData: TData | undefined, previousQuery: { queryKey: QueryKey } | undefined) =>
+    previousQuery &&
+    isEqualWith(previousQuery.queryKey, queryKey, (_value, _otherValue, property) =>
+      property === 'exclude' ? true : undefined,
+    )
+      ? previousData
+      : undefined
 
 export function useMarketplaceCollectionsAndPlugins(
   collectionsParams: MarketPlaceInputs['collections']['query'],
+  enabled = true,
+  cacheOptions?: MarketplaceCacheOptions,
 ) {
+  const queryOptions = getMarketplaceCollectionsAndPluginsQueryOptions(collectionsParams)
   return useQuery({
-    queryKey: marketplaceQuery.collections.queryKey({ input: { query: collectionsParams } }),
-    queryFn: ({ signal }) => getMarketplaceCollectionsAndPlugins(collectionsParams, { signal }),
+    ...queryOptions,
+    enabled,
+    placeholderData: keepListWhileExcluding(queryOptions.queryKey),
+    ...cacheOptions,
   })
 }
 
-export function useMarketplacePlugins(queryParams: PluginsSearchParams | undefined) {
+type MarketplacePluginsOptions = MarketplaceCacheOptions & {
+  enabled?: boolean
+  /**
+   * Shows the previous search while the next one loads (default). Off, each search starts empty,
+   * and only installing or removing a plugin keeps the list on screen.
+   */
+  keepPreviousResults?: boolean
+}
+
+export function useMarketplacePlugins(
+  queryParams: PluginsSearchParams | undefined,
+  { enabled = true, keepPreviousResults = true, ...cacheOptions }: MarketplacePluginsOptions = {},
+) {
+  const queryOptions = getMarketplacePluginsInfiniteQueryOptions(queryParams)
   return useInfiniteQuery({
-    queryKey: marketplaceQuery.searchAdvanced.queryKey({
-      input: {
-        body: queryParams!,
-        params: { kind: queryParams?.type === 'bundle' ? 'bundles' : 'plugins' },
-      },
-    }),
-    queryFn: ({ pageParam = 1, signal }) => getMarketplacePlugins(queryParams, pageParam, signal),
-    getNextPageParam: (lastPage) => {
-      const nextPage = lastPage.page + 1
-      const loaded = lastPage.page * lastPage.page_size
-      return loaded < (lastPage.total || 0) ? nextPage : undefined
-    },
-    initialPageParam: 1,
-    enabled: queryParams !== undefined,
+    ...queryOptions,
+    enabled: enabled && queryOptions.enabled,
+    placeholderData: keepPreviousResults
+      ? queryOptions.placeholderData
+      : keepListWhileExcluding(queryOptions.queryKey),
+    ...cacheOptions,
   })
 }
