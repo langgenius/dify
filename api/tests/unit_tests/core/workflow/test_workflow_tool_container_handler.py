@@ -624,6 +624,28 @@ class TestWorkflowToolContainerCases:
         )
 
     @staticmethod
+    @pytest.mark.parametrize(
+        ("changes", "message"),
+        [
+            ({"call_depth": 2**31}, "Max workflow call depth"),
+            ({"source_app_id": "another-app"}, "Workflow Tool source was not found"),
+            ({"source_workflow_id": "missing"}, "Workflow Tool source was not found"),
+        ],
+    )
+    def test_rejected_child_resumes_caller_without_registering_frame(changes: dict[str, object], message: str) -> None:
+        handler, frames, state, request, _ = _workflow_tool_container_container_handler()
+        payload = WorkflowToolContainerPayload.model_validate_json(request.payload).model_copy(update=changes)
+        handler.handle_request(
+            invocation_id="invocation", request=CustomContainerRequest(payload=payload.model_dump_json())
+        )
+        task = state.ready_queue.get(timeout=0.01)
+        assert isinstance(task, ResumeTask)
+        assert isinstance(task.result, ContainerExecutionResult)
+        assert task.result.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
+        assert message in (task.result.node_run_result.error or "")
+        assert [frame.frame_id for frame in frames.frames()] == [ROOT_FRAME_ID]
+
+    @staticmethod
     def test_workflow_tool_handler_runs_child_graph_with_internal_name_collision() -> None:
         handler, frame_registry, runtime_state, request, _ = _workflow_tool_container_container_handler()
         handler.handle_request(invocation_id="invocation", request=request)

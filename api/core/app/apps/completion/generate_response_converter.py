@@ -1,16 +1,10 @@
 from collections.abc import Generator
-from typing import Any, cast, override
-
-from pydantic import JsonValue
+from typing import Any, override
 
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
 from core.app.entities.task_entities import (
     AppStreamResponse,
     CompletionAppBlockingResponse,
-    CompletionAppStreamResponse,
-    ErrorStreamResponse,
-    MessageEndStreamResponse,
-    PingStreamResponse,
 )
 
 
@@ -64,26 +58,7 @@ class CompletionAppGenerateResponseConverter(AppGenerateResponseConverter[Comple
         :param stream_response: stream response
         :return:
         """
-        for chunk in stream_response:
-            chunk = cast(CompletionAppStreamResponse, chunk)
-            sub_stream_response = chunk.stream_response
-
-            if isinstance(sub_stream_response, PingStreamResponse):
-                yield "ping"
-                continue
-
-            response_chunk: dict[str, JsonValue] = {
-                "event": sub_stream_response.event.value,
-                "message_id": chunk.message_id,
-                "created_at": chunk.created_at,
-            }
-
-            if isinstance(sub_stream_response, ErrorStreamResponse):
-                data = cls._error_to_stream_response(sub_stream_response.err)
-                response_chunk.update(data)
-            else:
-                response_chunk.update(sub_stream_response.model_dump(mode="json"))
-            yield response_chunk
+        yield from cls._application_stream(stream_response, detail=True, chat=False)
 
     @classmethod
     @override
@@ -95,32 +70,4 @@ class CompletionAppGenerateResponseConverter(AppGenerateResponseConverter[Comple
         :param stream_response: stream response
         :return:
         """
-        for chunk in stream_response:
-            chunk = cast(CompletionAppStreamResponse, chunk)
-            sub_stream_response = chunk.stream_response
-
-            if isinstance(sub_stream_response, PingStreamResponse):
-                yield "ping"
-                continue
-
-            response_chunk: dict[str, JsonValue] = {
-                "event": sub_stream_response.event.value,
-                "message_id": chunk.message_id,
-                "created_at": chunk.created_at,
-            }
-
-            match sub_stream_response:
-                case MessageEndStreamResponse():
-                    sub_stream_response_dict = sub_stream_response.model_dump(mode="json")
-                    metadata = sub_stream_response_dict.get("metadata", {})
-                    if not isinstance(metadata, dict):
-                        metadata = {}
-                    sub_stream_response_dict["metadata"] = cls._get_simple_metadata(metadata)
-                    response_chunk.update(sub_stream_response_dict)
-                case ErrorStreamResponse():
-                    data = cls._error_to_stream_response(sub_stream_response.err)
-                    response_chunk.update(data)
-                case _:
-                    response_chunk.update(sub_stream_response.model_dump(mode="json"))
-
-            yield response_chunk
+        yield from cls._application_stream(stream_response, detail=False, chat=False)

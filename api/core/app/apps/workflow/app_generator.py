@@ -7,13 +7,15 @@ import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from functools import partial
-from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Unpack, overload
 
+from dify_app_proto.application.v1 import application_pb2 as pb
 from dify_trace_sdk.emitter import TraceScope
 from flask import Flask, current_app
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
+from typing_extensions import TypedDict
 
 import contexts
 from configs import dify_config
@@ -27,7 +29,6 @@ from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.workflow.active_workflow_tasks import active_workflow_task
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfig, WorkflowAppConfigManager
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
-from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
@@ -43,6 +44,9 @@ from core.app.file_access import (
     grant_upload_file_access,
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
+from core.app_runner.application import invoke_response
+from core.app_runner.runtime import bind_runtime
+from core.app_runner.workflow import WorkflowAppRunner
 from core.db.session_factory import session_factory, sessionmaker_for
 from core.helper.trace_id_helper import (
     extract_external_trace_id_from_args,
@@ -135,6 +139,28 @@ class _WorkflowFileAccessScopeFactory(Protocol):
     ) -> AbstractContextManager[None]: ...
 
 
+type _LegacyResponse = Mapping[str, Any] | Generator[str | Mapping[str, Any]]
+type _ApplicationResponse = pb.InvokeResponse | Generator[pb.ApplicationEvent]
+
+
+class _PreparedGeneration(TypedDict, closed=True):
+    app_model: App
+    workflow: Workflow
+    user: Account | EndUser
+    application_generate_entity: WorkflowAppGenerateEntity
+    invoke_from: InvokeFrom
+    workflow_execution_repository: WorkflowExecutionRepository
+    workflow_node_execution_repository: WorkflowNodeExecutionRepository
+    streaming: NotRequired[bool]
+    variable_loader: NotRequired[VariableLoader]
+    root_node_id: NotRequired[str | None]
+    graph_engine_layers: NotRequired[Sequence[Layer]]
+    graph_runtime_state: NotRequired[RuntimeState | None]
+    pause_state_config: NotRequired[PauseStateLayerConfig | None]
+    response_stream_filter: NotRequired[ResponseStreamFilter | None]
+    restore_file_access: NotRequired[Callable[[], None]]
+
+
 class WorkflowAppGenerator(BaseAppGenerator):
     def __init__(
         self,
@@ -178,6 +204,25 @@ class WorkflowAppGenerator(BaseAppGenerator):
         if snippet is None:
             return workflow
         return SnippetGenerateService.ensure_start_node_for_worker(workflow, snippet)
+
+    @overload
+    def generate(
+        self,
+        *,
+        typed: Literal[True],
+        execution_identity: WorkflowExecutionIdentity,
+        app_model: App,
+        workflow: Workflow,
+        user: Account | EndUser,
+        args: Mapping[str, Any],
+        invoke_from: InvokeFrom,
+        streaming: bool,
+        call_depth: int,
+        workflow_run_id: str,
+        root_node_id: str | None,
+        pause_state_config: PauseStateLayerConfig,
+        allow_human_input: bool,
+    ) -> _ApplicationResponse: ...
 
     @overload
     def generate(
@@ -268,7 +313,8 @@ class WorkflowAppGenerator(BaseAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         connection_context: ConnectionExecutionContext | None = None,
         capture_agent_evaluation_trace: bool = False,
-    ) -> Mapping[str, Any] | Generator[Mapping[str, Any] | str]:
+        typed: bool = False,
+    ) -> _LegacyResponse | _ApplicationResponse:
         with self._file_access_scope_factory(tenant_id=app_model.tenant_id, user=user, invoke_from=invoke_from):
             files: Sequence[Mapping[str, Any]] = args.get("files") or []
 
@@ -386,7 +432,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 files=build_file_service(session_factory=repository_session_factory),
             )
 
-            return self._generate(
+            prepared = _PreparedGeneration(
                 app_model=app_model,
                 workflow=workflow,
                 user=user,
@@ -400,6 +446,9 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 pause_state_config=pause_state_config,
                 restore_file_access=partial(grant_upload_file_access, frozenset(admitted_upload_ids)),
             )
+            if typed:
+                return self._generate(typed=True, **prepared)
+            return self._generate(**prepared)
 
     def resume(
         self,
@@ -416,9 +465,11 @@ class WorkflowAppGenerator(BaseAppGenerator):
         variable_loader: VariableLoader = DUMMY_VARIABLE_LOADER,
         response_stream_filter: ResponseStreamFilter | None = None,
         restore_file_access: Callable[[], None] = noop_restore_file_access,
-    ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
+        typed: bool = False,
+    ) -> _LegacyResponse | Generator[pb.ApplicationEvent]:
         """
         Resume a paused workflow execution using the persisted runtime state.
+        Typed callers require a streaming segment and receive filtered events before HTTP rendering.
 
         ``restore_file_access`` restores host-owned grants inside the new
         execution scope before worker contexts are copied. The default callback
@@ -440,7 +491,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 }
             )
 
-        return self._generate(
+        prepared = _PreparedGeneration(
             app_model=app_model,
             workflow=workflow,
             user=user,
@@ -456,6 +507,20 @@ class WorkflowAppGenerator(BaseAppGenerator):
             response_stream_filter=response_stream_filter,
             restore_file_access=restore_file_access,
         )
+        if typed:
+            if not application_generate_entity.stream:
+                raise ValueError("Typed resume requires streaming")
+            events = self._generate(typed=True, **prepared)
+            if not isinstance(events, Generator):
+                raise ValueError("Expected resumed event stream")
+            return events
+        return self._generate(**prepared)
+
+    @overload
+    def _generate(self, *, typed: Literal[True], **kwargs: Unpack[_PreparedGeneration]) -> _ApplicationResponse: ...
+
+    @overload
+    def _generate(self, *, typed: Literal[False] = False, **kwargs: Unpack[_PreparedGeneration]) -> _LegacyResponse: ...
 
     def _generate(
         self,
@@ -475,7 +540,8 @@ class WorkflowAppGenerator(BaseAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         response_stream_filter: ResponseStreamFilter | None = None,
         restore_file_access: Callable[[], None] = noop_restore_file_access,
-    ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
+        typed: bool = False,
+    ) -> _LegacyResponse | _ApplicationResponse:
         """
         Generate App response.
 
@@ -556,10 +622,20 @@ class WorkflowAppGenerator(BaseAppGenerator):
                     draft_var_saver_factory=draft_var_saver_factory,
                     stream=streaming,
                 )
-                converted_response = WorkflowAppGenerateResponseConverter.convert(
-                    response=response,
-                    invoke_from=invoke_from,
-                )
+                if typed:
+                    if isinstance(response, Generator):
+                        events = WorkflowAppGenerateResponseConverter.convert_application_events(
+                            response, detail=invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.SERVICE_API)
+                        )
+                        if response_file_scope is not None:
+                            events = _stream_with_file_access_scope(events, response_file_scope)
+                        return self._wrap_stream_with_worker_thread_join(events, worker_thread)
+                    converted_response = invoke_response(response)
+                else:
+                    converted_response = WorkflowAppGenerateResponseConverter.convert(
+                        response=response,
+                        invoke_from=invoke_from,
+                    )
             except BaseException:
                 self._join_worker_thread(worker_thread)
                 raise
@@ -854,7 +930,10 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 return
 
             try:
-                with active_workflow_task(application_generate_entity.task_id):
+                with (
+                    active_workflow_task(application_generate_entity.task_id),
+                    bind_runtime(application_generate_entity, published=workflow.version != Workflow.VERSION_DRAFT),
+                ):
                     self._execution_driver(
                         runner, pause_state_config, workflow_execution_repository, workflow_node_execution_repository
                     )

@@ -332,6 +332,32 @@ def test_transform_closes_only_the_custom_variable_streams_it_opened(
     assert outputs["summary"] == "one line"
 
 
+def test_transform_keeps_log_order_and_provider_metadata(transformer: AgentMessageTransformer) -> None:
+    payload = ToolInvokeMessage.JsonMessage(json_object={"execution_metadata": {}, "answer": 42})
+    messages = [
+        _log(message_id="first", label="running"),
+        _log(message_id="second", label="other"),
+        _log(message_id="first", label="done"),
+        ToolInvokeMessage(type=ToolInvokeMessage.MessageType.JSON, message=payload),
+    ]
+    events = transformer.transform(
+        messages=_message_stream(messages),
+        tool_info={},
+        parameters_for_log={},
+        user_id="user-id",
+        tenant_id="tenant-id",
+        conversation_id=None,
+        node_type=BuiltinNodeTypes.AGENT,
+        node_id="node-id",
+        node_execution_id="execution-id",
+    )
+    completed = next(event for event in events if isinstance(event, StreamCompletedEvent))
+    first, second, result = completed.node_run_result.outputs["json"]
+    assert (first["id"], first["label"], second["id"]) == ("first", "done", "second")
+    assert result == {"answer": 42}
+    assert payload.json_object == {"execution_metadata": {}, "answer": 42}
+
+
 def test_close_unclosed_think_tags_helper() -> None:
     from core.workflow.nodes.agent.think_tags import close_unclosed_think_tags, has_unclosed_think
 

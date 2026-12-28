@@ -1,31 +1,24 @@
 """Adapt workflow variables and node output to the knowledge query boundary."""
 
-import logging
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, override
+
+from dify_runner_core.nodes.knowledge_retrieval import (
+    _normalize_metadata_filter_scalar,
+    _normalize_metadata_filter_sequence_item,
+    resolve_filter_value,
+    run_retrieval,
+)
 
 from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.credit_usage import CreditUsageAppType
 from core.workflow.file_reference import parse_file_reference
-from graphon.enums import (
-    BuiltinNodeTypes,
-    WorkflowNodeExecutionMetadataKey,
-    WorkflowNodeExecutionStatus,
-)
+from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.entities.llm_entities import LLMUsage
-from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
 from graphon.runtime import InitParams
-from graphon.variables import (
-    ArrayFileSegment,
-    FileSegment,
-    StringSegment,
-)
-from graphon.variables.segments import ArrayObjectSegment
-from graphon.variables.template_resolution import convert_template
-from services.errors.knowledge_retrieval import KnowledgeRetrievalError, RateLimitExceededError
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, KnowledgeRetrievalResult, RetrievalMode
 from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
@@ -33,22 +26,10 @@ from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 from .entities import KnowledgeRetrievalNodeData
 
+__all__ = ["KnowledgeRetrievalNode", "_normalize_metadata_filter_scalar", "_normalize_metadata_filter_sequence_item"]
+
 if TYPE_CHECKING:
     from graphon.runtime import RuntimeState
-
-logger = logging.getLogger(__name__)
-
-
-def _normalize_metadata_filter_scalar(value: object) -> str | int | float | None:
-    if value is None or isinstance(value, (str, float)):
-        return value
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
-    return str(value)
-
-
-def _normalize_metadata_filter_sequence_item(value: object) -> str:
-    return value if isinstance(value, str) else str(value)
 
 
 class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
@@ -83,86 +64,12 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
         Invalid query types (including secret variables) return a failed result;
         the variable pool is unchanged.
         """
-        usage = LLMUsage.empty_usage()
-        if not self._node_data.query_variable_selector and not self._node_data.query_attachment_selector:
-            return NodeRunResult(
-                status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                inputs={},
-                process_data={},
-                outputs={},
-                metadata={},
-                llm_usage=usage,
-            )
-        variables: dict[str, Any] = {}
-        # extract variables
-        if self._node_data.query_variable_selector:
-            variable = self.runtime_state.variable_pool.get(self._node_data.query_variable_selector)
-            if not isinstance(variable, StringSegment):
-                return NodeRunResult(
-                    status=WorkflowNodeExecutionStatus.FAILED,
-                    inputs={},
-                    error="Query variable is not string type.",
-                )
-            query = variable.value
-            variables["query"] = query
-
-        if self._node_data.query_attachment_selector:
-            variable = self.runtime_state.variable_pool.get(self._node_data.query_attachment_selector)
-            if not isinstance(variable, ArrayFileSegment) and not isinstance(variable, FileSegment):
-                return NodeRunResult(
-                    status=WorkflowNodeExecutionStatus.FAILED,
-                    inputs={},
-                    error="Attachments variable is not array file or file type.",
-                )
-            if isinstance(variable, ArrayFileSegment):
-                variables["attachments"] = variable.value
-            else:
-                variables["attachments"] = [variable.value]
-
-        try:
-            result = self._retrieve(node_data=self._node_data, variables=variables)
-            usage = result.usage
-            outputs = {"result": ArrayObjectSegment(value=[item.model_dump(by_alias=True) for item in result.sources])}
-            return NodeRunResult(
-                status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                inputs=variables,
-                process_data={"usage": jsonable_encoder(usage)},
-                outputs=outputs,
-                metadata={
-                    WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: usage.total_tokens,
-                    WorkflowNodeExecutionMetadataKey.TOTAL_PRICE: usage.total_price,
-                    WorkflowNodeExecutionMetadataKey.CURRENCY: usage.currency,
-                },
-                llm_usage=usage,
-            )
-        except RateLimitExceededError as e:
-            logger.warning(e, exc_info=True)
-            return NodeRunResult(
-                status=WorkflowNodeExecutionStatus.FAILED,
-                inputs=variables,
-                error=str(e),
-                error_type=type(e).__name__,
-                llm_usage=usage,
-            )
-        except KnowledgeRetrievalError as e:
-            logger.warning("Error when running knowledge retrieval node", exc_info=True)
-            return NodeRunResult(
-                status=WorkflowNodeExecutionStatus.FAILED,
-                inputs=variables,
-                error=str(e),
-                error_type=type(e).__name__,
-                llm_usage=usage,
-            )
-        # Temporary handle all exceptions from the retrieval adapter here.
-        except Exception as e:
-            logger.warning(e, exc_info=True)
-            return NodeRunResult(
-                status=WorkflowNodeExecutionStatus.FAILED,
-                inputs=variables,
-                error=str(e),
-                error_type=type(e).__name__,
-                llm_usage=usage,
-            )
+        return run_retrieval(
+            self.runtime_state.variable_pool,
+            self._node_data.query_variable_selector,
+            self._node_data.query_attachment_selector,
+            lambda variables: self._retrieve(self._node_data, variables),
+        )
 
     def _retrieve(self, node_data: KnowledgeRetrievalNodeData, variables: dict[str, Any]) -> KnowledgeRetrievalResult:
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
@@ -287,33 +194,11 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
         variable_pool = self.runtime_state.variable_pool
         resolved_conditions: list[Condition] = []
         for cond in conditions.conditions or []:
-            value = cond.value
-            resolved_value: str | Sequence[str] | int | float | None
-            match value:
-                case str():
-                    segment_group = convert_template(variable_pool, value)
-                    if len(segment_group.value) == 1:
-                        resolved_value = _normalize_metadata_filter_scalar(segment_group.value[0].to_object())
-                    else:
-                        resolved_value = segment_group.text
-                case _ if isinstance(value, Sequence) and all(isinstance(v, str) for v in value):
-                    resolved_values: list[str] = []
-                    for v in value:
-                        segment_group = convert_template(variable_pool, v)
-                        if len(segment_group.value) == 1:
-                            resolved_values.append(
-                                _normalize_metadata_filter_sequence_item(segment_group.value[0].to_object())
-                            )
-                        else:
-                            resolved_values.append(segment_group.text)
-                    resolved_value = resolved_values
-                case _:
-                    resolved_value = value
             resolved_conditions.append(
                 Condition(
                     name=cond.name,
                     comparison_operator=cond.comparison_operator,
-                    value=resolved_value,
+                    value=resolve_filter_value(variable_pool, cond.value),
                 )
             )
         return MetadataFilteringCondition(

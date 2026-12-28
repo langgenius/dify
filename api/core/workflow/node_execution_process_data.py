@@ -2,12 +2,13 @@ from collections.abc import Mapping
 from re import fullmatch
 from typing import Any
 
+from dify_runner_core.workflow_tool_container_types import WORKFLOW_TOOL_INVOCATION_ID_KEY
+
 from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from graphon.enums import WorkflowNodeExecutionMetadataKey
 from graphon.node_events import NodeRunResult
 
 WORKFLOW_AGENT_BINDING_ID_KEY = "workflow_agent_binding_id"
-WORKFLOW_TOOL_INVOCATION_ID_KEY = "workflow_tool_invocation_id"
 WORKFLOW_TOOL_ROOT_APP_ID_KEY = "workflow_tool_root_app_id"
 CONTINUE_AGENT_SESSION_KEY = "continue_agent_session"
 AGENT_SESSION_GENERATION_KEY = "agent_session_generation"

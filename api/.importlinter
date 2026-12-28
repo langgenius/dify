@@ -18,6 +18,41 @@ root_packages =
     services
 include_external_packages = True
 
+[importlinter:contract:app-runtime-application]
+name = App runtime use cases depend on plain contracts
+type = forbidden
+source_modules =
+    services.app_runtime
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    grpc
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:app-runtime-transport]
+name = Runtime gRPC handlers depend on use cases only
+type = forbidden
+source_modules =
+    controllers.app_runtime
+forbidden_modules =
+    configs
+    core
+    extensions
+    models
+    repositories
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:external-agents-application]
 name = External Agent application services use consumer ports and plain records
 type = forbidden

@@ -1,0 +1,327 @@
+"""Published CE workflows only. Every request is scoped to a persisted owner chain."""
+
+import json
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Literal, Protocol, Self
+from uuid import NAMESPACE_URL, uuid5
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
+
+_object = TypeAdapter(dict[str, JsonValue])
+_local_nodes = frozenset({"start", "end", "if-else", "variable-aggregator", "list-operator"})
+
+
+class AppRuntimeError(Exception):
+    """Messages are safe to return to the runner."""
+
+
+class MissingPublicationError(AppRuntimeError):
+    """No enabled publication or eligible actor in the admitted scope."""
+
+
+class RunConflictError(AppRuntimeError):
+    """A run identifier or terminal transition is already consumed."""
+
+
+class UnsupportedWorkflowError(AppRuntimeError):
+    """The published graph needs an unavailable adapter."""
+
+
+class Terminal(StrEnum):
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+    STOPPED = "STOPPED"
+
+
+@dataclass(frozen=True)
+class Revision:
+    tenant_id: str
+    app_id: str
+    revision_id: str
+    generation: int
+
+
+@dataclass(frozen=True)
+class Run:
+    revision: Revision
+    run_id: str
+    end_user_id: str
+
+    @property
+    def task_id(self) -> str:
+        """Keep standalone callbacks separate from Celery's independently allocated task IDs."""
+        return str(uuid5(NAMESPACE_URL, f"dify:runner:{self.run_id}:{self.revision.generation}"))
+
+
+@dataclass(frozen=True)
+class Result:
+    status: Terminal
+    outputs: str
+    error: str
+
+
+class ChatModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: str
+    name: str
+    mode: Literal["chat"]
+    completion_params: dict[str, JsonValue] = {}
+
+
+class Message(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant", "system"]
+    content: str
+
+
+StreamModel = Callable[[Run, ChatModel, list[Message]], Iterator[str]]
+ReadStorage = Callable[[str], Iterator[bytes]]
+
+type ToolAllowlist = frozenset[tuple[str, str, str]]
+
+
+class TextTool(BaseModel):
+    """Only direct Start bindings are accepted. Provider credentials stay in the host."""
+
+    model_config = ConfigDict(frozen=True)
+    source_app_id: str = Field(min_length=1)
+    node_id: str = Field(min_length=1, max_length=255)
+    provider_type: str = Field(pattern="^(builtin|plugin)$")
+    provider_id: str = Field(min_length=1, max_length=255)
+    tool_name: str = Field(min_length=1, max_length=255)
+    bindings: dict[str, str] = Field(max_length=32)
+
+    def arguments(self, inputs: str) -> dict[str, str]:
+        """Rebuild arguments from the admitted root inputs; reject absent or non-text values."""
+        values = TypeAdapter(dict[str, str]).validate_json(inputs)
+        if not set(self.bindings.values()) <= values.keys():
+            raise ValueError("Missing tool input")
+        return {key: values[name] for key, name in self.bindings.items()}
+
+
+type StreamTool = Callable[[Run, TextTool, dict[str, str]], Iterator[str]]
+
+
+def text_tool(graph: str, allowed: ToolAllowlist, source_app_id: str) -> tuple[TextTool, bytes]:
+    """Validate a linear Start → read-only Tool → End publication and export only execution fields.
+
+    Reject unsupported bindings and authentication before a worker can select a provider.
+    """
+    try:
+        doc = json.loads(graph)
+        nodes = doc["nodes"]
+        (start,) = (n for n in nodes if n["data"]["type"] == "start")
+        (tool,) = (n for n in nodes if n["data"]["type"] == "tool")
+        (end,) = (n for n in nodes if n["data"]["type"] == "end")
+        s, t, e = start["id"], tool["id"], end["id"]
+        data = tool["data"]
+        if (
+            len(nodes) != 3
+            or len({s, t, e}) != 3
+            or len(doc["edges"]) != 2
+            or {(edge["source"], edge["target"]) for edge in doc["edges"]} != {(s, t), (t, e)}
+            or (data["provider_type"], data["provider_id"], data["tool_name"]) not in allowed
+            or data.get("credential_source", "workspace") != "workspace"
+            or data.get("credential_id")
+            or data.get("tool_configurations")
+            or data.get("error_strategy")
+            or data.get("retry_config", {}).get("retry_enabled")
+            or data.get("version", "1") != "1"
+        ):
+            raise ValueError
+        variables = start["data"]["variables"]
+        names = {v["variable"] for v in variables if v["type"] in ("text-input", "paragraph")}
+        if len(names) != len(variables):
+            raise ValueError
+        bindings: dict[str, str] = {}
+        for key, binding in data["tool_parameters"].items():
+            selector = binding["value"]
+            if (
+                binding["type"] != "variable"
+                or not isinstance(selector, list)
+                or len(selector) != 2
+                or selector[0] != s
+                or selector[1] not in names
+            ):
+                raise ValueError
+            bindings[key] = selector[1]
+        spec = TextTool(
+            source_app_id=source_app_id,
+            node_id=t,
+            provider_type=data["provider_type"],
+            provider_id=data["provider_id"],
+            tool_name=data["tool_name"],
+            bindings=bindings,
+        )
+        outputs = end["data"]["outputs"]
+        if not outputs or any(o["value_selector"] != [t, "text"] for o in outputs):
+            raise ValueError
+        projected = {
+            "type": "tool",
+            "title": spec.tool_name,
+            "provider_type": spec.provider_type,
+            "provider_id": spec.provider_id,
+            "provider_name": spec.provider_id,
+            "tool_name": spec.tool_name,
+            "tool_label": spec.tool_name,
+            "tool_configurations": {},
+            "tool_parameters": {k: {"type": "variable", "value": [s, v]} for k, v in bindings.items()},
+        }
+        exported = {
+            "nodes": [
+                {
+                    "id": s,
+                    "data": {
+                        "type": "start",
+                        "title": "Start",
+                        "variables": [
+                            {
+                                k: v
+                                for k, v in var.items()
+                                if k in {"variable", "type", "label", "required", "max_length"}
+                            }
+                            for var in variables
+                        ],
+                    },
+                },
+                {"id": t, "data": projected},
+                {
+                    "id": e,
+                    "data": {
+                        "type": "end",
+                        "title": "End",
+                        "outputs": [{"variable": o["variable"], "value_selector": [t, "text"]} for o in outputs],
+                    },
+                },
+            ],
+            "edges": [{"source": s, "target": t}, {"source": t, "target": e}],
+        }
+        return spec, json.dumps({"kind": "graph", "graph": exported}, sort_keys=True, allow_nan=False).encode()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UnsupportedWorkflowError("Unsupported text tool publication") from None
+
+
+class NodeResult(BaseModel):
+    """Terminal metadata only. Node titles and types come from the host's snapshot."""
+
+    execution_id: str = Field(min_length=1, max_length=255)
+    node_id: str = Field(min_length=1, max_length=255)
+    status: Literal["succeeded", "failed"]
+    index: int = Field(ge=1, le=2**31 - 1)
+    parent_execution_id: str = Field(default="", max_length=255)
+    source_workflow_id: str = Field(default="", max_length=36)
+    workflow_tool_invocation_id: str = Field(default="", max_length=255)
+
+    @model_validator(mode="after")
+    def validate_origin(self) -> Self:
+        """Require a complete child identity or none; a child cannot be its own parent."""
+        origin = (self.parent_execution_id, self.source_workflow_id, self.workflow_tool_invocation_id)
+        if (any(origin) and not all(origin)) or self.parent_execution_id == self.execution_id:
+            raise ValueError("Invalid child identity")
+        return self
+
+
+@dataclass(frozen=True)
+class Upload:
+    file_id: str
+    key: str
+    size: int
+
+
+@dataclass(frozen=True)
+class ToolTemplate:
+    app_id: str
+    workflow_id: str
+    version: str
+    dsl: bytes
+
+
+@dataclass(frozen=True)
+class Publication:
+    dsl: bytes
+    tools: dict[str, ToolTemplate]
+
+
+class RuntimeStore(Protocol):
+    def active_tool(self, run: Run, path: tuple[str, ...]) -> tuple[TextTool, dict[str, str]]:
+        """Return the allowlisted tool and bound arguments for a live standalone owner, or deny."""
+        ...
+
+    def extractor_file(self, run: Run, path: tuple[str, ...], node_id: str, file_id: str) -> Upload:
+        """Return a named upload only for a live, authorized extractor binding."""
+        ...
+
+    def publication(self, revision: Revision) -> Publication:
+        """Load an enabled root and its previously authorized dependencies."""
+        ...
+
+    def save_nodes(self, run: Run, nodes: list[NodeResult]) -> None: ...
+    def load_nodes(self, run: Run, after: int, limit: int) -> list[NodeResult]: ...
+    def uploads(self, run: Run, task_id: str, file_ids: list[str]) -> list[Upload]: ...
+    def active_graph(self, run: Run, *, local_task_id: str | None, tool_path: tuple[str, ...]) -> str:
+        """Return an owned active root or an authorized child reached through its pinned Tool nodes."""
+        ...
+
+    def graph(self, revision: Revision, end_user_id: str | None) -> str:
+        """Read only the owner's current API-enabled publication."""
+        ...
+
+    def start(self, run: Run, inputs: str) -> tuple[bytes, Publication, list[Upload]]:
+        """Recheck publication and actor, insert once and return environment JSON and admitted graphs."""
+        ...
+
+    def finish(self, run: Run, result: Result) -> None:
+        """Conditionally settle the owner's RUNNING record once; reject conflicting terminal writes."""
+        ...
+
+
+def chat_model(config: dict[str, JsonValue]) -> ChatModel:
+    """Allow only static, text-only chat configurations."""
+    vision = config.get("vision")
+    if (
+        config.get("structured_output_enabled")
+        or config.get("memory")
+        or (isinstance(vision, dict) and vision.get("enabled"))
+    ):
+        raise UnsupportedWorkflowError("Only text chat is supported")
+    try:
+        model = ChatModel.model_validate(config["model"])
+    except (KeyError, ValidationError):
+        raise UnsupportedWorkflowError("Unsupported chat model") from None
+    if not model.provider or not model.name or "{{" in json.dumps(model.completion_params):
+        raise UnsupportedWorkflowError("Static chat model required")
+    return model
+
+
+def selected_model(graph: str, node_id: str) -> ChatModel:
+    """Select the model exclusively from the admitted graph."""
+    nodes = _object.validate_json(graph).get("nodes")
+    if isinstance(nodes, list):
+        for node in nodes:
+            if isinstance(node, dict) and node.get("id") == node_id:
+                config = node.get("data")
+                if isinstance(config, dict) and config.get("type") == "llm":
+                    return chat_model(config)
+    raise MissingPublicationError("Model node unavailable")
+
+
+def published_dsl(graph: str) -> bytes:
+    """Export only local workflow nodes and edges, excluding host variables and provider settings."""
+    try:
+        data = _object.validate_json(graph)
+    except ValidationError:
+        raise UnsupportedWorkflowError("Invalid graph") from None
+    nodes = data.get("nodes")
+    if not isinstance(nodes, list) or not nodes:
+        raise UnsupportedWorkflowError("Missing nodes")
+    for node in nodes:
+        config = node.get("data") if isinstance(node, dict) else None
+        kind = config.get("type") if isinstance(config, dict) else None
+        if kind == "llm" and isinstance(config, dict):
+            model = chat_model(config)
+            config["model"] = {"name": model.name, "provider": model.provider, "mode": model.mode}
+        elif not isinstance(kind, str) or kind not in _local_nodes:
+            raise UnsupportedWorkflowError("Unsupported node")
+    return json.dumps({"kind": "graph", "graph": {"nodes": nodes, "edges": data.get("edges", [])}}).encode()

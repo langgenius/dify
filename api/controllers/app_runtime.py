@@ -1,0 +1,356 @@
+"""Internal gRPC transport. The service key admits callers; database checks scope each operation."""
+
+import hashlib
+import hmac
+import json
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
+from typing import Literal, override
+from uuid import UUID
+
+import grpc
+from dify_app_proto.runtime.v1 import runtime_pb2 as rt
+from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+from pydantic import BaseModel, Field, JsonValue, TypeAdapter
+
+from services.app_runtime import (
+    Message,
+    MissingPublicationError,
+    NodeResult,
+    Publication,
+    ReadStorage,
+    Result,
+    Revision,
+    Run,
+    RunConflictError,
+    RuntimeStore,
+    StreamModel,
+    StreamTool,
+    Terminal,
+    UnsupportedWorkflowError,
+    Upload,
+    selected_model,
+)
+
+
+def _bundle(revision: Revision, publication: Publication) -> bytes:
+    """Encode the same admitted snapshot deterministically for cache fetch and run authorization."""
+    return rt.RevisionBundle(
+        revision_id=revision.revision_id,
+        dsl=publication.dsl,
+        workflow_tools={
+            provider: rt.WorkflowTemplate(app_id=t.app_id, workflow_id=t.workflow_id, version=t.version, dsl=t.dsl)
+            for provider, t in publication.tools.items()
+        },
+    ).SerializeToString(deterministic=True)
+
+
+class _Scope(BaseModel):
+    tenant_id: UUID
+    app_id: UUID
+    environment_id: Literal["default"]
+    revision_id: UUID
+    generation: int = Field(ge=0, le=2**63 - 1, strict=True)
+
+    def revision(self) -> Revision:
+        """Normalize validated identifiers to the database representation."""
+        return Revision(str(self.tenant_id), str(self.app_id), str(self.revision_id), self.generation)
+
+
+_object = TypeAdapter(dict[str, JsonValue])
+
+
+class _DeniedError(Exception):
+    """The caller did not supply exactly one matching key."""
+
+
+@contextmanager
+def _boundary(context: grpc.ServicerContext) -> Generator[None]:
+    """Translate expected failures without exposing claims, SQL statements or user inputs."""
+    try:
+        yield
+    except _DeniedError:
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Invalid inner API key")
+    except MissingPublicationError as error:
+        context.abort(grpc.StatusCode.NOT_FOUND, str(error))
+    except RunConflictError as error:
+        context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
+    except UnsupportedWorkflowError as error:
+        context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+    except (ValueError, TypeError):
+        context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid runtime payload")
+    except Exception:
+        context.abort(grpc.StatusCode.INTERNAL, "Runtime operation failed")
+
+
+def _json_object(raw: bytes) -> str:
+    """Reject malformed/non-object payloads and canonicalize terminal retries."""
+    return json.dumps(_object.validate_json(raw or b"{}"), sort_keys=True, allow_nan=False)
+
+
+class RuntimeHost(
+    rpc.RuntimeDiscoveryServiceServicer,
+    rpc.RevisionServiceServicer,
+    rpc.ExecutionStateServiceServicer,
+    rpc.ModelServiceServicer,
+    rpc.ToolAndComputeServiceServicer,
+):
+    def __init__(
+        self,
+        store: RuntimeStore,
+        key: str,
+        stream_model: StreamModel,
+        read_storage: ReadStorage,
+        max_depth: int,
+        stream_tool: StreamTool | None,
+    ) -> None:
+        """Fail closed on a missing key or characters invalid for gRPC metadata."""
+        if not key or not key.isascii() or not key.isprintable() or " " in key:
+            raise ValueError("INNER_API_KEY must be nonempty printable ASCII without whitespace")
+        self._store = store
+        self._key = key
+        self._stream_model = stream_model
+        self._stream_tool = stream_tool
+        self._read_storage = read_storage
+        self._max_depth = max_depth
+
+    def _uploads(self, run: Run, task_id: str, ids: list[str], path: tuple[str, ...], node_id: str) -> list[Upload]:
+        """Separate existing local sys.files access from named standalone extractor grants."""
+        if node_id or path:
+            if (
+                task_id
+                or not node_id
+                or len(ids) != 1
+                or len(path) > min(32, self._max_depth)
+                or any(not part or len(part) > 255 for part in (*path, node_id))
+            ):
+                raise ValueError("Invalid extractor scope")
+            return [self._store.extractor_file(run, path, node_id, str(UUID(ids[0])))]
+        if run.revision.generation or UUID(task_id).version != 4 or not 1 <= len(ids) <= 32:
+            raise ValueError("Invalid upload request")
+        return self._store.uploads(run, str(UUID(task_id)), [str(UUID(i)) for i in ids])
+
+    @override
+    def AuthorizeFiles(self, request: rt.AuthorizeFilesRequest, context: grpc.ServicerContext) -> rt.RunFileContext:
+        """Validate the entire set and return sizes only. No storage identifiers leave the host."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            files = self._uploads(
+                run, request.local_task_id, list(request.file_ids), tuple(request.workflow_tool_path), request.node_id
+            )
+            return rt.RunFileContext(grants=[rt.FileGrant(file_id=f.file_id, size_bytes=f.size) for f in files])
+
+    @override
+    def ReadFileStream(self, request: rt.ReadFileRequest, context: grpc.ServicerContext) -> Iterator[rt.FileChunk]:
+        """Recheck ownership per read and bound bytes to the admitted size. Abort incomplete reads."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            (upload,) = self._uploads(
+                run, request.local_task_id, [request.file_id], tuple(request.workflow_tool_path), request.node_id
+            )
+            remaining = upload.size
+            for block in self._read_storage(upload.key):
+                remaining -= len(block)
+                if remaining < 0:
+                    raise ValueError("Unexpected file size")
+                for offset in range(0, len(block), 65536):
+                    if not context.is_active():
+                        return
+                    yield rt.FileChunk(data=block[offset : offset + 65536])
+            if remaining:
+                raise ValueError("Incomplete file")
+
+    def _save_nodes(self, run: Run, entries: list[rt.NodeExecution]) -> rt.Empty:
+        """Reject opaque details and oversized batches before opening a write transaction."""
+        if not 1 <= len(entries) <= 128 or any(e.detail_json for e in entries):
+            raise ValueError("Invalid node batch")
+        self._store.save_nodes(run, [NodeResult.model_validate(e, from_attributes=True) for e in entries])
+        return rt.Empty()
+
+    @override
+    def SaveNodeExecution(self, request: rt.SaveNodeExecutionRequest, context: grpc.ServicerContext) -> rt.Empty:
+        """Save one terminal result for an active standalone run."""
+        with _boundary(context):
+            return self._save_nodes(self._run(context, request.run_id, request.identity), [request.execution])
+
+    @override
+    def BatchSaveNodeExecutions(
+        self, request: rt.BatchSaveNodeExecutionsRequest, context: grpc.ServicerContext
+    ) -> rt.Empty:
+        """Save one atomic batch under a single authenticated run."""
+        with _boundary(context):
+            return self._save_nodes(self._run(context, request.run_id, request.identity), list(request.executions))
+
+    @override
+    def LoadNodeExecutions(
+        self, request: rt.LoadNodeExecutionsRequest, context: grpc.ServicerContext
+    ) -> rt.NodeExecutionList:
+        """Return a bounded page ordered by start index, without node inputs or outputs."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            after = int(request.page_token or "0")
+            size = request.page_size or 64
+            if size > 128 or not 0 <= after < 2**31:
+                raise ValueError("Invalid page")
+            rows = self._store.load_nodes(run, after, size + 1)
+            return rt.NodeExecutionList(
+                executions=[rt.NodeExecution(**n.model_dump()) for n in rows[:size]],
+                next_page_token=str(rows[size - 1].index) if len(rows) > size else "",
+            )
+
+    @override
+    def InvokeModelStream(
+        self, request: rt.InvokeModelRequest, context: grpc.ServicerContext
+    ) -> Iterator[rt.ModelChunk]:
+        """Admit text prompts only for the pinned model of an active node."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            local_task = UUID(request.local_task_id) if request.local_task_id else None
+            # Local generators issue UUID4; standalone tasks are host-derived UUID5.
+            if local_task and local_task.version != 4:
+                raise ValueError("Invalid local task")
+            task_id = str(local_task) if local_task else None
+            path = tuple(request.workflow_tool_path)
+            if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
+                raise ValueError("Invalid Workflow Tool path")
+            graph = self._store.active_graph(run, local_task_id=task_id, tool_path=path)
+            model = selected_model(graph, request.node_id)
+            if request.parameters_json or request.model != rt.ModelRef(
+                provider=model.provider, model=model.name, model_type="llm"
+            ):
+                raise UnsupportedWorkflowError("Model configuration mismatch")
+            messages = TypeAdapter(list[Message]).validate_json(request.input_json)
+            if not messages:
+                raise ValueError("Empty prompt")
+            for text in self._stream_model(run, model, messages):
+                if not context.is_active():
+                    return
+                yield rt.ModelChunk(delta_json=json.dumps({"text": text}).encode())
+
+    @override
+    def InvokeTool(self, request: rt.InvokeToolRequest, context: grpc.ServicerContext) -> Iterator[rt.ToolEvent]:
+        """Require exact snapshot selectors and arguments before dispatch; only bounded text crosses the wire."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if self._stream_tool is None:
+                raise UnsupportedWorkflowError("Tool execution disabled")
+            path = tuple(request.workflow_tool_path)
+            if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
+                raise ValueError("Invalid Workflow Tool path")
+            spec, parameters = self._store.active_tool(run, path)
+            if (
+                (request.node_id, request.provider_type, request.provider, request.tool_name)
+                != (spec.node_id, spec.provider_type, spec.provider_id, spec.tool_name)
+                or len(request.parameters_json) > 65536
+                or TypeAdapter(dict[str, str]).validate_json(request.parameters_json) != parameters
+            ):
+                raise UnsupportedWorkflowError("Tool binding mismatch")
+            remaining = 1 << 20
+            for text in self._stream_tool(run, spec, parameters):
+                if not context.is_active():
+                    return
+                remaining -= len(text.encode())
+                if remaining < 0:
+                    raise UnsupportedWorkflowError("Tool output too large")
+                yield rt.ToolEvent(event_type="text", text=text)
+
+    def _authenticate(self, context: grpc.ServicerContext) -> None:
+        """Require one matching service key; ignore unrelated headers."""
+        headers = [value for key, value in context.invocation_metadata() if key == "x-inner-api-key"]
+        if len(headers) != 1 or not isinstance(headers[0], str) or not hmac.compare_digest(headers[0], self._key):
+            raise _DeniedError
+
+    def _run(self, context: grpc.ServicerContext, run_id: str, identity: rt.RunIdentity) -> Run:
+        """Admit the internal caller and validate CE selectors before querying the owner chain."""
+        self._authenticate(context)
+        scope = _Scope.model_validate(identity.scope, from_attributes=True)
+        if identity.scope.deployment_id:
+            raise UnsupportedWorkflowError("Deployments are unsupported")
+        return Run(scope.revision(), str(UUID(run_id)), str(UUID(identity.end_user_id)))
+
+    @override
+    def Describe(self, request: rt.DescribeRuntimeRequest, context: grpc.ServicerContext) -> rt.RuntimeDescriptor:
+        """Return implemented capabilities only, without any tenant data."""
+        with _boundary(context):
+            self._authenticate(context)
+        return rt.RuntimeDescriptor(
+            protocol_version="dify.runtime.v1",
+            runtime_flavor="dify_api",
+            supported_services=["revision", "execution_state", "model", "tool_and_compute"],
+            features={
+                "start_run": True,
+                "invoke_tool": self._stream_tool is not None,
+                "finish_run": True,
+                "invoke_model_stream": True,
+                "node_execution_metadata": True,
+                "local_upload_stream": True,
+            },
+            limits={"bundle_bytes": 4 << 20},
+        )
+
+    @override
+    def FetchRevisionBundle(
+        self, request: rt.FetchRevisionBundleRequest, context: grpc.ServicerContext
+    ) -> Iterator[rt.BundleChunk]:
+        """Stream a bounded graph for the owner's current publication."""
+        with _boundary(context):
+            self._authenticate(context)
+            revision = _Scope.model_validate(request, from_attributes=True).revision()
+            user = str(UUID(request.verify_for_end_user_id)) if request.verify_for_end_user_id else None
+            if user:
+                graph = self._store.graph(revision, user)
+                bundle = rt.RevisionBundle(revision_id=revision.revision_id)
+                bundle.graph_sha256 = hashlib.sha256(graph.encode()).digest()
+                data = bundle.SerializeToString()
+            else:
+                data = _bundle(revision, self._store.publication(revision))
+            if len(data) > 4 << 20:
+                raise UnsupportedWorkflowError("Bundle exceeds runner limit")
+            for offset in range(0, len(data), 65536):
+                yield rt.BundleChunk(data=data[offset : offset + 65536])
+
+    @override
+    def StartRun(self, request: rt.StartRunRequest, context: grpc.ServicerContext) -> rt.StartRunContext:
+        """Commit a published workflow start before returning host-authorized variables and scope."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            rev = run.revision
+            if request.revision_id and request.revision_id != rev.revision_id:
+                raise ValueError("Conflicting revision selectors")
+            if (
+                request.execution_mode not in ("", "normal")
+                or request.trigger_delivery_id
+                or request.file_ids
+                or (request.conversation_id or request.parent_message_id or request.query or request.root_node_id)
+            ):
+                raise UnsupportedWorkflowError("Only published workflow runs are supported")
+            environment, publication, uploads = self._store.start(run, _json_object(request.inputs_json))
+            return rt.StartRunContext(
+                files=rt.RunFileContext(grants=[rt.FileGrant(file_id=f.file_id, size_bytes=f.size) for f in uploads]),
+                bundle_sha256=hashlib.sha256(_bundle(rev, publication)).digest(),
+                workflow_call_max_depth=min(self._max_depth, 32),
+                persist_node_executions=True,
+                persist_workflow_tool_nodes=bool(publication.tools),
+                task_id=run.task_id,
+                environment_variables_json=environment,
+                authorized_scope=rt.RuntimeScope(
+                    tenant_id=rev.tenant_id,
+                    app_id=rev.app_id,
+                    environment_id="default",
+                    revision_id=rev.revision_id,
+                    generation=rev.generation,
+                ),
+            )
+
+    @override
+    def FinishRun(self, request: rt.FinishRunRequest, context: grpc.ServicerContext) -> rt.Empty:
+        """Persist a matching terminal result; identical deliveries are safe to repeat."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            terminal = Terminal(request.status)
+            if request.trigger_delivery_id or request.usage_json:
+                raise UnsupportedWorkflowError("Trigger and usage settlement are unsupported")
+            if terminal == Terminal.SUCCEEDED and request.error:
+                raise ValueError("Successful run cannot contain an error")
+            self._store.finish(run, Result(terminal, _json_object(request.outputs_json), request.error))
+            return rt.Empty()

@@ -1,9 +1,10 @@
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Iterable, Mapping
 from typing import Any, cast
 
 from dify_agent.protocol import RunFailureType
+from dify_app_proto.application.v1.application_pb2 import ApplicationEvent
 from pydantic import JsonValue
 
 from clients.agent_backend.errors import (
@@ -19,6 +20,7 @@ from clients.agent_backend.errors import (
 from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
+from core.app_runner.events import application_events, stream_response
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError, InvokeRateLimitError
 from libs.exception import BaseHTTPException
@@ -55,6 +57,23 @@ def moderation_http_exception(
 
 
 class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
+    @classmethod
+    def convert_application_events(
+        cls, stream: Iterable[AppStreamResponse], *, detail: bool
+    ) -> Generator[ApplicationEvent]:
+        """Return the local runner's typed stream for the caller's already authorized visibility level."""
+        yield from application_events(
+            stream, detail=detail, format_error=cls._error_to_stream_response, filter_metadata=cls._get_simple_metadata
+        )
+
+    @classmethod
+    def _application_stream(
+        cls, stream: Generator[AppStreamResponse], *, detail: bool, chat: bool
+    ) -> Generator[dict[str, Any] | str]:
+        """Convert a workflow or advanced chat stream once, retaining its existing visibility policy."""
+        for event in cls.convert_application_events(stream, detail=detail):
+            yield stream_response(event, chat=chat)
+
     @classmethod
     def _cast_blocking_response(cls, response: AppBlockingResponse) -> TBlockingResponse:
         return cast(TBlockingResponse, response)

@@ -166,6 +166,21 @@ class _InvalidGraphDefinitionError(Exception):
     pass
 
 
+class WorkflowToolPin(TypeBase):
+    """A server-resolved dependency of one published root, never copied from draft JSON."""
+
+    __tablename__ = "workflow_tool_pins"
+    __table_args__ = (PrimaryKeyConstraint("tenant_id", "root_id", "provider_id", name="workflow_tool_pins_pkey"),)
+
+    tenant_id: Mapped[str] = mapped_column(StringUUID)
+    root_id: Mapped[str] = mapped_column(StringUUID)
+    provider_id: Mapped[str] = mapped_column(StringUUID)
+    source_id: Mapped[str] = mapped_column(StringUUID)
+    source_app_id: Mapped[str] = mapped_column(StringUUID)
+    source_version: Mapped[str] = mapped_column(String(255))
+    graph_sha256: Mapped[str] = mapped_column(String(64))
+
+
 class Workflow(TypeBase):
     """
     Workflow, for `Workflow App` and `Chat App workflow mode`.

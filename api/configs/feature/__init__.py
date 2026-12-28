@@ -862,6 +862,26 @@ class InnerAPIConfig(BaseSettings):
         description="API key for accessing the internal API",
         default=None,
     )
+    APP_RUNTIME_API_ENDPOINT: str | None = Field(
+        description="Trusted API RuntimeInterface gRPC address for Celery workflow execution (host:port)",
+        default=None,
+    )
+    APP_RUNTIME_MODEL_ENABLED: bool = Field(
+        description="Route published Service API workflow text LLM nodes through the configured API runtime",
+        default=False,
+    )
+    APP_RUNTIME_WORKFLOW_TOOLS_ENABLED: bool = Field(
+        description="Pin supported Workflow Tool dependencies on publish for the standalone runner",
+        default=False,
+    )
+    APP_RUNTIME_READ_ONLY_TOOLS: frozenset[tuple[str, str, str]] = Field(
+        default=frozenset(),
+        description="Reviewed read-only text tools: JSON triples [provider_type, provider_id, tool_name]",
+    )
+    APP_RUNTIME_UPLOADS_ENABLED: bool = Field(
+        description="Read signed local system uploads and authorize named text uploads in pinned Workflow Tools",
+        default=False,
+    )
 
 
 class LoggingConfig(BaseSettings):

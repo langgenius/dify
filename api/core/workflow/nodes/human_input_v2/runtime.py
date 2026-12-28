@@ -5,12 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from dify_runner_core.nodes.human_input import HumanInputDeliveryError
 from pydantic import SecretStr
 
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from repositories.human_input_v2.form_repository import Form
 
 from .entities import HumanInputNodeData
+
+__all__ = ["HumanInputDeliveryError", "HumanInputRuntime", "PreparedForm"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,10 +28,6 @@ class PreparedForm:
 
     form: Form
     form_token: SecretStr | None = field(repr=False)
-
-
-class HumanInputDeliveryError(Exception):
-    """No delivery succeeded; the node must emit failed execution, not pause."""
 
 
 class HumanInputRuntime(Protocol):

@@ -1,6 +1,6 @@
 preset = "strict"
 project-includes = [".", "../helpers/unit", "../helpers/workflow", "../e2e_tests/contracts"]
-search-path = ["../.."]
+search-path = ["../..", "../../../dify-app-proto/python/src", "../../../dify-runner/python/src"]
 python-platform = "linux"
 python-version = "3.13.0"
 infer-with-first-use = true

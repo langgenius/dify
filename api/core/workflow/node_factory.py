@@ -1,18 +1,28 @@
-import importlib
-import pkgutil
-from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from copy import copy
 from dataclasses import dataclass
 from functools import lru_cache, partial
-from typing import TYPE_CHECKING, Any, Protocol, cast, final, override
+from typing import TYPE_CHECKING, Any, cast, final, override
 
+from dify_runner_core.node_factory import (
+    NodeResolver,
+    custom_node_class,
+    get_default_root_node_id,
+    is_start_node_type,
+    resolve_version,
+    validate_config,
+    validate_data,
+)
+from dify_runner_core.node_factory import create_node as create_runner_node
+from dify_runner_core.registry import NodeRegistryView, import_node_package
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 
 from configs import dify_config
-from constants.trigger import TRIGGER_NODE_TYPES
+from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, UserFrom
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
+from core.app_runner.runtime import model_runtime
 from core.credit_usage import created_by_from_app_type
 from core.db.session_factory import get_session_maker, session_factory
 from core.file import remote_fetcher
@@ -34,7 +44,6 @@ from core.workflow.llm_environment_variable import (
     resolve_llm_model_config,
     should_resolve_llm_model_selector,
 )
-from core.workflow.llm_node import DifyLLMNode
 from core.workflow.node_runtime import (
     DifyFileReferenceFactory,
     DifyHumanInputNodeRuntime,
@@ -69,7 +78,7 @@ from core.workflow.workflow_tool_node import DifyWorkflowToolNode
 from domain.workflow.agent_node import is_dify_agent_node_data
 from extensions.application_services.data_sources import build_data_source_credentials
 from graphon.entities.base_node_data import BaseNodeData
-from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
+from graphon.entities.graph_config import NodeConfigDict
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
 from graphon.file.file_manager import file_manager
 from graphon.graph.graph import NodeFactory
@@ -84,7 +93,6 @@ from graphon.nodes.http_request import build_http_request_config
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
-from graphon.nodes.tool.entities import ToolProviderType
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
 from services.file_service import UploadFileCreator
@@ -104,9 +112,18 @@ if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 LATEST_VERSION = "latest"
-_START_NODE_TYPES: frozenset[NodeType] = frozenset(
-    (BuiltinNodeTypes.START, BuiltinNodeTypes.DATASOURCE, *TRIGGER_NODE_TYPES)
-)
+__all__ = [
+    "LATEST_VERSION",
+    "NODE_TYPE_CLASSES_MAPPING",
+    "DifyGraphInitContext",
+    "DifyNodeFactory",
+    "DifyWorkflowToolNode",
+    "get_default_root_node_id",
+    "get_node_type_classes_mapping",
+    "is_start_node_type",
+    "register_nodes",
+    "resolve_workflow_node_class",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,20 +154,12 @@ class DifyGraphInitContext:
         )
 
 
-def _import_node_package(package_name: str, *, excluded_modules: frozenset[str] = frozenset()) -> None:
-    package = importlib.import_module(package_name)
-    for _, module_name, _ in pkgutil.walk_packages(package.__path__, package.__name__ + "."):
-        if module_name in excluded_modules:
-            continue
-        importlib.import_module(module_name)
-
-
 @lru_cache(maxsize=1)
 def register_nodes() -> None:
-    """Import production node modules so they self-register with ``Node``."""
-    _import_node_package("graphon.nodes")
-    _import_node_package("core.workflow.nodes")
-    _import_node_package("services.knowledge_fs.knowledge_retrieval_v2")
+    """Load the API's trusted node packages once; failed imports propagate and remain retryable."""
+    import_node_package("graphon.nodes")
+    import_node_package("core.workflow.nodes")
+    import_node_package("services.knowledge_fs.knowledge_retrieval_v2")
 
 
 def get_node_type_classes_mapping() -> Mapping[NodeType, Mapping[str, type[Node]]]:
@@ -199,101 +208,12 @@ def resolve_workflow_node_class(
     ):
         node_version = "1"
 
-    latest_node_class = node_mapping.get(LATEST_VERSION)
-    matched_node_class = node_mapping.get(node_version)
-    node_class = matched_node_class or latest_node_class
-    if not node_class:
-        raise ValueError(f"No latest version class found for node type: {node_type}")
-    return node_class
-
-
-def is_start_node_type(node_type: NodeType) -> bool:
-    """Return True when the node type can serve as a workflow entry point."""
-    return node_type in _START_NODE_TYPES
-
-
-def get_default_root_node_id(graph_config: Mapping[str, Any]) -> str:
-    """Resolve the default entry node for a persisted top-level workflow graph.
-
-    This workflow-layer helper depends on start-node semantics defined by
-    `is_start_node_type`, so it intentionally lives next to the node registry
-    instead of in the raw `graphon.entities.graph_config` schema module.
-    """
-    nodes = graph_config.get("nodes")
-    if not isinstance(nodes, list):
-        raise ValueError("nodes in workflow graph must be a list")
-
-    for node in nodes:
-        if not isinstance(node, Mapping):
-            continue
-
-        if node.get("type") == "custom-note":
-            continue
-
-        node_id = node.get("id")
-        data = node.get("data")
-        if not isinstance(node_id, str) or not isinstance(data, Mapping):
-            continue
-
-        node_type = data.get("type")
-        if isinstance(node_type, str) and is_start_node_type(node_type):
-            return node_id
-
-    raise ValueError("Unable to determine default root node ID from workflow graph")
-
-
-class _LazyNodeTypeClassesMapping(MutableMapping[NodeType, Mapping[str, type[Node]]]):
-    """Mutable dict-like view over the current node registry."""
-
-    def __init__(self) -> None:
-        self._cached_snapshot: dict[NodeType, Mapping[str, type[Node]]] = {}
-        self._cached_version = -1
-        self._deleted: set[NodeType] = set()
-        self._overrides: dict[NodeType, Mapping[str, type[Node]]] = {}
-
-    def _snapshot(self) -> dict[NodeType, Mapping[str, type[Node]]]:
-        current_version = Node.get_registry_version()
-        if self._cached_version != current_version:
-            self._cached_snapshot = dict(get_node_type_classes_mapping())
-            self._cached_version = current_version
-        if not self._deleted and not self._overrides:
-            return self._cached_snapshot
-
-        snapshot = {key: value for key, value in self._cached_snapshot.items() if key not in self._deleted}
-        snapshot.update(self._overrides)
-        return snapshot
-
-    @override
-    def __getitem__(self, key: NodeType) -> Mapping[str, type[Node]]:
-        return self._snapshot()[key]
-
-    @override
-    def __setitem__(self, key: NodeType, value: Mapping[str, type[Node]]) -> None:
-        self._deleted.discard(key)
-        self._overrides[key] = value
-
-    @override
-    def __delitem__(self, key: NodeType) -> None:
-        if key in self._overrides:
-            del self._overrides[key]
-            return
-        if key in self._cached_snapshot:
-            self._deleted.add(key)
-            return
-        raise KeyError(key)
-
-    @override
-    def __iter__(self) -> Iterator[NodeType]:
-        return iter(self._snapshot())
-
-    @override
-    def __len__(self) -> int:
-        return len(self._snapshot())
+    return resolve_version(node_type, node_version, node_mapping)
 
 
 # Keep the canonical node-class mapping in the workflow layer that also bootstraps
 # legacy `core.workflow.nodes.*` registrations.
-NODE_TYPE_CLASSES_MAPPING: MutableMapping[NodeType, Mapping[str, type[Node]]] = _LazyNodeTypeClassesMapping()
+NODE_TYPE_CLASSES_MAPPING: MutableMapping[NodeType, Mapping[str, type[Node]]] = NodeRegistryView(register_nodes)
 
 
 type LLMCompatibleNodeData = LLMNodeData | QuestionClassifierNodeData | ParameterExtractorNodeData
@@ -338,10 +258,6 @@ class DefaultWorkflowCodeExecutor:
 
     def is_execution_error(self, error: Exception) -> bool:
         return isinstance(error, CodeExecutionError)
-
-
-class _NodeClassResolver(Protocol):
-    def __call__(self, *, node_type: NodeType, node_version: str, node_data: BaseNodeData) -> type[Node]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -412,6 +328,7 @@ class DifyNodeFactory(NodeFactory):
         self._dify_context = self._resolve_dify_context(init_params.run_context)
         self._use_workflow_tool_containers = use_workflow_tool_containers
         self._execution_driver = execution_driver
+        self._model_runtime = model_runtime.get()
         self._human_input_run_context = (
             self._dify_context
             if human_input_run_context is None
@@ -650,6 +567,7 @@ class DifyNodeFactory(NodeFactory):
             resolved_node_data = self._resolve_llm_model_reference(cast(LLMNodeData, resolved_node_data))
         node: Node | None = None
         node_init_kwargs_factories: Mapping[NodeType, Callable[[], dict[str, object]]] = {
+            TRIGGER_WEBHOOK_NODE_TYPE: lambda: {"file_reference_factory": self._file_reference_factory},
             BuiltinNodeTypes.DATASOURCE: lambda: {
                 "datasource_credentials": partial(
                     build_data_source_credentials(database_client=get_session_maker()).actor.resolve_pipeline_node,
@@ -685,6 +603,7 @@ class DifyNodeFactory(NodeFactory):
                 }
             ),
             BuiltinNodeTypes.LLM: lambda: self._build_llm_compatible_node_init_kwargs(
+                node_id=node_id,
                 node_class=node_class,
                 node_data=resolved_node_data,
                 wrap_model_instance=True,
@@ -738,15 +657,14 @@ class DifyNodeFactory(NodeFactory):
             },
         }
         node_init_kwargs = node_init_kwargs_factories.get(node_type, lambda: {})()
-        constructor_node_data = resolved_node_data.model_dump(
-            mode="python", by_alias=True, exclude_unset=resolved_node_data.get("agent_node_kind") == "external_a2a"
-        )
-        node = node_class(
+        node = create_runner_node(
+            node_class=node_class,
             node_id=node_id,
-            data=constructor_node_data,
+            data=resolved_node_data,
             init_params=self.init_params,
             runtime_state=self.runtime_state,
-            **node_init_kwargs,
+            dependencies=node_init_kwargs,
+            invoke=self._model_runtime.invoke if self._model_runtime and node_type == BuiltinNodeTypes.LLM else None,
         )
         return node
 
@@ -814,26 +732,17 @@ class DifyNodeFactory(NodeFactory):
         cls,
         node_config: Mapping[str, Any],
         *,
-        resolve: _NodeClassResolver | None = None,
+        resolve: NodeResolver | None = None,
     ) -> tuple[dict[str, Any], NodeConfigDict, type[Node], BaseNodeData]:
         """Validate saved node data with the execution schema without constructing a node."""
-        adapted_node_config = adapt_node_config_for_graph(node_config)
-        typed_node_config = NodeConfigDictAdapter.validate_python(adapted_node_config)
-        node_data = typed_node_config["data"]
-        resolve_class = resolve or cls._resolve_node_class
-        node_class = resolve_class(node_type=node_data.type, node_version=str(node_data.version), node_data=node_data)
-        resolved_node_data = cls._validate_resolved_node_data(node_class, node_data)
-        return adapted_node_config, typed_node_config, node_class, resolved_node_data
+        return validate_config(adapt_node_config_for_graph(node_config), resolve or cls._resolve_node_class)
 
     @staticmethod
     def _validate_resolved_node_data(node_class: type[Node], node_data: BaseNodeData) -> BaseNodeData:
         """
         Re-validate the permissive graph payload with the concrete NodeData model declared by the resolved node class.
         """
-        validate_node_data = getattr(node_class, "validate_node_data", None)
-        if callable(validate_node_data):
-            return cast("BaseNodeData", validate_node_data(node_data))
-        return node_data
+        return validate_data(node_class, node_data)
 
     def _resolve_node_class_for_factory(
         self,
@@ -842,12 +751,10 @@ class DifyNodeFactory(NodeFactory):
         node_version: str,
         node_data: BaseNodeData,
     ) -> type[Node]:
-        if (
-            self._use_workflow_tool_containers
-            and node_type == BuiltinNodeTypes.TOOL
-            and node_data.model_dump().get("provider_type") == ToolProviderType.WORKFLOW
-        ):
-            return DifyWorkflowToolNode
+        if node_type == BuiltinNodeTypes.TOOL and self._use_workflow_tool_containers:
+            container = custom_node_class(node_type, node_data, containers=True)
+            if container is not None:
+                return container
         return self._resolve_node_class(
             node_type=node_type,
             node_version=node_version,
@@ -861,9 +768,7 @@ class DifyNodeFactory(NodeFactory):
         node_version: str,
         node_data: Mapping[str, Any] | BaseNodeData | None = None,
     ) -> type[Node]:
-        if node_type == BuiltinNodeTypes.LLM:
-            return DifyLLMNode
-        return resolve_workflow_node_class(
+        return custom_node_class(node_type) or resolve_workflow_node_class(
             node_type=node_type,
             node_version=node_version,
             node_data=node_data,
@@ -967,8 +872,28 @@ class DifyNodeFactory(NodeFactory):
         include_prompt_message_serializer: bool,
         include_retriever_attachment_loader: bool,
         include_jinja2_template_renderer: bool,
+        node_id: str | None = None,
     ) -> dict[str, object]:
+        """Use the bound host for matching text LLM nodes; other node kinds retain their native model access."""
         validated_node_data = cast(LLMCompatibleNodeData, node_data)
+        runtime = self._model_runtime
+        if runtime is not None and node_id is not None:
+            scope = runtime.identity.scope
+            if (
+                scope.revision_id != self.init_params.workflow_id
+                or scope.app_id != self._dify_context.app_id
+                or scope.tenant_id != self._dify_context.tenant_id
+                or runtime.identity.end_user_id != self._dify_context.user_id
+                or runtime.run_id
+                != get_system_text(self.runtime_state.variable_pool, SystemVariableKey.WORKFLOW_EXECUTION_ID)
+            ):
+                raise ValueError("Model runtime scope mismatch")
+            return {
+                "llm_file_saver": self._llm_file_saver,
+                "prompt_message_serializer": self._prompt_message_serializer,
+                "jinja2_template_renderer": self._jinja2_template_renderer,
+                "default_query_selector": system_variable_selector(SystemVariableKey.QUERY),
+            }
         model_instance = self._build_model_instance_for_llm_node(validated_node_data)
         request_metadata: dict[str, object] = {"app_id": self._dify_context.app_id}
         app_type = self._dify_context.app_type

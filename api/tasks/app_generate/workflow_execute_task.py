@@ -7,15 +7,17 @@ from collections.abc import Generator, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from celery import Task, shared_task
+from dify_app_proto.application.v1 import application_pb2 as pb
 from flask import current_app, json
 from pydantic import BaseModel, Discriminator, Field, Tag
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
@@ -28,15 +30,17 @@ from core.app.entities.app_invoke_entities import (
     InvokeFrom,
     WorkflowAppGenerateEntity,
 )
-from core.app.entities.task_entities import WorkflowFinishStreamResponse, WorkflowStartStreamResponse
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
 from core.app.layers.trigger_post_layer import TriggerPostLayer
+from core.app_runner.application import render_events
+from core.app_runner.events import failed_workflow_events, stream_response
+from core.app_runner.local import ClaimedWorkflow
+from core.app_runner.runtime import verify_publication
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
 from graphon.entities import WorkflowStartReason
-from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import RuntimeState
 from libs.datetime_utils import naive_utc_now
 from libs.flask_utils import set_login_user
@@ -53,6 +57,7 @@ from services.app_definition_query_service import (
     ServiceApiEndUserAuthError,
     require_service_api_end_user_workflow_access,
 )
+from services.app_runner import generate_workflow
 from services.app_task_service import AppTaskService
 from services.end_user_connection_execution_adapters import validate_connection_execution
 from services.end_user_connections.errors import ConnectionError, ConnectionIdentityError, ConnectionRequiredError
@@ -60,7 +65,6 @@ from services.file_adapters import build_file_service
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.tool_credentials import requires_end_user_connections
-from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_test_execution import require_workflow_test_credentials
 from tasks.workflow_execution_contract import RESUME_APP_EXECUTION_TASK, WORKFLOW_BASED_APP_EXECUTION_QUEUE
@@ -303,13 +307,30 @@ class _AppRunner:
                 session=session,
             )
         if exec_params.app_mode == AppMode.WORKFLOW:
-            return WorkflowAppGenerator(
-                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
-            ).generate(
+            endpoint = dify_config.APP_RUNTIME_API_ENDPOINT
+            if endpoint and exec_params.invoke_from == InvokeFrom.SERVICE_API:
+                if not isinstance(user, EndUser) or (app.tenant_id, app.id, workflow.id) != (
+                    exec_params.tenant_id,
+                    exec_params.app_id,
+                    exec_params.workflow_id,
+                ):
+                    raise ValueError("Workflow execution identity mismatch")
+                verify_publication(
+                    endpoint=endpoint,
+                    key=dify_config.INNER_API_KEY or "",
+                    tenant_id=app.tenant_id,
+                    app_id=app.id,
+                    revision_id=workflow.id,
+                    end_user_id=user.id,
+                    graph=workflow.graph,
+                )
+            return generate_workflow(
+                WorkflowAppGenerator(
+                    execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                ),
                 app_model=app,
                 workflow=workflow,
                 user=user,
-                execution_identity=build_workflow_execution_identity(user),
                 args=exec_params.args,
                 connection_context=exec_params.connection_context,
                 invoke_from=exec_params.invoke_from,
@@ -361,39 +382,16 @@ def _publish_failed_workflow_terminal_events(exc: Exception, exec_params: AppExe
     assert timestamp is not None
 
     topic = MessageBasedAppGenerator.get_response_topic(exec_params.app_mode, exec_params.workflow_run_id)
-    started_payload = WorkflowStartStreamResponse(
+    for event in failed_workflow_events(
         task_id=exec_params.workflow_run_id,
-        workflow_run_id=exec_params.workflow_run_id,
-        data=WorkflowStartStreamResponse.Data(
-            id=exec_params.workflow_run_id,
-            workflow_id=exec_params.workflow_id,
-            inputs=exec_params.args.get("inputs", {}),
-            created_at=timestamp,
-            reason=WorkflowStartReason.INITIAL,
-        ),
-    )
-    topic.publish(json.dumps(started_payload.model_dump(mode="json"), ensure_ascii=False).encode())
-
-    finished_payload = WorkflowFinishStreamResponse(
-        task_id=exec_params.workflow_run_id,
-        workflow_run_id=exec_params.workflow_run_id,
-        data=WorkflowFinishStreamResponse.Data(
-            id=exec_params.workflow_run_id,
-            workflow_id=exec_params.workflow_id,
-            status=WorkflowExecutionStatus.FAILED,
-            outputs=None,
-            error=str(exc),
-            elapsed_time=0.0,
-            total_tokens=0,
-            total_steps=0,
-            created_by={},
-            created_at=timestamp,
-            finished_at=timestamp,
-            exceptions_count=1,
-            files=[],
-        ),
-    )
-    topic.publish(json.dumps(finished_payload.model_dump(mode="json"), ensure_ascii=False).encode())
+        run_id=exec_params.workflow_run_id,
+        workflow_id=exec_params.workflow_id,
+        inputs=exec_params.args.get("inputs", {}),
+        timestamp=timestamp,
+        start_reason=WorkflowStartReason.INITIAL,
+        error=str(exc),
+    ):
+        topic.publish(json.dumps(stream_response(event, chat=False), ensure_ascii=False).encode())
 
 
 def _get_event_data(event: str | Mapping[str, Any] | BaseModel) -> Mapping[str, Any] | None:
@@ -499,45 +497,16 @@ def _publish_streaming_response(
         timestamp = to_timestamp(naive_utc_now())
         assert timestamp is not None
 
-        if publish_started:
-            started_payload = WorkflowStartStreamResponse(
-                task_id=task_id,
-                workflow_run_id=normalized_workflow_run_id,
-                data=WorkflowStartStreamResponse.Data(
-                    id=normalized_workflow_run_id,
-                    workflow_id=workflow_id,
-                    inputs=inputs,
-                    created_at=timestamp,
-                    reason=started_reason,
-                ),
-            )
-            _publish(
-                json.dumps(
-                    started_payload.model_dump(mode="json", fallback=str),
-                    ensure_ascii=False,
-                ).encode()
-            )
-
-        finished_payload = WorkflowFinishStreamResponse(
+        for event in failed_workflow_events(
             task_id=task_id,
-            workflow_run_id=normalized_workflow_run_id,
-            data=WorkflowFinishStreamResponse.Data(
-                id=normalized_workflow_run_id,
-                workflow_id=workflow_id,
-                status=WorkflowExecutionStatus.FAILED,
-                outputs=None,
-                error=error_message,
-                elapsed_time=0.0,
-                total_tokens=0,
-                total_steps=0,
-                created_by={},
-                created_at=timestamp,
-                finished_at=timestamp,
-                exceptions_count=1,
-                files=[],
-            ),
-        )
-        _publish(json.dumps(finished_payload.model_dump(mode="json"), ensure_ascii=False).encode())
+            run_id=normalized_workflow_run_id,
+            workflow_id=workflow_id,
+            inputs=inputs,
+            timestamp=timestamp,
+            start_reason=started_reason if publish_started else None,
+            error=error_message,
+        ):
+            _publish(json.dumps(stream_response(event, chat=False), ensure_ascii=False).encode())
 
     terminal_events = {"workflow_finished", "workflow_paused"}
     unexpected_stream_end_message = "Workflow stream ended without a terminal event"
@@ -1017,7 +986,8 @@ def _resume_workflow(
     generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run, knowledge_retrieval=knowledge_retrieval)
 
     try:
-        response = generator.resume(
+        restore = partial(
+            generator.resume,
             app_model=app_model,
             workflow=workflow,
             user=user,
@@ -1034,6 +1004,18 @@ def _resume_workflow(
                 workflow_run_id=workflow_run_id,
             ),
         )
+        if generate_entity.invoke_from == InvokeFrom.SERVICE_API and isinstance(user, EndUser):
+
+            def restore_events() -> Generator[pb.ApplicationEvent]:
+                """The claimed Service API segment always requests typed streaming output."""
+                return cast(Generator[pb.ApplicationEvent], restore(typed=True))
+
+            claimed = ClaimedWorkflow(app_id=app_model.id, run_id=workflow_run_id, restore=restore_events)
+            response = render_events(
+                claimed.resume_run(pb.ResumeRunRequest(app_id=workflow_run.app_id, run_id=workflow_run.id))
+            )
+        else:
+            response = cast(Generator[str | Mapping[str, Any]], restore())
     except Exception:
         logger.exception("Failed to resume workflow execution for workflow run %s", workflow_run_id)
         raise

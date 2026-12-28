@@ -7,9 +7,11 @@ new Engine command channel mechanism.
 
 import json
 import logging
+from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
 
+from dify_app_proto.application.v1 import application_pb2 as pb
 from sqlalchemy import select
 
 from core.app.apps.base_app_queue_manager import AppQueueManager
@@ -45,6 +47,39 @@ class WorkflowStopOutcome(StrEnum):
     STOPPED = "stopped"
     NOT_FOUND = "not_found"
     NOT_STOPPABLE = "not_stoppable"
+
+
+class UnknownWorkflowRunError(LookupError):
+    """Missing and unauthorized runs are indistinguishable to the caller."""
+
+
+@dataclass(frozen=True)
+class LocalWorkflowStopper:
+    """Keep tenant and owner outside the request; only Celery uses epoch zero."""
+
+    tenant_id: str
+    app_id: str
+    app_mode: AppMode
+    owner: tuple[CreatorUserRole, str] | None
+    redis: RedisClientWrapper
+
+    def stop(self, request: pb.StopRequest) -> pb.StopResponse:
+        """Check scope before durable admission. Acceptance records intent; the engine may still be running."""
+        if request.expected_runner_epoch:
+            raise ValueError("Runner epoch mismatch")
+        if request.app_id != self.app_id or not request.run_id:
+            raise UnknownWorkflowRunError
+        outcome = AppTaskService.stop_workflow_run(
+            tenant_id=self.tenant_id,
+            app_id=self.app_id,
+            run_id=request.run_id,
+            app_mode=self.app_mode,
+            owner=self.owner,
+            redis=self.redis,
+        )
+        if outcome == WorkflowStopOutcome.NOT_FOUND:
+            raise UnknownWorkflowRunError
+        return pb.StopResponse(accepted=outcome == WorkflowStopOutcome.STOPPED)
 
 
 class AppTaskControlService:
@@ -83,14 +118,12 @@ class AppTaskControlService:
     ) -> WorkflowStopOutcome:
         """Stop a workflow run by its run ID, restricting end users to their own runs."""
         owner = (caller_role, caller_id) if caller_role == CreatorUserRole.END_USER else None
-        return AppTaskService.stop_workflow_run(
-            tenant_id=tenant_id,
-            app_id=app_id,
-            run_id=run_id,
-            app_mode=app_mode,
-            owner=owner,
-            redis=self._redis_client,
-        )
+        stopper = LocalWorkflowStopper(tenant_id, app_id, app_mode, owner, self._redis_client)
+        try:
+            result = stopper.stop(pb.StopRequest(app_id=app_id, run_id=run_id))
+        except UnknownWorkflowRunError:
+            return WorkflowStopOutcome.NOT_FOUND
+        return WorkflowStopOutcome.STOPPED if result.accepted else WorkflowStopOutcome.NOT_STOPPABLE
 
     def stop_workflow_task_no_user_check(self, *, task_id: str) -> None:
         """Stop a workflow after app admission, without consulting the user ownership cache.

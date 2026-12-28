@@ -1,0 +1,314 @@
+"""Only publication may resolve mutable providers. Execution reads pinned child rows."""
+
+import hashlib
+import json
+from collections.abc import Iterator, Sequence
+from typing import Any
+from uuid import UUID
+
+from dify_runner_core.bundled_tools import Source
+from dify_runner_core.tool_files import TextUpload, file_names
+from dify_runner_core.workflow_tool_sources import discover_sources
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from enums import WorkflowKind
+from graphon.nodes.start.entities import StartNodeData
+from models.enums import AppStatus
+from models.model import App, AppMode
+from models.tools import WorkflowToolProvider
+from models.workflow import Workflow, WorkflowToolPin, WorkflowType
+from services.app_runtime import (
+    MissingPublicationError,
+    Publication,
+    Revision,
+    ToolAllowlist,
+    ToolTemplate,
+    UnsupportedWorkflowError,
+    chat_model,
+    published_dsl,
+    text_tool,
+)
+
+
+def _tool_dsl(workflow: Workflow, allowed: ToolAllowlist) -> bytes:
+    """Export standard graphs only; hosted tools must be reviewed linear leaves."""
+    if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(workflow._environment_variables or "{}"):
+        raise ValueError("Unsupported workflow context")
+    graph = json.loads(workflow.graph)
+    if any(
+        n["data"]["type"] == "tool" and n["data"].get("provider_type") in ("builtin", "plugin") for n in graph["nodes"]
+    ):
+        return text_tool(workflow.graph, allowed, workflow.app_id)[1]
+    nodes = []
+    for node in graph["nodes"]:
+        data = node["data"]
+        kind = data["type"]
+        fields = {
+            "start": {"variables"},
+            "end": {"outputs"},
+            "document-extractor": {"variable_selector"},
+            "llm": {"prompt_template", "context", "prompt_config"},
+            "tool": {
+                "provider_id",
+                "provider_type",
+                "provider_name",
+                "tool_name",
+                "tool_label",
+                "tool_configurations",
+                "tool_parameters",
+                "tool_node_version",
+            },
+        }
+        if (
+            kind not in fields
+            or data.get("credential_id")
+            or data.get("error_strategy")
+            or data.get("retry_config", {}).get("retry_enabled")
+        ):
+            raise ValueError("Unsupported workflow node")
+        exported_fields = fields[kind] | {"type", "title", "version"}
+        projected = {k: v for k, v in data.items() if k in exported_fields}
+        if kind == "llm":
+            model = chat_model(data)
+            projected["model"] = {"name": model.name, "provider": model.provider, "mode": model.mode}
+        nodes.append({"id": node["id"], "data": projected})
+    edges = [
+        {k: v for k, v in edge.items() if k in {"id", "source", "target", "sourceHandle", "targetHandle"}}
+        for edge in graph["edges"]
+    ]
+    dsl = json.dumps(
+        {"kind": "graph", "graph": {"nodes": nodes, "edges": edges}}, sort_keys=True, allow_nan=False
+    ).encode()
+    Source.parse(workflow.app_id, workflow.id, workflow.version, dsl)
+    return dsl
+
+
+def _has_tool(workflow: Workflow) -> bool:
+    """Identify tool graphs from persisted nodes before querying the optional pin table."""
+    return any(n.get("data", {}).get("type") == "tool" for n in json.loads(workflow.graph)["nodes"])
+
+
+def pin_workflow_tools(session: Session, root: Workflow, *, allowed: ToolAllowlist) -> None:
+    """Stage a complete closure in the publication transaction, or leave unsupported roots local-only.
+
+    Caller supplies a new published workflow. Database errors abort publication;
+    unsupported graphs never leave a partially usable set of pins.
+    """
+    pins: list[WorkflowToolPin] = []
+    tenant = root.tenant_id
+
+    def resolve(ids: tuple[str, ...]) -> Sequence[Source]:
+        """Resolve one batch against active tenant-owned providers, rejecting ambiguous versions."""
+        if len(pins) + len(ids) > 128 or any(str(UUID(i)) != i for i in ids):
+            raise ValueError("Invalid workflow dependencies")
+        rows = session.execute(
+            select(WorkflowToolProvider, Workflow)
+            .join_from(
+                WorkflowToolProvider,
+                Workflow,
+                (WorkflowToolProvider.app_id == Workflow.app_id) & (WorkflowToolProvider.version == Workflow.version),
+            )
+            .join(App, App.id == Workflow.app_id)
+            .where(
+                WorkflowToolProvider.tenant_id == tenant,
+                WorkflowToolProvider.id.in_(ids),
+                Workflow.tenant_id == tenant,
+                Workflow.type == WorkflowType.WORKFLOW,
+                Workflow.version != Workflow.VERSION_DRAFT,
+                App.tenant_id == tenant,
+                App.status == AppStatus.NORMAL,
+                App.mode == AppMode.WORKFLOW,
+            )
+        ).all()
+        if len(rows) != len(ids) or {row[0].id for row in rows} != set(ids):
+            raise ValueError("Missing or ambiguous workflow provider")
+        sources = []
+        for provider, child in rows:
+            dsl = _tool_dsl(child, allowed)
+            source = Source.parse(child.app_id, child.id, child.version, dsl)
+            # Deriving tool parameters from Start is safe only when the
+            # published provider explicitly exposes exactly those inputs.
+            parameters = provider.parameter_configurations
+            if any(p.form != "llm" for p in parameters) or sorted(p.name for p in parameters) != sorted(
+                v.variable for v in source.start.variables
+            ):
+                raise ValueError("Unsupported provider parameters")
+            sources.append(source)
+            pins.append(
+                WorkflowToolPin(
+                    tenant_id=tenant,
+                    root_id=root.id,
+                    provider_id=provider.id,
+                    source_id=child.id,
+                    source_app_id=child.app_id,
+                    source_version=child.version,
+                    graph_sha256=hashlib.sha256(child.graph.encode()).hexdigest(),
+                )
+            )
+        return sources
+
+    try:
+        if root.type != WorkflowType.WORKFLOW or root.version == Workflow.VERSION_DRAFT or not _has_tool(root):
+            return
+        graph = json.loads(_tool_dsl(root, allowed))["graph"]
+        list(discover_sources(graph, pinned=(), resolve=resolve, allow_human_input=False))
+    except (ValueError, KeyError, TypeError, AttributeError, UnsupportedWorkflowError):
+        return
+    session.add_all(pins)
+
+
+def pinned_sources(session: Session, tenant: str, root_id: str) -> dict[str, Workflow]:
+    """Recheck provider ownership and the full graph, including model parameters omitted from DSL."""
+    pins = session.scalars(
+        select(WorkflowToolPin).where(WorkflowToolPin.tenant_id == tenant, WorkflowToolPin.root_id == root_id)
+    ).all()
+    if not 1 <= len(pins) <= 128:
+        raise UnsupportedWorkflowError("Workflow Tool publication required")
+    rows = session.execute(
+        select(WorkflowToolProvider.id, Workflow)
+        .join_from(WorkflowToolProvider, Workflow, WorkflowToolProvider.app_id == Workflow.app_id)
+        .join(App, App.id == Workflow.app_id)
+        .where(
+            WorkflowToolProvider.tenant_id == tenant,
+            WorkflowToolProvider.id.in_([p.provider_id for p in pins]),
+            Workflow.tenant_id == tenant,
+            Workflow.id.in_([p.source_id for p in pins]),
+            Workflow.type == WorkflowType.WORKFLOW,
+            Workflow.version != Workflow.VERSION_DRAFT,
+            App.tenant_id == tenant,
+            App.status == AppStatus.NORMAL,
+            App.mode == AppMode.WORKFLOW,
+        )
+    )
+    sources = {(provider, w.id): w for provider, w in rows}
+    tools = {}
+    for pin in pins:
+        child = sources.get((pin.provider_id, pin.source_id))
+        if not child or child.app_id != pin.source_app_id or child.version != pin.source_version:
+            raise UnsupportedWorkflowError("Workflow Tool unavailable")
+        if hashlib.sha256(child.graph.encode()).hexdigest() != pin.graph_sha256:
+            raise UnsupportedWorkflowError("Workflow Tool changed")
+        tools[pin.provider_id] = child
+    return tools
+
+
+def _file_inputs(graph: str) -> tuple[str, set[str]]:
+    """Resolve the unique Start and its local-only document input names from trusted graph data."""
+    (start,) = (node for node in json.loads(graph)["nodes"] if node["data"]["type"] == "start")
+    return start["id"], file_names(StartNodeData.model_validate(start["data"]))
+
+
+def named_uploads(graph: str, inputs: str) -> dict[str, str]:
+    """Parse only declared file inputs; opaque IDs in arbitrary strings grant no file access."""
+    _, names = _file_inputs(graph)
+    values = json.loads(inputs)
+    return {
+        name: str(TextUpload.model_validate(values[name]).upload_file_id)
+        for name in names
+        if values.get(name) is not None
+    }
+
+
+def extractor_upload(
+    session: Session, revision: Revision, graph: str, inputs: str, path: tuple[str, ...], node_id: str
+) -> str:
+    """Follow direct Start-to-Tool bindings; only a pinned extractor may consume the resulting file."""
+    bound = named_uploads(graph, inputs)
+    root, _ = _file_inputs(graph)
+    for tool, source in _tool_edges(session, revision, graph, path):
+        graph = source.graph
+        child, names = _file_inputs(graph)
+        forwarded: dict[str, str] = {}
+        for name in names:
+            param = tool.get("tool_parameters", {}).get(name, {})
+            selector = param.get("value")
+            if (
+                param.get("type") == "variable"
+                and isinstance(selector, list)
+                and len(selector) == 2
+                and selector[0] == root
+                and selector[1] in bound
+            ):
+                forwarded[name] = bound[selector[1]]
+        root, bound = child, forwarded
+    (extractor,) = (n["data"] for n in json.loads(graph)["nodes"] if n["id"] == node_id)
+    selector = extractor.get("variable_selector")
+    if (
+        extractor.get("type") != "document-extractor"
+        or not isinstance(selector, list)
+        or len(selector) != 2
+        or selector[0] != root
+        or selector[1] not in bound
+    ):
+        raise MissingPublicationError("Upload unavailable")
+    return bound[selector[1]]
+
+
+def _tool_edges(
+    session: Session, revision: Revision, graph: str, path: tuple[str, ...]
+) -> Iterator[tuple[dict[str, Any], Workflow]]:
+    """Yield each verified caller and pinned child; reject ambiguous or non-workflow edges."""
+    sources = pinned_sources(session, revision.tenant_id, revision.revision_id)
+    for node_id in path:
+        matches = [n["data"] for n in json.loads(graph)["nodes"] if n["id"] == node_id]
+        if len(matches) != 1 or matches[0].get("type") != "tool" or matches[0].get("provider_type") != "workflow":
+            raise MissingPublicationError("Workflow Tool unavailable")
+        source = sources.get(matches[0].get("provider_id"))
+        if source is None:
+            raise MissingPublicationError("Workflow Tool unavailable")
+        yield matches[0], source
+        graph = source.graph
+
+
+def resolve_tool_graph(session: Session, revision: Revision, graph: str, path: tuple[str, ...]) -> str:
+    """Return the graph reached through a bounded list of authorized caller IDs."""
+    for _, source in _tool_edges(session, revision, graph, path):
+        graph = source.graph
+    return graph
+
+
+def resolve_text_inputs(
+    session: Session, revision: Revision, graph: str, inputs: str, path: tuple[str, ...]
+) -> tuple[str, str, str]:
+    """Follow direct Start text bindings from saved inputs. Never trust a child app ID or value from the worker."""
+    app_id = revision.app_id
+    values = json.loads(inputs)
+    for caller, source in _tool_edges(session, revision, graph, path):
+        (start,) = (n for n in json.loads(graph)["nodes"] if n["data"]["type"] == "start")
+        names = {v["variable"] for v in start["data"]["variables"] if v["type"] in ("text-input", "paragraph")}
+        forwarded: dict[str, str] = {}
+        for key, param in caller["tool_parameters"].items():
+            selector = param.get("value")
+            if (
+                param.get("type") != "variable"
+                or not isinstance(selector, list)
+                or len(selector) != 2
+                or selector[0] != start["id"]
+                or selector[1] not in names
+                or not isinstance(values.get(selector[1]), str)
+            ):
+                raise MissingPublicationError("Tool input unavailable")
+            forwarded[key] = values[selector[1]]
+        values = forwarded
+        graph, app_id = source.graph, source.app_id
+    return graph, app_id, json.dumps(values)
+
+
+def load_publication(session: Session, root: Workflow, *, allow_tools: bool, allowed: ToolAllowlist) -> Publication:
+    """Given an authorized root, recheck pinned sources and revocations without following new versions."""
+    if any(
+        n["data"].get("type") == "tool" and n["data"].get("provider_type") in ("builtin", "plugin")
+        for n in json.loads(root.graph)["nodes"]
+    ):
+        return Publication(_tool_dsl(root, allowed), {})
+    if not allow_tools or not _has_tool(root):
+        return Publication(published_dsl(root.graph), {})
+    sources = pinned_sources(session, root.tenant_id, root.id)
+    return Publication(
+        _tool_dsl(root, allowed),
+        {
+            provider: ToolTemplate(child.app_id, child.id, child.version, _tool_dsl(child, allowed))
+            for provider, child in sources.items()
+        },
+    )

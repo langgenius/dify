@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, create_autospec, patch, sentinel
 
 import pytest
+from dify_runner_core.registry import NodeRegistryView
 from pydantic import JsonValue, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -95,6 +96,21 @@ def _build_node_factory(
         knowledge_index_files=_knowledge_index_files(),
         use_workflow_tool_containers=use_workflow_tool_containers,
     )
+
+
+def test_registry_overrides_are_local_to_one_host() -> None:
+    first = NodeRegistryView(node_factory.register_nodes)
+    second = NodeRegistryView(node_factory.register_nodes)
+    kind = BuiltinNodeTypes.START
+    original = second[kind]
+    first[kind] = {"test": LLMNode}
+    assert first[kind] == {"test": LLMNode}
+    assert second[kind] == original
+    del first[kind]
+    assert first[kind] == original
+    del first[kind]
+    assert kind not in first
+    assert second[kind] == original
 
 
 class TestNodeFactoryCases:
@@ -540,6 +556,15 @@ class TestNodeFactoryCasesWorkflow:
             assert result.tenant_id == "tenant-id"
 
     class TestDifyNodeFactoryCreateNode:
+        def test_webhook_registry_constructs_runner_node_with_host_file_access(self, factory: DifyNodeFactory) -> None:
+            from dify_runner_core.nodes.trigger_webhook import TriggerWebhookNode
+
+            node = factory.create_node(
+                {"id": "webhook", "data": {"type": "trigger-webhook", "title": "Webhook", "method": "POST"}}
+            )
+            assert isinstance(node, TriggerWebhookNode)
+            assert node.node_data.method == "post"
+
         @pytest.fixture
         def factory(self, config_overrides: Callable[..., None]) -> DifyNodeFactory:
             config_overrides(TEMPLATE_TRANSFORM_MAX_LENGTH=2048)

@@ -1,0 +1,1154 @@
+import json
+import os
+import secrets
+import subprocess
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from uuid import uuid4
+
+import grpc
+import pytest
+from dify_app_proto.application.v1 import application_pb2 as app
+from dify_app_proto.application.v1 import application_pb2_grpc as endpoint
+from dify_app_proto.runtime.v1 import runtime_pb2 as rt
+from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+from flask import Flask
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app_runtime_server import build_tool_stream
+from configs import dify_config
+from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+from core.app.entities.app_invoke_entities import InvokeFrom
+from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
+from core.app_runner.application import GrpcApplication
+from core.app_runner.events import stream_response
+from core.app_runner.local import LocalWorkflowApplication
+from enums.creator import CreatorUserRole
+from extensions.application_services.app_runtime import build_runtime_server
+from extensions.ext_storage import storage
+from graphon.enums import WorkflowExecutionStatus
+from models.enums import EndUserType, WorkflowRunTriggeredFrom
+from models.model import App, AppMode, EndUser
+from models.tools import WorkflowToolProvider
+from models.workflow import (
+    Workflow,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionTriggeredFrom,
+    WorkflowRun,
+    WorkflowType,
+)
+from repositories.workflow.runtime_pins import pin_workflow_tools
+from services.app_runtime import ChatModel, Message, Run, StreamTool, TextTool
+from services.workflow_run_agg import WorkflowRunAgg
+from tasks.app_generate.workflow_execute_task import AppExecutionParams, _AppRunner
+from tests.helpers.unit.model_factories import make_upload_file
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+
+_KEY = secrets.token_hex(32)
+_HEADERS = (("x-inner-api-key", _KEY),)
+_TENANT, _APP, _USER, _REV = (str(uuid4()) for _ in range(4))
+
+
+def _chat(run: Run, model: ChatModel, messages: list[Message]) -> Iterator[str]:
+    assert run.end_user_id == _USER
+    assert model.completion_params == {"temperature": 0.2}
+    yield "Hello "
+    yield messages[0].content
+
+
+def _seed(sessions: sessionmaker[Session], *, chat: bool = False) -> None:
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [
+                        {"type": "text-input", "variable": "name", "label": "Name", "required": False, "max_length": 64}
+                    ],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "answer", "value_selector": ["m", "text"] if chat else ["s", "name"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "e"}],
+    }
+    if chat:
+        nodes = graph["nodes"]
+        assert isinstance(nodes, list)
+        nodes.append(
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "Chat",
+                    "model": {
+                        "provider": "test",
+                        "name": "demo",
+                        "mode": "chat",
+                        "completion_params": {"temperature": 0.2},
+                    },
+                    "prompt_template": [{"role": "user", "text": "{{#s.name#}}"}],
+                    "context": {"enabled": False},
+                },
+            }
+        )
+        graph["edges"] = [{"source": "s", "target": "m"}, {"source": "m", "target": "e"}]
+    with sessions.begin() as session:
+        session.add_all(
+            [
+                App(
+                    id=_APP,
+                    tenant_id=_TENANT,
+                    name="Runtime",
+                    mode=AppMode.WORKFLOW,
+                    enable_api=True,
+                    enable_site=False,
+                    workflow_id=_REV,
+                ),
+                Workflow(
+                    id=_REV,
+                    tenant_id=_TENANT,
+                    app_id=_APP,
+                    type=WorkflowType.WORKFLOW,
+                    version="1",
+                    graph=json.dumps(graph),
+                    _features="{}",
+                    created_by=str(uuid4()),
+                ),
+                EndUser(id=_USER, tenant_id=_TENANT, app_id=_APP, type=EndUserType.SERVICE_API, session_id="runtime"),
+            ]
+        )
+
+
+def _identity(tenant: str = _TENANT, user: str = _USER) -> rt.RunIdentity:
+    return rt.RunIdentity(
+        scope=rt.RuntimeScope(tenant_id=tenant, app_id=_APP, revision_id=_REV, environment_id="default", generation=1),
+        end_user_id=user,
+    )
+
+
+def test_runtime_auth_and_terminal_fence(sqlite_session_factory: sessionmaker[Session]) -> None:
+    _seed(sqlite_session_factory)
+    server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    run_id = str(uuid4())
+    headers = _HEADERS
+    try:
+        with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as channel:
+            info = rpc.RuntimeDiscoveryServiceStub(channel).Describe(
+                rt.DescribeRuntimeRequest(), metadata=headers, timeout=5
+            )
+            assert info.features["start_run"]
+            revisions = rpc.RevisionServiceStub(channel)
+            request = rt.FetchRevisionBundleRequest(
+                tenant_id=_TENANT, app_id=_APP, revision_id=_REV, environment_id="default", generation=1
+            )
+            data = b"".join(c.data for c in revisions.FetchRevisionBundle(request, metadata=headers, timeout=5))
+            assert json.loads(rt.RevisionBundle.FromString(data).dsl)["kind"] == "graph"
+            request.tenant_id = str(uuid4())
+            with pytest.raises(grpc.RpcError) as denied:
+                list(revisions.FetchRevisionBundle(request, metadata=headers, timeout=5))
+            assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+            request.tenant_id = _TENANT
+            state = rpc.ExecutionStateServiceStub(channel)
+            start = rt.StartRunRequest(run_id=run_id, identity=_identity(), inputs_json=b"{}")
+            for invalid in [
+                (),
+                (("x-inner-api-key", "wrong"),),
+                headers + headers,
+                (("authorization", "Bearer " + _KEY),),
+            ]:
+                with pytest.raises(grpc.RpcError) as rejected:
+                    state.StartRun(start, metadata=invalid, timeout=5)
+                assert rejected.value.code() == grpc.StatusCode.UNAUTHENTICATED
+            for foreign in [_identity(user=str(uuid4())), _identity(tenant=str(uuid4()))]:
+                with pytest.raises(grpc.RpcError) as missing:
+                    state.StartRun(rt.StartRunRequest(run_id=run_id, identity=foreign), metadata=headers, timeout=5)
+                assert missing.value.code() == grpc.StatusCode.NOT_FOUND
+            context = state.StartRun(start, metadata=headers, timeout=5)
+            assert context.authorized_scope.tenant_id == _TENANT
+            assert context.persist_node_executions
+            node = rt.NodeExecution(execution_id="one", node_id="s", index=1, status="succeeded")
+            save = rt.SaveNodeExecutionRequest(run_id=run_id, identity=_identity(), execution=node)
+            state.SaveNodeExecution(save, metadata=headers, timeout=5)
+            state.SaveNodeExecution(save, metadata=headers, timeout=5)
+            end = rt.NodeExecution(execution_id="two", node_id="e", index=2, status="succeeded")
+            node.status = "failed"
+            batch = rt.BatchSaveNodeExecutionsRequest(run_id=run_id, identity=_identity(), executions=[end, node])
+            with pytest.raises(grpc.RpcError) as conflict_batch:
+                state.BatchSaveNodeExecutions(batch, metadata=headers, timeout=5)
+            assert conflict_batch.value.code() == grpc.StatusCode.ALREADY_EXISTS
+            page = rt.LoadNodeExecutionsRequest(run_id=run_id, identity=_identity(), page_size=1)
+            first = state.LoadNodeExecutions(page, metadata=headers, timeout=5)
+            assert list(first.executions) == [save.execution]
+            assert not first.next_page_token
+            batch.executions.pop()
+            state.BatchSaveNodeExecutions(batch, metadata=headers, timeout=5)
+            page.page_token = state.LoadNodeExecutions(page, metadata=headers, timeout=5).next_page_token
+            assert page.page_token == "1"
+            assert list(state.LoadNodeExecutions(page, metadata=headers, timeout=5).executions) == [end]
+            with pytest.raises(grpc.RpcError) as duplicate:
+                state.StartRun(start, metadata=headers, timeout=5)
+            assert duplicate.value.code() == grpc.StatusCode.ALREADY_EXISTS
+            with sqlite_session_factory.begin() as db:
+                record = db.get(WorkflowRun, run_id)
+                assert record
+                assert record.status == WorkflowExecutionStatus.RUNNING
+                publication = db.get(App, _APP)
+                assert publication
+                publication.workflow_id = None
+            finish = rt.FinishRunRequest(
+                run_id=run_id, identity=_identity(), status="SUCCEEDED", outputs_json=b'{"answer":"ok"}'
+            )
+            finish.identity.scope.generation = 2
+            with pytest.raises(grpc.RpcError) as foreign_task:
+                state.FinishRun(finish, metadata=headers, timeout=5)
+            assert foreign_task.value.code() == grpc.StatusCode.NOT_FOUND
+            finish.identity.scope.generation = 1
+            state.FinishRun(finish, metadata=headers, timeout=5)
+            state.FinishRun(finish, metadata=headers, timeout=5)
+            with pytest.raises(grpc.RpcError) as closed:
+                state.SaveNodeExecution(save, metadata=headers, timeout=5)
+            assert closed.value.code() == grpc.StatusCode.NOT_FOUND
+            finish.status = "FAILED"
+            with pytest.raises(grpc.RpcError) as conflict:
+                state.FinishRun(finish, metadata=headers, timeout=5)
+            assert conflict.value.code() == grpc.StatusCode.ALREADY_EXISTS
+            with sqlite_session_factory() as db:
+                record = db.get(WorkflowRun, run_id)
+                assert record
+                assert record.status == WorkflowExecutionStatus.SUCCEEDED
+                assert record.finished_at
+                assert json.loads(record.outputs or "{}") == {"answer": "ok"}
+    finally:
+        server.stop(0).wait()
+
+
+def test_celery_checks_publication_before_local_execution(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(sqlite_session_factory)
+    server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_API_ENDPOINT", f"127.0.0.1:{port}")
+    monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
+    calls: list[str] = []
+
+    def generate(
+        _generator: WorkflowAppGenerator, *, workflow_run_id: str, typed: bool, **_kwargs: object
+    ) -> app.InvokeResponse:
+        assert typed
+        calls.append(workflow_run_id)
+        return app.InvokeResponse(
+            run_id=workflow_run_id,
+            workflow_id=_REV,
+            status="SUCCEEDED",
+            state=app.RUN_STATE_SUCCEEDED,
+            outputs_json=b'{"ok":true}',
+        )
+
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
+    try:
+        with sqlite_session_factory() as db:
+            params = AppExecutionParams.new(
+                db.get_one(App, _APP),
+                db.get_one(Workflow, _REV),
+                db.get_one(EndUser, _USER),
+                {"inputs": {}},
+                InvokeFrom.SERVICE_API,
+                streaming=False,
+            )
+        runner = _AppRunner(sqlite_session_factory, params, knowledge_retrieval=make_knowledge_retriever())
+        monkeypatch.setattr(dify_config, "INNER_API_KEY", "wrong")
+        with pytest.raises(grpc.RpcError) as invalid:
+            runner.run()
+        assert invalid.value.code() == grpc.StatusCode.UNAUTHENTICATED
+        monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
+        result = runner.run()
+        assert isinstance(result, dict)
+        assert result["data"]["outputs"] == {"ok": True}
+        with sqlite_session_factory.begin() as db:
+            assert db.scalar(select(WorkflowRun.id)) is None
+            db.get_one(App, _APP).workflow_id = None
+        with pytest.raises(grpc.RpcError) as denied:
+            runner.run()
+        assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+        assert calls == [params.workflow_run_id]
+    finally:
+        server.stop(0).wait()
+
+
+def _local(sessions: sessionmaker[Session], run_id: str, name: str) -> LocalWorkflowApplication:
+    with sessions() as db:
+        workflow = db.get_one(Workflow, _REV)
+        return LocalWorkflowApplication(
+            generator=WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=make_knowledge_retriever(),
+                repository_session_factory=sessions,
+                trace_scope_factory=lambda **_kwargs: None,
+            ),
+            app=db.get_one(App, _APP),
+            workflow=workflow,
+            user=db.get_one(EndUser, _USER),
+            pause=PauseStateLayerConfig(session_factory=sessions, state_owner_user_id=workflow.created_by),
+            args={"inputs": {"name": name}},
+            run_id=run_id,
+            root_node_id=None,
+            call_depth=0,
+        )
+
+
+def test_runtime_access_cannot_settle_a_local_task(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(sqlite_session_factory, chat=True)
+    run_id, task_id = str(uuid4()), str(uuid4())
+    uploaded = make_upload_file(
+        tenant_id=_TENANT, created_by=_USER, created_by_role=CreatorUserRole.END_USER, size=70000
+    )
+    file_id = uploaded.id
+    other = make_upload_file(tenant_id=_TENANT, created_by=_USER, created_by_role=CreatorUserRole.END_USER)
+    other_id = other.id
+    foreign_upload = make_upload_file(
+        tenant_id=_TENANT, created_by=str(uuid4()), created_by_role=CreatorUserRole.END_USER
+    )
+    foreign_id = foreign_upload.id
+
+    def read(key: str) -> Iterator[bytes]:
+        assert key == "uploads/file-1"
+        yield b"a" * 70000
+
+    monkeypatch.setattr(storage, "load_stream", read)
+    with sqlite_session_factory.begin() as db:
+        workflow = db.get_one(Workflow, _REV)
+        db.add_all([uploaded, other, foreign_upload])
+        db.add(
+            WorkflowRun(
+                id=run_id,
+                task_id=task_id,
+                tenant_id=_TENANT,
+                app_id=_APP,
+                workflow_id=_REV,
+                type=WorkflowType.WORKFLOW,
+                version=workflow.version,
+                graph=workflow.graph,
+                inputs=json.dumps(
+                    {"sys.files": [{"transfer_method": "local_file", "related_id": i} for i in (file_id, foreign_id)]}
+                ),
+                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                created_by_role=CreatorUserRole.END_USER,
+                created_by=_USER,
+                status=WorkflowExecutionStatus.RUNNING,
+            )
+        )
+    server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    try:
+        with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as channel:
+            models = rpc.ModelServiceStub(channel)
+            identity = _identity()
+            identity.scope.generation = 0
+            files = rpc.ToolAndComputeServiceStub(channel)
+            grant = files.AuthorizeFiles(
+                rt.AuthorizeFilesRequest(identity=identity, run_id=run_id, local_task_id=task_id, file_ids=[file_id]),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            assert grant.grants[0].size_bytes == 70000
+            assert not grant.grants[0].signed_url
+            read_request = rt.ReadFileRequest(identity=identity, run_id=run_id, local_task_id=task_id, file_id=file_id)
+            assert [len(c.data) for c in files.ReadFileStream(read_request, metadata=_HEADERS, timeout=5)] == [
+                65536,
+                4464,
+            ]
+            for task, upload in [(str(uuid4()), file_id), (task_id, other_id), (task_id, foreign_id)]:
+                read_request.local_task_id = task
+                read_request.file_id = upload
+                with pytest.raises(grpc.RpcError) as outside:
+                    list(files.ReadFileStream(read_request, metadata=_HEADERS, timeout=5))
+                assert outside.value.code() == grpc.StatusCode.NOT_FOUND
+            call = rt.InvokeModelRequest(
+                run_id=run_id,
+                node_id="m",
+                identity=identity,
+                model=rt.ModelRef(provider="test", model="demo", model_type="llm"),
+                input_json=b'[{"role":"user","content":"local"}]',
+            )
+            for invalid in ("", str(uuid4())):
+                call.local_task_id = invalid
+                with pytest.raises(grpc.RpcError) as foreign:
+                    list(models.InvokeModelStream(call, metadata=_HEADERS, timeout=5))
+                assert foreign.value.code() == grpc.StatusCode.NOT_FOUND
+            call.local_task_id = task_id
+            chunks = models.InvokeModelStream(call, metadata=_HEADERS, timeout=5)
+            assert [json.loads(chunk.delta_json)["text"] for chunk in chunks] == ["Hello ", "local"]
+            call.workflow_tool_path.append("t")
+            with pytest.raises(grpc.RpcError) as unsupported_child:
+                list(models.InvokeModelStream(call, metadata=_HEADERS, timeout=5))
+            assert unsupported_child.value.code() == grpc.StatusCode.NOT_FOUND
+            with pytest.raises(grpc.RpcError) as rejected:
+                rpc.ExecutionStateServiceStub(channel).FinishRun(
+                    rt.FinishRunRequest(run_id=run_id, identity=identity, status="SUCCEEDED"),
+                    metadata=_HEADERS,
+                    timeout=5,
+                )
+            assert rejected.value.code() == grpc.StatusCode.NOT_FOUND
+            with sqlite_session_factory() as db:
+                assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.RUNNING
+    finally:
+        server.stop(0).wait()
+
+
+def test_local_text_model_uses_runtime_without_restarting_run(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    _seed(sqlite_session_factory, chat=True)
+    calls: list[str] = []
+
+    def chat(run: Run, model: ChatModel, messages: list[Message]) -> Iterator[str]:
+        calls.append(run.run_id)
+        yield from _chat(run, model, messages)
+
+    server = build_runtime_server(sqlite_session_factory, _KEY, chat)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_API_ENDPOINT", f"127.0.0.1:{port}")
+    monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_MODEL_ENABLED", True)
+    try:
+        run_id = str(uuid4())
+        local = _local(sqlite_session_factory, run_id, "local")
+        result = local.invoke(local.request())
+        assert result.state == app.RUN_STATE_SUCCEEDED, result.error
+        assert json.loads(result.outputs_json) == {"answer": "Hello local"}
+        assert calls == [run_id]
+        with sqlite_session_factory() as db:
+            record = db.get_one(WorkflowRun, run_id)
+            assert result.task_id == record.task_id
+            assert record.status == WorkflowExecutionStatus.SUCCEEDED
+        streaming = _local(sqlite_session_factory, str(uuid4()), "stream")
+        events = list(streaming.invoke_stream(streaming.request()))
+        assert json.loads(events[-1].workflow_finished.outputs_json) == {"answer": "Hello stream"}
+        assert calls == [run_id, streaming.request().run_id]
+        monkeypatch.setattr(dify_config, "INNER_API_KEY", "wrong")
+        denied = _local(sqlite_session_factory, str(uuid4()), "denied")
+        rejected = denied.invoke(denied.request())
+        assert rejected.state == app.RUN_STATE_FAILED
+        assert "Runtime model invocation failed" in rejected.error
+        assert len(calls) == 2
+    finally:
+        server.stop(0).wait()
+
+
+def test_local_application_invokes_and_reads_owned_run(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    _seed(sqlite_session_factory)
+    local = _local(sqlite_session_factory, str(uuid4()), "local")
+    request = local.request()
+    request.actor.user_id = str(uuid4())
+    with pytest.raises(ValueError, match="authorized request"):
+        local.invoke(request)
+    request = local.request()
+    result = local.invoke(request)
+    assert result.state == app.RUN_STATE_SUCCEEDED
+    status = local.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=request.run_id))
+    assert status.state == result.state
+    assert json.loads(status.outputs_json) == json.loads(result.outputs_json) == {"answer": "local"}
+    with pytest.raises(LookupError):
+        local.get_run_status(app.GetRunStatusRequest(app_id=str(uuid4()), run_id=request.run_id))
+    with pytest.raises(ValueError, match="already admitted"):
+        local.invoke(request)
+    streaming = _local(sqlite_session_factory, str(uuid4()), "stream")
+    events = list(streaming.invoke_stream(streaming.request()))
+    assert events[0].WhichOneof("event") == "workflow_started"
+    assert events[-1].workflow_finished.status == "succeeded"
+    run_id = streaming.request().run_id
+    cursor = app.AttachStreamRequest(app_id=_APP, run_id=run_id, after_seq=1)
+    replay = list(streaming.attach_event_stream(cursor))
+    assert replay == events[1:]
+    replay[-1].Clear()
+    assert list(streaming.attach_event_stream(cursor)) == events[1:]
+    assert streaming.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=run_id)).last_seq == len(events)
+    cursor.after_seq = len(events) + 1
+    with pytest.raises(IndexError):
+        list(streaming.attach_event_stream(cursor))
+    cursor.app_id = str(uuid4())
+    with pytest.raises(LookupError):
+        list(streaming.attach_event_stream(cursor))
+
+
+@contextmanager
+def _runner(
+    sqlite_session_factory: sessionmaker[Session], stream_tool: StreamTool | None = None
+) -> Generator[tuple[grpc.Channel, int]]:
+    """Run a real local API host and runner for an already seeded workflow, closing both on exit."""
+    runner_dir = Path(__file__).resolve().parents[4] / "dify-runner"
+    server = build_runtime_server(sqlite_session_factory, _KEY, _chat, stream_tool)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    process = subprocess.Popen(
+        [os.environ["DIFY_RUNNER_TEST_BINARY"], "-port", "0", "-runtime-port", str(port)],
+        cwd=runner_dir,
+        env={**os.environ, "INNER_API_KEY": _KEY},
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert process.stderr is not None
+        ready = process.stderr.readline()
+        assert "local runner listening on" in ready, ready
+        with grpc.insecure_channel(ready.split()[-1]) as channel:
+            yield channel, port
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+        server.stop(0).wait()
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_published_workflow_through_runner(sqlite_session_factory: sessionmaker[Session]) -> None:
+    _seed(sqlite_session_factory, chat=True)
+    with _runner(sqlite_session_factory) as (channel, port):
+        runner = endpoint.ApplicationServiceStub(channel)
+        application = GrpcApplication(channel, key=_KEY, timeout=15)
+        with pytest.raises(grpc.RpcError) as unauth:
+            runner.HealthCheck(app.HealthCheckRequest(), timeout=5)
+        assert unauth.value.code() == grpc.StatusCode.UNAUTHENTICATED
+        with pytest.raises(grpc.RpcError) as rejected:
+            list(runner.InvokeStream(app.InvokeRequest(), metadata=_HEADERS + _HEADERS, timeout=5))
+        assert rejected.value.code() == grpc.StatusCode.UNAUTHENTICATED
+        for name in ["first", "second"]:
+            run_id = str(uuid4())
+            request = _local(sqlite_session_factory, run_id, name).request()
+            request.runtime_endpoint = f"127.0.0.1:{port}"
+            result = application.invoke(request)
+            assert result.status == "SUCCEEDED", result.error
+            status = application.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=run_id))
+            assert status.state == result.state == app.RUN_STATE_SUCCEEDED
+            assert status.workflow_id == result.workflow_id == _REV
+            assert status.outputs_json == result.outputs_json
+            events = list(application.attach_event_stream(app.AttachStreamRequest(app_id=_APP, run_id=run_id)))
+            assert all(event.WhichOneof("event") and not event.payload_json for event in events)
+            assert events[0].workflow_started.workflow_id == _REV
+            terminal = stream_response(events[-1], chat=False)
+            assert isinstance(terminal, dict)
+            assert terminal["event"] == "workflow_finished"
+            assert terminal["workflow_run_id"] == run_id
+            assert terminal["data"]["status"] == "succeeded"
+            assert terminal["data"]["outputs"] == {"answer": "Hello " + name}
+            with sqlite_session_factory() as db:
+                record = db.get(WorkflowRun, run_id)
+                assert record
+                assert record.task_id == result.task_id == status.task_id == terminal["task_id"]
+                assert record.total_steps == 3
+                assert record.status == WorkflowExecutionStatus.SUCCEEDED
+                assert json.loads(record.outputs or "{}") == {"answer": "Hello " + name}
+        request = _local(sqlite_session_factory, str(uuid4()), "stream").request()
+        streamed = list(application.invoke_stream(request))
+        assert streamed[0].WhichOneof("event") == "workflow_started"
+        assert json.loads(streamed[-1].workflow_finished.outputs_json) == {"answer": "Hello stream"}
+        assert all(event.run_id == request.run_id and not event.payload_json for event in streamed)
+        request = _local(sqlite_session_factory, str(uuid4()), "async").request()
+        started = application.start(request)
+        assert started.accepted
+        assert started.run_id == request.run_id
+        stop = app.StopRequest(app_id=_APP, run_id=request.run_id, expected_runner_epoch=started.runner_epoch + 1)
+        with pytest.raises(grpc.RpcError) as stale:
+            application.stop(stop)
+        assert stale.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        cursor = app.AttachStreamRequest(app_id=_APP, run_id=request.run_id)
+        events = list(application.attach_event_stream(cursor))
+        assert events[-1].workflow_finished.status == "succeeded"
+        cursor.after_seq = events[0].seq
+        assert list(application.attach_event_stream(cursor)) == events[1:]
+        cursor.app_id = str(uuid4())
+        with pytest.raises(grpc.RpcError) as foreign:
+            list(application.attach_event_stream(cursor))
+        assert foreign.value.code() == grpc.StatusCode.NOT_FOUND
+        stop.expected_runner_epoch = started.runner_epoch
+        assert not application.stop(stop).accepted
+        with pytest.raises(grpc.RpcError) as unsupported:
+            list(application.resume_run(app.ResumeRunRequest(app_id=_APP, run_id=request.run_id)))
+        assert unsupported.value.code() == grpc.StatusCode.UNIMPLEMENTED
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_builtin_time_tool(
+    app: Flask, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(sqlite_session_factory, chat=True)
+    with sqlite_session_factory.begin() as db:
+        root = db.get_one(Workflow, _REV)
+        graph = json.loads(root.graph)
+        graph["nodes"][0]["data"]["variables"].append(
+            {"type": "text-input", "variable": "zone", "label": "Zone", "required": True}
+        )
+        graph["nodes"][2]["data"] = {
+            "type": "tool",
+            "title": "Time",
+            "provider_type": "builtin",
+            "provider_id": "time",
+            "provider_name": "time",
+            "tool_name": "localtime_to_timestamp",
+            "tool_label": "Timestamp",
+            "tool_configurations": {},
+            "tool_parameters": {
+                "localtime": {"type": "variable", "value": ["s", "name"]},
+                "timezone": {"type": "variable", "value": ["s", "zone"]},
+            },
+        }
+        root.graph = json.dumps(graph)
+    adapter = build_tool_stream(app, sqlite_session_factory)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_READ_ONLY_TOOLS", frozenset())
+    with (
+        _runner(sqlite_session_factory, adapter) as (_, port),
+        grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host,
+    ):
+        with pytest.raises(grpc.RpcError) as disabled:
+            rpc.ExecutionStateServiceStub(host).StartRun(
+                rt.StartRunRequest(run_id=str(uuid4()), identity=_identity()), metadata=_HEADERS, timeout=5
+            )
+        assert disabled.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+    monkeypatch.setattr(
+        dify_config, "APP_RUNTIME_READ_ONLY_TOOLS", frozenset({("builtin", "time", "localtime_to_timestamp")})
+    )
+    with _runner(sqlite_session_factory, adapter) as (channel, _):
+        request = _local(sqlite_session_factory, str(uuid4()), "placeholder").request()
+        request.inputs_json = b'{"name":"1970-01-01 00:01:00","zone":"UTC"}'
+        result = GrpcApplication(channel, key=_KEY, timeout=15).invoke(request)
+        assert result.status == "SUCCEEDED", result.error
+        assert json.loads(result.outputs_json) == {"answer": "60"}
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_hosted_text_tools(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed(sqlite_session_factory, chat=True)
+    calls: list[str] = []
+
+    def stream(run: Run, spec: TextTool, parameters: dict[str, str]) -> Iterator[str]:
+        assert run.end_user_id == _USER
+        calls.append(spec.provider_type)
+        yield "hello "
+        yield parameters["query"]
+
+    for kind in ("builtin", "plugin"):
+        with sqlite_session_factory.begin() as db:
+            root = db.get_one(Workflow, _REV)
+            graph = json.loads(root.graph)
+            graph["nodes"][2]["data"] = {
+                "type": "tool",
+                "title": "Echo",
+                "provider_type": kind,
+                "provider_id": "demo",
+                "provider_name": "demo",
+                "tool_name": "echo",
+                "tool_label": "Echo",
+                "tool_configurations": {},
+                "tool_parameters": {"query": {"type": "variable", "value": ["s", "name"]}},
+            }
+            root.graph = json.dumps(graph)
+        monkeypatch.setattr(dify_config, "APP_RUNTIME_READ_ONLY_TOOLS", frozenset({(kind, "demo", "echo")}))
+        with _runner(sqlite_session_factory, stream) as (channel, port):
+            application = GrpcApplication(channel, key=_KEY, timeout=15)
+            request = _local(sqlite_session_factory, str(uuid4()), "world").request()
+            result = application.invoke(request)
+            assert result.status == "SUCCEEDED", result.error
+            assert json.loads(result.outputs_json) == {"answer": "hello world"}
+            with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host:
+                state = rpc.ExecutionStateServiceStub(host)
+                compute = rpc.ToolAndComputeServiceStub(host)
+                run_id = str(uuid4())
+                state.StartRun(
+                    rt.StartRunRequest(run_id=run_id, identity=_identity(), inputs_json=request.inputs_json),
+                    metadata=_HEADERS,
+                    timeout=5,
+                )
+                call = rt.InvokeToolRequest(
+                    run_id=run_id,
+                    identity=_identity(),
+                    provider_type=kind,
+                    provider="demo",
+                    tool_name="echo",
+                    node_id="m",
+                    parameters_json=b'{"query":"world"}',
+                )
+                for field, value in (
+                    ("provider", "other"),
+                    ("tool_name", "other"),
+                    ("node_id", "s"),
+                    ("provider_type", "workflow"),
+                    ("parameters_json", b'{"query":"modified"}'),
+                ):
+                    forged = rt.InvokeToolRequest()
+                    forged.CopyFrom(call)
+                    setattr(forged, field, value)
+                    with pytest.raises(grpc.RpcError) as denied:
+                        list(compute.InvokeTool(forged, metadata=_HEADERS, timeout=5))
+                    assert denied.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+                state.FinishRun(
+                    rt.FinishRunRequest(run_id=run_id, identity=_identity(), status="SUCCEEDED"),
+                    metadata=_HEADERS,
+                    timeout=5,
+                )
+                with pytest.raises(grpc.RpcError) as closed:
+                    list(compute.InvokeTool(call, metadata=_HEADERS, timeout=5))
+                assert closed.value.code() == grpc.StatusCode.NOT_FOUND
+    assert calls == ["builtin", "plugin"]
+
+
+def _seed_tool(
+    sqlite_session_factory: sessionmaker[Session], *, document: bool, plugin: bool = False
+) -> tuple[str, str, str]:
+    """Pin an echo tool with overlapping parent and child node IDs, then change the provider version."""
+    _seed(sqlite_session_factory, chat=True)
+    child_app, child_id = str(uuid4()), str(uuid4())
+    with sqlite_session_factory.begin() as db:
+        root = db.get_one(Workflow, _REV)
+        if document:
+            graph = json.loads(root.graph)
+            graph["nodes"][0]["data"]["variables"] = [
+                {
+                    "type": "file",
+                    "variable": "name",
+                    "label": "Document",
+                    "required": True,
+                    "allowed_file_types": ["document"],
+                    "allowed_file_upload_methods": ["local_file"],
+                    "allowed_file_extensions": [".txt"],
+                }
+            ]
+            graph["nodes"][2]["data"] = {
+                "type": "document-extractor",
+                "title": "Read",
+                "variable_selector": ["s", "name"],
+            }
+            root.graph = json.dumps(graph)
+        if plugin:
+            graph = json.loads(root.graph)
+            graph["nodes"][2]["data"] = {
+                "type": "tool",
+                "title": "Echo",
+                "provider_type": "plugin",
+                "provider_id": "demo",
+                "provider_name": "demo",
+                "tool_name": "echo",
+                "tool_label": "Echo",
+                "tool_configurations": {},
+                "tool_parameters": {"query": {"type": "variable", "value": ["s", "name"]}},
+            }
+            root.graph = json.dumps(graph)
+        provider = WorkflowToolProvider(
+            tenant_id=_TENANT,
+            app_id=child_app,
+            user_id=root.created_by,
+            version="1",
+            name="echo",
+            label="Echo",
+            icon="{}",
+            description="Echo",
+            parameter_configuration=json.dumps([{"name": "name", "form": "llm", "description": "Name"}]),
+        )
+        provider_id = provider.id
+        db.add_all(
+            [
+                provider,
+                App(
+                    id=child_app,
+                    tenant_id=_TENANT,
+                    name="Echo",
+                    mode=AppMode.WORKFLOW,
+                    workflow_id=child_id,
+                    enable_api=False,
+                    enable_site=False,
+                ),
+                Workflow(
+                    id=child_id,
+                    tenant_id=_TENANT,
+                    app_id=child_app,
+                    type=WorkflowType.WORKFLOW,
+                    version="1",
+                    graph=root.graph,
+                    _features="{}",
+                    created_by=root.created_by,
+                ),
+            ]
+        )
+        db.flush()
+        graph = json.loads(root.graph)
+        # The parent Tool and child processing node intentionally share the same ID.
+        graph["nodes"].pop()
+        graph["nodes"].append(
+            {
+                "id": "m",
+                "data": {
+                    "type": "tool",
+                    "title": "Echo",
+                    "provider_type": "workflow",
+                    "provider_id": provider_id,
+                    "provider_name": "echo",
+                    "tool_name": "echo",
+                    "tool_label": "Echo",
+                    "tool_configurations": {},
+                    "tool_parameters": {"name": {"type": "variable", "value": ["s", "name"]}},
+                },
+            }
+        )
+        graph["nodes"][1]["data"]["outputs"][0]["value_selector"] = ["m", "answer"]
+        if plugin:
+            # Insert a second caller with the same node ID. Each frame renames its input.
+            intermediate = str(uuid4())
+            wrapper = WorkflowToolProvider(
+                tenant_id=_TENANT,
+                app_id=intermediate,
+                user_id=root.created_by,
+                version="1",
+                name="wrapper",
+                label="Wrapper",
+                icon="{}",
+                description="Wrapper",
+                parameter_configuration=json.dumps([{"name": "forwarded", "form": "llm", "description": "Text"}]),
+            )
+            graph["nodes"][0]["data"]["variables"][0]["variable"] = "forwarded"
+            graph["nodes"][2]["data"]["tool_parameters"]["name"]["value"] = ["s", "forwarded"]
+            db.add_all(
+                [
+                    wrapper,
+                    App(
+                        id=intermediate,
+                        tenant_id=_TENANT,
+                        name="Wrapper",
+                        mode=AppMode.WORKFLOW,
+                        enable_api=False,
+                        enable_site=False,
+                    ),
+                    Workflow(
+                        id=str(uuid4()),
+                        tenant_id=_TENANT,
+                        app_id=intermediate,
+                        type=WorkflowType.WORKFLOW,
+                        version="1",
+                        graph=json.dumps(graph),
+                        _features="{}",
+                        created_by=root.created_by,
+                    ),
+                ]
+            )
+            db.flush()
+            graph["nodes"][0]["data"]["variables"][0]["variable"] = "original"
+            graph["nodes"][2]["data"]["provider_id"] = wrapper.id
+            graph["nodes"][2]["data"]["tool_parameters"] = {
+                "forwarded": {"type": "variable", "value": ["s", "original"]}
+            }
+        root.graph = json.dumps(graph)
+        pin_workflow_tools(db, root, allowed=dify_config.APP_RUNTIME_READ_ONLY_TOOLS)
+        provider.version = "2"
+    return child_app, child_id, provider_id
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_pinned_plugin_binding(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_READ_ONLY_TOOLS", frozenset({("plugin", "demo", "echo")}))
+    child_app, _, provider_id = _seed_tool(sqlite_session_factory, document=False, plugin=True)
+    calls: list[tuple[str, str]] = []
+
+    def stream(run: Run, spec: TextTool, parameters: dict[str, str]) -> Iterator[str]:
+        assert run.revision.app_id == _APP
+        calls.append((spec.source_app_id, parameters["query"]))
+        yield "nested " + parameters["query"]
+
+    with (
+        _runner(sqlite_session_factory, stream) as (channel, port),
+        grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host,
+    ):
+        application = GrpcApplication(channel, key=_KEY, timeout=15)
+        request = _local(sqlite_session_factory, str(uuid4()), "placeholder").request()
+        request.inputs_json = b'{"original":"bound"}'
+        result = application.invoke(request)
+        assert result.status == "SUCCEEDED", result.error
+        assert json.loads(result.outputs_json) == {"answer": "nested bound"}
+        events = list(application.attach_event_stream(app.AttachStreamRequest(app_id=_APP, run_id=request.run_id)))
+        assert sum(e.WhichOneof("event") == "node_started" for e in events) == 3
+        state = rpc.ExecutionStateServiceStub(host)
+        compute = rpc.ToolAndComputeServiceStub(host)
+        run_id = str(uuid4())
+        state.StartRun(
+            rt.StartRunRequest(run_id=run_id, identity=_identity(), inputs_json=request.inputs_json),
+            metadata=_HEADERS,
+            timeout=5,
+        )
+        call = rt.InvokeToolRequest(
+            run_id=run_id,
+            identity=_identity(),
+            provider_type="plugin",
+            provider="demo",
+            tool_name="echo",
+            node_id="m",
+            parameters_json=b'{"query":"bound"}',
+        )
+        for path in ((), ("s",), ("m",), ("m", "m", "m"), (provider_id,)):
+            call.workflow_tool_path[:] = path
+            with pytest.raises(grpc.RpcError) as denied:
+                list(compute.InvokeTool(call, metadata=_HEADERS, timeout=5))
+            assert denied.value.code() in (grpc.StatusCode.NOT_FOUND, grpc.StatusCode.FAILED_PRECONDITION)
+        call.workflow_tool_path[:] = ["m", "m"]
+        call.parameters_json = b'{"query":"modified"}'
+        with pytest.raises(grpc.RpcError) as changed:
+            list(compute.InvokeTool(call, metadata=_HEADERS, timeout=5))
+        assert changed.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        with sqlite_session_factory.begin() as db:
+            db.delete(db.get_one(WorkflowToolProvider, provider_id))
+        call.parameters_json = b'{"query":"bound"}'
+        with pytest.raises(grpc.RpcError) as revoked:
+            list(compute.InvokeTool(call, metadata=_HEADERS, timeout=5))
+        assert revoked.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+    assert calls == [(child_app, "bound")]
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_pinned_tool_reads_only_bound_text_upload(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_UPLOADS_ENABLED", True)
+    _seed_tool(sqlite_session_factory, document=True)
+    text = "hello 世界"
+    reads: list[str] = []
+
+    def read(key: str) -> Iterator[bytes]:
+        reads.append(key)
+        yield text.encode()[:7]
+        yield text.encode()[7:]
+
+    monkeypatch.setattr(storage, "load_stream", read)
+    with sqlite_session_factory.begin() as db:
+        files = [
+            make_upload_file(
+                tenant_id=_TENANT, created_by=actor, created_by_role=CreatorUserRole.END_USER, size=len(text.encode())
+            )
+            for actor in (_USER, _USER, str(uuid4()))
+        ]
+        db.add_all(files)
+        allowed, other, foreign = [f.id for f in files]
+        oversized = make_upload_file(
+            tenant_id=_TENANT, created_by=_USER, created_by_role=CreatorUserRole.END_USER, size=(1 << 20) + 1
+        )
+        oversized_id = oversized.id
+        db.add(oversized)
+    with _runner(sqlite_session_factory) as (channel, port):
+        application = GrpcApplication(channel, key=_KEY, timeout=15)
+        request = _local(sqlite_session_factory, str(uuid4()), "placeholder").request()
+
+        def inputs(file_id: str) -> bytes:
+            return json.dumps(
+                {"name": {"type": "document", "transfer_method": "local_file", "upload_file_id": file_id}}
+            ).encode()
+
+        request.inputs_json = inputs(allowed)
+        result = application.invoke(request)
+        assert result.status == "SUCCEEDED", result.error
+        assert json.loads(result.outputs_json) == {"answer": text}
+        for rejected in (inputs(foreign), inputs(oversized_id), inputs(allowed).replace(b"local_file", b"remote_url")):
+            request.run_id = str(uuid4())
+            request.inputs_json = rejected
+            assert application.invoke(request).status == "FAILED"
+            with sqlite_session_factory() as db:
+                assert db.get(WorkflowRun, request.run_id) is None
+        with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host:
+            state = rpc.ExecutionStateServiceStub(host)
+            run_id = str(uuid4())
+            start = state.StartRun(
+                rt.StartRunRequest(run_id=run_id, identity=_identity(), inputs_json=inputs(allowed)),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            assert list(start.files.grants) == [rt.FileGrant(file_id=allowed, size_bytes=len(text.encode()))]
+            compute = rpc.ToolAndComputeServiceStub(host)
+            grants = compute.AuthorizeFiles(
+                rt.AuthorizeFilesRequest(
+                    run_id=run_id, identity=_identity(), workflow_tool_path=["m"], node_id="m", file_ids=[allowed]
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            assert grants == start.files
+            for path, node, file_id in [((), "m", allowed), (("m",), "s", allowed), (("m",), "m", other)]:
+                call = rt.ReadFileRequest(
+                    run_id=run_id, identity=_identity(), workflow_tool_path=path, node_id=node, file_id=file_id
+                )
+                with pytest.raises(grpc.RpcError) as denied:
+                    list(compute.ReadFileStream(call, metadata=_HEADERS, timeout=5))
+                assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+            state.FinishRun(
+                rt.FinishRunRequest(run_id=run_id, identity=_identity(), status="SUCCEEDED"),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            call = rt.ReadFileRequest(
+                run_id=run_id, identity=_identity(), workflow_tool_path=["m"], node_id="m", file_id=allowed
+            )
+            with pytest.raises(grpc.RpcError) as closed:
+                list(compute.ReadFileStream(call, metadata=_HEADERS, timeout=5))
+            assert closed.value.code() == grpc.StatusCode.NOT_FOUND
+    assert reads == ["uploads/file-1"]
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_pinned_tool_survives_republish_but_not_revocation(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
+    child_app, child_id, provider_id = _seed_tool(sqlite_session_factory, document=False)
+    with _runner(sqlite_session_factory) as (channel, port):
+        application = GrpcApplication(channel, key=_KEY, timeout=15)
+        with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host:
+            revisions = rpc.RevisionServiceStub(host)
+            raw = b"".join(
+                c.data
+                for c in revisions.FetchRevisionBundle(
+                    rt.FetchRevisionBundleRequest(
+                        tenant_id=_TENANT, app_id=_APP, revision_id=_REV, environment_id="default", generation=1
+                    ),
+                    metadata=_HEADERS,
+                    timeout=5,
+                )
+            )
+            assert b"completion_params" not in rt.RevisionBundle.FromString(raw).workflow_tools[provider_id].dsl
+            state = rpc.ExecutionStateServiceStub(host)
+            run_id = str(uuid4())
+            state.StartRun(rt.StartRunRequest(run_id=run_id, identity=_identity()), metadata=_HEADERS, timeout=5)
+            models = rpc.ModelServiceStub(host)
+            call = rt.InvokeModelRequest(
+                run_id=run_id,
+                identity=_identity(),
+                node_id="m",
+                model=rt.ModelRef(provider="test", model="demo", model_type="llm"),
+                input_json=b'[{"role":"user","content":"nested"}]',
+            )
+            invalid_paths: list[list[str]] = [[], ["s"], [provider_id], ["m", "m"]]
+            for path in invalid_paths:
+                call.workflow_tool_path[:] = path
+                with pytest.raises(grpc.RpcError) as denied:
+                    list(models.InvokeModelStream(call, metadata=_HEADERS, timeout=5))
+                assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+            call.workflow_tool_path[:] = ["m"]
+            _check_child_batch(state, run_id, child_id)
+            assert [
+                json.loads(c.delta_json)["text"] for c in models.InvokeModelStream(call, metadata=_HEADERS, timeout=5)
+            ] == ["Hello ", "nested"]
+            # Completion parameters never enter the bundle, but changing them
+            # must still invalidate the pinned source for an already active run.
+            with sqlite_session_factory.begin() as db:
+                child = db.get_one(Workflow, child_id)
+                original = child.graph
+                changed = json.loads(original)
+                changed["nodes"][2]["data"]["model"]["completion_params"]["temperature"] = 0.9
+                child.graph = json.dumps(changed)
+            with pytest.raises(grpc.RpcError) as mutated:
+                list(models.InvokeModelStream(call, metadata=_HEADERS, timeout=5))
+            assert mutated.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            with sqlite_session_factory.begin() as db:
+                db.get_one(Workflow, child_id).graph = original
+            state.FinishRun(
+                rt.FinishRunRequest(run_id=run_id, identity=_identity(), status="SUCCEEDED"),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            with pytest.raises(grpc.RpcError) as closed:
+                list(models.InvokeModelStream(call, metadata=_HEADERS, timeout=5))
+            assert closed.value.code() == grpc.StatusCode.NOT_FOUND
+        for name in ("first", "cached"):
+            request = _local(sqlite_session_factory, str(uuid4()), name).request()
+            result = application.invoke(request)
+            assert result.status == "SUCCEEDED", result.error
+            assert json.loads(result.outputs_json) == {"answer": "Hello " + name}
+            events = list(application.attach_event_stream(app.AttachStreamRequest(app_id=_APP, run_id=request.run_id)))
+            assert not any(event.WhichOneof("event") == "text_chunk" for event in events)
+            assert sum(event.WhichOneof("event") == "node_started" for event in events) == 3
+            with sqlite_session_factory() as db:
+                rows = db.scalars(
+                    select(WorkflowNodeExecutionModel)
+                    .where(WorkflowNodeExecutionModel.workflow_run_id == request.run_id)
+                    .order_by(WorkflowNodeExecutionModel.index)
+                ).all()
+                assert [row.node_id for row in rows] == ["s", "m", "s", "m", "e", "e"]
+                assert db.get_one(WorkflowRun, request.run_id).total_steps == 6
+                for child_row in rows[2:5]:
+                    assert child_row.triggered_from == WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL
+                    assert (child_row.app_id, child_row.workflow_id) == (child_app, child_id)
+                    assert child_row.triggered_from_workflow_id == _REV
+                    assert child_row.triggered_from_node_execution_id == rows[1].node_execution_id
+                    assert child_row.inputs is None
+                    assert child_row.outputs is None
+            with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host:
+                identity = _identity()
+                identity.scope.generation = request.generation
+                page = rpc.ExecutionStateServiceStub(host).LoadNodeExecutions(
+                    rt.LoadNodeExecutionsRequest(run_id=request.run_id, identity=identity, page_token="2", page_size=3),
+                    metadata=_HEADERS,
+                    timeout=5,
+                )
+                assert [node.source_workflow_id for node in page.executions] == [child_id] * 3
+                assert page.next_page_token == "5"
+                assert len({node.workflow_tool_invocation_id for node in page.executions}) == 1
+        with sqlite_session_factory.begin() as db:
+            db.delete(db.get_one(WorkflowToolProvider, provider_id))
+        request = _local(sqlite_session_factory, str(uuid4()), "revoked").request()
+        assert application.invoke(request).status == "FAILED"
+        with sqlite_session_factory() as db:
+            assert db.get(WorkflowRun, request.run_id) is None
+
+
+def _check_child_batch(state: rpc.ExecutionStateServiceStub, run_id: str, child_id: str) -> None:
+    """Exercise atomic rejection, out-of-order delivery, retries and conflicting siblings on an active root."""
+    parent = rt.NodeExecution(execution_id="outer", node_id="m", index=1, status="succeeded")
+    nested = rt.NodeExecution(
+        execution_id="inner",
+        node_id="m",
+        index=2,
+        status="succeeded",
+        parent_execution_id="outer",
+        workflow_tool_invocation_id="call",
+        source_workflow_id=str(uuid4()),
+    )
+    batch = rt.BatchSaveNodeExecutionsRequest(run_id=run_id, identity=_identity(), executions=[nested, parent])
+    with pytest.raises(grpc.RpcError) as wrong_source:
+        state.BatchSaveNodeExecutions(batch, metadata=_HEADERS, timeout=5)
+    assert wrong_source.value.code() == grpc.StatusCode.NOT_FOUND
+    page_request = rt.LoadNodeExecutionsRequest(run_id=run_id, identity=_identity())
+    assert not state.LoadNodeExecutions(page_request, metadata=_HEADERS, timeout=5).executions
+    batch.executions[0].source_workflow_id = child_id
+    state.BatchSaveNodeExecutions(batch, metadata=_HEADERS, timeout=5)
+    state.BatchSaveNodeExecutions(batch, metadata=_HEADERS, timeout=5)
+    assert list(state.LoadNodeExecutions(page_request, metadata=_HEADERS, timeout=5).executions) == [
+        parent,
+        batch.executions[0],
+    ]
+    nested.source_workflow_id = child_id
+    nested.execution_id = "sibling"
+    nested.index = 3
+    nested.workflow_tool_invocation_id = "different"
+    with pytest.raises(grpc.RpcError) as wrong_invocation:
+        state.SaveNodeExecution(
+            rt.SaveNodeExecutionRequest(run_id=run_id, identity=_identity(), execution=nested),
+            metadata=_HEADERS,
+            timeout=5,
+        )
+    assert wrong_invocation.value.code() == grpc.StatusCode.ALREADY_EXISTS

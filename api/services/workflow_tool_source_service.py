@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from dify_runner_core.workflow_tool_sources import discover_sources
 from pydantic import BaseModel, ConfigDict
 
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -73,7 +74,6 @@ class WorkflowToolSourceService:
         """
         sources: dict[str, WorkflowToolSource] = {}
         tools: dict[str, WorkflowTool] = {}
-        pending = [graph_config]
         for tool in suspended_tools:
             source = self._repository.get_source(
                 tenant_id=tenant_id,
@@ -84,7 +84,6 @@ class WorkflowToolSourceService:
             if source is None:
                 raise ValueError("Workflow Tool source was not found")
             sources[source.workflow_id] = source
-            pending.append(source.graph_config)
 
         if snapshot is not None:
             for provider_id, definition in snapshot.tools.items():
@@ -97,7 +96,6 @@ class WorkflowToolSourceService:
                 if source is None:
                     raise ValueError("Workflow Tool source was not found")
                 sources[source.workflow_id] = source
-                pending.append(source.graph_config)
                 tools[provider_id] = WorkflowTool(
                     workflow_app_id=source.app_id,
                     workflow_id=source.workflow_id,
@@ -110,28 +108,16 @@ class WorkflowToolSourceService:
                     label=definition.label,
                 )
 
-        visited: set[str] = set()
-        while pending:
-            provider_ids: set[str] = set()
-            for graph in pending:
-                for node in graph.get("nodes", []):
-                    data = node.get("data", {})
-                    if not allow_human_input and data.get("type") == "human-input":
-                        raise ValueError("Human Input nodes are not supported in this execution context.")
-                    if data.get("type") == "tool" and data.get("provider_type") == "workflow":
-                        provider_id = data.get("provider_id")
-                        if isinstance(provider_id, str) and provider_id not in visited:
-                            provider_ids.add(provider_id)
-            # A present snapshot is authoritative, including an empty registry.
-            # Never resolve mutable provider records after a durable pause.
-            if snapshot is not None or not provider_ids:
-                break
-            visited.update(provider_ids)
-            pending = []
-            for source in self._repository.get_by_provider_ids(tenant_id=tenant_id, provider_ids=tuple(provider_ids)):
-                if source.tool is not None:
-                    tools[source.tool.workflow_as_tool_id] = source.tool
-                if source.workflow_id not in sources:
-                    pending.append(source.graph_config)
-                sources[source.workflow_id] = source
+        # A saved snapshot never grants access to mutable provider lookups.
+        for source in discover_sources(
+            graph_config,
+            pinned=tuple(sources.values()),
+            resolve=None
+            if snapshot is not None
+            else lambda ids: self._repository.get_by_provider_ids(tenant_id=tenant_id, provider_ids=ids),
+            allow_human_input=allow_human_input,
+        ):
+            if source.tool is not None:
+                tools[source.tool.workflow_as_tool_id] = source.tool
+            sources[source.workflow_id] = source
         return MaterializedWorkflowTools(sources=sources, tools=tools)

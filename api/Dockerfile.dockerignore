@@ -7,6 +7,16 @@
 !dify-agent/README.md
 !dify-agent/src/
 !dify-agent/src/**
+!dify-app-proto/
+!dify-app-proto/python/
+!dify-app-proto/python/pyproject.toml
+!dify-app-proto/python/src/
+!dify-app-proto/python/src/**
+!dify-runner/
+!dify-runner/python/
+!dify-runner/python/pyproject.toml
+!dify-runner/python/src/
+!dify-runner/python/src/**
 !skills/
 !skills/difyctl/
 !skills/difyctl/**

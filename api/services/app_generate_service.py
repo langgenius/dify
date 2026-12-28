@@ -19,13 +19,16 @@ from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
+from core.app_runner.local import CeleryStarter, workflow_request
 from core.db import session_factory
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
+from models.enums import EndUserType
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
 from services.app_definition_query_service import require_service_api_end_user_workflow_access
+from services.app_runner import generate_workflow
 from services.consumer_service import CONSUMER_APP_MODES
 from services.end_user_connection_execution_adapters import (
     prepare_installed_connection_execution,
@@ -475,10 +478,34 @@ class AppGenerateService:
                     )
                     payload_json = payload.model_dump_json()
 
-                    def on_subscribe():
+                    def enqueue() -> None:
                         workflow_based_app_execution_task.delay(payload_json)
 
-                    on_subscribe = self._build_streaming_task_on_subscribe(on_subscribe)
+                    if (
+                        invoke_from == InvokeFrom.SERVICE_API
+                        and isinstance(user, EndUser)
+                        and user.type == EndUserType.SERVICE_API
+                        and workflow.version != Workflow.VERSION_DRAFT
+                        and connection_context is None
+                        and not args.get("files")
+                    ):
+                        request = workflow_request(
+                            app=app_model,
+                            workflow=workflow,
+                            user=user,
+                            args=args,
+                            run_id=payload.workflow_run_id,
+                            root_node_id=root_node_id,
+                            call_depth=0,
+                        )
+                        starter = CeleryStarter(request, enqueue)
+
+                        def start() -> None:
+                            starter.start(request)
+
+                        on_subscribe = self._build_streaming_task_on_subscribe(start)
+                    else:
+                        on_subscribe = self._build_streaming_task_on_subscribe(enqueue)
                     return rate_limit.generate(
                         WorkflowAppGenerator.convert_to_event_stream(
                             MessageBasedAppGenerator.retrieve_events(
@@ -499,15 +526,15 @@ class AppGenerateService:
                 _release_session_connection(session)
                 return rate_limit.generate(
                     WorkflowAppGenerator.convert_to_event_stream(
-                        WorkflowAppGenerator(
-                            execution_driver=WorkflowRunAgg.run,
-                            knowledge_retrieval=self._knowledge_retrieval,
-                        ).generate(
+                        generate_workflow(
+                            WorkflowAppGenerator(
+                                execution_driver=WorkflowRunAgg.run,
+                                knowledge_retrieval=self._knowledge_retrieval,
+                            ),
                             app_model=app_model,
                             workflow=workflow,
                             connection_context=connection_context,
                             user=user,
-                            execution_identity=build_workflow_execution_identity(user),
                             args=args,
                             invoke_from=invoke_from,
                             streaming=False,

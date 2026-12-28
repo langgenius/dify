@@ -1557,6 +1557,8 @@ dependencies = [
     { name = "defusedxml" },
     { name = "deprecated" },
     { name = "dify-agent" },
+    { name = "dify-app-proto" },
+    { name = "dify-runner-core" },
     { name = "dify-trace-sdk" },
     { name = "email-validator" },
     { name = "fastopenapi", extra = ["flask"] },
@@ -1939,6 +1941,8 @@ requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1,<1.0.0" },
     { name = "deprecated", specifier = ">=1.3.1,<2.0.0" },
     { name = "dify-agent", editable = "../dify-agent" },
+    { name = "dify-app-proto", editable = "../dify-app-proto/python" },
+    { name = "dify-runner-core", editable = "../dify-runner/python" },
     { name = "dify-trace-sdk", editable = "providers/trace/trace-sdk" },
     { name = "email-validator", specifier = ">=2.3.0,<3.0.0" },
     { name = "fastopenapi", extras = ["flask"], specifier = "==0.7.0" },
@@ -2207,6 +2211,40 @@ vdb-vastbase = [{ name = "dify-vdb-vastbase", editable = "providers/vdb/vdb-vast
 vdb-vikingdb = [{ name = "dify-vdb-vikingdb", editable = "providers/vdb/vdb-vikingdb" }]
 vdb-weaviate = [{ name = "dify-vdb-weaviate", editable = "providers/vdb/vdb-weaviate" }]
 vdb-xinference = [{ name = "xinference-client", specifier = ">=2.7.0,<3.0.0" }]
+
+[[package]]
+name = "dify-app-proto"
+version = "0.1.0"
+source = { editable = "../dify-app-proto/python" }
+dependencies = [
+    { name = "grpcio" },
+    { name = "protobuf" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "grpcio", specifier = ">=1.71,<2" },
+    { name = "protobuf", specifier = ">=5.29,<7" },
+]
+
+[[package]]
+name = "dify-runner-core"
+version = "0.1.0"
+source = { editable = "../dify-runner/python" }
+dependencies = [
+    { name = "dify-app-proto" },
+    { name = "graphon" },
+    { name = "pydantic" },
+    { name = "typing-extensions" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "dify-app-proto", editable = "../dify-app-proto/python" },
+    { name = "graphon", specifier = "==0.10.0" },
+    { name = "pydantic", specifier = ">=2" },
+    { name = "typing-extensions", specifier = ">=4.15" },
+]
 
 [[package]]
 name = "dify-trace-aliyun"

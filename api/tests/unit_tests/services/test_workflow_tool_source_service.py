@@ -5,7 +5,31 @@ import pytest
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from enums import WorkflowKind
 from repositories.workflow_tool_source_repository import SQLAlchemyWorkflowToolSourceRepository
-from services.workflow_tool_source_service import WorkflowToolSourceService
+from services.workflow_tool_source_service import WorkflowToolSnapshot, WorkflowToolSourceService
+
+
+def test_cycle_is_bounded_and_empty_snapshot_never_reloads_providers() -> None:
+    def graph(provider: str) -> dict[str, object]:
+        return {"nodes": [{"data": {"type": "tool", "provider_type": "workflow", "provider_id": provider}}]}
+
+    repository = create_autospec(SQLAlchemyWorkflowToolSourceRepository, instance=True)
+    sources = {
+        name: WorkflowToolSource(
+            app_id=f"app-{name}",
+            workflow_id=name,
+            graph_config=graph(child),
+            features_dict={},
+            environment_variables=(),
+            workflow_kind=WorkflowKind.STANDARD,
+        )
+        for name, child in (("b", "c"), ("c", "b"))
+    }
+    repository.get_by_provider_ids.side_effect = [[sources["b"]], [sources["c"]]]
+    service = WorkflowToolSourceService(repository)
+    assert service.load(tenant_id="tenant", graph_config=graph("b")).sources == sources
+    restored = service.load(tenant_id="tenant", graph_config=graph("b"), snapshot=WorkflowToolSnapshot(tools={}))
+    assert restored.sources == {}
+    assert repository.get_by_provider_ids.call_count == 2
 
 
 @pytest.mark.parametrize("version", ["1", "2"])
