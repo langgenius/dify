@@ -142,40 +142,21 @@ window fails (`IndexError` locally, `OUT_OF_RANGE` remotely). The local
 publisher must be running or finished before attaching. Its cursor is
 segment-local and does not survive a Celery process change or resume.
 
-### Pause, resume and stop guarantees
+### Workflow lifecycle guarantees
 
-These rules apply when the endpoint supports the operation. They do not
-enable remote resume or state snapshots on the current standalone runner.
-
-- **Pause identity.** The host supplies `PauseRunResponse.pause_id` in
-  `ResumeRunRequest.pause_id`. It identifies a persisted pause that may
-  cover multiple forms. Remote runners must forward this ID unchanged in
-  `LoadResumeRequest.pause_id`. A missing ID fails with `INVALID_ARGUMENT`.
-- **Resume claim.** Before returning the saved context, `LoadResumeContext`
-  must atomically claim the matching pause for one worker. The authorized
-  run must still be paused with no stop request. A stopped run or a stale,
-  cancelled or already claimed pause fails with `FAILED_PRECONDITION`.
-  Never select the latest pause on a retry. Celery claims the pause locally
-  before creating `ClaimedWorkflow`, so local resume requests omit `pause_id`.
-- **Graph restoration.** Restore the original graph from the immutable
-  revision identified by `ResumeContext.revision_id` or from
-  `ResumeContext.checkpoint`. For inline DSL, the checkpoint must contain
-  the graph or a reference to an immutable snapshot. If the original graph is
-  unavailable, fail recovery. Never use the live draft.
-- **Stop.** `StopResponse.accepted` acknowledges a cancellation request.
-  The run may still be `STOPPING`. Check run status for completion.
-  Once the host commits `STOPPED`, late `FinishRun` or `PauseRun` callbacks
-  must preserve that state and resume must fail.
-- **Reattachment.** For `include_state_snapshot`, reconstruct current state
-  using form status verified by the host. Reject unsupported modes
-  explicitly. Historical cursor replay alone cannot supply a snapshot.
-  The runner must include only `WAITING` forms in pending input
-  events, pause reasons and the corresponding paused nodes. If all forms
-  were submitted and no other reason remains, omit the stale pause and
-  continue with live events. This applies even while resume is queued.
-  A pause ends the stream unless `continue_on_pause` is set. Both current
-  replay adapters reject these flags (`NotImplementedError` locally,
-  `UNIMPLEMENTED` remotely) instead of substituting historical events.
+- **Resume.** Remote `ResumeRun` and `LoadResumeContext` must use the same
+  `pause_id` returned by `PauseRun`, including on retries. A missing ID
+  returns `INVALID_ARGUMENT`. `LoadResumeContext` must atomically claim
+  the current pause at most once. Return `FAILED_PRECONDITION` for stale
+  or claimed pauses, runs outside `PAUSED`, or pending stop requests.
+- **Graph.** Resume with the run's original graph, including for inline DSL.
+  Fail if it is unavailable. Never fall back to the current draft.
+- **Stop.** `StopResponse.accepted` acknowledges the request. Once `STOPPED`,
+  a run cannot resume or change state through late `FinishRun` or `PauseRun` calls.
+- **Reattachment.** `include_state_snapshot` must reflect current state.
+  Show only `WAITING` forms as pending. Omit pauses with no remaining
+  reason and continue streaming. A pause closes the stream unless
+  `continue_on_pause` is set. Reject unsupported modes explicitly.
 
 ## Application events
 
