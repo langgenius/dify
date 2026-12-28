@@ -72,18 +72,18 @@ def load_keyword_table(
         return None
 
 
-def load_dataset_keyword_table(
+def read_dataset_keyword_table_location(
     dataset: Dataset,
     *,
-    storage: _KeywordStorage,
     session: Session,
     current: bool = False,
-) -> dict[str, Any] | None:
-    """Resolve a dataset's keyword payload from the caller's transaction.
+) -> tuple[str, str | None] | None:
+    """Resolve a dataset's keyword payload location from the caller's transaction.
 
     A current read takes shared database locks and refreshes an existing ORM
     identity. It therefore observes a writer that committed after an earlier
-    MySQL repeatable-read snapshot while preserving concurrent readers.
+    MySQL repeatable-read snapshot while preserving concurrent readers. No
+    object-storage I/O happens while the caller's transaction is open.
     """
 
     if current:
@@ -99,14 +99,40 @@ def load_dataset_keyword_table(
     row = get_dataset_keyword_table(dataset, session=session, current=current, shared=current)
     if row is None:
         return None
+    return row.data_source_type, row.keyword_table
+
+
+def load_dataset_keyword_table_payload(
+    dataset: Dataset,
+    *,
+    storage: _KeywordStorage,
+    location: tuple[str, str | None],
+    decode_sets: bool = False,
+) -> dict[str, Any] | None:
+    """Load a keyword payload after the metadata transaction has closed."""
+    storage_type, data = location
     return load_keyword_table(
         storage=storage,
         tenant_id=dataset.tenant_id,
         dataset_id=dataset.id,
-        storage_type=row.data_source_type,
-        data=row.keyword_table,
-        decode_sets=False,
+        storage_type=storage_type,
+        data=data,
+        decode_sets=decode_sets,
     )
+
+
+def load_dataset_keyword_table(
+    dataset: Dataset,
+    *,
+    storage: _KeywordStorage,
+    session: Session,
+    current: bool = False,
+) -> dict[str, Any] | None:
+    """Resolve a dataset's keyword payload from the caller's transaction."""
+    location = read_dataset_keyword_table_location(dataset, session=session, current=current)
+    if location is None:
+        return None
+    return load_dataset_keyword_table_payload(dataset, storage=storage, location=location)
 
 
 def lock_keyword_table_state(

@@ -56,6 +56,9 @@ class SQLAlchemyInnerKnowledgeRetrievalScope:
 class DatasetCandidateRetriever(InternalDatasetCandidateRetriever):
     """Adapt the existing provider retrieval implementation to the candidate boundary."""
 
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = session_factory
+
     def retrieve(
         self,
         *,
@@ -83,6 +86,7 @@ class DatasetCandidateRetriever(InternalDatasetCandidateRetriever):
             document_ids_filter=document_ids_filter,
             allowed_document_ids_filter=allowed_document_ids_filter,
             attachment_ids=attachment_ids,
+            session_factory=self._session_factory,
         )
 
 

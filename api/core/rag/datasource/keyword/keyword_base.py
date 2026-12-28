@@ -37,6 +37,16 @@ class BaseKeyword(ABC):
     def search(self, query: str, *, session: Session, **kwargs: Any) -> list[Document]:
         raise NotImplementedError
 
+    def search_with_keyword_table_payload(
+        self,
+        query: str,
+        *,
+        session: Session,
+        keyword_table_payload: dict[str, Any] | None,
+        **kwargs: Any,
+    ) -> list[Document]:
+        raise NotImplementedError
+
     def _filter_duplicate_texts(self, texts: list[Document], *, session: Session) -> list[Document]:
         for text in texts.copy():
             if text.metadata is None:

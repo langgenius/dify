@@ -182,10 +182,27 @@ class Jieba(BaseKeyword):
         The keyword table is the last committed one; searches do not wait for the
         dataset's keyword writer lock and run concurrently with each other.
         """
-        keyword_table = None
         keyword_table_dict = self._load_current_keyword_table(session)
-        if keyword_table_dict:
-            data: Any = keyword_table_dict["__data__"]
+        return self.search_with_keyword_table_payload(
+            query,
+            session=session,
+            keyword_table_payload=keyword_table_dict,
+            **kwargs,
+        )
+
+    @override
+    def search_with_keyword_table_payload(
+        self,
+        query: str,
+        *,
+        session: Session,
+        keyword_table_payload: dict[str, Any] | None,
+        **kwargs: Any,
+    ) -> list[Document]:
+        """Return ranked matches using a keyword payload loaded outside the session."""
+        keyword_table = None
+        if keyword_table_payload:
+            data: Any = keyword_table_payload["__data__"]
             keyword_table = dict(data["table"])
 
         k = kwargs.get("top_k", 4)

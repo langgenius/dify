@@ -94,7 +94,7 @@ def inner_api_app(
         retrieval=KnowledgeRetrievalApplicationService(
             repository=retrieval_repository,
             candidate_search=CandidateSearch(
-                internal_retrieval=DatasetCandidateRetriever(),
+                internal_retrieval=DatasetCandidateRetriever(session_factory=sqlite_session_factory),
                 external_retrieval=external_retrieval,
                 reranker=DataPostProcessorReranker(session_factory=sqlite_session_factory),
             ),

@@ -47,6 +47,21 @@ class Keyword:
     def search(self, query: str, *, session: Session, **kwargs: Any) -> list[Document]:
         return self._keyword_processor.search(query, session=session, **kwargs)
 
+    def search_with_keyword_table_payload(
+        self,
+        query: str,
+        *,
+        session: Session,
+        keyword_table_payload: dict[str, Any] | None,
+        **kwargs: Any,
+    ) -> list[Document]:
+        return self._keyword_processor.search_with_keyword_table_payload(
+            query,
+            session=session,
+            keyword_table_payload=keyword_table_payload,
+            **kwargs,
+        )
+
     def __getattr__(self, name):
         if self._keyword_processor is not None:
             method = getattr(self._keyword_processor, name)

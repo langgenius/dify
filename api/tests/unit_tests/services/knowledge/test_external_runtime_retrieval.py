@@ -186,7 +186,7 @@ def test_runtime_retrieval_missing_fields_map_and_rank_safely(
     )
     assert dataset is not None
     search = CandidateSearch(
-        internal_retrieval=DatasetCandidateRetriever(),
+        internal_retrieval=DatasetCandidateRetriever(session_factory=sqlite_session_factory),
         external_retrieval=ExternalDatasetRetrievalService(
             repository=SQLAlchemyExternalKnowledgeRepository(session_factory=sqlite_session_factory),
             gateway=ExternalKnowledgeGateway(),

@@ -206,7 +206,7 @@ def build_knowledge_services(
     retrieval = KnowledgeRetrievalApplicationService(
         repository=retrieval_repository,
         candidate_search=CandidateSearch(
-            internal_retrieval=DatasetCandidateRetriever(),
+            internal_retrieval=DatasetCandidateRetriever(session_factory=database_client),
             external_retrieval=external_retrieval,
             reranker=DataPostProcessorReranker(session_factory=database_client),
         ),
