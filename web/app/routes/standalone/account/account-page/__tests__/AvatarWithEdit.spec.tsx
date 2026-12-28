@@ -193,7 +193,8 @@ describe('AvatarWithEdit', () => {
     await user.click(confirm)
 
     await waitFor(() => expect(mockedCreateCroppedAvatarImage).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('Could not create a blob'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create a blob')
+    expect(mocks.toastError).not.toHaveBeenCalled()
     expect(mockedImageUpload).not.toHaveBeenCalled()
     // A failed crop must not leave the confirm button in its loading state, or the
     // picker can never be retried without closing and reopening it.
@@ -201,6 +202,13 @@ describe('AvatarWithEdit', () => {
 
     await user.click(confirm)
     await waitFor(() => expect(mockedCreateCroppedAvatarImage).toHaveBeenCalledTimes(2))
+
+    // Picking another image clears the failure reported for the previous one.
+    await user.upload(
+      screen.getByTestId('image-drop').querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['another-avatar'], 'avatar.jpg', { type: 'image/jpeg' }),
+    )
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
 
   it('updates an animated avatar through the account profile endpoint', async () => {
