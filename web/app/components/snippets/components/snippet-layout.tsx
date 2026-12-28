@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { SnippetDetail, SnippetSection } from '@/models/snippet'
 import { useTranslation } from 'react-i18next'
@@ -13,7 +11,7 @@ type SnippetLayoutProps = {
 }
 
 const SnippetLayout = ({ children, snippet }: SnippetLayoutProps) => {
-  const { t } = useTranslation('snippet')
+  const { t } = useTranslation(['snippet'])
 
   useDocumentTitle(snippet?.name || t(($) => $.typeLabel))
 

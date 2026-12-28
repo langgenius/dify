@@ -1,4 +1,6 @@
-import { toDeploymentVersion } from '../version'
+// @vitest-environment node
+
+import { toDeploymentVersion } from '../utils/version'
 
 describe('toDeploymentVersion', () => {
   it('maps workflow metadata into the shared deployment version shape', () => {

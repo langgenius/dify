@@ -29,6 +29,7 @@ from dify_agent.agent_stub.protocol.agent_stub import (
     AgentStubFileUploadResponse,
 )
 from dify_agent.agent_stub.server.tokens.agent_stub import AgentStubPrincipal
+from dify_agent.layers.agent_files import file_authority_fields
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 
 
@@ -103,7 +104,8 @@ class DifyApiAgentStubFileRequestHandler:
 
     The upload path calls ``/inner/api/agent/files/upload-request`` and injects the
     authenticated execution context's ``tenant_id``, ``user_id``, ``user_from``, and optional
-    ``conversation_id`` along with the requested filename and mimetype. The download path calls
+    ``conversation_id`` along with the requested filename, mimetype, and configured upload-size
+    limit. The download path calls
     ``/inner/api/agent/files/download-request`` and injects ``tenant_id``,
     ``user_id``, ``user_from``, and ``invoke_from`` plus the validated public
     file mapping.
@@ -119,6 +121,7 @@ class DifyApiAgentStubFileRequestHandler:
     inner_api_url: str
     inner_api_key: str
     sandbox_files_base_url: str
+    max_upload_size_bytes: int
     timeout: httpx.Timeout | float = 30.0
 
     async def create_upload_request(
@@ -147,6 +150,8 @@ class DifyApiAgentStubFileRequestHandler:
             "filename": request.filename,
             "mimetype": request.mimetype,
             "conversation_id": execution_context.conversation_id,
+            "max_size": self.max_upload_size_bytes,
+            **file_authority_fields(execution_context),
         }
         data = await self._post_inner_api("/inner/api/agent/files/upload-request", payload)
         upload_uri = data.get("upload_uri")
@@ -184,6 +189,7 @@ class DifyApiAgentStubFileRequestHandler:
             "user_from": execution_context.user_from,
             "invoke_from": execution_context.invoke_from,
             "file": file_mapping.model_dump(mode="json", exclude_none=True),
+            **file_authority_fields(execution_context),
         }
         payload["for_frontend"] = request.for_frontend
         data = await self._post_inner_api("/inner/api/agent/files/download-request", payload)

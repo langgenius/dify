@@ -2,11 +2,13 @@ import type { WorkflowStartedResponse } from '@/types/workflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
 
 export const useWorkflowStarted = () => {
   const store = useStoreApi()
+  const collaborativeWorkflow = useCollaborativeWorkflow()
   const workflowStore = useWorkflowStore()
 
   const handleWorkflowStarted = useCallback(
@@ -14,10 +16,10 @@ export const useWorkflowStarted = () => {
       const { task_id, data } = params
       const { workflowRunningData, setWorkflowRunningData, setIterParallelLogMap } =
         workflowStore.getState()
-      const { getNodes, setNodes, edges, setEdges } = store.getState()
+      const { getNodes, edges } = store.getState()
       if (workflowRunningData?.result?.status === WorkflowRunningStatus.Paused) {
         setWorkflowRunningData(
-          produce(workflowRunningData!, (draft) => {
+          produce(workflowRunningData, (draft) => {
             draft.result = {
               ...draft.result,
               status: WorkflowRunningStatus.Running,
@@ -34,6 +36,8 @@ export const useWorkflowStarted = () => {
             ...draft?.result,
             ...data,
             status: WorkflowRunningStatus.Running,
+            external_wait: false,
+            human_input_wait: false,
           }
           draft.resultText = ''
           draft.resultTextSelectorKey = undefined
@@ -46,7 +50,7 @@ export const useWorkflowStarted = () => {
           node.data._runningBranchId = undefined
         })
       })
-      setNodes(newNodes)
+      collaborativeWorkflow.setNodes(newNodes, false)
       const newEdges = produce(edges, (draft) => {
         draft.forEach((edge) => {
           edge.data = {
@@ -57,9 +61,9 @@ export const useWorkflowStarted = () => {
           }
         })
       })
-      setEdges(newEdges)
+      collaborativeWorkflow.setEdges(newEdges, false)
     },
-    [workflowStore, store],
+    [collaborativeWorkflow, workflowStore, store],
   )
 
   return {

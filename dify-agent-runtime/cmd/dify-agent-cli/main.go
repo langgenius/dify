@@ -1,6 +1,6 @@
 // dify-agent-cli is the Go replacement for the Python dify-agent CLI.
 // It communicates with the Agent Stub server via HTTP to provide
-// connect, file, drive, and config operations inside the sandbox container.
+// connect, file, and config operations inside the sandbox container.
 package main
 
 import (
@@ -15,11 +15,15 @@ import (
 // knownRootCommands mirrors the Python CLI's _KNOWN_ROOT_COMMANDS. Anything else
 // on the command line is treated as argv forwarded to an implicit connect.
 var knownRootCommands = map[string]struct{}{
-	"config":  {},
-	"connect": {},
-	"drive":   {},
-	"file":    {},
+	"config":    {},
+	"connect":   {},
+	"difyctl":   {},
+	"file":      {},
+	"knowledge": {},
 }
+
+// runDifyctl is replaced in tests to verify verbatim arg forwarding.
+var runDifyctl = agentcli.RunDifyctl
 
 func main() {
 	if err := runCLI(os.Args[1:]); err != nil {
@@ -32,10 +36,16 @@ func main() {
 
 func runCLI(args []string) error {
 	// Hidden developer intercept: emit the JSON help snapshot from the cobra
-	// tree. Not registered as a cobra command, so the visible command surface
-	// stays identical to the Python CLI. See dumphelp.go.
+	// tree. It is not registered as a cobra command, so developer-only help
+	// generation stays out of the visible CLI. See dumphelp.go.
 	if len(args) == 1 && args[0] == "__dump-cli-help" {
 		return dumpCLIHelp(os.Stdout)
+	}
+
+	// `difyctl` forwards all arguments verbatim (including `--help` and `--json`)
+	// to the bundled difyctl binary over the reverse tunnel.
+	if len(args) > 0 && args[0] == "difyctl" {
+		return runDifyctl(args[1:])
 	}
 
 	// `connect` forwards its argv verbatim, so bypass flag parsing unless the
@@ -75,11 +85,25 @@ func newRootCommand() *cobra.Command {
 	root.SetHelpCommand(&cobra.Command{Hidden: true})
 	root.AddCommand(
 		newConnectCommand(),
+		newDifyctlCommand(),
 		newFileCommand(),
-		newDriveCommand(),
 		newConfigCommand(),
+		newKnowledgeCommand(),
 	)
 	return root
+}
+
+func newDifyctlCommand() *cobra.Command {
+	// difyctl is intercepted in runCLI so all flags (including --help and --json)
+	// pass through verbatim to the bundled difyctl binary; this definition
+	// exposes the subcommand in root help and __dump-cli-help.
+	return &cobra.Command{
+		Use:   "difyctl [ARGS]...",
+		Short: "Run the Dify CLI (difyctl) against Dify OpenAPI through the reverse tunnel.",
+		RunE: func(_ *cobra.Command, args []string) error {
+			return runDifyctl(args)
+		},
+	}
 }
 
 func newConnectCommand() *cobra.Command {
@@ -142,60 +166,6 @@ func newFileCommand() *cobra.Command {
 	return cmd
 }
 
-func newDriveCommand() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "drive",
-		Short: "List, pull, or push agent drive files through the Agent Stub.",
-	}
-
-	var listJSON bool
-	list := &cobra.Command{
-		Use:   "list [REMOTE_PREFIX]",
-		Short: "List drive files visible to the current sandbox execution.",
-		Args:  cobra.MaximumNArgs(1),
-		RunE: withEnv(func(env *agentcli.Environment, args []string, _ *cobra.Command) error {
-			prefix := ""
-			if len(args) > 0 {
-				prefix = args[0]
-			}
-			return agentcli.RunDriveList(env, prefix, listJSON)
-		}),
-	}
-	list.Flags().BoolVar(&listJSON, "json", false, "Emit the drive manifest as JSON.")
-
-	var pullTo string
-	var pullJSON bool
-	pull := &cobra.Command{
-		Use:   "pull [REMOTE]...",
-		Short: "Pull one or more drive keys/prefixes into one local directory tree.",
-		RunE: withEnv(func(env *agentcli.Environment, args []string, _ *cobra.Command) error {
-			localBase := pullTo
-			if localBase == "" {
-				localBase = agentcli.ReadDriveBase()
-			}
-			return agentcli.RunDrivePull(env, args, localBase, pullJSON)
-		}),
-	}
-	pull.Flags().StringVar(&pullTo, "to", "", "Local base directory for pulled drive files.")
-	pull.Flags().BoolVar(&pullJSON, "json", false, "Emit the pull result as JSON.")
-
-	var pushKind string
-	var pushJSON bool
-	push := &cobra.Command{
-		Use:   "push LOCAL_PATH REMOTE_PATH",
-		Short: "Upload one local file or directory into the agent drive.",
-		Args:  cobra.ExactArgs(2),
-		RunE: withEnv(func(env *agentcli.Environment, args []string, _ *cobra.Command) error {
-			return agentcli.RunDrivePush(env, args[0], args[1], pushKind)
-		}),
-	}
-	push.Flags().StringVar(&pushKind, "kind", "", "Directory upload kind: skill or dir.")
-	push.Flags().BoolVar(&pushJSON, "json", false, "Accepted for consistency; drive push output is already emitted as JSON.")
-
-	cmd.AddCommand(list, pull, push)
-	return cmd
-}
-
 func newConfigCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
@@ -219,6 +189,7 @@ func newConfigCommand() *cobra.Command {
 		newConfigFilePullAliasCommand(),
 		newConfigEnvCommand(),
 		newConfigNoteCommand(),
+		newConfigPromptCommand(),
 	)
 	return cmd
 }
@@ -347,6 +318,45 @@ func newConfigEnvCommand() *cobra.Command {
 		}),
 	}
 	cmd.AddCommand(push)
+	return cmd
+}
+
+func newConfigPromptCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "prompt",
+		Short: "Pull or replace the raw system prompt, including mention markers.",
+	}
+
+	var pullTo string
+	pull := &cobra.Command{
+		Use:   "pull",
+		Short: "Export the raw system prompt into ./.dify_conf/prompt.md by default.",
+		Args:  cobra.NoArgs,
+		RunE: withEnv(func(env *agentcli.Environment, _ []string, _ *cobra.Command) error {
+			return agentcli.RunConfigPromptPull(env, pullTo)
+		}),
+	}
+	pull.Flags().StringVar(&pullTo, "to", "", "Local UTF-8 text file path.")
+
+	push := &cobra.Command{
+		Use:   "push [PATH|-]",
+		Short: "Replace the build-draft prompt from a UTF-8 file or stdin; empty text clears it.",
+		Long: "Replace the build-draft system prompt from a UTF-8 file or stdin (-). " +
+			"Defaults to ./.dify_conf/prompt.md and prints the saved prompt as JSON. " +
+			"Empty text clears the prompt. " +
+			"Only subsequent run requests built from this draft use the saved prompt; " +
+			"already-built run requests keep their prompt.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: withEnv(func(env *agentcli.Environment, args []string, _ *cobra.Command) error {
+			localPath := ""
+			if len(args) > 0 {
+				localPath = args[0]
+			}
+			return agentcli.RunConfigPromptPush(env, localPath)
+		}),
+	}
+
+	cmd.AddCommand(pull, push)
 	return cmd
 }
 
