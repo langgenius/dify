@@ -1,6 +1,5 @@
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 
@@ -29,7 +28,7 @@ const EmailDebugTip = () => {
 }
 
 const Tips = ({ showEmailTip, isEmailDebugMode, showDebugModeTip }: TipsProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
 
   return (
     <>
@@ -51,4 +50,4 @@ const Tips = ({ showEmailTip, isEmailDebugMode, showDebugModeTip }: TipsProps) =
   )
 }
 
-export default memo(Tips)
+export default Tips

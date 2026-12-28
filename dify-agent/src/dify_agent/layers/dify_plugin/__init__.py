@@ -5,9 +5,8 @@ dependencies. Keep this package root import-safe for client-only installs.
 """
 
 from dify_agent.layers.dify_plugin.configs import (
-    DIFY_PLUGIN_LLM_LAYER_TYPE_ID,
     DIFY_PLUGIN_TOOL_FILES_METADATA_KEY,
-    DIFY_PLUGIN_TOOLS_LAYER_TYPE_ID,
+    DifyModelModality,
     DifyPluginCredentialValue,
     DifyPluginLLMLayerConfig,
     DifyPluginToolCredentialType,
@@ -21,9 +20,8 @@ from dify_agent.layers.dify_plugin.configs import (
 )
 
 __all__ = [
-    "DIFY_PLUGIN_LLM_LAYER_TYPE_ID",
     "DIFY_PLUGIN_TOOL_FILES_METADATA_KEY",
-    "DIFY_PLUGIN_TOOLS_LAYER_TYPE_ID",
+    "DifyModelModality",
     "DifyPluginCredentialValue",
     "DifyPluginLLMLayerConfig",
     "DifyPluginToolCredentialType",

@@ -2,7 +2,8 @@ import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/w
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { useLlmModelPluginInstalled } from '../use-llm-model-plugin-installed'
 
 const providerSummaryFixture = {
@@ -24,14 +25,13 @@ const providerSummaryFixture = {
 
 let mockModelProviders: Array<{ provider: string }> = []
 
-const createWorkflowNodesMap = (node: Record<string, unknown>): WorkflowNodesMap =>
-  ({
-    target: {
-      title: 'Target',
-      type: BlockEnum.Start,
-      ...node,
-    },
-  }) as unknown as WorkflowNodesMap
+const createWorkflowNodesMap = (node: Partial<WorkflowNodesMap[string]>): WorkflowNodesMap => ({
+  target: {
+    title: 'Target',
+    type: BlockEnum.Start,
+    ...node,
+  },
+})
 
 const renderHook: typeof renderHookWithConsoleQuery = (callback, options) => {
   const queryClient = createConsoleQueryClient()
@@ -47,7 +47,6 @@ const renderHook: typeof renderHookWithConsoleQuery = (callback, options) => {
 
 describe('useLlmModelPluginInstalled', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
     mockModelProviders = []
   })
 
@@ -59,7 +58,6 @@ describe('useLlmModelPluginInstalled', () => {
 
   it('should return true when the node is not an LLM node', () => {
     const workflowNodesMap = createWorkflowNodesMap({
-      id: 'target',
       type: BlockEnum.Start,
     })
 
@@ -74,7 +72,6 @@ describe('useLlmModelPluginInstalled', () => {
       { provider: 'langgenius/anthropic/claude' },
     ]
     const workflowNodesMap = createWorkflowNodesMap({
-      id: 'target',
       type: BlockEnum.LLM,
       modelProvider: 'langgenius/openai/gpt-4.1',
     })
@@ -87,7 +84,6 @@ describe('useLlmModelPluginInstalled', () => {
   it('should return false when the matching model plugin is not installed', () => {
     mockModelProviders = [{ provider: 'langgenius/anthropic/claude' }]
     const workflowNodesMap = createWorkflowNodesMap({
-      id: 'target',
       type: BlockEnum.LLM,
       modelProvider: 'langgenius/openai/gpt-4.1',
     })

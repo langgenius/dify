@@ -1,7 +1,5 @@
-import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
 
 type SummaryTextProps = {
   value?: string
@@ -9,21 +7,21 @@ type SummaryTextProps = {
   disabled?: boolean
 }
 const SummaryText = ({ value, onChange, disabled }: SummaryTextProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetDocuments'])
+  const labelId = useId()
 
   return (
     <div className="space-y-1">
-      <div className="system-xs-medium-uppercase text-text-tertiary">
+      <div id={labelId} className="system-xs-medium-uppercase text-text-tertiary">
         {t(($) => $['segment.summary'], { ns: 'datasetDocuments' })}
       </div>
-      <Textarea
-        className={cn(
-          'w-full resize-none bg-transparent body-sm-regular leading-6 text-text-secondary outline-hidden',
-        )}
+      <textarea
+        aria-labelledby={labelId}
+        className="field-sizing-content max-h-36 min-h-6 w-full resize-none appearance-none overflow-y-auto border-0 bg-transparent p-0 system-sm-regular leading-6 text-text-secondary caret-primary-600 outline-hidden -outline-offset-2 outline-state-accent-solid placeholder:text-components-input-text-placeholder focus:outline-2 focus:outline-solid disabled:cursor-not-allowed"
         placeholder={t(($) => $['segment.summaryPlaceholder'], { ns: 'datasetDocuments' })}
-        minRows={1}
+        rows={1}
         value={value ?? ''}
-        onChange={(e) => onChange?.(e.target.value)}
+        onChange={(event) => onChange?.(event.target.value)}
         disabled={disabled}
       />
     </div>
