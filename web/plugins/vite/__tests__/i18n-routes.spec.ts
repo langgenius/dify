@@ -117,6 +117,62 @@ describe('route namespace analysis', () => {
       groups: { page: [], lazy: [] },
     })
   })
+
+  it('indexes extension route entrypoints resolved under ../packages/extensions/', () => {
+    const manifest: RouteManifestNode[] = [
+      {
+        preloadModules: ['app/routes/console/console-layout.tsx'],
+        children: [
+          {
+            path: 'datasets/new',
+            preloadModules: ['../packages/extensions/new-rag/src/route-pages/gate-layout.tsx'],
+            children: [
+              {
+                path: 'create',
+                preloadModules: ['../packages/extensions/new-rag/src/route-pages/create.route.tsx'],
+              },
+            ],
+          },
+        ],
+      },
+    ]
+
+    const routes = routesFromManifest(manifest, ['app/routes/root.tsx'])
+    const usage = new Map(
+      Object.entries({
+        '/repo/web/app/routes/root.tsx': ['common'],
+        '/repo/web/app/routes/console/console-layout.tsx': ['console'],
+        '/repo/packages/extensions/new-rag/src/route-pages/gate-layout.tsx': ['knowledgeSpace'],
+        '/repo/packages/extensions/new-rag/src/route-pages/create.route.tsx': ['knowledgeCreate'],
+      }).map(([id, namespaces]) => [id, new Set(namespaces)]),
+    )
+
+    const report = analyzeRouteNamespaces('/repo/web', new Map(), usage, { routes })
+    expect(report).toEqual([
+      {
+        route: '/datasets/new/create',
+        page: '../packages/extensions/new-rag/src/route-pages/create.route.tsx',
+        namespaces: ['common', 'console', 'knowledgeCreate', 'knowledgeSpace'],
+        groups: {
+          page: [
+            {
+              namespace: 'knowledgeCreate',
+              sources: ['../packages/extensions/new-rag/src/route-pages/create.route.tsx'],
+            },
+          ],
+          shared: [
+            { namespace: 'common', sources: ['app/routes/root.tsx'] },
+            { namespace: 'console', sources: ['app/routes/console/console-layout.tsx'] },
+            {
+              namespace: 'knowledgeSpace',
+              sources: ['../packages/extensions/new-rag/src/route-pages/gate-layout.tsx'],
+            },
+          ],
+          lazy: [],
+        },
+      },
+    ])
+  })
 })
 
 describe('environment route boundaries', () => {
