@@ -2,7 +2,9 @@ import type { TFunction } from 'i18next'
 import type { ReactElement } from 'react'
 import type { IterationNodeType } from '@/app/components/workflow/nodes/iteration/types'
 import type { NodeProps } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { useTranslation } from 'react-i18next'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 
 type HeaderMetaProps = {
@@ -16,13 +18,14 @@ type HeaderMetaProps = {
 type WorkflowTranslator = TFunction<['workflow']>
 
 export const NodeHeaderMeta = ({ data, hasVarValue, isLoading, loopIndex, t }: HeaderMetaProps) => {
+  const { t: tAgent } = useTranslation(['agentV2'])
   return (
     <>
       {data.type === BlockEnum.Iteration && (data as IterationNodeType).is_parallel && (
-        <div className="ml-1 flex items-center gap-1">
-          <span className="rounded-[5px] border border-text-warning px-1.25 py-0.75 system-2xs-medium-uppercase text-text-warning">
+        <div className="ms-1 flex items-center gap-1">
+          <Badge tone="warning">
             {t(($) => $['nodes.iteration.parallelModeUpper'], { ns: 'workflow' })}
-          </span>
+          </Badge>
           <Infotip>
             <InfotipTrigger
               aria-label={t(($) => $['nodes.iteration.parallelModeEnableTitle'], {
@@ -43,7 +46,7 @@ export const NodeHeaderMeta = ({ data, hasVarValue, isLoading, loopIndex, t }: H
         data._iterationIndex &&
         data._runningStatus === NodeRunningStatus.Running
       ) && (
-        <div className="mr-1.5 text-xs font-medium text-text-accent">
+        <div className="me-1.5 text-xs font-medium text-text-accent">
           {data._iterationIndex > data._iterationLength
             ? data._iterationLength
             : data._iterationIndex}
@@ -62,6 +65,15 @@ export const NodeHeaderMeta = ({ data, hasVarValue, isLoading, loopIndex, t }: H
         (data._runningStatus === NodeRunningStatus.Succeeded ||
           (!data._runningStatus && hasVarValue)) && (
           <span className="i-ri-checkbox-circle-fill size-3.5 text-text-success" />
+        )}
+      {!isLoading &&
+        (data._runningStatus === NodeRunningStatus.Stopped ||
+          data._runningStatus === NodeRunningStatus.StopUnconfirmed) && (
+          <span className="system-xs-medium text-text-warning-secondary">
+            {data._runningStatus === NodeRunningStatus.Stopped
+              ? t(($) => $['tracing.status.stopped'], { ns: 'workflow' })
+              : tAgent(($) => $['toolCalls.stopUnconfirmed'])}
+          </span>
         )}
       {!isLoading && data._runningStatus === NodeRunningStatus.Paused && (
         <span className="i-ri-pause-circle-fill size-3.5 text-text-warning-secondary" />

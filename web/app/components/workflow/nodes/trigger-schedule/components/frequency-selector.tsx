@@ -4,11 +4,13 @@ import {
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 
@@ -18,11 +20,12 @@ type FrequencyOption = {
 }
 
 type FrequencySelectorProps = {
+  disabled?: boolean
   frequency: ScheduleFrequency
   onChange: (frequency: ScheduleFrequency) => void
 }
 
-const FrequencySelector = ({ frequency, onChange }: FrequencySelectorProps) => {
+const FrequencySelector = ({ frequency, onChange, disabled }: FrequencySelectorProps) => {
   const { t } = useTranslation(['workflow', 'workflowIntegrations'])
   const groupLabel = t(($) => $['nodes.triggerSchedule.frequency.label'], {
     ns: 'workflowIntegrations',
@@ -56,15 +59,19 @@ const FrequencySelector = ({ frequency, onChange }: FrequencySelectorProps) => {
 
   return (
     <Select
+      disabled={disabled}
       key={`${frequency}-${groupLabel}`}
       value={frequency}
       onValueChange={handleFrequencyChange}
     >
       <div className="flex flex-col">
         <SelectLabel className="text-xs">{fieldLabel}</SelectLabel>
-        <SelectTrigger className="w-full py-2">
-          {selectedFrequency?.name ??
-            t(($) => $['nodes.triggerSchedule.selectFrequency'], { ns: 'workflowIntegrations' })}
+        <SelectTrigger>
+          <SelectValue>
+            {selectedFrequency?.name ??
+              t(($) => $['nodes.triggerSchedule.selectFrequency'], { ns: 'workflowIntegrations' })}
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
       </div>
       <SelectContent>
