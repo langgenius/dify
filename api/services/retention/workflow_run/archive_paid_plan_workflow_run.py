@@ -46,8 +46,8 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from core.db.session_factory import get_session_maker
 from enums import CloudPlan, DeploymentEdition
-from extensions.ext_database import db
 from graphon.enums import WorkflowType
 from libs.archive_storage import (
     ArchiveStorage,
@@ -330,7 +330,7 @@ class WorkflowRunArchiver:
             click.echo(click.style(f"Archive storage not configured: {e}", fg="red"))
             return summary
 
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_maker = get_session_maker()
         attempted_count = 0
 
         for tenant_scope in self._tenant_scan_scopes():
@@ -1168,6 +1168,6 @@ class WorkflowRunArchiver:
 
         from repositories.workflow.factory import WorkflowRepositoryFactory
 
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_maker = get_session_maker()
         self.workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
         return self.workflow_run_repo

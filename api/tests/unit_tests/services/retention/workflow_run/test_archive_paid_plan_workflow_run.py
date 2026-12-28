@@ -3,7 +3,6 @@ import json
 import uuid
 from collections.abc import Callable
 from datetime import datetime as _archive_workflow_run_logs_datetime
-from types import SimpleNamespace
 from typing import override
 from unittest.mock import ANY, MagicMock, patch
 
@@ -11,7 +10,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from sqlalchemy import select
-from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -379,20 +377,24 @@ class TestWorkflowRunArchiverSqliteCases:
 
     class TestDryRunArchive:
         @patch("services.retention.workflow_run.archive_paid_plan_workflow_run.get_archive_storage")
-        def test_dry_run_does_not_call_storage(self, mock_get_storage: MagicMock, sqlite_engine: Engine) -> None:
-            archiver = WorkflowRunArchiver(days=90, dry_run=True)
+        def test_dry_run_archives_with_shared_session_factory_without_storage(
+            self, mock_get_storage: MagicMock, sqlite_session: Session
+        ) -> None:
+            run = _run()
+            sqlite_session.add(run)
+            sqlite_session.commit()
+            archiver = WorkflowRunArchiver(
+                start_from=_workflow_run_archiver_sqlite_datetime.datetime(2025, 3, 1),
+                end_before=_workflow_run_archiver_sqlite_datetime.datetime(2025, 4, 1),
+                paid_tenant_ids=[run.tenant_id],
+                dry_run=True,
+            )
 
-            with (
-                patch(
-                    "services.retention.workflow_run.archive_paid_plan_workflow_run.db",
-                    SimpleNamespace(engine=sqlite_engine),
-                ),
-                patch.object(archiver, "_get_runs_batch", return_value=[]),
-            ):
-                summary = archiver.run()
+            summary = archiver.run()
 
             mock_get_storage.assert_not_called()
-            assert isinstance(summary, ArchiveSummary)
+            assert summary.runs_archived == 1
+            assert summary.table_stats["workflow_runs"].row_count == 1
             assert summary.runs_failed == 0
 
         def test_dry_run_estimates_table_and_object_sizes(self, sqlite_session: Session) -> None:
