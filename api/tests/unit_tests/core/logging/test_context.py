@@ -15,6 +15,7 @@ from core.logging.context import (
     init_request_context,
     set_identity_context,
     start_http_request,
+    validate_request_id,
 )
 
 
@@ -34,9 +35,9 @@ class TestLoggingContext:
         assert uuid.UUID(context.run(get_request_id)).version == 4
         assert context.run(get_trace_id) == ""
 
-    @pytest.mark.parametrize("value", ["trailing\n", "tab\t", "a,b", "nul\x00", "  spaced  "])
-    def test_unsafe_ingress_never_survives_reinitialization(self, value: str) -> None:
-        start_http_request(value)
+    @pytest.mark.parametrize("value", ["trailing\n", "tab\t", "a,b", "nul\x00", "  spaced  ", b"wire-id", 123])
+    def test_unsafe_ingress_never_survives_reinitialization(self, value: object) -> None:
+        start_http_request(validate_request_id(value))
         request_id = get_request_id()
         assert uuid.UUID(request_id).version == 4
         init_request_context()

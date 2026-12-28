@@ -1,14 +1,14 @@
 """Immutable logging snapshots, isolated across requests, tasks and copied contexts."""
 
 import contextlib
-import re
 import uuid
 from collections.abc import Generator
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from typing import NamedTuple, TypedDict
+from typing import Annotated, NamedTuple, TypedDict
 
 from opentelemetry import trace
+from pydantic import StringConstraints, TypeAdapter, ValidationError
 
 
 class IdentityContext(NamedTuple):
@@ -51,12 +51,17 @@ _context = ContextVar("log_context", default=_EMPTY_CONTEXT)
 # Flask sends request_started before the app factory's generic before_request initializer.
 _incoming_request_id = ContextVar("incoming_request_id", default="")
 _suppress_trace_correlation = ContextVar("suppress_trace_correlation", default=False)
-_SAFE_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+_REQUEST_ID = TypeAdapter(Annotated[str, StringConstraints(strict=True, pattern=r"\A[A-Za-z0-9._-]{1,128}\z")])
 
 
 def validate_request_id(value: object) -> str:
     """Accept only a complete safe wire ID. Never expose a rejected value."""
-    return value if isinstance(value, str) and _SAFE_REQUEST_ID.fullmatch(value) else ""
+    if value is None:
+        return ""
+    try:
+        return _REQUEST_ID.validate_python(value)
+    except ValidationError:
+        return ""
 
 
 def get_logging_context() -> LoggingContext:
@@ -103,9 +108,9 @@ def set_identity_context(
     _context.set(replace(_context.get(), identity=identity, app_id=app_id or ""))
 
 
-def start_http_request(request_id: str | None, *, has_incoming_trace: bool = False) -> None:
-    """Pin one safe ID from request entry until teardown, including repeated initialization."""
-    _incoming_request_id.set(validate_request_id(request_id) or str(uuid.uuid4()))
+def start_http_request(request_id: str, *, has_incoming_trace: bool = False) -> None:
+    """Pin an already validated ID or a local UUID from request entry until teardown."""
+    _incoming_request_id.set(request_id or str(uuid.uuid4()))
     _suppress_trace_correlation.set(has_incoming_trace)
     init_request_context()
 

@@ -10,7 +10,13 @@ from flask.signals import request_finished, request_started
 from opentelemetry import propagate, trace
 
 from configs import dify_config
-from core.logging.context import clear_request_context, get_logging_context, get_trace_id, start_http_request
+from core.logging.context import (
+    clear_request_context,
+    get_logging_context,
+    get_trace_id,
+    start_http_request,
+    validate_request_id,
+)
 from core.network_access.client_ip import is_trusted_proxy_peer
 from extensions.otel.instrumentation import set_correlation_span_attributes
 
@@ -44,11 +50,10 @@ def _start_request(_sender: Flask, **_extra: object) -> None:
     """Resolve the gateway ID before Flask invokes any admission or logging hook."""
     request = flask.request
     trusted_proxy = is_trusted_proxy_peer(request.environ, dify_config.REQUEST_ID_TRUSTED_PROXY_CIDRS)
+    request_id = validate_request_id(request.headers.get("X-Request-ID")) if trusted_proxy else ""
     parent = trace.get_current_span(propagate.extract(request.headers)).get_span_context()
     # A trusted Gateway can still forward a caller's W3C/B3 trace ID.
-    start_http_request(
-        request.headers.get("X-Request-ID") if trusted_proxy else None, has_incoming_trace=bool(parent.trace_id)
-    )
+    start_http_request(request_id, has_incoming_trace=bool(parent.trace_id))
     if dify_config.ENABLE_REQUEST_LOGGING:
         _log_request_started(_sender)
 
