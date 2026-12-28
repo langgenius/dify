@@ -40,7 +40,7 @@ function WrappedDatePicker({ className, label, value, readOnly, onChange }: Prop
       <DateTimePickerLabel className="sr-only">{label || placeholder}</DateTimePickerLabel>
       <DateTimePickerGroup className={cn('w-full', className)}>
         <DateTimePickerTrigger className="h-6 rounded-md ps-1.5 text-xs">
-          <DateTimePickerValue className="min-w-0 flex-1 truncate">
+          <DateTimePickerValue>
             {value == null
               ? placeholder
               : formatTime(

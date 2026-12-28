@@ -154,7 +154,17 @@ it('uploads a local file, keeps its lease in the page session and submits its ID
   expect(api.start.mock.calls[0]![0].body.page_session_id).toBe(input.body.page_session_id)
 })
 
+function useTooltipClock() {
+  onTestFinished(() => void vi.useRealTimers())
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ['setTimeout', 'clearTimeout'],
+  })
+  return () => vi.advanceTimersByTimeAsync(600)
+}
+
 it('explains why pending and failed uploads block running, and releases a removed retry when it finishes', async () => {
+  const advanceTooltipDelay = useTooltipClock()
   const upload = createDeferred<ExternalTestFileResponse>()
   const retry = createDeferred<ExternalTestFileResponse>()
   api.upload.mockReturnValueOnce(upload.promise).mockReturnValueOnce(retry.promise)
@@ -166,6 +176,7 @@ it('explains why pending and failed uploads block running, and releases a remove
   const run = panel().getByRole('button', { name: 'Run test', exact: true })
   await expect.element(run).toHaveAttribute('aria-disabled', 'true')
   await run.hover()
+  await advanceTooltipDelay()
   await expect
     .element(
       page.getByText('Wait for files to finish uploading or downloading before running the test.', {
@@ -179,6 +190,7 @@ it('explains why pending and failed uploads block running, and releases a remove
   await expect.element(panel().getByRole('alert')).toHaveTextContent('Upload failed.')
   await expect.element(run).toHaveAttribute('aria-disabled', 'true')
   await run.hover()
+  await advanceTooltipDelay()
   await expect
     .element(
       page.getByText('Retry or remove failed files before running the test.', { exact: true }),
@@ -208,6 +220,7 @@ it('explains why pending and failed uploads block running, and releases a remove
 })
 
 it('keeps a failed link download across panel close and retries the original link before allowing a test', async () => {
+  const advanceTooltipDelay = useTooltipClock()
   const retry = createDeferred<ExternalTestFileResponse>()
   api.paste
     .mockRejectedValueOnce(apiError({ status: 502, message: 'Download failed.' }))
@@ -248,6 +261,7 @@ it('keeps a failed link download across panel close and retries the original lin
   const run = panel().getByRole('button', { name: 'Run test', exact: true })
   await expect.element(run).toHaveAttribute('aria-disabled', 'true')
   await run.hover()
+  await advanceTooltipDelay()
   await expect
     .element(
       page.getByText('Retry or remove failed files before running the test.', { exact: true }),
@@ -260,6 +274,7 @@ it('keeps a failed link download across panel close and retries the original lin
     .not.toBeInTheDocument()
   await expect.element(run).toHaveAttribute('aria-disabled', 'true')
   await run.hover()
+  await advanceTooltipDelay()
   await expect
     .element(
       page.getByText('Wait for files to finish uploading or downloading before running the test.', {

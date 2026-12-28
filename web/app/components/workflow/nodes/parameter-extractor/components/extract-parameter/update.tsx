@@ -1,4 +1,3 @@
-'use client'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { Param } from '../../types'
 import type { MoreInfo } from '@/app/components/workflow/types'
@@ -18,6 +17,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -26,7 +26,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/app/configuration/config-var/config-modal/field'
 import ConfigSelect from '@/app/components/app/configuration/config-var/config-select'
@@ -112,7 +112,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
       setParam((prev) => ({ ...prev, [key]: value }))
     }
 
-  const checkValid = useCallback(() => {
+  const checkValid = () => {
     let errMessage = ''
     if (!param.name)
       errMessage = t(($) => $[`${errorI18nPrefix}.fieldRequired`], {
@@ -143,7 +143,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
       return false
     }
     return true
-  }, [param, t])
+  }
 
   const handleSave = () => {
     if (!checkValid()) return
@@ -191,9 +191,10 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
               aria-label={t(($) => $[`${i18nPrefix}.addExtractParameterContent.type`], {
                 ns: 'workflowModels',
               })}
-              className="w-full capitalize"
+              className="capitalize"
             >
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {TYPES.map((type) => (

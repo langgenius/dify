@@ -1,16 +1,15 @@
-'use client'
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { UsageInfo } from '@/app/components/billing/usage-info'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { canChangePlanAtom } from '../permissions'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
 import { VectorSpaceInfo } from '../usage-info/vector-space-info'
@@ -46,13 +45,8 @@ export function PlanComp({ loc }: Props) {
     select: ({ deployment_edition }) => deployment_edition,
   })
   const isCloudEdition = deploymentEdition === 'CLOUD'
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canChangePlan = useAtomValue(canChangePlanAtom)
   const { data: features } = useSuspenseQuery(consoleQuery.features.get.queryOptions())
-  const {
-    data: vectorSpace,
-    isPending: isVectorSpacePending,
-    isFetched: hasFetchedVectorSpace,
-  } = useQuery(consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }))
   const enableEducationPlan = features.education.enabled
   const { data: educationStatus } = useQuery(
     consoleQuery.account.education.get.queryOptions({
@@ -75,7 +69,6 @@ export function PlanComp({ loc }: Props) {
     }),
   )
   const isEducationDiscountLoading = educationCheckout.isPending || educationCheckout.isSuccess
-  if (isVectorSpacePending && !hasFetchedVectorSpace) return <PlanLoading />
 
   return (
     <div className="@container/plan relative min-w-0 rounded-2xl border-[0.5px] border-effects-highlight-lightmode-off bg-background-section-burn">
@@ -101,7 +94,7 @@ export function PlanComp({ loc }: Props) {
                   buttonVariants({ variant: 'ghost' }),
                   'h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal',
                 )}
-                href="/education/verify"
+                to="/education/verify"
               >
                 <span className="i-ri-graduation-cap-line size-4 shrink-0" aria-hidden="true" />
                 {t(($) => $.toVerified, { ns: 'education' })}
@@ -112,7 +105,7 @@ export function PlanComp({ loc }: Props) {
               isEducationAccount &&
               canRedeemEducationDiscount &&
               type === 'sandbox' &&
-              isCurrentWorkspaceManager && (
+              canChangePlan && (
                 <Button
                   variant="ghost"
                   className="h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal"
@@ -143,16 +136,16 @@ export function PlanComp({ loc }: Props) {
         </div>
       </div>
       {/* Plan detail */}
-      <div className="grid grid-cols-1 content-start gap-1 p-2 @min-[28rem]/plan:grid-cols-2 @min-[42rem]/plan:grid-cols-3">
-        <UsageInfo
-          iconClassName="i-ri-apps-2-line"
-          name={t(($) => $['usagePage.buildApps'], { ns: 'billing' })}
-          quota={getCountQuota(features.apps)}
-        />
+      <div className="grid auto-rows-[minmax(7rem,auto)] grid-cols-1 content-start gap-1 p-2 @min-[28rem]/plan:grid-cols-2 @min-[42rem]/plan:grid-cols-3">
         <UsageInfo
           iconClassName="i-ri-group-line"
           name={t(($) => $['usagePage.teamMembers'], { ns: 'billing' })}
           quota={getCountQuota(features.members)}
+        />
+        <UsageInfo
+          iconClassName="i-ri-apps-2-line"
+          name={t(($) => $['usagePage.buildApps'], { ns: 'billing' })}
+          quota={getCountQuota(features.apps)}
         />
         {features.app_runs && (
           <UsageInfo
@@ -160,6 +153,7 @@ export function PlanComp({ loc }: Props) {
             name={t(($) => $['usagePage.appRuns'], { ns: 'billing' })}
             quota={getAppRunsQuota(features.app_runs)}
             tooltip={t(($) => $['usagePage.appRunsTooltip'], { ns: 'billing' })}
+            unlimitedText={t(($) => $['pricing.runs.unlimited'], { ns: 'billing' })}
           />
         )}
         <UsageInfo
@@ -167,7 +161,7 @@ export function PlanComp({ loc }: Props) {
           name={t(($) => $['usagePage.knowledgeDocuments'], { ns: 'billing' })}
           quota={getCountQuota(features.documents_upload_quota)}
         />
-        <VectorSpaceInfo isSandboxPlan={type === 'sandbox'} vectorSpace={vectorSpace} />
+        <VectorSpaceInfo isSandboxPlan={type === 'sandbox'} />
         <UsageInfo
           iconClassName="i-ri-file-edit-line"
           name={t(($) => $['usagePage.annotationQuota'], { ns: 'billing' })}

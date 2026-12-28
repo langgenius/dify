@@ -1,6 +1,6 @@
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
+import { zAppPagination, zPostAppsImportsResponse } from '@dify/contracts/api/console/apps/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsAdapter } from 'nuqs/adapters/react'
 import { I18nextProvider } from 'react-i18next'
@@ -9,20 +9,20 @@ import { render } from 'vitest-browser-react'
 import appMessages from '@/i18n/locales/en-US/app.json'
 import billing from '@/i18n/locales/en-US/billing.json'
 import common from '@/i18n/locales/en-US/common.json'
-import difyBuilder from '@/i18n/locales/en-US/dify-builder.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
-import { consoleQuery } from '@/service/console'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { apiError, installFakeApi } from '@/test/fake-api'
+import { installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { List } from '../list'
 
 const api = vi.hoisted(() => ({
   create: vi.fn<typeof consoleClient.apps.post>(),
+  import: vi.fn<typeof consoleClient.apps.imports.post>(),
   features: vi.fn<typeof consoleClient.features.get>(),
 }))
 
@@ -57,6 +57,7 @@ async function setup(
         apps: {
           get: () => noApps,
           post: ({ body }) => api.create({ body }),
+          imports: { post: ({ body }) => api.import({ body }) },
           starred: { get: () => noApps },
         },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
@@ -75,7 +76,7 @@ async function setup(
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { app: appMessages, billing, common, difyBuilder, navigation, time } },
+    resources: { 'en-US': { app: appMessages, billing, common, navigation, time } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
@@ -145,6 +146,63 @@ it('returns to the list in one Back step after closing a dialog that Forward reo
   await goBack('/previous-page')
 })
 
+it('keeps the import dialog mounted through its exit transition', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await emulateReducedMotion(false)
+  const { screen } = await setup('/apps')
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: /Import App/ }).click()
+  const dialog = screen.getByRole('dialog', { name: 'Import App' })
+  await expect.element(dialog).toBeVisible()
+  const popup = dialog.element()
+  await expect.poll(() => popup.getAnimations().length).toBe(0)
+  const exitStarted = vi.fn()
+  popup.addEventListener('transitionstart', (event) => {
+    if (event.target === popup && popup.hasAttribute('data-ending-style')) exitStarted()
+  })
+
+  await userEvent.keyboard('{Escape}')
+
+  await expect.poll(() => exitStarted.mock.calls.length).toBeGreaterThan(0)
+  await expect.element(dialog).not.toBeInTheDocument()
+})
+
+it('submits the import shortcut while focus rests on the dialog itself', async () => {
+  const { screen } = await setup('/apps')
+  api.import
+    .mockReset()
+    .mockResolvedValue(
+      zPostAppsImportsResponse.parse({ id: 'import-1', status: 'failed', error: 'Not a DSL' }),
+    )
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: /Import App/ }).click()
+  const dialog = screen.getByRole('dialog', { name: 'Import App' })
+  await dialog.getByRole('tab', { name: 'From URL' }).click()
+  await dialog.getByRole('textbox').fill('https://example.com/app.yml')
+  await dialog.getByRole('heading', { name: 'Import App' }).click()
+  await expect.element(dialog).toHaveFocus()
+
+  const mod = navigator.platform.includes('Mac') ? 'Meta' : 'Control'
+  await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`)
+
+  await expect
+    .poll(() => api.import.mock.calls)
+    .toEqual([
+      [
+        {
+          body: {
+            mode: 'yaml-url',
+            yaml_url: 'https://example.com/app.yml',
+            list_mode: 'all',
+          },
+        },
+      ],
+    ])
+})
+
 it('closes a creation dialog when browser Back leaves its entry', async () => {
   const { screen, goBack } = await setup('/apps')
   await screen.getByRole('button', { name: 'Create', exact: true }).click()
@@ -192,95 +250,6 @@ it('switches from a linked blank dialog to templates in the same history entry',
   await goBack('/previous-page')
 })
 
-it('uses the Builder blank form on a direct link when Builder is enabled', async () => {
-  const { screen, router } = await setup('/apps?create=blank&mode=workflow', {
-    features: { dify_builder_enabled: true },
-  })
-  const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
-  await expect.element(blank.getByRole('combobox', { name: 'Types' })).toHaveTextContent('Workflow')
-  await blank.getByRole('combobox', { name: 'Types' }).click()
-  await screen.getByRole('option', { name: 'Chatbot' }).click()
-  await blank.getByRole('textbox', { name: 'App name' }).fill('Linked workflow')
-  expect(api.create).not.toHaveBeenCalled()
-  await blank.getByRole('button', { name: /^Create\b/ }).click()
-
-  await expect.poll(() => router.push.mock.lastCall).toEqual(['/app/created-app/configuration'])
-  expect(api.create).toHaveBeenCalledExactlyOnceWith({
-    body: expect.objectContaining({ mode: 'chat', name: 'Linked workflow' }),
-  })
-  await expect.element(blank).toBeVisible()
-})
-
-it('closes the linked Builder blank form and clears its creation parameters', async () => {
-  const { screen, goBack } = await setup('/apps?category=chat&create=blank&mode=workflow', {
-    features: { dify_builder_enabled: true },
-  })
-  const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
-  await blank.getByRole('button', { name: 'Cancel' }).click()
-  await expect.element(blank).not.toBeInTheDocument()
-  await expect.poll(currentUrl).toBe('/apps?category=chat')
-  expect(api.create).not.toHaveBeenCalled()
-  await goBack('/previous-page')
-})
-
-it('keeps the Builder starter open on transient feature refetch errors and switches to the original menu when the flag is disabled', async () => {
-  const { screen, queryClient } = await setup('/apps?category=workflow', {
-    features: { dify_builder_enabled: true },
-  })
-  const create = screen.getByRole('button', { name: 'Create', exact: true })
-  await create.click()
-  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
-  const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
-  const textbox = starter.getByRole('textbox')
-  await expect.element(textbox).toBeVisible()
-  await textbox.fill('Keep my draft prompt')
-  expect(api.create).not.toHaveBeenCalled()
-
-  const message = 'Features unavailable'
-  const reportError = console.error.bind(console)
-  const consoleError = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
-    if (!args.some((arg) => arg instanceof Error && arg.message === message)) reportError(...args)
-  })
-  onTestFinished(() => consoleError.mockRestore())
-  api.features.mockRejectedValue(apiError({ status: 500, message }))
-  await queryClient.invalidateQueries({ queryKey: consoleQuery.features.get.queryKey() })
-
-  await expect.element(starter).toBeVisible()
-  await expect.element(textbox).toHaveValue('Keep my draft prompt')
-
-  api.features.mockResolvedValue(createFeaturesFixture({ dify_builder_enabled: false }))
-  await queryClient.invalidateQueries({ queryKey: consoleQuery.features.get.queryKey() })
-
-  await expect.element(starter).not.toBeInTheDocument()
-  await create.click()
-  await screen.getByRole('menuitem', { name: 'Create from Blank' }).click()
-  await expect.element(screen.getByRole('dialog', { name: 'Create from Blank' })).toBeVisible()
-  expect(api.create).not.toHaveBeenCalled()
-})
-
-it('opens the Chatflow starter from the Builder first empty state', async () => {
-  const { screen } = await setup('/apps', { features: { dify_builder_enabled: true } })
-  await screen.getByRole('button', { name: /^Chatflow\b/ }).click()
-  await expect
-    .element(screen.getByRole('dialog', { name: 'Build your next chatflow' }).getByRole('textbox'))
-    .toBeVisible()
-  expect(api.create).not.toHaveBeenCalled()
-})
-
-it('uses the Builder prompt to name the app in its creation request', async () => {
-  const { screen, router } = await setup('/apps', { features: { dify_builder_enabled: true } })
-  await screen.getByRole('button', { name: 'Create', exact: true }).click()
-  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
-  const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
-  await starter.getByRole('textbox').fill('请帮我生成一个工单摘要。按优先级分组。')
-  await starter.getByRole('button', { name: 'Send', exact: true }).click()
-
-  await expect.poll(() => router.push.mock.lastCall).toEqual(['/app/created-app/workflow'])
-  expect(api.create).toHaveBeenCalledExactlyOnceWith({
-    body: expect.objectContaining({ mode: 'workflow', name: '工单摘要' }),
-  })
-})
-
 it('honors the Cloud app quota inside the original form', async () => {
   const { screen } = await setup('/apps?create=blank', {
     features: {
@@ -291,7 +260,7 @@ it('honors the Cloud app quota inside the original form', async () => {
   })
   const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
   await blank.getByRole('textbox', { name: 'App name' }).fill('Quota test')
-  await expect.element(blank.getByRole('meter', { name: 'Build Apps' })).toBeVisible()
+  await expect.element(blank.getByRole('meter', { name: 'Apps' })).toBeVisible()
   await expect.element(blank.getByRole('button', { name: /^Create\b/ })).toBeDisabled()
   expect(api.create).not.toHaveBeenCalled()
 })

@@ -45,6 +45,9 @@ describe('TextLink', () => {
         <TextLink href="https://base-ui.com/react" target="_blank" rel="external">
           Base UI
         </TextLink>
+        <TextLink href="/components/button" target="_blank">
+          Button docs
+        </TextLink>
         <TextLink href="mailto:hello@example.com">Email support</TextLink>
       </main>,
     )
@@ -53,6 +56,11 @@ describe('TextLink', () => {
     const externalEl = external.element()
     expect(externalEl).toHaveAttribute('rel', 'external noopener noreferrer')
     expect(externalEl.querySelector('[aria-hidden="true"]')).not.toBeNull()
+
+    const internalNewTab = page.getByRole('link', { name: 'Button docs (opens in a new tab)' })
+    const internalNewTabEl = internalNewTab.element()
+    expect(internalNewTabEl).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(internalNewTabEl.querySelector('[aria-hidden="true"]')).toBeNull()
 
     const mailto = page.getByRole('link', { name: 'Email support' }).element()
     expect(mailto.querySelector('[aria-hidden="true"]')).toBeNull()

@@ -153,8 +153,16 @@ class LoadBalancingConfigSummaryDict(TypedDict):
 
 
 class ModelLoadBalancingService:
-    def __init__(self, provider_manager: ProviderManager | None = None) -> None:
+    def __init__(
+        self,
+        provider_manager: ProviderManager | None = None,
+        *,
+        model_assembly: PluginModelAssembly | None = None,
+        token_cipher: LoadBalancingTokenCipher = _DEFAULT_TOKEN_CIPHER,
+    ) -> None:
         self._provider_manager = provider_manager
+        self._model_assembly = model_assembly
+        self._token_cipher = token_cipher
 
     def _get_provider_manager(self, tenant_id: str) -> ProviderManager:
         if self._provider_manager is not None:
@@ -275,7 +283,10 @@ class ModelLoadBalancingService:
 
             if not inherit_config_exists:
                 # Initialize the inherit configuration
-                inherit_config = self._init_inherit_config(tenant_id, provider, model, model_type_enum, session=session)
+                # Saved under the name the query above reads, however short the caller's own name for the provider.
+                inherit_config = self._init_inherit_config(
+                    tenant_id, provider_configuration.provider.provider, model, model_type_enum, session=session
+                )
 
                 # prepend the inherit configuration
                 load_balancing_configs.insert(0, inherit_config)
@@ -645,7 +656,7 @@ class ModelLoadBalancingService:
         credentials: LoadBalancingCredentialInput,
         session: Session,
         config_id: str | None = None,
-        token_cipher: LoadBalancingTokenCipher = _DEFAULT_TOKEN_CIPHER,
+        token_cipher: LoadBalancingTokenCipher | None = None,
         model_assembly: PluginModelAssembly | None = None,
     ):
         """
@@ -658,7 +669,16 @@ class ModelLoadBalancingService:
         :param config_id: load balancing config id
         :return:
         """
-        assembly = model_assembly if model_assembly is not None else create_plugin_model_assembly(tenant_id=tenant_id)
+        assembly = (
+            model_assembly
+            if model_assembly is not None
+            else (
+                self._model_assembly
+                if self._model_assembly is not None
+                else create_plugin_model_assembly(tenant_id=tenant_id)
+            )
+        )
+        cipher = token_cipher if token_cipher is not None else self._token_cipher
         provider_configurations = assembly.provider_manager.get_configurations(tenant_id)
 
         # Get provider configuration
@@ -696,7 +716,7 @@ class ModelLoadBalancingService:
             credentials=_parse_submitted_credentials(credentials),
             load_balancing_model_config=load_balancing_model_config,
             model_provider_factory=assembly.model_provider_factory,
-            token_cipher=token_cipher,
+            token_cipher=cipher,
         )
 
     def _custom_credentials_validate(

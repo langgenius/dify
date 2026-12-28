@@ -1,3 +1,4 @@
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback } from 'react'
 import { useReactFlow } from 'reactflow'
 import { useWorkflowStore } from '../store/workflow'
@@ -20,6 +21,7 @@ export const useWorkflowOrganize = () => {
   const { getNodesReadOnly } = useNodesReadOnly()
   const { saveStateToHistory } = useWorkflowHistory()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
+  const syncDraftTimeout = useTimeout()
 
   const handleLayout = useCallback(async () => {
     if (getNodesReadOnly()) return
@@ -56,7 +58,7 @@ export const useWorkflowOrganize = () => {
     setNodes(nextNodes)
     reactflow.setViewport({ x: 0, y: 0, zoom: 0.7 })
     saveStateToHistory(WorkflowHistoryEvent.LayoutOrganize)
-    setTimeout(() => {
+    syncDraftTimeout.start(0, () => {
       handleSyncWorkflowDraft()
     })
   }, [
@@ -64,6 +66,7 @@ export const useWorkflowOrganize = () => {
     handleSyncWorkflowDraft,
     reactflow,
     saveStateToHistory,
+    syncDraftTimeout,
     collaborativeWorkflow,
     workflowStore,
   ])

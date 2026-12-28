@@ -3,7 +3,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { expectTypeOf } from 'vite-plus/test'
 
 export function textareaTypeContracts(optionalSize?: TextareaProps['size']) {
-  expectTypeOf<TextareaProps['size']>().toEqualTypeOf<'small' | 'medium' | 'large' | undefined>()
+  expectTypeOf<TextareaProps['size']>().toEqualTypeOf<'sm' | 'md' | 'lg' | undefined>()
   expectTypeOf<NonNullable<TextareaProps['onValueChange']>>().toEqualTypeOf<
     (
       value: string,
@@ -36,9 +36,9 @@ export function textareaTypeContracts(optionalSize?: TextareaProps['size']) {
   ]
 
   const sizingAndCallbacks = [
-    <Textarea key="sm" size="small" />,
-    <Textarea key="md" size="medium" />,
-    <Textarea key="lg" size="large" />,
+    <Textarea key="sm" size="sm" />,
+    <Textarea key="md" size="md" />,
+    <Textarea key="lg" size="lg" />,
     <Textarea key="undef" size={undefined} />,
     <Textarea key="opt" size={optionalSize} />,
     <Textarea
@@ -62,7 +62,7 @@ export function textareaTypeContracts(optionalSize?: TextareaProps['size']) {
   const withNativeOnChange = <Textarea onChange={() => {}} />
   const invalidOnValueChange = (
     // @ts-expect-error onValueChange always emits a string value.
-    <Textarea defaultValue="Initial" onValueChange={(value: number) => void value} />
+    <Textarea defaultValue="Initial" onValueChange={(_value: number) => {}} />
   )
 
   return {

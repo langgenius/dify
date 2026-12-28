@@ -1,4 +1,5 @@
 import type { ExternalAgentAssetResponse } from '@dify/contracts/api/console/external-agents/types.gen'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
@@ -17,7 +18,7 @@ import {
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createGifFile } from '@/test/fixtures/image-files'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { ExternalRoster } from '../external-roster'
 
 vi.unmock('react-i18next')
@@ -100,7 +101,7 @@ async function setup() {
       <NavigationProvider>
         <NuqsTestingAdapter hasMemory>
           <I18nextProvider i18n={i18n}>
-            <ExternalRoster />
+            <ExternalRoster guideDialog={createDialogHandle()} />
           </I18nextProvider>
         </NuqsTestingAdapter>
       </NavigationProvider>

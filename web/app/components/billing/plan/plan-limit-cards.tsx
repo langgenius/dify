@@ -1,4 +1,3 @@
-'use client'
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '@/utils/format'
@@ -36,7 +35,7 @@ export function PlanLimitCards({ plan }: { plan: CloudPlan }) {
         </UsageCardValue>
       </UsageCard>
       <UsageCard>
-        <UsageCardIcon className="i-ri-book-read-line" />
+        <UsageCardIcon className="i-ri-dashboard-2-line" />
         <UsageCardHeader>
           <UsageCardLabel>
             {t(($) => $['usagePage.knowledgeRequestRateLimit'], { ns: 'billing' })}
@@ -48,20 +47,7 @@ export function PlanLimitCards({ plan }: { plan: CloudPlan }) {
         </UsageCardValue>
       </UsageCard>
       <UsageCard>
-        <UsageCardIcon className="i-ri-node-tree" />
-        <UsageCardHeader>
-          <UsageCardLabel>
-            {t(($) => $['usagePage.workflowExecutionQueue'], { ns: 'billing' })}
-          </UsageCardLabel>
-        </UsageCardHeader>
-        <UsageCardValue>
-          {t(($) => $[`usagePage.workflowExecutionSpeed.${planInfo.workflowExecution}`], {
-            ns: 'billing',
-          })}
-        </UsageCardValue>
-      </UsageCard>
-      <UsageCard>
-        <UsageCardIcon className="i-ri-file-settings-line" />
+        <UsageCardIcon className="i-ri-list-settings-line" />
         <UsageCardHeader>
           <UsageCardLabel>
             {t(($) => $['usagePage.documentProcessing'], { ns: 'billing' })}
@@ -75,6 +61,19 @@ export function PlanLimitCards({ plan }: { plan: CloudPlan }) {
             ($) => $[`usagePage.documentProcessingPriority.${planInfo.documentProcessingPriority}`],
             { ns: 'billing' },
           )}
+        </UsageCardValue>
+      </UsageCard>
+      <UsageCard>
+        <UsageCardIcon className="i-ri-stack-line" />
+        <UsageCardHeader>
+          <UsageCardLabel>
+            {t(($) => $['usagePage.workflowExecutionQueue'], { ns: 'billing' })}
+          </UsageCardLabel>
+        </UsageCardHeader>
+        <UsageCardValue>
+          {t(($) => $[`usagePage.workflowExecutionSpeed.${planInfo.workflowExecution}`], {
+            ns: 'billing',
+          })}
         </UsageCardValue>
       </UsageCard>
     </>

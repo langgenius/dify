@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogPortal, DialogTrigger } from '@langgenius/dify-ui/dialog'
@@ -68,7 +66,7 @@ export function MermaidDiagram({ source }: { source: string }) {
                   />
                   <DialogTrigger
                     disabled={!previewSource}
-                    render={<Button size="small" variant="ghost" />}
+                    render={<Button size="sm" variant="ghost" />}
                   >
                     <span aria-hidden className="i-ri-fullscreen-line size-4" />
                     {t(($) => $['mermaid.preview'], { ns: 'app' })}

@@ -14,7 +14,10 @@ it('updates the settings summary when the form type changes and opens the settin
     const form = useAppForm({ defaultValues: initialData })
     return (
       <>
-        <button onClick={() => form.setFieldValue('type', PipelineInputVarType.multiFiles)}>
+        <button
+          type="button"
+          onClick={() => form.setFieldValue('type', PipelineInputVarType.multiFiles)}
+        >
           Use file list
         </button>
         <ShowAllSettings form={form} handleShowAllSettings={openSettings} />

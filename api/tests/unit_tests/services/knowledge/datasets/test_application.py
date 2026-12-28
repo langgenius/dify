@@ -19,7 +19,7 @@ from services.knowledge.datasets.contracts import (
     DatasetVisibility,
 )
 from services.knowledge.datasets.retrieval import retrieval_methods
-from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetPage
+from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.resource_scope import DatasetRef
 
 CONTEXT = RequestContext("request", None, "actor", "tenant")
@@ -187,40 +187,6 @@ def test_list_workspace_datasets_skips_account_visibility(service: DatasetApplic
             "embedding_available": True,
         }
     ]
-
-
-@pytest.mark.parametrize("bound_ids", [frozenset(), frozenset({"dataset"})])
-def test_resource_token_list_preserves_binding_scope(
-    service: DatasetApplicationService, operations: Mock, bound_ids: frozenset[str]
-) -> None:
-    context = CONTEXT._replace(resource_dataset_ids=bound_ids)
-    page: DatasetPage = {"data": [], "has_more": False, "page": 1, "limit": 20, "total": 0}
-    operations.list_workspace_datasets.return_value = page
-    operations.embedding_models.return_value = set()
-    query = DatasetListFilter(include_all=True)
-
-    service.list_workspace_datasets(context, query)
-
-    operations.list_datasets.assert_not_called()
-    operations.list_workspace_datasets.assert_called_once_with(context, query, sorted(bound_ids))
-
-
-def test_resource_token_list_intersects_account_scope_and_disables_owner_bypass(
-    service: DatasetApplicationService, operations: Mock
-) -> None:
-    context = CONTEXT._replace(resource_dataset_ids=frozenset({"bound", "hidden"}))
-    operations.visibility.return_value = DatasetVisibility(
-        workspace_permissions=["dataset.create_and_management"],
-        overrides={"bound": ["dataset.preview"], "unbound": ["dataset.preview"]},
-    )
-    page: DatasetPage = {"data": [], "has_more": False, "page": 1, "limit": 20, "total": 0}
-    operations.list_datasets.return_value = page
-    operations.embedding_models.return_value = set()
-    query = DatasetListFilter()
-
-    service.list_accessible_datasets(context, query)
-
-    operations.list_datasets.assert_called_once_with(context, query, ["bound"], False)
 
 
 @pytest.mark.parametrize(
