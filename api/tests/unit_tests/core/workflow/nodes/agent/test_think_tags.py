@@ -75,8 +75,12 @@ def test_every_emitted_chunk_adds_up_to_the_final_text() -> None:
     assert state.text == "Intro " + THINK_OPEN + "reasoning" + THINK_CLOSE + " answer score <"
 
 
-def test_character_by_character_stream_matches_the_whole_text() -> None:
-    whole = "Intro " + THINK_OPEN + "reasoning" + THINK_CLOSE + " answer"
+def test_character_by_character_stream_repairs_unclosed_nested_tags() -> None:
+    # Balanced text needs no repair, so it cannot show that a tag split across
+    # single-character chunks is still recognised. Stream an unclosed, nested
+    # example instead: only the split-tag handling makes the two paths agree.
+    whole = "Intro " + THINK_OPEN + "reasoning " + THINK_OPEN + "nested"
     state, emitted = run_stream(list(whole))
     assert emitted == state.text
     assert state.text == close_unclosed_think_tags(whole)
+    assert state.text.count(THINK_CLOSE) == 2
