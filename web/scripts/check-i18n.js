@@ -225,11 +225,15 @@ function readLocaleFile(language, fileName) {
 }
 
 function listSourceFileNames() {
-  const folderPath = path.resolve(__dirname, '../i18n/locales', targetLanguage)
-  return fs
-    .readdirSync(folderPath)
-    .filter((file) => file.endsWith('.json'))
-    .map((file) => file.replace(/\.json$/, ''))
+  const names = new Set()
+  for (const localesDir of allLocalesDirs) {
+    const folderPath = path.join(localesDir, targetLanguage)
+    if (!fs.existsSync(folderPath)) continue
+    for (const file of fs.readdirSync(folderPath)) {
+      if (file.endsWith('.json')) names.add(file.replace(/\.json$/, ''))
+    }
+  }
+  return Array.from(names)
 }
 
 // Add command line argument support
