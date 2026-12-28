@@ -1,7 +1,6 @@
 import functools
 import logging
 import socket
-import ssl
 import sys
 from collections.abc import Callable
 from datetime import timedelta
@@ -21,6 +20,7 @@ from redis.sentinel import Sentinel
 from typing_extensions import TypedDict
 
 from configs import dify_config
+from configs.middleware.cache.redis_config import redis_ssl_cert_verify_mode
 from dify_app import DifyApp
 from extensions.redis_names import (
     normalize_redis_key_prefix,
@@ -340,12 +340,7 @@ def _get_ssl_configuration() -> tuple[type[Connection | SSLConnection], dict[str
     if not dify_config.REDIS_USE_SSL:
         return Connection, {}
 
-    cert_reqs_map = {
-        "CERT_NONE": ssl.CERT_NONE,
-        "CERT_OPTIONAL": ssl.CERT_OPTIONAL,
-        "CERT_REQUIRED": ssl.CERT_REQUIRED,
-    }
-    ssl_cert_reqs = cert_reqs_map.get(dify_config.REDIS_SSL_CERT_REQS, ssl.CERT_NONE)
+    ssl_cert_reqs = redis_ssl_cert_verify_mode(dify_config.REDIS_SSL_CERT_REQS)
 
     ssl_kwargs = {
         "ssl_cert_reqs": ssl_cert_reqs,

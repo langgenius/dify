@@ -325,6 +325,11 @@ def test_pubsub_redis_url_required_when_default_unavailable() -> None:
         _ = config.normalized_pubsub_redis_url
 
 
+def test_dify_config_rejects_invalid_redis_ssl_cert_reqs() -> None:
+    with pytest.raises(ValidationError, match="REDIS_SSL_CERT_REQS"):
+        _make_config(REDIS_SSL_CERT_REQS="cert_required")
+
+
 @pytest.mark.parametrize("edition", list(DeploymentEdition))
 def test_console_end_user_auth_defaults_to_disabled_independent_of_webapp_policies(
     edition: DeploymentEdition,

@@ -1,5 +1,4 @@
 import logging
-import ssl
 from datetime import timedelta
 from typing import Any, Final, NotRequired
 from zoneinfo import ZoneInfo
@@ -10,6 +9,7 @@ from celery.signals import beat_init
 from typing_extensions import TypedDict
 
 from configs import dify_config
+from configs.middleware.cache.redis_config import redis_ssl_cert_verify_mode
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions.redis_names import normalize_redis_key_prefix
@@ -112,13 +112,7 @@ def get_celery_ssl_options() -> CelerySSLOptionsDict | None:
         return None
 
     # Map certificate requirement strings to SSL constants
-    cert_reqs_map = {
-        "CERT_NONE": ssl.CERT_NONE,
-        "CERT_OPTIONAL": ssl.CERT_OPTIONAL,
-        "CERT_REQUIRED": ssl.CERT_REQUIRED,
-    }
-
-    ssl_cert_reqs = cert_reqs_map.get(dify_config.REDIS_SSL_CERT_REQS, ssl.CERT_NONE)
+    ssl_cert_reqs = redis_ssl_cert_verify_mode(dify_config.REDIS_SSL_CERT_REQS)
 
     return CelerySSLOptionsDict(
         ssl_cert_reqs=ssl_cert_reqs,

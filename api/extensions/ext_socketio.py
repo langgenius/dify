@@ -5,18 +5,14 @@ from urllib.parse import urlparse
 import socketio  # type: ignore[reportMissingTypeStubs]
 
 from configs import dify_config
+from configs.middleware.cache.redis_config import redis_ssl_cert_verify_mode
 from extensions.redis_names import serialize_redis_name
 
 SOCKETIO_REDIS_CHANNEL = "socketio"
 
 
 def _get_ssl_cert_reqs() -> ssl.VerifyMode:
-    cert_reqs_map = {
-        "CERT_NONE": ssl.CERT_NONE,
-        "CERT_OPTIONAL": ssl.CERT_OPTIONAL,
-        "CERT_REQUIRED": ssl.CERT_REQUIRED,
-    }
-    return cert_reqs_map.get(dify_config.REDIS_SSL_CERT_REQS, ssl.CERT_NONE)
+    return redis_ssl_cert_verify_mode(dify_config.REDIS_SSL_CERT_REQS)
 
 
 def _build_redis_options(redis_url: str) -> dict[str, Any]:
