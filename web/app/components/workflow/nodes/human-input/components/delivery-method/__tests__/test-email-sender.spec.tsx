@@ -1,18 +1,13 @@
 import type { ReactNode } from 'react'
-import type {
-  EmailConfig,
-  FormInputItem,
-  ParagraphFormInput,
-  SelectFormInput,
-} from '../../../types'
+import type { SelectFormInput } from '../../../shared/types'
+import type { EmailConfig, FormInputItem, ParagraphFormInput } from '../../../types'
 import type { CodeNodeType } from '@/app/components/workflow/nodes/code/types'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { HooksStoreContext } from '@/app/components/workflow/hooks-store/provider'
-import { createHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { BlockEnum, InputVarType, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
@@ -55,8 +50,10 @@ const renderWithProviders = (ui: ReactNode) => {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <EditorResourceScope resource={{ kind: 'app', appId: 'app-1', mode: 'workflow' }}>
-        <HooksStoreContext.Provider value={hooksStore}>{ui}</HooksStoreContext.Provider>
+      <EditorResourceScope
+        resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode: 'workflow' }}
+      >
+        <HooksStoreContext value={hooksStore}>{ui}</HooksStoreContext>
       </EditorResourceScope>
     </QueryClientProvider>,
   )
@@ -254,7 +251,7 @@ describe('human-input/delivery-method/test-email-sender', () => {
 
     await user.click(screen.getByRole('button', { name: 'common.operation.ok' }))
 
-    expect(handleOpenChange).toHaveBeenCalledWith(false)
+    expect(handleOpenChange).toHaveBeenCalledWith(false, expect.anything())
   })
 
   it('should start a fresh session after closing and reopening', async () => {
@@ -382,7 +379,7 @@ describe('human-input/delivery-method/test-email-sender', () => {
 
     expect(screen.queryByPlaceholderText('result')).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByTestId('monaco-editor'), {
+    fireEvent.change(await screen.findByTestId('monaco-editor'), {
       target: { value: '["approve","reject"]' },
     })
     expect(sendButton).toBeEnabled()
@@ -435,7 +432,7 @@ describe('human-input/delivery-method/test-email-sender', () => {
 
     await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
 
-    expect(handleOpenChange).toHaveBeenCalledWith(false)
+    expect(handleOpenChange).toHaveBeenCalledWith(false, expect.anything())
     expect(requests.filter((request) => request.method === 'POST')).toEqual([])
   })
 
@@ -489,7 +486,7 @@ describe('human-input/delivery-method/test-email-sender', () => {
       />,
     )
 
-    fireEvent.change(screen.getByTestId('monaco-editor'), {
+    fireEvent.change(await screen.findByTestId('monaco-editor'), {
       target: { value: '{invalid' },
     })
     await user.click(

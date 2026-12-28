@@ -1,8 +1,10 @@
 # Shell module
 
 `dify_agent.layers.shell.layer` declares Config, State and Capability. Config
-contains CLI tools, environment values, secret names, redaction patterns and
-`runtime` / optional `execution_context` references. Native ordering ensures an
+contains CLI tools, environment values, secret names, redaction patterns,
+an optional run-scoped `difyctl_token` (bound only in reverse-tunnel server
+memory for `dify-agent difyctl` and never injected into sandbox env or files),
+and `runtime` / optional `execution_context` references. Native ordering ensures an
 active lease exists before shell bootstrap and config eager pulls.
 
 The Capability exposes shell_run, shell_wait, shell_input and shell_interrupt

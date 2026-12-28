@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createNodeTracing } from '../../__tests__/fixtures'
 import SpecialResultPanel from '../special-result-panel'
 
@@ -9,12 +9,9 @@ it('isolates retry detail interactions from the parent tracing card and returns 
   const parentClick = vi.fn()
   const onBack = vi.fn()
   const props = { retryResultList: [createNodeTracing()], setShowRetryDetailFalse: onBack }
-  const view = (show: boolean) => (
-    <div onClick={parentClick}>
-      <SpecialResultPanel {...props} showRetryDetail={show} />
-    </div>
-  )
-  const { rerender } = render(view(true))
+  const view = (show: boolean) => <SpecialResultPanel {...props} showRetryDetail={show} />
+  const { container, rerender } = render(view(true))
+  container.addEventListener('click', parentClick)
   await user.click(screen.getByText('workflow.nodes.common.retry.retry 1'))
   expect(parentClick).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'workflow.singleRun.back' }))

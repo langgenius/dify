@@ -21,6 +21,10 @@ export const PUBLIC_API_PREFIX = getStringConfig(
 )
 export const AMPLITUDE_API_KEY = getStringConfig(env.NEXT_PUBLIC_AMPLITUDE_API_KEY, '')
 export const COOKIEYES_SITE_KEY = getStringConfig(env.NEXT_PUBLIC_COOKIEYES_SITE_KEY, '')
+export const WEBAPP_COOKIEYES_SITE_KEY = getStringConfig(
+  env.NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY,
+  '',
+)
 export const TURNSTILE_SITE_KEY = getStringConfig(env.NEXT_PUBLIC_TURNSTILE_SITE_KEY, '')
 export const WEB_PREFIX = env.NEXT_PUBLIC_WEB_PREFIX
 
@@ -97,6 +101,8 @@ export const CSRF_COOKIE_NAME = () => {
 export const CSRF_HEADER_NAME = 'X-CSRF-Token'
 export const ACCESS_TOKEN_LOCAL_STORAGE_NAME = 'access_token'
 export const PASSPORT_LOCAL_STORAGE_NAME = (appCode: string) => `passport-${appCode}`
+export const AUTHENTICATED_PASSPORT_LOCAL_STORAGE_NAME = (appCode: string) =>
+  `authenticated-passport-${appCode}`
 export const PASSPORT_HEADER_NAME = 'X-App-Passport'
 
 export const WEB_APP_SHARE_CODE_HEADER_NAME = 'X-App-Code'
@@ -275,6 +281,7 @@ export const ENABLE_WEBSITE_FIRECRAWL = env.NEXT_PUBLIC_ENABLE_WEBSITE_FIRECRAWL
 export const ENABLE_WEBSITE_WATERCRAWL = env.NEXT_PUBLIC_ENABLE_WEBSITE_WATERCRAWL
 export const ENABLE_SINGLE_DOLLAR_LATEX = env.NEXT_PUBLIC_ENABLE_SINGLE_DOLLAR_LATEX
 export const ENABLE_FEATURE_PREVIEW = env.NEXT_PUBLIC_ENABLE_FEATURE_PREVIEW
+export const ENABLE_HITL_IM = env.NEXT_PUBLIC_ENABLE_HITL_IM
 
 export const VALUE_SELECTOR_DELIMITER = '@@@'
 

@@ -14,7 +14,7 @@ import {
   PopoverTitle,
 } from '@langgenius/dify-ui/popover'
 import { useQueryState } from 'nuqs'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -55,9 +55,7 @@ type ModelSelectorBaseProps = {
   loading?: boolean
   scopeFeatures?: readonly string[]
   showDeprecatedWarnIcon?: boolean
-  hideProviderSettingsFooter?: boolean
-  onConfigureEmptyState?: () => void
-  onOpenMarketplace?: () => void
+  onOpenProviderSettings?: () => void
   showModelMeta?: boolean
   modelPredicate?: ModelSelectorModelPredicate
   modelSuggestionPredicate?: ModelSelectorModelPredicate
@@ -92,9 +90,7 @@ function ModelSelectorRoot({
   shape,
   scopeFeatures = [],
   showDeprecatedWarnIcon = true,
-  hideProviderSettingsFooter,
-  onConfigureEmptyState,
-  onOpenMarketplace,
+  onOpenProviderSettings,
   showModelMeta,
   modelPredicate,
   modelSuggestionPredicate,
@@ -106,62 +102,40 @@ function ModelSelectorRoot({
   const { t } = useTranslation(['plugin'])
   const [open, setOpen] = useState(false)
   const [inputValue, setInputValue] = useState('')
-  const [settingsDestination, setSettingsDestination] = useQueryState(
-    settingsQueryParamName,
-    settingsQueryParser,
-  )
+  const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const { currentProvider, currentModel } = getCurrentProviderAndModel(models, value)
 
-  const handleOpenChange = useCallback(
-    (newOpen: boolean) => {
-      if ((disabled || loading) && newOpen) return
+  const handleOpenChange = (newOpen: boolean) => {
+    if ((disabled || loading) && newOpen) return
 
-      setOpen(newOpen)
-      if (!newOpen) setInputValue('')
-    },
-    [disabled, loading],
-  )
+    setOpen(newOpen)
+    if (!newOpen) setInputValue('')
+  }
 
-  const handleSelect = useCallback(
-    (provider: string, model: ModelSelectorModel) => {
-      setOpen(false)
-      setInputValue('')
+  const handleSelect = (provider: string, model: ModelSelectorModel) => {
+    setOpen(false)
+    setInputValue('')
 
-      if (onValueChange) {
-        onValueChange({
-          provider,
-          model: model.model,
-          plugin_id: getModelProviderPluginId(provider),
-        })
-      }
-    },
-    [onValueChange],
-  )
+    if (onValueChange) {
+      onValueChange({
+        provider,
+        model: model.model,
+        plugin_id: getModelProviderPluginId(provider),
+      })
+    }
+  }
 
-  const handleHide = useCallback(() => {
+  const handleHide = () => {
     setOpen(false)
     setInputValue('')
     onHide?.()
-  }, [onHide])
+  }
 
-  const handleOpenSettings = useCallback(() => {
+  const handleOpenSettings = () => {
     handleHide()
-    setSettingsDestination('provider')
-  }, [handleHide, setSettingsDestination])
-
-  const handleConfigureEmptyState = useCallback(() => {
-    if (onConfigureEmptyState) {
-      handleHide()
-      onConfigureEmptyState()
-      return
-    }
-    if (settingsDestination === 'provider') {
-      handleHide()
-      return
-    }
-
-    handleOpenSettings()
-  }, [handleHide, handleOpenSettings, onConfigureEmptyState, settingsDestination])
+    onOpenProviderSettings?.()
+    void setSettingsDestination('provider')
+  }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -208,13 +182,8 @@ function ModelSelectorRoot({
               scopeFeatures={scopeFeatures}
               modelPredicate={modelPredicate}
               modelSuggestionPredicate={modelSuggestionPredicate}
-              onOpenProviderSettings={
-                !hideProviderSettingsFooter && settingsDestination !== 'provider'
-                  ? handleOpenSettings
-                  : undefined
-              }
-              onConfigureEmptyState={handleConfigureEmptyState}
-              onOpenMarketplace={onOpenMarketplace}
+              onOpenProviderSettings={handleOpenSettings}
+              onConfigureEmptyState={handleOpenSettings}
               onInputValueChange={setInputValue}
               onSelect={handleSelect}
               onHide={handleHide}

@@ -1,4 +1,4 @@
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import {
   Menu,
@@ -30,12 +30,11 @@ export default function LocaleMenu({
         render={
           <button
             type="button"
-            className="inline-flex min-w-0 items-center gap-1 rounded-lg p-2 system-sm-medium text-text-tertiary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="inline-flex min-w-0 items-center gap-1 rounded-lg p-2 system-sm-medium text-text-tertiary hover:bg-state-base-hover"
           />
         }
       >
         <span aria-hidden className="i-ri-global-line size-4 shrink-0" />
-        {/* oxlint-disable-next-line dify/require-title-for-truncated-text -- The language menu exposes the full selected label through pointer, keyboard, and touch. */}
         <span className="truncate">{selectedLanguageName}</span>
         <span aria-hidden className="i-ri-arrow-down-s-line size-4 shrink-0" />
       </MenuTrigger>

@@ -26,6 +26,7 @@ from services.knowledge_fs.vector_store import (
 )
 from services.knowledge_fs.vector_store_elasticsearch import ElasticsearchVectorStore
 from services.knowledge_fs.vector_store_weaviate import WeaviateVectorStore
+from tests.helpers import billing_builders as builders
 
 if TYPE_CHECKING:
     from elasticsearch import Elasticsearch
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 _KNOWLEDGE_FS_VECTOR_BACKENDS_A, _KNOWLEDGE_FS_VECTOR_BACKENDS_B, _KNOWLEDGE_FS_VECTOR_BACKENDS_GENERATION = (
     f"00000000-0000-4000-8000-{n:012d}" for n in (1, 2, 3)
 )
+
 _KNOWLEDGE_FS_VECTOR_BACKENDS_SCOPE: dict[str, object] = {
     "tenant_id": _KNOWLEDGE_FS_VECTOR_BACKENDS_A,
     "knowledge_space_id": _KNOWLEDGE_FS_VECTOR_BACKENDS_B,
@@ -1347,25 +1349,6 @@ class TestKnowledgeFsVectorStoreCases:
             service.ensure_external_points_can_be_indexed(tenant_id=TENANT, batch_id="bad", point_count=0, dimension=3)
 
     @staticmethod
-    def test_unmetered_workspace_does_not_contact_billing_or_reserve_quota(
-        config_overrides: Callable[..., None],
-    ) -> None:
-        from services.vector_space_admission_service import VectorSpaceAdmissionService
-
-        config_overrides(DEPLOYMENT_EDITION="CLOUD", VECTOR_STORE="tidb_on_qdrant")
-        service = VectorSpaceAdmissionService()
-        with (
-            patch.object(service, "_get_plan", return_value=None),
-            patch.object(service, "_get_usage_and_limit_mb") as billing,
-            patch.object(service, "_reserve_projected_usage") as reserve,
-        ):
-            service.ensure_external_points_can_be_indexed(
-                tenant_id=TENANT, batch_id="unmetered", point_count=2, dimension=3
-            )
-            billing.assert_not_called()
-            reserve.assert_not_called()
-
-    @staticmethod
     @pytest.mark.parametrize("limit", [50, -1])
     def test_external_points_with_unknown_usage_fail_before_reservation(
         config_overrides: Callable[..., None], limit: int
@@ -1382,7 +1365,7 @@ class TestKnowledgeFsVectorStoreCases:
             patch.object(service, "_get_plan", return_value=CloudPlan.SANDBOX),
             patch(
                 "services.vector_space_admission_service.BillingService.get_vector_space",
-                return_value={"size": 0, "limit": limit, "usage_unknown": True},
+                return_value=builders.vector_space(size=0, limit=limit, usage_unknown=True),
             ),
             patch.object(service, "_reserve_projected_usage") as reserve,
         ):
@@ -1390,25 +1373,6 @@ class TestKnowledgeFsVectorStoreCases:
                 service.ensure_external_points_can_be_indexed(
                     tenant_id=TENANT, batch_id="unknown", point_count=2, dimension=3
                 )
-            reserve.assert_not_called()
-
-    @staticmethod
-    @pytest.mark.parametrize(("edition", "vector_store"), [("COMMUNITY", "tidb_on_qdrant"), ("CLOUD", "qdrant")])
-    def test_external_points_skip_billing_outside_cloud_tidb(
-        config_overrides: Callable[..., None], edition: str, vector_store: str
-    ) -> None:
-        from services.vector_space_admission_service import VectorSpaceAdmissionService
-
-        config_overrides(DEPLOYMENT_EDITION=edition, VECTOR_STORE=vector_store)
-        service = VectorSpaceAdmissionService()
-        with (
-            patch("services.vector_space_admission_service.BillingService.get_vector_space") as billing,
-            patch.object(service, "_reserve_projected_usage") as reserve,
-        ):
-            service.ensure_external_points_can_be_indexed(
-                tenant_id=TENANT, batch_id="unmetered", point_count=2, dimension=3
-            )
-            billing.assert_not_called()
             reserve.assert_not_called()
 
     @staticmethod

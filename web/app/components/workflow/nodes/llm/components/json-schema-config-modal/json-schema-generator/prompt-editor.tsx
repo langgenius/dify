@@ -1,12 +1,9 @@
-import type { FC } from 'react'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Model } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { RiCloseLine, RiSparklingFill } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 
@@ -27,7 +24,7 @@ type PromptEditorProps = {
   onGenerate: () => void
 }
 
-const PromptEditor: FC<PromptEditorProps> = ({
+const PromptEditor = ({
   instruction,
   model,
   onInstructionChange,
@@ -35,31 +32,28 @@ const PromptEditor: FC<PromptEditorProps> = ({
   onClose,
   onGenerate,
   onModelChange,
-}) => {
-  const instructionLabelId = React.useId()
+}: PromptEditorProps) => {
+  const instructionLabelId = useId()
 
   const { t } = useTranslation(['common', 'modelProvider', 'workflowModels'])
 
-  const handleInstructionChange = useCallback(
-    (value: string) => {
-      onInstructionChange(value)
-    },
-    [onInstructionChange],
-  )
+  const handleInstructionChange = (value: string) => {
+    onInstructionChange(value)
+  }
 
   return (
     <div className="relative flex w-120 flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-2xl shadow-shadow-shadow-9">
       <button
         type="button"
         aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        className="absolute top-2.5 right-2.5 flex size-8 items-center justify-center border-none bg-transparent p-0"
+        className="absolute inset-e-2.5 top-2.5 flex size-8 items-center justify-center border-none bg-transparent p-0"
         onClick={onClose}
       >
-        <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+        <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
       </button>
       {/* Title */}
       <div className="flex flex-col gap-y-[0.5px] px-3 pt-3.5 pb-1">
-        <div className="flex pr-8 pl-1 system-xl-semibold text-text-primary">
+        <div className="flex ps-1 pe-8 system-xl-semibold text-text-primary">
           {t(($) => $['nodes.llm.jsonSchema.generateJsonSchema'], { ns: 'workflowModels' })}
         </div>
         <div className="flex px-1 system-xs-regular text-text-tertiary">
@@ -72,7 +66,7 @@ const PromptEditor: FC<PromptEditorProps> = ({
           {t(($) => $['modelProvider.model'], { ns: 'modelProvider' })}
         </div>
         <ModelParameterModal
-          popupClassName="w-[448px]!"
+          popupClassName="w-md!"
           isAdvancedMode={true}
           provider={model.provider}
           completionParams={model.completion_params}
@@ -88,7 +82,7 @@ const PromptEditor: FC<PromptEditorProps> = ({
             {t(($) => $['nodes.llm.jsonSchema.instruction'], { ns: 'workflowModels' })}
           </span>
           <Infotip>
-            <InfotipTrigger aria-labelledby={instructionLabelId} className="size-3.5" />
+            <InfotipTrigger aria-labelledby={instructionLabelId} />
             <InfotipContent aria-labelledby={instructionLabelId}>
               {t(($) => $['nodes.llm.jsonSchema.promptTooltip'], { ns: 'workflowModels' })}
             </InfotipContent>
@@ -97,7 +91,7 @@ const PromptEditor: FC<PromptEditorProps> = ({
         <div className="flex items-center">
           <Textarea
             aria-label={t(($) => $['nodes.llm.jsonSchema.instruction'], { ns: 'workflowModels' })}
-            className="h-91 resize-none px-2 py-1"
+            className="h-91 resize-none"
             value={instruction}
             placeholder={t(($) => $['nodes.llm.jsonSchema.promptPlaceholder'], {
               ns: 'workflowModels',
@@ -112,7 +106,7 @@ const PromptEditor: FC<PromptEditorProps> = ({
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
         <Button variant="primary" className="flex items-center" onClick={onGenerate}>
-          <RiSparklingFill className="size-4" />
+          <span aria-hidden="true" className="i-ri-sparkling-fill size-4" />
           <span>{t(($) => $['nodes.llm.jsonSchema.generate'], { ns: 'workflowModels' })}</span>
         </Button>
       </div>
@@ -120,4 +114,4 @@ const PromptEditor: FC<PromptEditorProps> = ({
   )
 }
 
-export default React.memo(PromptEditor)
+export default PromptEditor
