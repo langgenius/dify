@@ -14,16 +14,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  api-unit-plan:
-    name: Plan API unit shards
+  api-test-plan:
+    name: Plan API test shards
     runs-on: depot-ubuntu-24.04
+    permissions:
+      contents: read
+      # Reads the coverage map that a merge queue run uploaded.
+      actions: read
+    outputs:
+      # `partial` runs contain only affected tests, so they publish neither coverage nor timings.
+      mode: ${{ steps.selection.outputs.mode }}
+      integration: ${{ steps.selection.outputs.integration }}
+      unit-shards: ${{ steps.plan.outputs.unit-shards }}
+      unit-shard-total: ${{ steps.plan.outputs.unit-shard-total }}
+      controllers-shards: ${{ steps.plan.outputs.controllers-shards }}
+      controllers-shard-total: ${{ steps.plan.outputs.controllers-shard-total }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request checks out its merge commit; the first parent is the base to compare with.
+          fetch-depth: 2
       - name: Setup UV and Python
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: '3.13'
           enable-cache: false
@@ -37,34 +51,82 @@ jobs:
             rm -f unit-test-durations.json
             echo '::warning::Timing baseline unavailable; using round-robin file allocation.'
           fi
+      - name: Download the latest coverage map
+        if: github.event_name == 'pull_request'
+        # Only merge queue runs are trusted, because a pull request can upload any artifact name.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/main-ci.yml/runs?event=merge_group&status=success&per_page=20" \
+            --jq '.workflow_runs[].id' || true)"
+          for run in $runs; do
+            if gh run download "$run" --repo "$GITHUB_REPOSITORY" --pattern 'api-coverage-map-*' \
+              --dir "$RUNNER_TEMP/coverage-map" 2>/dev/null; then
+              echo "Using the coverage map of run $run."
+              exit 0
+            fi
+            rm -rf "$RUNNER_TEMP/coverage-map"
+          done
+          echo '::warning::No coverage map is available; changes to production code run every test.'
+      - name: Select affected tests
+        id: selection
+        run: |
+          echo '{"mode": "full", "integration": true}' > api-test-selection.json
+          if [[ "$GITHUB_EVENT_NAME" == 'pull_request' ]] && git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+            uv run --project api --no-sync python api/dev/select_affected_tests.py select \
+              --base 'HEAD^1' \
+              --map-dir "$RUNNER_TEMP/coverage-map" \
+              --output api-test-selection.json | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          jq -r '"mode=\(.mode)", "integration=\(.integration)"' api-test-selection.json >> "$GITHUB_OUTPUT"
       - name: Freeze file assignments for every shard
+        id: plan
         run: |
           uv run --project api --no-sync python api/dev/pytest_sharding.py \
             --shard-index 1 --shard-total 2 \
             --durations unit-test-durations.json \
             --write-plan unit-test-plan.json \
+            --selection api-test-selection.json \
+            --output-prefix unit \
             --split-threshold 60 \
             --ignore api/tests/unit_tests/controllers \
+            --ignore api/tests/e2e_tests/contracts/controllers \
             api/tests/unit_tests \
+            api/tests/e2e_tests/contracts \
             api/providers/vdb/*/tests/unit_tests \
-            api/providers/trace/*/tests/unit_tests
-      - name: Upload shared plan
+            api/providers/trace/*/tests/unit_tests >> "$GITHUB_OUTPUT"
+          uv run --project api --no-sync python api/dev/pytest_sharding.py \
+            --shard-index 1 --shard-total 2 \
+            --durations unit-test-durations.json \
+            --write-plan controller-test-plan.json \
+            --selection api-test-selection.json \
+            --output-prefix controllers \
+            --split-threshold 60 \
+            api/tests/unit_tests/controllers \
+            api/tests/e2e_tests/contracts/controllers >> "$GITHUB_OUTPUT"
+      - name: Upload shared plans
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: api-unit-plan
+          name: api-test-plan
           path: |
             unit-test-plan.json
+            controller-test-plan.json
             unit-test-durations.json
+            api-test-selection.json
           retention-days: 7
           if-no-files-found: error
 
   api-unit:
-    needs: api-unit-plan
-    name: API Unit Tests (${{ matrix.python-version }}, shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
-    runs-on: depot-ubuntu-24.04
+    needs: api-test-plan
+    if: needs.api-test-plan.outputs.unit-shards != '[]'
+    name: API Unit Tests (${{ matrix.python-version }}, shard ${{ matrix.shardIndex }}/${{ needs.api-test-plan.outputs.unit-shard-total }})
+    runs-on: depot-ubuntu-24.04-4
     env:
       PYTHONUNBUFFERED: '1'
       COVERAGE_FILE: coverage-unit-${{ matrix.python-version }}-${{ matrix.shardIndex }}
+      # The merge queue also records which test files execute which functions.
+      COVERAGE_OPTIONS: ${{ needs.api-test-plan.outputs.mode == 'full' && '--cov=./api --cov-branch' || '' }}
+      RECORD_OPTIONS: ${{ github.event_name == 'merge_group' && '--record-coverage-map' || '' }}
     defaults:
       run:
         shell: bash
@@ -73,11 +135,7 @@ jobs:
       matrix:
         python-version:
           - '3.13'
-        shardIndex:
-          - 1
-          - 2
-        shardTotal:
-          - 2
+        shardIndex: ${{ fromJSON(needs.api-test-plan.outputs.unit-shards) }}
 
     steps:
       - name: Checkout code
@@ -86,9 +144,12 @@ jobs:
           persist-credentials: false
 
       - name: Setup UV and Python
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
+          # Every job here shares one cache key, so only the first save is kept. Save from a single
+          # unit shard: its dependency set also covers the controller and integration jobs.
+          save-cache: ${{ matrix.shardIndex == 1 && 'auto' || 'false' }}
           python-version: ${{ matrix.python-version }}
           cache-dependency-glob: api/uv.lock
 
@@ -96,32 +157,45 @@ jobs:
         run: uv lock --project api --check
 
       - name: Install dependencies
-        run: uv sync --project api --dev
+        run: uv sync --project api --dev --group evaluation
+
+      # unstructured downloads its spaCy model on first use. Install it up front, as
+      # api/Dockerfile does, so a network hiccup cannot fail whichever test touches it first.
+      - name: Pre-install spaCy model
+        run: |
+          for attempt in 1 2 3; do
+            uv run --project api python -c "from unstructured.nlp.tokenize import sent_tokenize; sent_tokenize('Warm up.')" && exit 0
+            echo "spaCy model install attempt ${attempt} failed; retrying"
+            sleep $((attempt * 5))
+          done
+          exit 1
 
       - name: Download shared plan
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: api-unit-plan
+          name: api-test-plan
 
       - name: Run Unit Tests
         run: |
-          uv run --project api python api/dev/pytest_sharding.py \
+          uv run --project api --group evaluation python api/dev/pytest_sharding.py \
             --plan unit-test-plan.json \
             --shard-index "${{ matrix.shardIndex }}" \
-            --shard-total "${{ matrix.shardTotal }}" \
+            --shard-total "${{ needs.api-test-plan.outputs.unit-shard-total }}" \
             --ignore api/tests/unit_tests/controllers \
+            --ignore api/tests/e2e_tests/contracts/controllers \
             api/tests/unit_tests \
+            api/tests/e2e_tests/contracts \
             api/providers/vdb/*/tests/unit_tests \
             api/providers/trace/*/tests/unit_tests > "$RUNNER_TEMP/unit-test-files.txt"
-          uv run --project api pytest \
+          uv run --project api --group evaluation pytest \
             -p no:benchmark \
             --timeout "${PYTEST_TIMEOUT:-20}" \
             -n auto \
-            -o 'addopts=-p no:opik -p no:langsmith_plugin --cov=./api --cov-branch --import-mode=importlib' \
+            -o "addopts=-p no:opik -p no:langsmith_plugin $COVERAGE_OPTIONS $RECORD_OPTIONS --import-mode=importlib" \
             --cov-report= \
             --file-shard-plan unit-test-plan.json \
             --shard-index "${{ matrix.shardIndex }}" \
-            --shard-total "${{ matrix.shardTotal }}" \
+            --shard-total "${{ needs.api-test-plan.outputs.unit-shard-total }}" \
             --write-test-durations "test-results/durations-${{ matrix.shardIndex }}.json" \
             --junitxml=test-results/unit.xml \
             "@$RUNNER_TEMP/unit-test-files.txt"
@@ -135,35 +209,75 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Upload successful timing observations
+      # A recording failure only costs later pull requests a full run, so it must not block the queue.
+      - name: Record coverage map
+        if: github.event_name == 'merge_group'
+        continue-on-error: true
+        run: |
+          uv run --project api python api/dev/select_affected_tests.py record \
+            --data-file "$COVERAGE_FILE" \
+            --suite unit \
+            --shard-index "${{ matrix.shardIndex }}" \
+            --shard-total "${{ needs.api-test-plan.outputs.unit-shard-total }}" \
+            --output "coverage-map/unit-${{ matrix.shardIndex }}.json"
+
+      - name: Upload coverage map
+        if: github.event_name == 'merge_group'
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: api-unit-durations-${{ matrix.shardIndex }}
+          name: api-coverage-map-unit-${{ matrix.shardIndex }}
+          path: coverage-map/*.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload successful timing observations
+        if: needs.api-test-plan.outputs.mode == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-unit-durations-${{ matrix.shardIndex }}-of-${{ needs.api-test-plan.outputs.unit-shard-total }}
           path: test-results/durations-*.json
           retention-days: 7
           if-no-files-found: error
 
       - name: Generate coverage report
+        if: needs.api-test-plan.outputs.mode == 'full'
         run: uv run --project api coverage xml -o coverage.xml
 
       # Codecov combines all backend uploads under the same commit and api flag.
       - name: Report coverage
+        if: needs.api-test-plan.outputs.mode == 'full'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ./coverage.xml
           disable_search: true
           fail_ci_if_error: true
           flags: api
-          name: api-unit-${{ matrix.python-version }}-${{ matrix.shardIndex }}-${{ matrix.shardTotal }}
+          name: api-unit-${{ matrix.python-version }}-${{ matrix.shardIndex }}-${{ needs.api-test-plan.outputs.unit-shard-total }}
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   api-controllers:
-    name: API Controller Tests (3.13)
-    runs-on: depot-ubuntu-24.04
+    needs: api-test-plan
+    if: needs.api-test-plan.outputs.controllers-shards != '[]'
+    name: API Controller Tests (${{ matrix.python-version }}, shard ${{ matrix.shardIndex }}/${{ needs.api-test-plan.outputs.controllers-shard-total }})
+    runs-on: depot-ubuntu-24.04-4
     env:
       PYTHONUNBUFFERED: '1'
-      COVERAGE_FILE: coverage-controllers-3.13
+      COVERAGE_FILE: coverage-controllers-${{ matrix.python-version }}-${{ matrix.shardIndex }}
+      # The merge queue also records which test files execute which functions.
+      COVERAGE_OPTIONS: ${{ needs.api-test-plan.outputs.mode == 'full' && '--cov=./api --cov-branch' || '' }}
+      RECORD_OPTIONS: ${{ github.event_name == 'merge_group' && '--record-coverage-map' || '' }}
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - '3.13'
+        shardIndex: ${{ fromJSON(needs.api-test-plan.outputs.controllers-shards) }}
+
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,10 +285,11 @@ jobs:
           persist-credentials: false
 
       - name: Setup UV and Python
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
-          python-version: '3.13'
+          save-cache: 'false'
+          python-version: ${{ matrix.python-version }}
           cache-dependency-glob: api/uv.lock
 
       - name: Check UV lockfile
@@ -183,43 +298,94 @@ jobs:
       - name: Install dependencies
         run: uv sync --project api --dev
 
+      - name: Download shared plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: api-test-plan
+
       - name: Run Controller Tests
         # Workers have separate Flask registries; keep collection separate from the other unit suites.
         run: |
+          uv run --project api python api/dev/pytest_sharding.py \
+            --plan controller-test-plan.json \
+            --shard-index "${{ matrix.shardIndex }}" \
+            --shard-total "${{ needs.api-test-plan.outputs.controllers-shard-total }}" \
+            api/tests/unit_tests/controllers \
+            api/tests/e2e_tests/contracts/controllers > "$RUNNER_TEMP/controller-test-files.txt"
           uv run --project api pytest \
             -p no:benchmark \
             --timeout "${PYTEST_TIMEOUT:-20}" \
             -n auto \
-            -o 'addopts=-p no:opik -p no:langsmith_plugin --cov=./api --cov-branch --import-mode=importlib' \
+            -o "addopts=-p no:opik -p no:langsmith_plugin $COVERAGE_OPTIONS $RECORD_OPTIONS --import-mode=importlib" \
             --cov-report= \
+            --file-shard-plan controller-test-plan.json \
+            --shard-index "${{ matrix.shardIndex }}" \
+            --shard-total "${{ needs.api-test-plan.outputs.controllers-shard-total }}" \
+            --write-test-durations "test-results/durations-${{ matrix.shardIndex }}.json" \
             --junitxml=test-results/controllers.xml \
-            api/tests/unit_tests/controllers
+            "@$RUNNER_TEMP/controller-test-files.txt"
 
       - name: Upload controller test reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: api-test-results-controllers-3.13
+          name: api-test-results-controllers-${{ matrix.python-version }}-${{ matrix.shardIndex }}
           path: test-results/*.xml
           if-no-files-found: warn
           retention-days: 7
 
+      # A recording failure only costs later pull requests a full run, so it must not block the queue.
+      - name: Record coverage map
+        if: github.event_name == 'merge_group'
+        continue-on-error: true
+        run: |
+          uv run --project api python api/dev/select_affected_tests.py record \
+            --data-file "$COVERAGE_FILE" \
+            --suite controllers \
+            --shard-index "${{ matrix.shardIndex }}" \
+            --shard-total "${{ needs.api-test-plan.outputs.controllers-shard-total }}" \
+            --output "coverage-map/controllers-${{ matrix.shardIndex }}.json"
+
+      - name: Upload coverage map
+        if: github.event_name == 'merge_group'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-coverage-map-controllers-${{ matrix.shardIndex }}
+          path: coverage-map/*.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload successful timing observations
+        if: needs.api-test-plan.outputs.mode == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-controllers-durations-${{ matrix.shardIndex }}-of-${{ needs.api-test-plan.outputs.controllers-shard-total }}
+          path: test-results/durations-*.json
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Generate coverage report
+        id: controller-coverage
+        if: ${{ !cancelled() && needs.api-test-plan.outputs.mode == 'full' && hashFiles(env.COVERAGE_FILE) != '' }}
         run: uv run --project api coverage xml -o coverage.xml
 
       # Codecov combines all backend uploads under the same commit and api flag.
       - name: Report coverage
+        if: ${{ !cancelled() && steps.controller-coverage.outcome == 'success' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ./coverage.xml
           disable_search: true
           fail_ci_if_error: true
           flags: api
-          name: api-controllers-3.13
+          name: api-controllers-${{ matrix.python-version }}-${{ matrix.shardIndex }}-${{ needs.api-test-plan.outputs.controllers-shard-total }}
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   api-integration:
+    needs: api-test-plan
+    if: needs.api-test-plan.outputs.integration == 'true'
     name: API Integration Tests (${{ matrix.python-version }})
     runs-on: depot-ubuntu-24.04-4
     env:
@@ -227,6 +393,7 @@ jobs:
       STORAGE_TYPE: opendal
       OPENDAL_SCHEME: fs
       OPENDAL_FS_ROOT: /tmp/dify-storage
+      COVERAGE_OPTIONS: ${{ needs.api-test-plan.outputs.mode == 'full' && '--cov=./api --cov-branch' || '' }}
     defaults:
       run:
         shell: bash
@@ -243,9 +410,10 @@ jobs:
           persist-credentials: false
 
       - name: Setup UV and Python
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
+          save-cache: 'false'
           python-version: ${{ matrix.python-version }}
           cache-dependency-glob: api/uv.lock
 
@@ -262,18 +430,32 @@ jobs:
             --start-middleware \
             --middleware-stop-timeout 2 \
             -n auto \
-            -o 'addopts=-p no:opik -p no:langsmith_plugin --cov=./api --cov-branch --import-mode=importlib' \
+            -o "addopts=-p no:opik -p no:langsmith_plugin $COVERAGE_OPTIONS --import-mode=importlib" \
             --cov-report= \
             --timeout "${PYTEST_TIMEOUT:-180}" \
-            api/tests/integration_tests/workflow \
-            api/tests/integration_tests/tools \
-            api/tests/test_containers_integration_tests
+            --durations=50 \
+            --junitxml=test-results/integration.xml \
+            api/tests/e2e_tests/middleware/workflow \
+            api/tests/e2e_tests/middleware/tools \
+            api/tests/e2e_tests/containers
+
+      - name: Upload integration test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-test-results-integration-${{ matrix.python-version }}
+          path: test-results/*.xml
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Generate coverage report
+        id: integration-coverage
+        if: ${{ !cancelled() && needs.api-test-plan.outputs.mode == 'full' && hashFiles(env.COVERAGE_FILE) != '' }}
         run: uv run --project api coverage xml -o coverage.xml
 
       # Codecov combines all backend uploads under the same commit and api flag.
       - name: Report coverage
+        if: ${{ !cancelled() && steps.integration-coverage.outcome == 'success' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ./coverage.xml

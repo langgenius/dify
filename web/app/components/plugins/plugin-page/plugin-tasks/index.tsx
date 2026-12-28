@@ -7,20 +7,18 @@ import {
   PopoverPositioner,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import PluginTaskList from './components/plugin-task-list'
 import TaskStatusIndicator from './components/task-status-indicator'
 import { usePluginTaskStatus } from './hooks'
 
-type PluginTasksProps = {
+type PluginTasksProps = Pick<PopoverPositionerProps, 'anchor'> & {
   animatedSlot?: boolean
-  anchor?: () => Element | null
-  placement?: PopoverPositionerProps['placement']
 }
 
-const PluginTasks = ({ animatedSlot = false, anchor, placement = 'bottom' }: PluginTasksProps) => {
+const PluginTasks = ({ animatedSlot = false, anchor }: PluginTasksProps) => {
   const { t } = useTranslation(['plugin'])
   const [open, setOpen] = useState(false)
   const {
@@ -37,7 +35,7 @@ const PluginTasks = ({ animatedSlot = false, anchor, placement = 'bottom' }: Plu
     isSuccess,
     isFailed,
     handleClearErrorPlugin,
-  } = usePluginTaskStatus()
+  } = usePluginTaskStatus(open)
   const { getIconUrl } = useGetIcon()
   const hasPluginTasks = totalPluginsLength > 0
   const canOpenPopover =
@@ -80,36 +78,26 @@ const PluginTasks = ({ animatedSlot = false, anchor, placement = 'bottom' }: Plu
   ])
 
   // Generic clear function that handles clearing and modal closing
-  const clearPluginsAndClose = useCallback(
-    async (plugins: Array<{ taskId: string; plugin_unique_identifier: string }>) => {
-      for (const plugin of plugins)
-        await handleClearErrorPlugin(plugin.taskId, plugin.plugin_unique_identifier)
-      if (runningPluginsLength === 0) setOpen(false)
-    },
-    [handleClearErrorPlugin, runningPluginsLength],
-  )
+  const clearPluginsAndClose = async (
+    plugins: Array<{ taskId: string; plugin_unique_identifier: string }>,
+  ) => {
+    for (const plugin of plugins)
+      await handleClearErrorPlugin(plugin.taskId, plugin.plugin_unique_identifier)
+    if (runningPluginsLength === 0) setOpen(false)
+  }
 
   // Clear handlers using the generic function
-  const handleClearAll = useCallback(
-    () => clearPluginsAndClose([...successPlugins, ...errorPlugins]),
-    [clearPluginsAndClose, successPlugins, errorPlugins],
-  )
+  const handleClearAll = () => clearPluginsAndClose([...successPlugins, ...errorPlugins])
 
-  const handleClearErrors = useCallback(
-    () => clearPluginsAndClose(errorPlugins),
-    [clearPluginsAndClose, errorPlugins],
-  )
+  const handleClearErrors = () => clearPluginsAndClose(errorPlugins)
 
-  const handleClearSingle = useCallback(
-    (taskId: string, pluginId: string) =>
-      clearPluginsAndClose([{ taskId, plugin_unique_identifier: pluginId }]),
-    [clearPluginsAndClose],
-  )
+  const handleClearSingle = (taskId: string, pluginId: string) =>
+    clearPluginsAndClose([{ taskId, plugin_unique_identifier: pluginId }])
 
   const rootClassName = animatedSlot
     ? cn(
         'flex shrink-0 items-center overflow-visible transition-[width,margin-left,opacity] duration-200 ease-out',
-        hasPluginTasks ? 'ml-1 w-8 opacity-100' : 'ml-0 w-0 opacity-0',
+        hasPluginTasks ? 'ms-1 w-8 opacity-100' : 'ms-0 w-0 opacity-0',
       )
     : 'flex items-center'
 
@@ -138,7 +126,7 @@ const PluginTasks = ({ animatedSlot = false, anchor, placement = 'bottom' }: Plu
           disabled={!canOpenPopover}
         />
         <PopoverPortal>
-          <PopoverPositioner placement={placement} sideOffset={4} anchor={anchor}>
+          <PopoverPositioner align="start" sideOffset={4} anchor={anchor}>
             <PopoverPopup aria-label={tip}>
               <PluginTaskList
                 runningPlugins={runningPlugins}

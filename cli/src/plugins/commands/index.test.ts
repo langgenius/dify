@@ -147,7 +147,7 @@ it('search reaches a word that only a field name carries', async () => {
 it('help routes a word to a namespace listing or a search, and --full is the flat list', async () => {
   const c = await world(true, ['help', 'get'])
   await (await c.ctx.get(commands)).run()
-  const ids = JSON.parse(c.io.outBuf()).entries.map((e: { id: string }) => e.id)
+  const ids = (JSON.parse(c.io.outBuf()) as { entries: { id: string }[] }).entries.map((e) => e.id)
   expect(ids).toContain('get workspace member')
   expect(ids).toEqual([...ids].sort())
 

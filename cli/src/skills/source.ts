@@ -1,11 +1,12 @@
 import type { EmbeddedFile } from '@/sys'
-import { readdir, readFile, stat } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { lstat, readFile, stat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { BaseError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { embeddedFiles, isCompiledBinary } from '@/sys'
+import { ENTRY_KIND, walkTree } from '@/sys/tree'
 
 export const SKILL_NAME = 'difyctl'
 export const SKILL_FILE = 'SKILL.md'
@@ -46,20 +47,19 @@ export const FROM_FIELD = z
   .describe('A local skill folder to install instead of the one built into difyctl')
 
 export async function openDir(root: string): Promise<SkillSource> {
-  const found = await stat(join(root, SKILL_FILE)).then(
-    () => true,
+  const found = await lstat(join(root, SKILL_FILE)).then(
+    (info) => info.isFile(),
     () => false,
   )
   if (!found) {
     throw new BaseError({
       code: ErrorCode.UsageInvalidFlag,
-      message: `no ${SKILL_FILE} in "${root}"`,
+      message: `"${join(root, SKILL_FILE)}" must be a regular file`,
     })
   }
   const paths: string[] = []
-  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
-    if (entry.isFile())
-      paths.push(relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'))
+  for await (const entry of walkTree(root)) {
+    if (entry.kind === ENTRY_KIND.File) paths.push(entry.path)
   }
   return { paths, read: (path) => readLocal(join(root, path)) }
 }

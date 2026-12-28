@@ -1,6 +1,6 @@
 import { $createTextNode, $getRoot } from 'lexical'
 import { createTestEditor, withEditorUpdate } from '../../__tests__/utils'
-import { $createContextBlockNode, $isContextBlockNode, ContextBlockNode } from '../node'
+import { $createContextBlockNode, ContextBlockNode } from '../node'
 
 const datasets = [
   { id: '1', name: 'Dataset A', type: 'text' },
@@ -41,8 +41,7 @@ it('defaults an empty context to editable and distinguishes context nodes from o
     $getRoot().append(node)
     expect(node.getDatasets()).toEqual([])
     expect(node.getCanNotAddContext()).toBe(false)
-    expect($isContextBlockNode(node)).toBe(true)
-    expect($isContextBlockNode($createTextNode('plain text'))).toBe(false)
-    expect($isContextBlockNode(null)).toBe(false)
+    expect(node).toBeInstanceOf(ContextBlockNode)
+    expect($createTextNode('plain text')).not.toBeInstanceOf(ContextBlockNode)
   })
 })
