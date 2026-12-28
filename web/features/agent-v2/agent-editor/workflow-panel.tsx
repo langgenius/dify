@@ -47,7 +47,7 @@ import { AgentBuildDraftBar } from './configuration/build-draft-bar'
 import { AgentMetadataFilterContext } from './configuration/knowledge/metadata-filter-context'
 import { ClearSessionConfirmDialogContent } from './confirm-clear-session-dialog'
 import { useAgentPreviewEnabled } from './data'
-import { DraftConflictAlert } from './draft-conflict'
+import { AgentDraftConflict } from './draft-conflict'
 import { useAgentEditorModel } from './model'
 import { AgentBuildPanelBackground } from './preview/build-background'
 import { AgentPreviewHeader } from './preview/header'
@@ -669,9 +669,9 @@ function WorkflowInlineAgentEditorContent({
           showPublishBar={false}
           bottomAction={
             hasDraftConflict || discardAndClose ? (
-              <DraftConflictAlert
+              <AgentDraftConflict
                 onReload={hasDraftConflict ? reloadDraft : undefined}
-                onLeave={discardAndClose}
+                discardAndClose={discardAndClose}
                 onStay={() => setDiscardAndClose(undefined)}
               />
             ) : !readOnly && buildDraft.isActive ? (

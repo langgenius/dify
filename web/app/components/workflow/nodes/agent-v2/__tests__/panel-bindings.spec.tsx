@@ -974,7 +974,7 @@ describe('Agent panel bindings', () => {
       name: 'agentV2.agentDetail.configure.prompt.label',
     })
     await replacePromptEditorText(textbox, 'Local instructions')
-    return { user, textbox }
+    return { user, textbox, router: env.router }
   }
 
   it('allows explicit discard when an inline save fails offline', async () => {
@@ -990,7 +990,7 @@ describe('Agent panel bindings', () => {
   })
 
   async function openConflictingDraft() {
-    const { user, textbox } = await editInlineDraft()
+    const { user, textbox, router } = await editInlineDraft()
     api.saveComposer.mockRejectedValueOnce(createHttpError(new Response(null, { status: 409 })))
     api.loadComposer.mockResolvedValue(
       createComposer({
@@ -1001,8 +1001,24 @@ describe('Agent panel bindings', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
     await screen.findByText('workflow.draftConflict.unsaved')
     expect(textbox).toHaveTextContent('Local instructions')
-    return { user, textbox }
+    return { user, textbox, router }
   }
+
+  it('blocks Back after an inline save conflict until the user discards the draft', async () => {
+    const { user, textbox, router } = await openConflictingDraft()
+
+    await act(() => router.navigate(-1))
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.keepEditing' }))
+    expect(router.state.location.pathname).toBe('/app/app-1/workflow')
+    expect(textbox).toHaveTextContent('Local instructions')
+    expect(screen.getByText('workflow.draftConflict.unsaved')).toBeVisible()
+
+    await act(() => router.navigate(-1))
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.confirm' }))
+    expect(await screen.findByRole('heading', { name: 'Apps' })).toBeVisible()
+    expect(api.saveComposer).toHaveBeenCalledOnce()
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+  })
 
   it('keeps a conflicting inline draft until the editor confirms discarding it', async () => {
     const { user, textbox } = await openConflictingDraft()

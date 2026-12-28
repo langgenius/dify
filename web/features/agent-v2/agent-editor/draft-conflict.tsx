@@ -16,25 +16,22 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useBlocker } from 'react-router'
 
-export function AgentDraftConflict({ onReload }: { onReload: () => Promise<boolean> }) {
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => currentLocation.pathname !== nextLocation.pathname,
-  )
-  return <DraftConflictAlert onReload={onReload} onLeave={blocker.proceed} onStay={blocker.reset} />
-}
-
-export function DraftConflictAlert({
+export function AgentDraftConflict({
   onReload,
-  onLeave,
+  discardAndClose,
   onStay,
 }: {
   onReload?: () => Promise<boolean>
-  onLeave?: () => void
+  discardAndClose?: () => void
   onStay?: () => void
 }) {
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) => currentLocation.pathname !== nextLocation.pathname,
+  )
   const { t } = useTranslation(['workflow', 'permission', 'requestErrors'])
   const [reloadOpen, setReloadOpen] = useState(false)
   const [reloadStatus, setReloadStatus] = useState<'idle' | 'pending' | 'failed'>('idle')
+  const onLeave = blocker.proceed ?? discardAndClose
   const leaving = !!onLeave
   const pending = reloadStatus === 'pending'
   const confirm = async () => {
@@ -53,7 +50,10 @@ export function DraftConflictAlert({
       open={leaving || reloadOpen}
       onOpenChange={(open, details) => {
         if (pending) return details.cancel()
-        if (!open && leaving) onStay?.()
+        if (!open && leaving) {
+          blocker.reset?.()
+          onStay?.()
+        }
         setReloadOpen(open)
         setReloadStatus('idle')
       }}
