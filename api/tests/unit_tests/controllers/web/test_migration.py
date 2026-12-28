@@ -1475,7 +1475,6 @@ def test_chatbot_completion_releases_ownership_fence_before_notifying_subscriber
     harness: ClaimHarness,
     monkeypatch: pytest.MonkeyPatch,
     redis_transport: tuple[RedisClientWrapper, MagicMock],
-    sqlite_engine: Engine,
 ) -> None:
     from core.app.apps import base_app_queue_manager
     from core.app.apps.base_app_queue_manager import PublishFrom
@@ -1483,13 +1482,11 @@ def test_chatbot_completion_releases_ownership_fence_before_notifying_subscriber
     from core.app.entities.queue_entities import QueueMessageEndEvent
     from core.app.entities.task_entities import MessageEndStreamResponse
     from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
-    from events.event_handlers import update_provider_when_message_created
     from events.message_event import message_was_created
     from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
     from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
     from models.model import Message
 
-    monkeypatch.setattr(type(update_provider_when_message_created.db), "engine", property(lambda _: sqlite_engine))
     base = harness.oauth.base
     conversation_id, message_id, _, _ = persist_migration_history(harness, base.context)
     configure_chatbot(harness)

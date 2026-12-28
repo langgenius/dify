@@ -360,7 +360,7 @@ def recorder(created_messages: Signal) -> Iterator[_TimelineRecorder]:
     def record_commit(_session: Session) -> None:
         recorder.timeline.append("commit")
 
-    def record_message(sender: Message, *, application_generate_entity: EasyUIAppGenerateEntity) -> None:
+    def record_message(sender: Message, *, application_generate_entity: EasyUIAppGenerateEntity, **_kwargs) -> None:
         assert sender.id == "msg"
         assert isinstance(application_generate_entity, ChatAppGenerateEntity)
         recorder.timeline.append("message_created")
