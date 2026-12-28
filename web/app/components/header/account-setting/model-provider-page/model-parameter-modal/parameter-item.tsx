@@ -8,6 +8,7 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -24,13 +25,14 @@ import {
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import PromptEditor from '@/app/components/base/prompt-editor'
 import TagInput from '@/app/components/base/tag-input'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useLanguage } from '../hooks'
 import { isNullOrUndefined } from '../utils'
+
+const PromptEditor = lazy(() => import('@/app/components/base/prompt-editor'))
 
 export type ParameterValue = number | string | string[] | boolean | undefined
 
@@ -113,12 +115,12 @@ function ParameterItem({
   const handleNumberInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let num = +e.target.value
 
-    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max!) {
+    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max) {
       num = parameterRule.max
       numberInputRef.current!.value = `${num}`
     }
 
-    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min!) num = parameterRule.min
+    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min) num = parameterRule.min
 
     handleInputChange(num)
   }
@@ -128,13 +130,13 @@ function ParameterItem({
   }
 
   const handleSlideChange = (num: number) => {
-    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max!) {
+    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max) {
       handleInputChange(parameterRule.max)
       numberInputRef.current!.value = `${parameterRule.max}`
       return
     }
 
-    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min!) {
+    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min) {
       handleInputChange(parameterRule.min)
       numberInputRef.current!.value = `${parameterRule.min}`
       return
@@ -168,8 +170,11 @@ function ParameterItem({
 
   useEffect(() => {
     if ((parameterRule.type === 'int' || parameterRule.type === 'float') && numberInputRef.current)
-      numberInputRef.current.value = `${renderValue}`
-  }, [value, parameterRule.type, renderValue])
+      numberInputRef.current.value =
+        typeof renderValue === 'number' || typeof renderValue === 'string'
+          ? String(renderValue)
+          : ''
+  }, [parameterRule.type, renderValue])
 
   const renderInput = () => {
     const numberInputWithSlide =
@@ -322,21 +327,24 @@ function ParameterItem({
       if (isInWorkflow && nodesOutputVars) {
         return (
           <div className="ms-4 w-50 rounded-lg bg-components-input-bg-normal px-2 py-1">
-            <PromptEditor
-              compact
-              className="min-h-5.5 text-[13px]"
-              placeholderClassName="truncate"
-              value={renderValue as string}
-              onChange={(text) => {
-                handleInputChange(text)
-              }}
-              workflowVariableBlock={{
-                show: true,
-                variables: nodesOutputVars,
-                workflowNodesMap,
-              }}
-              editable
-            />
+            <Suspense fallback={<div aria-hidden className="min-h-5.5" />}>
+              <PromptEditor
+                aria-labelledby={labelId}
+                compact
+                className="min-h-5.5 text-[13px]"
+                placeholderClassName="truncate"
+                value={renderValue as string}
+                onChange={(text) => {
+                  handleInputChange(text)
+                }}
+                workflowVariableBlock={{
+                  show: true,
+                  variables: nodesOutputVars,
+                  workflowNodesMap,
+                }}
+                editable
+              />
+            </Suspense>
           </div>
         )
       }
@@ -358,20 +366,25 @@ function ParameterItem({
       if (isInWorkflow && nodesOutputVars) {
         return (
           <div className="ms-4 w-full rounded-lg bg-components-input-bg-normal px-2 py-1">
-            <PromptEditor
-              compact
-              className="min-h-14 text-[13px]"
-              value={renderValue as string}
-              onChange={(text) => {
-                handleInputChange(text)
-              }}
-              workflowVariableBlock={{
-                show: true,
-                variables: nodesOutputVars,
-                workflowNodesMap,
-              }}
-              editable
-            />
+            <Suspense fallback={<div aria-hidden className="min-h-14" />}>
+              <PromptEditor
+                aria-labelledby={labelId}
+                aria-multiline
+                compact
+                className="min-h-14 text-[13px]"
+                placeholderClassName="line-clamp-2 h-auto"
+                value={renderValue as string}
+                onChange={(text) => {
+                  handleInputChange(text)
+                }}
+                workflowVariableBlock={{
+                  show: true,
+                  variables: nodesOutputVars,
+                  workflowNodesMap,
+                }}
+                editable
+              />
+            </Suspense>
           </div>
         )
       }
@@ -393,11 +406,12 @@ function ParameterItem({
           onValueChange={(v) => handleInputChange(v ?? undefined)}
         >
           <SelectLabel className="sr-only">{sliderLabel}</SelectLabel>
-          <SelectTrigger className="w-full">
+          <SelectTrigger>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
-            {parameterRule.options!.map((option) => (
+            {parameterRule.options.map((option) => (
               <SelectItem key={option} value={option}>
                 <SelectItemText>{option}</SelectItemText>
                 <SelectItemIndicator />

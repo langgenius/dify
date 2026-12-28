@@ -1,43 +1,31 @@
 import type { InputFieldEditorProps } from '../components/panel/input-field/editor'
-import { useCallback, useMemo } from 'react'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 
 export const useInputFieldPanel = () => {
   const workflowStore = useWorkflowStore()
-  const showInputFieldPreviewPanel = useStore((state) => state.showInputFieldPreviewPanel)
-  const inputFieldEditPanelProps = useStore((state) => state.inputFieldEditPanelProps)
+  const isPreviewing = useStore((state) => state.showInputFieldPreviewPanel)
+  const isEditing = useStore((state) => !!state.inputFieldEditPanelProps)
 
-  const isPreviewing = useMemo(() => {
-    return showInputFieldPreviewPanel
-  }, [showInputFieldPreviewPanel])
-
-  const isEditing = useMemo(() => {
-    return !!inputFieldEditPanelProps
-  }, [inputFieldEditPanelProps])
-
-  const closeAllInputFieldPanels = useCallback(() => {
+  const closeAllInputFieldPanels = () => {
     const { setShowInputFieldPanel, setShowInputFieldPreviewPanel, setInputFieldEditPanelProps } =
       workflowStore.getState()
 
     setShowInputFieldPanel?.(false)
     setShowInputFieldPreviewPanel?.(false)
     setInputFieldEditPanelProps?.(null)
-  }, [workflowStore])
+  }
 
-  const toggleInputFieldPreviewPanel = useCallback(() => {
+  const toggleInputFieldPreviewPanel = () => {
     const { showInputFieldPreviewPanel, setShowInputFieldPreviewPanel } = workflowStore.getState()
 
     setShowInputFieldPreviewPanel?.(!showInputFieldPreviewPanel)
-  }, [workflowStore])
+  }
 
-  const toggleInputFieldEditPanel = useCallback(
-    (editContent: InputFieldEditorProps | null) => {
-      const { setInputFieldEditPanelProps } = workflowStore.getState()
+  const toggleInputFieldEditPanel = (editContent: InputFieldEditorProps | null) => {
+    const { setInputFieldEditPanelProps } = workflowStore.getState()
 
-      setInputFieldEditPanelProps?.(editContent)
-    },
-    [workflowStore],
-  )
+    setInputFieldEditPanelProps?.(editContent)
+  }
 
   return {
     closeAllInputFieldPanels,

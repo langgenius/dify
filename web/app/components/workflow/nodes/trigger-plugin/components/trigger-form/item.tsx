@@ -1,4 +1,3 @@
-'use client'
 import type { CredentialFormSchema } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Event } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
@@ -10,7 +9,7 @@ import { useLanguage } from '@/app/components/header/account-setting/model-provi
 import { SchemaDialog } from '@/app/components/plugins/plugin-detail-panel/tool-selector/components/schema-dialog'
 import FormInputItem from '@/app/components/workflow/nodes/_base/components/form-input-item'
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   nodeId: string
   schema: CredentialFormSchema
@@ -20,7 +19,7 @@ type Props = Readonly<{
   currentProvider?: TriggerWithProvider
   extraParams?: Record<string, unknown>
   disableVariableInsertion?: boolean
-}>
+}
 
 export function TriggerFormItem({
   readOnly,

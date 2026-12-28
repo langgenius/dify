@@ -1,11 +1,86 @@
-'use client'
-
+import type { ReactNode } from 'react'
 import type { CrawlPreviewPage as PreviewPage } from '../source-models'
 import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { crawlPreviewPageSkipReason, MAX_SELECTED_PAGES } from './crawl-selection-model'
+
+function CrawlPreviewLayout({
+  children,
+  header,
+  selectAll,
+}: {
+  children: ReactNode
+  header: ReactNode
+  selectAll: ReactNode
+}) {
+  const { t } = useTranslation(['knowledgeSources'])
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3.5">{header}</div>
+      <div className="mt-3 flex h-79 flex-col overflow-hidden rounded-xl border border-divider-regular">
+        <label className="flex shrink-0 cursor-pointer items-center gap-2.5 border-b border-divider-subtle bg-background-section px-3 py-2.5 system-xs-medium text-text-secondary has-data-disabled:cursor-not-allowed">
+          {selectAll}
+          {t(($) => $.selectAll, { ns: 'knowledgeSources' })}
+        </label>
+        {children}
+      </div>
+    </>
+  )
+}
+
+/** The crawl that is still running, in the frame its results are selected in. */
+export function CrawlPreviewProgress({
+  action,
+  children,
+  status,
+}: {
+  action: ReactNode
+  children: ReactNode
+  status: string
+}) {
+  return (
+    <CrawlPreviewLayout
+      header={
+        <>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span
+              aria-hidden
+              className="i-ri-loader-4-line size-4 shrink-0 animate-spin text-text-accent"
+            />
+            <p
+              role="status"
+              aria-live="polite"
+              className="min-w-0 flex-1 truncate system-xs-medium text-text-primary"
+              title={status}
+            >
+              {status}
+            </p>
+          </div>
+          {action}
+        </>
+      }
+      selectAll={<Checkbox disabled />}
+    >
+      {children}
+    </CrawlPreviewLayout>
+  )
+}
+
+export function CrawlPageSkeletonRows() {
+  return Array.from({ length: 5 }, (_, index) => (
+    <li key={index} aria-hidden="true" className="flex shrink-0 items-center gap-2.5 px-3 py-2.5">
+      <CheckboxSkeleton />
+      <div className="min-w-0 flex-1">
+        <SkeletonText className="w-48 system-xs-medium" />
+        <SkeletonText className="w-32 system-2xs-regular" />
+      </div>
+    </li>
+  ))
+}
 
 export function CrawlPreviewPageSelection({
   busy = false,
@@ -32,14 +107,10 @@ export function CrawlPreviewPageSelection({
 }) {
   const { t } = useTranslation(['knowledgeSources'])
   const pageDescriptionPrefixId = useId()
-  const pageSkipReasons = useMemo(
-    () => new Map(pages.map((page) => [page.pageId, crawlPreviewPageSkipReason(page, rootUrl)])),
-    [pages, rootUrl],
+  const pageSkipReasons = new Map(
+    pages.map((page) => [page.pageId, crawlPreviewPageSkipReason(page, rootUrl)]),
   )
-  const selectablePages = useMemo(
-    () => pages.filter((page) => !pageSkipReasons.get(page.pageId)),
-    [pageSkipReasons, pages],
-  )
+  const selectablePages = pages.filter((page) => !pageSkipReasons.get(page.pageId))
   const selectablePageIds = useMemo(
     () => new Set(selectablePages.map((page) => page.pageId)),
     [selectablePages],
@@ -74,51 +145,53 @@ export function CrawlPreviewPageSelection({
 
   return (
     <section aria-labelledby="crawl-selection-summary">
-      <div className="flex flex-wrap items-center gap-3.5">
-        <h3
-          id="crawl-selection-summary"
-          role="status"
-          aria-live="polite"
-          className="min-w-0 flex-1 truncate system-xs-semibold text-text-primary"
-        >
-          {t(($) => $.pagesCrawled, {
-            ns: 'knowledgeSources',
-            count: pages.length,
-            host: sourceLabel ?? (rootUrl ? new URL(rootUrl).host : ''),
-          })}
-        </h3>
-        <span className="system-xs-regular text-text-tertiary">
-          {t(($) => $.pagesSelected, { ns: 'knowledgeSources', count: selectedPageIds.size })}
-        </span>
-        {progressFailed > 0 && (
-          <span className="system-xs-regular text-text-destructive">
-            {progressFailed} {t(($) => $.skippedFailed, { ns: 'knowledgeSources' })}
-          </span>
-        )}
-        {onRecrawl && (
-          <Button
-            type="button"
-            variant="ghost-accent"
-            size="small"
-            disabled={recrawlDisabled ?? selectionLocked}
-            loading={busy}
-            className="px-0"
-            onClick={onRecrawl}
-          >
-            {t(($) => $.reCrawl, { ns: 'knowledgeSources' })}
-          </Button>
-        )}
-      </div>
-      <div className="mt-3 flex h-79 flex-col overflow-hidden rounded-xl border border-divider-regular">
-        <label className="flex shrink-0 cursor-pointer items-center gap-2.5 border-b border-divider-subtle bg-background-section px-3 py-2.5 system-xs-medium text-text-secondary has-data-disabled:cursor-not-allowed">
+      <CrawlPreviewLayout
+        header={
+          <>
+            <h3
+              id="crawl-selection-summary"
+              role="status"
+              aria-live="polite"
+              className="min-w-0 flex-1 truncate system-xs-semibold text-text-primary"
+            >
+              {t(($) => $.pagesCrawled, {
+                ns: 'knowledgeSources',
+                count: pages.length,
+                host: sourceLabel ?? (rootUrl ? new URL(rootUrl).host : ''),
+              })}
+            </h3>
+            <span className="system-xs-regular text-text-tertiary">
+              {t(($) => $.pagesSelected, { ns: 'knowledgeSources', count: selectedPageIds.size })}
+            </span>
+            {progressFailed > 0 && (
+              <span className="system-xs-regular text-text-destructive">
+                {progressFailed} {t(($) => $.skippedFailed, { ns: 'knowledgeSources' })}
+              </span>
+            )}
+            {onRecrawl && (
+              <Button
+                type="button"
+                variant="ghost-accent"
+                size="sm"
+                disabled={recrawlDisabled ?? selectionLocked}
+                loading={busy}
+                className="px-0"
+                onClick={onRecrawl}
+              >
+                {t(($) => $.reCrawl, { ns: 'knowledgeSources' })}
+              </Button>
+            )}
+          </>
+        }
+        selectAll={
           <Checkbox
             checked={allSelected}
             indeterminate={someSelected && !allSelected}
             onCheckedChange={toggleAll}
             disabled={!selectablePages.length || selectionLocked}
           />
-          {t(($) => $.selectAll, { ns: 'knowledgeSources' })}
-        </label>
+        }
+      >
         <ul className="min-h-0 flex-1 overflow-y-auto">
           {pages.map((page, index) => {
             const skipReason = pageSkipReasons.get(page.pageId)
@@ -166,7 +239,7 @@ export function CrawlPreviewPageSelection({
             )
           })}
         </ul>
-      </div>
+      </CrawlPreviewLayout>
     </section>
   )
 }

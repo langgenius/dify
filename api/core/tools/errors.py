@@ -5,6 +5,10 @@ class ToolProviderNotFoundError(ValueError):
     pass
 
 
+class BuiltinToolNotFoundError(ToolProviderNotFoundError):
+    """A known built-in provider no longer declares the requested operation."""
+
+
 class ToolNotFoundError(ValueError):
     pass
 

@@ -479,23 +479,31 @@ When `ENTERPRISE_INCLUDE_CONTENT=false`, these attributes are replaced with refe
 | `dify.workflow.inputs` | `dify.workflow.run` |
 | `dify.workflow.outputs` | `dify.workflow.run` |
 | `dify.workflow.query` | `dify.workflow.run` |
+| `dify.workflow.error` | `dify.workflow.run` |
 | `dify.node.inputs` | `dify.node.execution` |
 | `dify.node.outputs` | `dify.node.execution` |
 | `dify.node.process_data` | `dify.node.execution` |
+| `dify.node.error` | `dify.node.execution` |
 | `dify.message.inputs` | `dify.message.run` |
 | `dify.message.outputs` | `dify.message.run` |
+| `dify.message.error` | `dify.message.run` |
 | `dify.tool.inputs` | `dify.tool.execution` |
 | `dify.tool.outputs` | `dify.tool.execution` |
 | `dify.tool.parameters` | `dify.tool.execution` |
 | `dify.tool.config` | `dify.tool.execution` |
+| `dify.tool.error` | `dify.tool.execution` |
 | `dify.moderation.query` | `dify.moderation.check` |
 | `dify.suggested_question.questions` | `dify.suggested_question.generation` |
+| `dify.suggested_question.error` | `dify.suggested_question.generation` |
 | `dify.retrieval.query` | `dify.dataset.retrieval` |
 | `dify.dataset.documents` | `dify.dataset.retrieval` |
+| `dify.retrieval.error` | `dify.dataset.retrieval` |
 | `dify.generate_name.inputs` | `dify.generate_name.execution` |
 | `dify.generate_name.outputs` | `dify.generate_name.execution` |
+| `dify.generate_name.error` | `dify.generate_name.execution` |
 | `dify.prompt_generation.instruction` | `dify.prompt_generation.execution` |
 | `dify.prompt_generation.output` | `dify.prompt_generation.execution` |
+| `dify.prompt_generation.error` | `dify.prompt_generation.execution` |
 | `dify.feedback.content` | `dify.feedback.created` |
 
 ## Appendix
