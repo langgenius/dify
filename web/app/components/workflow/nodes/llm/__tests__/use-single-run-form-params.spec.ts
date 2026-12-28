@@ -117,7 +117,6 @@ describe('llm/use-single-run-form-params', () => {
             },
           }),
           runInputData: {},
-          runInputDataRef: { current: {} },
           getInputVars,
           setRunInputData: vi.fn(),
           toVarInputs,

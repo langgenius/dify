@@ -6,12 +6,10 @@ import ChildSegmentList from '../child-segment-list'
 
 let parentMode = 'paragraph'
 vi.mock('../../context', () => ({
-  useDocumentContext: (select: (state: { parentMode: string; canEdit: boolean }) => unknown) =>
-    select({ parentMode, canEdit: true }),
+  useDocumentContext: () => ({ parentMode, canEdit: true }),
 }))
-vi.mock('../index', () => ({
-  useSegmentListContext: (select: (state: { currChildChunk: null }) => unknown) =>
-    select({ currChildChunk: null }),
+vi.mock('../segment-list-context', () => ({
+  useSegmentListSelection: () => ({ currSegment: { showModal: false }, currChildChunk: null }),
 }))
 const child: ChildChunkResponse = {
   id: 'child-1',
@@ -79,6 +77,20 @@ it('searches full-document child chunks and clears an empty result filter', asyn
   await user.click(screen.getByRole('button', { name: 'datasetDocuments.segment.clearFilter' }))
   expect(screen.getByRole('searchbox', { name: 'common.operation.search' })).toHaveValue('')
   expect(screen.getByText('Child content')).toBeInTheDocument()
+})
+
+it('waits for the next child chunk search instead of showing an empty previous result', () => {
+  parentMode = 'full-doc'
+  render(
+    <ChildSegmentList
+      {...defaultProps}
+      childChunks={[]}
+      total={0}
+      inputValue="next"
+      isPlaceholderData
+    />,
+  )
+  expect(screen.queryByText('datasetDocuments.segment.empty')).not.toBeInTheDocument()
 })
 
 it('blocks adding child chunks while the full document is loading', async () => {

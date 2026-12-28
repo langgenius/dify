@@ -15,16 +15,15 @@ from controllers.service_api.knowledge_fs.error import (
     KnowledgeFSServiceUpstreamUnavailableHTTPError,
 )
 from enums import DeploymentEdition
+from fields.knowledge_fs.documents import KnowledgeFSBulkDocumentDeletePayload, KnowledgeFSLogicalDocumentDeletePayload
+from fields.knowledge_fs.idempotency import KnowledgeFSIdempotencyHeader
 from libs.exception import BaseHTTPException
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
-    KnowledgeFSBulkDocumentDeletePayload,
     KnowledgeFSBulkJobResponse,
     KnowledgeFSCrawlPreviewSelectionPayload,
     KnowledgeFSDocumentCompilationJobResponse,
     KnowledgeFSDocumentReindexPayload,
-    KnowledgeFSIdempotencyHeader,
-    KnowledgeFSLogicalDocumentDeletePayload,
     KnowledgeFSQueryCreatePayload,
     KnowledgeFSServiceSourceConnectionCreatePayload,
     KnowledgeFSServiceSourceCreatePayload,

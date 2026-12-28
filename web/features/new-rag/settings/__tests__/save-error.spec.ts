@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { settings } from '@dify/contracts/api/console/knowledge-fs/orpc.gen'
 import { validateDefinedErrors } from '@/service/console/defined-errors'
 import { createHttpError } from '@/service/http-error'

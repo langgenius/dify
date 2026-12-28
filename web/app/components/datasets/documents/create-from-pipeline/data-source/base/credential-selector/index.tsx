@@ -1,9 +1,7 @@
 import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo } from 'react'
+import { memo, useEffect, useState } from 'react'
 import List from './list'
 import Trigger from './trigger'
 
@@ -18,11 +16,9 @@ const CredentialSelector = ({
   onCredentialChange,
   credentials,
 }: CredentialSelectorProps) => {
-  const [open, { set, setFalse }] = useBoolean(false)
+  const [open, setOpen] = useState(false)
 
-  const currentCredential = useMemo(() => {
-    return credentials.find((cred) => cred.id === currentCredentialId)
-  }, [credentials, currentCredentialId])
+  const currentCredential = credentials.find((cred) => cred.id === currentCredentialId)
 
   useEffect(() => {
     if (!currentCredential && credentials.length) {
@@ -31,16 +27,13 @@ const CredentialSelector = ({
     }
   }, [currentCredential, credentials, onCredentialChange])
 
-  const handleCredentialChange = useCallback(
-    (credentialId: string) => {
-      onCredentialChange(credentialId)
-      setFalse()
-    },
-    [onCredentialChange, setFalse],
-  )
+  const handleCredentialChange = (credentialId: string) => {
+    onCredentialChange(credentialId)
+    setOpen(false)
+  }
 
   return (
-    <Popover open={open} onOpenChange={set}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         nativeButton={false}
         render={(props, state) => (
@@ -64,4 +57,4 @@ const CredentialSelector = ({
   )
 }
 
-export default React.memo(CredentialSelector)
+export default memo(CredentialSelector)

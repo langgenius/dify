@@ -16,7 +16,9 @@ from pydantic import JsonValue
 from pydantic_ai.messages import AgentStreamEvent
 
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from dify_agent.protocol.schemas import (
+    AgentCallInputGapReason,
     AgentRunUsage,
     EmptyRunEventData,
     PydanticAIStreamRunEvent,
@@ -169,12 +171,16 @@ async def emit_run_succeeded(
     output: JsonValue,
     session_snapshot: SessionSnapshot,
     usage: AgentRunUsage | None = None,
+    agent_call_input_gap_reason: AgentCallInputGapReason | None = None,
+    tool_call_limits: dict[str, ToolCallLimitSnapshot] | None = None,
 ) -> RunFinalizationResult:
     """Finalize a successful run, including explicitly null output."""
     data: dict[str, JsonValue | SessionSnapshot | AgentRunUsage | None] = {
         "session_snapshot": session_snapshot,
     }
     data["output"] = output
+    if agent_call_input_gap_reason is not None:
+        data["agent_call_input_gap_reason"] = agent_call_input_gap_reason
     if usage is not None:
         data["usage"] = usage
 
@@ -183,6 +189,7 @@ async def emit_run_succeeded(
             run_id=run_id,
             data=RunSucceededEventData.model_validate(data),
             created_at=utc_now(),
+            tool_call_limits=tool_call_limits or {},
         ),
     )
 
@@ -196,6 +203,7 @@ async def emit_run_failed(
     reason: str | None = None,
     session_snapshot: SessionSnapshot | None = None,
     usage: AgentRunUsage | None = None,
+    tool_call_limits: dict[str, ToolCallLimitSnapshot] | None = None,
 ) -> RunFinalizationResult:
     """Finalize a run with a failed terminal event."""
     return await sink.finalize_run(
@@ -209,6 +217,7 @@ async def emit_run_failed(
                 usage=usage,
             ),
             created_at=utc_now(),
+            tool_call_limits=tool_call_limits or {},
         ),
     )
 

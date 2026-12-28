@@ -149,6 +149,49 @@ def test_get_requires_tenant_and_subscription_id_with_valid_decoys(
     assert repository.get(tenant_id=stored.tenant_id, subscription_id=stored.id) == stored
 
 
+def test_get_by_endpoint_returns_detached_encrypted_snapshot_and_releases_connection(
+    repository: TriggerSubscriptionRepository,
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+) -> None:
+    expected = _snapshot()
+    decoy = _snapshot()
+    _persist(sqlite_session_factory, decoy, expected)
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+
+    snapshot = repository.get_by_endpoint(endpoint_id=expected.endpoint_id)
+
+    assert pool.checkedout() == 0
+    assert snapshot is not None
+    assert snapshot == expected
+    assert snapshot.tenant_id != decoy.tenant_id
+    assert snapshot.user_id != decoy.user_id
+    assert snapshot.credentials == {"token": "encrypted-token"}
+    snapshot.parameters["events"].append("issues")
+
+    # The detached result cannot mutate either persisted subscription.
+    assert repository.get(tenant_id=expected.tenant_id, subscription_id=expected.id) == expected
+    assert repository.get(tenant_id=decoy.tenant_id, subscription_id=decoy.id) == decoy
+    assert pool.checkedout() == 0
+
+
+def test_get_by_endpoint_does_not_fall_back_to_another_valid_subscription(
+    repository: TriggerSubscriptionRepository,
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+) -> None:
+    decoy = _snapshot()
+    _persist(sqlite_session_factory, decoy)
+
+    assert repository.get_by_endpoint(endpoint_id=str(uuid4())) is None
+
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+    assert pool.checkedout() == 0
+    assert repository.get_by_endpoint(endpoint_id=decoy.endpoint_id) == decoy
+
+
 def test_create_enforces_provider_limit_without_counting_other_tenants_or_providers(
     repository: TriggerSubscriptionRepository,
     sqlite_session_factory: sessionmaker[Session],
@@ -366,3 +409,37 @@ def test_delete_removes_every_matching_workflow_binding_and_preserves_other_scop
     assert repository.get(tenant_id=other.tenant_id, subscription_id=other.id) == other
     with sqlite_session_factory() as session:
         assert set(session.scalars(select(WorkflowPluginTrigger.id))) == {row.id for row in decoys}
+
+
+def test_delete_rolls_back_workflow_bindings_when_subscription_delete_fails(
+    repository: TriggerSubscriptionRepository,
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+) -> None:
+    subscription = _snapshot()
+    _persist(sqlite_session_factory, subscription)
+    trigger = WorkflowPluginTrigger(
+        app_id=str(uuid4()),
+        node_id="trigger",
+        tenant_id=subscription.tenant_id,
+        provider_id=subscription.provider_id,
+        event_name="push",
+        subscription_id=subscription.id,
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add(trigger)
+    with sqlite_engine.begin() as connection:
+        connection.exec_driver_sql("""
+            CREATE TRIGGER prevent_subscription_delete
+            BEFORE DELETE ON trigger_subscriptions
+            BEGIN
+                SELECT RAISE(ABORT, 'subscription delete failed');
+            END
+        """)
+
+    with pytest.raises(IntegrityError, match="subscription delete failed"):
+        repository.delete(expected=subscription)
+
+    assert repository.get(tenant_id=subscription.tenant_id, subscription_id=subscription.id) == subscription
+    with sqlite_session_factory() as session:
+        assert session.get(WorkflowPluginTrigger, trigger.id) is not None
