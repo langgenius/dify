@@ -148,23 +148,29 @@ These rules apply when the endpoint supports the operation. They do not
 enable remote resume or state snapshots on the current standalone runner.
 
 - **Pause identity.** The host keeps the `pause_id` returned by `PauseRun`.
-  A remote `ResumeRun` must pass it through to `LoadResumeContext` unchanged.
+  `ResumeRunRequest.pause_id` identifies the persisted pause, which may
+  cover multiple forms. Remote runners must forward it unchanged to
+  `LoadResumeContext`.
   Reject a missing ID with `INVALID_ARGUMENT`. The host must atomically
   verify the authorized run is paused, has no stop request and still owns
   that unclaimed pause before granting one worker permission to resume.
   A stale, cancelled or duplicate claim fails with `FAILED_PRECONDITION`.
   Never select the latest pause on a retry. Celery already performs this
-  claim locally before creating `ClaimedWorkflow`.
+  claim locally before creating `ClaimedWorkflow`, so local resume requests
+  omit `pause_id`.
 - **Graph restoration.** Resume the graph saved for this run, even if the
   draft has changed or the worker has been replaced. For inline DSL, the
   checkpoint must contain the graph or a reference to an immutable snapshot.
   Fail recovery if the saved graph is unavailable. Never use the live draft.
 - **Stop.** `StopResponse.accepted` acknowledges a cancellation request.
-  Use run status to observe completion. Once the host commits `STOPPED`,
+  The run may still be `STOPPING`. Check run status for completion.
+  Once the host commits `STOPPED`,
   late `FinishRun` or `PauseRun` callbacks must preserve that state and
   resume must fail. A stop that wins the race with a claim blocks that claim.
-- **Reattachment.** For `include_state_snapshot`, the host supplies current
-  form state. The runner must include only `WAITING` forms in pending input
+- **Reattachment.** For `include_state_snapshot`, reconstruct current state
+  using form status verified by the host. Reject unsupported modes
+  explicitly. Historical cursor replay alone cannot supply a snapshot.
+  The runner must include only `WAITING` forms in pending input
   events, pause reasons and the corresponding paused nodes. If all forms
   were submitted and no other reason remains, omit the stale pause and
   continue with live events. This applies even while resume is queued.
