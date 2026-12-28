@@ -4,7 +4,8 @@ package dify.runtime.v1;
 
 option go_package = "github.com/langgenius/dify/dify-app-proto/go/runtime/v1;runtimev1";
 
-// Hosts derive this scope from verified bearer claims, never from request data.
+// Internal callers authenticate with x-inner-api-key. The host checks all
+// resource references against its own persisted ownership and publication.
 message RuntimeScope {
   string tenant_id = 1;
   string environment_id = 2;
@@ -12,6 +13,11 @@ message RuntimeScope {
   string deployment_id = 4;
   string revision_id = 5;
   int64 generation = 6;
+}
+
+message RunIdentity {
+  RuntimeScope scope = 1;
+  string end_user_id = 2;
 }
 
 service RuntimeDiscoveryService {
@@ -82,15 +88,16 @@ service ToolAndComputeService {
 message Empty {}
 message DescribeRuntimeRequest {}
 
-// Selectors must match the authorized scope. Only the Go shell may use a
-// runner session token for idle warmup.
+// The host must verify the selected publication, including for idle warmup.
 message FetchRevisionBundleRequest {
   string app_id = 1;
   string revision_id = 2;
   int64 generation = 3;
   string environment_id = 4;
-  // The host MUST verify all five selectors against the bearer grant.
   string tenant_id = 5;
+  // Legacy Celery already has a graph. Verify its snapshot without exporting
+  // nodes, secrets or requiring the standalone runner's narrower node set.
+  string verify_for_end_user_id = 6;
 }
 
 // Concatenate data in stream order and decode one RevisionBundle on OK.
@@ -104,6 +111,16 @@ message RevisionBundle {
   bytes dsl = 2;
   map<string, bytes> workflow_templates = 3;
   bytes file_policy_json = 4;
+  bytes graph_sha256 = 5; // Only for verification; digest of UTF-8 stored graph.
+  // Keyed by provider ID. Never combine with legacy workflow_templates.
+  map<string, WorkflowTemplate> workflow_tools = 6;
+}
+
+message WorkflowTemplate {
+  string app_id = 1;
+  string workflow_id = 2;
+  string version = 3;
+  bytes dsl = 4; // Restricted Graphon graph, including Start and End schemas.
 }
 
 // All run identifiers and resource references must be checked against the
@@ -118,8 +135,8 @@ message StartRunRequest {
   string trigger_delivery_id = 7;
   string execution_mode = 8;
   string root_node_id = 9;
-  // A selector, never an authority. Empty for inline execution.
-  string revision_id = 10;
+  string revision_id = 10; // If supplied, must match identity.scope.revision_id.
+  RunIdentity identity = 11;
 }
 
 message StartRunContext {
@@ -129,9 +146,15 @@ message StartRunContext {
   ConversationHistory history = 4;
   bytes environment_variables_json = 5;
   bytes conversation_variables_json = 6;
-  // Required for published runs, including cache hits. Taken from verified
-  // claims by the host. An inline run must not carry a published revision.
+  // Required for published runs, including cache hits. Confirmed by the host.
   RuntimeScope authorized_scope = 7;
+  string task_id = 8; // Host-assigned task identity shared by events, invocation and status.
+  bool persist_node_executions = 9; // Host accepts terminal node metadata before FinishRun.
+  // Required for workflow_tools. Digest of the exact serialized RevisionBundle
+  // bytes served by FetchRevisionBundle, checked on every invocation.
+  bytes bundle_sha256 = 10;
+  uint32 workflow_call_max_depth = 11;
+  bool persist_workflow_tool_nodes = 12; // Host validates parent links and source pins.
 }
 
 message FinishRunRequest {
@@ -141,6 +164,7 @@ message FinishRunRequest {
   string error = 4;
   string trigger_delivery_id = 5;
   bytes usage_json = 6;
+  RunIdentity identity = 7;
 }
 
 message NodeExecution {
@@ -148,22 +172,31 @@ message NodeExecution {
   string node_id = 2;
   string status = 3;
   bytes detail_json = 4;
+  uint32 index = 5; // One-based start order in this run.
+  // All three are required for a child and absent for a root node. The
+  // parent must precede the child by index and be in this batch or persisted.
+  string parent_execution_id = 6;
+  string workflow_tool_invocation_id = 7;
+  string source_workflow_id = 8;
 }
 
 message SaveNodeExecutionRequest {
   string run_id = 1;
   NodeExecution execution = 2;
+  RunIdentity identity = 3;
 }
 
 message BatchSaveNodeExecutionsRequest {
   string run_id = 1;
   repeated NodeExecution executions = 2;
+  RunIdentity identity = 3;
 }
 
 message LoadNodeExecutionsRequest {
   string run_id = 1;
   string page_token = 2;
   uint32 page_size = 3;
+  RunIdentity identity = 4;
 }
 
 message NodeExecutionList {
@@ -266,6 +299,13 @@ message InvokeModelRequest {
   bytes input_json = 2;
   bytes parameters_json = 3;
   string node_id = 4;
+  string run_id = 5;
+  RunIdentity identity = 6;
+  // Only the in-process runner supplies its existing task ID. Never used to authorize FinishRun.
+  string local_task_id = 7;
+  // Ordered workflow Tool node IDs, starting in the root graph. The host
+  // resolves each edge against its own pins. Empty selects the root.
+  repeated string workflow_tool_path = 8;
 }
 
 message InvokeModelResponse {
@@ -377,15 +417,26 @@ message InvokeToolRequest {
   string tool_name = 2;
   bytes parameters_json = 3;
   string node_id = 4;
+  string run_id = 5;
+  RunIdentity identity = 6;
+  string provider_type = 7;
+  repeated string workflow_tool_path = 8; // Calling Workflow Tool node IDs, root to leaf.
 }
 
 message ToolEvent {
   string event_type = 1;
   bytes payload_json = 2;
+  string text = 3;
 }
 
 message AuthorizeFilesRequest {
   repeated string file_ids = 1;
+  string run_id = 2;
+  RunIdentity identity = 3;
+  string local_task_id = 4;
+  // Standalone only: resolve a document extractor back to its root file input.
+  repeated string workflow_tool_path = 5;
+  string node_id = 6;
 }
 
 message RunFileContext {
@@ -396,10 +447,16 @@ message FileGrant {
   string file_id = 1;
   string signed_url = 2;
   int64 expire_at_unix = 3;
+  uint64 size_bytes = 4;
 }
 
 message ReadFileRequest {
   string file_id = 1;
+  string run_id = 2;
+  RunIdentity identity = 3;
+  string local_task_id = 4;
+  repeated string workflow_tool_path = 5;
+  string node_id = 6;
 }
 
 message FileChunk {

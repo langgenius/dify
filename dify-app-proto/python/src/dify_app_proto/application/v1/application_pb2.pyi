@@ -7,10 +7,47 @@ import builtins
 import collections.abc
 import google.protobuf.descriptor
 import google.protobuf.internal.containers
+import google.protobuf.internal.enum_type_wrapper
 import google.protobuf.message
+import sys
 import typing
 
+if sys.version_info >= (3, 10):
+    import typing as typing_extensions
+else:
+    import typing_extensions
+
 DESCRIPTOR: google.protobuf.descriptor.FileDescriptor
+
+class _RunState:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _RunStateEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_RunState.ValueType], builtins.type):
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    RUN_STATE_UNSPECIFIED: _RunState.ValueType  # 0
+    RUN_STATE_SCHEDULED: _RunState.ValueType  # 1
+    RUN_STATE_RUNNING: _RunState.ValueType  # 2
+    RUN_STATE_STOPPING: _RunState.ValueType  # 3
+    RUN_STATE_SUCCEEDED: _RunState.ValueType  # 4
+    RUN_STATE_FAILED: _RunState.ValueType  # 5
+    RUN_STATE_STOPPED: _RunState.ValueType  # 6
+    RUN_STATE_PARTIAL_SUCCEEDED: _RunState.ValueType  # 7
+    RUN_STATE_PAUSED: _RunState.ValueType  # 8
+
+class RunState(_RunState, metaclass=_RunStateEnumTypeWrapper):
+    """The status string remains the uppercase spelling for existing clients."""
+
+RUN_STATE_UNSPECIFIED: RunState.ValueType  # 0
+RUN_STATE_SCHEDULED: RunState.ValueType  # 1
+RUN_STATE_RUNNING: RunState.ValueType  # 2
+RUN_STATE_STOPPING: RunState.ValueType  # 3
+RUN_STATE_SUCCEEDED: RunState.ValueType  # 4
+RUN_STATE_FAILED: RunState.ValueType  # 5
+RUN_STATE_STOPPED: RunState.ValueType  # 6
+RUN_STATE_PARTIAL_SUCCEEDED: RunState.ValueType  # 7
+RUN_STATE_PAUSED: RunState.ValueType  # 8
+global___RunState = RunState
 
 @typing.final
 class DescribeRequest(google.protobuf.message.Message):
@@ -169,6 +206,7 @@ class InvokeRequest(google.protobuf.message.Message):
     TRIGGER_DELIVERY_ID_FIELD_NUMBER: builtins.int
     RUN_TOKEN_FIELD_NUMBER: builtins.int
     METADATA_FIELD_NUMBER: builtins.int
+    RUNTIME_ENDPOINT_FIELD_NUMBER: builtins.int
     app_id: builtins.str
     revision_id: builtins.str
     """Supply exactly one of revision_id (published) or inline_dsl (uncached)."""
@@ -187,7 +225,9 @@ class InvokeRequest(google.protobuf.message.Message):
     inline_dsl: builtins.bytes
     trigger_delivery_id: builtins.str
     run_token: builtins.str
-    """Forward only to this run's worker. Never cache or log the token."""
+    """Reserved for future run-scoped authentication. Never put the shared key here."""
+    runtime_endpoint: builtins.str
+    """Must match the configured host if supplied."""
     @property
     def actor(self) -> global___ActorContext: ...
     @property
@@ -217,9 +257,10 @@ class InvokeRequest(google.protobuf.message.Message):
         trigger_delivery_id: builtins.str = ...,
         run_token: builtins.str = ...,
         metadata: collections.abc.Mapping[builtins.str, builtins.str] | None = ...,
+        runtime_endpoint: builtins.str = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["actor", b"actor"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["actor", b"actor", "allow_pause", b"allow_pause", "app_id", b"app_id", "call_depth", b"call_depth", "conversation_id", b"conversation_id", "detail_view", b"detail_view", "execution_mode", b"execution_mode", "files", b"files", "generation", b"generation", "inline_dsl", b"inline_dsl", "inputs_json", b"inputs_json", "metadata", b"metadata", "parent_message_id", b"parent_message_id", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "run_token", b"run_token", "target_node_id", b"target_node_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["actor", b"actor", "allow_pause", b"allow_pause", "app_id", b"app_id", "call_depth", b"call_depth", "conversation_id", b"conversation_id", "detail_view", b"detail_view", "execution_mode", b"execution_mode", "files", b"files", "generation", b"generation", "inline_dsl", b"inline_dsl", "inputs_json", b"inputs_json", "metadata", b"metadata", "parent_message_id", b"parent_message_id", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "run_token", b"run_token", "runtime_endpoint", b"runtime_endpoint", "target_node_id", b"target_node_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
 
 global___InvokeRequest = InvokeRequest
 
@@ -229,15 +270,19 @@ class StartResponse(google.protobuf.message.Message):
 
     RUN_ID_FIELD_NUMBER: builtins.int
     ACCEPTED_FIELD_NUMBER: builtins.int
+    RUNNER_EPOCH_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     accepted: builtins.bool
+    runner_epoch: builtins.int
+    """Echo on Stop. Zero for Celery."""
     def __init__(
         self,
         *,
         run_id: builtins.str = ...,
         accepted: builtins.bool = ...,
+        runner_epoch: builtins.int = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["accepted", b"accepted", "run_id", b"run_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["accepted", b"accepted", "run_id", b"run_id", "runner_epoch", b"runner_epoch"]) -> None: ...
 
 global___StartResponse = StartResponse
 
@@ -250,11 +295,119 @@ class ApplicationEvent(google.protobuf.message.Message):
     EVENT_TYPE_FIELD_NUMBER: builtins.int
     PAYLOAD_JSON_FIELD_NUMBER: builtins.int
     TIMESTAMP_MS_FIELD_NUMBER: builtins.int
+    TASK_ID_FIELD_NUMBER: builtins.int
+    CONVERSATION_ID_FIELD_NUMBER: builtins.int
+    MESSAGE_ID_FIELD_NUMBER: builtins.int
+    CREATED_AT_FIELD_NUMBER: builtins.int
+    WORKFLOW_STARTED_FIELD_NUMBER: builtins.int
+    WORKFLOW_FINISHED_FIELD_NUMBER: builtins.int
+    WORKFLOW_PAUSED_FIELD_NUMBER: builtins.int
+    NODE_STARTED_FIELD_NUMBER: builtins.int
+    NODE_FINISHED_FIELD_NUMBER: builtins.int
+    NODE_RETRY_FIELD_NUMBER: builtins.int
+    ITERATION_STARTED_FIELD_NUMBER: builtins.int
+    ITERATION_NEXT_FIELD_NUMBER: builtins.int
+    ITERATION_COMPLETED_FIELD_NUMBER: builtins.int
+    LOOP_STARTED_FIELD_NUMBER: builtins.int
+    LOOP_NEXT_FIELD_NUMBER: builtins.int
+    LOOP_COMPLETED_FIELD_NUMBER: builtins.int
+    TEXT_CHUNK_FIELD_NUMBER: builtins.int
+    TEXT_REPLACE_FIELD_NUMBER: builtins.int
+    REASONING_CHUNK_FIELD_NUMBER: builtins.int
+    MESSAGE_FIELD_NUMBER: builtins.int
+    MESSAGE_END_FIELD_NUMBER: builtins.int
+    MESSAGE_REPLACE_FIELD_NUMBER: builtins.int
+    MESSAGE_FILE_FIELD_NUMBER: builtins.int
+    TTS_MESSAGE_FIELD_NUMBER: builtins.int
+    TTS_MESSAGE_END_FIELD_NUMBER: builtins.int
+    AGENT_MESSAGE_FIELD_NUMBER: builtins.int
+    AGENT_THOUGHT_FIELD_NUMBER: builtins.int
+    AGENT_LOG_FIELD_NUMBER: builtins.int
+    AGENT_CALL_FIELD_NUMBER: builtins.int
+    HUMAN_INPUT_REQUIRED_FIELD_NUMBER: builtins.int
+    HUMAN_INPUT_FORM_FILLED_FIELD_NUMBER: builtins.int
+    HUMAN_INPUT_FORM_TIMEOUT_FIELD_NUMBER: builtins.int
+    ERROR_FIELD_NUMBER: builtins.int
+    PING_FIELD_NUMBER: builtins.int
+    NULL_FIELDS_FIELD_NUMBER: builtins.int
+    EMPTY_LISTS_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     seq: builtins.int
     event_type: builtins.str
+    """Compatibility for v1 clients. Prefer the event arm when present."""
     payload_json: builtins.bytes
     timestamp_ms: builtins.int
+    task_id: builtins.str
+    conversation_id: builtins.str
+    message_id: builtins.str
+    created_at: builtins.int
+    """Original chat timestamp, in seconds."""
+    @property
+    def workflow_started(self) -> global___WorkflowStarted: ...
+    @property
+    def workflow_finished(self) -> global___WorkflowFinished: ...
+    @property
+    def workflow_paused(self) -> global___WorkflowPaused: ...
+    @property
+    def node_started(self) -> global___NodeEvent: ...
+    @property
+    def node_finished(self) -> global___NodeEvent: ...
+    @property
+    def node_retry(self) -> global___NodeEvent: ...
+    @property
+    def iteration_started(self) -> global___NodeEvent: ...
+    @property
+    def iteration_next(self) -> global___NodeEvent: ...
+    @property
+    def iteration_completed(self) -> global___NodeEvent: ...
+    @property
+    def loop_started(self) -> global___NodeEvent: ...
+    @property
+    def loop_next(self) -> global___NodeEvent: ...
+    @property
+    def loop_completed(self) -> global___NodeEvent: ...
+    @property
+    def text_chunk(self) -> global___TextEvent: ...
+    @property
+    def text_replace(self) -> global___TextEvent: ...
+    @property
+    def reasoning_chunk(self) -> global___ReasoningChunk: ...
+    @property
+    def message(self) -> global___MessageEvent: ...
+    @property
+    def message_end(self) -> global___MessageEvent: ...
+    @property
+    def message_replace(self) -> global___MessageEvent: ...
+    @property
+    def message_file(self) -> global___MessageFile: ...
+    @property
+    def tts_message(self) -> global___AudioEvent: ...
+    @property
+    def tts_message_end(self) -> global___AudioEvent: ...
+    @property
+    def agent_message(self) -> global___MessageEvent: ...
+    @property
+    def agent_thought(self) -> global___AgentEvent: ...
+    @property
+    def agent_log(self) -> global___AgentEvent: ...
+    @property
+    def agent_call(self) -> global___AgentCall: ...
+    @property
+    def human_input_required(self) -> global___HumanInputEvent: ...
+    @property
+    def human_input_form_filled(self) -> global___HumanInputEvent: ...
+    @property
+    def human_input_form_timeout(self) -> global___HumanInputEvent: ...
+    @property
+    def error(self) -> global___StreamError: ...
+    @property
+    def ping(self) -> global___Ping: ...
+    @property
+    def null_fields(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]:
+        """Preserve explicit nulls and empty lists separately from redacted fields."""
+
+    @property
+    def empty_lists(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
     def __init__(
         self,
         *,
@@ -263,10 +416,832 @@ class ApplicationEvent(google.protobuf.message.Message):
         event_type: builtins.str = ...,
         payload_json: builtins.bytes = ...,
         timestamp_ms: builtins.int = ...,
+        task_id: builtins.str = ...,
+        conversation_id: builtins.str = ...,
+        message_id: builtins.str = ...,
+        created_at: builtins.int | None = ...,
+        workflow_started: global___WorkflowStarted | None = ...,
+        workflow_finished: global___WorkflowFinished | None = ...,
+        workflow_paused: global___WorkflowPaused | None = ...,
+        node_started: global___NodeEvent | None = ...,
+        node_finished: global___NodeEvent | None = ...,
+        node_retry: global___NodeEvent | None = ...,
+        iteration_started: global___NodeEvent | None = ...,
+        iteration_next: global___NodeEvent | None = ...,
+        iteration_completed: global___NodeEvent | None = ...,
+        loop_started: global___NodeEvent | None = ...,
+        loop_next: global___NodeEvent | None = ...,
+        loop_completed: global___NodeEvent | None = ...,
+        text_chunk: global___TextEvent | None = ...,
+        text_replace: global___TextEvent | None = ...,
+        reasoning_chunk: global___ReasoningChunk | None = ...,
+        message: global___MessageEvent | None = ...,
+        message_end: global___MessageEvent | None = ...,
+        message_replace: global___MessageEvent | None = ...,
+        message_file: global___MessageFile | None = ...,
+        tts_message: global___AudioEvent | None = ...,
+        tts_message_end: global___AudioEvent | None = ...,
+        agent_message: global___MessageEvent | None = ...,
+        agent_thought: global___AgentEvent | None = ...,
+        agent_log: global___AgentEvent | None = ...,
+        agent_call: global___AgentCall | None = ...,
+        human_input_required: global___HumanInputEvent | None = ...,
+        human_input_form_filled: global___HumanInputEvent | None = ...,
+        human_input_form_timeout: global___HumanInputEvent | None = ...,
+        error: global___StreamError | None = ...,
+        ping: global___Ping | None = ...,
+        null_fields: collections.abc.Iterable[builtins.str] | None = ...,
+        empty_lists: collections.abc.Iterable[builtins.str] | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["event_type", b"event_type", "payload_json", b"payload_json", "run_id", b"run_id", "seq", b"seq", "timestamp_ms", b"timestamp_ms"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["_created_at", b"_created_at", "agent_call", b"agent_call", "agent_log", b"agent_log", "agent_message", b"agent_message", "agent_thought", b"agent_thought", "created_at", b"created_at", "error", b"error", "event", b"event", "human_input_form_filled", b"human_input_form_filled", "human_input_form_timeout", b"human_input_form_timeout", "human_input_required", b"human_input_required", "iteration_completed", b"iteration_completed", "iteration_next", b"iteration_next", "iteration_started", b"iteration_started", "loop_completed", b"loop_completed", "loop_next", b"loop_next", "loop_started", b"loop_started", "message", b"message", "message_end", b"message_end", "message_file", b"message_file", "message_replace", b"message_replace", "node_finished", b"node_finished", "node_retry", b"node_retry", "node_started", b"node_started", "ping", b"ping", "reasoning_chunk", b"reasoning_chunk", "text_chunk", b"text_chunk", "text_replace", b"text_replace", "tts_message", b"tts_message", "tts_message_end", b"tts_message_end", "workflow_finished", b"workflow_finished", "workflow_paused", b"workflow_paused", "workflow_started", b"workflow_started"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_created_at", b"_created_at", "agent_call", b"agent_call", "agent_log", b"agent_log", "agent_message", b"agent_message", "agent_thought", b"agent_thought", "conversation_id", b"conversation_id", "created_at", b"created_at", "empty_lists", b"empty_lists", "error", b"error", "event", b"event", "event_type", b"event_type", "human_input_form_filled", b"human_input_form_filled", "human_input_form_timeout", b"human_input_form_timeout", "human_input_required", b"human_input_required", "iteration_completed", b"iteration_completed", "iteration_next", b"iteration_next", "iteration_started", b"iteration_started", "loop_completed", b"loop_completed", "loop_next", b"loop_next", "loop_started", b"loop_started", "message", b"message", "message_end", b"message_end", "message_file", b"message_file", "message_id", b"message_id", "message_replace", b"message_replace", "node_finished", b"node_finished", "node_retry", b"node_retry", "node_started", b"node_started", "null_fields", b"null_fields", "payload_json", b"payload_json", "ping", b"ping", "reasoning_chunk", b"reasoning_chunk", "run_id", b"run_id", "seq", b"seq", "task_id", b"task_id", "text_chunk", b"text_chunk", "text_replace", b"text_replace", "timestamp_ms", b"timestamp_ms", "tts_message", b"tts_message", "tts_message_end", b"tts_message_end", "workflow_finished", b"workflow_finished", "workflow_paused", b"workflow_paused", "workflow_started", b"workflow_started"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_created_at", b"_created_at"]) -> typing.Literal["created_at"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["event", b"event"]) -> typing.Literal["workflow_started", "workflow_finished", "workflow_paused", "node_started", "node_finished", "node_retry", "iteration_started", "iteration_next", "iteration_completed", "loop_started", "loop_next", "loop_completed", "text_chunk", "text_replace", "reasoning_chunk", "message", "message_end", "message_replace", "message_file", "tts_message", "tts_message_end", "agent_message", "agent_thought", "agent_log", "agent_call", "human_input_required", "human_input_form_filled", "human_input_form_timeout", "error", "ping"] | None: ...
 
 global___ApplicationEvent = ApplicationEvent
+
+@typing.final
+class WorkflowStarted(google.protobuf.message.Message):
+    """Event timestamps other than timestamp_ms are Unix seconds. Optional
+    fields preserve visibility: absence must not be converted to a default.
+    """
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ID_FIELD_NUMBER: builtins.int
+    WORKFLOW_ID_FIELD_NUMBER: builtins.int
+    INPUTS_JSON_FIELD_NUMBER: builtins.int
+    CREATED_AT_FIELD_NUMBER: builtins.int
+    REASON_FIELD_NUMBER: builtins.int
+    id: builtins.str
+    workflow_id: builtins.str
+    inputs_json: builtins.bytes
+    created_at: builtins.int
+    reason: builtins.str
+    def __init__(
+        self,
+        *,
+        id: builtins.str | None = ...,
+        workflow_id: builtins.str | None = ...,
+        inputs_json: builtins.bytes = ...,
+        created_at: builtins.int | None = ...,
+        reason: builtins.str | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_created_at", b"_created_at", "_id", b"_id", "_reason", b"_reason", "_workflow_id", b"_workflow_id", "created_at", b"created_at", "id", b"id", "reason", b"reason", "workflow_id", b"workflow_id"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_created_at", b"_created_at", "_id", b"_id", "_reason", b"_reason", "_workflow_id", b"_workflow_id", "created_at", b"created_at", "id", b"id", "inputs_json", b"inputs_json", "reason", b"reason", "workflow_id", b"workflow_id"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_created_at", b"_created_at"]) -> typing.Literal["created_at"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_id", b"_id"]) -> typing.Literal["id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_reason", b"_reason"]) -> typing.Literal["reason"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_workflow_id", b"_workflow_id"]) -> typing.Literal["workflow_id"] | None: ...
+
+global___WorkflowStarted = WorkflowStarted
+
+@typing.final
+class WorkflowFinished(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ID_FIELD_NUMBER: builtins.int
+    WORKFLOW_ID_FIELD_NUMBER: builtins.int
+    STATUS_FIELD_NUMBER: builtins.int
+    OUTPUTS_JSON_FIELD_NUMBER: builtins.int
+    ERROR_FIELD_NUMBER: builtins.int
+    ELAPSED_TIME_FIELD_NUMBER: builtins.int
+    TOTAL_TOKENS_FIELD_NUMBER: builtins.int
+    TOTAL_STEPS_FIELD_NUMBER: builtins.int
+    EXCEPTIONS_COUNT_FIELD_NUMBER: builtins.int
+    CREATED_AT_FIELD_NUMBER: builtins.int
+    FINISHED_AT_FIELD_NUMBER: builtins.int
+    CREATED_BY_JSON_FIELD_NUMBER: builtins.int
+    FILES_JSON_FIELD_NUMBER: builtins.int
+    id: builtins.str
+    workflow_id: builtins.str
+    status: builtins.str
+    """succeeded, failed, stopped, partial-succeeded"""
+    outputs_json: builtins.bytes
+    error: builtins.str
+    elapsed_time: builtins.float
+    total_tokens: builtins.int
+    total_steps: builtins.int
+    exceptions_count: builtins.int
+    created_at: builtins.int
+    finished_at: builtins.int
+    created_by_json: builtins.bytes
+    files_json: builtins.bytes
+    def __init__(
+        self,
+        *,
+        id: builtins.str | None = ...,
+        workflow_id: builtins.str | None = ...,
+        status: builtins.str | None = ...,
+        outputs_json: builtins.bytes = ...,
+        error: builtins.str | None = ...,
+        elapsed_time: builtins.float | None = ...,
+        total_tokens: builtins.int | None = ...,
+        total_steps: builtins.int | None = ...,
+        exceptions_count: builtins.int | None = ...,
+        created_at: builtins.int | None = ...,
+        finished_at: builtins.int | None = ...,
+        created_by_json: builtins.bytes = ...,
+        files_json: builtins.bytes = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_error", b"_error", "_exceptions_count", b"_exceptions_count", "_finished_at", b"_finished_at", "_id", b"_id", "_status", b"_status", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "_workflow_id", b"_workflow_id", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "error", b"error", "exceptions_count", b"exceptions_count", "finished_at", b"finished_at", "id", b"id", "status", b"status", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_id", b"workflow_id"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_error", b"_error", "_exceptions_count", b"_exceptions_count", "_finished_at", b"_finished_at", "_id", b"_id", "_status", b"_status", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "_workflow_id", b"_workflow_id", "created_at", b"created_at", "created_by_json", b"created_by_json", "elapsed_time", b"elapsed_time", "error", b"error", "exceptions_count", b"exceptions_count", "files_json", b"files_json", "finished_at", b"finished_at", "id", b"id", "outputs_json", b"outputs_json", "status", b"status", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_id", b"workflow_id"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_created_at", b"_created_at"]) -> typing.Literal["created_at"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_elapsed_time", b"_elapsed_time"]) -> typing.Literal["elapsed_time"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_error", b"_error"]) -> typing.Literal["error"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_exceptions_count", b"_exceptions_count"]) -> typing.Literal["exceptions_count"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_finished_at", b"_finished_at"]) -> typing.Literal["finished_at"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_id", b"_id"]) -> typing.Literal["id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_status", b"_status"]) -> typing.Literal["status"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_total_steps", b"_total_steps"]) -> typing.Literal["total_steps"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_total_tokens", b"_total_tokens"]) -> typing.Literal["total_tokens"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_workflow_id", b"_workflow_id"]) -> typing.Literal["workflow_id"] | None: ...
+
+global___WorkflowFinished = WorkflowFinished
+
+@typing.final
+class WorkflowPaused(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    WORKFLOW_RUN_ID_FIELD_NUMBER: builtins.int
+    PAUSED_NODES_FIELD_NUMBER: builtins.int
+    OUTPUTS_JSON_FIELD_NUMBER: builtins.int
+    REASONS_JSON_FIELD_NUMBER: builtins.int
+    STATUS_FIELD_NUMBER: builtins.int
+    CREATED_AT_FIELD_NUMBER: builtins.int
+    ELAPSED_TIME_FIELD_NUMBER: builtins.int
+    TOTAL_TOKENS_FIELD_NUMBER: builtins.int
+    TOTAL_STEPS_FIELD_NUMBER: builtins.int
+    workflow_run_id: builtins.str
+    outputs_json: builtins.bytes
+    reasons_json: builtins.bytes
+    status: builtins.str
+    created_at: builtins.int
+    elapsed_time: builtins.float
+    total_tokens: builtins.int
+    total_steps: builtins.int
+    @property
+    def paused_nodes(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
+    def __init__(
+        self,
+        *,
+        workflow_run_id: builtins.str | None = ...,
+        paused_nodes: collections.abc.Iterable[builtins.str] | None = ...,
+        outputs_json: builtins.bytes = ...,
+        reasons_json: builtins.bytes = ...,
+        status: builtins.str | None = ...,
+        created_at: builtins.int | None = ...,
+        elapsed_time: builtins.float | None = ...,
+        total_tokens: builtins.int | None = ...,
+        total_steps: builtins.int | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_status", b"_status", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "_workflow_run_id", b"_workflow_run_id", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "status", b"status", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_run_id", b"workflow_run_id"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_status", b"_status", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "_workflow_run_id", b"_workflow_run_id", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "outputs_json", b"outputs_json", "paused_nodes", b"paused_nodes", "reasons_json", b"reasons_json", "status", b"status", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_run_id", b"workflow_run_id"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_created_at", b"_created_at"]) -> typing.Literal["created_at"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_elapsed_time", b"_elapsed_time"]) -> typing.Literal["elapsed_time"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_status", b"_status"]) -> typing.Literal["status"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_total_steps", b"_total_steps"]) -> typing.Literal["total_steps"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_total_tokens", b"_total_tokens"]) -> typing.Literal["total_tokens"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_workflow_run_id", b"_workflow_run_id"]) -> typing.Literal["workflow_run_id"] | None: ...
+
+global___WorkflowPaused = WorkflowPaused
+
+@typing.final
+class NodeEvent(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ID_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
+    NODE_TYPE_FIELD_NUMBER: builtins.int
+    TITLE_FIELD_NUMBER: builtins.int
+    INDEX_FIELD_NUMBER: builtins.int
+    PREDECESSOR_NODE_ID_FIELD_NUMBER: builtins.int
+    ITERATION_ID_FIELD_NUMBER: builtins.int
+    LOOP_ID_FIELD_NUMBER: builtins.int
+    RETRY_INDEX_FIELD_NUMBER: builtins.int
+    STATUS_FIELD_NUMBER: builtins.int
+    ERROR_FIELD_NUMBER: builtins.int
+    ELAPSED_TIME_FIELD_NUMBER: builtins.int
+    CREATED_AT_FIELD_NUMBER: builtins.int
+    FINISHED_AT_FIELD_NUMBER: builtins.int
+    INPUTS_JSON_FIELD_NUMBER: builtins.int
+    PROCESS_DATA_JSON_FIELD_NUMBER: builtins.int
+    OUTPUTS_JSON_FIELD_NUMBER: builtins.int
+    INPUTS_TRUNCATED_FIELD_NUMBER: builtins.int
+    PROCESS_DATA_TRUNCATED_FIELD_NUMBER: builtins.int
+    OUTPUTS_TRUNCATED_FIELD_NUMBER: builtins.int
+    EXECUTION_METADATA_JSON_FIELD_NUMBER: builtins.int
+    FILES_JSON_FIELD_NUMBER: builtins.int
+    EXTRAS_JSON_FIELD_NUMBER: builtins.int
+    AGENT_STRATEGY_JSON_FIELD_NUMBER: builtins.int
+    METADATA_JSON_FIELD_NUMBER: builtins.int
+    PRE_LOOP_OUTPUT_JSON_FIELD_NUMBER: builtins.int
+    TOTAL_TOKENS_FIELD_NUMBER: builtins.int
+    STEPS_FIELD_NUMBER: builtins.int
+    id: builtins.str
+    """Node execution ID, distinct from the graph node."""
+    node_id: builtins.str
+    node_type: builtins.str
+    title: builtins.str
+    index: builtins.int
+    predecessor_node_id: builtins.str
+    iteration_id: builtins.str
+    loop_id: builtins.str
+    retry_index: builtins.int
+    status: builtins.str
+    error: builtins.str
+    elapsed_time: builtins.float
+    created_at: builtins.int
+    finished_at: builtins.int
+    inputs_json: builtins.bytes
+    process_data_json: builtins.bytes
+    outputs_json: builtins.bytes
+    inputs_truncated: builtins.bool
+    process_data_truncated: builtins.bool
+    outputs_truncated: builtins.bool
+    execution_metadata_json: builtins.bytes
+    files_json: builtins.bytes
+    extras_json: builtins.bytes
+    agent_strategy_json: builtins.bytes
+    metadata_json: builtins.bytes
+    pre_loop_output_json: builtins.bytes
+    total_tokens: builtins.int
+    steps: builtins.int
+    def __init__(
+        self,
+        *,
+        id: builtins.str | None = ...,
+        node_id: builtins.str | None = ...,
+        node_type: builtins.str | None = ...,
+        title: builtins.str | None = ...,
+        index: builtins.int | None = ...,
+        predecessor_node_id: builtins.str | None = ...,
+        iteration_id: builtins.str | None = ...,
+        loop_id: builtins.str | None = ...,
+        retry_index: builtins.int | None = ...,
+        status: builtins.str | None = ...,
+        error: builtins.str | None = ...,
+        elapsed_time: builtins.float | None = ...,
+        created_at: builtins.int | None = ...,
+        finished_at: builtins.int | None = ...,
+        inputs_json: builtins.bytes = ...,
+        process_data_json: builtins.bytes = ...,
+        outputs_json: builtins.bytes = ...,
+        inputs_truncated: builtins.bool | None = ...,
+        process_data_truncated: builtins.bool | None = ...,
+        outputs_truncated: builtins.bool | None = ...,
+        execution_metadata_json: builtins.bytes = ...,
+        files_json: builtins.bytes = ...,
+        extras_json: builtins.bytes = ...,
+        agent_strategy_json: builtins.bytes = ...,
+        metadata_json: builtins.bytes = ...,
+        pre_loop_output_json: builtins.bytes = ...,
+        total_tokens: builtins.int | None = ...,
+        steps: builtins.int | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_error", b"_error", "_finished_at", b"_finished_at", "_id", b"_id", "_index", b"_index", "_inputs_truncated", b"_inputs_truncated", "_iteration_id", b"_iteration_id", "_loop_id", b"_loop_id", "_node_id", b"_node_id", "_node_type", b"_node_type", "_outputs_truncated", b"_outputs_truncated", "_predecessor_node_id", b"_predecessor_node_id", "_process_data_truncated", b"_process_data_truncated", "_retry_index", b"_retry_index", "_status", b"_status", "_steps", b"_steps", "_title", b"_title", "_total_tokens", b"_total_tokens", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "error", b"error", "finished_at", b"finished_at", "id", b"id", "index", b"index", "inputs_truncated", b"inputs_truncated", "iteration_id", b"iteration_id", "loop_id", b"loop_id", "node_id", b"node_id", "node_type", b"node_type", "outputs_truncated", b"outputs_truncated", "predecessor_node_id", b"predecessor_node_id", "process_data_truncated", b"process_data_truncated", "retry_index", b"retry_index", "status", b"status", "steps", b"steps", "title", b"title", "total_tokens", b"total_tokens"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_error", b"_error", "_finished_at", b"_finished_at", "_id", b"_id", "_index", b"_index", "_inputs_truncated", b"_inputs_truncated", "_iteration_id", b"_iteration_id", "_loop_id", b"_loop_id", "_node_id", b"_node_id", "_node_type", b"_node_type", "_outputs_truncated", b"_outputs_truncated", "_predecessor_node_id", b"_predecessor_node_id", "_process_data_truncated", b"_process_data_truncated", "_retry_index", b"_retry_index", "_status", b"_status", "_steps", b"_steps", "_title", b"_title", "_total_tokens", b"_total_tokens", "agent_strategy_json", b"agent_strategy_json", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "error", b"error", "execution_metadata_json", b"execution_metadata_json", "extras_json", b"extras_json", "files_json", b"files_json", "finished_at", b"finished_at", "id", b"id", "index", b"index", "inputs_json", b"inputs_json", "inputs_truncated", b"inputs_truncated", "iteration_id", b"iteration_id", "loop_id", b"loop_id", "metadata_json", b"metadata_json", "node_id", b"node_id", "node_type", b"node_type", "outputs_json", b"outputs_json", "outputs_truncated", b"outputs_truncated", "pre_loop_output_json", b"pre_loop_output_json", "predecessor_node_id", b"predecessor_node_id", "process_data_json", b"process_data_json", "process_data_truncated", b"process_data_truncated", "retry_index", b"retry_index", "status", b"status", "steps", b"steps", "title", b"title", "total_tokens", b"total_tokens"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_created_at", b"_created_at"]) -> typing.Literal["created_at"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_elapsed_time", b"_elapsed_time"]) -> typing.Literal["elapsed_time"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_error", b"_error"]) -> typing.Literal["error"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_finished_at", b"_finished_at"]) -> typing.Literal["finished_at"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_id", b"_id"]) -> typing.Literal["id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_index", b"_index"]) -> typing.Literal["index"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_inputs_truncated", b"_inputs_truncated"]) -> typing.Literal["inputs_truncated"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_iteration_id", b"_iteration_id"]) -> typing.Literal["iteration_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_loop_id", b"_loop_id"]) -> typing.Literal["loop_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_node_id", b"_node_id"]) -> typing.Literal["node_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_node_type", b"_node_type"]) -> typing.Literal["node_type"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_outputs_truncated", b"_outputs_truncated"]) -> typing.Literal["outputs_truncated"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_predecessor_node_id", b"_predecessor_node_id"]) -> typing.Literal["predecessor_node_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_process_data_truncated", b"_process_data_truncated"]) -> typing.Literal["process_data_truncated"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_retry_index", b"_retry_index"]) -> typing.Literal["retry_index"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_status", b"_status"]) -> typing.Literal["status"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_steps", b"_steps"]) -> typing.Literal["steps"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_title", b"_title"]) -> typing.Literal["title"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_total_tokens", b"_total_tokens"]) -> typing.Literal["total_tokens"] | None: ...
+
+global___NodeEvent = NodeEvent
+
+@typing.final
+class TextEvent(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    TEXT_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
+    FROM_VARIABLE_SELECTOR_FIELD_NUMBER: builtins.int
+    text: builtins.str
+    node_id: builtins.str
+    @property
+    def from_variable_selector(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
+    def __init__(
+        self,
+        *,
+        text: builtins.str | None = ...,
+        node_id: builtins.str | None = ...,
+        from_variable_selector: collections.abc.Iterable[builtins.str] | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_node_id", b"_node_id", "_text", b"_text", "node_id", b"node_id", "text", b"text"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_node_id", b"_node_id", "_text", b"_text", "from_variable_selector", b"from_variable_selector", "node_id", b"node_id", "text", b"text"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_node_id", b"_node_id"]) -> typing.Literal["node_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_text", b"_text"]) -> typing.Literal["text"] | None: ...
+
+global___TextEvent = TextEvent
+
+@typing.final
+class ReasoningChunk(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    REASONING_FIELD_NUMBER: builtins.int
+    MESSAGE_ID_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
+    IS_FINAL_FIELD_NUMBER: builtins.int
+    reasoning: builtins.str
+    message_id: builtins.str
+    node_id: builtins.str
+    is_final: builtins.bool
+    def __init__(
+        self,
+        *,
+        reasoning: builtins.str | None = ...,
+        message_id: builtins.str | None = ...,
+        node_id: builtins.str | None = ...,
+        is_final: builtins.bool | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_is_final", b"_is_final", "_message_id", b"_message_id", "_node_id", b"_node_id", "_reasoning", b"_reasoning", "is_final", b"is_final", "message_id", b"message_id", "node_id", b"node_id", "reasoning", b"reasoning"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_is_final", b"_is_final", "_message_id", b"_message_id", "_node_id", b"_node_id", "_reasoning", b"_reasoning", "is_final", b"is_final", "message_id", b"message_id", "node_id", b"node_id", "reasoning", b"reasoning"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_is_final", b"_is_final"]) -> typing.Literal["is_final"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_message_id", b"_message_id"]) -> typing.Literal["message_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_node_id", b"_node_id"]) -> typing.Literal["node_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_reasoning", b"_reasoning"]) -> typing.Literal["reasoning"] | None: ...
+
+global___ReasoningChunk = ReasoningChunk
+
+@typing.final
+class MessageEvent(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ID_FIELD_NUMBER: builtins.int
+    ANSWER_FIELD_NUMBER: builtins.int
+    FROM_VARIABLE_SELECTOR_FIELD_NUMBER: builtins.int
+    METADATA_JSON_FIELD_NUMBER: builtins.int
+    FILES_JSON_FIELD_NUMBER: builtins.int
+    REASON_FIELD_NUMBER: builtins.int
+    id: builtins.str
+    answer: builtins.str
+    metadata_json: builtins.bytes
+    files_json: builtins.bytes
+    reason: builtins.str
+    @property
+    def from_variable_selector(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
+    def __init__(
+        self,
+        *,
+        id: builtins.str | None = ...,
+        answer: builtins.str | None = ...,
+        from_variable_selector: collections.abc.Iterable[builtins.str] | None = ...,
+        metadata_json: builtins.bytes = ...,
+        files_json: builtins.bytes = ...,
+        reason: builtins.str | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_answer", b"_answer", "_id", b"_id", "_reason", b"_reason", "answer", b"answer", "id", b"id", "reason", b"reason"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_answer", b"_answer", "_id", b"_id", "_reason", b"_reason", "answer", b"answer", "files_json", b"files_json", "from_variable_selector", b"from_variable_selector", "id", b"id", "metadata_json", b"metadata_json", "reason", b"reason"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_answer", b"_answer"]) -> typing.Literal["answer"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_id", b"_id"]) -> typing.Literal["id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_reason", b"_reason"]) -> typing.Literal["reason"] | None: ...
+
+global___MessageEvent = MessageEvent
+
+@typing.final
+class MessageFile(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ID_FIELD_NUMBER: builtins.int
+    TYPE_FIELD_NUMBER: builtins.int
+    BELONGS_TO_FIELD_NUMBER: builtins.int
+    URL_FIELD_NUMBER: builtins.int
+    id: builtins.str
+    type: builtins.str
+    belongs_to: builtins.str
+    url: builtins.str
+    def __init__(
+        self,
+        *,
+        id: builtins.str | None = ...,
+        type: builtins.str | None = ...,
+        belongs_to: builtins.str | None = ...,
+        url: builtins.str | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_belongs_to", b"_belongs_to", "_id", b"_id", "_type", b"_type", "_url", b"_url", "belongs_to", b"belongs_to", "id", b"id", "type", b"type", "url", b"url"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_belongs_to", b"_belongs_to", "_id", b"_id", "_type", b"_type", "_url", b"_url", "belongs_to", b"belongs_to", "id", b"id", "type", b"type", "url", b"url"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_belongs_to", b"_belongs_to"]) -> typing.Literal["belongs_to"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_id", b"_id"]) -> typing.Literal["id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_type", b"_type"]) -> typing.Literal["type"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_url", b"_url"]) -> typing.Literal["url"] | None: ...
+
+global___MessageFile = MessageFile
+
+@typing.final
+class AudioEvent(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    AUDIO_FIELD_NUMBER: builtins.int
+    AUDIO_TYPE_FIELD_NUMBER: builtins.int
+    audio: builtins.str
+    audio_type: builtins.str
+    def __init__(
+        self,
+        *,
+        audio: builtins.str | None = ...,
+        audio_type: builtins.str | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_audio", b"_audio", "_audio_type", b"_audio_type", "audio", b"audio", "audio_type", b"audio_type"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_audio", b"_audio", "_audio_type", b"_audio_type", "audio", b"audio", "audio_type", b"audio_type"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_audio", b"_audio"]) -> typing.Literal["audio"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_audio_type", b"_audio_type"]) -> typing.Literal["audio_type"] | None: ...
+
+global___AudioEvent = AudioEvent
+
+@typing.final
+class HumanInputEvent(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    FORM_ID_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
+    NODE_TITLE_FIELD_NUMBER: builtins.int
+    NODE_EXECUTION_ID_FIELD_NUMBER: builtins.int
+    FORM_VERSION_FIELD_NUMBER: builtins.int
+    FORM_CONTENT_FIELD_NUMBER: builtins.int
+    INPUTS_JSON_FIELD_NUMBER: builtins.int
+    ACTIONS_JSON_FIELD_NUMBER: builtins.int
+    DISPLAY_IN_UI_FIELD_NUMBER: builtins.int
+    FORM_TOKEN_FIELD_NUMBER: builtins.int
+    APPROVAL_CHANNELS_FIELD_NUMBER: builtins.int
+    RESOLVED_DEFAULT_VALUES_JSON_FIELD_NUMBER: builtins.int
+    EXPIRATION_TIME_FIELD_NUMBER: builtins.int
+    RENDERED_CONTENT_FIELD_NUMBER: builtins.int
+    ACTION_ID_FIELD_NUMBER: builtins.int
+    ACTION_TEXT_FIELD_NUMBER: builtins.int
+    SUBMITTED_DATA_JSON_FIELD_NUMBER: builtins.int
+    form_id: builtins.str
+    node_id: builtins.str
+    node_title: builtins.str
+    node_execution_id: builtins.str
+    form_version: builtins.str
+    form_content: builtins.str
+    inputs_json: builtins.bytes
+    actions_json: builtins.bytes
+    display_in_ui: builtins.bool
+    form_token: builtins.str
+    resolved_default_values_json: builtins.bytes
+    expiration_time: builtins.int
+    rendered_content: builtins.str
+    action_id: builtins.str
+    action_text: builtins.str
+    submitted_data_json: builtins.bytes
+    @property
+    def approval_channels(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
+    def __init__(
+        self,
+        *,
+        form_id: builtins.str | None = ...,
+        node_id: builtins.str | None = ...,
+        node_title: builtins.str | None = ...,
+        node_execution_id: builtins.str | None = ...,
+        form_version: builtins.str | None = ...,
+        form_content: builtins.str | None = ...,
+        inputs_json: builtins.bytes = ...,
+        actions_json: builtins.bytes = ...,
+        display_in_ui: builtins.bool | None = ...,
+        form_token: builtins.str | None = ...,
+        approval_channels: collections.abc.Iterable[builtins.str] | None = ...,
+        resolved_default_values_json: builtins.bytes = ...,
+        expiration_time: builtins.int | None = ...,
+        rendered_content: builtins.str | None = ...,
+        action_id: builtins.str | None = ...,
+        action_text: builtins.str | None = ...,
+        submitted_data_json: builtins.bytes = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_action_id", b"_action_id", "_action_text", b"_action_text", "_display_in_ui", b"_display_in_ui", "_expiration_time", b"_expiration_time", "_form_content", b"_form_content", "_form_id", b"_form_id", "_form_token", b"_form_token", "_form_version", b"_form_version", "_node_execution_id", b"_node_execution_id", "_node_id", b"_node_id", "_node_title", b"_node_title", "_rendered_content", b"_rendered_content", "action_id", b"action_id", "action_text", b"action_text", "display_in_ui", b"display_in_ui", "expiration_time", b"expiration_time", "form_content", b"form_content", "form_id", b"form_id", "form_token", b"form_token", "form_version", b"form_version", "node_execution_id", b"node_execution_id", "node_id", b"node_id", "node_title", b"node_title", "rendered_content", b"rendered_content"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_action_id", b"_action_id", "_action_text", b"_action_text", "_display_in_ui", b"_display_in_ui", "_expiration_time", b"_expiration_time", "_form_content", b"_form_content", "_form_id", b"_form_id", "_form_token", b"_form_token", "_form_version", b"_form_version", "_node_execution_id", b"_node_execution_id", "_node_id", b"_node_id", "_node_title", b"_node_title", "_rendered_content", b"_rendered_content", "action_id", b"action_id", "action_text", b"action_text", "actions_json", b"actions_json", "approval_channels", b"approval_channels", "display_in_ui", b"display_in_ui", "expiration_time", b"expiration_time", "form_content", b"form_content", "form_id", b"form_id", "form_token", b"form_token", "form_version", b"form_version", "inputs_json", b"inputs_json", "node_execution_id", b"node_execution_id", "node_id", b"node_id", "node_title", b"node_title", "rendered_content", b"rendered_content", "resolved_default_values_json", b"resolved_default_values_json", "submitted_data_json", b"submitted_data_json"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_action_id", b"_action_id"]) -> typing.Literal["action_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_action_text", b"_action_text"]) -> typing.Literal["action_text"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_display_in_ui", b"_display_in_ui"]) -> typing.Literal["display_in_ui"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_expiration_time", b"_expiration_time"]) -> typing.Literal["expiration_time"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_form_content", b"_form_content"]) -> typing.Literal["form_content"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_form_id", b"_form_id"]) -> typing.Literal["form_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_form_token", b"_form_token"]) -> typing.Literal["form_token"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_form_version", b"_form_version"]) -> typing.Literal["form_version"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_node_execution_id", b"_node_execution_id"]) -> typing.Literal["node_execution_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_node_id", b"_node_id"]) -> typing.Literal["node_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_node_title", b"_node_title"]) -> typing.Literal["node_title"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_rendered_content", b"_rendered_content"]) -> typing.Literal["rendered_content"] | None: ...
+
+global___HumanInputEvent = HumanInputEvent
+
+@typing.final
+class AgentEvent(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ID_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
+    NODE_EXECUTION_ID_FIELD_NUMBER: builtins.int
+    PARENT_ID_FIELD_NUMBER: builtins.int
+    LABEL_FIELD_NUMBER: builtins.int
+    STATUS_FIELD_NUMBER: builtins.int
+    ERROR_FIELD_NUMBER: builtins.int
+    DATA_JSON_FIELD_NUMBER: builtins.int
+    METADATA_JSON_FIELD_NUMBER: builtins.int
+    POSITION_FIELD_NUMBER: builtins.int
+    THOUGHT_FIELD_NUMBER: builtins.int
+    OBSERVATION_FIELD_NUMBER: builtins.int
+    TOOL_FIELD_NUMBER: builtins.int
+    TOOL_INPUT_FIELD_NUMBER: builtins.int
+    TOOL_LABELS_JSON_FIELD_NUMBER: builtins.int
+    MESSAGE_FILES_FIELD_NUMBER: builtins.int
+    TOOL_ACTIVITY_JSON_FIELD_NUMBER: builtins.int
+    id: builtins.str
+    node_id: builtins.str
+    node_execution_id: builtins.str
+    parent_id: builtins.str
+    label: builtins.str
+    status: builtins.str
+    error: builtins.str
+    data_json: builtins.bytes
+    metadata_json: builtins.bytes
+    position: builtins.int
+    thought: builtins.str
+    observation: builtins.str
+    tool: builtins.str
+    tool_input: builtins.str
+    tool_labels_json: builtins.bytes
+    tool_activity_json: builtins.bytes
+    @property
+    def message_files(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
+    def __init__(
+        self,
+        *,
+        id: builtins.str | None = ...,
+        node_id: builtins.str | None = ...,
+        node_execution_id: builtins.str | None = ...,
+        parent_id: builtins.str | None = ...,
+        label: builtins.str | None = ...,
+        status: builtins.str | None = ...,
+        error: builtins.str | None = ...,
+        data_json: builtins.bytes = ...,
+        metadata_json: builtins.bytes = ...,
+        position: builtins.int | None = ...,
+        thought: builtins.str | None = ...,
+        observation: builtins.str | None = ...,
+        tool: builtins.str | None = ...,
+        tool_input: builtins.str | None = ...,
+        tool_labels_json: builtins.bytes = ...,
+        message_files: collections.abc.Iterable[builtins.str] | None = ...,
+        tool_activity_json: builtins.bytes = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_error", b"_error", "_id", b"_id", "_label", b"_label", "_node_execution_id", b"_node_execution_id", "_node_id", b"_node_id", "_observation", b"_observation", "_parent_id", b"_parent_id", "_position", b"_position", "_status", b"_status", "_thought", b"_thought", "_tool", b"_tool", "_tool_input", b"_tool_input", "error", b"error", "id", b"id", "label", b"label", "node_execution_id", b"node_execution_id", "node_id", b"node_id", "observation", b"observation", "parent_id", b"parent_id", "position", b"position", "status", b"status", "thought", b"thought", "tool", b"tool", "tool_input", b"tool_input"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_error", b"_error", "_id", b"_id", "_label", b"_label", "_node_execution_id", b"_node_execution_id", "_node_id", b"_node_id", "_observation", b"_observation", "_parent_id", b"_parent_id", "_position", b"_position", "_status", b"_status", "_thought", b"_thought", "_tool", b"_tool", "_tool_input", b"_tool_input", "data_json", b"data_json", "error", b"error", "id", b"id", "label", b"label", "message_files", b"message_files", "metadata_json", b"metadata_json", "node_execution_id", b"node_execution_id", "node_id", b"node_id", "observation", b"observation", "parent_id", b"parent_id", "position", b"position", "status", b"status", "thought", b"thought", "tool", b"tool", "tool_activity_json", b"tool_activity_json", "tool_input", b"tool_input", "tool_labels_json", b"tool_labels_json"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_error", b"_error"]) -> typing.Literal["error"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_id", b"_id"]) -> typing.Literal["id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_label", b"_label"]) -> typing.Literal["label"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_node_execution_id", b"_node_execution_id"]) -> typing.Literal["node_execution_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_node_id", b"_node_id"]) -> typing.Literal["node_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_observation", b"_observation"]) -> typing.Literal["observation"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_parent_id", b"_parent_id"]) -> typing.Literal["parent_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_position", b"_position"]) -> typing.Literal["position"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_status", b"_status"]) -> typing.Literal["status"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_thought", b"_thought"]) -> typing.Literal["thought"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_tool", b"_tool"]) -> typing.Literal["tool"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_tool_input", b"_tool_input"]) -> typing.Literal["tool_input"] | None: ...
+
+global___AgentEvent = AgentEvent
+
+@typing.final
+class AgentCall(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    CALL_ID_FIELD_NUMBER: builtins.int
+    TARGET_KIND_FIELD_NUMBER: builtins.int
+    TARGET_ID_FIELD_NUMBER: builtins.int
+    TASK_NAME_FIELD_NUMBER: builtins.int
+    TASK_TITLE_FIELD_NUMBER: builtins.int
+    CONTEXT_ID_FIELD_NUMBER: builtins.int
+    PREVIOUS_CALL_ID_FIELD_NUMBER: builtins.int
+    CREATED_AT_FIELD_NUMBER: builtins.int
+    LAST_SEQUENCE_FIELD_NUMBER: builtins.int
+    STATUS_FIELD_NUMBER: builtins.int
+    REPLY_STATE_FIELD_NUMBER: builtins.int
+    STATUS_DETAILS_JSON_FIELD_NUMBER: builtins.int
+    STATUS_MESSAGE_FIELD_NUMBER: builtins.int
+    TARGET_NAME_FIELD_NUMBER: builtins.int
+    TARGET_ICON_JSON_FIELD_NUMBER: builtins.int
+    INPUT_GAP_JSON_FIELD_NUMBER: builtins.int
+    INPUT_JSON_FIELD_NUMBER: builtins.int
+    OUTPUT_JSON_FIELD_NUMBER: builtins.int
+    MESSAGES_JSON_FIELD_NUMBER: builtins.int
+    HAS_MORE_FIELD_NUMBER: builtins.int
+    NEXT_SEQUENCE_FIELD_NUMBER: builtins.int
+    FILES_JSON_FIELD_NUMBER: builtins.int
+    call_id: builtins.str
+    target_kind: builtins.str
+    target_id: builtins.str
+    task_name: builtins.str
+    task_title: builtins.str
+    context_id: builtins.str
+    previous_call_id: builtins.str
+    created_at: builtins.str
+    last_sequence: builtins.int
+    status: builtins.str
+    reply_state: builtins.str
+    status_details_json: builtins.bytes
+    status_message: builtins.str
+    target_name: builtins.str
+    target_icon_json: builtins.bytes
+    input_gap_json: builtins.bytes
+    input_json: builtins.bytes
+    output_json: builtins.bytes
+    messages_json: builtins.bytes
+    has_more: builtins.bool
+    next_sequence: builtins.int
+    files_json: builtins.bytes
+    def __init__(
+        self,
+        *,
+        call_id: builtins.str | None = ...,
+        target_kind: builtins.str | None = ...,
+        target_id: builtins.str | None = ...,
+        task_name: builtins.str | None = ...,
+        task_title: builtins.str | None = ...,
+        context_id: builtins.str | None = ...,
+        previous_call_id: builtins.str | None = ...,
+        created_at: builtins.str | None = ...,
+        last_sequence: builtins.int | None = ...,
+        status: builtins.str | None = ...,
+        reply_state: builtins.str | None = ...,
+        status_details_json: builtins.bytes = ...,
+        status_message: builtins.str | None = ...,
+        target_name: builtins.str | None = ...,
+        target_icon_json: builtins.bytes = ...,
+        input_gap_json: builtins.bytes = ...,
+        input_json: builtins.bytes = ...,
+        output_json: builtins.bytes = ...,
+        messages_json: builtins.bytes = ...,
+        has_more: builtins.bool | None = ...,
+        next_sequence: builtins.int | None = ...,
+        files_json: builtins.bytes = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_call_id", b"_call_id", "_context_id", b"_context_id", "_created_at", b"_created_at", "_has_more", b"_has_more", "_last_sequence", b"_last_sequence", "_next_sequence", b"_next_sequence", "_previous_call_id", b"_previous_call_id", "_reply_state", b"_reply_state", "_status", b"_status", "_status_message", b"_status_message", "_target_id", b"_target_id", "_target_kind", b"_target_kind", "_target_name", b"_target_name", "_task_name", b"_task_name", "_task_title", b"_task_title", "call_id", b"call_id", "context_id", b"context_id", "created_at", b"created_at", "has_more", b"has_more", "last_sequence", b"last_sequence", "next_sequence", b"next_sequence", "previous_call_id", b"previous_call_id", "reply_state", b"reply_state", "status", b"status", "status_message", b"status_message", "target_id", b"target_id", "target_kind", b"target_kind", "target_name", b"target_name", "task_name", b"task_name", "task_title", b"task_title"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_call_id", b"_call_id", "_context_id", b"_context_id", "_created_at", b"_created_at", "_has_more", b"_has_more", "_last_sequence", b"_last_sequence", "_next_sequence", b"_next_sequence", "_previous_call_id", b"_previous_call_id", "_reply_state", b"_reply_state", "_status", b"_status", "_status_message", b"_status_message", "_target_id", b"_target_id", "_target_kind", b"_target_kind", "_target_name", b"_target_name", "_task_name", b"_task_name", "_task_title", b"_task_title", "call_id", b"call_id", "context_id", b"context_id", "created_at", b"created_at", "files_json", b"files_json", "has_more", b"has_more", "input_gap_json", b"input_gap_json", "input_json", b"input_json", "last_sequence", b"last_sequence", "messages_json", b"messages_json", "next_sequence", b"next_sequence", "output_json", b"output_json", "previous_call_id", b"previous_call_id", "reply_state", b"reply_state", "status", b"status", "status_details_json", b"status_details_json", "status_message", b"status_message", "target_icon_json", b"target_icon_json", "target_id", b"target_id", "target_kind", b"target_kind", "target_name", b"target_name", "task_name", b"task_name", "task_title", b"task_title"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_call_id", b"_call_id"]) -> typing.Literal["call_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_context_id", b"_context_id"]) -> typing.Literal["context_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_created_at", b"_created_at"]) -> typing.Literal["created_at"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_has_more", b"_has_more"]) -> typing.Literal["has_more"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_last_sequence", b"_last_sequence"]) -> typing.Literal["last_sequence"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_next_sequence", b"_next_sequence"]) -> typing.Literal["next_sequence"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_previous_call_id", b"_previous_call_id"]) -> typing.Literal["previous_call_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_reply_state", b"_reply_state"]) -> typing.Literal["reply_state"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_status", b"_status"]) -> typing.Literal["status"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_status_message", b"_status_message"]) -> typing.Literal["status_message"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_target_id", b"_target_id"]) -> typing.Literal["target_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_target_kind", b"_target_kind"]) -> typing.Literal["target_kind"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_target_name", b"_target_name"]) -> typing.Literal["target_name"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_task_name", b"_task_name"]) -> typing.Literal["task_name"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_task_title", b"_task_title"]) -> typing.Literal["task_title"] | None: ...
+
+global___AgentCall = AgentCall
+
+@typing.final
+class StreamError(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    CODE_FIELD_NUMBER: builtins.int
+    STATUS_FIELD_NUMBER: builtins.int
+    MESSAGE_FIELD_NUMBER: builtins.int
+    code: builtins.str
+    status: builtins.int
+    message: builtins.str
+    def __init__(
+        self,
+        *,
+        code: builtins.str | None = ...,
+        status: builtins.int | None = ...,
+        message: builtins.str | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_code", b"_code", "_message", b"_message", "_status", b"_status", "code", b"code", "message", b"message", "status", b"status"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_code", b"_code", "_message", b"_message", "_status", b"_status", "code", b"code", "message", b"message", "status", b"status"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_code", b"_code"]) -> typing.Literal["code"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_message", b"_message"]) -> typing.Literal["message"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_status", b"_status"]) -> typing.Literal["status"] | None: ...
+
+global___StreamError = StreamError
+
+@typing.final
+class Ping(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    def __init__(
+        self,
+    ) -> None: ...
+
+global___Ping = Ping
 
 @typing.final
 class AttachStreamRequest(google.protobuf.message.Message):
@@ -276,11 +1251,14 @@ class AttachStreamRequest(google.protobuf.message.Message):
     AFTER_SEQ_FIELD_NUMBER: builtins.int
     INCLUDE_STATE_SNAPSHOT_FIELD_NUMBER: builtins.int
     CONTINUE_ON_PAUSE_FIELD_NUMBER: builtins.int
+    APP_ID_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     after_seq: builtins.int
     """Exclusive cursor within this run."""
     include_state_snapshot: builtins.bool
     continue_on_pause: builtins.bool
+    app_id: builtins.str
+    """Required by new clients. Older v1 callers only supplied run_id."""
     def __init__(
         self,
         *,
@@ -288,8 +1266,9 @@ class AttachStreamRequest(google.protobuf.message.Message):
         after_seq: builtins.int = ...,
         include_state_snapshot: builtins.bool = ...,
         continue_on_pause: builtins.bool = ...,
+        app_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["after_seq", b"after_seq", "continue_on_pause", b"continue_on_pause", "include_state_snapshot", b"include_state_snapshot", "run_id", b"run_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["after_seq", b"after_seq", "app_id", b"app_id", "continue_on_pause", b"continue_on_pause", "include_state_snapshot", b"include_state_snapshot", "run_id", b"run_id"]) -> None: ...
 
 global___AttachStreamRequest = AttachStreamRequest
 
@@ -326,6 +1305,9 @@ class RunStatusResponse(google.protobuf.message.Message):
     OUTPUTS_JSON_FIELD_NUMBER: builtins.int
     PAUSE_REASONS_FIELD_NUMBER: builtins.int
     ERROR_FIELD_NUMBER: builtins.int
+    TASK_ID_FIELD_NUMBER: builtins.int
+    WORKFLOW_ID_FIELD_NUMBER: builtins.int
+    STATE_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     conversation_id: builtins.str
     message_id: builtins.str
@@ -335,6 +1317,9 @@ class RunStatusResponse(google.protobuf.message.Message):
     accumulated_reasoning: builtins.str
     outputs_json: builtins.bytes
     error: builtins.str
+    task_id: builtins.str
+    workflow_id: builtins.str
+    state: global___RunState.ValueType
     @property
     def active_node_ids(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
     @property
@@ -353,8 +1338,11 @@ class RunStatusResponse(google.protobuf.message.Message):
         outputs_json: builtins.bytes = ...,
         pause_reasons: collections.abc.Iterable[global___PauseReason] | None = ...,
         error: builtins.str = ...,
+        task_id: builtins.str = ...,
+        workflow_id: builtins.str = ...,
+        state: global___RunState.ValueType = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["accumulated_answer", b"accumulated_answer", "accumulated_reasoning", b"accumulated_reasoning", "active_node_ids", b"active_node_ids", "conversation_id", b"conversation_id", "error", b"error", "last_seq", b"last_seq", "message_id", b"message_id", "outputs_json", b"outputs_json", "pause_reasons", b"pause_reasons", "run_id", b"run_id", "status", b"status"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["accumulated_answer", b"accumulated_answer", "accumulated_reasoning", b"accumulated_reasoning", "active_node_ids", b"active_node_ids", "conversation_id", b"conversation_id", "error", b"error", "last_seq", b"last_seq", "message_id", b"message_id", "outputs_json", b"outputs_json", "pause_reasons", b"pause_reasons", "run_id", b"run_id", "state", b"state", "status", b"status", "task_id", b"task_id", "workflow_id", b"workflow_id"]) -> None: ...
 
 global___RunStatusResponse = RunStatusResponse
 
@@ -391,12 +1379,31 @@ class InvokeResponse(google.protobuf.message.Message):
     OUTPUTS_JSON_FIELD_NUMBER: builtins.int
     PAUSE_REASONS_FIELD_NUMBER: builtins.int
     ERROR_FIELD_NUMBER: builtins.int
+    TASK_ID_FIELD_NUMBER: builtins.int
+    WORKFLOW_ID_FIELD_NUMBER: builtins.int
+    STATE_FIELD_NUMBER: builtins.int
+    ELAPSED_TIME_FIELD_NUMBER: builtins.int
+    TOTAL_TOKENS_FIELD_NUMBER: builtins.int
+    TOTAL_STEPS_FIELD_NUMBER: builtins.int
+    CREATED_AT_FIELD_NUMBER: builtins.int
+    FINISHED_AT_FIELD_NUMBER: builtins.int
+    PAUSED_NODES_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     status: builtins.str
     outputs_json: builtins.bytes
     error: builtins.str
+    task_id: builtins.str
+    workflow_id: builtins.str
+    state: global___RunState.ValueType
+    elapsed_time: builtins.float
+    total_tokens: builtins.int
+    total_steps: builtins.int
+    created_at: builtins.int
+    finished_at: builtins.int
     @property
     def pause_reasons(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___PauseReason]: ...
+    @property
+    def paused_nodes(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
     def __init__(
         self,
         *,
@@ -405,8 +1412,28 @@ class InvokeResponse(google.protobuf.message.Message):
         outputs_json: builtins.bytes = ...,
         pause_reasons: collections.abc.Iterable[global___PauseReason] | None = ...,
         error: builtins.str = ...,
+        task_id: builtins.str = ...,
+        workflow_id: builtins.str = ...,
+        state: global___RunState.ValueType = ...,
+        elapsed_time: builtins.float | None = ...,
+        total_tokens: builtins.int | None = ...,
+        total_steps: builtins.int | None = ...,
+        created_at: builtins.int | None = ...,
+        finished_at: builtins.int | None = ...,
+        paused_nodes: collections.abc.Iterable[builtins.str] | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["error", b"error", "outputs_json", b"outputs_json", "pause_reasons", b"pause_reasons", "run_id", b"run_id", "status", b"status"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_finished_at", b"_finished_at", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "finished_at", b"finished_at", "total_steps", b"total_steps", "total_tokens", b"total_tokens"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_finished_at", b"_finished_at", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "error", b"error", "finished_at", b"finished_at", "outputs_json", b"outputs_json", "pause_reasons", b"pause_reasons", "paused_nodes", b"paused_nodes", "run_id", b"run_id", "state", b"state", "status", b"status", "task_id", b"task_id", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_id", b"workflow_id"]) -> None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_created_at", b"_created_at"]) -> typing.Literal["created_at"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_elapsed_time", b"_elapsed_time"]) -> typing.Literal["elapsed_time"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_finished_at", b"_finished_at"]) -> typing.Literal["finished_at"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_total_steps", b"_total_steps"]) -> typing.Literal["total_steps"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_total_tokens", b"_total_tokens"]) -> typing.Literal["total_tokens"] | None: ...
 
 global___InvokeResponse = InvokeResponse
 
@@ -460,12 +1487,14 @@ class ResumeRunRequest(google.protobuf.message.Message):
     RESUME_PAYLOAD_JSON_FIELD_NUMBER: builtins.int
     RUN_TOKEN_FIELD_NUMBER: builtins.int
     METADATA_FIELD_NUMBER: builtins.int
+    RUNTIME_ENDPOINT_FIELD_NUMBER: builtins.int
     app_id: builtins.str
     run_id: builtins.str
     pause_type: builtins.str
     resume_payload_json: builtins.bytes
     run_token: builtins.str
     """Freshly issued for this resumption."""
+    runtime_endpoint: builtins.str
     @property
     def metadata(self) -> google.protobuf.internal.containers.ScalarMap[builtins.str, builtins.str]: ...
     def __init__(
@@ -477,8 +1506,9 @@ class ResumeRunRequest(google.protobuf.message.Message):
         resume_payload_json: builtins.bytes = ...,
         run_token: builtins.str = ...,
         metadata: collections.abc.Mapping[builtins.str, builtins.str] | None = ...,
+        runtime_endpoint: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "metadata", b"metadata", "pause_type", b"pause_type", "resume_payload_json", b"resume_payload_json", "run_id", b"run_id", "run_token", b"run_token"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "metadata", b"metadata", "pause_type", b"pause_type", "resume_payload_json", b"resume_payload_json", "run_id", b"run_id", "run_token", b"run_token", "runtime_endpoint", b"runtime_endpoint"]) -> None: ...
 
 global___ResumeRunRequest = ResumeRunRequest
 

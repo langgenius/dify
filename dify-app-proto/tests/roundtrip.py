@@ -14,8 +14,14 @@ class Endpoint(application.ApplicationServiceServicer):
         return app.StartResponse(run_id=request.run_id, accepted=True)
 
     def InvokeStream(self, request, context):
-        for seq in (1, 2):
-            yield app.ApplicationEvent(run_id=request.run_id, seq=seq)
+        yield app.ApplicationEvent(
+            run_id=request.run_id, seq=1, text_chunk=app.TextEvent(text="你好")
+        )
+        yield app.ApplicationEvent(
+            run_id=request.run_id,
+            seq=2,
+            workflow_finished=app.WorkflowFinished(status="succeeded", total_tokens=0),
+        )
 
 
 class Host(runtime.ToolAndComputeServiceServicer):
@@ -35,14 +41,25 @@ with ThreadPoolExecutor(max_workers=2) as pool:
         with grpc.insecure_channel(f"127.0.0.1:{port}") as channel:
             client = application.ApplicationServiceStub(channel)
             request = app.InvokeRequest(run_id="example")
-            assert client.Start(request, timeout=5) == app.StartResponse(run_id="example", accepted=True)
-            assert [event.seq for event in client.InvokeStream(request, timeout=5)] == [1, 2]
+            assert client.Start(request, timeout=5) == app.StartResponse(
+                run_id="example", accepted=True
+            )
+            first, last = client.InvokeStream(request, timeout=5)
+            assert (first.seq, last.seq) == (1, 2)
+            assert (
+                first.WhichOneof("event") == "text_chunk"
+                and first.text_chunk.text == "你好"
+            )
+            assert last.workflow_finished.HasField("total_tokens")
+            assert not last.workflow_finished.HasField("total_steps")
             upload = runtime.ToolAndComputeServiceStub(channel).WriteToolFileStream
             chunks = [
                 rt.WriteToolFileChunk(header=rt.ToolFileHeader(name="sample")),
                 rt.WriteToolFileChunk(data=b"\xff\x00"),
                 rt.WriteToolFileChunk(data=b"abc"),
             ]
-            assert upload(iter(chunks), timeout=5) == rt.StoredFile(name="sample", size_bytes=5)
+            assert upload(iter(chunks), timeout=5) == rt.StoredFile(
+                name="sample", size_bytes=5
+            )
     finally:
         server.stop(0).wait()

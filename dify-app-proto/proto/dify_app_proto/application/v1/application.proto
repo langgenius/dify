@@ -74,29 +74,248 @@ message InvokeRequest {
   bytes inline_dsl = 17;
   string trigger_delivery_id = 18;
 
-  // Forward only to this run's worker. Never cache or log the token.
+  // Reserved for future run-scoped authentication. Never put the shared key here.
   string run_token = 19;
   map<string, string> metadata = 20;
+  string runtime_endpoint = 21; // Must match the configured host if supplied.
 }
 
 message StartResponse {
   string run_id = 1;
   bool accepted = 2;
+  int64 runner_epoch = 3; // Echo on Stop. Zero for Celery.
 }
 
 message ApplicationEvent {
   string run_id = 1;
   uint64 seq = 2;
+  // Compatibility for v1 clients. Prefer the event arm when present.
   string event_type = 3;
   bytes payload_json = 4;
   int64 timestamp_ms = 5;
+  string task_id = 6;
+  string conversation_id = 7;
+  string message_id = 8;
+  optional int64 created_at = 9; // Original chat timestamp, in seconds.
+  oneof event {
+    WorkflowStarted workflow_started = 10;
+    WorkflowFinished workflow_finished = 11;
+    WorkflowPaused workflow_paused = 12;
+    NodeEvent node_started = 13;
+    NodeEvent node_finished = 14;
+    NodeEvent node_retry = 15;
+    NodeEvent iteration_started = 16;
+    NodeEvent iteration_next = 17;
+    NodeEvent iteration_completed = 18;
+    NodeEvent loop_started = 19;
+    NodeEvent loop_next = 20;
+    NodeEvent loop_completed = 21;
+    TextEvent text_chunk = 22;
+    TextEvent text_replace = 23;
+    ReasoningChunk reasoning_chunk = 24;
+    MessageEvent message = 25;
+    MessageEvent message_end = 26;
+    MessageEvent message_replace = 27;
+    MessageFile message_file = 28;
+    AudioEvent tts_message = 29;
+    AudioEvent tts_message_end = 30;
+    MessageEvent agent_message = 31;
+    AgentEvent agent_thought = 32;
+    AgentEvent agent_log = 33;
+    AgentCall agent_call = 34;
+    HumanInputEvent human_input_required = 35;
+    HumanInputEvent human_input_form_filled = 36;
+    HumanInputEvent human_input_form_timeout = 37;
+    StreamError error = 38;
+    Ping ping = 39;
+  }
+  // Preserve explicit nulls and empty lists separately from redacted fields.
+  repeated string null_fields = 40;
+  repeated string empty_lists = 41;
 }
+
+// Event timestamps other than timestamp_ms are Unix seconds. Optional
+// fields preserve visibility: absence must not be converted to a default.
+message WorkflowStarted {
+  optional string id = 1;
+  optional string workflow_id = 2;
+  bytes inputs_json = 3;
+  optional int64 created_at = 4;
+  optional string reason = 5;
+}
+
+message WorkflowFinished {
+  optional string id = 1;
+  optional string workflow_id = 2;
+  optional string status = 3; // succeeded, failed, stopped, partial-succeeded
+  bytes outputs_json = 4;
+  optional string error = 5;
+  optional double elapsed_time = 6;
+  optional int64 total_tokens = 7;
+  optional int64 total_steps = 8;
+  optional int64 exceptions_count = 9;
+  optional int64 created_at = 10;
+  optional int64 finished_at = 11;
+  bytes created_by_json = 12;
+  bytes files_json = 13;
+}
+
+message WorkflowPaused {
+  optional string workflow_run_id = 1;
+  repeated string paused_nodes = 2;
+  bytes outputs_json = 3;
+  bytes reasons_json = 4;
+  optional string status = 5;
+  optional int64 created_at = 6;
+  optional double elapsed_time = 7;
+  optional int64 total_tokens = 8;
+  optional int64 total_steps = 9;
+}
+
+message NodeEvent {
+  optional string id = 1; // Node execution ID, distinct from the graph node.
+  optional string node_id = 2;
+  optional string node_type = 3;
+  optional string title = 4;
+  optional int64 index = 5;
+  optional string predecessor_node_id = 6;
+  optional string iteration_id = 7;
+  optional string loop_id = 8;
+  optional int64 retry_index = 9;
+  optional string status = 10;
+  optional string error = 11;
+  optional double elapsed_time = 12;
+  optional int64 created_at = 13;
+  optional int64 finished_at = 14;
+  bytes inputs_json = 15;
+  bytes process_data_json = 16;
+  bytes outputs_json = 17;
+  optional bool inputs_truncated = 18;
+  optional bool process_data_truncated = 19;
+  optional bool outputs_truncated = 20;
+  bytes execution_metadata_json = 21;
+  bytes files_json = 22;
+  bytes extras_json = 23;
+  bytes agent_strategy_json = 24;
+  bytes metadata_json = 25;
+  bytes pre_loop_output_json = 26;
+  optional int64 total_tokens = 27;
+  optional int64 steps = 28;
+}
+
+message TextEvent {
+  optional string text = 1;
+  optional string node_id = 2;
+  repeated string from_variable_selector = 3;
+}
+
+message ReasoningChunk {
+  optional string reasoning = 1;
+  optional string message_id = 2;
+  optional string node_id = 3;
+  optional bool is_final = 4;
+}
+
+message MessageEvent {
+  optional string id = 1;
+  optional string answer = 2;
+  repeated string from_variable_selector = 3;
+  bytes metadata_json = 4;
+  bytes files_json = 5;
+  optional string reason = 6;
+}
+
+message MessageFile {
+  optional string id = 1;
+  optional string type = 2;
+  optional string belongs_to = 3;
+  optional string url = 4;
+}
+
+message AudioEvent {
+  optional string audio = 1;
+  optional string audio_type = 2;
+}
+
+message HumanInputEvent {
+  optional string form_id = 1;
+  optional string node_id = 2;
+  optional string node_title = 3;
+  optional string node_execution_id = 4;
+  optional string form_version = 5;
+  optional string form_content = 6;
+  bytes inputs_json = 7;
+  bytes actions_json = 8;
+  optional bool display_in_ui = 9;
+  optional string form_token = 10;
+  repeated string approval_channels = 11;
+  bytes resolved_default_values_json = 12;
+  optional int64 expiration_time = 13;
+  optional string rendered_content = 14;
+  optional string action_id = 15;
+  optional string action_text = 16;
+  bytes submitted_data_json = 17;
+}
+
+message AgentEvent {
+  optional string id = 1;
+  optional string node_id = 2;
+  optional string node_execution_id = 3;
+  optional string parent_id = 4;
+  optional string label = 5;
+  optional string status = 6;
+  optional string error = 7;
+  bytes data_json = 8;
+  bytes metadata_json = 9;
+  optional int64 position = 10;
+  optional string thought = 11;
+  optional string observation = 12;
+  optional string tool = 13;
+  optional string tool_input = 14;
+  bytes tool_labels_json = 15;
+  repeated string message_files = 16;
+  bytes tool_activity_json = 17;
+}
+
+message AgentCall {
+  optional string call_id = 1;
+  optional string target_kind = 2;
+  optional string target_id = 3;
+  optional string task_name = 4;
+  optional string task_title = 5;
+  optional string context_id = 6;
+  optional string previous_call_id = 7;
+  optional string created_at = 8;
+  optional int64 last_sequence = 9;
+  optional string status = 10;
+  optional string reply_state = 11;
+  bytes status_details_json = 12;
+  optional string status_message = 13;
+  optional string target_name = 14;
+  bytes target_icon_json = 15;
+  bytes input_gap_json = 16;
+  bytes input_json = 17;
+  bytes output_json = 18;
+  bytes messages_json = 19;
+  optional bool has_more = 20;
+  optional int64 next_sequence = 21;
+  bytes files_json = 22;
+}
+
+message StreamError {
+  optional string code = 1;
+  optional int32 status = 2;
+  optional string message = 3;
+}
+
+message Ping {}
 
 message AttachStreamRequest {
   string run_id = 1;
   uint64 after_seq = 2; // Exclusive cursor within this run.
   bool include_state_snapshot = 3;
   bool continue_on_pause = 4;
+  string app_id = 5; // Required by new clients. Older v1 callers only supplied run_id.
 }
 
 message GetRunStatusRequest {
@@ -116,6 +335,9 @@ message RunStatusResponse {
   bytes outputs_json = 9;
   repeated PauseReason pause_reasons = 10;
   string error = 11;
+  string task_id = 12;
+  string workflow_id = 13;
+  RunState state = 14;
 }
 
 message PauseReason {
@@ -131,6 +353,28 @@ message InvokeResponse {
   bytes outputs_json = 3;
   repeated PauseReason pause_reasons = 4;
   string error = 5;
+  string task_id = 6;
+  string workflow_id = 7;
+  RunState state = 8;
+  optional double elapsed_time = 9;
+  optional int64 total_tokens = 10;
+  optional int64 total_steps = 11;
+  optional int64 created_at = 12;
+  optional int64 finished_at = 13;
+  repeated string paused_nodes = 14;
+}
+
+// The status string remains the uppercase spelling for existing clients.
+enum RunState {
+  RUN_STATE_UNSPECIFIED = 0;
+  RUN_STATE_SCHEDULED = 1;
+  RUN_STATE_RUNNING = 2;
+  RUN_STATE_STOPPING = 3;
+  RUN_STATE_SUCCEEDED = 4;
+  RUN_STATE_FAILED = 5;
+  RUN_STATE_STOPPED = 6;
+  RUN_STATE_PARTIAL_SUCCEEDED = 7;
+  RUN_STATE_PAUSED = 8;
 }
 
 message StopRequest {
@@ -147,6 +391,7 @@ message ResumeRunRequest {
   bytes resume_payload_json = 4;
   string run_token = 5; // Freshly issued for this resumption.
   map<string, string> metadata = 6;
+  string runtime_endpoint = 7;
 }
 
 message FileRef {

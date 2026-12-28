@@ -16,4 +16,4 @@ generate:
 
 test:
 	cd go && go test ./...
-	$(UV) --with ./python --with grpcio==1.76.0 --with protobuf==5.29.6 python tests/roundtrip.py
+	$(UV) --refresh-package dify-app-proto --with ./python --with grpcio==1.76.0 --with protobuf==5.29.6 python tests/roundtrip.py

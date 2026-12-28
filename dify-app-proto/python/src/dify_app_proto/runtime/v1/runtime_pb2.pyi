@@ -14,7 +14,9 @@ DESCRIPTOR: google.protobuf.descriptor.FileDescriptor
 
 @typing.final
 class RuntimeScope(google.protobuf.message.Message):
-    """Hosts derive this scope from verified bearer claims, never from request data."""
+    """Internal callers authenticate with x-inner-api-key. The host checks all
+    resource references against its own persisted ownership and publication.
+    """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
@@ -43,6 +45,26 @@ class RuntimeScope(google.protobuf.message.Message):
     def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "deployment_id", b"deployment_id", "environment_id", b"environment_id", "generation", b"generation", "revision_id", b"revision_id", "tenant_id", b"tenant_id"]) -> None: ...
 
 global___RuntimeScope = RuntimeScope
+
+@typing.final
+class RunIdentity(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    SCOPE_FIELD_NUMBER: builtins.int
+    END_USER_ID_FIELD_NUMBER: builtins.int
+    end_user_id: builtins.str
+    @property
+    def scope(self) -> global___RuntimeScope: ...
+    def __init__(
+        self,
+        *,
+        scope: global___RuntimeScope | None = ...,
+        end_user_id: builtins.str = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["scope", b"scope"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["end_user_id", b"end_user_id", "scope", b"scope"]) -> None: ...
+
+global___RunIdentity = RunIdentity
 
 @typing.final
 class RuntimeDescriptor(google.protobuf.message.Message):
@@ -128,9 +150,7 @@ global___DescribeRuntimeRequest = DescribeRuntimeRequest
 
 @typing.final
 class FetchRevisionBundleRequest(google.protobuf.message.Message):
-    """Selectors must match the authorized scope. Only the Go shell may use a
-    runner session token for idle warmup.
-    """
+    """The host must verify the selected publication, including for idle warmup."""
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
@@ -139,12 +159,16 @@ class FetchRevisionBundleRequest(google.protobuf.message.Message):
     GENERATION_FIELD_NUMBER: builtins.int
     ENVIRONMENT_ID_FIELD_NUMBER: builtins.int
     TENANT_ID_FIELD_NUMBER: builtins.int
+    VERIFY_FOR_END_USER_ID_FIELD_NUMBER: builtins.int
     app_id: builtins.str
     revision_id: builtins.str
     generation: builtins.int
     environment_id: builtins.str
     tenant_id: builtins.str
-    """The host MUST verify all five selectors against the bearer grant."""
+    verify_for_end_user_id: builtins.str
+    """Legacy Celery already has a graph. Verify its snapshot without exporting
+    nodes, secrets or requiring the standalone runner's narrower node set.
+    """
     def __init__(
         self,
         *,
@@ -153,8 +177,9 @@ class FetchRevisionBundleRequest(google.protobuf.message.Message):
         generation: builtins.int = ...,
         environment_id: builtins.str = ...,
         tenant_id: builtins.str = ...,
+        verify_for_end_user_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "environment_id", b"environment_id", "generation", b"generation", "revision_id", b"revision_id", "tenant_id", b"tenant_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "environment_id", b"environment_id", "generation", b"generation", "revision_id", b"revision_id", "tenant_id", b"tenant_id", "verify_for_end_user_id", b"verify_for_end_user_id"]) -> None: ...
 
 global___FetchRevisionBundleRequest = FetchRevisionBundleRequest
 
@@ -197,15 +222,41 @@ class RevisionBundle(google.protobuf.message.Message):
         ) -> None: ...
         def ClearField(self, field_name: typing.Literal["key", b"key", "value", b"value"]) -> None: ...
 
+    @typing.final
+    class WorkflowToolsEntry(google.protobuf.message.Message):
+        DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+        KEY_FIELD_NUMBER: builtins.int
+        VALUE_FIELD_NUMBER: builtins.int
+        key: builtins.str
+        @property
+        def value(self) -> global___WorkflowTemplate: ...
+        def __init__(
+            self,
+            *,
+            key: builtins.str = ...,
+            value: global___WorkflowTemplate | None = ...,
+        ) -> None: ...
+        def HasField(self, field_name: typing.Literal["value", b"value"]) -> builtins.bool: ...
+        def ClearField(self, field_name: typing.Literal["key", b"key", "value", b"value"]) -> None: ...
+
     REVISION_ID_FIELD_NUMBER: builtins.int
     DSL_FIELD_NUMBER: builtins.int
     WORKFLOW_TEMPLATES_FIELD_NUMBER: builtins.int
     FILE_POLICY_JSON_FIELD_NUMBER: builtins.int
+    GRAPH_SHA256_FIELD_NUMBER: builtins.int
+    WORKFLOW_TOOLS_FIELD_NUMBER: builtins.int
     revision_id: builtins.str
     dsl: builtins.bytes
     file_policy_json: builtins.bytes
+    graph_sha256: builtins.bytes
+    """Only for verification; digest of UTF-8 stored graph."""
     @property
     def workflow_templates(self) -> google.protobuf.internal.containers.ScalarMap[builtins.str, builtins.bytes]: ...
+    @property
+    def workflow_tools(self) -> google.protobuf.internal.containers.MessageMap[builtins.str, global___WorkflowTemplate]:
+        """Keyed by provider ID. Never combine with legacy workflow_templates."""
+
     def __init__(
         self,
         *,
@@ -213,10 +264,37 @@ class RevisionBundle(google.protobuf.message.Message):
         dsl: builtins.bytes = ...,
         workflow_templates: collections.abc.Mapping[builtins.str, builtins.bytes] | None = ...,
         file_policy_json: builtins.bytes = ...,
+        graph_sha256: builtins.bytes = ...,
+        workflow_tools: collections.abc.Mapping[builtins.str, global___WorkflowTemplate] | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["dsl", b"dsl", "file_policy_json", b"file_policy_json", "revision_id", b"revision_id", "workflow_templates", b"workflow_templates"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["dsl", b"dsl", "file_policy_json", b"file_policy_json", "graph_sha256", b"graph_sha256", "revision_id", b"revision_id", "workflow_templates", b"workflow_templates", "workflow_tools", b"workflow_tools"]) -> None: ...
 
 global___RevisionBundle = RevisionBundle
+
+@typing.final
+class WorkflowTemplate(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    APP_ID_FIELD_NUMBER: builtins.int
+    WORKFLOW_ID_FIELD_NUMBER: builtins.int
+    VERSION_FIELD_NUMBER: builtins.int
+    DSL_FIELD_NUMBER: builtins.int
+    app_id: builtins.str
+    workflow_id: builtins.str
+    version: builtins.str
+    dsl: builtins.bytes
+    """Restricted Graphon graph, including Start and End schemas."""
+    def __init__(
+        self,
+        *,
+        app_id: builtins.str = ...,
+        workflow_id: builtins.str = ...,
+        version: builtins.str = ...,
+        dsl: builtins.bytes = ...,
+    ) -> None: ...
+    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "dsl", b"dsl", "version", b"version", "workflow_id", b"workflow_id"]) -> None: ...
+
+global___WorkflowTemplate = WorkflowTemplate
 
 @typing.final
 class StartRunRequest(google.protobuf.message.Message):
@@ -236,6 +314,7 @@ class StartRunRequest(google.protobuf.message.Message):
     EXECUTION_MODE_FIELD_NUMBER: builtins.int
     ROOT_NODE_ID_FIELD_NUMBER: builtins.int
     REVISION_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     conversation_id: builtins.str
     parent_message_id: builtins.str
@@ -245,9 +324,11 @@ class StartRunRequest(google.protobuf.message.Message):
     execution_mode: builtins.str
     root_node_id: builtins.str
     revision_id: builtins.str
-    """A selector, never an authority. Empty for inline execution."""
+    """If supplied, must match identity.scope.revision_id."""
     @property
     def file_ids(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
@@ -261,8 +342,10 @@ class StartRunRequest(google.protobuf.message.Message):
         execution_mode: builtins.str = ...,
         root_node_id: builtins.str = ...,
         revision_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "execution_mode", b"execution_mode", "file_ids", b"file_ids", "inputs_json", b"inputs_json", "parent_message_id", b"parent_message_id", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "execution_mode", b"execution_mode", "file_ids", b"file_ids", "identity", b"identity", "inputs_json", b"inputs_json", "parent_message_id", b"parent_message_id", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
 
 global___StartRunRequest = StartRunRequest
 
@@ -277,19 +360,33 @@ class StartRunContext(google.protobuf.message.Message):
     ENVIRONMENT_VARIABLES_JSON_FIELD_NUMBER: builtins.int
     CONVERSATION_VARIABLES_JSON_FIELD_NUMBER: builtins.int
     AUTHORIZED_SCOPE_FIELD_NUMBER: builtins.int
+    TASK_ID_FIELD_NUMBER: builtins.int
+    PERSIST_NODE_EXECUTIONS_FIELD_NUMBER: builtins.int
+    BUNDLE_SHA256_FIELD_NUMBER: builtins.int
+    WORKFLOW_CALL_MAX_DEPTH_FIELD_NUMBER: builtins.int
+    PERSIST_WORKFLOW_TOOL_NODES_FIELD_NUMBER: builtins.int
     conversation_id: builtins.str
     message_id: builtins.str
     environment_variables_json: builtins.bytes
     conversation_variables_json: builtins.bytes
+    task_id: builtins.str
+    """Host-assigned task identity shared by events, invocation and status."""
+    persist_node_executions: builtins.bool
+    """Host accepts terminal node metadata before FinishRun."""
+    bundle_sha256: builtins.bytes
+    """Required for workflow_tools. Digest of the exact serialized RevisionBundle
+    bytes served by FetchRevisionBundle, checked on every invocation.
+    """
+    workflow_call_max_depth: builtins.int
+    persist_workflow_tool_nodes: builtins.bool
+    """Host validates parent links and source pins."""
     @property
     def files(self) -> global___RunFileContext: ...
     @property
     def history(self) -> global___ConversationHistory: ...
     @property
     def authorized_scope(self) -> global___RuntimeScope:
-        """Required for published runs, including cache hits. Taken from verified
-        claims by the host. An inline run must not carry a published revision.
-        """
+        """Required for published runs, including cache hits. Confirmed by the host."""
 
     def __init__(
         self,
@@ -301,9 +398,14 @@ class StartRunContext(google.protobuf.message.Message):
         environment_variables_json: builtins.bytes = ...,
         conversation_variables_json: builtins.bytes = ...,
         authorized_scope: global___RuntimeScope | None = ...,
+        task_id: builtins.str = ...,
+        persist_node_executions: builtins.bool = ...,
+        bundle_sha256: builtins.bytes = ...,
+        workflow_call_max_depth: builtins.int = ...,
+        persist_workflow_tool_nodes: builtins.bool = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["authorized_scope", b"authorized_scope", "files", b"files", "history", b"history"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["authorized_scope", b"authorized_scope", "conversation_id", b"conversation_id", "conversation_variables_json", b"conversation_variables_json", "environment_variables_json", b"environment_variables_json", "files", b"files", "history", b"history", "message_id", b"message_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["authorized_scope", b"authorized_scope", "bundle_sha256", b"bundle_sha256", "conversation_id", b"conversation_id", "conversation_variables_json", b"conversation_variables_json", "environment_variables_json", b"environment_variables_json", "files", b"files", "history", b"history", "message_id", b"message_id", "persist_node_executions", b"persist_node_executions", "persist_workflow_tool_nodes", b"persist_workflow_tool_nodes", "task_id", b"task_id", "workflow_call_max_depth", b"workflow_call_max_depth"]) -> None: ...
 
 global___StartRunContext = StartRunContext
 
@@ -317,12 +419,15 @@ class FinishRunRequest(google.protobuf.message.Message):
     ERROR_FIELD_NUMBER: builtins.int
     TRIGGER_DELIVERY_ID_FIELD_NUMBER: builtins.int
     USAGE_JSON_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     status: builtins.str
     outputs_json: builtins.bytes
     error: builtins.str
     trigger_delivery_id: builtins.str
     usage_json: builtins.bytes
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
@@ -332,8 +437,10 @@ class FinishRunRequest(google.protobuf.message.Message):
         error: builtins.str = ...,
         trigger_delivery_id: builtins.str = ...,
         usage_json: builtins.bytes = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["error", b"error", "outputs_json", b"outputs_json", "run_id", b"run_id", "status", b"status", "trigger_delivery_id", b"trigger_delivery_id", "usage_json", b"usage_json"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["error", b"error", "identity", b"identity", "outputs_json", b"outputs_json", "run_id", b"run_id", "status", b"status", "trigger_delivery_id", b"trigger_delivery_id", "usage_json", b"usage_json"]) -> None: ...
 
 global___FinishRunRequest = FinishRunRequest
 
@@ -345,10 +452,22 @@ class NodeExecution(google.protobuf.message.Message):
     NODE_ID_FIELD_NUMBER: builtins.int
     STATUS_FIELD_NUMBER: builtins.int
     DETAIL_JSON_FIELD_NUMBER: builtins.int
+    INDEX_FIELD_NUMBER: builtins.int
+    PARENT_EXECUTION_ID_FIELD_NUMBER: builtins.int
+    WORKFLOW_TOOL_INVOCATION_ID_FIELD_NUMBER: builtins.int
+    SOURCE_WORKFLOW_ID_FIELD_NUMBER: builtins.int
     execution_id: builtins.str
     node_id: builtins.str
     status: builtins.str
     detail_json: builtins.bytes
+    index: builtins.int
+    """One-based start order in this run."""
+    parent_execution_id: builtins.str
+    """All three are required for a child and absent for a root node. The
+    parent must precede the child by index and be in this batch or persisted.
+    """
+    workflow_tool_invocation_id: builtins.str
+    source_workflow_id: builtins.str
     def __init__(
         self,
         *,
@@ -356,8 +475,12 @@ class NodeExecution(google.protobuf.message.Message):
         node_id: builtins.str = ...,
         status: builtins.str = ...,
         detail_json: builtins.bytes = ...,
+        index: builtins.int = ...,
+        parent_execution_id: builtins.str = ...,
+        workflow_tool_invocation_id: builtins.str = ...,
+        source_workflow_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["detail_json", b"detail_json", "execution_id", b"execution_id", "node_id", b"node_id", "status", b"status"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["detail_json", b"detail_json", "execution_id", b"execution_id", "index", b"index", "node_id", b"node_id", "parent_execution_id", b"parent_execution_id", "source_workflow_id", b"source_workflow_id", "status", b"status", "workflow_tool_invocation_id", b"workflow_tool_invocation_id"]) -> None: ...
 
 global___NodeExecution = NodeExecution
 
@@ -367,17 +490,21 @@ class SaveNodeExecutionRequest(google.protobuf.message.Message):
 
     RUN_ID_FIELD_NUMBER: builtins.int
     EXECUTION_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     @property
     def execution(self) -> global___NodeExecution: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         run_id: builtins.str = ...,
         execution: global___NodeExecution | None = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["execution", b"execution"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["execution", b"execution", "run_id", b"run_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["execution", b"execution", "identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["execution", b"execution", "identity", b"identity", "run_id", b"run_id"]) -> None: ...
 
 global___SaveNodeExecutionRequest = SaveNodeExecutionRequest
 
@@ -387,16 +514,21 @@ class BatchSaveNodeExecutionsRequest(google.protobuf.message.Message):
 
     RUN_ID_FIELD_NUMBER: builtins.int
     EXECUTIONS_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     @property
     def executions(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___NodeExecution]: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         run_id: builtins.str = ...,
         executions: collections.abc.Iterable[global___NodeExecution] | None = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["executions", b"executions", "run_id", b"run_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["executions", b"executions", "identity", b"identity", "run_id", b"run_id"]) -> None: ...
 
 global___BatchSaveNodeExecutionsRequest = BatchSaveNodeExecutionsRequest
 
@@ -407,17 +539,22 @@ class LoadNodeExecutionsRequest(google.protobuf.message.Message):
     RUN_ID_FIELD_NUMBER: builtins.int
     PAGE_TOKEN_FIELD_NUMBER: builtins.int
     PAGE_SIZE_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     page_token: builtins.str
     page_size: builtins.int
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         run_id: builtins.str = ...,
         page_token: builtins.str = ...,
         page_size: builtins.int = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["page_size", b"page_size", "page_token", b"page_token", "run_id", b"run_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "page_size", b"page_size", "page_token", b"page_token", "run_id", b"run_id"]) -> None: ...
 
 global___LoadNodeExecutionsRequest = LoadNodeExecutionsRequest
 
@@ -790,11 +927,26 @@ class InvokeModelRequest(google.protobuf.message.Message):
     INPUT_JSON_FIELD_NUMBER: builtins.int
     PARAMETERS_JSON_FIELD_NUMBER: builtins.int
     NODE_ID_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    LOCAL_TASK_ID_FIELD_NUMBER: builtins.int
+    WORKFLOW_TOOL_PATH_FIELD_NUMBER: builtins.int
     input_json: builtins.bytes
     parameters_json: builtins.bytes
     node_id: builtins.str
+    run_id: builtins.str
+    local_task_id: builtins.str
+    """Only the in-process runner supplies its existing task ID. Never used to authorize FinishRun."""
     @property
     def model(self) -> global___ModelRef: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
+    @property
+    def workflow_tool_path(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]:
+        """Ordered workflow Tool node IDs, starting in the root graph. The host
+        resolves each edge against its own pins. Empty selects the root.
+        """
+
     def __init__(
         self,
         *,
@@ -802,9 +954,13 @@ class InvokeModelRequest(google.protobuf.message.Message):
         input_json: builtins.bytes = ...,
         parameters_json: builtins.bytes = ...,
         node_id: builtins.str = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+        local_task_id: builtins.str = ...,
+        workflow_tool_path: collections.abc.Iterable[builtins.str] | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["model", b"model"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["input_json", b"input_json", "model", b"model", "node_id", b"node_id", "parameters_json", b"parameters_json"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity", "model", b"model"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "input_json", b"input_json", "local_task_id", b"local_task_id", "model", b"model", "node_id", b"node_id", "parameters_json", b"parameters_json", "run_id", b"run_id", "workflow_tool_path", b"workflow_tool_path"]) -> None: ...
 
 global___InvokeModelRequest = InvokeModelRequest
 
@@ -1208,10 +1364,22 @@ class InvokeToolRequest(google.protobuf.message.Message):
     TOOL_NAME_FIELD_NUMBER: builtins.int
     PARAMETERS_JSON_FIELD_NUMBER: builtins.int
     NODE_ID_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    PROVIDER_TYPE_FIELD_NUMBER: builtins.int
+    WORKFLOW_TOOL_PATH_FIELD_NUMBER: builtins.int
     provider: builtins.str
     tool_name: builtins.str
     parameters_json: builtins.bytes
     node_id: builtins.str
+    run_id: builtins.str
+    provider_type: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
+    @property
+    def workflow_tool_path(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]:
+        """Calling Workflow Tool node IDs, root to leaf."""
+
     def __init__(
         self,
         *,
@@ -1219,8 +1387,13 @@ class InvokeToolRequest(google.protobuf.message.Message):
         tool_name: builtins.str = ...,
         parameters_json: builtins.bytes = ...,
         node_id: builtins.str = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+        provider_type: builtins.str = ...,
+        workflow_tool_path: collections.abc.Iterable[builtins.str] | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["node_id", b"node_id", "parameters_json", b"parameters_json", "provider", b"provider", "tool_name", b"tool_name"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "node_id", b"node_id", "parameters_json", b"parameters_json", "provider", b"provider", "provider_type", b"provider_type", "run_id", b"run_id", "tool_name", b"tool_name", "workflow_tool_path", b"workflow_tool_path"]) -> None: ...
 
 global___InvokeToolRequest = InvokeToolRequest
 
@@ -1230,15 +1403,18 @@ class ToolEvent(google.protobuf.message.Message):
 
     EVENT_TYPE_FIELD_NUMBER: builtins.int
     PAYLOAD_JSON_FIELD_NUMBER: builtins.int
+    TEXT_FIELD_NUMBER: builtins.int
     event_type: builtins.str
     payload_json: builtins.bytes
+    text: builtins.str
     def __init__(
         self,
         *,
         event_type: builtins.str = ...,
         payload_json: builtins.bytes = ...,
+        text: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["event_type", b"event_type", "payload_json", b"payload_json"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["event_type", b"event_type", "payload_json", b"payload_json", "text", b"text"]) -> None: ...
 
 global___ToolEvent = ToolEvent
 
@@ -1247,14 +1423,34 @@ class AuthorizeFilesRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     FILE_IDS_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    LOCAL_TASK_ID_FIELD_NUMBER: builtins.int
+    WORKFLOW_TOOL_PATH_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
+    run_id: builtins.str
+    local_task_id: builtins.str
+    node_id: builtins.str
     @property
     def file_ids(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
+    @property
+    def workflow_tool_path(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]:
+        """Standalone only: resolve a document extractor back to its root file input."""
+
     def __init__(
         self,
         *,
         file_ids: collections.abc.Iterable[builtins.str] | None = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+        local_task_id: builtins.str = ...,
+        workflow_tool_path: collections.abc.Iterable[builtins.str] | None = ...,
+        node_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["file_ids", b"file_ids"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["file_ids", b"file_ids", "identity", b"identity", "local_task_id", b"local_task_id", "node_id", b"node_id", "run_id", b"run_id", "workflow_tool_path", b"workflow_tool_path"]) -> None: ...
 
 global___AuthorizeFilesRequest = AuthorizeFilesRequest
 
@@ -1281,17 +1477,20 @@ class FileGrant(google.protobuf.message.Message):
     FILE_ID_FIELD_NUMBER: builtins.int
     SIGNED_URL_FIELD_NUMBER: builtins.int
     EXPIRE_AT_UNIX_FIELD_NUMBER: builtins.int
+    SIZE_BYTES_FIELD_NUMBER: builtins.int
     file_id: builtins.str
     signed_url: builtins.str
     expire_at_unix: builtins.int
+    size_bytes: builtins.int
     def __init__(
         self,
         *,
         file_id: builtins.str = ...,
         signed_url: builtins.str = ...,
         expire_at_unix: builtins.int = ...,
+        size_bytes: builtins.int = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["expire_at_unix", b"expire_at_unix", "file_id", b"file_id", "signed_url", b"signed_url"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["expire_at_unix", b"expire_at_unix", "file_id", b"file_id", "signed_url", b"signed_url", "size_bytes", b"size_bytes"]) -> None: ...
 
 global___FileGrant = FileGrant
 
@@ -1300,13 +1499,31 @@ class ReadFileRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     FILE_ID_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    LOCAL_TASK_ID_FIELD_NUMBER: builtins.int
+    WORKFLOW_TOOL_PATH_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
     file_id: builtins.str
+    run_id: builtins.str
+    local_task_id: builtins.str
+    node_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
+    @property
+    def workflow_tool_path(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
     def __init__(
         self,
         *,
         file_id: builtins.str = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+        local_task_id: builtins.str = ...,
+        workflow_tool_path: collections.abc.Iterable[builtins.str] | None = ...,
+        node_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["file_id", b"file_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["file_id", b"file_id", "identity", b"identity", "local_task_id", b"local_task_id", "node_id", b"node_id", "run_id", b"run_id", "workflow_tool_path", b"workflow_tool_path"]) -> None: ...
 
 global___ReadFileRequest = ReadFileRequest
 
