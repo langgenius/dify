@@ -3,6 +3,7 @@
 import json
 
 import click
+import httpx
 import pytest
 from click.testing import CliRunner
 from sqlalchemy import select
@@ -12,10 +13,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from commands.plugin import (
+    _run_backfill_plugin_auto_upgrade,
     backfill_plugin_auto_upgrade,
     setup_datasource_oauth_client,
     setup_system_trigger_oauth_client,
 )
+from core.plugin.impl.plugin import PluginInstaller
 from core.tools.utils.system_encryption import decrypt_system_params, encrypt_system_params
 from models.account import (
     TenantPluginAutoUpgradeCategory,
@@ -25,6 +28,10 @@ from models.account import (
 )
 from models.oauth import DatasourceOauthParamConfig
 from models.trigger import TriggerOAuthSystemClient
+from tests.helpers.unit.plugin_auto_upgrade_fixtures import (
+    build_daemon_plugin_payload,
+    track_active_transactions,
+)
 
 type OAuthConfig = TriggerOAuthSystemClient | DatasourceOauthParamConfig
 
@@ -165,14 +172,16 @@ def _legacy_strategy(
     tenant_id: str,
     *,
     strategy_setting: TenantPluginAutoUpgradeStrategySetting = TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
+    exclude_plugins: list[str] | None = None,
+    include_plugins: list[str] | None = None,
 ) -> TenantPluginAutoUpgradeStrategy:
     return TenantPluginAutoUpgradeStrategy(
         tenant_id=tenant_id,
         category=TenantPluginAutoUpgradeCategory.TOOL,
         strategy_setting=strategy_setting,
         upgrade_mode=TenantPluginAutoUpgradeMode.EXCLUDE,
-        exclude_plugins=[],
-        include_plugins=[],
+        exclude_plugins=exclude_plugins if exclude_plugins is not None else [],
+        include_plugins=include_plugins if include_plugins is not None else [],
         upgrade_time_of_day=0,
     )
 
@@ -305,7 +314,7 @@ def test_backfill_plugin_auto_upgrade_backfills_candidates_and_supports_limit_an
 def test_backfill_plugin_auto_upgrade_paginates_across_pages_under_mutation(
     sqlite_session_factory: sessionmaker[Session],
     sqlite_engine: Engine,
-    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     with sqlite_session_factory.begin() as session:
         session.add_all(
@@ -316,15 +325,21 @@ def test_backfill_plugin_auto_upgrade_paginates_across_pages_under_mutation(
             ]
         )
 
-    # Force multiple keyset pages while each processed tenant leaves the HAVING candidate set.
-    monkeypatch.setattr("commands.plugin._AUTO_UPGRADE_BACKFILL_PAGE_SIZE", 1)
     pool = sqlite_engine.pool
     assert isinstance(pool, QueuePool)
 
-    result = CliRunner().invoke(backfill_plugin_auto_upgrade)
-    assert result.exit_code == 0, result.exception
-    assert "Found 3 candidate tenants." in result.output
-    assert "backfilled=3, created_rows=15, normalized=0, skipped=0, failed=0" in result.output
+    # Pass page_size=1 directly to force multiple keyset pages as processed tenants leave HAVING.
+    _run_backfill_plugin_auto_upgrade(
+        tenant_id=(),
+        limit=None,
+        batch_size=500,
+        dry_run=False,
+        session_maker=sqlite_session_factory,
+        page_size=1,
+    )
+    output = capsys.readouterr().out
+    assert "Found 3 candidate tenants." in output
+    assert "backfilled=3, created_rows=15, normalized=0, skipped=0, failed=0" in output
     assert pool.checkedout() == 0
 
     with sqlite_session_factory() as session:
@@ -337,6 +352,90 @@ def test_backfill_plugin_auto_upgrade_paginates_across_pages_under_mutation(
                 )
             )
             assert categories == set(TenantPluginAutoUpgradeCategory)
+
+
+def test_backfill_plugin_auto_upgrade_releases_connection_before_daemon_call(
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            _legacy_strategy(
+                _BACKFILL_TENANT_1,
+                exclude_plugins=["tool-plugin", "model-plugin", "unknown-plugin"],
+                include_plugins=["model-plugin", "tool-plugin"],
+            )
+        )
+
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+    daemon_requests: list[str] = []
+
+    with track_active_transactions(sqlite_engine) as active_transactions:
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            assert pool.checkedout() == 0
+            assert active_transactions() == 0
+            daemon_requests.append(request.url.path)
+            return httpx.Response(
+                200,
+                json={
+                    "code": 0,
+                    "message": "",
+                    "data": {
+                        "list": [
+                            build_daemon_plugin_payload(
+                                "tool-plugin",
+                                tenant_id=_BACKFILL_TENANT_1,
+                                category=TenantPluginAutoUpgradeCategory.TOOL,
+                            ),
+                            build_daemon_plugin_payload(
+                                "model-plugin",
+                                tenant_id=_BACKFILL_TENANT_1,
+                                category=TenantPluginAutoUpgradeCategory.MODEL,
+                            ),
+                        ],
+                        "total": 2,
+                    },
+                },
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            _run_backfill_plugin_auto_upgrade(
+                tenant_id=(),
+                limit=None,
+                batch_size=500,
+                dry_run=False,
+                session_maker=sqlite_session_factory,
+                plugin_installer=PluginInstaller(httpx_client=client),
+            )
+        assert active_transactions() == 0
+
+    output = capsys.readouterr().out
+    assert daemon_requests == [f"/plugin/{_BACKFILL_TENANT_1}/management/list"]
+    assert "Found 1 candidate tenants." in output
+    assert "backfilled=1, created_rows=5, normalized=1, skipped=0, failed=0" in output
+    assert pool.checkedout() == 0
+
+    with sqlite_session_factory() as session:
+        rows = {
+            row.category: row
+            for row in session.scalars(
+                select(TenantPluginAutoUpgradeStrategy).where(
+                    TenantPluginAutoUpgradeStrategy.tenant_id == _BACKFILL_TENANT_1
+                )
+            )
+        }
+        assert set(rows) == set(TenantPluginAutoUpgradeCategory)
+        assert rows[TenantPluginAutoUpgradeCategory.TOOL].exclude_plugins == ["tool-plugin"]
+        assert rows[TenantPluginAutoUpgradeCategory.TOOL].include_plugins == ["tool-plugin"]
+        assert rows[TenantPluginAutoUpgradeCategory.MODEL].exclude_plugins == ["model-plugin"]
+        assert rows[TenantPluginAutoUpgradeCategory.MODEL].include_plugins == ["model-plugin"]
+        for category, row in rows.items():
+            if category not in {TenantPluginAutoUpgradeCategory.TOOL, TenantPluginAutoUpgradeCategory.MODEL}:
+                assert row.exclude_plugins == []
+                assert row.include_plugins == []
 
 
 def test_backfill_plugin_auto_upgrade_isolates_tenant_failure_and_continues(

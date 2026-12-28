@@ -1,12 +1,15 @@
 import logging
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from typing import override
 from uuid import uuid4
 
+import httpx
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
+from core.plugin.impl.plugin import PluginInstaller
 from models import Tenant
 from models.account import (
     TenantPluginAutoUpgradeCategory,
@@ -19,6 +22,10 @@ from models.account import (
 )
 from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
 from services.plugin.plugin_permission_service import PluginPermissionService
+from tests.helpers.unit.plugin_auto_upgrade_fixtures import (
+    build_daemon_plugin_payload,
+    track_active_transactions,
+)
 
 MODULE = "services.plugin.plugin_auto_upgrade_service"
 _Mode = TenantPluginAutoUpgradeMode
@@ -315,26 +322,44 @@ class TestPluginAutoUpgradeServiceCases:
             assert PluginAutoUpgradeService.get_strategy(tenant_id, category, session=sqlite_session) is stored
 
     class TestBackfillStrategyCategories:
-        def test_creates_default_missing_categories_without_fetching_daemon(self, sqlite_session: Session) -> None:
+        def test_creates_default_missing_categories_without_fetching_daemon(
+            self,
+            sqlite_session_factory: sessionmaker[Session],
+            sqlite_engine: Engine,
+        ) -> None:
             tenant_id = str(uuid4())
-            tool_strategy = _strategy(tenant_id)
-            sqlite_session.add(tool_strategy)
-            sqlite_session.commit()
-            installer = MagicMock()
+            with sqlite_session_factory.begin() as session:
+                session.add(_strategy(tenant_id))
 
-            with patch(f"{MODULE}.PluginInstaller", return_value=installer):
-                result = PluginAutoUpgradeService.backfill_strategy_categories(tenant_id, session=sqlite_session)
-                expected_time = PluginAutoUpgradeService.default_upgrade_time_of_day(tenant_id)
+            pool = sqlite_engine.pool
+            assert isinstance(pool, QueuePool)
+            daemon_calls = 0
 
-            strategies = list(sqlite_session.scalars(select(TenantPluginAutoUpgradeStrategy)).all())
+            def fail_on_daemon_call(request: httpx.Request) -> httpx.Response:
+                nonlocal daemon_calls
+                daemon_calls += 1
+                raise AssertionError(f"Unexpected daemon call: {request.url}")
+
+            with httpx.Client(transport=httpx.MockTransport(fail_on_daemon_call)) as client:
+                result = PluginAutoUpgradeService.backfill_strategy_categories(
+                    tenant_id,
+                    session_maker=sqlite_session_factory,
+                    plugin_installer=PluginInstaller(httpx_client=client),
+                )
+            expected_time = PluginAutoUpgradeService.default_upgrade_time_of_day(tenant_id)
+
             assert result.created_count == len(TenantPluginAutoUpgradeCategory) - 1
             assert result.normalized is False
-            installer.list_plugins.assert_not_called()
+            assert daemon_calls == 0
+            assert pool.checkedout() == 0
+
+            with sqlite_session_factory() as session:
+                strategies = {
+                    strategy.category: strategy for strategy in session.scalars(select(TenantPluginAutoUpgradeStrategy))
+                }
             assert len(strategies) == len(TenantPluginAutoUpgradeCategory)
-            assert tool_strategy.upgrade_time_of_day == expected_time
-            model_strategy = next(
-                strategy for strategy in strategies if strategy.category == TenantPluginAutoUpgradeCategory.MODEL
-            )
+            assert strategies[TenantPluginAutoUpgradeCategory.TOOL].upgrade_time_of_day == expected_time
+            model_strategy = strategies[TenantPluginAutoUpgradeCategory.MODEL]
             assert model_strategy.strategy_setting == TenantPluginAutoUpgradeStrategySetting.LATEST
             assert model_strategy.upgrade_time_of_day == expected_time
 
@@ -344,53 +369,178 @@ class TestPluginAutoUpgradeServiceCases:
             assert 0 <= default_time < 24 * 60 * 60
 
         def test_creates_missing_categories_and_splits_known_plugins(
-            self, sqlite_session: Session, caplog: pytest.LogCaptureFixture
+            self,
+            sqlite_session_factory: sessionmaker[Session],
+            sqlite_engine: Engine,
+            caplog: pytest.LogCaptureFixture,
         ) -> None:
             tenant_id = str(uuid4())
-            tool_strategy = _strategy(
-                tenant_id,
-                exclude=["tool-plugin", "model-plugin", "unknown-plugin"],
-                include=["model-plugin", "tool-plugin"],
-            )
-            model_strategy = _strategy(
-                tenant_id,
-                category=TenantPluginAutoUpgradeCategory.MODEL,
-                exclude=["tool-plugin", "model-plugin", "unknown-plugin"],
-                include=["model-plugin", "tool-plugin"],
-            )
-            sqlite_session.add_all([tool_strategy, model_strategy])
-            sqlite_session.commit()
-            installed_plugins = [
-                SimpleNamespace(
-                    plugin_id="tool-plugin",
-                    declaration=SimpleNamespace(category=TenantPluginAutoUpgradeCategory.TOOL),
-                ),
-                SimpleNamespace(
-                    plugin_id="model-plugin",
-                    declaration=SimpleNamespace(category=TenantPluginAutoUpgradeCategory.MODEL),
-                ),
-            ]
-            installer = MagicMock()
-            installer.list_plugins.return_value = installed_plugins
+            with sqlite_session_factory.begin() as session:
+                session.add_all(
+                    [
+                        _strategy(
+                            tenant_id,
+                            exclude=["tool-plugin", "model-plugin", "unknown-plugin"],
+                            include=["model-plugin", "tool-plugin"],
+                        ),
+                        _strategy(
+                            tenant_id,
+                            category=TenantPluginAutoUpgradeCategory.MODEL,
+                            exclude=["tool-plugin", "model-plugin", "unknown-plugin"],
+                            include=["model-plugin", "tool-plugin"],
+                        ),
+                    ]
+                )
 
-            with (
-                patch(f"{MODULE}.PluginInstaller", return_value=installer),
-                caplog.at_level(logging.WARNING, logger=MODULE),
-            ):
-                result = PluginAutoUpgradeService.backfill_strategy_categories(tenant_id, session=sqlite_session)
+            pool = sqlite_engine.pool
+            assert isinstance(pool, QueuePool)
+            daemon_calls = 0
 
-            strategies = list(sqlite_session.scalars(select(TenantPluginAutoUpgradeStrategy)).all())
+            with track_active_transactions(sqlite_engine) as active_transactions:
+
+                def handler(_request: httpx.Request) -> httpx.Response:
+                    nonlocal daemon_calls
+                    assert pool.checkedout() == 0
+                    assert active_transactions() == 0
+                    daemon_calls += 1
+                    return httpx.Response(
+                        200,
+                        json={
+                            "code": 0,
+                            "message": "",
+                            "data": {
+                                "list": [
+                                    build_daemon_plugin_payload(
+                                        "tool-plugin",
+                                        tenant_id=tenant_id,
+                                        category=TenantPluginAutoUpgradeCategory.TOOL,
+                                    ),
+                                    build_daemon_plugin_payload(
+                                        "model-plugin",
+                                        tenant_id=tenant_id,
+                                        category=TenantPluginAutoUpgradeCategory.MODEL,
+                                    ),
+                                ],
+                                "total": 2,
+                            },
+                        },
+                    )
+
+                with (
+                    httpx.Client(transport=httpx.MockTransport(handler)) as client,
+                    caplog.at_level(logging.WARNING, logger=MODULE),
+                ):
+                    result = PluginAutoUpgradeService.backfill_strategy_categories(
+                        tenant_id,
+                        session_maker=sqlite_session_factory,
+                        plugin_installer=PluginInstaller(httpx_client=client),
+                    )
+                assert active_transactions() == 0
+
             assert result.created_count == len(TenantPluginAutoUpgradeCategory) - 2
             assert result.normalized is True
-            assert len(strategies) == len(TenantPluginAutoUpgradeCategory)
-            assert tool_strategy.exclude_plugins == ["tool-plugin"]
-            assert tool_strategy.include_plugins == ["tool-plugin"]
-            assert model_strategy.exclude_plugins == ["model-plugin"]
-            assert model_strategy.include_plugins == ["model-plugin"]
+            assert daemon_calls == 1
+            assert pool.checkedout() == 0
             assert (
                 "Skipped unknown plugin IDs while backfilling plugin auto-upgrade strategies: "
                 f"tenant_id={tenant_id}, field=exclude_plugins, plugin_ids=['unknown-plugin']" in caplog.messages
             )
+
+            with sqlite_session_factory() as session:
+                strategies = {
+                    strategy.category: strategy for strategy in session.scalars(select(TenantPluginAutoUpgradeStrategy))
+                }
+            assert len(strategies) == len(TenantPluginAutoUpgradeCategory)
+            assert strategies[TenantPluginAutoUpgradeCategory.TOOL].exclude_plugins == ["tool-plugin"]
+            assert strategies[TenantPluginAutoUpgradeCategory.TOOL].include_plugins == ["tool-plugin"]
+            assert strategies[TenantPluginAutoUpgradeCategory.MODEL].exclude_plugins == ["model-plugin"]
+            assert strategies[TenantPluginAutoUpgradeCategory.MODEL].include_plugins == ["model-plugin"]
+
+        def test_retries_metadata_fetch_outside_session_when_lists_become_nonempty(
+            self,
+            sqlite_session_factory: sessionmaker[Session],
+            sqlite_engine: Engine,
+        ) -> None:
+            tenant_id = str(uuid4())
+            with sqlite_session_factory.begin() as session:
+                session.add(_strategy(tenant_id))
+
+            pool = sqlite_engine.pool
+            assert isinstance(pool, QueuePool)
+            mutation_events: list[str] = []
+            daemon_calls = 0
+
+            class _MutateAfterFirstCloseSession(Session):
+                @override
+                def close(self) -> None:
+                    super().close()
+                    if not mutation_events:
+                        mutation_events.append("updated")
+                        with sqlite_session_factory.begin() as update_session:
+                            row = update_session.scalar(
+                                select(TenantPluginAutoUpgradeStrategy).where(
+                                    TenantPluginAutoUpgradeStrategy.tenant_id == tenant_id,
+                                    TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
+                                )
+                            )
+                            assert row is not None
+                            row.exclude_plugins = ["tool-plugin"]
+
+            class _MutateOnceSessionMaker(sessionmaker[Session]):
+                @override
+                def __call__(self, **local_kw: object) -> Session:
+                    return _MutateAfterFirstCloseSession(bind=sqlite_engine, expire_on_commit=False)
+
+            racing_session_maker = _MutateOnceSessionMaker(bind=sqlite_engine, expire_on_commit=False)
+
+            with track_active_transactions(sqlite_engine) as active_transactions:
+
+                def handler(_request: httpx.Request) -> httpx.Response:
+                    nonlocal daemon_calls
+                    assert pool.checkedout() == 0
+                    assert active_transactions() == 0
+                    daemon_calls += 1
+                    return httpx.Response(
+                        200,
+                        json={
+                            "code": 0,
+                            "message": "",
+                            "data": {
+                                "list": [
+                                    build_daemon_plugin_payload(
+                                        "tool-plugin",
+                                        tenant_id=tenant_id,
+                                        category=TenantPluginAutoUpgradeCategory.TOOL,
+                                    ),
+                                ],
+                                "total": 1,
+                            },
+                        },
+                    )
+
+                with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+                    result = PluginAutoUpgradeService.backfill_strategy_categories(
+                        tenant_id,
+                        session_maker=racing_session_maker,
+                        plugin_installer=PluginInstaller(httpx_client=client),
+                    )
+                assert active_transactions() == 0
+
+            assert mutation_events == ["updated"]
+            assert daemon_calls == 1
+            assert result.created_count == len(TenantPluginAutoUpgradeCategory) - 1
+            assert result.normalized is True
+            assert pool.checkedout() == 0
+
+            with sqlite_session_factory() as session:
+                strategies = {
+                    strategy.category: strategy for strategy in session.scalars(select(TenantPluginAutoUpgradeStrategy))
+                }
+            assert len(strategies) == len(TenantPluginAutoUpgradeCategory)
+            assert strategies[TenantPluginAutoUpgradeCategory.TOOL].exclude_plugins == ["tool-plugin"]
+            for category, strategy in strategies.items():
+                if category != TenantPluginAutoUpgradeCategory.TOOL:
+                    assert strategy.exclude_plugins == []
 
 
 """SQLite-backed coverage for plugin permissions."""

@@ -6,9 +6,9 @@ from typing import Any
 
 import click
 from pydantic import TypeAdapter
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from constants.end_user_connections import OAuthClientSource
@@ -420,7 +420,14 @@ def _candidate_auto_upgrade_strategy_tenant_ids_stmt(
     limit: int | None = None,
     *,
     after_tenant_id: str | None = None,
-):
+) -> Select[tuple[str]]:
+    """Build the ordered query for tenants missing at least one auto-upgrade category.
+
+    Precondition: ``limit`` is ``None`` for no row cap or an integer maximum; ``after_tenant_id``
+    is ``None`` for the first keyset page or the last tenant ID returned by the prior page.
+    Postcondition: returns a deterministic keyset-ordered ``SELECT`` statement without opening
+    a session or executing database I/O.
+    """
     category_count = len(TenantPluginAutoUpgradeCategory)
     stmt = select(TenantPluginAutoUpgradeStrategy.tenant_id)
     if after_tenant_id is not None:
@@ -437,40 +444,149 @@ def _candidate_auto_upgrade_strategy_tenant_ids_stmt(
     return stmt
 
 
-def _count_auto_upgrade_strategy_tenant_ids(limit: int | None) -> int:
+def _count_auto_upgrade_strategy_tenant_ids(
+    limit: int | None,
+    *,
+    session_maker: sessionmaker[Session],
+) -> int:
+    """Count candidate tenants that still miss at least one auto-upgrade category.
+
+    Precondition: ``session_maker`` returns short-lived sessions bound to the target database;
+    ``limit`` is ``None`` to count all candidates or a maximum cap (values ``<= 0`` yield ``0``).
+    Postcondition: returns the non-negative candidate count and closes any opened session
+    before returning. Database errors propagate after session closure.
+    """
     if limit is not None and limit <= 0:
         return 0
     candidate_stmt = _candidate_auto_upgrade_strategy_tenant_ids_stmt(limit).subquery()
-    with session_factory.create_session() as session:
+    with session_maker() as session:
         return session.scalar(select(func.count()).select_from(candidate_stmt)) or 0
 
 
-def _iter_auto_upgrade_strategy_tenant_ids(limit: int | None) -> Iterator[str]:
+def _iter_auto_upgrade_strategy_tenant_ids(
+    limit: int | None,
+    *,
+    session_maker: sessionmaker[Session],
+    page_size: int = _AUTO_UPGRADE_BACKFILL_PAGE_SIZE,
+) -> Iterator[str]:
+    """Yield candidate tenant IDs in keyset-paginated short-lived sessions.
+
+    Precondition: ``session_maker`` returns short-lived sessions bound to the target database;
+    ``page_size`` is positive; ``limit`` is ``None`` or a maximum cap (``<= 0`` yields nothing).
+    Postcondition: each page query session is closed before yielding any tenant ID from that
+    page, and at most ``limit`` IDs are yielded when ``limit`` is set. Raises ``ValueError``
+    when ``page_size <= 0``; database errors propagate after session closure.
+    """
+    if page_size <= 0:
+        raise ValueError("page_size must be positive")
     if limit is not None and limit <= 0:
         return
     remaining = limit
     last_tenant_id: str | None = None
-    while True:
-        page_size = _AUTO_UPGRADE_BACKFILL_PAGE_SIZE
-        if page_size <= 0:
-            raise ValueError("_AUTO_UPGRADE_BACKFILL_PAGE_SIZE must be positive")
+    has_more = True
+    while has_more:
         batch_limit = page_size if remaining is None else min(page_size, remaining)
         stmt = _candidate_auto_upgrade_strategy_tenant_ids_stmt(
             limit=batch_limit,
             after_tenant_id=last_tenant_id,
         )
-        with session_factory.create_session() as session:
+        with session_maker() as session:
             page = list(session.scalars(stmt).all())
-        if not page:
-            break
-        yield from page
-        if remaining is not None:
-            remaining -= len(page)
-            if remaining <= 0:
-                break
-        if len(page) < batch_limit:
-            break
-        last_tenant_id = page[-1]
+        if page:
+            yield from page
+            last_tenant_id = page[-1]
+            if remaining is not None:
+                remaining -= len(page)
+            has_more = len(page) >= batch_limit and (remaining is None or remaining > 0)
+        else:
+            has_more = False
+
+
+def _run_backfill_plugin_auto_upgrade(
+    *,
+    tenant_id: tuple[str, ...],
+    limit: int | None,
+    batch_size: int,
+    dry_run: bool,
+    session_maker: sessionmaker[Session],
+    page_size: int = _AUTO_UPGRADE_BACKFILL_PAGE_SIZE,
+    plugin_installer: PluginInstaller | None = None,
+) -> None:
+    """Execute the plugin auto-upgrade category backfill workflow.
+
+    Precondition: ``session_maker`` returns short-lived sessions bound to the target database;
+    ``page_size`` is positive. When ``plugin_installer`` is ``None``, the service creates a
+    default ``PluginInstaller`` lazily only when a tenant requires daemon metadata.
+    Postcondition: counts and iterates candidates with short-lived sessions, runs each tenant's
+    backfill through ``PluginAutoUpgradeService.backfill_strategy_categories`` so no DB
+    connection is held across daemon HTTP calls, isolates per-tenant failures, and writes
+    progress/summary lines to Click output. Raises ``ValueError`` if ``page_size <= 0``; no
+    session remains open on return.
+    """
+    if page_size <= 0:
+        raise ValueError("page_size must be positive")
+    start_at = time.perf_counter()
+    candidate_count = (
+        len(tenant_id) if tenant_id else _count_auto_upgrade_strategy_tenant_ids(limit, session_maker=session_maker)
+    )
+    click.echo(click.style(f"Found {candidate_count} candidate tenants.", fg="yellow"))
+
+    if dry_run:
+        elapsed = time.perf_counter() - start_at
+        click.echo(click.style(f"Dry run completed. elapsed={elapsed:.2f}s", fg="green"))
+        return
+
+    tenant_ids = (
+        list(tenant_id)
+        if tenant_id
+        else _iter_auto_upgrade_strategy_tenant_ids(limit, session_maker=session_maker, page_size=page_size)
+    )
+
+    backfilled_count = 0
+    created_count = 0
+    normalized_count = 0
+    skipped_count = 0
+    failed_count = 0
+    for index, current_tenant_id in enumerate(tenant_ids, start=1):
+        try:
+            result = PluginAutoUpgradeService.backfill_strategy_categories(
+                current_tenant_id,
+                session_maker=session_maker,
+                plugin_installer=plugin_installer,
+            )
+        except Exception as e:
+            failed_count += 1
+            click.echo(click.style(f"Failed tenant {current_tenant_id}: {str(e)}", fg="red"))
+        else:
+            if result.created_count > 0:
+                backfilled_count += 1
+                created_count += result.created_count
+            elif not result.normalized:
+                skipped_count += 1
+            if result.normalized:
+                normalized_count += 1
+
+            if batch_size > 0 and index % batch_size == 0:
+                click.echo(
+                    click.style(
+                        f"Processed {index}/{candidate_count} tenants. "
+                        f"backfilled={backfilled_count}, created_rows={created_count}, "
+                        f"normalized={normalized_count}, skipped={skipped_count}, failed={failed_count}, "
+                        f"elapsed={time.perf_counter() - start_at:.2f}s",
+                        fg="yellow",
+                    )
+                )
+
+    elapsed = time.perf_counter() - start_at
+    click.echo(
+        click.style(
+            f"Backfill plugin auto-upgrade strategy categories completed. "
+            f"backfilled={backfilled_count}, created_rows={created_count}, "
+            f"normalized={normalized_count}, skipped={skipped_count}, failed={failed_count}, "
+            f"elapsed={elapsed:.2f}s",
+            fg="green",
+        )
+    )
 
 
 @click.command(
@@ -486,7 +602,7 @@ def backfill_plugin_auto_upgrade(
     limit: int | None,
     batch_size: int,
     dry_run: bool,
-):
+) -> None:
     """
     Backfill historical auto-upgrade strategies after the category column exists.
 
@@ -495,66 +611,20 @@ def backfill_plugin_auto_upgrade(
     Tenants with include/exclude plugin IDs are split
     by installed plugin category using plugin daemon metadata.
 
-    Candidate discovery and each tenant backfill use short-lived sessions from
-    ``session_factory`` so read connections are not held open across writes or
-    daemon metadata calls and a single tenant failure rolls back in isolation.
+    Precondition: ``session_factory`` has been configured for the target database before the
+    command runs.
+    Postcondition: resolves the global ``session_factory`` once at this CLI boundary and passes
+    it explicitly to downstream helpers so candidate discovery and each tenant read/write phase
+    use short-lived sessions without holding connections across daemon metadata calls, and a
+    single tenant failure rolls back in isolation. No session remains open on return or error.
     """
-    start_at = time.perf_counter()
-    candidate_count = len(tenant_id) if tenant_id else _count_auto_upgrade_strategy_tenant_ids(limit)
-    click.echo(click.style(f"Found {candidate_count} candidate tenants.", fg="yellow"))
-
-    if dry_run:
-        elapsed = time.perf_counter() - start_at
-        click.echo(click.style(f"Dry run completed. elapsed={elapsed:.2f}s", fg="green"))
-        return
-
-    tenant_ids = list(tenant_id) if tenant_id else _iter_auto_upgrade_strategy_tenant_ids(limit)
-
-    backfilled_count = 0
-    created_count = 0
-    normalized_count = 0
-    skipped_count = 0
-    failed_count = 0
-    for index, current_tenant_id in enumerate(tenant_ids, start=1):
-        try:
-            with session_factory.create_session() as session:
-                result = PluginAutoUpgradeService.backfill_strategy_categories(
-                    current_tenant_id,
-                    session=session,
-                )
-        except Exception as e:
-            failed_count += 1
-            click.echo(click.style(f"Failed tenant {current_tenant_id}: {str(e)}", fg="red"))
-            continue
-
-        if result.created_count > 0:
-            backfilled_count += 1
-            created_count += result.created_count
-        elif not result.normalized:
-            skipped_count += 1
-        if result.normalized:
-            normalized_count += 1
-
-        if batch_size > 0 and index % batch_size == 0:
-            click.echo(
-                click.style(
-                    f"Processed {index}/{candidate_count} tenants. "
-                    f"backfilled={backfilled_count}, created_rows={created_count}, "
-                    f"normalized={normalized_count}, skipped={skipped_count}, failed={failed_count}, "
-                    f"elapsed={time.perf_counter() - start_at:.2f}s",
-                    fg="yellow",
-                )
-            )
-
-    elapsed = time.perf_counter() - start_at
-    click.echo(
-        click.style(
-            f"Backfill plugin auto-upgrade strategy categories completed. "
-            f"backfilled={backfilled_count}, created_rows={created_count}, "
-            f"normalized={normalized_count}, skipped={skipped_count}, failed={failed_count}, "
-            f"elapsed={elapsed:.2f}s",
-            fg="green",
-        )
+    session_maker = session_factory.get_session_maker()
+    _run_backfill_plugin_auto_upgrade(
+        tenant_id=tenant_id,
+        limit=limit,
+        batch_size=batch_size,
+        dry_run=dry_run,
+        session_maker=session_maker,
     )
 
 
