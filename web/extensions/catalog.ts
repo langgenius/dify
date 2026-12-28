@@ -60,7 +60,6 @@ export const EXTENSION_PACKAGES: Record<DifyExtensionId, ExtensionPackageMeta> =
     id: 'custom-branding',
     packageName: '@dify-ext/custom-branding',
     packageDir: 'packages/extensions/custom-branding',
-    localesDir: 'packages/extensions/custom-branding/locales',
   },
   'cloud-ops': {
     id: 'cloud-ops',

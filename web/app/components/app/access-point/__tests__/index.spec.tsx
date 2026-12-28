@@ -313,7 +313,7 @@ describe('AccessPoint', () => {
         Response.json({ allowed: false, client_ip: '203.0.113.42', policy_version: 1 }),
       )
       renderAccessPoint({ edition: 'CLOUD' })
-      await user.click(screen.getByRole('button', { name: /Access Control/ }))
+      await user.click(await screen.findByRole('button', { name: /Access Control/ }))
       await user.click(screen.getByRole('button', { name: /Internal Network/ }))
       await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
       await user.click(screen.getByRole('button', { name: 'Save' }))
