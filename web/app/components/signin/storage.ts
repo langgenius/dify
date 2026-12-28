@@ -1,9 +1,17 @@
-import { createLocalStorageState } from 'foxact/create-local-storage-state'
+import { createSessionStorageItem } from '@/utils/storage'
 
 export const COUNT_DOWN_TIME_MS = 59000
-export const COUNT_DOWN_KEY = 'leftTime'
 
-const [_useCountdownLeftTime, useCountdownLeftTimeValue, useSetCountdownLeftTime] =
-  createLocalStorageState<string>(COUNT_DOWN_KEY, undefined, { raw: true })
+const isTimestamp = (stored: unknown): stored is number =>
+  typeof stored === 'number' && Number.isFinite(stored)
 
-export { useCountdownLeftTimeValue, useSetCountdownLeftTime }
+export const verificationCodeResendAtStorage = createSessionStorageItem(
+  'verification-code-resend-at',
+  {
+    is: isTimestamp,
+  },
+)
+
+export const startVerificationCodeCountdown = () => {
+  verificationCodeResendAtStorage.set(Date.now() + COUNT_DOWN_TIME_MS)
+}

@@ -3,10 +3,12 @@ import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -23,14 +25,14 @@ import {
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Infotip } from '@/app/components/base/infotip'
-import PromptEditor from '@/app/components/base/prompt-editor'
 import TagInput from '@/app/components/base/tag-input'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useLanguage } from '../hooks'
 import { isNullOrUndefined } from '../utils'
+
+const PromptEditor = lazy(() => import('@/app/components/base/prompt-editor'))
 
 export type ParameterValue = number | string | string[] | boolean | undefined
 
@@ -53,8 +55,9 @@ function ParameterItem({
   nodesOutputVars,
   availableNodes = [],
 }: ParameterItemProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const language = useLanguage()
+  const labelId = useId()
   const [localValue, setLocalValue] = useState(value)
   const numberInputRef = useRef<HTMLInputElement>(null)
 
@@ -112,13 +115,12 @@ function ParameterItem({
   const handleNumberInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let num = +e.target.value
 
-    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max!) {
-      num = parameterRule.max as number
+    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max) {
+      num = parameterRule.max
       numberInputRef.current!.value = `${num}`
     }
 
-    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min!)
-      num = parameterRule.min as number
+    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min) num = parameterRule.min
 
     handleInputChange(num)
   }
@@ -128,13 +130,13 @@ function ParameterItem({
   }
 
   const handleSlideChange = (num: number) => {
-    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max!) {
+    if (!isNullOrUndefined(parameterRule.max) && num > parameterRule.max) {
       handleInputChange(parameterRule.max)
       numberInputRef.current!.value = `${parameterRule.max}`
       return
     }
 
-    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min!) {
+    if (!isNullOrUndefined(parameterRule.min) && num < parameterRule.min) {
       handleInputChange(parameterRule.min)
       numberInputRef.current!.value = `${parameterRule.min}`
       return
@@ -168,8 +170,11 @@ function ParameterItem({
 
   useEffect(() => {
     if ((parameterRule.type === 'int' || parameterRule.type === 'float') && numberInputRef.current)
-      numberInputRef.current.value = `${renderValue}`
-  }, [value, parameterRule.type, renderValue])
+      numberInputRef.current.value =
+        typeof renderValue === 'number' || typeof renderValue === 'string'
+          ? String(renderValue)
+          : ''
+  }, [parameterRule.type, renderValue])
 
   const renderInput = () => {
     const numberInputWithSlide =
@@ -189,11 +194,11 @@ function ParameterItem({
           <input
             aria-label={sliderLabel}
             ref={numberInputRef}
-            className="ml-4 block h-8 w-16 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal pl-3 system-sm-regular text-components-input-text-filled outline-hidden"
+            className="ms-4 block h-8 w-16 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal ps-3 system-sm-regular text-components-input-text-filled outline-hidden"
             type="number"
             max={parameterRule.max}
             min={parameterRule.min}
-            step={+`0.${parameterRule.precision || 0}`}
+            step={1}
             onChange={handleNumberInputChange}
             onBlur={handleNumberInputBlur}
           />
@@ -222,7 +227,7 @@ function ParameterItem({
           <input
             aria-label={sliderLabel}
             ref={numberInputRef}
-            className="ml-4 block h-8 w-16 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal pl-3 system-sm-regular text-components-input-text-filled outline-hidden"
+            className="ms-4 block h-8 w-16 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal ps-3 system-sm-regular text-components-input-text-filled outline-hidden"
             type="number"
             max={parameterRule.max}
             min={parameterRule.min}
@@ -240,7 +245,7 @@ function ParameterItem({
           <input
             aria-label={sliderLabel}
             ref={numberInputRef}
-            className="ml-4 block h-8 w-16 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal pl-3 system-sm-regular text-components-input-text-filled outline-hidden"
+            className="ms-4 block h-8 w-16 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal ps-3 system-sm-regular text-components-input-text-filled outline-hidden"
             type="number"
             max={parameterRule.max}
             min={parameterRule.min}
@@ -273,7 +278,7 @@ function ParameterItem({
           <input
             aria-label={sliderLabel}
             ref={numberInputRef}
-            className="ml-4 block h-8 w-16 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal pl-3 system-sm-regular text-components-input-text-filled outline-hidden"
+            className="ms-4 block h-8 w-16 shrink-0 appearance-none rounded-lg bg-components-input-bg-normal ps-3 system-sm-regular text-components-input-text-filled outline-hidden"
             type="number"
             max={parameterRule.max}
             min={parameterRule.min}
@@ -302,13 +307,13 @@ function ParameterItem({
           >
             <FieldsetLegend className="sr-only">{translatedLabel}</FieldsetLegend>
             <FieldItem>
-              <FieldLabel className="flex w-17.5 items-center gap-1.5 system-sm-regular text-text-secondary">
+              <FieldLabel className="flex w-17.5 cursor-pointer items-center gap-1.5 system-sm-regular text-text-secondary">
                 <Radio<boolean> value={true} />
                 True
               </FieldLabel>
             </FieldItem>
             <FieldItem>
-              <FieldLabel className="flex w-17.5 items-center gap-1.5 system-sm-regular text-text-secondary">
+              <FieldLabel className="flex w-17.5 cursor-pointer items-center gap-1.5 system-sm-regular text-text-secondary">
                 <Radio<boolean> value={false} />
                 False
               </FieldLabel>
@@ -321,30 +326,35 @@ function ParameterItem({
     if (parameterRule.type === 'string' && !parameterRule.options?.length) {
       if (isInWorkflow && nodesOutputVars) {
         return (
-          <div className="ml-4 w-50 rounded-lg bg-components-input-bg-normal px-2 py-1">
-            <PromptEditor
-              compact
-              className="min-h-5.5 text-[13px]"
-              value={renderValue as string}
-              onChange={(text) => {
-                handleInputChange(text)
-              }}
-              workflowVariableBlock={{
-                show: true,
-                variables: nodesOutputVars,
-                workflowNodesMap,
-              }}
-              editable
-            />
+          <div className="ms-4 w-50 rounded-lg bg-components-input-bg-normal px-2 py-1">
+            <Suspense fallback={<div aria-hidden className="min-h-5.5" />}>
+              <PromptEditor
+                aria-labelledby={labelId}
+                compact
+                className="min-h-5.5 text-[13px]"
+                placeholderClassName="truncate"
+                value={renderValue as string}
+                onChange={(text) => {
+                  handleInputChange(text)
+                }}
+                workflowVariableBlock={{
+                  show: true,
+                  variables: nodesOutputVars,
+                  workflowNodesMap,
+                }}
+                editable
+              />
+            </Suspense>
           </div>
         )
       }
 
       return (
         <input
+          aria-labelledby={labelId}
           className={cn(
             isInWorkflow ? 'w-37.5' : 'w-full',
-            'ml-4 flex h-8 appearance-none items-center rounded-lg bg-components-input-bg-normal px-3 system-sm-regular text-components-input-text-filled outline-hidden',
+            'ms-4 flex h-8 appearance-none items-center rounded-lg bg-components-input-bg-normal px-3 system-sm-regular text-components-input-text-filled outline-hidden',
           )}
           value={renderValue as string}
           onChange={handleStringInputChange}
@@ -355,28 +365,34 @@ function ParameterItem({
     if (parameterRule.type === 'text') {
       if (isInWorkflow && nodesOutputVars) {
         return (
-          <div className="ml-4 w-full rounded-lg bg-components-input-bg-normal px-2 py-1">
-            <PromptEditor
-              compact
-              className="min-h-14 text-[13px]"
-              value={renderValue as string}
-              onChange={(text) => {
-                handleInputChange(text)
-              }}
-              workflowVariableBlock={{
-                show: true,
-                variables: nodesOutputVars,
-                workflowNodesMap,
-              }}
-              editable
-            />
+          <div className="ms-4 w-full rounded-lg bg-components-input-bg-normal px-2 py-1">
+            <Suspense fallback={<div aria-hidden className="min-h-14" />}>
+              <PromptEditor
+                aria-labelledby={labelId}
+                aria-multiline
+                compact
+                className="min-h-14 text-[13px]"
+                placeholderClassName="line-clamp-2 h-auto"
+                value={renderValue as string}
+                onChange={(text) => {
+                  handleInputChange(text)
+                }}
+                workflowVariableBlock={{
+                  show: true,
+                  variables: nodesOutputVars,
+                  workflowNodesMap,
+                }}
+                editable
+              />
+            </Suspense>
           </div>
         )
       }
 
       return (
         <textarea
-          className="ml-4 h-20 w-full rounded-lg bg-components-input-bg-normal px-1 system-sm-regular text-components-input-text-filled"
+          aria-labelledby={labelId}
+          className="ms-4 h-20 w-full rounded-lg bg-components-input-bg-normal px-1 system-sm-regular text-components-input-text-filled"
           value={renderValue as string}
           onChange={handleStringInputChange}
         />
@@ -390,11 +406,12 @@ function ParameterItem({
           onValueChange={(v) => handleInputChange(v ?? undefined)}
         >
           <SelectLabel className="sr-only">{sliderLabel}</SelectLabel>
-          <SelectTrigger className="w-full">
+          <SelectTrigger>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
-            {parameterRule.options!.map((option) => (
+            {parameterRule.options.map((option) => (
               <SelectItem key={option} value={option}>
                 <SelectItemText>{option}</SelectItemText>
                 <SelectItemIndicator />
@@ -427,8 +444,9 @@ function ParameterItem({
       <div className="shrink-0 basis-1/2">
         <div className={cn('flex w-full shrink-0 items-center')}>
           {!parameterRule.required && parameterRule.name !== 'stop' && (
-            <div className="mr-2 w-7">
+            <div className="me-2 w-7">
               <Switch
+                aria-labelledby={labelId}
                 checked={!isNullOrUndefined(value)}
                 onCheckedChange={handleSwitch}
                 size="md"
@@ -436,18 +454,18 @@ function ParameterItem({
             </div>
           )}
           <div
-            className="mr-0.5 truncate system-xs-regular text-text-secondary"
+            id={labelId}
+            className="me-0.5 truncate system-xs-regular text-text-secondary"
             title={sliderLabel}
           >
             {sliderLabel}
           </div>
           {parameterRule.help && (
-            <Infotip
-              aria-label={parameterRule.help[language] || parameterRule.help.en_US}
-              className="mr-1"
-              popupClassName="w-[150px] whitespace-pre-wrap"
-            >
-              {parameterRule.help[language] || parameterRule.help.en_US}
+            <Infotip>
+              <InfotipTrigger aria-labelledby={labelId} className="me-1" />
+              <InfotipContent aria-labelledby={labelId} className="w-37.5 whitespace-pre-wrap">
+                {parameterRule.help[language] || parameterRule.help.en_US}
+              </InfotipContent>
             </Infotip>
           )}
         </div>

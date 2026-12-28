@@ -1,7 +1,5 @@
-'use client'
-
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type AutomaticIncludeWorkspaceMembersSectionProps = {
@@ -15,7 +13,7 @@ function AutomaticIncludeWorkspaceMembersSection({
   loading,
   onChange,
 }: AutomaticIncludeWorkspaceMembersSectionProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['permission'])
   const labelId = useId()
   const descriptionId = useId()
 
@@ -46,4 +44,4 @@ function AutomaticIncludeWorkspaceMembersSection({
   )
 }
 
-export default memo(AutomaticIncludeWorkspaceMembersSection)
+export default AutomaticIncludeWorkspaceMembersSection
