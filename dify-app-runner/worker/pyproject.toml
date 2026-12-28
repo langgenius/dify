@@ -1,0 +1,18 @@
+[project]
+name = "dify-app-runner"
+version = "0.1.0"
+requires-python = "~=3.13.0"
+dependencies = ["dify-app-proto==0.1.0", "graphon==0.10.0"]
+
+[tool.uv.sources]
+dify-app-proto = { path = "../../dify-app-proto/python", editable = true }
+
+[dependency-groups]
+dev = ["pytest", "ruff", "pyrefly"]
+
+[tool.ruff]
+line-length = 120
+
+[build-system]
+requires = ["uv_build>=0.9,<0.13"]
+build-backend = "uv_build"
