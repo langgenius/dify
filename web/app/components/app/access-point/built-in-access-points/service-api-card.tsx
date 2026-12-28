@@ -1,21 +1,20 @@
-'use client'
-
-import type { AccessPointAvailability } from '../shared/access-point-status'
-import type { AccessPointAppInfo } from '../shared/utils'
-import { toast } from '@langgenius/dify-ui/toast'
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { AccessPointAvailability } from '@/app/components/base/access-point/status'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { consoleQuery } from '@/service/client'
-import { getAccessPointStatus } from '../shared/access-point-status'
+import { getAccessPointStatus } from '@/app/components/base/access-point/status'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { ServiceApiCardView } from '../shared/service-api-card-view'
 import { getBuiltInAccessUrls } from '../shared/utils'
+import { ApiSecretKeyButton } from './api-secret-key-button'
 
 type ServiceApiAccessPointCardProps = {
-  appInfo: AccessPointAppInfo
+  appInfo: AppDetailWithSite
   availability: AccessPointAvailability
   canManage: boolean
   highlighted?: boolean
-  onAppStateChanged: () => Promise<void>
 }
 
 export function ServiceApiAccessPointCard({
@@ -23,45 +22,60 @@ export function ServiceApiAccessPointCard({
   availability,
   canManage,
   highlighted,
-  onAppStateChanged,
 }: ServiceApiAccessPointCardProps) {
-  const { t } = useTranslation()
-  const updateApiStatus = useMutation(
+  const { t } = useTranslation(['common'])
+  const toggleApiMutation = useMutation(
     consoleQuery.apps.byAppId.apiEnable.post.mutationOptions({
-      onSuccess: onAppStateChanged,
-      onError: () => {
-        toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+      meta: { errorToast: false },
+      scope: {
+        id: `app-service-api-toggle:${appInfo.id}`,
+      },
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
       },
     }),
   )
   const { api: apiUrl } = getBuiltInAccessUrls(appInfo)
-  const running = availability === 'available' && appInfo.enable_api
+  const pendingEnabled = toggleApiMutation.variables?.body.enable_api
+  const optimisticEnabled =
+    toggleApiMutation.isPending && pendingEnabled !== undefined
+      ? pendingEnabled
+      : appInfo.enable_api
+  const running = availability === 'available' && optimisticEnabled
   const status = getAccessPointStatus(availability, running)
 
-  const handleStatusChange = (enabled: boolean) => {
+  const handleEnabledChange = (enabled: boolean) => {
     if (!canManage) return
 
-    updateApiStatus.mutate({
-      params: { app_id: appInfo.id },
-      body: { enable_api: enabled },
+    toggleApiMutation.mutate({
+      params: {
+        app_id: appInfo.id,
+      },
+      body: {
+        enable_api: enabled,
+      },
     })
   }
 
   return (
     <ServiceApiCardView
-      apiKeyButtonProps={{
-        appId: appInfo.id,
-        canManage,
-        disabled: availability !== 'available',
-      }}
+      apiKeyAction={
+        <ApiSecretKeyButton
+          appId={appInfo.id}
+          canManage={canManage}
+          disabled={availability !== 'available'}
+        />
+      }
       apiUrl={apiUrl}
       appMode={appInfo.mode}
       available={availability === 'available'}
       status={status}
       highlighted={highlighted}
       switchDisabled={!canManage}
-      switchLoading={updateApiStatus.isPending}
-      onEnabledChange={availability === 'available' ? handleStatusChange : undefined}
+      onEnabledChange={availability === 'available' ? handleEnabledChange : undefined}
     />
   )
 }

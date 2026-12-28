@@ -1,35 +1,37 @@
-import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
-import type { Model, ModelProvider } from '../declarations'
+import type {
+  ModelProviderSummaryResponse,
+  ProviderWithModelsResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ModelProvider } from '../declarations'
 import type { ModelSelectorProvider } from '../model-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { OpenaiYellow } from '@/app/components/base/icons/src/public/llm'
-import useTheme from '@/hooks/use-theme'
-import { renderI18nObject } from '@/i18n-config'
-import { Theme } from '@/types/app'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
+import { renderI18nObject } from '@/i18n/metadata'
 import { useLanguage } from '../hooks'
 
 type ModelIconProps = {
-  provider?: Model | ModelProvider | ModelProviderSummaryResponse | ModelSelectorProvider
+  provider?:
+    | ProviderWithModelsResponse
+    | ModelProvider
+    | ModelProviderSummaryResponse
+    | ModelSelectorProvider
   modelName?: string
   className?: string
-  iconClassName?: string
+  size?: 16 | 20
   isDeprecated?: boolean
 }
-const ModelIcon: FC<ModelIconProps> = ({
+const ModelIcon = ({
   provider,
   className,
   modelName,
-  iconClassName,
+  size = 20,
   isDeprecated = false,
-}) => {
-  const { theme } = useTheme()
+}: ModelIconProps) => {
   const language = useLanguage()
   const lightIconUrl = provider?.icon_small ? renderI18nObject(provider.icon_small, language) : ''
   const darkIconUrl = provider?.icon_small_dark
     ? renderI18nObject(provider.icon_small_dark, language)
     : ''
-  const iconUrl = theme === Theme.dark ? darkIconUrl || lightIconUrl : lightIconUrl
 
   if (
     provider?.provider &&
@@ -37,44 +39,25 @@ const ModelIcon: FC<ModelIconProps> = ({
     modelName?.startsWith('o')
   )
     return (
-      <span className="flex items-center justify-center">
-        <OpenaiYellow className={cn('size-5', className)} />
-      </span>
-    )
-
-  if (iconUrl) {
-    return (
       <span
+        aria-hidden
         className={cn(
-          'flex size-5 items-center justify-center',
+          'i-custom-public-llm-openai-yellow shrink-0',
+          size === 16 ? 'size-4' : 'size-5',
           isDeprecated && 'opacity-50',
           className,
         )}
-      >
-        <img
-          alt=""
-          className={iconClassName}
-          decoding="async"
-          height={20}
-          loading="lazy"
-          src={iconUrl}
-          width={20}
-        />
-      </span>
+      />
     )
-  }
 
   return (
-    <span
-      className={cn(
-        'flex h-5 w-5 items-center justify-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-background-default-subtle',
-        className,
-      )}
-    >
-      <span className={cn('flex size-5 items-center justify-center opacity-35', iconClassName)}>
-        <span aria-hidden className="i-custom-vender-other-group size-3 text-text-tertiary" />
-      </span>
-    </span>
+    <PluginIdentityIcon
+      size={size}
+      src={lightIconUrl}
+      darkSrc={darkIconUrl}
+      category="model"
+      className={cn(isDeprecated && 'opacity-50', className)}
+    />
   )
 }
 

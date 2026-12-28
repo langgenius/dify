@@ -9,11 +9,11 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic, sleep
 
 DEFAULT_LOG_FORMAT = "%(asctime)s,%(msecs)d %(levelname)-2s [%(filename)s:%(lineno)d] %(req_id)s %(message)s"
 DEFAULT_MIDDLEWARE_SERVICES = ("db_postgres", "redis", "sandbox", "ssrf_proxy")
@@ -41,7 +41,7 @@ def parse_services(value: str) -> list[str]:
 
 def ensure_backend_test_environment(repo_root: Path) -> None:
     """Set deterministic defaults needed before test conftests import application config."""
-    integration_tests_dir = repo_root / "api" / "tests" / "integration_tests"
+    integration_tests_dir = repo_root / "api" / "tests" / "e2e_tests" / "middleware"
     test_env_file = integration_tests_dir / ".env"
     test_env_example_file = integration_tests_dir / ".env.example"
     vdb_env_file = integration_tests_dir / "vdb.env"
@@ -85,8 +85,8 @@ class DockerComposeStack:
     env_file: Path
     services: tuple[str, ...]
     profiles: tuple[str, ...] = ()
-    ready_delay_seconds: float = 0.0
     warmup_urls: tuple[str, ...] = ()
+    shutdown_timeout_seconds: int | None = None
 
     def _compose_command(self) -> list[str]:
         command = [
@@ -115,15 +115,13 @@ class DockerComposeStack:
         ]
         completed = subprocess.run(wait_command, cwd=self.repo_root, text=True, capture_output=True)
         if completed.returncode == 0:
-            if self.ready_delay_seconds > 0:
-                time.sleep(self.ready_delay_seconds)
             self._warm_up()
             return
 
         combined_output = f"{completed.stdout}\n{completed.stderr}"
         if "unknown flag: --wait" in combined_output or "unknown flag: wait-timeout" in combined_output:
             subprocess.run(self._compose_command() + ["up", "-d", *self.services], cwd=self.repo_root, check=True)
-            time.sleep(5)
+            sleep(5)
             self._warm_up()
             return
 
@@ -135,14 +133,17 @@ class DockerComposeStack:
         )
 
     def down(self) -> None:
-        """Stop services started for this pytest run."""
-        subprocess.run(self._compose_command() + ["down"], cwd=self.repo_root, check=True)
+        """Stop test services, optionally overriding Compose's shutdown grace period."""
+        command = self._compose_command() + ["down"]
+        if self.shutdown_timeout_seconds is not None:
+            command.extend(("--timeout", str(self.shutdown_timeout_seconds)))
+        subprocess.run(command, cwd=self.repo_root, check=True)
 
     def _warm_up(self) -> None:
         for url in self.warmup_urls:
-            deadline = time.monotonic() + 30.0
+            deadline = monotonic() + 30.0
             last_error: Exception | None = None
-            while time.monotonic() < deadline:
+            while monotonic() < deadline:
                 try:
                     with urllib.request.urlopen(url, timeout=5) as response:
                         if 200 <= response.status < 300:
@@ -153,7 +154,7 @@ class DockerComposeStack:
                     last_error = error
                 except (OSError, urllib.error.URLError) as error:
                     last_error = error
-                time.sleep(1)
+                sleep(1)
             else:
                 raise RuntimeError(f"Timed out waiting for {self.name} warmup URL {url}") from last_error
 
@@ -164,10 +165,12 @@ def build_middleware_stack(repo_root: Path, services: list[str]) -> DockerCompos
         name="middleware",
         project_name="dify-pytest-middleware",
         repo_root=repo_root,
-        compose_files=(repo_root / "docker" / "docker-compose.middleware.yaml",),
+        compose_files=(
+            repo_root / "docker" / "docker-compose.middleware.yaml",
+            repo_root / "docker" / "docker-compose.pytest.middleware.yaml",
+        ),
         env_file=repo_root / "docker" / "middleware.env",
         services=tuple(services),
-        ready_delay_seconds=5.0,
         warmup_urls=("http://127.0.0.1:8194/health",),
     )
 

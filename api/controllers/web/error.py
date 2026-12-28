@@ -5,6 +5,18 @@ from services.errors.app import (
 )
 
 
+class EndUserBusyHTTPError(BaseHTTPException):
+    code = 409
+    error_code = "end_user_busy"
+    description = "This Web App identity is being updated. Please retry."
+
+
+class WebExecutionResourcesChangedHTTPError(BaseHTTPException):
+    code = 409
+    error_code = "webapp_resources_changed"
+    description = "Web App resources changed before execution. Refresh and retry."
+
+
 class AppUnavailableError(BaseHTTPException):
     error_code = "app_unavailable"
     description = "App unavailable, please check your app configurations."
@@ -105,12 +117,6 @@ class UnsupportedAudioTypeError(BaseHTTPException):
     error_code = "unsupported_audio_type"
     description = "Audio type not allowed."
     code = 415
-
-
-class ProviderNotSupportSpeechToTextError(BaseHTTPException):
-    error_code = "provider_not_support_speech_to_text"
-    description = "Provider not support speech to text."
-    code = 400
 
 
 class SpeechToTextDisabledError(BaseHTTPException):

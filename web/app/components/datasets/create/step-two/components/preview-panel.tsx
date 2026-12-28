@@ -1,41 +1,40 @@
-'use client'
-
-import type { FC } from 'react'
-import type { ParentChildConfig } from '../hooks'
-import type { DataSourceType, FileIndexingEstimateResponse } from '@/models/datasets'
+import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { SheetContentProps } from '@langgenius/dify-ui/sheet'
+import type { ParentChildConfig } from '../hooks/use-segmentation-state'
+import type { DataSourceType } from '@/models/datasets'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiSearchEyeLine } from '@remixicon/react'
-import { noop } from 'es-toolkit/function'
-import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
-import FloatRightContainer from '@/app/components/base/float-right-container'
 import {
-  SkeletonContainer,
-  SkeletonPoint,
-  SkeletonRectangle,
-  SkeletonRow,
-} from '@/app/components/base/skeleton'
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
+import { useTranslation } from 'react-i18next'
 import { FULL_DOC_PREVIEW_LENGTH } from '@/config'
 import { ChunkingMode } from '@/models/datasets'
-import { ChunkContainer, QAPreview } from '../../../chunk'
+import { ChunkContainer, ChunkListSkeleton, QAPreview } from '../../../chunk'
 import PreviewDocumentPicker from '../../../common/document-picker/preview-document-picker'
 import SummaryLabel from '../../../documents/detail/completed/common/summary-label'
 import { PreviewSlice } from '../../../formatted-text/flavours/preview-slice'
 import { FormattedText } from '../../../formatted-text/formatted'
 import PreviewContainer from '../../../preview/container'
-import { PreviewHeader } from '../../../preview/header'
 
 type PreviewPanelProps = {
   // State
-  isMobile: boolean
+  isBelowSm: boolean
+  isOpen: boolean
+  onClose: () => void
+  finalFocus?: SheetContentProps['finalFocus']
   dataSourceType: DataSourceType
   currentDocForm: ChunkingMode
-  estimate?: FileIndexingEstimateResponse
+  estimate?: IndexingEstimateResponse
   parentChildConfig: ParentChildConfig
   isSetting?: boolean
   // Picker
   pickerFiles: Array<{ id: string; name: string; extension: string }>
-  pickerValue: { id: string; name: string; extension: string }
+  pickerValue?: { id: string; name: string; extension: string }
   // Mutation state
   isIdle: boolean
   isPending: boolean
@@ -43,8 +42,11 @@ type PreviewPanelProps = {
   onPickerChange: (selected: { id: string; name: string }) => void
 }
 
-export const PreviewPanel: FC<PreviewPanelProps> = ({
-  isMobile,
+export const PreviewPanel = ({
+  isBelowSm,
+  isOpen,
+  onClose,
+  finalFocus,
   dataSourceType: _dataSourceType,
   currentDocForm,
   estimate,
@@ -55,40 +57,51 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
   isIdle,
   isPending,
   onPickerChange,
-}) => {
-  const { t } = useTranslation()
+}: PreviewPanelProps) => {
+  const { t } = useTranslation(['common', 'datasetCreation'])
 
-  return (
-    <FloatRightContainer isMobile={isMobile} isOpen={true} onClose={noop}>
+  const previewContent = (
+    <>
+      <div role="status" aria-atomic="true" className="sr-only">
+        {isPending
+          ? t(($) => $.loading, { ns: 'common' })
+          : estimate
+            ? t(($) => $['stepTwo.previewChunkCount'], {
+                ns: 'datasetCreation',
+                count: estimate.total_segments ?? estimate.qa_preview?.length ?? 0,
+              })
+            : ''}
+      </div>
       <PreviewContainer
         header={
-          <PreviewHeader title={t(($) => $['stepTwo.preview'], { ns: 'datasetCreation' })}>
-            <div className="flex items-center gap-1">
+          <div>
+            {!isBelowSm && (
+              <h2 className="mb-1 px-1 system-2xs-semibold-uppercase text-text-accent uppercase">
+                {t(($) => $['stepTwo.preview'], { ns: 'datasetCreation' })}
+              </h2>
+            )}
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
               <PreviewDocumentPicker
-                files={
-                  pickerFiles as Array<Required<{ id: string; name: string; extension: string }>>
-                }
+                files={pickerFiles}
                 onChange={onPickerChange}
                 value={isSetting ? pickerFiles[0] : pickerValue}
               />
               {currentDocForm !== ChunkingMode.qa && (
-                <Badge
-                  text={
-                    t(($) => $['stepTwo.previewChunkCount'], {
-                      ns: 'datasetCreation',
-                      count: estimate?.total_segments || 0,
-                    }) as string
-                  }
-                />
+                <Badge>
+                  {t(($) => $['stepTwo.previewChunkCount'], {
+                    ns: 'datasetCreation',
+                    count: estimate?.total_segments || 0,
+                  })}
+                </Badge>
               )}
             </div>
-          </PreviewHeader>
+          </div>
         }
         className={cn(
-          'relative flex h-full w-1/2 shrink-0 p-4 pr-0',
-          isMobile && 'w-full max-w-131',
+          'relative flex min-w-0',
+          isBelowSm ? 'min-h-0 w-full flex-1 px-4 pt-2 pb-4' : 'h-full w-1/2 shrink-0 p-4 pe-0',
         )}
-        mainClassName="space-y-6"
+        mainClassName={cn('space-y-6 wrap-break-word', isBelowSm && 'overscroll-contain')}
       >
         {/* QA Preview */}
         {currentDocForm === ChunkingMode.qa &&
@@ -124,8 +137,8 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
             const indexForLabel = index + 1
             const childChunks =
               parentChildConfig.chunkForContext === 'full-doc'
-                ? item.child_chunks.slice(0, FULL_DOC_PREVIEW_LENGTH)
-                : item.child_chunks
+                ? (item.child_chunks ?? []).slice(0, FULL_DOC_PREVIEW_LENGTH)
+                : (item.child_chunks ?? [])
             return (
               <ChunkContainer
                 key={item.content}
@@ -140,8 +153,7 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
                         key={`C-${childIndexForLabel}-${child}`}
                         label={`C-${childIndexForLabel}`}
                         text={child}
-                        tooltip={`Child-chunk-${childIndexForLabel} · ${child.length} Characters`}
-                        labelInnerClassName="text-[10px] font-semibold align-bottom leading-7"
+                        labelInnerClassName="text-2xs font-semibold align-bottom leading-7"
                         dividerClassName="leading-7"
                       />
                     )
@@ -156,7 +168,10 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
         {isIdle && (
           <div className="flex size-full items-center justify-center">
             <div className="flex flex-col items-center justify-center gap-3">
-              <RiSearchEyeLine className="size-10 text-text-empty-state-icon" />
+              <span
+                aria-hidden="true"
+                className="i-ri-search-eye-line size-10 text-text-empty-state-icon"
+              />
               <p className="text-sm text-text-tertiary">
                 {t(($) => $['stepTwo.previewChunkTip'], { ns: 'datasetCreation' })}
               </p>
@@ -165,23 +180,29 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
         )}
 
         {/* Loading State */}
-        {isPending && (
-          <div className="space-y-6">
-            {Array.from({ length: 10 }, (_, i) => (
-              <SkeletonContainer key={i}>
-                <SkeletonRow>
-                  <SkeletonRectangle className="w-20" />
-                  <SkeletonPoint />
-                  <SkeletonRectangle className="w-24" />
-                </SkeletonRow>
-                <SkeletonRectangle className="w-full" />
-                <SkeletonRectangle className="w-full" />
-                <SkeletonRectangle className="w-105.5" />
-              </SkeletonContainer>
-            ))}
-          </div>
-        )}
+        {isPending && <ChunkListSkeleton />}
       </PreviewContainer>
-    </FloatRightContainer>
+    </>
   )
+
+  if (isBelowSm) {
+    return (
+      <Sheet
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (!open) onClose()
+        }}
+      >
+        <SheetContent finalFocus={finalFocus} className="w-96">
+          <SheetHeader>
+            <SheetTitle>{t(($) => $['stepTwo.preview'], { ns: 'datasetCreation' })}</SheetTitle>
+            <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1 flex-col">{previewContent}</div>
+        </SheetContent>
+      </Sheet>
+    )
+  }
+
+  return previewContent
 }

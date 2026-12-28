@@ -2,7 +2,7 @@ import type { VariablePayload } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import VariableLabel from './base/variable-label'
-import { useVarBgColorInEditor } from './hooks'
+import { getVarBgColorInEditor } from './hooks'
 
 type VariableLabelInEditorProps = {
   isSelected?: boolean
@@ -11,23 +11,26 @@ const VariableLabelInEditor = ({
   isSelected,
   variables,
   errorMsg,
+  warningMsg,
   ...rest
 }: VariableLabelInEditorProps) => {
   const { hoverBorderColor, hoverBgColor, selectedBorderColor, selectedBgColor } =
-    useVarBgColorInEditor(variables, !!errorMsg)
+    getVarBgColorInEditor(variables, !!errorMsg)
+  const hasWarning = !!warningMsg && !errorMsg
 
   return (
     <VariableLabel
       className={cn(
-        'h-4.5 space-x-px rounded-[5px] px-1 shadow-xs',
-        !isSelected && hoverBgColor,
-        !isSelected && hoverBorderColor,
-        isSelected && 'border',
-        isSelected && selectedBorderColor,
-        isSelected && selectedBgColor,
+        'h-5 cursor-pointer space-x-px rounded-[5px] border px-1 shadow-xs',
+        !hasWarning && !isSelected && hoverBgColor,
+        !hasWarning && !isSelected && hoverBorderColor,
+        !hasWarning && isSelected && selectedBorderColor,
+        !hasWarning && isSelected && selectedBgColor,
+        hasWarning && 'border-state-warning-active bg-state-warning-hover',
       )}
       variables={variables}
       errorMsg={errorMsg}
+      warningMsg={warningMsg}
       {...rest}
     />
   )

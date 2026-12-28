@@ -1,7 +1,47 @@
+import type { ChatItem } from '../types'
 import type { InputForm } from './type'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { getProcessedFiles } from '@/app/components/base/file-uploader/utils'
 import { InputVarType } from '@/app/components/workflow/types'
+
+function areChatItemsVisuallyEqual(prev: ChatItem, next: ChatItem): boolean {
+  if (Object.is(prev, next)) return true
+  for (const [key, value] of Object.entries(prev)) {
+    if (key === 'children') continue
+    if (!Object.is(value, next[key as keyof ChatItem])) return false
+  }
+  for (const [key, value] of Object.entries(next)) {
+    if (key === 'children') continue
+    if (!(key in prev) && value !== undefined) return false
+  }
+  return true
+}
+
+/**
+ * Memo comparator for `<Question>` and `<Answer>`: skips re-rendering historical
+ * messages even when tree helpers replace parent references (`children`) or sibling metadata,
+ * while always re-rendering the actively streaming message (`responding === true`).
+ */
+export function areMessagePropsEqual<T extends { item: ChatItem; responding?: boolean }>(
+  prev: T,
+  next: T,
+): boolean {
+  if (next.responding) return false
+
+  const nextRecord = next as Record<string, unknown>
+  for (const [key, prevValue] of Object.entries(prev)) {
+    const nextValue = nextRecord[key]
+    if (key === 'item') {
+      if (!areChatItemsVisuallyEqual(prev.item, next.item)) return false
+      continue
+    }
+    if (!Object.is(prevValue, nextValue)) return false
+  }
+  for (const [key, nextValue] of Object.entries(next)) {
+    if (!(key in prev) && nextValue !== undefined) return false
+  }
+  return true
+}
 
 export const processOpeningStatement = (
   openingStatement: string,
@@ -12,7 +52,7 @@ export const processOpeningStatement = (
 
   return openingStatement.replace(/\{\{([^}]+)\}\}/g, (match, key) => {
     const name = inputs[key]
-    if (name) {
+    if (name !== undefined && name !== null && name !== '') {
       // has set value
       return String(name)
     }
@@ -69,12 +109,14 @@ export const getProcessedInputs = (inputs: Record<string, unknown>, inputsForm: 
     if (inputValue == null) return
 
     if (item.type === InputVarType.singleFile) {
+      if (inputValue === '') return
       const normalizedValue = parseFileInputValue(inputValue)
       if (isServerFileValue(normalizedValue))
         processedInputs[item.variable] = processInputFileFromServer(normalizedValue)
       else if (normalizedValue != null)
         processedInputs[item.variable] = getProcessedFiles([normalizedValue as FileEntity])[0]
     } else if (item.type === InputVarType.multiFiles) {
+      if (inputValue === '') return
       const fileValues = (Array.isArray(inputValue) ? inputValue : [inputValue]).filter(
         (value) => value != null,
       )

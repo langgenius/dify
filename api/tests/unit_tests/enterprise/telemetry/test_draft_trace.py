@@ -3,17 +3,31 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import cast
 from unittest.mock import MagicMock, patch
 
+import pytest
+from dify_trace_sdk.emitter import TraceScope
+from dify_trace_sdk.events import TraceCorrelation, TraceEvent
+from sqlalchemy.orm import Session, sessionmaker
+
+from core.telemetry import DraftNodeExecutionTraceEvent
+from core.telemetry import gateway as telemetry_gateway
+from enterprise.telemetry.contracts import TelemetryCase
+from enterprise.telemetry.draft_trace import _build_node_execution_data, enqueue_draft_node_execution_trace
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionMetadataKey
-from models.enums import CreatorUserRole
 from models.workflow import (
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionStatus,
     WorkflowNodeExecutionTriggeredFrom,
 )
+from repositories.trace_record_repository import TraceRecordRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.tracing.records import DraftNodeExecutionTrace
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -27,7 +41,7 @@ def _make_execution(**overrides: object) -> WorkflowNodeExecutionModel:
     outputs = overrides.get("outputs_dict", {"answer": "world"})
     process_data = overrides.get("process_data_dict", {})
     metadata = overrides.get("execution_metadata_dict", {})
-    return WorkflowNodeExecutionModel(
+    execution = WorkflowNodeExecutionModel(
         id=cast(str, overrides.get("id", "exec-1")),
         tenant_id=cast(str, overrides.get("tenant_id", "tenant-1")),
         app_id=cast(str, overrides.get("app_id", "app-1")),
@@ -48,7 +62,6 @@ def _make_execution(**overrides: object) -> WorkflowNodeExecutionModel:
         error=cast(str | None, overrides.get("error")),
         elapsed_time=cast(float, overrides.get("elapsed_time", 1.5)),
         execution_metadata=json.dumps(metadata),
-        created_at=cast(datetime, overrides.get("created_at", datetime(2024, 1, 1, tzinfo=UTC))),
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="user-1",
         finished_at=cast(
@@ -56,6 +69,8 @@ def _make_execution(**overrides: object) -> WorkflowNodeExecutionModel:
             overrides.get("finished_at", datetime(2024, 1, 1, 0, 0, 5, tzinfo=UTC)),
         ),
     )
+    execution.created_at = cast(datetime, overrides.get("created_at", datetime(2024, 1, 1, tzinfo=UTC)))
+    return execution
 
 
 # ---------------------------------------------------------------------------
@@ -64,96 +79,68 @@ def _make_execution(**overrides: object) -> WorkflowNodeExecutionModel:
 
 
 class TestBuildNodeExecutionData:
-    def test_basic_fields_populated(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        execution = _make_execution()
+    def test_maps_every_execution_field(self) -> None:
+        """The trace assembler reads exactly these keys from the emitted node execution data."""
         result = _build_node_execution_data(
-            execution=execution,
+            execution=_make_execution(),
             outputs=None,
             workflow_execution_id="run-override",
         )
 
-        assert result["workflow_id"] == "wf-1"
-        assert result["tenant_id"] == "tenant-1"
-        assert result["app_id"] == "app-1"
-        assert result["node_execution_id"] == "exec-1"
-        assert result["node_id"] == "node-1"
-        assert result["node_type"] == "llm"
-        assert result["title"] == "My LLM Node"
-        assert result["status"] == "succeeded"
-        assert result["error"] is None
-        assert result["elapsed_time"] == 1.5
-        assert result["index"] == 1
+        assert result == {
+            "workflow_id": "wf-1",
+            "workflow_execution_id": "run-override",
+            "tenant_id": "tenant-1",
+            "app_id": "app-1",
+            "node_execution_id": "exec-1",
+            "node_id": "node-1",
+            "node_type": "llm",
+            "title": "My LLM Node",
+            "status": "succeeded",
+            "error": None,
+            "elapsed_time": 1.5,
+            "index": 1,
+            "predecessor_node_id": None,
+            "created_at": datetime(2024, 1, 1, tzinfo=UTC),
+            "finished_at": datetime(2024, 1, 1, 0, 0, 5, tzinfo=UTC),
+            "total_tokens": 0,
+            "total_price": 0.0,
+            "currency": None,
+            "model_provider": None,
+            "model_name": None,
+            "prompt_tokens": None,
+            "completion_tokens": None,
+            "tool_name": None,
+            "iteration_id": None,
+            "iteration_index": None,
+            "loop_id": None,
+            "loop_index": None,
+            "parallel_id": None,
+            "node_inputs": {"prompt": "hello"},
+            "node_outputs": {"answer": "world"},
+            "process_data": {},
+        }
 
-    def test_workflow_execution_id_prefers_parameter(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        execution = _make_execution(workflow_run_id="run-from-model")
+    @pytest.mark.parametrize(
+        ("workflow_execution_id", "workflow_run_id", "expected"),
+        [
+            ("explicit-run", "run-from-model", "explicit-run"),
+            (None, "run-from-model", "run-from-model"),
+            (None, None, "exec-fallback"),
+        ],
+    )
+    def test_workflow_execution_id_precedence(
+        self, workflow_execution_id: str | None, workflow_run_id: str | None, expected: str
+    ) -> None:
+        execution = _make_execution(workflow_run_id=workflow_run_id, id="exec-fallback")
         result = _build_node_execution_data(
             execution=execution,
             outputs=None,
-            workflow_execution_id="explicit-run",
+            workflow_execution_id=workflow_execution_id,
         )
-        assert result["workflow_execution_id"] == "explicit-run"
-
-    def test_workflow_execution_id_falls_back_to_run_id(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        execution = _make_execution(workflow_run_id="run-from-model")
-        result = _build_node_execution_data(
-            execution=execution,
-            outputs=None,
-            workflow_execution_id=None,
-        )
-        assert result["workflow_execution_id"] == "run-from-model"
-
-    def test_workflow_execution_id_falls_back_to_execution_id(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        execution = _make_execution(workflow_run_id=None, id="exec-fallback")
-        result = _build_node_execution_data(
-            execution=execution,
-            outputs=None,
-            workflow_execution_id=None,
-        )
-        assert result["workflow_execution_id"] == "exec-fallback"
-
-    def test_outputs_param_overrides_execution_outputs(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        execution = _make_execution(outputs_dict={"from_model": True})
-        result = _build_node_execution_data(
-            execution=execution,
-            outputs={"from_param": True},
-            workflow_execution_id=None,
-        )
-        assert result["node_outputs"] == {"from_param": True}
-
-    def test_outputs_none_uses_execution_outputs_dict(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        execution = _make_execution(outputs_dict={"from_model": True})
-        result = _build_node_execution_data(
-            execution=execution,
-            outputs=None,
-            workflow_execution_id=None,
-        )
-        assert result["node_outputs"] == {"from_model": True}
-
-    def test_metadata_token_fields_default_to_zero(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        execution = _make_execution(execution_metadata_dict={})
-        result = _build_node_execution_data(execution=execution, outputs=None, workflow_execution_id=None)
-
-        assert result["total_tokens"] == 0
-        assert result["total_price"] == 0.0
-        assert result["currency"] is None
+        assert result["workflow_execution_id"] == expected
 
     def test_metadata_token_fields_populated_from_metadata(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
         metadata = {
             WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: 200,
             WorkflowNodeExecutionMetadataKey.TOTAL_PRICE: 0.05,
@@ -166,37 +153,18 @@ class TestBuildNodeExecutionData:
         assert result["total_price"] == 0.05
         assert result["currency"] == "USD"
 
-    def test_tool_name_extracted_from_tool_info_dict(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        metadata = {
-            WorkflowNodeExecutionMetadataKey.TOOL_INFO: {"tool_name": "web_search"},
-        }
-        execution = _make_execution(execution_metadata_dict=metadata)
+    @pytest.mark.parametrize(
+        ("tool_info", "expected"), [({"tool_name": "web_search"}, "web_search"), ("not-a-dict", None)]
+    )
+    def test_tool_name_requires_a_tool_info_dict(self, tool_info: dict[str, str] | str, expected: str | None) -> None:
+        execution = _make_execution(
+            execution_metadata_dict={WorkflowNodeExecutionMetadataKey.TOOL_INFO: tool_info},
+        )
         result = _build_node_execution_data(execution=execution, outputs=None, workflow_execution_id=None)
 
-        assert result["tool_name"] == "web_search"
-
-    def test_tool_name_is_none_when_tool_info_not_dict(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        metadata = {WorkflowNodeExecutionMetadataKey.TOOL_INFO: "not-a-dict"}
-        execution = _make_execution(execution_metadata_dict=metadata)
-        result = _build_node_execution_data(execution=execution, outputs=None, workflow_execution_id=None)
-
-        assert result["tool_name"] is None
-
-    def test_tool_name_is_none_when_tool_info_absent(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        execution = _make_execution(execution_metadata_dict={})
-        result = _build_node_execution_data(execution=execution, outputs=None, workflow_execution_id=None)
-
-        assert result["tool_name"] is None
+        assert result["tool_name"] == expected
 
     def test_iteration_and_loop_fields(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
         metadata = {
             WorkflowNodeExecutionMetadataKey.ITERATION_ID: "iter-1",
             WorkflowNodeExecutionMetadataKey.ITERATION_INDEX: 3,
@@ -214,8 +182,6 @@ class TestBuildNodeExecutionData:
         assert result["parallel_id"] == "par-1"
 
     def test_node_inputs_and_process_data_included(self) -> None:
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
         execution = _make_execution(
             inputs_dict={"q": "test"},
             process_data_dict={"step": 1},
@@ -232,82 +198,73 @@ class TestBuildNodeExecutionData:
 
 
 class TestEnqueueDraftNodeExecutionTrace:
+    @pytest.mark.parametrize(
+        ("outputs", "workflow_execution_id", "user_id", "expected_outputs", "expected_run_id"),
+        [
+            ({"explicit": True}, "run-x", "user-1", {"explicit": True}, "run-x"),
+            ({"explicit": True}, None, "user-2", {"explicit": True}, "run-1"),
+            (None, None, "user-3", {"from_model": "yes"}, "run-1"),
+        ],
+    )
     @patch("enterprise.telemetry.draft_trace.telemetry_emit")
-    def test_emits_telemetry_event(self, mock_emit: MagicMock) -> None:
-        from core.telemetry import DraftNodeExecutionTraceEvent, TraceTaskName
-        from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
-
-        execution = _make_execution()
+    def test_emits_telemetry_event(
+        self,
+        mock_emit: MagicMock,
+        outputs: dict[str, bool] | None,
+        workflow_execution_id: str | None,
+        user_id: str,
+        expected_outputs: dict[str, bool] | dict[str, str],
+        expected_run_id: str,
+    ) -> None:
         enqueue_draft_node_execution_trace(
-            execution=execution,
-            outputs={"result": "ok"},
-            workflow_execution_id="run-x",
-            user_id="user-1",
+            execution=_make_execution(outputs_dict={"from_model": "yes"}),
+            outputs=outputs,
+            workflow_execution_id=workflow_execution_id,
+            user_id=user_id,
         )
 
         mock_emit.assert_called_once()
         event: DraftNodeExecutionTraceEvent = mock_emit.call_args[0][0]
-        assert event.trace_task_name == TraceTaskName.DRAFT_NODE_EXECUTION_TRACE
+        assert event.case == TelemetryCase.DRAFT_NODE_EXECUTION
         assert event.context.tenant_id == "tenant-1"
-        assert event.context.user_id == "user-1"
+        assert event.context.user_id == user_id
         assert event.context.app_id == "app-1"
-
-    @patch("enterprise.telemetry.draft_trace.telemetry_emit")
-    def test_payload_contains_node_execution_data(self, mock_emit: MagicMock) -> None:
-        from core.telemetry import DraftNodeExecutionTraceEvent
-        from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
-
-        execution = _make_execution()
-        enqueue_draft_node_execution_trace(
-            execution=execution,
-            outputs=None,
-            workflow_execution_id=None,
-            user_id="user-2",
-        )
-
-        event: DraftNodeExecutionTraceEvent = mock_emit.call_args[0][0]
         node_data = event.payload["node_execution_data"]
         assert node_data["workflow_id"] == "wf-1"
+        assert node_data["workflow_execution_id"] == expected_run_id
         assert node_data["node_type"] == "llm"
         assert node_data["status"] == "succeeded"
-
-    @patch("enterprise.telemetry.draft_trace.telemetry_emit")
-    def test_outputs_forwarded_to_build(self, mock_emit: MagicMock) -> None:
-        from core.telemetry import DraftNodeExecutionTraceEvent
-        from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
-
-        execution = _make_execution(outputs_dict={"default": True})
-        enqueue_draft_node_execution_trace(
-            execution=execution,
-            outputs={"explicit": True},
-            workflow_execution_id=None,
-            user_id="user-3",
-        )
-
-        event: DraftNodeExecutionTraceEvent = mock_emit.call_args[0][0]
-        assert event.payload["node_execution_data"]["node_outputs"] == {"explicit": True}
-
-    @patch("enterprise.telemetry.draft_trace.telemetry_emit")
-    def test_none_outputs_uses_execution_outputs(self, mock_emit: MagicMock) -> None:
-        from core.telemetry import DraftNodeExecutionTraceEvent
-        from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
-
-        execution = _make_execution(outputs_dict={"from_model": "yes"})
-        enqueue_draft_node_execution_trace(
-            execution=execution,
-            outputs=None,
-            workflow_execution_id=None,
-            user_id="user-4",
-        )
-
-        event: DraftNodeExecutionTraceEvent = mock_emit.call_args[0][0]
-        assert event.payload["node_execution_data"]["node_outputs"] == {"from_model": "yes"}
+        assert node_data["node_outputs"] == expected_outputs
 
 
 # ---------------------------------------------------------------------------
 # End-to-end token/model data flow: _build_node_execution_data →
-# ops_trace_manager.draft_node_execution_trace → DraftNodeExecutionTrace
+# DraftNodeExecuted trace event → TraceRecordRepository → DraftNodeExecutionTrace
 # ---------------------------------------------------------------------------
+
+
+@dataclass
+class _TracePipeline:
+    """Records the events the telemetry gateway emits through an app trace scope."""
+
+    events: list[TraceEvent] = field(default_factory=list)
+
+    def create_scope(
+        self, *, tenant_id: str, app_id: str | None, user_id: str | None, extras: Mapping[str, object]
+    ) -> TraceScope:
+        assert extras == {}
+        return TraceScope(
+            emitter=self,
+            tenant_id=tenant_id,
+            app_id=app_id,
+            user_id=user_id,
+            correlation=TraceCorrelation(
+                external_trace_id=None, session_id=None, parent_workflow_run_id=None, parent_node_execution_id=None
+            ),
+        )
+
+    def emit(self, event: TraceEvent) -> None:
+        self.events.append(event)
 
 
 def _make_llm_execution() -> WorkflowNodeExecutionModel:
@@ -371,84 +328,13 @@ def _make_llm_execution() -> WorkflowNodeExecutionModel:
 
 class TestDraftTraceTokenDataFlow:
     """End-to-end test: verify all token and model fields survive from
-    _build_node_execution_data through ops_trace_manager.draft_node_execution_trace
-    to the DraftNodeExecutionTrace that enterprise_trace.py consumes.
+    _build_node_execution_data through the emitted trace event to the
+    DraftNodeExecutionTrace that enterprise_trace.py consumes.
     """
-
-    def test_all_token_and_model_fields_reach_trace_info(self) -> None:
-        """Simulate the full draft trace data flow for an LLM node and
-        assert every token/model field that enterprise_trace._emit_node_execution_trace
-        reads is populated correctly on the resulting DraftNodeExecutionTrace."""
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        execution = _make_llm_execution()
-        node_data = _build_node_execution_data(
-            execution=execution,
-            outputs=None,
-            workflow_execution_id="run-flow",
-        )
-
-        # Simulate what ops_trace_manager.draft_node_execution_trace does:
-        # it calls node_execution_trace(node_execution_data=node_data) which
-        # reads top-level keys from node_data. Verify all expected keys exist.
-        expected_keys = {
-            # Token fields — read by enterprise_trace._emit_node_execution_trace
-            "total_tokens",
-            "total_price",
-            "currency",
-            "prompt_tokens",
-            "completion_tokens",
-            # Model fields — read for span attrs and metric labels
-            "model_provider",
-            "model_name",
-            # Node identity — read for span attrs
-            "node_type",
-            "node_execution_id",
-            "node_id",
-            "title",
-            "status",
-            "error",
-            "elapsed_time",
-            # Workflow context
-            "workflow_id",
-            "workflow_execution_id",
-            "tenant_id",
-            "app_id",
-            # Structure fields
-            "index",
-            "predecessor_node_id",
-            "iteration_id",
-            "iteration_index",
-            "loop_id",
-            "loop_index",
-            "parallel_id",
-            # Tool field
-            "tool_name",
-            # Content fields
-            "node_inputs",
-            "node_outputs",
-            "process_data",
-            # Timestamps
-            "created_at",
-            "finished_at",
-        }
-        assert set(node_data.keys()) == expected_keys
-
-        # Verify token/model values are correct (not None/zero when data exists)
-        assert node_data["total_tokens"] == 80
-        assert node_data["total_price"] == 0.0014
-        assert node_data["currency"] == "USD"
-        assert node_data["prompt_tokens"] == 50
-        assert node_data["completion_tokens"] == 30
-        assert node_data["model_provider"] == "openai"
-        assert node_data["model_name"] == "gpt-4o"
-        assert node_data["node_type"] == "llm"
 
     def test_non_llm_node_has_none_for_model_and_token_breakdown(self) -> None:
         """For non-LLM nodes (e.g. code, IF), model and token breakdown
         should be None, but total_tokens from metadata should still work."""
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
         execution = _make_execution(
             node_type="code",
             process_data_dict={"code": "print('hi')"},
@@ -466,8 +352,6 @@ class TestDraftTraceTokenDataFlow:
     def test_none_process_data_and_none_outputs(self) -> None:
         """Both process_data_dict and outputs_dict are None — exercises
         the `or {}` fallback and isinstance guard together."""
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
         execution = _make_execution(process_data_dict=None, outputs_dict=None)
         result = _build_node_execution_data(execution=execution, outputs=None, workflow_execution_id=None)
 
@@ -476,60 +360,36 @@ class TestDraftTraceTokenDataFlow:
         assert result["prompt_tokens"] is None
         assert result["completion_tokens"] is None
 
-    def test_node_data_feeds_into_draft_node_execution_trace(self) -> None:
-        """Verify the node_data dict can be consumed by
-        ops_trace_manager.draft_node_execution_trace without error and
-        produces a DraftNodeExecutionTrace with correct token/model fields."""
+    def test_node_data_feeds_into_draft_node_execution_trace(
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        """Verify the emitted node data is assembled into a DraftNodeExecutionTrace
+        with correct token/model fields."""
+        pipeline = _TracePipeline()
+        monkeypatch.setattr(telemetry_gateway, "is_enterprise_telemetry_enabled", lambda: True)
+        monkeypatch.setattr(telemetry_gateway, "create_trace_scope_for_app", pipeline.create_scope)
 
-        from enterprise.telemetry.draft_trace import _build_node_execution_data
-
-        execution = _make_llm_execution()
-        node_data = _build_node_execution_data(
-            execution=execution,
+        enqueue_draft_node_execution_trace(
+            execution=_make_llm_execution(),
             outputs=None,
             workflow_execution_id="run-e2e",
+            user_id="user-1",
         )
 
-        # Directly construct DraftNodeExecutionTrace the way
-        # ops_trace_manager.node_execution_trace does (lines 1315-1350),
-        # skipping DB lookups by providing minimal metadata.
-        from core.ops.entities.trace_entity import DraftNodeExecutionTrace
-
-        trace_info = DraftNodeExecutionTrace(
-            workflow_id=node_data.get("workflow_id", ""),
-            workflow_run_id=node_data.get("workflow_execution_id", ""),
-            tenant_id=node_data.get("tenant_id", ""),
-            node_execution_id=node_data.get("node_execution_id", ""),
-            node_id=node_data.get("node_id", ""),
-            node_type=node_data.get("node_type", ""),
-            title=node_data.get("title", ""),
-            status=node_data.get("status", ""),
-            error=node_data.get("error"),
-            elapsed_time=node_data.get("elapsed_time", 0.0),
-            index=node_data.get("index", 0),
-            predecessor_node_id=node_data.get("predecessor_node_id"),
-            total_tokens=node_data.get("total_tokens", 0),
-            total_price=node_data.get("total_price", 0.0),
-            currency=node_data.get("currency"),
-            model_provider=node_data.get("model_provider"),
-            model_name=node_data.get("model_name"),
-            prompt_tokens=node_data.get("prompt_tokens"),
-            completion_tokens=node_data.get("completion_tokens"),
-            tool_name=node_data.get("tool_name"),
-            iteration_id=node_data.get("iteration_id"),
-            iteration_index=node_data.get("iteration_index"),
-            loop_id=node_data.get("loop_id"),
-            loop_index=node_data.get("loop_index"),
-            parallel_id=node_data.get("parallel_id"),
-            node_inputs=node_data.get("node_inputs"),
-            node_outputs=node_data.get("node_outputs"),
-            process_data=node_data.get("process_data"),
-            start_time=node_data.get("created_at"),
-            end_time=node_data.get("finished_at"),
-            metadata={},
-        )
+        (event,) = pipeline.events
+        assert (event.tenant_id, event.app_id, event.user_id) == ("tenant-flow", "app-flow", "user-1")
+        trace_info = TraceRecordRepository(
+            sqlite_session_factory,
+            workflow_runs=WorkflowRepositoryFactory.create_api_workflow_run_repository(sqlite_session_factory),
+            node_executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
+                sqlite_session_factory
+            ),
+            files_url="https://files.example.com",
+            enterprise_details=False,
+        ).assemble(event)
 
         # These are the fields enterprise_trace._emit_node_execution_trace reads
+        assert isinstance(trace_info, DraftNodeExecutionTrace)
         assert trace_info.total_tokens == 80
         assert trace_info.prompt_tokens == 50
         assert trace_info.completion_tokens == 30
@@ -538,3 +398,7 @@ class TestDraftTraceTokenDataFlow:
         assert trace_info.node_type == "llm"
         assert trace_info.total_price == 0.0014
         assert trace_info.currency == "USD"
+        assert trace_info.workflow_run_id == "run-e2e"
+        assert trace_info.node_execution_id == "exec-flow"
+        assert trace_info.start_time == datetime(2024, 1, 1, tzinfo=UTC)
+        assert trace_info.end_time == datetime(2024, 1, 1, 0, 0, 5, tzinfo=UTC)
