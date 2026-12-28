@@ -11,6 +11,8 @@ const isSuccessResult = (data: unknown) =>
 // Model selectors list models by type, with their providers' status.
 const modelTypeLists = 'workspaces.current.models.modelTypes'
 
+const refreshesModelTypeLists = { mutationOptions: { meta: { alsoInvalidate: [modelTypeLists] } } }
+
 // Tool pickers and the tools page list custom and workflow tools from the `tools` catalogs.
 const customToolCatalog = 'workspaces.current.tools.api'
 const workflowToolCatalog = 'workspaces.current.tools.workflow'
@@ -27,15 +29,15 @@ export function workspacePluginPolicies(
   WorkspaceCurrentPolicies,
   'modelProviders' | 'defaultModel' | 'toolProvider' | 'plugin' | 'endpoints'
 > {
-  const refreshMCPLists = (client: QueryClient) =>
-    invalidateQueryKeys(client, [
-      consoleQuery.workspaces.current.toolProviders.get.key(),
-      consoleQuery.workspaces.current.tools.mcp.get.key(),
-    ])
+  const mcpListKeys = () => [
+    consoleQuery.workspaces.current.toolProviders.get.key(),
+    consoleQuery.workspaces.current.tools.mcp.get.key(),
+  ]
+  const refreshMCPLists = (client: QueryClient) => invalidateQueryKeys(client, mcpListKeys())
 
   return {
-    // Switching or re-prioritizing credentials changes the provider summaries and the
-    // per-model-type lists. Both wait for the provider list.
+    // Credentials decide which models are available, so every write to them changes the
+    // per-model-type lists. Switching or re-prioritizing also waits for the provider list.
     modelProviders: {
       byProvider: {
         preferredProviderType: {
@@ -50,6 +52,9 @@ export function workspacePluginPolicies(
           },
         },
         credentials: {
+          post: refreshesModelTypeLists,
+          put: refreshesModelTypeLists,
+          delete: refreshesModelTypeLists,
           switch: {
             post: {
               mutationOptions: {
@@ -63,8 +68,16 @@ export function workspacePluginPolicies(
           },
         },
         models: {
-          enable: { patch: { mutationOptions: { meta: { alsoInvalidate: [modelTypeLists] } } } },
-          disable: { patch: { mutationOptions: { meta: { alsoInvalidate: [modelTypeLists] } } } },
+          post: refreshesModelTypeLists,
+          delete: refreshesModelTypeLists,
+          enable: { patch: refreshesModelTypeLists },
+          disable: { patch: refreshesModelTypeLists },
+          credentials: {
+            post: refreshesModelTypeLists,
+            put: refreshesModelTypeLists,
+            delete: refreshesModelTypeLists,
+            switch: { post: refreshesModelTypeLists },
+          },
         },
       },
     },
@@ -90,10 +103,13 @@ export function workspacePluginPolicies(
     toolProvider: {
       api: {
         add: { post: { mutationOptions: { meta: { alsoInvalidate: [customToolCatalog] } } } },
+        update: { post: { mutationOptions: { meta: { alsoInvalidate: [customToolCatalog] } } } },
+        delete: { post: { mutationOptions: { meta: { alsoInvalidate: [customToolCatalog] } } } },
       },
       workflow: {
         create: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
         update: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
+        delete: { post: { mutationOptions: { meta: { alsoInvalidate: [workflowToolCatalog] } } } },
       },
       // The MCP list opens the created or edited provider by its id, so writes wait for the
       // catalogs that list it. Edits and deletes report a refused write as `result: 'error'`.
@@ -117,14 +133,24 @@ export function workspacePluginPolicies(
           byProviderId: {
             get: {
               mutationOptions: {
-                // Waits for the provider's tools and the MCP provider list it appears in.
+                // Waits for the provider's tools and the lists that show its tools and status.
                 onSuccess: (_data, { params }, _result, { client }) =>
                   invalidateQueryKeys(client, [
                     consoleQuery.workspaces.current.toolProvider.mcp.tools.byProviderId.get.queryKey(
                       { input: { params: { provider_id: params.provider_id } } },
                     ),
-                    consoleQuery.workspaces.current.tools.mcp.get.queryKey(),
+                    ...mcpListKeys(),
                   ]),
+              },
+            },
+          },
+        },
+        auth: {
+          post: {
+            mutationOptions: {
+              // A failed authorization can leave the provider disconnected.
+              onError: (_error, _variables, _result, { client }) => {
+                void refreshMCPLists(client)
               },
             },
           },
@@ -308,8 +334,20 @@ export function workspacePluginPolicies(
         marketplace: {
           post: {
             mutationOptions: {
-              onSuccess: (response, _variables, _result, context) =>
-                recordStartedPluginTask(consoleQuery, context.client, response),
+              onSuccess: (response, _variables, _result, { client }) => {
+                // Queued installs refresh on task completion. Immediate installs have no
+                // completion event; refresh tool discovery alongside the plugin domain.
+                if (response.all_installed)
+                  void invalidateQueryKeys(client, [
+                    consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
+                    consoleQuery.workspaces.current.toolProvider.builtin.byProvider.tools.get.key(),
+                    consoleQuery.workspaces.current.toolProviders.get.key(),
+                    consoleQuery.rag.pipelines.recommendedPlugins.get.queryKey({
+                      input: { query: { type: 'tool' } },
+                    }),
+                  ])
+                return recordStartedPluginTask(consoleQuery, client, response)
+              },
             },
           },
         },

@@ -13,10 +13,15 @@ import { Field, FieldError } from '../../field'
 import { Form } from '../../form'
 import {
   Select,
+  SelectClear,
   SelectContent,
+  SelectEmpty,
+  SelectFilterProvider,
   SelectGroup,
   SelectGroupLabel,
   SelectIcon,
+  SelectInput,
+  SelectInputGroup,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -665,6 +670,179 @@ describe('Select wrappers', () => {
     })
   })
 
+  describe('SelectList padding', () => {
+    it('should keep its padding around custom content in a select that does not filter', async () => {
+      const screen = await renderWithSafeViewport(
+        <Select defaultOpen>
+          <SelectTrigger aria-label="Credential">
+            <SelectValue placeholder="Choose a credential" />
+          </SelectTrigger>
+          <SelectContent>
+            <div>No credentials yet</div>
+          </SelectContent>
+        </Select>,
+      )
+
+      await expect.element(screen.getByText('No credentials yet')).toBeVisible()
+      expect(getComputedStyle(screen.getByRole('listbox').element()).paddingTop).toBe('4px')
+    })
+  })
+
+  describe('filtering', () => {
+    const regionGroups = [
+      { label: 'Americas', regions: ['US East', 'US West', 'Brazil'] },
+      { label: 'Europe', regions: ['Frankfurt', 'Ireland'] },
+    ]
+
+    function FilterableSelect({
+      groups = regionGroups,
+    }: {
+      groups?: { label: string; regions: string[] }[]
+    }) {
+      return (
+        <SelectFilterProvider>
+          <Select defaultOpen>
+            <SelectTrigger aria-label="Region">
+              <SelectValue placeholder="Choose a region" />
+              <SelectIcon />
+            </SelectTrigger>
+            <SelectPortal>
+              <SelectPositioner>
+                <SelectPopup>
+                  <SelectInputGroup>
+                    <SelectInput aria-label="Filter regions" />
+                    <SelectClear data-testid="clear" />
+                  </SelectInputGroup>
+                  <SelectEmpty>No regions match</SelectEmpty>
+                  <SelectList>
+                    {groups.map((group, index) => (
+                      <SelectGroup key={group.label}>
+                        {index > 0 && <SelectSeparator data-testid={`separator-${group.label}`} />}
+                        <SelectGroupLabel>{group.label}</SelectGroupLabel>
+                        {group.regions.map((region) => (
+                          <SelectItem key={region} value={region}>
+                            <SelectItemText>{region}</SelectItemText>
+                            <SelectItemIndicator />
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    ))}
+                  </SelectList>
+                </SelectPopup>
+              </SelectPositioner>
+            </SelectPortal>
+          </Select>
+        </SelectFilterProvider>
+      )
+    }
+
+    it('should keep the input in view while only the list scrolls in a short viewport', async () => {
+      const originalViewport = { height: window.innerHeight, width: window.innerWidth }
+      await page.viewport(800, 260)
+
+      try {
+        const screen = await render(
+          <FilterableSelect
+            groups={[
+              {
+                label: 'Regions',
+                regions: Array.from({ length: 30 }, (_, index) => `Region ${index + 1}`),
+              },
+            ]}
+          />,
+        )
+        const popup = screen.getByRole('dialog')
+        const list = screen.getByRole('listbox')
+        const input = screen.getByRole('searchbox', { name: 'Filter regions' })
+
+        await expect.element(input).toHaveFocus()
+        await userEvent.keyboard('{ArrowDown}'.repeat(30))
+        await expect
+          .element(screen.getByRole('option', { name: 'Region 30' }))
+          .toHaveAttribute('data-highlighted')
+
+        await expect
+          .poll(() => popup.element().scrollHeight <= popup.element().clientHeight)
+          .toBe(true)
+        await expect
+          .poll(() => list.element().scrollHeight > list.element().clientHeight)
+          .toBe(true)
+        await expect
+          .poll(() => {
+            const popupRect = popup.element().getBoundingClientRect()
+            const inputRect = input.element().getBoundingClientRect()
+            return inputRect.top >= popupRect.top && inputRect.bottom <= popupRect.bottom
+          })
+          .toBe(true)
+      } finally {
+        await page.viewport(originalViewport.width, originalViewport.height)
+      }
+    })
+
+    it('should hide the separator of the first remaining group', async () => {
+      const screen = await renderWithSafeViewport(<FilterableSelect />)
+      const separator = screen.getByTestId('separator-Europe')
+
+      await expect.element(separator).toBeVisible()
+
+      await userEvent.fill(screen.getByRole('searchbox', { name: 'Filter regions' }), 'fra')
+
+      await expect.element(screen.getByRole('option', { name: 'Frankfurt' })).toBeVisible()
+      await expect.element(screen.getByRole('option', { name: 'US East' })).not.toBeInTheDocument()
+      await expect.element(separator).not.toBeVisible()
+    })
+
+    it('should clear the query from the clear control and keep focus in the input', async () => {
+      const screen = await renderWithSafeViewport(<FilterableSelect />)
+      const input = screen.getByRole('searchbox', { name: 'Filter regions' })
+
+      await userEvent.fill(input, 'fra')
+      await expect.element(screen.getByRole('option', { name: 'US East' })).not.toBeInTheDocument()
+
+      await userEvent.click(screen.getByTestId('clear'))
+
+      await expect.element(input).toHaveValue('')
+      await expect.element(input).toHaveFocus()
+      await expect.element(screen.getByRole('option', { name: 'US East' })).toBeVisible()
+    })
+
+    it('should hand the focus ring from the input to the list and select with Enter', async () => {
+      const screen = await renderWithSafeViewport(<FilterableSelect />)
+      const trigger = screen.getByRole('combobox', { name: 'Region' })
+      const input = screen.getByRole('searchbox', { name: 'Filter regions' })
+      const hasRing = () =>
+        getComputedStyle(input.element().parentElement!).outlineStyle === 'solid'
+
+      await expect.element(input).toHaveFocus()
+      await expect.poll(hasRing).toBe(true)
+
+      await userEvent.keyboard('ire{ArrowDown}')
+
+      await expect
+        .element(screen.getByRole('option', { name: 'Ireland' }))
+        .toHaveAttribute('data-highlighted')
+      await expect.element(input).toHaveFocus()
+      await expect.poll(hasRing).toBe(false)
+
+      await userEvent.keyboard('{Enter}')
+
+      await expect.element(trigger).toHaveTextContent('Ireland')
+      await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
+    })
+
+    it('should leave no list gap below the empty state when nothing matches', async () => {
+      const screen = await renderWithSafeViewport(<FilterableSelect />)
+      const list = screen.getByRole('listbox')
+
+      await expect.poll(() => list.element().getBoundingClientRect().height).toBeGreaterThan(0)
+
+      await userEvent.fill(screen.getByRole('searchbox', { name: 'Filter regions' }), 'mars')
+
+      await expect.element(screen.getByText('No regions match')).toBeVisible()
+      await expect.poll(() => list.element().getBoundingClientRect().height).toBe(0)
+    })
+  })
+
   describe('accessibility', () => {
     it('has no axe violations with the select popup open across light and dark themes', async () => {
       await expectA11yThemes({
@@ -735,6 +913,51 @@ describe('Select wrappers', () => {
             </Select>
           </div>
         ),
+      })
+    })
+
+    it('has no axe violations for a filterable select across light and dark themes', async () => {
+      await expectA11yThemes({
+        render: () => (
+          <div className="w-64">
+            <SelectFilterProvider>
+              <Select defaultValue="gpt-5">
+                <SelectLabel>Model</SelectLabel>
+                <SelectTrigger>
+                  <SelectValue placeholder="Choose a model" />
+                  <SelectIcon />
+                </SelectTrigger>
+                <SelectPortal>
+                  <SelectPositioner>
+                    <SelectPopup data-testid="select-filter-a11y-popup">
+                      <SelectInputGroup>
+                        <SelectInput aria-label="Filter models" placeholder="e.g. GPT-5" />
+                        <SelectClear />
+                      </SelectInputGroup>
+                      <SelectEmpty>No models match</SelectEmpty>
+                      <SelectList>
+                        <SelectItem value="gpt-5">
+                          <SelectItemText>GPT-5</SelectItemText>
+                          <SelectItemIndicator />
+                        </SelectItem>
+                        <SelectItem value="claude-opus">
+                          <SelectItemText>Claude Opus</SelectItemText>
+                          <SelectItemIndicator />
+                        </SelectItem>
+                      </SelectList>
+                    </SelectPopup>
+                  </SelectPositioner>
+                </SelectPortal>
+              </Select>
+            </SelectFilterProvider>
+          </div>
+        ),
+        play: async ({ screen }) => {
+          await screen.getByRole('combobox', { name: 'Model' }).click()
+          const popup = screen.getByTestId('select-filter-a11y-popup')
+          await expect.element(popup).toBeVisible()
+          await expect.poll(() => Number(getComputedStyle(popup.element()).opacity)).toBe(1)
+        },
       })
     })
   })

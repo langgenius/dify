@@ -10,10 +10,10 @@ const samplePart: ApiPartView = {
   props: [
     {
       name: 'size',
-      type: "'small' | 'medium'",
-      typeTokens: [{ text: "'small' | 'medium'", color: 'string' }],
-      default: "'medium'",
-      defaultTokens: [{ text: "'medium'", color: 'string' }],
+      type: "'sm' | 'md'",
+      typeTokens: [{ text: "'sm' | 'md'", color: 'string' }],
+      default: "'md'",
+      defaultTokens: [{ text: "'md'", color: 'string' }],
       description: [[{ type: 'text', value: 'The button size.' }]],
       required: false,
       deprecated: false,
@@ -33,7 +33,7 @@ describe('asMarkdown() on docs MDX components', () => {
     const markdown = await renderToMarkdown(element)
     expect(markdown).toContain('### Button')
     expect(markdown).toContain('`size?`')
-    expect(markdown).toContain("`'medium'`")
+    expect(markdown).toContain("`'md'`")
     expect(await renderToMarkdown(element, { target: 'search' })).toBe('')
   })
 

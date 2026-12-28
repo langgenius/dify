@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TagResponse } from '@dify/contracts/api/console/tags/types.gen'
 import { MutationObserver, QueryObserver } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'

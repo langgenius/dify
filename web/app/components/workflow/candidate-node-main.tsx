@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { Node } from './types'
 import { produce } from 'immer'
-import { memo, useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { useReactFlow, useViewport } from 'reactflow'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { CUSTOM_NODE } from './constants'
@@ -17,7 +17,7 @@ import CustomNoteNode from './note-node'
 import { CUSTOM_NOTE_NODE } from './note-node/constants'
 import { useStore, useWorkflowStore } from './store/workflow'
 import { BlockEnum } from './types'
-import { getIterationStartNode, getLoopStartNode } from './utils/node'
+import { getIterationStartNode, getLoopStartNode } from './utils/node-start'
 
 type Props = {
   candidateNode: Node
@@ -150,4 +150,4 @@ const CandidateNodeMain = ({ candidateNode }: Props) => {
   )
 }
 
-export default memo(CandidateNodeMain)
+export default CandidateNodeMain

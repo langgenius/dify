@@ -176,7 +176,7 @@ function CalendarPanel({
         choosingMonth ? (
           <React.Fragment>
             <Button
-              size="small"
+              size="sm"
               variant="secondary"
               className="flex-1"
               onKeyDown={handleEscape}
@@ -185,7 +185,7 @@ function CalendarPanel({
               {labels.cancel}
             </Button>
             <Button
-              size="small"
+              size="sm"
               variant="primary"
               className="flex-1"
               disabled={unavailable}

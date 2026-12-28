@@ -1,7 +1,7 @@
 import type { SchemaRoot } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Spinner } from '@langgenius/dify-ui/spinner'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getValidationErrorMessage, validateSchemaAgainstDraft7 } from '../../../utils'
 import CodeEditor from '../code-editor'
@@ -25,24 +25,20 @@ const GeneratedResult = ({
   onApply,
 }: GeneratedResultProps) => {
   const { t } = useTranslation(['common', 'workflowModels'])
-  const [parseError, setParseError] = useState<Error | null>(null)
   const [validationError, setValidationError] = useState<string>('')
 
-  const formatJSON = (json: SchemaRoot) => {
+  const { jsonSchema, parseError } = useMemo(() => {
     try {
-      const schema = JSON.stringify(json, null, 2)
-      setParseError(null)
-      return schema
-    } catch (e) {
-      if (e instanceof Error) setParseError(e)
-      else setParseError(new Error('Invalid JSON'))
-      return ''
+      return { jsonSchema: JSON.stringify(schema, null, 2), parseError: null }
+    } catch (error) {
+      return {
+        jsonSchema: '',
+        parseError: error instanceof Error ? error : new Error('Invalid JSON'),
+      }
     }
-  }
+  }, [schema])
 
-  const jsonSchema = useMemo(() => formatJSON(schema), [schema])
-
-  const handleApply = useCallback(() => {
+  const handleApply = () => {
     const validationErrors = validateSchemaAgainstDraft7(schema)
     if (validationErrors.length > 0) {
       setValidationError(getValidationErrorMessage(validationErrors))
@@ -50,7 +46,7 @@ const GeneratedResult = ({
     }
     onApply()
     setValidationError('')
-  }, [schema, onApply])
+  }
 
   return (
     <div className="flex w-120 flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-2xl shadow-shadow-shadow-9">
@@ -84,7 +80,7 @@ const GeneratedResult = ({
           <div className="px-4 py-2">
             <CodeEditor
               className="rounded-lg"
-              editorWrapperClassName="h-[424px]"
+              editorWrapperClassName="h-106"
               value={jsonSchema}
               readOnly
               showFormatButton={false}
@@ -116,4 +112,4 @@ const GeneratedResult = ({
   )
 }
 
-export default memo(GeneratedResult)
+export default GeneratedResult

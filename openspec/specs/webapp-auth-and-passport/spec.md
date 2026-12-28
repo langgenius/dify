@@ -27,28 +27,11 @@ Creating an app SHALL provision a site with a unique 16-character access code, t
 
 Toggling a published app's Web App service flag SHALL immediately make the published Web App accessible or unavailable to visitors without modifying orchestration configuration or losing published state.
 
-#### Executable Scenario
+#### Scenario: Disabling and restoring a published Web App toggles visitor availability
 
-```gherkin
-@apps @authenticated @core
-Feature: Manage Web App service
-
-  Scenario: Disable and restore a published workflow Web App
-    Given I am signed in as the default E2E admin
-    And a new runnable workflow app has been published
-    When I navigate to the app access point page
-    Then the Web App should be in service
-    When an anonymous visitor opens the Web App
-    Then the published workflow Web App should be accessible
-    When I disable the Web App
-    Then the Web App should be disabled
-    When the anonymous visitor reloads the Web App
-    Then the published workflow Web App should be unavailable
-    When I enable the Web App
-    Then the Web App should be in service
-    When the anonymous visitor reloads the Web App
-    Then the published workflow Web App should be accessible
-```
+- **GIVEN** a published workflow app whose Web App service is enabled
+- **WHEN** an authorized operator disables the Web App service and later re-enables it
+- **THEN** visitors find the published Web App unavailable while disabled and accessible again once re-enabled without modifying orchestration or published state
 
 ### Requirement: Resolve Web App access modes and enforce user permissions
 
@@ -66,6 +49,12 @@ When Web App auth is disabled, omitting an app reference SHALL return `public`, 
 - **GIVEN** Web App authentication is enabled and an app's access mode is `private`
 - **WHEN** a caller queries permission without an internal authenticated Passport or for an unpermitted user
 - **THEN** an unauthenticated caller is rejected as requiring Web App authentication and an unpermitted user receives `result: false`
+
+#### Scenario: EE - Invalid access policy responses cannot grant access
+
+- **GIVEN** a Web App requires Enterprise access checks
+- **WHEN** the access mode is unknown, a required permission decision is missing or non-boolean, or the SSO update time is invalid or lacks a time zone
+- **THEN** access remains blocked and the caller learns that access verification is unavailable without receiving internal diagnostics
 
 ### Requirement: Issue standard and Enterprise Web App Passports
 
@@ -98,6 +87,13 @@ Account (`end_user`) Passport issuance (forbidden if disabled) SHALL require an 
 - **GIVEN** an Account-enabled deployment with Web App authentication enabled and an `sso_verified` app
 - **WHEN** an Account requests an `end_user` Passport on the `sso_verified` app
 - **THEN** the request is rejected as requiring external login
+
+#### Scenario: EE - Account Passport requires an explicit decision for restricted apps
+
+- **GIVEN** an Account requests a Passport for a restricted app
+- **WHEN** the app requires internal login
+- **THEN** issuance requires explicit permission for that Account and app
+- **AND** a missing or invalid access policy prevents issuance without exposing diagnostic details
 
 ### Requirement: Authenticate Web App users and report login status
 
