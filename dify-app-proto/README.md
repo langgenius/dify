@@ -146,7 +146,7 @@ segment-local and does not survive a Celery process change or resume.
 
 - **Resume.** Remote `ResumeRun` and `LoadResumeContext` must use the same
   `pause_id` returned by `PauseRun`, including on retries. A missing ID
-  returns `INVALID_ARGUMENT`. `LoadResumeContext` must atomically claim
+  returns `INVALID_ARGUMENT`. A remote resume must atomically claim
   the current pause at most once. Return `FAILED_PRECONDITION` for stale
   or claimed pauses, runs outside `PAUSED`, or pending stop requests.
 - **Graph.** Resume with the run's original graph, including for inline DSL.

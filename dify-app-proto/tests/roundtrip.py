@@ -26,7 +26,11 @@ class Endpoint(application.ApplicationServiceServicer):
 
 class PauseHost(runtime.PauseServiceServicer):
     def __init__(self):
-        self.pending = rt.LoadResumeRequest(run_id="example", pause_id="pause-2")
+        self.pending = rt.LoadResumeRequest(
+            run_id="example",
+            identity=rt.RunIdentity(attempt_id="attempt-1"),
+            pause_id="pause-2",
+        )
 
     def LoadResumeContext(self, request, context):
         if not request.pause_id:
@@ -34,7 +38,10 @@ class PauseHost(runtime.PauseServiceServicer):
         if request != self.pending:
             context.abort(grpc.StatusCode.FAILED_PRECONDITION, "stale pause")
         self.pending = None
-        return rt.ResumeContext(checkpoint=b"saved-graph")
+        return rt.ResumeContext(
+            pause_id=request.pause_id, identity=rt.RunIdentity(attempt_id="attempt-2"),
+            checkpoint=b"saved-state", revision_bundle=b"saved-graph",
+        )
 
 
 class Host(runtime.ToolAndComputeServiceServicer):
@@ -73,17 +80,23 @@ with ThreadPoolExecutor(max_workers=2) as pool:
                 ("pause-2", None),
                 ("pause-2", grpc.StatusCode.FAILED_PRECONDITION),
             ):
-                resume = app.ResumeRunRequest(run_id="example", pause_id=pause_id)
+                resume = app.ResumeRunRequest(
+                    run_id="example", pause_id=pause_id, attempt_id="attempt-1"
+                )
                 decoded = app.ResumeRunRequest.FromString(resume.SerializeToString())
                 claim = rt.LoadResumeRequest(
-                    run_id=decoded.run_id, pause_id=decoded.pause_id
+                    run_id=decoded.run_id,
+                    identity=rt.RunIdentity(attempt_id=decoded.attempt_id),
+                    pause_id=decoded.pause_id,
                 )
                 try:
                     saved = pause.LoadResumeContext(claim, timeout=5)
                 except grpc.RpcError as exc:
                     assert exc.code() == error
                 else:
-                    assert error is None and saved.checkpoint == b"saved-graph"
+                    assert error is None and saved.pause_id == pause_id
+                    assert saved.identity.attempt_id == "attempt-2"
+                    assert saved.revision_bundle == b"saved-graph"
             upload = runtime.ToolAndComputeServiceStub(channel).WriteToolFileStream
             chunks = [
                 rt.WriteToolFileChunk(header=rt.ToolFileHeader(name="sample")),
