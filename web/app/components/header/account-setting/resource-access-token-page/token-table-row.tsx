@@ -1,12 +1,9 @@
-'use client'
-
 import type { ResourceAccessTokenRowResponse } from '@dify/contracts/api/console/resource-access-tokens/types.gen'
 import type { TFunction } from 'i18next'
 import type { TokenTableRow } from './types'
 import { AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 
@@ -56,11 +53,8 @@ export default function ResourceAccessTokenRow({
   const { formatTime } = useTimestamp()
   const relationId = row.relations[0]?.relation_id
   // The Root's render function subscribes to the active trigger's payload by identity.
-  const deleteParams = useMemo(
-    () =>
-      relationId === undefined ? undefined : { token_id: row.tokenId, relation_id: relationId },
-    [row.tokenId, relationId],
-  )
+  const deleteParams =
+    relationId === undefined ? undefined : { token_id: row.tokenId, relation_id: relationId }
   const resourceSummary = getResourceSummary(row.relations, t)
 
   if (!deleteParams) return null

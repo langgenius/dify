@@ -66,7 +66,7 @@ export const jsxA11yRules = {
   'jsx-a11y/no-noninteractive-tabindex': [
     'error',
     {
-      roles: ['tabpanel'],
+      roles: ['tabpanel', 'separator'],
       allowExpressionValues: true,
     },
   ],

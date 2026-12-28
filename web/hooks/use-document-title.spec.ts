@@ -1,4 +1,4 @@
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import useDocumentTitle from './use-document-title'
 
 describe('useDocumentTitle', () => {

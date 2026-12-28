@@ -8,7 +8,7 @@ import type {
 import { cn } from '@langgenius/dify-ui/cn'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MetadataFilteringVariableType } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import MetadataIcon from '../metadata-icon'
@@ -59,9 +59,9 @@ const ConditionItem = ({
     return true
   }, [disabled])
 
-  const doRemoveCondition = useCallback(() => {
+  const doRemoveCondition = () => {
     if (!disabled) onRemoveCondition?.(condition.id)
-  }, [onRemoveCondition, condition.id, disabled])
+  }
 
   const currentMetadata = useMemo(() => {
     if (condition.metadata_id) {
@@ -77,19 +77,16 @@ const ConditionItem = ({
     return metadataList.find((metadata) => metadata.name === condition.name)
   }, [metadataList, condition.metadata_id, condition.name])
 
-  const handleConditionOperatorChange = useCallback(
-    (operator: ComparisonOperator) => {
-      if (disabled) return
-      onUpdateCondition?.(condition.id, {
-        ...condition,
-        value: comparisonOperatorNotRequireValue(condition.comparison_operator)
-          ? undefined
-          : condition.value,
-        comparison_operator: operator,
-      })
-    },
-    [onUpdateCondition, condition, disabled],
-  )
+  const handleConditionOperatorChange = (operator: ComparisonOperator) => {
+    if (disabled) return
+    onUpdateCondition?.(condition.id, {
+      ...condition,
+      value: comparisonOperatorNotRequireValue(condition.comparison_operator)
+        ? undefined
+        : condition.value,
+      comparison_operator: operator,
+    })
+  }
 
   const valueAndValueMethod = useMemo(() => {
     if (
@@ -121,22 +118,16 @@ const ConditionItem = ({
   }, [currentMetadata, condition.value, isCommonVariable])
   const [localValueMethod, setLocalValueMethod] = useState(valueAndValueMethod.valueMethod)
 
-  const handleValueMethodChange = useCallback(
-    (v: string) => {
-      if (disabled) return
-      setLocalValueMethod(v)
-      onUpdateCondition?.(condition.id, { ...condition, value: undefined })
-    },
-    [condition, onUpdateCondition, disabled],
-  )
+  const handleValueMethodChange = (v: string) => {
+    if (disabled) return
+    setLocalValueMethod(v)
+    onUpdateCondition?.(condition.id, { ...condition, value: undefined })
+  }
 
-  const handleValueChange = useCallback(
-    (v: any) => {
-      if (disabled) return
-      onUpdateCondition?.(condition.id, { ...condition, value: v })
-    },
-    [condition, onUpdateCondition, disabled],
-  )
+  const handleValueChange = (v: any) => {
+    if (disabled) return
+    onUpdateCondition?.(condition.id, { ...condition, value: v })
+  }
 
   return (
     <Fieldset disabled={disabled} className={cn('mb-1 flex last-of-type:mb-0', className)}>

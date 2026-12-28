@@ -31,6 +31,8 @@ export const createNuqsTestWrapper = (options: NuqsTestOptions = {}) => {
       searchParams={searchParams}
       onUrlUpdate={urlUpdateSpy}
       hasMemory={hasMemory}
+      // Like the production router adapter, retain pending URL updates until React catches up.
+      autoResetQueueOnUpdate={!hasMemory}
     >
       {children}
     </NuqsTestingAdapter>

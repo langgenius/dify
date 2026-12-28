@@ -345,3 +345,9 @@ def test_historical_paragraph_alias_preserves_both_default_sources(input_type: s
     assert converted.node_data.model_dump(mode="json")["inputs"] == [
         {"type": "paragraph", "output_variable_name": "reason", "default": default}
     ]
+
+
+def test_legacy_migration_transport_json_schema_matches_full_v1_node_data() -> None:
+    from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
+
+    assert migration_boundary.LegacyHITLv1NodeData.model_json_schema() == HumanInputNodeDataFull.model_json_schema()

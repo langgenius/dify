@@ -103,25 +103,48 @@ type ModuleFile = {
   source: string
 }
 
-function readModuleGraph(entry: string): ModuleFile[] {
+type ReadModuleGraphOptions = {
+  includePublicEntries?: boolean
+  publicEntries?: ReadonlySet<string>
+}
+
+function comparePaths(a: string, b: string) {
+  if (a < b) return -1
+  if (a > b) return 1
+  return 0
+}
+
+function getEntryFiles(): ReadonlySet<string> {
   exportTargets ??= readExportTargets()
   entryFiles ??= new Set(exportTargets.values())
-  const entries = entryFiles
+  return entryFiles
+}
+
+function readModuleGraph(entry: string, options: ReadModuleGraphOptions = {}): ModuleFile[] {
+  const { includePublicEntries = false, publicEntries } = options
+  const entries = includePublicEntries ? undefined : (publicEntries ?? getEntryFiles())
   const files: ModuleFile[] = []
   const seen = new Set<string>()
-  const queue = [entry]
+  const queue = [path.resolve(entry)]
   for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
     if (seen.has(file)) continue
     seen.add(file)
     const source = fs.readFileSync(file, 'utf8')
     files.push({ file, source })
-    for (const [, specifier = ''] of source.matchAll(/(?:from|import)\s*'(\.{1,2}\/[^']+)'/g)) {
+    for (const [, specifier = ''] of source.matchAll(
+      /(?:from|import)\s*['"](\.{1,2}(?:\/[^'"]*)?)['"]/g,
+    )) {
       const resolved = resolveRelative(file, specifier)
-      if (resolved && !entries.has(resolved) && !/\.(?:spec|test)\.tsx?$/.test(resolved))
+      if (
+        resolved &&
+        !seen.has(resolved) &&
+        (includePublicEntries || !entries?.has(resolved)) &&
+        !/\.(?:spec|test)\.tsx?$/.test(resolved)
+      )
         queue.push(resolved)
     }
   }
-  return files
+  return files.sort((a, b) => comparePaths(a.file, b.file))
 }
 
 let publicNames: ReadonlySet<string> | undefined

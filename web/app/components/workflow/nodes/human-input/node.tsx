@@ -1,6 +1,5 @@
 import type { HumanInputNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { OldVersionLabel } from './old-version-label'
 import HumanInputNodeBranches from './shared/node-branches'
@@ -57,4 +56,4 @@ const Node = (props: NodeProps<HumanInputNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps } from 'react'
 import type { DistributiveOmit } from '@/types/distributive'
 import { Badge } from '@langgenius/dify-ui/badge'

@@ -1,6 +1,6 @@
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import { DirectionProvider } from '@langgenius/dify-ui/direction-provider'
-import { render } from 'vitest-browser-react'
+import { render } from '@/test/render-with-router'
 import HomeTrending from '../home-trending'
 
 const createBlogBanner = (id: string, title: string, sort: number): PluginBanner => ({

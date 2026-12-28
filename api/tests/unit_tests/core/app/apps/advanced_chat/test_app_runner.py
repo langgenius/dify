@@ -14,7 +14,7 @@ from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat import app_runner as app_runner_module
 from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
-from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueStopEvent
+from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueStopEvent, QueueTextChunkEvent
 from core.moderation.base import ModerationError
 from factories import variable_factory
 from graphon.variables import SegmentType, VariableBase
@@ -267,15 +267,40 @@ class TestAppRunnerInputModerationCases:
         return runner
 
     @staticmethod
-    def test_handle_input_moderation_stops_on_moderation_error(build_runner: AdvancedChatAppRunner) -> None:
+    def test_run_replies_and_stops_when_input_is_moderated(build_runner: AdvancedChatAppRunner) -> None:
+        runner = build_runner
+        published: list[object] = []
+
+        with (
+            _patch_common_run_deps(runner),
+            patch.object(runner, "moderation_for_inputs", side_effect=ModerationError("blocked")),
+            patch.object(runner, "_publish_event", side_effect=published.append),
+            patch.object(runner, "_init_graph") as mock_init_graph,
+            patch.object(runner, "handle_annotation_reply") as mock_anno,
+        ):
+            assert runner.prepare() is None
+
+            mock_anno.assert_not_called()
+            mock_init_graph.assert_not_called()
+
+        assert published == [
+            QueueTextChunkEvent(text="blocked"),
+            QueueStopEvent(stopped_by=QueueStopEvent.StopBy.INPUT_MODERATION),
+        ]
+        assert runner.application_generate_entity.inputs == {"q": "raw"}
+        assert runner.application_generate_entity.query == "raw-query"
+
+    @staticmethod
+    def test_blocked_input_moderation_returns_the_original_inputs_and_query(
+        build_runner: AdvancedChatAppRunner,
+    ) -> None:
         runner = build_runner
 
-        # moderation_for_inputs raises ModerationError -> should stop and emit stop event
         with (
             patch.object(runner, "moderation_for_inputs", side_effect=ModerationError("blocked")),
-            patch.object(runner, "_complete_with_stream_output") as mock_complete,
+            patch.object(runner, "_publish_event"),
         ):
-            stop, new_inputs, new_query = runner.handle_input_moderation(
+            result = runner.handle_input_moderation(
                 app_record=runner._app,
                 app_generate_entity=runner.application_generate_entity,
                 inputs={"k": "v"},
@@ -283,14 +308,7 @@ class TestAppRunnerInputModerationCases:
                 message_id="mid",
             )
 
-            assert stop is True
-            # inputs/query should be unchanged on error path
-            assert new_inputs == {"k": "v"}
-            assert new_query == "hello"
-            # ensure stopped_by reason is INPUT_MODERATION
-            assert mock_complete.called
-            args, kwargs = mock_complete.call_args
-            assert kwargs.get("stopped_by") == QueueStopEvent.StopBy.INPUT_MODERATION
+        assert result == (True, {"k": "v"}, "hello")
 
     @staticmethod
     def test_run_applies_overridden_inputs_and_query_from_moderation(build_runner: AdvancedChatAppRunner) -> None:
@@ -328,37 +346,9 @@ class TestAppRunnerInputModerationCases:
             assert mock_init_graph.call_args.kwargs["call_depth"] == 5
 
     @staticmethod
-    def test_run_returns_early_when_direct_output_via_handle_input_moderation(
-        build_runner: AdvancedChatAppRunner,
-    ) -> None:
-        runner = build_runner
-
-        with (
-            _patch_common_run_deps(runner),
-            # Simulate handle_input_moderation signalling to stop
-            patch.object(
-                runner,
-                "handle_input_moderation",
-                return_value=(
-                    True,
-                    runner.application_generate_entity.inputs,
-                    runner.application_generate_entity.query,
-                ),
-            ) as mock_handle,
-            patch.object(runner, "_init_graph") as mock_init_graph,
-            patch.object(runner, "handle_annotation_reply") as mock_anno,
-        ):
-            runner.prepare()
-
-            mock_handle.assert_called_once()
-            # Ensure no further steps executed
-            mock_anno.assert_not_called()
-            mock_init_graph.assert_not_called()
-
-    @staticmethod
     def test_run_publishes_annotation_after_commit(build_runner: AdvancedChatAppRunner, sqlite_engine: Engine) -> None:
         runner = build_runner
-        events: list[str] = []
+        events: list[object] = []
 
         def record_commit(session: Session) -> None:
             if session.get_bind() is sqlite_engine:
@@ -372,10 +362,6 @@ class TestAppRunnerInputModerationCases:
             account_id=str(uuid4()),
         )
 
-        def publish(event: object) -> None:
-            if isinstance(event, QueueAnnotationReplyEvent):
-                events.append("publish")
-
         with (
             _patch_common_run_deps(runner),
             patch.object(
@@ -388,13 +374,17 @@ class TestAppRunnerInputModerationCases:
                 ),
             ),
             patch.object(runner, "handle_annotation_reply", return_value=annotation_reply),
-            patch.object(runner, "_publish_event", side_effect=publish),
-            patch.object(runner, "_complete_with_stream_output"),
+            patch.object(runner, "_publish_event", side_effect=events.append),
         ):
-            runner.prepare()
+            assert runner.prepare() is None
         event.remove(Session, "after_commit", record_commit)
 
-        assert events == ["commit", "publish"]
+        assert events == [
+            "commit",
+            QueueAnnotationReplyEvent(message_annotation_id=annotation_reply.id),
+            QueueTextChunkEvent(text="annotated answer"),
+            QueueStopEvent(stopped_by=QueueStopEvent.StopBy.ANNOTATION_REPLY),
+        ]
 
     @staticmethod
     def test_run_closes_scoped_session_before_workflow_run(

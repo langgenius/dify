@@ -1,0 +1,225 @@
+.picker {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23155eef' stroke='white' stroke-width='2'/%3E%3Crect x='13' y='7' width='6' height='12' rx='3' fill='white'/%3E%3Cpath d='M10 15a6 6 0 0 0 12 0M16 21v4m-3 0h6' stroke='white' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3C/svg%3E")
+      16 16,
+    crosshair;
+}
+
+.surface {
+  container-type: size;
+  --anchor-x: clamp(24px, var(--point-x), 100cqw - 24px);
+  --anchor-y: clamp(28px, var(--point-y), 100cqh - 28px);
+}
+
+.composer {
+  /* Percentages track the panel's live size; container units track the canvas. */
+  --pivot-x: clamp(100% + var(--anchor-x) - 100cqw + 12px, 50%, var(--anchor-x) - 12px);
+  --pivot-y: clamp(100% + var(--anchor-y) - 100cqh + 12px, 50%, var(--anchor-y) - 12px);
+  left: var(--anchor-x);
+  top: var(--anchor-y);
+  max-width: calc(100% - 24px);
+  max-height: min(75%, 100% - 24px);
+  translate: calc(-1 * var(--pivot-x)) calc(-1 * var(--pivot-y));
+  transform-origin: var(--pivot-x) var(--pivot-y);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms;
+}
+
+@starting-style {
+  .composer {
+    transform: scale(0.12);
+    opacity: 0;
+  }
+}
+
+.signal {
+  position: absolute;
+  left: clamp(116px, var(--point-x), 100% - 116px);
+  top: var(--anchor-y);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  translate: -50% -50%;
+  transition: left 260ms ease-out;
+  color: var(--color-text-accent);
+}
+
+.signal[data-loading] {
+  left: var(--anchor-x);
+}
+
+.activity {
+  position: absolute;
+  left: clamp(124px, var(--anchor-x), 100cqw - 124px);
+  /* Flip above the cancel button when the chosen point is near the bottom edge. */
+  top: calc(var(--anchor-y) + 54px - min(108px, round(down, var(--anchor-y) + 84px, 100cqh)));
+  translate: -50% -50%;
+  white-space: nowrap;
+}
+
+.toolPulse {
+  position: absolute;
+  left: var(--anchor-x);
+  top: var(--anchor-y);
+  translate: -50% -50%;
+  pointer-events: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid var(--color-text-accent);
+  opacity: 0;
+  animation: tool-pulse 540ms ease-out;
+}
+
+@keyframes tool-pulse {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(1.65);
+  }
+}
+
+.signal[data-inline] {
+  position: relative;
+  left: auto;
+  top: auto;
+  width: 100%;
+  translate: none;
+}
+
+.signal[data-inline] .capsule {
+  width: 100%;
+  height: 32px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.capsule {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 224px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--color-components-panel-bg);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, currentColor 24%, transparent),
+    0 6px 28px color-mix(in srgb, currentColor 22%, transparent);
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: expand 220ms ease-out;
+}
+
+.spectrum {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition:
+    opacity 100ms,
+    transform 220ms;
+}
+
+.spectrum canvas {
+  background: radial-gradient(circle, currentColor 1px, transparent 1.6px) center / 5px 4px repeat-x;
+}
+
+.signal[data-loading] .capsule {
+  overflow: visible;
+  width: 48px;
+  animation: none;
+}
+
+.signal[data-loading] .spectrum {
+  opacity: 0;
+  transform: scaleX(0.1);
+}
+
+.spinner {
+  position: absolute;
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  animation: appear 180ms 90ms both;
+}
+
+.spinner::after {
+  content: '';
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  border: 2px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+  border-radius: 50%;
+  animation: spin 900ms linear infinite;
+}
+
+.ripple,
+.ripple::after {
+  position: absolute;
+  width: 224px;
+  height: 224px;
+}
+
+.ripple::before,
+.ripple::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, currentColor 1.3px, transparent 1.8px) center / 10px 10px;
+  mask-image: radial-gradient(circle, transparent 32%, black 50%, transparent 70%);
+  animation: ripple 2s ease-out infinite;
+}
+
+.ripple::after {
+  animation-delay: -1s;
+}
+@keyframes expand {
+  from {
+    width: 32px;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes ripple {
+  0% {
+    transform: scale(0.28);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer,
+  .toolPulse,
+  .signal,
+  .capsule,
+  .spinner,
+  .spinner::after,
+  .ripple::before,
+  .ripple::after,
+  .spectrum {
+    animation: none;
+    transition: none;
+  }
+  .ripple {
+    opacity: 0.25;
+  }
+}

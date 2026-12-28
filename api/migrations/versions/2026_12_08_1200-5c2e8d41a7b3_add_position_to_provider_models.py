@@ -1,7 +1,7 @@
 """Add position to provider_models for workspace-defined custom model order.
 
 Revision ID: 5c2e8d41a7b3
-Revises: 3cf8b601ae72
+Revises: 2c85aed4013a
 Create Date: 2026-12-08 12:00:00
 
 """
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "5c2e8d41a7b3"
-down_revision = "3cf8b601ae72"
+down_revision = "2c85aed4013a"
 branch_labels = None
 depends_on = None
 

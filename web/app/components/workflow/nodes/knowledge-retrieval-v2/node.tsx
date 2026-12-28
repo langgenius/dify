@@ -1,6 +1,5 @@
 import type { KnowledgeRetrievalV2NodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const Node = ({ data }: NodeProps<KnowledgeRetrievalV2NodeType>) => {
@@ -35,4 +34,4 @@ const Node = ({ data }: NodeProps<KnowledgeRetrievalV2NodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node
