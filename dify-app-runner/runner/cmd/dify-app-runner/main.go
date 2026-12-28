@@ -42,8 +42,9 @@ func main() {
 		Use:   "version",
 		Short: "Print the runner version",
 		Args:  cobra.NoArgs,
-		Run: func(cmd *cobra.Command, _ []string) {
-			fmt.Fprintln(cmd.OutOrStdout(), root.Name(), root.Version)
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), root.Name(), root.Version)
+			return err
 		},
 	})
 	if err := root.Execute(); err != nil {

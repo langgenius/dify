@@ -47,17 +47,17 @@ func TestResumeFrameAndAdmission(t *testing.T) {
 	var accepted *app.RunStatusResponse
 	job := Job{RunID: "run", Frame: frame, Accept: func(info *app.RunStatusResponse) { accepted = info }}
 	conn.send(t, frameReject, &app.StreamError{Status: proto.Int32(int32(codes.Aborted))})
-	if err := readAdmission(&conn, job); status.Code(err) != codes.Aborted || accepted != nil {
+	if err := readAdmission(&conn, &job); status.Code(err) != codes.Aborted || accepted != nil {
 		t.Fatal(err, accepted)
 	}
 	for _, seq := range []uint64{0, 1 << 63} {
 		conn.send(t, frameAccepted, &app.RunStatusResponse{RunId: "run", LastSeq: seq})
-		if err := readAdmission(&conn, job); err == nil || accepted != nil {
+		if err := readAdmission(&conn, &job); err == nil || accepted != nil {
 			t.Fatal("invalid cursor accepted", seq)
 		}
 	}
 	conn.send(t, frameAccepted, &app.RunStatusResponse{RunId: "run", LastSeq: 42})
-	if err := readAdmission(&conn, job); err != nil || accepted.GetLastSeq() != 42 {
+	if err := readAdmission(&conn, &job); err != nil || accepted.GetLastSeq() != 42 {
 		t.Fatal(err, accepted)
 	}
 }

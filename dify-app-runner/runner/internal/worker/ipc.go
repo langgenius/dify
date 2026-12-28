@@ -103,6 +103,8 @@ type Job struct {
 	Accept func(*app.RunStatusResponse)
 	Emit   func(*app.ApplicationEvent)
 	Commit func() (uint64, bool)
+
+	messageID string // Bound by ACCEPTED for chat events without a workflow run ID.
 }
 
 func (j Job) resume() bool {
@@ -140,7 +142,9 @@ func (p *Pool) Invoke(ctx context.Context, job Job) (*app.InvokeResponse, error)
 	stop := context.AfterFunc(ctx, func() {
 		defer close(stopped)
 		deadline := time.Now().Add(stopGrace)
-		conn.SetDeadline(deadline)
+		if err := conn.SetDeadline(deadline); err != nil {
+			conn.Close()
+		}
 		// A stale idle socket can outlive its original PID. Only signal a peer
 		// that was still connected after pidfd_open, or stalled during the write.
 		if err := <-written; err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
@@ -150,7 +154,7 @@ func (p *Pool) Invoke(ctx context.Context, job Job) (*app.InvokeResponse, error)
 		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 			kind = frameTimeout
 		}
-		conn.Write([]byte{ipcVersion, kind, 0, 0, 0, 0})
+		_, _ = conn.Write([]byte{ipcVersion, kind, 0, 0, 0, 0})
 		waitForExit(conn, pidfd, deadline)
 	})
 	defer func() {
@@ -170,13 +174,13 @@ func (p *Pool) Invoke(ctx context.Context, job Job) (*app.InvokeResponse, error)
 		return nil, err
 	}
 	if job.hosted() {
-		if err := readAdmission(conn, job); err != nil {
+		if err := readAdmission(conn, &job); err != nil {
 			return nil, err
 		}
 	}
 	result, err := readResponse(conn, job)
 	if errors.Is(err, os.ErrDeadlineExceeded) {
-		unix.PidfdSendSignal(pidfd, unix.SIGKILL, nil, 0)
+		_ = unix.PidfdSendSignal(pidfd, unix.SIGKILL, nil, 0)
 	}
 	return result, err
 }
@@ -190,13 +194,13 @@ func waitForExit(conn *net.UnixConn, pidfd int, deadline time.Time) {
 		}
 		if n == 0 {
 			conn.Close()
-			unix.PidfdSendSignal(pidfd, unix.SIGKILL, nil, 0)
+			_ = unix.PidfdSendSignal(pidfd, unix.SIGKILL, nil, 0)
 		}
 		return
 	}
 }
 
-func readAdmission(conn io.Reader, job Job) error {
+func readAdmission(conn io.Reader, job *Job) error {
 	kind, data, err := readFrame(conn)
 	if err != nil {
 		return err
@@ -215,6 +219,7 @@ func readAdmission(conn io.Reader, job Job) error {
 	if job.resume() && (info.LastSeq == 0 || info.LastSeq >= 1<<63) {
 		return errors.New("invalid resume cursor")
 	}
+	job.messageID = info.MessageId
 	job.Accept(&info)
 	return nil
 }
@@ -230,7 +235,9 @@ func readResponse(conn net.Conn, job Job) (*app.InvokeResponse, error) {
 			prepared = true
 			// Cancellation already sends STOP/TIMEOUT via AfterFunc. Never send both.
 			if next, ok := job.Commit(); ok {
-				conn.SetDeadline(time.Now().Add(commitGrace))
+				if err := conn.SetDeadline(time.Now().Add(commitGrace)); err != nil {
+					return nil, err
+				}
 				commit := binary.BigEndian.AppendUint64([]byte{ipcVersion, frameCommit, 0, 0, 0, 8}, next)
 				if _, err := conn.Write(commit); err != nil {
 					return nil, err
@@ -259,7 +266,11 @@ func readResponse(conn net.Conn, job Job) (*app.InvokeResponse, error) {
 			return nil, err
 		}
 		terminal := msg.GetWorkflowFinished() != nil || msg.GetWorkflowPaused() != nil
-		if kind != frameEvent || msg.RunId != job.RunID || msg.Event == nil || (!prepared && terminal) {
+		ownerMatches := msg.RunId == job.RunID
+		if msg.RunId == "" && job.messageID != "" && msg.MessageId == job.messageID && msg.CreatedAt != nil {
+			ownerMatches = msg.GetMessage() != nil || msg.GetMessageEnd() != nil || msg.GetReasoningChunk() != nil || msg.GetError() != nil
+		}
+		if kind != frameEvent || !ownerMatches || msg.Event == nil || (!prepared && terminal) {
 			return nil, errors.New("invalid worker event")
 		}
 		job.Emit(&msg)

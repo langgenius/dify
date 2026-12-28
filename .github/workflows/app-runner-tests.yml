@@ -1,0 +1,54 @@
+name: App Runner Tests
+
+on:
+  pull_request:
+    paths:
+      - 'dify-app-proto/**'
+      - 'dify-app-runner/**'
+      - '.github/workflows/app-runner-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'dify-app-proto/**'
+      - 'dify-app-runner/**'
+      - '.github/workflows/app-runner-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-runner-tests-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  app-runner:
+    name: App Runner Tests
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: dify-app-runner/runner/go.mod
+          cache-dependency-path: dify-app-runner/runner/go.sum
+
+      - name: Setup UV and Python
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: '0.12.9'
+          python-version: '3.13'
+          enable-cache: true
+          cache-dependency-glob: dify-app-runner/worker/uv.lock
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          working-directory: dify-app-runner/runner
+          version: v2.8.0
+
+      - name: Build, lint and test
+        run: make -C dify-app-runner build lint test

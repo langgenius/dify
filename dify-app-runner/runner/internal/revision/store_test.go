@@ -2,6 +2,7 @@ package revision
 
 import (
 	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -56,13 +57,17 @@ func newStore(t *testing.T) (*Store, *host) {
 	server := grpc.NewServer()
 	h := &host{}
 	rt.RegisterRevisionServiceServer(server, h)
-	go server.Serve(listener)
+	go func() {
+		if err := server.Serve(listener); err != nil {
+			t.Errorf("serve revisions: %v", err)
+		}
+	}()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { _ = conn.Close() })
 	return New(rt.NewRevisionServiceClient(conn), "secret"), h
 }
 
@@ -122,6 +127,37 @@ func TestEviction(t *testing.T) {
 				t.Fatal("oldest entry retained")
 			}
 		})
+	}
+}
+
+func TestLRUChurn(t *testing.T) {
+	store, h := newStore(t)
+	key := Key{"tenant", "default", "app", "hot", 1}
+	for i := 1; i < 1000; i++ {
+		// Touch the same revision between cold reads so FIFO eviction would refetch it.
+		for _, id := range []string{"hot", strconv.Itoa(i)} {
+			key.Revision = id
+			if _, err := store.Get(t.Context(), key); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(store.entries) != min(i+1, 128) || store.recent.Len() != len(store.entries) {
+			t.Fatalf("revision %d: %d entries, %d LRU elements", i, len(store.entries), store.recent.Len())
+		}
+		var size int
+		for e := store.recent.Front(); e != nil; e = e.Next() {
+			item := e.Value.(entry)
+			if store.entries[item.key] != e {
+				t.Fatalf("revision %d: unindexed LRU entry %v", i, item.key)
+			}
+			size += len(item.data)
+		}
+		if store.bytes != size || store.bytes > store.maxBytes {
+			t.Fatalf("revision %d: accounted %d bytes, retained %d, limit %d", i, store.bytes, size, store.maxBytes)
+		}
+	}
+	if h.calls.Load() != 1000 {
+		t.Fatalf("expected one fetch per revision, got %d", h.calls.Load())
 	}
 }
 

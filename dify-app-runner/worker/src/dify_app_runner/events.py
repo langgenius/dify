@@ -80,9 +80,11 @@ class EventProjector:
         self._seq += 1
         event.seq = self._seq
         event.timestamp_ms = time.time_ns() // 1_000_000
-        event.run_id = self.result.run_id
         event.task_id = self.result.task_id
         event.event_type = event.WhichOneof("event") or ""
+        # Chat message models have no workflow_run_id. The API renders any nonempty run_id.
+        if not self._message_id or event.event_type not in {"reasoning_chunk", "message", "message_end", "error"}:
+            event.run_id = self.result.run_id
         if self._message_id:
             event.message_id = self._message_id
             event.conversation_id = self._request.conversation_id
@@ -128,7 +130,10 @@ class EventProjector:
                 result.state, result.status = app.RUN_STATE_FAILED, "FAILED"
                 result.error = event.error if self._request.detail_view else "Graph execution failed"
                 self._exceptions = event.exceptions_count
-                error = app.StreamError(code="workflow_failed", status=500, message=result.error)
+                if self._message_id:
+                    error = app.StreamError(code="invalid_param", status=400, message=f"Run failed: {result.error}")
+                else:
+                    error = app.StreamError(code="workflow_failed", status=500, message=result.error)
                 self._publish(app.ApplicationEvent(error=error))
             case ge.GraphRunAbortedEvent():
                 self._record_time()
@@ -143,7 +148,9 @@ class EventProjector:
                     rendered_content=event.rendered_content,
                     action_id=event.action_id,
                     action_text=event.action_text,
-                    submitted_data_json=_json(event.submitted_data) if self._request.detail_view else b"",
+                    submitted_data_json=_json(event.submitted_data)
+                    if self._request.detail_view or not event.submitted_data
+                    else b"",
                 )
                 self._publish(app.ApplicationEvent(human_input_form_filled=filled), "submitted_data")
             case ge.NodeRunHumanInputFormTimeoutEvent():
@@ -263,13 +270,13 @@ class EventProjector:
         if isinstance(event, ContainerNext):
             node.index = event.index
             if isinstance(event, ge.NodeRunLoopNextEvent):
-                if detail and event.pre_loop_output is not None:
-                    node.pre_loop_output_json = _json(event.pre_loop_output)
-                self._publish(app.ApplicationEvent(loop_next=node), *(("pre_loop_output",) if detail else ()))
+                # WorkflowResponseConverter uses an empty placeholder, never the previous output.
+                if detail:
+                    node.pre_loop_output_json = b"{}"
+                self._publish(app.ApplicationEvent(loop_next=node))
             else:
                 self._publish(app.ApplicationEvent(iteration_next=node))
             return
-        node.created_at = int(_seconds(event.start_at))
         node.inputs_truncated = False
         if detail:
             node.inputs_json = _json(event.inputs)
@@ -288,8 +295,6 @@ class EventProjector:
         node.outputs_truncated = False
         if isinstance(event, (ge.NodeRunIterationFailedEvent, ge.NodeRunLoopFailedEvent)):
             node.status = "failed"
-            if detail:
-                node.error = event.error
         else:
             node.status = "succeeded"
         if detail:

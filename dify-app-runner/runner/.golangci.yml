@@ -1,0 +1,14 @@
+version: "2"
+
+linters:
+  default: standard
+  exclusions:
+    rules:
+      # Closing sockets and descriptors is best effort during teardown.
+      - linters: [errcheck]
+        path: ^(cmd/|internal/worker/)
+        text: 'Error return value of `[^`]+\.Close` is not checked'
+
+formatters:
+  enable:
+    - gofmt

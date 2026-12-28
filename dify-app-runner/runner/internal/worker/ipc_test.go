@@ -64,13 +64,34 @@ func TestInvoke(t *testing.T) {
 	var started bool
 	reader, writer := net.Pipe()
 	defer reader.Close()
-	go func() { defer writer.Close(); frames.WriteTo(writer) }()
+	go func() {
+		defer writer.Close()
+		if _, err := frames.WriteTo(writer); err != nil {
+			t.Errorf("write frames: %v", err)
+		}
+	}()
 	response, err := readResponse(reader, Job{RunID: req.RunId, Emit: func(event *app.ApplicationEvent) { started = event.GetWorkflowStarted() != nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !started || response.State != app.RunState_RUN_STATE_SUCCEEDED {
 		t.Fatalf("missing event or result: %v", response)
+	}
+}
+
+func TestRejectUnboundChatEvents(t *testing.T) {
+	job := Job{RunID: "run", messageID: "chat", Emit: func(*app.ApplicationEvent) { t.Fatal("unbound event published") }}
+	message := &app.ApplicationEvent_Message{Message: &app.MessageEvent{}}
+	for _, event := range []*app.ApplicationEvent{
+		{MessageId: "other", CreatedAt: proto.Int64(1), Event: message},
+		{MessageId: "chat", CreatedAt: proto.Int64(1), RunId: "other", Event: message},
+		{MessageId: "chat", CreatedAt: proto.Int64(1), Event: &app.ApplicationEvent_NodeStarted{NodeStarted: &app.NodeEvent{}}},
+	} {
+		var conn frameConn
+		conn.send(t, frameEvent, event)
+		if _, err := readResponse(&conn, job); err == nil {
+			t.Fatal("accepted unbound event", event)
+		}
 	}
 }
 
@@ -107,14 +128,19 @@ func TestStalledWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	listener.SetDeadline(time.Now().Add(5 * time.Second))
+	if err := listener.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	start := func(cmd *exec.Cmd, group int) {
 		t.Helper()
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: group}
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+		t.Cleanup(func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		})
 	}
 	parent := exec.Command("sleep", "30")
 	start(parent, 0)

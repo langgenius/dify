@@ -43,7 +43,7 @@ func Start(python string, size int, config *RuntimeConfig) (*Pool, error) {
 	addr := &net.UnixAddr{Name: filepath.Join(dir, "worker.sock"), Net: "unix"}
 	listener, err := net.ListenUnix("unix", addr)
 	if err != nil {
-		os.RemoveAll(dir)
+		_ = os.RemoveAll(dir)
 		return nil, err
 	}
 	pool := &Pool{listener: listener, workers: make(chan *net.UnixConn), done: make(chan struct{})}
@@ -54,7 +54,7 @@ func Start(python string, size int, config *RuntimeConfig) (*Pool, error) {
 	stdout, writer, err := os.Pipe()
 	if err != nil {
 		listener.Close()
-		os.RemoveAll(dir)
+		_ = os.RemoveAll(dir)
 		return nil, err
 	}
 	cmd.Stdout = writer
@@ -63,7 +63,7 @@ func Start(python string, size int, config *RuntimeConfig) (*Pool, error) {
 	if err != nil {
 		stdout.Close()
 		listener.Close()
-		os.RemoveAll(dir)
+		_ = os.RemoveAll(dir)
 		return nil, err
 	}
 	pool.process = cmd.Process
@@ -73,12 +73,12 @@ func Start(python string, size int, config *RuntimeConfig) (*Pool, error) {
 		reader := bufio.NewReader(stdout)
 		line, err := reader.ReadString('\n')
 		ready <- err == nil && line == "ready\n"
-		io.Copy(io.Discard, reader)
+		_, _ = io.Copy(io.Discard, reader)
 	}()
 	go func() {
 		if err := cmd.Wait(); err != nil {
 			// Terminate orphaned workers if the forkserver died unexpectedly.
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		}
 		close(pool.done)
 	}()
@@ -115,14 +115,14 @@ func (p *Pool) Done() <-chan struct{} { return p.done }
 
 func (p *Pool) Close() {
 	p.closeOnce.Do(func() {
-		p.process.Signal(syscall.SIGTERM)
+		_ = p.process.Signal(syscall.SIGTERM)
 		select {
 		case <-p.done:
 		case <-time.After(3 * time.Second):
-			syscall.Kill(-p.process.Pid, syscall.SIGKILL)
+			_ = syscall.Kill(-p.process.Pid, syscall.SIGKILL)
 			<-p.done
 		}
 		p.listener.Close()
-		os.RemoveAll(filepath.Dir(p.listener.Addr().String()))
+		_ = os.RemoveAll(filepath.Dir(p.listener.Addr().String()))
 	})
 }

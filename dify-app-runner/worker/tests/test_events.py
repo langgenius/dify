@@ -86,7 +86,7 @@ def test_settlement_overrides_engine_success() -> None:
 @pytest.mark.parametrize("abort", [True, False])
 def test_unsuccessful_terminal(abort: bool) -> None:
     events: list[app.ApplicationEvent] = []
-    projector = EventProjector(app.InvokeRequest(), events.append)
+    projector = EventProjector(app.InvokeRequest(run_id="run"), events.append)
     projector.project(
         ge.GraphRunAbortedEvent(reason="stop", outputs={"file": "private"})
         if abort
@@ -94,11 +94,27 @@ def test_unsuccessful_terminal(abort: bool) -> None:
     )
     assert [e.event_type for e in events] == ([] if abort else ["error"])
     if not abort:
-        assert decode(events[0])["message"] == "Graph execution failed"
+        assert decode(events[0]) == {"code": "workflow_failed", "status": 500, "message": "Graph execution failed"}
     projector.finish()
+    assert events[-1].run_id == "run"
     assert decode(events[-1])["status"] == ("stopped" if abort else "failed")
     assert decode(events[-1])["outputs"] is None and decode(events[-1])["files"] == []
     assert projector.result.error == ("stop" if abort else "Graph execution failed")
+
+
+@pytest.mark.parametrize("detail", [False, True])
+def test_chat_failure(detail: bool) -> None:
+    events: list[app.ApplicationEvent] = []
+    projector = EventProjector(app.InvokeRequest(run_id="run", detail_view=detail), events.append, message_id="msg")
+    projector.project(ge.GraphRunFailedEvent(error="private"))
+    projector.finish()
+    error, finished = events
+    assert not error.run_id and error.message_id == "msg" and finished.run_id == "run"
+    assert decode(error) == {
+        "code": "invalid_param",
+        "status": 400,
+        "message": "Run failed: private" if detail else "Run failed: Graph execution failed",
+    }
 
 
 NODE = {"id": "execution", "node_id": "n", "node_type": "llm"}
@@ -161,6 +177,18 @@ def test_settled_pause_and_resumption(detail: bool) -> None:
         "submitted_data": {"note": "private"} if detail else None,
     }
     assert (b"private" in filled.SerializeToString()) == detail
+    resumed.project(
+        ge.NodeRunHumanInputFormFilledEvent(
+            id="execution",
+            node_id="n",
+            node_type="human-input",
+            node_title="Review",
+            rendered_content="Reviewed",
+            action_id="yes",
+            action_text="Approve",
+        )
+    )
+    assert decode(events[-1])["submitted_data"] == {}
 
 
 def test_empty_pause_and_timeout() -> None:
@@ -232,7 +260,9 @@ def test_node_visibility_and_retry_identity(detail: bool) -> None:
 
 
 @pytest.mark.parametrize("detail", [False, True])
-def test_container_visibility(detail: bool) -> None:
+def test_container_visibility(detail: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = int(START.timestamp()) + 10
+    monkeypatch.setattr("dify_app_runner.events.time.time", lambda: now)
     events: list[app.ApplicationEvent] = []
     projector = EventProjector(app.InvokeRequest(detail_view=detail), events.append)
     for kind, start, step, end in [
@@ -245,17 +275,38 @@ def test_container_visibility(detail: bool) -> None:
         projector.project(end(**node, start_at=START, steps=3, outputs={"secret": 1}, metadata={"total_tokens": 7}))
         assert [e.event_type for e in events] == [f"{kind}_{s}" for s in ("started", "next", "completed")]
         started, next_step, completed = map(decode, events)
+        assert started["created_at"] == next_step["created_at"] == completed["created_at"] == now
+        assert completed["elapsed_time"] == 10.0
         assert ("inputs" in started) == detail and started["inputs_truncated"] is False
         assert next_step["index"] == 0 and ("pre_loop_output" in next_step) == (detail and kind == "loop")
+        if detail and kind == "loop":
+            assert next_step["pre_loop_output"] == {}
         assert all((key in completed) == detail for key in ("inputs", "outputs", "total_tokens", "execution_metadata"))
         assert completed["steps"] == 3 and completed["error"] is None
         events.clear()
 
 
+@pytest.mark.parametrize("detail", [False, True])
+def test_failed_container_reports_status_without_internal_error(detail: bool) -> None:
+    events: list[app.ApplicationEvent] = []
+    projector = EventProjector(app.InvokeRequest(detail_view=detail), events.append)
+    for kind, failed in [("loop", ge.NodeRunLoopFailedEvent), ("iteration", ge.NodeRunIterationFailedEvent)]:
+        projector.project(
+            failed(id="e", node_id="n", node_type=kind, node_title="title", start_at=START, error="private")
+        )
+        event = events.pop()
+        assert event.event_type == f"{kind}_completed"
+        body = decode(event)
+        assert body["status"] == "failed" and body["error"] is None
+        assert b"private" not in event.SerializeToString()
+
+
 @pytest.mark.parametrize("message_id", ["", "m"])
 def test_separate_reasoning_and_answer_channels(message_id: str) -> None:
     events: list[app.ApplicationEvent] = []
-    projector = EventProjector(app.InvokeRequest(conversation_id="c"), events.append, message_id=message_id)
+    projector = EventProjector(
+        app.InvokeRequest(run_id="run", conversation_id="c"), events.append, message_id=message_id
+    )
     for delta, final in [("", False), ("thinking", False), ("", True)]:
         projector.project(
             ge.NodeRunReasoningChunkEvent(**NODE, selector=["n", "reasoning_content"], chunk=delta, is_final=final)
@@ -266,6 +317,7 @@ def test_separate_reasoning_and_answer_channels(message_id: str) -> None:
     assert reasoning == {"reasoning": "thinking", "message_id": message_id or None, "node_id": "n", "is_final": False}
     assert marker == {**reasoning, "reasoning": "", "is_final": True}
     assert all(e.HasField("created_at") == bool(message_id) for e in events)
+    assert all(e.run_id == ("" if message_id else "run") for e in events)
     if message_id:
         assert answer == {"answer": "answer", "id": "m", "from_variable_selector": []}
         assert end == [{"id": "m", "metadata": {}, "files": []}]
