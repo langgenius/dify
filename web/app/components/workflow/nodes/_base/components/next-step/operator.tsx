@@ -11,7 +11,6 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { intersection } from 'es-toolkit/array'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
 import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
@@ -33,12 +32,9 @@ const ChangeItem = ({ data, nodeId, sourceHandle }: ChangeItemProps) => {
     data.isInIteration || data.isInLoop,
   )
 
-  const handleSelect = useCallback<OnSelectBlock>(
-    (type, pluginDefaultValue) => {
-      handleNodeChange(nodeId, type, sourceHandle, pluginDefaultValue)
-    },
-    [nodeId, sourceHandle, handleNodeChange],
-  )
+  const handleSelect: OnSelectBlock = (type, pluginDefaultValue) => {
+    handleNodeChange(nodeId, type, sourceHandle, pluginDefaultValue)
+  }
 
   const triggerElement = (
     <MenuItem

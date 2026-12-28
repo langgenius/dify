@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { GitHubItemAndMarketPlaceDependency, Plugin, VersionProps } from '../../../types'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useEffect, useEffectEvent, useMemo } from 'react'
+import { memo, useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { consoleQuery } from '@/service/console'
@@ -58,14 +58,10 @@ function GitHubPackage({ value, dependency, versionInfo, onFetchedPayload, onFet
       retry: 0,
     }),
   )
-  const fetchedPayload = useMemo<Plugin | null>(
-    () => (data ? pluginDeclarationToCardPluginProps(data.manifest, data.unique_identifier) : null),
-    [data],
-  )
-  const payload = useMemo<Plugin | null>(
-    () => fetchedPayload && { ...fetchedPayload, from: dependency.type },
-    [fetchedPayload, dependency.type],
-  )
+  const fetchedPayload: Plugin | null = data
+    ? pluginDeclarationToCardPluginProps(data.manifest, data.unique_identifier)
+    : null
+  const payload: Plugin | null = fetchedPayload && { ...fetchedPayload, from: dependency.type }
   const notifyFetchedPayload = useEffectEvent((resolvedPayload: Plugin) => {
     onFetchedPayload(resolvedPayload)
   })

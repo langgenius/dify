@@ -1,7 +1,10 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
+import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { apiError, hold, installFakeApi } from '@/test/fake-api'
@@ -84,9 +87,26 @@ async function setup(
     },
   })
   onTestFinished(fake)
+  const language = getAccessControlTemplateLanguage('en-US')
+  await Promise.all([
+    queryClient.query(
+      consoleQuery.workspaces.current.members.get.queryOptions({
+        input: { query: { language, page: 1, limit: 50 } },
+        staleTime: 0,
+      }),
+    ),
+    queryClient.query(
+      consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.get.queryOptions({
+        input: { params: { workspace_id: TEST_WORKSPACE_ID } },
+        staleTime: 0,
+      }),
+    ),
+  ])
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
+      <NuqsTestingAdapter>
+        <MembersPage />
+      </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
   const open = async (id: string) => {

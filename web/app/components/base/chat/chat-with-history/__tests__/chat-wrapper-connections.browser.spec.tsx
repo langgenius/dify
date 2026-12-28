@@ -4,7 +4,6 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { InstalledAppConnectionsProvider } from '@/app/components/explore/installed-app/connections/provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { TEST_APP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { seedSystemFeatures } from '@/test/console/query-data'
@@ -77,9 +76,9 @@ it('lets an installed Chatflow retry loading its settings without opening connec
     <QueryClientProvider client={client}>
       <NavigationProvider>
         <InstalledAppConnectionsProvider installedAppId={TEST_APP_ID}>
-          <ContextSelectorProvider context={ChatWithHistoryContext} value={context}>
+          <ChatWithHistoryContext value={context}>
             <ChatWrapper />
-          </ContextSelectorProvider>
+          </ChatWithHistoryContext>
         </InstalledAppConnectionsProvider>
       </NavigationProvider>
     </QueryClientProvider>,
@@ -321,11 +320,11 @@ it('repairs an installed app connection from the disabled composer', async () =>
           installedAppId={TEST_APP_ID}
           conversationId={context.currentConversationId}
         >
-          <ContextSelectorProvider context={ChatWithHistoryContext} value={context}>
+          <ChatWithHistoryContext value={context}>
             <div className="isolate h-150">
               <ChatWrapper />
             </div>
-          </ContextSelectorProvider>
+          </ChatWithHistoryContext>
         </InstalledAppConnectionsProvider>
       </NavigationProvider>
     </QueryClientProvider>,

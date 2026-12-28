@@ -102,7 +102,8 @@ it.each([
   [WorkflowRunningStatus.Running, 'Workflow Process running'],
   [WorkflowRunningStatus.Succeeded, 'Workflow Process succeeded'],
   [WorkflowRunningStatus.Failed, 'Workflow Process failed'],
-  [WorkflowRunningStatus.Stopped, 'Workflow Process failed'],
+  [WorkflowRunningStatus.Stopped, 'Stopped'],
+  [WorkflowRunningStatus.StopUnconfirmed, 'Stop unconfirmed'],
   [WorkflowRunningStatus.Paused, 'Workflow Process paused'],
 ] as const)('announces workflow status %s', async (status, label) => {
   const screen = await render(<WorkflowProcessItem data={{ ...data, status }} />)
@@ -240,7 +241,8 @@ it.each([
 it.each([
   [WorkflowRunningStatus.Succeeded, 'Workflow Process succeeded'],
   [WorkflowRunningStatus.Failed, 'Workflow Process failed'],
-  [WorkflowRunningStatus.Stopped, 'Workflow Process failed'],
+  [WorkflowRunningStatus.Stopped, 'Stopped'],
+  [WorkflowRunningStatus.StopUnconfirmed, 'Stop unconfirmed'],
 ] as const)(
   'does not show a leftover paused external execution as running after workflow status %s',
   async (status, workflowLabel) => {

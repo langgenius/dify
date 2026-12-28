@@ -13,7 +13,6 @@ import {
   SelectPortal,
   SelectPositioner,
 } from '@langgenius/dify-ui/select'
-import { useMemo } from 'react'
 import { useTranslation } from '#i18n'
 import { useTags } from '@/app/components/plugins/hooks'
 import { CompactTagFilterTrigger } from '@/features/tag-management/compact-tag-filter-trigger'
@@ -31,7 +30,7 @@ export function PluginTagsFilter({
 }: PluginTagsFilterProps) {
   const { t } = useTranslation(['pluginTags', 'common'])
   const { tags, tagsMap } = useTags()
-  const items = useMemo(() => tags.map((tag) => ({ value: tag.name, label: tag.label })), [tags])
+  const items = tags.map((tag) => ({ value: tag.name, label: tag.label }))
   const allTags = t(($) => $.allTags, { ns: 'pluginTags' })
   const searchLabel = t(($) => $.searchTags, { ns: 'pluginTags' })
   const selectedLabels = value.flatMap((id) => tagsMap[id]?.label ?? [])

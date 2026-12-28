@@ -31,7 +31,7 @@ import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-
 import { useChecklistBeforePublish } from '@/app/components/workflow/hooks/use-checklist'
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
@@ -69,8 +69,7 @@ export function Popup({
   const publishedAt = useStore((s) => s.publishedAt)
   const draftUpdatedAt = useStore((s) => s.draftUpdatedAt)
   const pipelineId = useAtomValue(knowledgePipelineIdentityAtom).pipelineId
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const mutateDatasetRes = useDatasetDetailContextWithSelector((s) => s.mutateDatasetRes)
+  const { dataset, mutateDatasetRes } = useDatasetDetailContext()
   const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const permissionContext = useAtomValue(permissionContextAtom)
   const [published, setPublished] = useState(false)

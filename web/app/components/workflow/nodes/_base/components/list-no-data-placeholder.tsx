@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { memo } from 'react'
 
 type Props = {
   children: ReactNode
@@ -12,4 +11,4 @@ const ListNoDataPlaceholder = ({ children }: Props) => {
     </div>
   )
 }
-export default memo(ListNoDataPlaceholder)
+export default ListNoDataPlaceholder

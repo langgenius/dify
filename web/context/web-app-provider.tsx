@@ -2,12 +2,12 @@ import type { PropsWithChildren } from 'react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
+import { getProcessedSystemVariablesFromUrlParams } from '@/app/components/base/chat/utils'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   isWebAppSigninPath,
   resolveWebAppLoginRedirect,
-} from '@/app/(webapp)/webapp-signin/login-redirect'
-import { getProcessedSystemVariablesFromUrlParams } from '@/app/components/base/chat/utils'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+} from '@/app/routes/webapp/webapp-signin/login-redirect'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { webAppAccessModeQueryOptions } from '@/service/share-queries'
 import { parseWebAppAddress } from '@/service/webapp-address'
@@ -43,7 +43,8 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
     let cancelled = false
     const syncEmbeddedUserId = async () => {
       try {
-        const { user_id, conversation_id } = await getProcessedSystemVariablesFromUrlParams()
+        const { user_id, conversation_id } =
+          await getProcessedSystemVariablesFromUrlParams(searchParamsString)
         if (!cancelled) {
           updateEmbeddedUserId(user_id || null)
           updateEmbeddedConversationId(conversation_id || null)
@@ -65,7 +66,7 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
 
   useEffect(() => {
     if (accessModeResult?.accessMode) updateWebAppAccessMode(accessModeResult.accessMode)
-  }, [accessModeResult, updateWebAppAccessMode, shareCode])
+  }, [accessModeResult, updateWebAppAccessMode])
 
   if (isLoading) return <LoadingPlaceholder />
   return <>{children}</>

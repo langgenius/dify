@@ -2,7 +2,7 @@ import type { Role, RoleListResponse } from '@/models/access-control'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vite-plus/test'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { RoleSelector } from '../role-selector'
 

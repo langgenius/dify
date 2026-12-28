@@ -186,7 +186,6 @@ const clientSchema = {
 export const env = createEnv({
   server: {
     CONSOLE_API_URL: z.string().optional(),
-    SERVER_CONSOLE_API_URL: z.string().optional(),
     /**
      * Maximum length of segmentation tokens for indexing
      */
@@ -210,7 +209,6 @@ export const env = createEnv({
   client: clientSchema,
   runtimeEnvStrict: {
     CONSOLE_API_URL: isServer ? process.env.CONSOLE_API_URL : undefined,
-    SERVER_CONSOLE_API_URL: isServer ? process.env.SERVER_CONSOLE_API_URL : undefined,
     INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH: isServer
       ? process.env.INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH
       : undefined,

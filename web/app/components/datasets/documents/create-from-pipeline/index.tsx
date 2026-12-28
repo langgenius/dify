@@ -6,14 +6,14 @@ import type { Node } from '@/app/components/workflow/types'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { selectPublishedPipelineNodes } from '@/app/components/rag-pipeline/utils/query-select'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { DatasourceType } from '@/models/pipeline'
@@ -47,7 +47,7 @@ const CreateFormPipeline = () => {
       select: (data) => data.billing.subscription.plan,
     }),
   )
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
+  const { dataset } = useDatasetDetailContext()
   const pipelineId = dataset?.pipeline_id ?? undefined
   const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const permissionContext = useAtomValue(permissionContextAtom)
@@ -72,17 +72,14 @@ const CreateFormPipeline = () => {
   )
   const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
 
-  const fileUploadConfig = useMemo(
-    () => ({
-      ...fileUploadConfigResponse,
-      file_size_limit:
-        fileUploadConfigResponse?.knowledge_file_size_limit ??
-        fileUploadConfigResponse?.file_size_limit ??
-        15,
-      batch_count_limit: fileUploadConfigResponse?.batch_count_limit ?? 5,
-    }),
-    [fileUploadConfigResponse],
-  )
+  const fileUploadConfig = {
+    ...fileUploadConfigResponse,
+    file_size_limit:
+      fileUploadConfigResponse?.knowledge_file_size_limit ??
+      fileUploadConfigResponse?.file_size_limit ??
+      15,
+    batch_count_limit: fileUploadConfigResponse?.batch_count_limit ?? 5,
+  }
 
   // Steps management
   const {
@@ -168,7 +165,7 @@ const CreateFormPipeline = () => {
   const [isShowPlanUpgradeModal, setIsShowPlanUpgradeModal] = useState(false)
 
   // Next step with batch upload check
-  const handleNextStep = useCallback(() => {
+  const handleNextStep = () => {
     if (isPlanUnavailable) return
     if (!supportBatchUpload) {
       const multipleCheckMap: Record<string, number> = {
@@ -184,16 +181,7 @@ const CreateFormPipeline = () => {
       }
     }
     doHandleNextStep()
-  }, [
-    datasourceType,
-    doHandleNextStep,
-    localFileList.length,
-    onlineDocuments.length,
-    selectedFileIds.length,
-    isPlanUnavailable,
-    supportBatchUpload,
-    websitePages.length,
-  ])
+  }
 
   // Datasource actions
   const {

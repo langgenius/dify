@@ -8,7 +8,7 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 
 export type InputNumberWithSliderProps = {
   label: string
@@ -31,7 +31,7 @@ function InputNumberWithSlider({
 }: InputNumberWithSliderProps) {
   const sliderValue = Number.isFinite(value) ? value : (min ?? 0)
 
-  const handleBlur = useCallback(() => {
+  const handleBlur = () => {
     if (value === undefined || value === null || Number.isNaN(value)) {
       onChange(defaultValue)
       return
@@ -41,14 +41,11 @@ function InputNumberWithSlider({
       return
     }
     if (min !== undefined && value < min) onChange(min)
-  }, [defaultValue, max, min, onChange, value])
+  }
 
-  const handleChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
-      onChange(Number.parseFloat(e.target.value))
-    },
-    [onChange],
-  )
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    onChange(Number.parseFloat(e.target.value))
+  }
 
   return (
     <Fieldset>

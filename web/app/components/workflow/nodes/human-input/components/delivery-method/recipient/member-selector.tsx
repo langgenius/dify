@@ -51,20 +51,13 @@ const MemberSelector = ({ value, email, onSelect, list, labelId }: Props) => {
   )
   const searchLabel = t(($) => $['operation.search'], { ns: 'common' })
 
-  const selectedMemberIds = useMemo(
-    () => value.flatMap((item) => (item.user_id ? [item.user_id] : [])),
-    [value],
-  )
+  const selectedMemberIds = value.flatMap((item) => (item.user_id ? [item.user_id] : []))
   const selectedMemberIdSet = useMemo(() => new Set(selectedMemberIds), [selectedMemberIds])
 
-  const memberItems = useMemo(
-    () =>
-      list.map((account) => ({
-        value: account.id,
-        label: formatMemberLabel(account),
-      })),
-    [list],
-  )
+  const memberItems = list.map((account) => ({
+    value: account.id,
+    label: formatMemberLabel(account),
+  }))
 
   return (
     <SelectFilterProvider filter={contains}>

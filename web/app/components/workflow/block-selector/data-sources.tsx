@@ -7,11 +7,11 @@ import type { ListRef } from './marketplace-plugin/list'
 import type { DataSourceDefaultValue } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { lazy, Suspense, useCallback, useMemo, useRef } from 'react'
+import { lazy, Suspense, useMemo, useRef } from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { useMarketplace } from '@/features/marketplace/client'
 import { renderI18nObject } from '@/i18n/metadata'
 import { BlockEnum } from '../types'
@@ -61,29 +61,29 @@ function DataSources({
     })
   }, [searchText, dataSources, language])
 
-  const handleSelect = useCallback(
-    (provider: RagPipelineDatasourceProviderResponse, datasource: DatasourceEntity) => {
-      const label = renderI18nObject(datasource.identity.label, language)
-      const defaultValue: DataSourceDefaultValue = {
-        plugin_id: provider.plugin_id,
-        provider_type: provider.declaration.provider_type,
-        provider_name: provider.provider,
-        datasource_name: datasource.identity.name,
-        datasource_label: label,
-        title: label,
-        plugin_unique_identifier: provider.plugin_unique_identifier,
-        ...(provider.plugin_id === 'langgenius/file' && provider.provider === 'file'
-          ? { fileExtensions: DEFAULT_FILE_EXTENSIONS_IN_LOCAL_FILE_DATA_SOURCE }
-          : {}),
-      }
-      onSelect(BlockEnum.DataSource, defaultValue)
-      trackEvent('tool_selected', {
-        tool_name: datasource.identity.name,
-        plugin_id: provider.plugin_id,
-      })
-    },
-    [onSelect, language],
-  )
+  const handleSelect = (
+    provider: RagPipelineDatasourceProviderResponse,
+    datasource: DatasourceEntity,
+  ) => {
+    const label = renderI18nObject(datasource.identity.label, language)
+    const defaultValue: DataSourceDefaultValue = {
+      plugin_id: provider.plugin_id,
+      provider_type: provider.declaration.provider_type,
+      provider_name: provider.provider,
+      datasource_name: datasource.identity.name,
+      datasource_label: label,
+      title: label,
+      plugin_unique_identifier: provider.plugin_unique_identifier,
+      ...(provider.plugin_id === 'langgenius/file' && provider.provider === 'file'
+        ? { fileExtensions: DEFAULT_FILE_EXTENSIONS_IN_LOCAL_FILE_DATA_SOURCE }
+        : {}),
+    }
+    onSelect(BlockEnum.DataSource, defaultValue)
+    trackEvent('tool_selected', {
+      tool_name: datasource.identity.name,
+      plugin_id: provider.plugin_id,
+    })
+  }
 
   const marketplace = useMarketplace()
 

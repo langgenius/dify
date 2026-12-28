@@ -6,13 +6,10 @@ import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
 import { BlockEnum } from '@/app/components/workflow/types'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
@@ -160,8 +157,7 @@ function renderPage({
   })
   renderWithConsoleQuery(
     <NuqsTestingAdapter>
-      <ContextSelectorProvider
-        context={DatasetDetailContext}
+      <DatasetDetailContext
         value={{
           dataset: createDatasetFixture({
             id: 'dataset-1',
@@ -171,7 +167,7 @@ function renderPage({
         }}
       >
         <CreateFromPipeline />
-      </ContextSelectorProvider>
+      </DatasetDetailContext>
     </NuqsTestingAdapter>,
     {
       queryClient,

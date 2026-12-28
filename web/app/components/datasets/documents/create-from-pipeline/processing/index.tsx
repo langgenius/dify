@@ -1,7 +1,7 @@
 import type { PipelineDocument } from '@dify/contracts/api/console/rag/types.gen'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import EmbeddingProcess from './embedding-process'
 
@@ -13,13 +13,10 @@ type ProcessingProps = {
 const Processing = ({ batchId, documents }: ProcessingProps) => {
   const { t } = useTranslation(['datasetCreation', 'datasetPipeline'])
   const docLink = useDocLink()
-  const datasetId = useDatasetDetailContextWithSelector((s) => s.dataset?.id)
-  const indexingType = useDatasetDetailContextWithSelector(
-    (s) => s.dataset?.indexing_technique ?? undefined,
-  )
-  const retrievalMethod = useDatasetDetailContextWithSelector(
-    (s) => s.dataset?.retrieval_model_dict?.search_method,
-  )
+  const { dataset } = useDatasetDetailContext()
+  const datasetId = dataset?.id
+  const indexingType = dataset?.indexing_technique ?? undefined
+  const retrievalMethod = dataset?.retrieval_model_dict?.search_method
 
   return (
     <div className="flex size-full justify-center overflow-hidden">

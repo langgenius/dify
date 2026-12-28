@@ -20,7 +20,7 @@ import {
   KEY_ENTER_COMMAND,
   PASTE_COMMAND,
 } from 'lexical'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '@/app/components/base/prompt-editor/plugins/workflow-variable-block/commands'
@@ -180,21 +180,17 @@ const MessageTemplateSubject = ({
   ...props
 }: MessageTemplateSubjectProps) => {
   const { t } = useTranslation(['workflow'])
-  const workflowNodesMap = useMemo(
-    () =>
-      availableNodes.reduce(
-        (acc, node) => {
-          acc[node.id] = { title: node.data.title, type: node.data.type }
-          if (node.data.type === BlockEnum.Start)
-            acc.sys = {
-              title: t(($) => $['blocks.start'], { ns: 'workflow' }),
-              type: BlockEnum.Start,
-            }
-          return acc
-        },
-        {} as Record<string, Pick<Node['data'], 'title' | 'type'>>,
-      ),
-    [availableNodes, t],
+  const workflowNodesMap = availableNodes.reduce(
+    (acc, node) => {
+      acc[node.id] = { title: node.data.title, type: node.data.type }
+      if (node.data.type === BlockEnum.Start)
+        acc.sys = {
+          title: t(($) => $['blocks.start'], { ns: 'workflow' }),
+          type: BlockEnum.Start,
+        }
+      return acc
+    },
+    {} as Record<string, Pick<Node['data'], 'title' | 'type'>>,
   )
 
   return (

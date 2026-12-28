@@ -1,6 +1,6 @@
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { camelCase } from 'es-toolkit/string'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Trans } from 'react-i18next'
 import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
@@ -91,4 +91,4 @@ const DeprecationNotice = ({
   )
 }
 
-export default memo(DeprecationNotice)
+export default DeprecationNotice

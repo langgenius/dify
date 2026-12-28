@@ -78,6 +78,17 @@ class SupabaseStorage(BaseStorage):
         return len(result) > 0
 
     @override
+    def exists_for_read(self, filename: str) -> bool:
+        """Probe the exact object, avoiding a folder listing and preserving authorization errors."""
+        try:
+            self.client.storage.from_(self.bucket_name).info(filename)
+        except StorageApiError as exc:
+            if str(exc.status) == "404":
+                return False
+            raise
+        return True
+
+    @override
     def delete(self, filename: str):
         self.client.storage.from_(self.bucket_name).remove([filename])
 

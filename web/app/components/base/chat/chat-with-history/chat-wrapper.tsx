@@ -5,10 +5,9 @@ import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
-import AnswerIcon from '@/app/components/base/answer-icon'
 import AppIcon from '@/app/components/base/app-icon'
 import SuggestedQuestions from '@/app/components/base/chat/chat/answer/suggested-questions'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -24,6 +23,7 @@ import { WebAppConnectionDialogContent } from '@/app/components/share/connection
 import WebAppConnectionSetup from '@/app/components/share/connections/webapp-connection-setup'
 import { useWebAppEntry } from '@/app/components/share/webapp-entry'
 import { InputVarType } from '@/app/components/workflow/types'
+import { appDefaultIconBackground } from '@/config'
 import {
   AppSourceType,
   chatMessagesSender,
@@ -59,7 +59,6 @@ const ChatWrapper = () => {
     currentConversationInputs,
     inputsForms,
     newConversationInputs,
-    newConversationInputsRef,
     handleNewConversationCompleted,
     isBelowSm,
     isInstalledApp,
@@ -129,9 +128,7 @@ const ChatWrapper = () => {
     undefined,
     { isNewAgent, timezone },
   )
-  const inputsFormValue = currentConversationId
-    ? currentConversationInputs
-    : newConversationInputsRef?.current
+  const inputsFormValue = currentConversationId ? currentConversationInputs : newConversationInputs
   const inputDisabled = useMemo(() => {
     if (allInputsHidden) return false
 
@@ -249,72 +246,59 @@ const ChatWrapper = () => {
     if (!currentConversationId) setHasSent(false)
   }
 
-  const doSend: OnSend = useCallback(
-    (message, files, isRegenerate = false, parentAnswer: ChatItem | null = null) => {
-      const connectionFields = getChatRunConnectionFields(
-        connections,
-        currentConversationId,
-        connectionSetupComplete,
-      )
-      if (connectionFields === null) return false
-      if (!currentConversationId) setHasSent(true)
-      const data: any = {
-        query: message,
-        files,
-        inputs,
-        conversation_id: currentConversationId,
-        parent_message_id: (isRegenerate ? parentAnswer?.id : getLastAnswer(chatList)?.id) || null,
-        ...connectionFields,
-      }
-
-      const accepted = handleSend(chatMessagesSender(appSourceType, appId || ''), data, {
-        ...answerCallbacks,
-        onGetConversationMessages: isNewAgent
-          ? (conversationId) => fetchChatList(conversationId, appSourceType, appId)
-          : undefined,
-      })
-      const appMode = isNewAgent ? 'agent-v2' : appData?.mode
-      if (appSourceType === AppSourceType.webApp && appMode)
-        trackWebAppEvent('webapp_run', { app_mode: appMode })
-      return accepted
-    },
-    [
+  const doSend: OnSend = (
+    message,
+    files,
+    isRegenerate = false,
+    parentAnswer: ChatItem | null = null,
+  ) => {
+    const connectionFields = getChatRunConnectionFields(
       connections,
-      connectionSetupComplete,
       currentConversationId,
+      connectionSetupComplete,
+    )
+    if (connectionFields === null) return false
+    if (!currentConversationId) setHasSent(true)
+    const data: any = {
+      query: message,
+      files,
       inputs,
-      chatList,
-      handleSend,
-      appSourceType,
-      appId,
-      answerCallbacks,
-      isNewAgent,
-      appData?.mode,
-    ],
-  )
+      conversation_id: currentConversationId,
+      parent_message_id: (isRegenerate ? parentAnswer?.id : getLastAnswer(chatList)?.id) || null,
+      ...connectionFields,
+    }
 
-  const doRegenerate = useCallback(
-    (chatItem: ChatItem, editedQuestion?: { message: string; files?: FileEntity[] }) => {
-      const question = editedQuestion
-        ? chatItem
-        : chatList.find((item) => item.id === chatItem.parentMessageId)!
-      const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      void doSend(
-        editedQuestion ? editedQuestion.message : question.content,
-        editedQuestion ? editedQuestion.files : question.message_files,
-        true,
-        isValidGeneratedAnswer(parentAnswer) ? parentAnswer : null,
-      )
-    },
-    [chatList, doSend],
-  )
+    const accepted = handleSend(chatMessagesSender(appSourceType, appId || ''), data, {
+      ...answerCallbacks,
+      onGetConversationMessages: isNewAgent
+        ? (conversationId) => fetchChatList(conversationId, appSourceType, appId)
+        : undefined,
+    })
+    const appMode = isNewAgent ? 'agent-v2' : appData?.mode
+    if (appSourceType === AppSourceType.webApp && appMode)
+      trackWebAppEvent('webapp_run', { app_mode: appMode })
+    return accepted
+  }
 
-  const doSwitchSibling = useCallback(
-    (siblingMessageId: string) => {
-      handleSwitchSibling(siblingMessageId, answerCallbacks)
-    },
-    [handleSwitchSibling, answerCallbacks],
-  )
+  const doRegenerate = (
+    chatItem: ChatItem,
+    editedQuestion?: { message: string; files?: FileEntity[] },
+  ) => {
+    const question = editedQuestion
+      ? chatItem
+      : chatList.find((item) => item.id === chatItem.parentMessageId)!
+    const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
+    void doSend(
+      editedQuestion ? editedQuestion.message : question.content,
+      editedQuestion ? editedQuestion.files : question.message_files,
+      true,
+      isValidGeneratedAnswer(parentAnswer) ? parentAnswer : null,
+    )
+  }
+
+  const doSwitchSibling = (siblingMessageId: string) => {
+    handleSwitchSibling(siblingMessageId, answerCallbacks)
+  }
 
   const messageList = useMemo(() => {
     if (currentConversationId || chatList.length > 1) return chatList
@@ -355,9 +339,9 @@ const ChatWrapper = () => {
   const showIntroduction =
     showAppDetails && (showConnectionSetup || (accountLoginEnabled && Boolean(description)))
   const [showDescToggle, setShowDescToggle] = useState(false)
-  const handleDescRef = useCallback((node: HTMLDivElement | null) => {
+  const handleDescRef = (node: HTMLDivElement | null) => {
     setShowDescToggle(!!node && node.scrollHeight > node.clientHeight)
-  }, [])
+  }
 
   const descriptionContent =
     showAppDetails && description ? (
@@ -476,11 +460,12 @@ const ChatWrapper = () => {
 
   const answerIcon =
     appData?.site && appData.site.use_icon_as_answer_icon ? (
-      <AnswerIcon
-        iconType={appData.site.icon_type}
-        icon={appData.site.icon}
-        background={appData.site.icon_background}
-        imageUrl={appData.site.icon_url}
+      <AppIcon
+        icon={appData.site}
+        size="large"
+        shape="circle"
+        className="text-xl"
+        fallback={{ content: '🤖', background: appDefaultIconBackground }}
       />
     ) : null
   const speechToTextTarget: SpeechToTextTarget | undefined =

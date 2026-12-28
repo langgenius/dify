@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import emblaAutoplay from 'embla-carousel-autoplay'
 import useEmblaCarousel from 'embla-carousel-react'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from '#i18n'
 import { MARKETPLACE_CONTAINER_ID } from '../constants'
 import styles from './carousel.module.css'
@@ -158,22 +158,16 @@ const Carousel = ({
   // Tracked independently of pauseWhenOffscreen so every autoplay path honors
   // prefers-reduced-motion, including the eagerly-playing first collection.
   const shouldTrackReducedMotion = Boolean(autoPlay && !pauseWhenOffscreen)
-  const subscribeReducedMotion = useCallback(
-    (onStoreChange: () => void) => {
-      if (!shouldTrackReducedMotion) return () => {}
-      const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-      if (!reducedMotionQuery) return () => {}
-      reducedMotionQuery.addEventListener('change', onStoreChange)
-      return () => reducedMotionQuery.removeEventListener('change', onStoreChange)
-    },
-    [shouldTrackReducedMotion],
-  )
-  const getReducedMotionSnapshot = useCallback(
-    () =>
-      shouldTrackReducedMotion &&
-      (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false),
-    [shouldTrackReducedMotion],
-  )
+  const subscribeReducedMotion = (onStoreChange: () => void) => {
+    if (!shouldTrackReducedMotion) return () => {}
+    const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (!reducedMotionQuery) return () => {}
+    reducedMotionQuery.addEventListener('change', onStoreChange)
+    return () => reducedMotionQuery.removeEventListener('change', onStoreChange)
+  }
+  const getReducedMotionSnapshot = () =>
+    shouldTrackReducedMotion &&
+    (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false)
   const isReducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotionSnapshot,
@@ -189,24 +183,21 @@ const Carousel = ({
       stopOnMouseEnter: !pauseWhenOffscreen,
     })
   }, [autoPlay, autoPlayInterval, pauseWhenOffscreen])
-  const plugins = useMemo(() => (autoplay ? [autoplay] : []), [autoplay])
+  const plugins = autoplay ? [autoplay] : []
   const [carouselRef, api] = useEmblaCarousel(
     { align: 'start', containScroll: 'trimSnaps', loop: true, direction },
     plugins,
   )
-  const subscribeToEmbla = useCallback(
-    (onStoreChange: () => void) => {
-      if (!api) return () => {}
-      api.on('reInit', onStoreChange)
-      api.on('select', onStoreChange)
-      return () => {
-        api.off('reInit', onStoreChange)
-        api.off('select', onStoreChange)
-      }
-    },
-    [api],
-  )
-  const getSelectedIndexSnapshot = useCallback(() => api?.selectedScrollSnap() ?? 0, [api])
+  const subscribeToEmbla = (onStoreChange: () => void) => {
+    if (!api) return () => {}
+    api.on('reInit', onStoreChange)
+    api.on('select', onStoreChange)
+    return () => {
+      api.off('reInit', onStoreChange)
+      api.off('select', onStoreChange)
+    }
+  }
+  const getSelectedIndexSnapshot = () => api?.selectedScrollSnap() ?? 0
   const selectedIndex = useSyncExternalStore(
     subscribeToEmbla,
     getSelectedIndexSnapshot,
@@ -246,39 +237,33 @@ const Carousel = ({
     }
   }
 
-  const mountPageWindow = useCallback(
-    (centerIndex: number) => {
-      if (!deferMountPages || !pages.length) return
+  const mountPageWindow = (centerIndex: number) => {
+    if (!deferMountPages || !pages.length) return
 
-      const pageIds = getPageWindowIds(pages, centerIndex)
-      setMountedPageIds((currentPageIds) => {
-        if (pageIds.every((pageId) => currentPageIds.has(pageId))) return currentPageIds
+    const pageIds = getPageWindowIds(pages, centerIndex)
+    setMountedPageIds((currentPageIds) => {
+      if (pageIds.every((pageId) => currentPageIds.has(pageId))) return currentPageIds
 
-        return new Set([...currentPageIds, ...pageIds])
-      })
-    },
-    [deferMountPages, pages],
-  )
+      return new Set([...currentPageIds, ...pageIds])
+    })
+  }
 
-  const scheduleScroll = useCallback((scroll: () => void) => {
+  const scheduleScroll = (scroll: () => void) => {
     window.requestAnimationFrame(scroll)
-  }, [])
+  }
 
-  const scrollTo = useCallback(
-    (index: number) => {
-      mountPageWindow(index)
-      scheduleScroll(() => api?.scrollTo(index))
-    },
-    [api, mountPageWindow, scheduleScroll],
-  )
-  const scrollPrev = useCallback(() => {
+  const scrollTo = (index: number) => {
+    mountPageWindow(index)
+    scheduleScroll(() => api?.scrollTo(index))
+  }
+  const scrollPrev = () => {
     mountPageWindow(selectedIndex - 1)
     scheduleScroll(() => api?.scrollPrev())
-  }, [api, mountPageWindow, scheduleScroll, selectedIndex])
-  const scrollNext = useCallback(() => {
+  }
+  const scrollNext = () => {
     mountPageWindow(selectedIndex + 1)
     scheduleScroll(() => api?.scrollNext())
-  }, [api, mountPageWindow, scheduleScroll, selectedIndex])
+  }
 
   useEffect(() => {
     if (!autoplay) return
@@ -298,17 +283,19 @@ const Carousel = ({
   useEffect(() => {
     if (!autoplay || !api || pauseWhenOffscreen) return
 
-    const syncAutoplay = () => {
+    const syncAutoplay = (snaps: number[]) => {
       // Autoplay skips its own setup on single-page carousels, so play() would
       // crash inside the plugin; a lone page has nothing to rotate through anyway.
-      if (api.scrollSnapList().length <= 1 || isFocusPaused || isReducedMotion) autoplay.stop()
+      if (snaps.length <= 1 || isFocusPaused || isReducedMotion) autoplay.stop()
       else autoplay.play()
     }
 
-    syncAutoplay()
-    api.on('reInit', syncAutoplay)
+    const handleReInit = () => syncAutoplay(api.scrollSnapList())
+
+    syncAutoplay(scrollSnaps)
+    api.on('reInit', handleReInit)
     return () => {
-      api.off('reInit', syncAutoplay)
+      api.off('reInit', handleReInit)
     }
   }, [api, autoplay, isFocusPaused, isReducedMotion, pauseWhenOffscreen, scrollSnaps])
 

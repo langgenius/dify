@@ -326,7 +326,7 @@ const patchStepByStepTourState = async (
   // The mutation policy writes the saved state, and the query atom receives it through a
   // scheduled notification; dropping the optimistic command before it lands would show the
   // previous state for a render.
-  await new Promise<void>((resolve) => notifyManager.schedule(resolve))
+  await new Promise<void>((resolve) => notifyManager.batchCalls(() => resolve())())
   const reconciliation = settleStepByStepTourStateCommand(get, set, queryClient, command)
   options?.onSuccess?.(
     state.completed_task_ids?.filter((taskId): taskId is StepByStepTourTaskId => Boolean(taskId)) ??

@@ -102,9 +102,16 @@ const fake = setupFakeApi(() => ({
 }))
 
 describe('Embedded Marketplace search', () => {
+  const advanceSearchDebounce = () => vi.advanceTimersByTimeAsync(300)
+
   beforeEach(async () => {
     await page.viewport(1000, 800)
     vi.clearAllMocks()
+    onTestFinished(() => void vi.useRealTimers())
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ['setTimeout', 'clearTimeout'],
+    })
   })
 
   it('opens both Cloud result dialogs, closes them, and leaves catalog filters untouched', async () => {
@@ -112,6 +119,7 @@ describe('Embedded Marketplace search', () => {
     const search = screen.getByRole('combobox', { name: 'Search plugins or templates' })
 
     await search.fill('search')
+    await advanceSearchDebounce()
     await screen.getByRole('option', { name: /Google Search/ }).click()
     const pluginDialog = screen.getByRole('dialog', { name: /Google Search/ })
     await expect.element(pluginDialog).toBeVisible()
@@ -122,6 +130,7 @@ describe('Embedded Marketplace search', () => {
     await expect.element(pluginDialog).not.toBeInTheDocument()
 
     await search.fill('legal')
+    await advanceSearchDebounce()
     await screen.getByRole('option', { name: /Legal Research Agent/ }).click()
     const templateDialog = screen.getByRole('dialog', { name: /Legal Research Agent/ })
     await expect.element(templateDialog).toBeVisible()
@@ -139,6 +148,7 @@ describe('Embedded Marketplace search', () => {
     await emulateReducedMotion(false)
     const { screen } = await renderSearch()
     await screen.getByRole('combobox', { name: 'Search plugins or templates' }).fill('search')
+    await advanceSearchDebounce()
     await screen.getByRole('option', { name: /Google Search/ }).click()
     const dialog = screen.getByRole('dialog', { name: /Google Search/ })
     await expect.element(dialog).toBeVisible()
@@ -153,6 +163,7 @@ describe('Embedded Marketplace search', () => {
     await userEvent.keyboard('{Escape}')
 
     await expect.poll(() => titlesWhileClosing[0]).toMatch(/Google Search/)
+    popup.getAnimations().forEach((animation) => animation.finish())
     await expect.element(dialog).not.toBeInTheDocument()
   })
 
@@ -167,6 +178,7 @@ describe('Embedded Marketplace search', () => {
     })
     const { screen } = await renderSearch()
     await screen.getByRole('combobox', { name: 'Search plugins or templates' }).fill('search')
+    await advanceSearchDebounce()
     await screen.getByRole('option', { name: /Google Search/ }).click()
     const dialog = screen.getByRole('dialog', { name: /Google Search/ })
     await expect.element(dialog.getByRole('button', { name: 'Close' })).toHaveFocus()
@@ -184,6 +196,7 @@ describe('Embedded Marketplace search', () => {
     const search = screen.getByRole('combobox', { name: 'Search plugins or templates' })
 
     await search.fill('google')
+    await advanceSearchDebounce()
     await expect.element(screen.getByRole('option', { name: /Google Search/ })).toBeVisible()
     await userEvent.keyboard('{Enter}')
 
@@ -217,6 +230,7 @@ describe('Embedded Marketplace search', () => {
       const search = screen.getByRole('combobox', { name: 'Search plugins or templates' })
 
       await search.fill('search')
+      await advanceSearchDebounce()
       const option = screen.getByRole('option', { name: new RegExp(label) })
       await expect.element(option).toBeVisible()
       if (kind === 'plugin') await option.click()

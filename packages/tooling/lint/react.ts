@@ -143,7 +143,6 @@ export const webReactOverrides = [
         'error',
         {
           allowConstantExport: true,
-          allowExportNames: ['generateMetadata', 'viewport'],
         },
       ],
     },

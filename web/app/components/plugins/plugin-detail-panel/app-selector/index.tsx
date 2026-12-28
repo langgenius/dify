@@ -2,7 +2,7 @@ import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import AppInputsPanel from './app-inputs-panel'
@@ -48,43 +48,34 @@ export function AppSelector({ value, disabled, onSelect }: AppSelectorProps) {
     )
   }, [appPages, selectedApp, selectedAppDetail, appId])
 
-  const handleSelectApp = useCallback(
-    (app: AppPartial) => {
-      setSelectedApp(app)
-      pickerActionsRef.current?.close()
-      const shouldClearValue = app.id !== appId
+  const handleSelectApp = (app: AppPartial) => {
+    setSelectedApp(app)
+    pickerActionsRef.current?.close()
+    const shouldClearValue = app.id !== appId
 
-      onSelect({
-        app_id: app.id,
-        inputs: shouldClearValue ? {} : appInputs || {},
-        files: shouldClearValue ? [] : appFiles || [],
-      })
-    },
-    [onSelect, appId, appFiles, appInputs],
-  )
+    onSelect({
+      app_id: app.id,
+      inputs: shouldClearValue ? {} : appInputs || {},
+      files: shouldClearValue ? [] : appFiles || [],
+    })
+  }
 
-  const handleFormChange = useCallback(
-    (inputs: Record<string, unknown>) => {
-      const newFiles = inputs['#image#']
-      const nextInputs = { ...inputs }
-      delete nextInputs['#image#']
+  const handleFormChange = (inputs: Record<string, unknown>) => {
+    const newFiles = inputs['#image#']
+    const nextInputs = { ...inputs }
+    delete nextInputs['#image#']
 
-      onSelect({
-        app_id: appId || '',
-        inputs: nextInputs,
-        files: newFiles ? [newFiles] : appFiles || [],
-      })
-    },
-    [onSelect, appId, appFiles],
-  )
+    onSelect({
+      app_id: appId || '',
+      inputs: nextInputs,
+      files: newFiles ? [newFiles] : appFiles || [],
+    })
+  }
 
-  const formattedInputs = useMemo(
-    () => ({
-      ...appInputs,
-      ...(appFiles?.length ? { '#image#': appFiles[0] } : {}),
-    }),
-    [appInputs, appFiles],
-  )
+  const formattedInputs = {
+    ...appInputs,
+    ...(appFiles?.length ? { '#image#': appFiles[0] } : {}),
+  }
 
   return (
     <Popover>

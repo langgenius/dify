@@ -715,6 +715,7 @@
   "pointAndTalk.holdToTalk": "長押しして話す",
   "pointAndTalk.label": "Point and Talk",
   "pointAndTalk.locked": "編集が拒否されました。編集ロックを確認して再試行してください。",
+  "pointAndTalk.maxLength": "入力は {{limit}} 文字以内にしてください。",
   "pointAndTalk.readOnly": "キャンバスは読み取り専用です。編集を有効にして再試行してください。",
   "pointAndTalk.renderFailed": "下書きの変更を表示できません。",
   "pointAndTalk.repair": "エラーをエージェントに送って修正",

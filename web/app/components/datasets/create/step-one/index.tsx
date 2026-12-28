@@ -6,7 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionConnector from '@/app/components/base/notion-connector'
 import NotionPageSelector from '@/app/components/base/notion-page-selector/base'
@@ -15,7 +15,7 @@ import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/qu
 import VectorSpaceFull from '@/app/components/billing/vector-space-full'
 import VectorSpaceUnavailable from '@/app/components/billing/vector-space-unavailable'
 import { toCreationDataSourceType } from '@/app/components/datasets/dataset-fields'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -107,7 +107,7 @@ const StepOne = ({
 }: IStepOneProps) => {
   const { t } = useTranslation(['datasetCreation', 'billing'])
   const sourceLabelId = useId()
-  const dataset = useDatasetDetailContextWithSelector((state) => state.dataset)
+  const { dataset } = useDatasetDetailContext()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -162,14 +162,8 @@ const StepOne = ({
   const supportBatchUpload =
     deploymentEdition !== 'CLOUD' || plan === 'professional' || plan === 'team'
 
-  const isNotionAuthed = useMemo(
-    () => checkNotionAuth(authedDataSourceList),
-    [authedDataSourceList],
-  )
-  const notionCredentialList = useMemo(
-    () => getNotionCredentialList(authedDataSourceList),
-    [authedDataSourceList],
-  )
+  const isNotionAuthed = checkNotionAuth(authedDataSourceList)
+  const notionCredentialList = getNotionCredentialList(authedDataSourceList)
 
   const fileNextDisabled = useMemo(() => {
     if (!files.length) return true
@@ -179,17 +173,14 @@ const StepOne = ({
   }, [files, isCheckingVectorSpace, isShowVectorSpaceFull, isVectorSpaceUnavailable])
 
   // Clear previews when switching data source type
-  const handleClearPreviews = useCallback(
-    (newType: DataSourceType) => {
-      if (newType !== DataSourceType.FILE) hideFilePreview()
-      if (newType !== DataSourceType.NOTION) hideNotionPagePreview()
-      if (newType !== DataSourceType.WEB) hideWebsitePreview()
-    },
-    [hideFilePreview, hideNotionPagePreview, hideWebsitePreview],
-  )
+  const handleClearPreviews = (newType: DataSourceType) => {
+    if (newType !== DataSourceType.FILE) hideFilePreview()
+    if (newType !== DataSourceType.NOTION) hideNotionPagePreview()
+    if (newType !== DataSourceType.WEB) hideWebsitePreview()
+  }
 
   // Handle step change with batch upload check
-  const onStepChange = useCallback(() => {
+  const onStepChange = () => {
     if (isPlanUnavailable) return
     if (!supportBatchUpload && dataSourceType) {
       const checkFn = MULTIPLE_ITEMS_CHECK[dataSourceType]
@@ -199,15 +190,7 @@ const StepOne = ({
       }
     }
     doOnStepChange()
-  }, [
-    dataSourceType,
-    doOnStepChange,
-    files,
-    isPlanUnavailable,
-    supportBatchUpload,
-    notionPages,
-    websitePages,
-  ])
+  }
 
   return (
     <div className="size-full min-w-0 overflow-y-auto">

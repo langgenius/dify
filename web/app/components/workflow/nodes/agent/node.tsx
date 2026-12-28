@@ -1,7 +1,7 @@
 import type { NodeProps } from '../../types'
 import type { ToolIconProps } from './components/tool-icon'
 import type { AgentNodeType } from './types'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
@@ -134,4 +134,4 @@ const AgentNode = (props: NodeProps<AgentNodeType>) => {
 
 AgentNode.displayName = 'AgentNode'
 
-export default memo(AgentNode)
+export default AgentNode
