@@ -9,7 +9,7 @@ from flask import Flask, request
 from werkzeug.datastructures import MultiDict
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from controllers.trigger.webhook_request import WebhookRequestParser
+from controllers.trigger.webhook_request import WebhookRequestParser, WebhookRequestValidationError
 from core.app.file_access import DatabaseFileAccessController
 from core.tools.tool_file_manager import ToolFileManager
 from core.workflow.nodes.trigger_webhook.entities import (
@@ -665,20 +665,14 @@ class TestWebhookRequestParserValidationAndConversion:
         with pytest.raises(ValueError, match="Required header missing"):
             parser._validate_required_headers(headers, configs)
 
-    def test_validate_http_metadata_should_return_content_type_mismatch_error(
-        self, parser: WebhookRequestParser
-    ) -> None:
-        webhook_data: RawWebhookDataDict = {
-            "method": "POST",
-            "headers": {"Content-Type": "application/json"},
-            "query_params": {},
-            "body": {},
-            "files": {},
-        }
-        node_data = WebhookData(method="post", content_type=ContentType.TEXT)
-        result = parser._validate_http_metadata(webhook_data, node_data)
-        assert result["valid"] is False
-        assert "Content-type mismatch" in result["error"]
+    # spec: trigger-webhooks/method-or-content-type-mismatch-is-rejected
+    def test_content_type_mismatch_rejects_json_request(self, parser: WebhookRequestParser, flask_app: Flask) -> None:
+        """A JSON request to a text webhook must fail with the public media type error."""
+        node_config = _node({"method": "post", "content_type": "text/plain"})
+        with flask_app.test_request_context("/webhook", method="POST", json={}):
+            with pytest.raises(WebhookRequestValidationError) as error:
+                parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+        assert error.value.public_message == "Content-type mismatch. Expected text/plain, got application/json"
 
     def test_extract_content_type_should_fallback_to_lowercase_header_key(self, parser: WebhookRequestParser) -> None:
         headers = {"content-type": "application/json; charset=utf-8"}

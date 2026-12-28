@@ -23,12 +23,14 @@ from controllers.trigger.webhook_request import WebhookRequestParser
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from enums import DeploymentEdition
 from extensions.ext_storage import storage
+from graphon.file import File
 from graphon.file.runtime import use_workflow_file_runtime
 from models.enums import AppTriggerStatus, AppTriggerType, EndUserType, WorkflowTriggerStatus
 from models.model import AppMode, EndUser
 from models.tools import ToolFile
 from models.trigger import AppTrigger, WorkflowTriggerLog, WorkflowWebhookTrigger
 from models.workflow import Workflow
+from services.trigger.webhook_service import WebhookContext
 from tasks.async_workflow_tasks import _SANDBOX_QUEUE, execute_workflow_sandbox
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_app, make_workflow
@@ -312,11 +314,14 @@ def test_request_errors_are_400_before_execution(
         assert session.scalar(select(EndUser)) is None
 
 
-@pytest.mark.parametrize("debug", [False, True])
-@pytest.mark.parametrize("mismatch", ["method", "content-type"])
+# spec: trigger-webhooks/method-or-content-type-mismatch-is-rejected
+@pytest.mark.parametrize(
+    ("debug", "mismatch"), [(False, "method"), (True, "method"), (False, "content-type"), (True, "content-type")]
+)
 def test_multipart_metadata_mismatch_precedes_storage(
     harness: _Harness, webhook: _Webhook, monkeypatch: pytest.MonkeyPatch, debug: bool, mismatch: str
 ) -> None:
+    """A mismatched multipart request must return 400 without attempting upload or execution."""
     _configure(
         harness,
         webhook,
@@ -324,10 +329,17 @@ def test_multipart_metadata_mismatch_precedes_storage(
         body=[{"name": "invoice", "type": "file", "required": True}],
     )
 
-    def fail_upload(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("storage must not be reached")
+    upload_attempts: list[bytes] = []
+    create_file = WebhookRequestParser._create_file_from_binary
 
-    monkeypatch.setattr(WebhookRequestParser, "_create_file_from_binary", fail_upload)
+    def record_upload(
+        parser: WebhookRequestParser, file_content: bytes, mimetype: str, webhook_trigger: WebhookContext
+    ) -> File:
+        """Record each attempt before forwarding the upload, even if storage fails."""
+        upload_attempts.append(file_content)
+        return create_file(parser, file_content, mimetype, webhook_trigger)
+
+    monkeypatch.setattr(WebhookRequestParser, "_create_file_from_binary", record_upload)
     response = Context().run(
         harness.client.open,
         webhook.debug_url if debug else webhook.url,
@@ -337,6 +349,7 @@ def test_multipart_metadata_mismatch_precedes_storage(
     )
     assert response.status_code == HTTPStatus.BAD_REQUEST
     assert "mismatch" in response.get_json()["message"]
+    assert upload_attempts == []
     with harness.session_factory() as session:
         assert session.scalar(select(WorkflowTriggerLog)) is None
         assert session.scalar(select(EndUser)) is None

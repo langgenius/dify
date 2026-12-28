@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NotRequired, TypedDict
 
 from flask import Request
+from pydantic import BaseModel
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.wsgi import get_input_stream
@@ -32,6 +33,13 @@ except ImportError:
     magic = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
+
+
+class WebhookRequestMetadata(BaseModel):
+    """Incoming HTTP metadata available before any webhook body is extracted."""
+
+    method: str
+    headers: dict[str, str]
 
 
 class ValidationResultDict(TypedDict):
@@ -69,7 +77,10 @@ class WebhookRequestParser:
     def extract_and_validate_webhook_data(
         self, webhook_trigger: WebhookContext, node_config: NodeConfigDict
     ) -> RawWebhookDataDict:
-        """Extract and validate webhook data in a single unified process.
+        """Validate the current request against the admitted webhook's node configuration.
+
+        Multipart metadata mismatches fail after size enforcement and before file
+        storage. Other media types retain extraction errors ahead of mismatches.
 
         Args:
             webhook_trigger: The webhook trigger object containing metadata
@@ -83,27 +94,15 @@ class WebhookRequestParser:
         """
         node_data = WebhookData.model_validate(node_config["data"], from_attributes=True)
 
-        # Reject mismatched multipart metadata before processing uploads. Keep the
-        # body-size check first so oversized requests still receive the size error.
-        headers = dict(self._request.headers)
-        if self._extract_content_type(headers) == "multipart/form-data":
-            metadata: RawWebhookDataDict = {
-                "method": self._request.method,
-                "headers": headers,
-                "query_params": {},
-                "body": {},
-                "files": {},
-            }
-            validation_result = self._validate_http_metadata(metadata, node_data)
-            if not validation_result["valid"]:
-                self._validate_body_size()
-                raise WebhookRequestValidationError(validation_result.get("error", "Validation failed"))
+        metadata = WebhookRequestMetadata(method=self._request.method, headers=dict(self._request.headers))
+        validation_result = self._validate_http_metadata(metadata, node_data)
+        if not validation_result["valid"] and self._extract_content_type(metadata.headers) == "multipart/form-data":
+            self._validate_body_size()
+            raise WebhookRequestValidationError(validation_result.get("error", "Validation failed"))
 
         # Multipart extraction rejects missing required files before storing uploads.
         raw_data = self.extract_webhook_data(webhook_trigger, node_data)
 
-        # Validate HTTP metadata (method, content-type)
-        validation_result = self._validate_http_metadata(raw_data, node_data)
         if not validation_result["valid"]:
             raise WebhookRequestValidationError(validation_result.get("error", "Validation failed"))
 
@@ -661,25 +660,17 @@ class WebhookRequestParser:
                 if header_name.lower() not in headers_lower and sanitized_name not in headers_sanitized:
                     raise WebhookRequestValidationError(f"Required header missing: {header_name}")
 
-    def _validate_http_metadata(self, webhook_data: RawWebhookDataDict, node_data: WebhookData) -> ValidationResultDict:
-        """Validate HTTP method and content-type.
-
-        Args:
-            webhook_data: Extracted webhook data containing method and headers
-            node_data: Node configuration containing expected method and content-type
-
-        Returns:
-            dict[str, Any]: Validation result with 'valid' key and optional 'error' key
-        """
+    def _validate_http_metadata(self, metadata: WebhookRequestMetadata, node_data: WebhookData) -> ValidationResultDict:
+        """Compare parsed metadata with the node, returning the first mismatch without reading the body."""
         # Validate HTTP method
         configured_method = node_data.method.value.upper()
-        request_method = webhook_data["method"].upper()
+        request_method = metadata.method.upper()
         if configured_method != request_method:
             return self._validation_error(f"HTTP method mismatch. Expected {configured_method}, got {request_method}")
 
         # Validate Content-type
         configured_content_type = node_data.content_type.value.lower()
-        request_content_type = self._extract_content_type(webhook_data["headers"])
+        request_content_type = self._extract_content_type(metadata.headers)
 
         if configured_content_type != request_content_type:
             return self._validation_error(
