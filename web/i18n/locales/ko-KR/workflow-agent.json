@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "에이전트 관리자에게 문의하세요.",
+  "nodes.agent.checklist.incomplete": "에이전트 참조 확인을 완료하지 못했습니다. 게시하기 전에 다시 시도하세요.",
   "nodes.agent.clickToViewParameterSchema": "매개변수 스키마 보려면 클릭하세요.",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable>의 길이는 {{original}}자로, 변수당 {{limit}}자 제한을 초과합니다. 에이전트는 처음 {{sent}}자만 받았습니다.",
   "nodes.agent.installPlugin.cancel": "취소",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "이 노드 내에만 존재하는 일회성 설정",
   "nodes.agent.roster.inlineSetup.name": "인라인 설정",
   "nodes.agent.roster.inlineSetup.type": "이 노드에서만",
+  "nodes.agent.roster.loadFailed": "에이전트 세부 정보를 불러오지 못했습니다",
   "nodes.agent.roster.makeCopy": "사본 만들기",
   "nodes.agent.roster.openPanel": "{{name}} 상세 열기",
   "nodes.agent.roster.panelLabel": "{{name}} 상세",
+  "nodes.agent.roster.unavailable": "에이전트를 사용할 수 없습니다",
   "nodes.agent.sessionContinuity.description": "켜면 Agent가 이 채팅 내의 기록을 유지합니다. 끄면 사용자 메시지마다 새 세션을 시작합니다.",
   "nodes.agent.sessionContinuity.title": "Agent 세션 이어가기",
   "nodes.agent.strategy.configureTip": "에이전트 전략을 구성하세요.",

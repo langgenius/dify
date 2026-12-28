@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { resolveContactImCallbackSetup } from '../provider-form-adapters'
 import { ContactImProvider } from '../types'
 

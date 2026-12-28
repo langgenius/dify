@@ -48,7 +48,7 @@ def _node_event(outputs: dict[str, object] | None) -> WorkflowQueueMessage:
     )
     if outputs is None:
         # Preserve the publisher's legacy null-output guard beyond the current schema.
-        event = event.model_copy(update={"outputs": None})
+        event.outputs = None  # pyrefly: ignore[bad-assignment]
     return WorkflowQueueMessage(task_id="task", app_mode=AppMode.WORKFLOW, event=event)
 
 

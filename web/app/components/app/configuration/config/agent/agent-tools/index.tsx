@@ -1,4 +1,3 @@
-'use client'
 import type { Collection } from '@/app/components/tools/types'
 import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
 import type { AgentTool } from '@/types/app'
@@ -6,12 +5,13 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Panel from '@/app/components/app/configuration/base/feature-panel'
 import { OperationButton } from '@/app/components/app/configuration/base/operation-button'
@@ -30,7 +30,7 @@ import { consoleQuery } from '@/service/console'
 import { writeTextToClipboard } from '@/utils/clipboard'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { useFormattingChangedDispatcher } from '../../../debug/hooks'
-import SettingBuiltInTool from './setting-built-in-tool'
+import { SettingBuiltInToolContent } from './setting-built-in-tool'
 
 type AgentToolWithMoreInfo = (AgentTool & { icon: any; collection?: Collection }) | null
 const AgentTools = () => {
@@ -140,25 +140,22 @@ const AgentTools = () => {
     return item.provider_name
   }
 
-  const handleAuthorizationItemClick = useCallback(
-    (credentialId: string) => {
-      const newModelConfig = produce(modelConfig, (draft) => {
-        const tool = draft.agentConfig.tools.find(
-          (item) =>
-            item.provider_id === currentTool?.provider_id &&
-            item.tool_name === currentTool?.tool_name,
-        )
-        if (tool) (tool as AgentTool).credential_id = credentialId
-      })
-      setCurrentTool({
-        ...currentTool,
-        credential_id: credentialId,
-      } as any)
-      setModelConfig(newModelConfig)
-      formattingChangedDispatcher()
-    },
-    [currentTool, modelConfig, setModelConfig, formattingChangedDispatcher],
-  )
+  const handleAuthorizationItemClick = (credentialId: string) => {
+    const newModelConfig = produce(modelConfig, (draft) => {
+      const tool = draft.agentConfig.tools.find(
+        (item) =>
+          item.provider_id === currentTool?.provider_id &&
+          item.tool_name === currentTool?.tool_name,
+      )
+      if (tool) (tool as AgentTool).credential_id = credentialId
+    })
+    setCurrentTool({
+      ...currentTool,
+      credential_id: credentialId,
+    } as any)
+    setModelConfig(newModelConfig)
+    formattingChangedDispatcher()
+  }
 
   return (
     <>
@@ -396,17 +393,27 @@ const AgentTools = () => {
           ))}
         </div>
       </Panel>
-      <SettingBuiltInTool
+      <Sheet
         open={isShowSettingTool}
-        toolName={currentTool?.tool_name}
-        setting={currentTool?.tool_parameters}
-        collection={currentTool?.collection}
-        onSave={handleToolSettingChange}
-        onHide={() => setIsShowSettingTool(false)}
-        credentialId={currentTool?.credential_id}
-        onAuthorizationItemClick={handleAuthorizationItemClick}
-      />
+        onOpenChange={setIsShowSettingTool}
+        onOpenChangeComplete={(open) => {
+          if (!open) setCurrentTool(null)
+        }}
+      >
+        <SheetContent className="w-105">
+          {currentTool?.collection && currentTool.tool_name && (
+            <SettingBuiltInToolContent
+              toolName={currentTool.tool_name}
+              setting={currentTool.tool_parameters}
+              collection={currentTool.collection}
+              onSave={handleToolSettingChange}
+              credentialId={currentTool.credential_id}
+              onAuthorizationItemClick={handleAuthorizationItemClick}
+            />
+          )}
+        </SheetContent>
+      </Sheet>
     </>
   )
 }
-export default memo(AgentTools)
+export default AgentTools

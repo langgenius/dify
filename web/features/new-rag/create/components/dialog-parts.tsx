@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { NewKnowledgeStartMode } from '../../routes'
 import { cn } from '@langgenius/dify-ui/cn'

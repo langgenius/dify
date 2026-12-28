@@ -21,7 +21,7 @@ import {
   initializeInputs,
   splitByOutputVar,
 } from '@/app/components/base/chat/chat/answer/human-input-content/utils'
-import ImagePreview from '@/app/components/base/image-uploader/image-preview'
+import { Lightbox, LightboxContent, LightboxTrigger } from '@/app/components/base/lightbox'
 import { Markdown } from '@/app/components/base/markdown'
 import {
   isParagraphFormInput,
@@ -80,18 +80,16 @@ const formMarkdownPlugins = [rehypeFormLayout]
 
 const FormImage = ({ src, alt, compact }: { src: string; alt: string; compact: boolean }) => {
   const { t } = useTranslation(['common'])
-  const [preview, setPreview] = useState(false)
   const [failed, setFailed] = useState(false)
   if (!src || failed) return null
 
   return (
-    <>
-      <button
-        type="button"
+    <Lightbox items={[{ value: src, src, name: alt }]}>
+      <LightboxTrigger
+        value={src}
         aria-label={alt || t(($) => $['operation.view'], { ns: 'common' })}
-        className="block max-w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-components-input-border-active"
+        className="block max-w-full cursor-zoom-in"
         style={{ width: compact ? 240 : '100%' }}
-        onClick={() => setPreview(true)}
       >
         <img
           src={src}
@@ -110,9 +108,9 @@ const FormImage = ({ src, alt, compact }: { src: string; alt: string; compact: b
           }}
           onError={() => setFailed(true)}
         />
-      </button>
-      <ImagePreview open={preview} url={src} title={alt} onCancel={() => setPreview(false)} />
-    </>
+      </LightboxTrigger>
+      <LightboxContent />
+    </Lightbox>
   )
 }
 

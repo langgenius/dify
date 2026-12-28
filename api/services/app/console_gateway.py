@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Any, BinaryIO, Final, Literal, override
 from uuid import UUID, uuid4
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -47,6 +48,7 @@ from services.app.console_service import (
     InvalidAppAccessModesError,
 )
 from services.app.import_service import AppDefinitionImports
+from services.app.initial_access import start_like_source, start_private
 from services.app.response_gateway import AppResponseGateway
 from services.app_dsl_service import AppDslService, initialize_imported_app_creator_access
 from services.app_import_source import download_app_import_source, try_read_yaml
@@ -73,8 +75,9 @@ from services.entities.dsl_entities import (
     ImportStatus,
     PackagedWorkflowTool,
 )
-from services.errors.app import WorkflowHashNotEqualError
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError, WorkflowHashNotEqualError
 from services.errors.base import NoPermissionError
+from services.errors.enterprise import EnterpriseServiceError
 from services.feature_service import FeatureService
 from services.rbac import contracts as rbac_contracts
 from services.rbac.members import MemberService
@@ -170,6 +173,23 @@ class ConsoleAppPermissions(AppPermissions):
         return self.snapshot.app.permission_keys_by_resource_ids(app_ids)
 
 
+def require_undeployed_app(app_id: str) -> None:
+    """Return when no environment runs the app, so deleting it takes no deployment's source away.
+
+    Raises:
+        AppStillDeployedError: The app is deployed, or being deployed, to an environment.
+        AppDeploymentCheckError: Whether it is deployed could not be determined.
+    """
+    if not SystemFeatureService.can_deploy_apps():
+        return
+    try:
+        deletable = EnterpriseService.is_app_deletable(app_id)
+    except (EnterpriseServiceError, httpx.HTTPError, ValueError) as error:
+        raise AppDeploymentCheckError from error
+    if not deletable:
+        raise AppStillDeployedError
+
+
 class EnterpriseConsoleAppAccess(ConsoleAppAccess):
     @override
     def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
@@ -197,15 +217,8 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
         return self.created_permissions(context, app_id) if dify_config.RBAC_ENABLED else []
 
     @override
-    def initialize_import_access(self, app_id: str) -> None:
-        if SystemFeatureService.is_webapp_auth_enabled():
-            EnterpriseService.WebAppAuth.update_app_access_mode(app_id, "private")
-
-    @override
     def inherit_access(self, source_app_id: str, app_id: str) -> None:
-        if not SystemFeatureService.is_webapp_auth_enabled():
-            return
-        EnterpriseService.WebAppAuth.inherit_app_access_mode(source_app_id, app_id)
+        start_like_source(source_app_id, app_id)
 
     def __init__(self, *, members: MemberService) -> None:
         self._members = members
@@ -229,15 +242,25 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
 
     @override
     def initialize_created_app(self, context: RequestContext, app_id: str) -> None:
-        if dify_config.RBAC_ENABLED:
-            rbac_service.RBACService.AppAccess.replace_whitelist(
-                context.active_workspace_id,
-                context.account_id,
-                app_id,
-                rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=True),
-            )
+        if not dify_config.RBAC_ENABLED:
+            return
+        auto_include = dify_config.RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS
+        rbac_service.RBACService.AppAccess.replace_whitelist(
+            context.active_workspace_id,
+            context.account_id,
+            app_id,
+            rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=auto_include),
+        )
+        if auto_include:
             initialize_created_app_rbac_access_task.delay(
                 context.active_workspace_id, context.account_id, app_id=app_id
+            )
+        else:
+            rbac_service.try_sync_creator_access_policy_member_bindings(
+                context.active_workspace_id,
+                context.account_id,
+                rbac_contracts.RBACResourceType.APP,
+                app_id,
             )
 
     @override
@@ -254,6 +277,10 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
         if not SystemFeatureService.is_webapp_auth_enabled():
             return None
         return EnterpriseService.WebAppAuth.get_app_access_mode_by_id(app_id=app_id).access_mode
+
+    @override
+    def require_undeployed(self, app_id: str) -> None:
+        require_undeployed_app(app_id)
 
     @override
     def can_export_version(self, workspace_id: str) -> bool:
@@ -307,13 +334,16 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         package: AppImportPackage | None = None,
         preserve_agent_bindings: bool = False,
     ) -> Import:
-        return self._import(
+        result = self._import(
             context,
             params,
             package=package,
             preserve_agent_bindings=preserve_agent_bindings,
             discarded=_DISCARDED_IMPORT_STATUSES,
         )
+        if result.created_app_id:
+            start_private(result.created_app_id)
+        return result
 
     @override
     def import_copy(self, context: RequestContext, params: AppImportParams) -> Import:
@@ -358,11 +388,6 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         return result
 
     @override
-    def confirm_import(self, context: RequestContext, import_id: str) -> tuple[Import, bool]:
-        result = self.confirm_definition(context, import_id)
-        return result, result.app_created
-
-    @override
     def confirm_definition(self, context: RequestContext, import_id: str) -> Import:
         account = self._import_actor(context)
         with self._session_factory() as session:
@@ -374,6 +399,8 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         initialize_imported_app_creator_access(
             result, tenant_id=context.active_workspace_id, account_id=context.account_id
         )
+        if result.created_app_id:
+            start_private(result.created_app_id)
         return result
 
     @override
@@ -558,16 +585,6 @@ def notify_app_created(context: RequestContext, app: AppRecord) -> None:
         account_id=context.account_id,
         backing_agent_id=app.bound_agent_id,
     )
-
-
-def inherit_agent_webapp_access(source_app_id: str, target_app_id: str) -> None:
-    """Apply the source App's Enterprise access mode to the committed copy."""
-    if SystemFeatureService.is_webapp_auth_enabled():
-        try:
-            access_mode = EnterpriseService.WebAppAuth.get_app_access_mode_by_id(source_app_id).access_mode
-        except Exception:
-            access_mode = "public"
-        EnterpriseService.WebAppAuth.update_app_access_mode(target_app_id, access_mode)
 
 
 def notify_app_deleted(context: RequestContext, deleted: AppDeletion) -> None:

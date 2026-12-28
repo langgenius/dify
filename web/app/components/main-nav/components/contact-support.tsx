@@ -77,7 +77,7 @@ export default function ContactSupport({
           onClick={openZendesk}
         >
           <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-            <span className="i-ri-message-3-line size-[18px]" />
+            <span className="i-ri-message-3-line size-4.5" />
           </span>
           {!compact && (
             <span className="min-w-0 truncate" title={label}>

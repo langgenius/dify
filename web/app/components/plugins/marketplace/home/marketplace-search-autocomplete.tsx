@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplacePlugin, MarketplaceTemplate } from '@dify/contracts/marketplace'
 import {
   Autocomplete,

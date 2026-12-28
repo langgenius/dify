@@ -258,6 +258,8 @@ describe('LoadedFormContent', () => {
     await expect
       .element(page.getByRole('textbox', { name: 'response' }))
       .toHaveValue('initial response')
+    await page.getByRole('button', { name: 'Seasonal landscape' }).click()
+    await expect.element(page.getByRole('dialog', { name: 'Seasonal landscape' })).toBeVisible()
   })
 
   it('updates optional branding when the definition changes', async () => {

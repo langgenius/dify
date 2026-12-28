@@ -1,11 +1,5 @@
 import type { FileEntity } from '../../types'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { render } from 'vitest-browser-react'
 import { TransferMethod } from '@/types/app'
 import { FileItem } from '../file-item'
@@ -44,7 +38,7 @@ it('allocates the local media resource while the preview is open and releases it
   await expect.element(filename).toHaveFocus()
 })
 
-it('paints the scrim on its backdrop across the viewport when opened inside a drawer', async () => {
+it('paints the scrim on its backdrop across the viewport when opened inside a sheet', async () => {
   const file: FileEntity = {
     id: 'file-1',
     name: 'recording.wav',
@@ -57,16 +51,11 @@ it('paints the scrim on its backdrop across the viewport when opened inside a dr
     originalFile: new File(['recording'], 'recording.wav', { type: 'audio/wav' }),
   }
   const screen = await render(
-    <Drawer defaultOpen swipeDirection="right">
-      <DrawerPortal>
-        <DrawerBackdrop className="bg-transparent" />
-        <DrawerViewport>
-          <DrawerPopup aria-label="Conversation details">
-            <FileItem file={file} canPreview />
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>,
+    <Sheet defaultOpen>
+      <SheetContent aria-label="Conversation details">
+        <FileItem file={file} canPreview />
+      </SheetContent>
+    </Sheet>,
   )
   await screen.getByRole('button', { name: 'recording.wav' }).click()
   const dialog = screen.getByRole('dialog', { name: 'recording.wav' })

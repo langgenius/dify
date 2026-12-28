@@ -1,8 +1,5 @@
 from flask_restx import Resource
-from pydantic import Field
 
-from configs import dify_config
-from constants.workflow_agent import WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT
 from controllers.common.schema import register_response_schema_models
 from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
@@ -10,10 +7,10 @@ from fields.base import ResponseModel
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from services.entities.feature_entities import (
-    FeatureModel,
+    ConsoleFeatures,
+    ConsoleSystemFeatures,
     LicenseModel,
     LimitationModel,
-    SystemFeatureModel,
     VectorSpaceLimitationModel,
 )
 
@@ -21,19 +18,8 @@ from . import console_ns
 from .wraps import cloud_utm_record
 
 
-class ConsoleFeatureResponse(FeatureModel, ResponseModel):
+class ConsoleFeatureResponse(ConsoleFeatures, ResponseModel):
     """Expose Console feature entry points only after account admission."""
-
-    end_user_auth_enabled: bool = Field(
-        description="Whether Console exposes EndUser authentication configuration for workflow tool nodes. "
-        "Does not control WebApp login, Guest personal Connections, or runtime authorization."
-    )
-    webapp_account_login_enabled: bool = Field(
-        description="Whether Account login is enabled for Web Apps and the personal Web App portal."
-    )
-    workflow_agent_text_variable_character_limit: int = Field(
-        description="Maximum characters retained from each text variable referenced in a Workflow Agent task.",
-    )
 
 
 class TrialModelsResponse(ResponseModel):
@@ -44,15 +30,8 @@ class AppDslVersionResponse(ResponseModel):
     app_dsl_version: str
 
 
-class ConsoleSystemFeatureResponse(SystemFeatureModel):
+class ConsoleSystemFeatureResponse(ConsoleSystemFeatures):
     """Extend public bootstrap with the Console-only WebApp frontend address."""
-
-    webapp_url: str = Field(
-        description=(
-            "WebApp frontend base URL, preserving its deployment base path. "
-            "Falls back to the Console frontend URL; an empty string means the same-origin root."
-        ),
-    )
 
 
 register_response_schema_models(
@@ -89,13 +68,7 @@ class FeatureApi(Resource):
         Feature-query failures propagate unchanged.
         """
         return dump_response(
-            ConsoleFeatureResponse,
-            {
-                **application_services().feature_queries.get_features(request_context).model_dump(mode="json"),
-                "end_user_auth_enabled": dify_config.CONSOLE_END_USER_AUTH_ENABLED,
-                "webapp_account_login_enabled": dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
-                "workflow_agent_text_variable_character_limit": WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT,
-            },
+            ConsoleFeatureResponse, application_services().feature_queries.get_console_features(request_context)
         )
 
 
@@ -176,11 +149,7 @@ class SystemFeatureApi(Resource):
         feature-query failures propagate unchanged.
         """
         return dump_response(
-            ConsoleSystemFeatureResponse,
-            {
-                **application_services().feature_queries.get_public_system_features().model_dump(mode="json"),
-                "webapp_url": (dify_config.APP_WEB_URL or dify_config.CONSOLE_WEB_URL).rstrip("/"),
-            },
+            ConsoleSystemFeatureResponse, application_services().feature_queries.get_console_system_features()
         )
 
 

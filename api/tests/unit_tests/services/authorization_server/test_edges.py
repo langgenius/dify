@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from typing import override
 
 import httpx
@@ -234,6 +235,7 @@ def test_a_rotated_access_token_is_refused_even_if_its_cache_entry_comes_back(
         "account_id": world.member,
         "client_id": client_id,
         "token_id": str(uuid.uuid4()),
+        "created_at": datetime.now(UTC).isoformat(),
         "expires_at": None,
         "grant_id": None,
     }
