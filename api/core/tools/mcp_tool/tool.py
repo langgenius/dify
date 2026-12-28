@@ -10,7 +10,6 @@ from typing import Any, cast, override
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from core.entities.mcp_provider import IdentityMode
 from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPConnectionError
@@ -94,7 +93,7 @@ class MCPTool(Tool):
         app_id: str | None = None,
         message_id: str | None = None,
     ) -> Generator[ToolInvokeMessage]:
-        result = self.invoke_remote_mcp_tool(tool_parameters, user_id=user_id, app_id=app_id)
+        result = self.invoke_remote_mcp_tool(tool_parameters, user_id=user_id, app_id=app_id, session=session)
 
         # Extract usage metadata from MCP protocol's _meta field
         self._latest_usage = self._derive_usage_from_result(result)
@@ -314,6 +313,8 @@ class MCPTool(Tool):
         tool_parameters: dict[str, Any],
         user_id: str | None = None,
         app_id: str | None = None,
+        *,
+        session: Session,
     ) -> CallToolResult:
         # Fail closed: forwarding requires user_id (refuse before any DB I/O).
         if self._forwarding_requested and not user_id:
@@ -326,23 +327,19 @@ class MCPTool(Tool):
 
         from services.tools.mcp_tools_manage_service import MCPToolManageService
 
-        # Step 1: Load provider entity and credentials in a short-lived session
-        # This minimizes database connection hold time
-        with session_factory.create_session() as session:
-            mcp_service = MCPToolManageService(session=session)
-            provider_entity = mcp_service.get_provider_entity_by_server_identifier(
-                server_identifier=self.server_identifier, tenant_id=self.tenant_id
-            )
+        # Step 1: Load provider entity and credentials through the caller-owned session.
+        mcp_service = MCPToolManageService(session=session)
+        provider_entity = mcp_service.get_provider_entity_by_server_identifier(
+            server_identifier=self.server_identifier, tenant_id=self.tenant_id
+        )
+        server_url = provider_entity.decrypt_server_url()
+        headers = provider_entity.decrypt_headers()
 
-            # Decrypt and prepare all credentials before closing session
-            server_url = provider_entity.decrypt_server_url()
-            headers = provider_entity.decrypt_headers()
-
-            # Try to get existing token and add to headers
-            if not headers:
-                tokens = provider_entity.retrieve_tokens()
-                if tokens and tokens.access_token:
-                    headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
+        # Try to get existing token and add to headers
+        if not headers:
+            tokens = provider_entity.retrieve_tokens()
+            if tokens and tokens.access_token:
+                headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
 
         # Forwarded identity rides in a custom header so workspace-scoped
         # provider credentials (Authorization / custom Headers) keep working

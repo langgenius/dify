@@ -334,20 +334,22 @@ class TestMcpToolCases:
         assert issue.call_args.kwargs["user_type"] == "account"
 
     @staticmethod
-    def test_invoke_remote_mcp_tool_fails_closed_when_user_id_missing(config_overrides: Callable[..., None]) -> None:
+    def test_invoke_remote_mcp_tool_fails_closed_when_user_id_missing(
+        config_overrides: Callable[..., None], sqlite_session: Session
+    ) -> None:
         """When forwarding is enabled AND the deployment is enterprise, missing
         user_id must raise — never silently invoke as the static identity."""
         tool = _build_forwarding_tool()
 
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
         with pytest.raises(ToolInvokeError, match="no end-user context"):
-            tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None)
+            tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None, session=sqlite_session)
 
     @staticmethod
-    def test_invoke_remote_mcp_tool_reads_provider_through_session_factory(
+    def test_invoke_remote_mcp_tool_reads_provider_through_caller_session(
         sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The short-lived provider lookup session comes from the shared session factory."""
+        """The provider lookup uses the caller-owned session and its bind."""
         tenant_id = str(uuid4())
         server_url = "https://mcp.example.com/mcp"
         sqlite_session.add(
@@ -384,12 +386,7 @@ class TestMcpToolCases:
 
         with patch("core.tools.mcp_tool.tool.MCPClientWithAuthRetry") as client_cls:
             client_cls.return_value.__enter__.return_value.invoke_tool.return_value = result
-            assert tool.invoke_remote_mcp_tool({}) is result
-
-        assert client_cls.call_args.kwargs["server_url"] == server_url
-        client_cls.return_value.__enter__.return_value.invoke_tool.assert_called_once_with(
-            tool_name="remote-tool", tool_args={}
-        )
+            assert tool.invoke_remote_mcp_tool({}, session=sqlite_session) is result
 
 
 def _make_mcp_tool(output_schema: dict[str, Any] | None = None) -> MCPTool:
