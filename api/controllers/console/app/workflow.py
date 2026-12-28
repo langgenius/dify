@@ -14,7 +14,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound, ServiceUnavailable
 
 import services
@@ -1599,12 +1599,20 @@ class WorkflowByIdApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     @with_current_user
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_EDIT, PlainApp()))
+    @with_session
+    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     @model_validate(WorkflowUpdatePayload)
-    def patch(self, args: WorkflowUpdatePayload, current_user: Account, app_model: App, workflow_id: str):
+    def patch(
+        self,
+        args: WorkflowUpdatePayload,
+        session: Session,
+        current_user: Account,
+        app_model: App,
+        workflow_id: str,
+    ):
         """
         Update workflow attributes
         """
@@ -1619,58 +1627,54 @@ class WorkflowByIdApi(Resource):
         if not update_data:
             raise InvalidArgumentError("No valid fields to update")
 
-        workflow_service = WorkflowService()
+        workflow_service = WorkflowService(session_maker=sessionmaker_for(session))
         workflow_ref = WorkflowRef(app_model.tenant_id, app_model.id, workflow_id)
+        workflow = workflow_service.update_workflow(
+            session=session,
+            account_id=current_user.id,
+            data=update_data,
+            workflow_ref=workflow_ref,
+        )
 
-        # Create a session and manage the transaction
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
-            workflow = workflow_service.update_workflow(
-                session=session,
-                account_id=current_user.id,
-                data=update_data,
-                workflow_ref=workflow_ref,
-            )
+        if not workflow:
+            raise NotFound("Workflow not found")
 
-            if not workflow:
-                raise NotFound("Workflow not found")
-
-            response = dump_response(WorkflowResponse, WorkflowResponseSource(workflow, session=session))
-
-        return response
+        return dump_response(WorkflowResponse, WorkflowResponseSource(workflow, session=session))
 
     @setup_required
     @login_required
     @account_initialization_required
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     @with_current_user
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_EDIT, PlainApp()))
+    @with_session
+    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     @console_ns.response(204, "Workflow deleted successfully")
-    def delete(self, current_user: Account, app_model: App, workflow_id: str):
+    def delete(self, session: Session, current_user: Account, app_model: App, workflow_id: str):
         """
         Delete workflow
         """
-        workflow_service = WorkflowService()
+        workflow_service = WorkflowService(session_maker=sessionmaker_for(session))
         workflow_ref = WorkflowRef(app_model.tenant_id, app_model.id, workflow_id)
+        try:
+            retirement_candidates = workflow_service.delete_workflow(
+                session=session,
+                workflow_ref=workflow_ref,
+            )
+        except WorkflowInUseError as e:
+            abort(400, description=str(e))
+        except DraftWorkflowDeletionError as e:
+            abort(400, description=str(e))
+        except ValueError as e:
+            raise NotFound(str(e)) from e
 
-        # Create a session and manage the transaction
-        with sessionmaker(db.engine).begin() as session:
-            try:
-                retirement_candidates = workflow_service.delete_workflow(
-                    session=session,
-                    workflow_ref=workflow_ref,
-                )
-            except WorkflowInUseError as e:
-                abort(400, description=str(e))
-            except DraftWorkflowDeletionError as e:
-                abort(400, description=str(e))
-            except ValueError as e:
-                raise NotFound(str(e)) from e
-
+        tenant_id = app_model.tenant_id
+        account_id = current_user.id
+        session.commit()
         application_services().workflow_agent_retirement.retire_unowned(
-            tenant_id=app_model.tenant_id,
+            tenant_id=tenant_id,
             agent_ids=retirement_candidates,
-            account_id=current_user.id,
+            account_id=account_id,
         )
         return None, 204
 
