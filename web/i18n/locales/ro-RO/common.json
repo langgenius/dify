@@ -89,6 +89,7 @@
   "datasetMenus.settings": "Setări",
   "datasetMenus.viewDoc": "Vizualizați documentația",
   "dynamicSelect.error": "Încărcarea opțiunilor a eșuat",
+  "dynamicSelect.loaded": "Opțiuni încărcate",
   "dynamicSelect.loading": "Se încarcă opțiuni...",
   "dynamicSelect.noData": "Nicio opțiune disponibilă",
   "dynamicSelect.selected": "{{count}} selectat",

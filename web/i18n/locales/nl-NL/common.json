@@ -89,6 +89,7 @@
   "datasetMenus.settings": "Instellingen",
   "datasetMenus.viewDoc": "Documentatie bekijken",
   "dynamicSelect.error": "Opties laden mislukt",
+  "dynamicSelect.loaded": "Opties geladen",
   "dynamicSelect.loading": "Opties laden...",
   "dynamicSelect.noData": "Geen opties beschikbaar",
   "dynamicSelect.selected": "{{count}} geselecteerd",

@@ -2387,6 +2387,7 @@ export default interface Resources {
     'datasetMenus.settings': 'Settings'
     'datasetMenus.viewDoc': 'View documentation'
     'dynamicSelect.error': 'Loading options failed'
+    'dynamicSelect.loaded': 'Options loaded'
     'dynamicSelect.loading': 'Loading options...'
     'dynamicSelect.noData': 'No options available'
     'dynamicSelect.selected': '{{count}} selected'

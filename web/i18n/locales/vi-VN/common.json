@@ -89,6 +89,7 @@
   "datasetMenus.settings": "Cài đặt",
   "datasetMenus.viewDoc": "Xem tài liệu",
   "dynamicSelect.error": "Tải tùy chọn thất bại",
+  "dynamicSelect.loaded": "Đã tải các tùy chọn",
   "dynamicSelect.loading": "Đang tải tùy chọn...",
   "dynamicSelect.noData": "Không có tùy chọn nào",
   "dynamicSelect.selected": "{{count}} đã chọn",

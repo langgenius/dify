@@ -16,7 +16,7 @@ export type FormInputSchema = Omit<CredentialFormSchema, 'default'> &
     min: number
     max: number
     _type: FormTypeEnum
-    multiple: boolean | string | number
+    multiple: boolean
     options: FormOption[]
     placeholder: TypeWithI18N
     scope: string
@@ -48,10 +48,11 @@ export type SelectItem = {
 /** Serialized sibling parameter values for plugin dynamic-options API (`parameter_values` query). */
 export function serializeResourceVarInputsForDynamicOptions(
   inputs: ResourceVarInputs,
+  currentParameter: string,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [key, entry] of Object.entries(inputs)) {
-    if (!entry) continue
+    if (!entry || key === currentParameter) continue
     if (entry.type === VarKindType.constant) out[key] = entry.value
     else out[key] = { kind: entry.type, value: entry.value }
   }
@@ -95,16 +96,6 @@ const getOptionLabel = (option: SelectableOption, language: string) => {
   return option.label[language] || option.label.en_US || option.value
 }
 
-const normalizeMultipleFlag = (multiple: FormInputSchema['multiple']) => {
-  if (typeof multiple === 'string') {
-    const normalized = multiple.trim().toLowerCase()
-    if (normalized === 'true') return true
-    if (normalized === 'false') return false
-  }
-
-  return multiple === true || multiple === 1
-}
-
 export const getFormInputState = (
   schema: FormInputSchema,
   varInput: FormInputValue,
@@ -139,8 +130,7 @@ export const getFormInputState = (
   const showTypeSwitch = isNumber || isBoolean || isObject || isArray || isSelect || isDate
   const isConstant = varInput?.type === VarKindType.constant || !varInput?.type
   const showVariableSelector = isFile || varInput?.type === VarKindType.variable
-  const isMultipleSelect =
-    normalizeMultipleFlag(multiple) && (isSelect || isDynamicSelect || isDynamicTreeSelect)
+  const isMultipleSelect = multiple && (isSelect || isDynamicSelect || isDynamicTreeSelect)
 
   return {
     defaultValue,

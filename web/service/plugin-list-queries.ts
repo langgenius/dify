@@ -4,9 +4,9 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { CollectionPluginsResponse } from '@dify/contracts/marketplace'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { mutationOptions, skipToken } from '@tanstack/react-query'
+import { skipToken } from '@tanstack/react-query'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
-import { consoleClient, consoleQuery } from './console'
+import { consoleQuery } from './console'
 import { marketplaceQuery } from './marketplace'
 import { normalizeInstalledPluginDetail } from './use-plugins'
 
@@ -81,7 +81,7 @@ type PluginDynamicParameterInput = {
   parameter_values?: Record<string, unknown>
 }
 
-export const dynamicParameterQuery = ({
+const dynamicParameterQuery = ({
   credential_id,
   parameter_values,
   ...query
@@ -96,33 +96,34 @@ export const dynamicParameterQuery = ({
 export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
   options.map(toDynamicOption)
 
-export function pluginDynamicOptionsMutationOptions() {
-  return mutationOptions({
-    mutationFn: ({
-      provider_type = 'tool',
-      ...input
-    }: PluginDynamicParameterInput & { provider_type?: 'tool' | 'trigger' }) =>
-      consoleClient.workspaces.current.plugin.parameters.dynamicOptions
-        .get({ query: { ...dynamicParameterQuery(input), provider_type } })
-        .then(({ options }) => ({ options: selectDynamicOptions({ options }) })),
-  })
-}
-
 const toTreeFormOption = (option: PluginParameterOption): FormOption => ({
   ...toDynamicOption(option),
   children: option.children?.map(toTreeFormOption),
 })
 
-export const selectDynamicTreeOptions = ({ options }: { options: PluginParameterOption[] }) =>
+const selectDynamicTreeOptions = ({ options }: { options: PluginParameterOption[] }) =>
   options.map(toTreeFormOption)
 
-export function pluginDynamicTreeOptionsMutationOptions() {
-  return mutationOptions({
-    mutationFn: (input: PluginDynamicParameterInput) =>
-      consoleClient.workspaces.current.plugin.parameters.dynamicTreeOptions
-        .get({ query: dynamicParameterQuery(input) })
-        .then(({ options }) => ({ options: selectDynamicTreeOptions({ options }) })),
-  })
+export function toolDynamicOptionsQueryOptions(
+  input: PluginDynamicParameterInput | undefined,
+  tree: boolean,
+  enabled: boolean,
+) {
+  const parameters = consoleQuery.workspaces.current.plugin.parameters
+  const query = input && dynamicParameterQuery(input)
+  const config = { enabled: !!query && enabled, retry: false, staleTime: 0 }
+  return tree
+    ? parameters.dynamicTreeOptions.get.queryOptions({
+        ...config,
+        input: query ? { query } : skipToken,
+        select: selectDynamicTreeOptions,
+        meta: { errorToast: false },
+      })
+    : parameters.dynamicOptions.get.queryOptions({
+        ...config,
+        input: query ? { query: { ...query, provider_type: 'tool' } } : skipToken,
+        select: selectDynamicOptions,
+      })
 }
 
 export function marketplacePluginsByIdsQueryOptions(uniqueIdentifiers: string[]) {

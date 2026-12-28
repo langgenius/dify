@@ -89,6 +89,7 @@
   "datasetMenus.settings": "Pengaturan",
   "datasetMenus.viewDoc": "Lihat dokumentasi",
   "dynamicSelect.error": "Gagal memuat opsi",
+  "dynamicSelect.loaded": "Opsi telah dimuat",
   "dynamicSelect.loading": "Memuat opsi...",
   "dynamicSelect.noData": "Tidak ada opsi yang tersedia",
   "dynamicSelect.selected": "{{count}} dipilih",

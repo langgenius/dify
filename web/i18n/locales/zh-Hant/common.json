@@ -89,6 +89,7 @@
   "datasetMenus.settings": "設定",
   "datasetMenus.viewDoc": "檢視文件",
   "dynamicSelect.error": "載入選項失敗",
+  "dynamicSelect.loaded": "選項已載入",
   "dynamicSelect.loading": "正在載入選項...",
   "dynamicSelect.noData": "沒有可用選項",
   "dynamicSelect.selected": "{{count}} 已選擇",

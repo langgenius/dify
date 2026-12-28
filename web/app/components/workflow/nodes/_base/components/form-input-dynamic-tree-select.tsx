@@ -1,12 +1,14 @@
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
   disabled?: boolean
   isLoading?: boolean
+  isError?: boolean
+  labelId?: string
   language: string
   multiple?: boolean
   onChange: (value: string[]) => void
@@ -66,6 +68,8 @@ const TreeNode = ({
   selectedValues,
   toggleExpand,
 }: TreeNodeProps) => {
+  const { t } = useTranslation(['share'])
+  const nodeLabelId = useId()
   const hasChildren = !!option.children?.length
   const isExpanded = expandedValues.has(option.value)
   const isSelected = selectedValues.has(option.value)
@@ -83,7 +87,9 @@ const TreeNode = ({
         {hasChildren ? (
           <button
             type="button"
-            aria-label={isExpanded ? 'Collapse' : 'Expand'}
+            aria-label={[t(($) => $[isExpanded ? 'chat.collapse' : 'chat.expand']), label].join(
+              ' ',
+            )}
             aria-expanded={isExpanded}
             className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-text-tertiary hover:text-text-secondary"
             onClick={() => toggleExpand(option.value)}
@@ -101,32 +107,35 @@ const TreeNode = ({
         )}
         <button
           type="button"
-          role="option"
-          aria-selected={isSelected}
+          aria-pressed={isSelected}
           className="flex min-w-0 grow items-center gap-2 text-start"
           onClick={() => onSelect(option.value)}
         >
           {option.icon && <img src={option.icon} alt="" className="h-4 w-4 shrink-0" />}
-          <span className="min-w-0 grow truncate system-sm-regular">{label}</span>
+          <span id={nodeLabelId} className="min-w-0 grow truncate system-sm-regular">
+            {label}
+          </span>
           {isSelected && (
             <span aria-hidden className="i-ri-check-line size-4 shrink-0 text-text-accent" />
           )}
         </button>
       </div>
-      {hasChildren &&
-        isExpanded &&
-        option.children?.map((child) => (
-          <TreeNode
-            key={child.value}
-            expandedValues={expandedValues}
-            language={language}
-            level={level + 1}
-            onSelect={onSelect}
-            option={child}
-            selectedValues={selectedValues}
-            toggleExpand={toggleExpand}
-          />
-        ))}
+      {hasChildren && isExpanded && (
+        <div role="group" aria-labelledby={nodeLabelId}>
+          {option.children?.map((child) => (
+            <TreeNode
+              key={child.value}
+              expandedValues={expandedValues}
+              language={language}
+              level={level + 1}
+              onSelect={onSelect}
+              option={child}
+              selectedValues={selectedValues}
+              toggleExpand={toggleExpand}
+            />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -134,6 +143,8 @@ const TreeNode = ({
 const FormInputDynamicTreeSelect = ({
   disabled = false,
   isLoading = false,
+  isError = false,
+  labelId,
   language,
   multiple = false,
   onChange,
@@ -143,6 +154,7 @@ const FormInputDynamicTreeSelect = ({
   value,
 }: Props) => {
   const { t } = useTranslation(['common'])
+  const triggerLabelId = useId()
   const [isOpen, setIsOpen] = useState(false)
   const [collapsedValues, setCollapsedValues] = useState<Set<string>>(() => new Set())
   const selectedValues = useMemo(() => normalizeValues(value), [value])
@@ -163,7 +175,7 @@ const FormInputDynamicTreeSelect = ({
       .map((v) => findNodeByValue(options, v))
       .filter((node): node is FormOption => !!node)
 
-    if (!selectedNodes.length) return fallbackPlaceholder
+    if (!selectedNodes.length) return selectedValues.join(', ')
 
     if (selectedNodes.length <= 2)
       return selectedNodes.map((node) => getOptionLabel(node, language)).join(', ')
@@ -190,9 +202,17 @@ const FormInputDynamicTreeSelect = ({
 
     onChange([nextValue])
     setIsOpen(false)
+    onPanelOpenChange?.(false)
   }
 
   const hasSelection = selectedValues.length > 0
+  const status = isLoading
+    ? t(($) => $['dynamicSelect.loading'])
+    : isError
+      ? t(($) => $['dynamicSelect.error'])
+      : options.length
+        ? t(($) => $['dynamicSelect.loaded'])
+        : t(($) => $['dynamicSelect.noData'])
 
   return (
     <Popover
@@ -203,7 +223,9 @@ const FormInputDynamicTreeSelect = ({
       }}
     >
       <PopoverTrigger
-        disabled={disabled || isLoading}
+        disabled={disabled}
+        aria-busy={isLoading}
+        aria-labelledby={labelId ? [labelId, triggerLabelId].join(' ') : undefined}
         render={
           <button
             type="button"
@@ -217,7 +239,9 @@ const FormInputDynamicTreeSelect = ({
                 : 'text-components-input-text-placeholder',
             )}
           >
-            <span className="block min-w-0 grow truncate">{triggerLabel}</span>
+            <span id={triggerLabelId} className="block min-w-0 grow truncate">
+              {triggerLabel}
+            </span>
             <span className="absolute inset-y-0 inset-e-0 flex items-center pe-2">
               {isLoading ? (
                 <span
@@ -235,12 +259,22 @@ const FormInputDynamicTreeSelect = ({
         }
       />
       <PopoverContent sideOffset={4} className="max-h-80 w-(--anchor-width) overflow-auto p-1">
-        {!options.length ? (
-          <div className="px-2 py-1.5 system-sm-regular text-text-tertiary">
-            {t(($) => $['dynamicSelect.noData'])}
-          </div>
-        ) : (
-          <div role="listbox" aria-multiselectable={multiple ? true : undefined}>
+        <div
+          role="status"
+          className={
+            options.length && !isError && !isLoading
+              ? 'sr-only'
+              : 'px-2 py-1.5 system-sm-regular text-text-tertiary'
+          }
+        >
+          {status}
+        </div>
+        {options.length > 0 && (
+          <div
+            role="group"
+            aria-labelledby={labelId}
+            aria-label={labelId ? undefined : fallbackPlaceholder}
+          >
             {options.map((option) => (
               <TreeNode
                 key={option.value}

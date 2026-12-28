@@ -41,7 +41,12 @@ const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const setShowInputFieldPanel = useStore((s) => s.setShowInputFieldPanel)
   const { schemaTypeDefinitions } = useMatchSchemaType()
-  const showToolForm = !isShowAuthBtn || getToolAuthorizationTab(inputs) !== 'workspace-auth'
+  const workspaceAuth = getToolAuthorizationTab(inputs) === 'workspace-auth'
+  const showToolForm = !isShowAuthBtn || !workspaceAuth
+  const formProvider =
+    workspaceAuth && inputs.credential_id && currCollection
+      ? { ...currCollection, credential_id: inputs.credential_id }
+      : currCollection
 
   if (isLoading) {
     return (
@@ -63,7 +68,7 @@ const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
                 schema={toolInputVarSchema as any}
                 value={inputs.tool_parameters}
                 onChange={setInputVar}
-                currentProvider={currCollection}
+                currentProvider={formProvider}
                 currentTool={currTool}
                 showManageInputField={resourceKind === 'knowledge-pipeline'}
                 onManageInputField={() => setShowInputFieldPanel?.(true)}
@@ -88,7 +93,7 @@ const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
                   schema={toolSettingSchema as any}
                   value={toolSettingValue}
                   onChange={setToolSettingValue}
-                  currentProvider={currCollection}
+                  currentProvider={formProvider}
                   currentTool={currTool}
                 />
               </OutputVars>

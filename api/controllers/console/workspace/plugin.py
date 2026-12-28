@@ -1,12 +1,11 @@
 import io
-import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, Literal, TypedDict
 
 from flask import request, send_file
 from flask_restx import Resource
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden
@@ -111,16 +110,17 @@ class AutoUpgradeSettingsResponse(TypedDict):
     include_plugins: list[str]
 
 
+_PARAMETER_VALUES = TypeAdapter(dict[str, Any])
+
+
 def _parse_parameter_values_query(raw: str | None) -> dict[str, Any]:
+    """Decode optional sibling inputs before dispatch, rejecting non-object JSON without echoing values."""
     if not raw:
         return {}
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as e:
-        raise ValueError("parameter_values must be valid JSON") from e
-    if not isinstance(data, dict):
-        raise ValueError("parameter_values must be a JSON object")
-    return data
+        return _PARAMETER_VALUES.validate_json(raw)
+    except ValidationError as error:
+        raise ValueError("parameter_values must be a valid JSON object") from error
 
 
 class ParserList(BaseModel):
@@ -1225,7 +1225,7 @@ class PluginFetchDynamicSelectOptionsApi(Resource):
                 raise
             raise PluginOperationError(f"plugin daemon: {error.message}, code: {error.code}") from error
 
-        return jsonable_encoder({"options": options})
+        return PluginDynamicOptionsResponse(options=list(options)).model_dump(mode="json")
 
 
 @console_ns.route("/workspaces/current/plugin/parameters/dynamic-options-with-credentials")
@@ -1256,7 +1256,7 @@ class PluginFetchDynamicSelectOptionsWithCredentialsApi(Resource):
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
-        return jsonable_encoder({"options": options})
+        return PluginDynamicOptionsResponse(options=list(options)).model_dump(mode="json")
 
 
 @console_ns.route("/workspaces/current/plugin/parameters/dynamic-tree-options")
@@ -1291,7 +1291,7 @@ class PluginFetchDynamicTreeSelectOptionsApi(Resource):
                 raise
             raise PluginOperationError(f"plugin daemon: {error.message}, code: {error.code}") from error
 
-        return jsonable_encoder({"options": options})
+        return PluginDynamicOptionsResponse(options=list(options)).model_dump(mode="json")
 
 
 @console_ns.route("/workspaces/current/plugin/auto-upgrade/change")

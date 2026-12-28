@@ -89,6 +89,7 @@
   "datasetMenus.settings": "Ayarlar",
   "datasetMenus.viewDoc": "Dökümantasyon görüntüle",
   "dynamicSelect.error": "Seçenekler yüklenemedi",
+  "dynamicSelect.loaded": "Seçenekler yüklendi",
   "dynamicSelect.loading": "Seçenekler yükleniyor...",
   "dynamicSelect.noData": "Seçenek yok",
   "dynamicSelect.selected": "{{count}} seçildi",

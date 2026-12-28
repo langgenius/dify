@@ -13,6 +13,20 @@ import { renderNodePanel } from '../../__tests__/render-node-panel'
 import Panel from '../panel'
 import { ToolCredentialSource } from '../types'
 
+const mockTreeOptions = vi.hoisted(() => vi.fn())
+
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.parameters.dynamicTreeOptions.get': (input) =>
+        mockTreeOptions(input),
+    }),
+  }
+})
+
 const createNodeData = (overrides: Partial<ToolNodeType> = {}): ToolNodeType => ({
   title: 'Google Search',
   desc: '',
@@ -75,6 +89,39 @@ const renderPanel = ({
 }
 
 describe('ToolPanel', () => {
+  it('loads lazy tree choices with the workspace credential selected on this node', async () => {
+    const user = userEvent.setup()
+    mockTreeOptions.mockResolvedValue({
+      options: [{ value: 'platform', label: { en_US: 'Platform' } }],
+    })
+    const { data } = renderPanel({
+      nodeData: { credential_id: 'node-credential' },
+      tool: {
+        ...createTool(),
+        parameters: [
+          {
+            name: 'category',
+            form: 'llm',
+            type: 'dynamic-tree-select',
+            label: { en_US: 'Categories' },
+            multiple: false,
+            dynamic_select_lazy_load: true,
+          },
+        ],
+      },
+    })
+    expect(mockTreeOptions).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: /^Categories / }))
+    await user.click(await screen.findByRole('button', { name: 'Platform' }))
+    expect(mockTreeOptions).toHaveBeenCalledExactlyOnceWith({
+      query: expect.objectContaining({ credential_id: 'node-credential', parameter: 'category' }),
+    })
+    expect(data().tool_parameters.category).toEqual({
+      type: VarKindType.constant,
+      value: 'platform',
+    })
+  })
+
   it('saves input and settings independently and collapses the real settings form', async () => {
     const user = userEvent.setup()
     const { data } = renderPanel()
