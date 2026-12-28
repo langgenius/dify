@@ -3,14 +3,14 @@ from threading import Event, Thread
 from types import MethodType
 
 from core.workflow.workflow_entry import iter_dify_graph_engine_events
+from graphon.engine import Engine
+from graphon.engine.command import InMemoryChannel
+from graphon.engine_events import NodeRunExceptionEvent, NodeRunStreamChunkEvent
 from graphon.enums import WorkflowNodeExecutionStatus
-from graphon.graph_engine import GraphEngine, GraphEngineConfig
-from graphon.graph_engine.command_channels import InMemoryChannel
-from graphon.graph_events import NodeRunExceptionEvent, NodeRunStreamChunkEvent
 from graphon.node_events import NodeRunResult, StreamChunkEvent, StreamCompletedEvent
 from services.dify_response_stream_filter import DifyResponseStreamFilter
-from tests.unit_tests.core.workflow.graph_engine.test_mock_config import MockConfigBuilder
-from tests.unit_tests.core.workflow.graph_engine.test_table_runner import WorkflowRunner
+from tests.helpers.workflow.mock_config import MockConfigBuilder
+from tests.helpers.workflow.table_runner import WorkflowRunner
 
 
 def _build_fail_branch_graph(
@@ -139,12 +139,10 @@ def test_fail_branch_node_streams_referenced_answer_before_node_completion() -> 
         )
 
     node._run = MethodType(_controlled_run, node)
-    engine = GraphEngine(
-        workflow_id="test_workflow",
+    engine = Engine(
         graph=graph,
-        graph_runtime_state=graph_runtime_state,
+        runtime_state=graph_runtime_state,
         command_channel=InMemoryChannel(),
-        config=GraphEngineConfig(),
     )
 
     class TimingFilter(DifyResponseStreamFilter):
@@ -179,12 +177,10 @@ def test_fail_branch_node_streams_referenced_answer_before_node_completion() -> 
 
 def test_fail_branch_error_still_reaches_failure_answer() -> None:
     graph, graph_runtime_state = _build_fail_branch_graph(node_error="node failed")
-    engine = GraphEngine(
-        workflow_id="test_workflow",
+    engine = Engine(
         graph=graph,
-        graph_runtime_state=graph_runtime_state,
+        runtime_state=graph_runtime_state,
         command_channel=InMemoryChannel(),
-        config=GraphEngineConfig(),
     )
     events = list(iter_dify_graph_engine_events(engine))
 
@@ -216,12 +212,10 @@ def test_late_fail_branch_error_releases_stream_session_for_failure_answer() -> 
         )
 
     node._run = MethodType(_controlled_failure, node)
-    engine = GraphEngine(
-        workflow_id="test_workflow",
+    engine = Engine(
         graph=graph,
-        graph_runtime_state=graph_runtime_state,
+        runtime_state=graph_runtime_state,
         command_channel=InMemoryChannel(),
-        config=GraphEngineConfig(),
     )
 
     def _release_after_start() -> None:
@@ -256,12 +250,10 @@ def test_failed_node_does_not_emit_static_success_answer() -> None:
         )
 
     node._run = MethodType(_controlled_failure, node)
-    engine = GraphEngine(
-        workflow_id="test_workflow",
+    engine = Engine(
         graph=graph,
-        graph_runtime_state=graph_runtime_state,
+        runtime_state=graph_runtime_state,
         command_channel=InMemoryChannel(),
-        config=GraphEngineConfig(),
     )
     events = list(iter_dify_graph_engine_events(engine, DifyResponseStreamFilter()))
 

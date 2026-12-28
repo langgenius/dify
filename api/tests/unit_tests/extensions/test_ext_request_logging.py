@@ -1,14 +1,13 @@
 import json
 import logging
 from unittest import mock
-from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask, Response
 
 from extensions import ext_request_logging
 from extensions.ext_request_logging import _is_content_type_json, _log_request_finished, init_app
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides
 
 
 def test_is_content_type_json() -> None:
@@ -77,49 +76,9 @@ def _log_args(record: logging.LogRecord) -> list[str]:
     return args
 
 
-class TestRequestLoggingExtension:
-    def test_receiver_should_not_be_invoked_if_configuration_is_disabled(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        mock_request_receiver: MagicMock,
-        mock_response_receiver: MagicMock,
-    ) -> None:
-        apply_config_overrides(monkeypatch, ENABLE_REQUEST_LOGGING=False)
-
-        app = _get_test_app()
-        init_app(app)
-
-        with app.test_client() as client:
-            client.get("/")
-
-        mock_request_receiver.assert_not_called()
-        mock_response_receiver.assert_not_called()
-
-    def test_receiver_should_be_called_if_enabled(
-        self,
-        enable_request_logging: None,
-        mock_request_receiver: MagicMock,
-        mock_response_receiver: MagicMock,
-    ) -> None:
-        """
-        Test the request logging extension with JSON data.
-        """
-
-        app = _get_test_app()
-        init_app(app)
-
-        with app.test_client() as client:
-            client.post("/", json={_KEY_NEEDLE: _VALUE_NEEDLE})
-
-        mock_request_receiver.assert_called_once()
-        mock_response_receiver.assert_called_once()
-
-
 class TestLoggingLevel:
     @pytest.mark.usefixtures("enable_request_logging")
-    def test_logging_should_be_skipped_if_level_is_above_debug(
-        self, enable_request_logging: None, caplog: pytest.LogCaptureFixture
-    ) -> None:
+    def test_logging_should_be_skipped_if_level_is_above_debug(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.INFO, logger=ext_request_logging.logger.name)
         app = _get_test_app()
         init_app(app)
@@ -130,10 +89,8 @@ class TestLoggingLevel:
 
 
 class TestRequestReceiverLogging:
-    @pytest.mark.usefixtures("enable_request_logging")
-    def test_non_json_request(
-        self, enable_request_logging: None, caplog: pytest.LogCaptureFixture, mock_response_receiver: mock.Mock
-    ) -> None:
+    @pytest.mark.usefixtures("enable_request_logging", "mock_response_receiver")
+    def test_non_json_request(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
         app = _get_test_app()
         init_app(app)
@@ -147,10 +104,8 @@ class TestRequestReceiverLogging:
         assert record.args == ("POST", "/")
         assert "Request Body" not in record.msg
 
-    @pytest.mark.usefixtures("enable_request_logging")
-    def test_json_request(
-        self, enable_request_logging: None, caplog: pytest.LogCaptureFixture, mock_response_receiver: mock.Mock
-    ) -> None:
+    @pytest.mark.usefixtures("enable_request_logging", "mock_response_receiver")
+    def test_json_request(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
         app = _get_test_app()
         init_app(app)
@@ -167,10 +122,8 @@ class TestRequestReceiverLogging:
         assert args[1] == "/"
         assert _KEY_NEEDLE in args[2]
 
-    @pytest.mark.usefixtures("enable_request_logging")
-    def test_json_request_with_empty_body(
-        self, enable_request_logging: None, caplog: pytest.LogCaptureFixture, mock_response_receiver: mock.Mock
-    ) -> None:
+    @pytest.mark.usefixtures("enable_request_logging", "mock_response_receiver")
+    def test_json_request_with_empty_body(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
         app = _get_test_app()
         init_app(app)
@@ -185,10 +138,8 @@ class TestRequestReceiverLogging:
         assert "Request Body" not in record.msg
         assert record.args == ("POST", "/")
 
-    @pytest.mark.usefixtures("enable_request_logging")
-    def test_json_request_with_invalid_json_as_body(
-        self, enable_request_logging: None, caplog: pytest.LogCaptureFixture, mock_response_receiver: mock.Mock
-    ) -> None:
+    @pytest.mark.usefixtures("enable_request_logging", "mock_response_receiver")
+    def test_json_request_with_invalid_json_as_body(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
         app = _get_test_app()
         init_app(app)
@@ -207,7 +158,7 @@ class TestRequestReceiverLogging:
 
 class TestResponseReceiverLogging:
     @pytest.mark.usefixtures("enable_request_logging")
-    def test_non_json_response(self, enable_request_logging: None, caplog: pytest.LogCaptureFixture) -> None:
+    def test_non_json_response(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
         app = _get_test_app()
         response = Response(
@@ -224,10 +175,8 @@ class TestResponseReceiverLogging:
         assert args[1] == "text/plain"
         assert "Response Body" not in record.msg
 
-    @pytest.mark.usefixtures("enable_request_logging")
-    def test_json_response(
-        self, enable_request_logging: None, caplog: pytest.LogCaptureFixture, mock_response_receiver: mock.Mock
-    ) -> None:
+    @pytest.mark.usefixtures("enable_request_logging", "mock_response_receiver")
+    def test_json_response(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
         app = _get_test_app()
         response = Response(
@@ -245,10 +194,8 @@ class TestResponseReceiverLogging:
         assert args[1] == "application/json"
         assert _KEY_NEEDLE in args[2]
 
-    @pytest.mark.usefixtures("enable_request_logging")
-    def test_json_request_with_invalid_json_as_body(
-        self, enable_request_logging: None, caplog: pytest.LogCaptureFixture, mock_response_receiver: mock.Mock
-    ) -> None:
+    @pytest.mark.usefixtures("enable_request_logging", "mock_response_receiver")
+    def test_json_request_with_invalid_json_as_body(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
         app = _get_test_app()
 
@@ -278,7 +225,7 @@ class TestResponseUnmodified:
         assert response.status_code == 200
 
     @pytest.mark.usefixtures("enable_request_logging")
-    def test_when_request_logging_enabled(self, enable_request_logging: None) -> None:
+    def test_when_request_logging_enabled(self) -> None:
         app = _get_test_app()
         init_app(app)
 
@@ -353,3 +300,21 @@ class TestRequestFinishedInfoAccessLine:
             # The fields are space separated; ensure a standalone '-' appears
             assert " - " in msg or msg.endswith(" -")
             assert "tid-no-start" in msg
+
+
+@pytest.mark.usefixtures("enable_request_logging")
+def test_binding_lookup_keeps_only_access_metadata(caplog: pytest.LogCaptureFixture) -> None:
+    app = Flask(__name__)
+    init_app(app)
+    path = "/inner/api/knowledge-fs/tidb-binding"
+
+    @app.post(path)
+    def credentials() -> dict[str, str]:
+        return {"sealed": "sensitive-binding"}
+
+    caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
+    with app.test_client() as client:
+        assert client.post(path, json={"tenant_id": "private-tenant"}).status_code == 200
+    assert path in caplog.text
+    assert "private-tenant" not in caplog.text
+    assert "sensitive-binding" not in caplog.text

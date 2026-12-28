@@ -8,54 +8,43 @@ from core.datasource.entities.datasource_entities import (
     OnlineDocumentPagesMessage,
 )
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
-from tests.unit_tests.core.datasource.factories import datasource_entity
+from tests.helpers.unit.core.datasource.factories import datasource_entity
+
+
+def _plugin() -> OnlineDocumentDatasourcePlugin:
+    entity = datasource_entity("test_name")
+    entity.identity.provider = "test_provider"
+    return OnlineDocumentDatasourcePlugin(
+        entity=entity,
+        runtime=DatasourceRuntime(tenant_id="test_tenant", credentials={"api_key": "test_key"}),
+        tenant_id="test_tenant",
+        icon="test_icon",
+        plugin_unique_identifier="test_plugin_id",
+    )
 
 
 class TestOnlineDocumentDatasourcePlugin:
-    def test_init(self):
-        # Arrange
+    def test_init_and_provider_type(self) -> None:
         entity = datasource_entity("test_name")
         runtime = DatasourceRuntime(tenant_id="test_tenant")
-        tenant_id = "test_tenant"
-        icon = "test_icon"
-        plugin_unique_identifier = "test_plugin_id"
 
-        # Act
         plugin = OnlineDocumentDatasourcePlugin(
             entity=entity,
             runtime=runtime,
-            tenant_id=tenant_id,
-            icon=icon,
-            plugin_unique_identifier=plugin_unique_identifier,
+            tenant_id="test_tenant",
+            icon="test_icon",
+            plugin_unique_identifier="test_plugin_id",
         )
 
-        # Assert
         assert plugin.entity == entity
         assert plugin.runtime == runtime
-        assert plugin.tenant_id == tenant_id
-        assert plugin.icon == icon
-        assert plugin.plugin_unique_identifier == plugin_unique_identifier
+        assert plugin.tenant_id == "test_tenant"
+        assert plugin.icon == "test_icon"
+        assert plugin.plugin_unique_identifier == "test_plugin_id"
+        assert plugin.datasource_provider_type() == DatasourceProviderType.ONLINE_DOCUMENT
 
-    def test_get_online_document_pages(self):
-        # Arrange
-        entity = datasource_entity("test_name")
-        entity.identity.provider = "test_provider"
-
-        runtime = DatasourceRuntime(tenant_id="test_tenant")
-        runtime.credentials = {"api_key": "test_key"}
-
-        tenant_id = "test_tenant"
-        icon = "test_icon"
-        plugin_unique_identifier = "test_plugin_id"
-
-        plugin = OnlineDocumentDatasourcePlugin(
-            entity=entity,
-            runtime=runtime,
-            tenant_id=tenant_id,
-            icon=icon,
-            plugin_unique_identifier=plugin_unique_identifier,
-        )
-
+    def test_get_online_document_pages(self) -> None:
+        plugin = _plugin()
         user_id = "test_user"
         datasource_parameters = {"param": "value"}
         provider_type = "test_type"
@@ -64,8 +53,8 @@ class TestOnlineDocumentDatasourcePlugin:
         response_stream = (message for message in messages)
 
         # Patch PluginDatasourceManager to isolate plugin behavior from external dependencies
-        with patch("core.datasource.online_document.online_document_plugin.PluginDatasourceManager") as MockManager:
-            mock_manager_instance = MockManager.return_value
+        with patch("core.datasource.online_document.online_document_plugin.PluginDatasourceManager") as mock_manager:
+            mock_manager_instance = mock_manager.return_value
             mock_manager_instance.get_online_document_pages.return_value = response_stream
 
             # Act
@@ -77,35 +66,17 @@ class TestOnlineDocumentDatasourcePlugin:
             assert result is response_stream
             assert list(result) == messages
             mock_manager_instance.get_online_document_pages.assert_called_once_with(
-                tenant_id=tenant_id,
+                tenant_id="test_tenant",
                 user_id=user_id,
                 datasource_provider="test_provider",
                 datasource_name="test_name",
-                credentials=runtime.credentials,
+                credentials={"api_key": "test_key"},
                 datasource_parameters=datasource_parameters,
                 provider_type=provider_type,
             )
 
-    def test_get_online_document_page_content(self):
-        # Arrange
-        entity = datasource_entity("test_name")
-        entity.identity.provider = "test_provider"
-
-        runtime = DatasourceRuntime(tenant_id="test_tenant")
-        runtime.credentials = {"api_key": "test_key"}
-
-        tenant_id = "test_tenant"
-        icon = "test_icon"
-        plugin_unique_identifier = "test_plugin_id"
-
-        plugin = OnlineDocumentDatasourcePlugin(
-            entity=entity,
-            runtime=runtime,
-            tenant_id=tenant_id,
-            icon=icon,
-            plugin_unique_identifier=plugin_unique_identifier,
-        )
-
+    def test_get_online_document_page_content(self) -> None:
+        plugin = _plugin()
         user_id = "test_user"
         datasource_parameters = GetOnlineDocumentPageContentRequest(
             workspace_id="workspace-1", page_id="page-1", type="page"
@@ -115,8 +86,8 @@ class TestOnlineDocumentDatasourcePlugin:
         messages = [DatasourceMessage(type="text", message=DatasourceMessage.TextMessage(text="document content"))]
         response_stream = (message for message in messages)
 
-        with patch("core.datasource.online_document.online_document_plugin.PluginDatasourceManager") as MockManager:
-            mock_manager_instance = MockManager.return_value
+        with patch("core.datasource.online_document.online_document_plugin.PluginDatasourceManager") as mock_manager:
+            mock_manager_instance = mock_manager.return_value
             mock_manager_instance.get_online_document_page_content.return_value = response_stream
 
             # Act
@@ -128,25 +99,11 @@ class TestOnlineDocumentDatasourcePlugin:
             assert result is response_stream
             assert list(result) == messages
             mock_manager_instance.get_online_document_page_content.assert_called_once_with(
-                tenant_id=tenant_id,
+                tenant_id="test_tenant",
                 user_id=user_id,
                 datasource_provider="test_provider",
                 datasource_name="test_name",
-                credentials=runtime.credentials,
+                credentials={"api_key": "test_key"},
                 datasource_parameters=datasource_parameters,
                 provider_type=provider_type,
             )
-
-    def test_datasource_provider_type(self):
-        # Arrange
-        entity = datasource_entity("test_name")
-        runtime = DatasourceRuntime(tenant_id="test_tenant")
-        plugin = OnlineDocumentDatasourcePlugin(
-            entity=entity, runtime=runtime, tenant_id="test", icon="test", plugin_unique_identifier="test"
-        )
-
-        # Act
-        result = plugin.datasource_provider_type()
-
-        # Assert
-        assert result == DatasourceProviderType.ONLINE_DOCUMENT

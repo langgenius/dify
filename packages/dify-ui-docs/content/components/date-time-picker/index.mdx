@@ -1,0 +1,103 @@
+---
+title: Date Time Picker
+description: A calendar and time popover that picks an instant in a time zone.
+---
+
+import { DateTimePickerConstraintsDemo } from './demos/constraints'
+import { DateTimePickerFormDemo } from './demos/form'
+import { DateTimePickerHeroDemo } from './demos/hero'
+import { DateTimePickerTimeZoneDemo } from './demos/time-zone'
+
+<Demo preview={<DateTimePickerHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `DateTimePicker` for an instant (`Date`) shown in an IANA time zone, such as a scheduled publish time. Use [`DatePicker`](/components/date-picker) for a civil date `YYYY-MM-DD` and [`TimePicker`](/components/time-picker) for a wall time `HH:mm`. The pickers do not accept typed text.
+- `timeZone` is required and controls display, editing and Now. The value stays an instant and submits as an ISO 8601 UTC string, while `validate` on a `Field` receives the `Date`.
+- Edits in the popup, including Now, stay in a draft until OK, also when switching between the date and time views. Closing the popup any other way discards the draft, and so does changing the controlled value or `timeZone`.
+- Restrict the date with `minDate`, `maxDate` (both `YYYY-MM-DD` in `timeZone`) and `isDateUnavailable`, and the time with `isTimeUnavailable`, which receives the wall date and time. OK is disabled while the chosen date or time is unavailable.
+- The picker edits whole minutes. It rejects a time skipped by daylight saving and picks the earlier instant when an edited time occurs twice.
+- `hourCycle` switches between 12-hour (default) and 24-hour display.
+- Naming, Clear, change details, small screens, translation and form submission work as in [`DatePicker`](/components/date-picker#usage-guidelines), with the matching `DateTimePicker` parts.
+
+## Anatomy
+
+```tsx
+import {
+  DateTimePicker,
+  DateTimePickerClear,
+  DateTimePickerContent,
+  DateTimePickerGroup,
+  DateTimePickerIcon,
+  DateTimePickerLabel,
+  DateTimePickerTrigger,
+  DateTimePickerValue,
+} from '@langgenius/dify-ui/date-time-picker'
+```
+
+```tsx
+<DateTimePicker timeZone="UTC">
+  <DateTimePickerLabel />
+  <DateTimePickerGroup>
+    <DateTimePickerTrigger>
+      <DateTimePickerValue />
+      <DateTimePickerIcon />
+    </DateTimePickerTrigger>
+    <DateTimePickerClear />
+  </DateTimePickerGroup>
+  <DateTimePickerContent />
+</DateTimePicker>
+```
+
+The trigger shows the value and a calendar icon by default. When you pass your own children, include one `DateTimePickerValue` and end with `DateTimePickerIcon`.
+
+## Examples
+
+### Time zone
+
+The same instant reads differently in each zone. Changing `timeZone` changes what the trigger shows, not the stored `Date`. The zone suffix lives inside `DateTimePickerValue`, so it is part of the trigger's name.
+
+<Demo preview={<DateTimePickerTimeZoneDemo />}>
+  <include meta='title="time-zone.tsx"'>./demos/time-zone.tsx</include>
+</Demo>
+
+### Available dates and times
+
+`minDate` and `maxDate` bound the calendar in the picker's zone, and `isTimeUnavailable` rules out late-night sends.
+
+<Demo preview={<DateTimePickerConstraintsDemo />}>
+  <include meta='title="constraints.tsx"'>./demos/constraints.tsx</include>
+</Demo>
+
+### Native form
+
+With `name`, the picker submits the instant as an ISO 8601 UTC string. A required empty field blocks submission and focuses its trigger.
+
+<Demo preview={<DateTimePickerFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                                      | Action                                                                                                                                                                            |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Enter`, `Space`                         | Opens the popup from the trigger and focuses the selected day.                                                                                                                    |
+| `Tab`                                    | From the trigger, moves to Clear when the field has a value.                                                                                                                      |
+| `Enter`, `Space`                         | On Clear, empties the field and returns focus to the trigger.                                                                                                                     |
+| `ArrowLeft`, `ArrowRight`                | In the calendar, moves focus one day, skipping unavailable days and crossing into adjacent months. Reversed in right-to-left.                                                     |
+| `ArrowUp`, `ArrowDown`                   | In the calendar, moves focus one week. In a time column, selects the previous or next option, stopping at the ends.                                                               |
+| `PageUp`, `PageDown`                     | In the calendar, moves focus one month. In a time column, moves the selection five options.                                                                                       |
+| `Shift` + `PageUp`, `Shift` + `PageDown` | In the calendar, moves focus one year.                                                                                                                                            |
+| `Home`, `End`                            | In the calendar, moves focus to the start or end of the week. In a time column, selects the first or last option.                                                                 |
+| Digits                                   | In a time column, selects the option that starts with the typed number.                                                                                                           |
+| `Enter`, `Space`                         | On a day, selects it in the draft. On Pick Time or Pick Date, switches the view and keeps the draft. On OK, commits the draft, closes the popup and returns focus to the trigger. |
+| `Tab`                                    | Moves between the view's controls and the actions, wrapping inside the popup.                                                                                                     |
+| `Escape`                                 | Discards the draft, closes the popup and returns focus to the trigger.                                                                                                            |
+
+The month and year selector in the date view works as in `DatePicker`: `ArrowUp` and `ArrowDown` move one option, `PageUp` and `PageDown` move five, `Home` and `End` reach the ends, digits locate a year and letters locate a month. `Escape` discards the selection and returns focus to the month title.
+
+## API reference
+
+<ApiReference module="date-time-picker" />

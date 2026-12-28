@@ -20,9 +20,10 @@ Supported execution modes:
 
 import json
 import logging
-from collections.abc import Generator, Mapping, Sequence
-from typing import Any, Union, cast
+from collections.abc import Callable, Generator, Mapping, Sequence
+from typing import Any, NotRequired, TypedDict, cast
 
+from pydantic import TypeAdapter, with_config
 from sqlalchemy.orm import Session, make_transient, sessionmaker
 
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
@@ -31,16 +32,54 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import DatabaseFileAccessController
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID
 from factories import file_factory
+from graphon.file import FileUploadConfig
 from graphon.file.models import File
+from graphon.graph.scoping import resolve_container_id
 from models import Account
 from models.model import App, AppMode, EndUser
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowNodeExecutionModel
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.snippet_service import SnippetService
+from services.workflow_execution_identity import build_workflow_execution_identity
+from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
+
+
+_FileUploadConfigConverter = Callable[[Mapping[str, Any], bool], FileUploadConfig | None]
+
+
+@with_config(extra="allow")
+class SnippetGraphNode(TypedDict):
+    """Persisted node fields used for graph wiring; preserve extra editor metadata."""
+
+    id: str
+    data: dict[str, object]
+    parentId: NotRequired[str | None]
+
+
+@with_config(extra="allow")
+class SnippetGraphEdge(TypedDict):
+    """Persisted edge fields used for graph wiring; preserve extra editor metadata."""
+
+    source: str
+    target: str
+    sourceHandle: NotRequired[str | None]
+    targetHandle: NotRequired[str | None]
+
+
+@with_config(extra="allow")
+class SnippetGraph(TypedDict):
+    """Persisted snippet graph with optional legacy node and edge arrays."""
+
+    nodes: NotRequired[list[SnippetGraphNode]]
+    edges: NotRequired[list[SnippetGraphEdge]]
+
+
+_SNIPPET_GRAPH_ADAPTER = TypeAdapter(SnippetGraph)
 
 
 class _SnippetAsApp:
@@ -55,6 +94,7 @@ class _SnippetAsApp:
     - mode: hardcoded to AppMode.WORKFLOW since snippets always run as workflows
     - max_active_requests: defaults to 0 (no limit) for snippet debugging
     - app_model_config_id: None (snippets don't have app model configs)
+    - tracing: None (snippets have no app-level tracing configuration)
     """
 
     id: str
@@ -62,6 +102,7 @@ class _SnippetAsApp:
     mode: str
     max_active_requests: int
     app_model_config_id: str | None
+    tracing: str | None
 
     def __init__(self, snippet: CustomizedSnippet) -> None:
         self.id = snippet.id
@@ -69,6 +110,7 @@ class _SnippetAsApp:
         self.mode = AppMode.WORKFLOW.value
         self.max_active_requests = 0
         self.app_model_config_id = None
+        self.tracing = None
 
 
 class SnippetGenerateService:
@@ -82,6 +124,19 @@ class SnippetGenerateService:
 
     # Specific ID for the injected virtual Start node so it can be recognised
     _VIRTUAL_START_NODE_ID = SNIPPET_VIRTUAL_START_NODE_ID
+
+    def __init__(
+        self,
+        *,
+        snippets: SnippetService,
+        workflows: WorkflowService,
+        session_factory: sessionmaker[Session],
+        knowledge_retrieval: KnowledgeRetriever,
+    ) -> None:
+        self._snippets = snippets
+        self._workflows = workflows
+        self._sessions = session_factory
+        self._knowledge_retrieval = knowledge_retrieval
 
     @classmethod
     def _is_virtual_start_event(cls, message: Mapping[str, Any] | str) -> bool:
@@ -127,15 +182,13 @@ class SnippetGenerateService:
 
         return _stream()
 
-    @classmethod
     def generate(
-        cls,
+        self,
         snippet: CustomizedSnippet,
-        user: Union[Account, EndUser],
+        user: Account | EndUser,
         args: Mapping[str, Any],
         invoke_from: InvokeFrom,
         streaming: bool = True,
-        session_maker: sessionmaker[Session] | None = None,
     ) -> Mapping[str, Any] | Generator[str]:
         """
         Run a snippet's draft workflow.
@@ -156,37 +209,41 @@ class SnippetGenerateService:
         :return: Blocking response mapping or SSE streaming generator
         :raises ValueError: If the snippet has no draft workflow
         """
-        snippet_service = SnippetService(session_maker)
-        workflow = snippet_service.get_draft_workflow(snippet=snippet)
+        workflow = self._snippets.get_draft_workflow(snippet=snippet)
         if not workflow:
             raise ValueError("Workflow not initialized")
 
         # Inject a virtual Start node when the graph doesn't have one.
-        workflow = cls._ensure_start_node(workflow, snippet)
+        workflow = self._ensure_start_node(workflow, snippet)
 
         # Adapt snippet to App-like interface for WorkflowAppGenerator
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
-        response = WorkflowAppGenerator().generate(
+        response = WorkflowAppGenerator(
+            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+        ).generate(
             app_model=app_proxy,
             workflow=workflow,
             user=user,
+            execution_identity=build_workflow_execution_identity(user),
             args=args,
             invoke_from=invoke_from,
             streaming=streaming,
             call_depth=0,
+            allow_human_input=False,
         )
 
-        return WorkflowAppGenerator.convert_to_event_stream(cls._filter_virtual_start_events(response))
+        return WorkflowAppGenerator.convert_to_event_stream(self._filter_virtual_start_events(response))
 
-    @classmethod
     def run_published(
-        cls,
+        self,
         snippet: CustomizedSnippet,
-        user: Union[Account, EndUser],
+        user: Account | EndUser,
         args: Mapping[str, Any],
         invoke_from: InvokeFrom,
-        session_maker: sessionmaker[Session] | None = None,
+        workflow_id: str | None = None,
+        task_id: str | None = None,
+        capture_agent_evaluation_trace: bool = False,
     ) -> Mapping[str, Any]:
         """
         Run a snippet's published workflow in non-streaming (blocking) mode.
@@ -202,24 +259,34 @@ class SnippetGenerateService:
         :return: Blocking response mapping with workflow outputs
         :raises ValueError: If the snippet has no published workflow
         """
-        snippet_service = SnippetService(session_maker)
-        workflow = snippet_service.get_published_workflow(snippet)
+        snippet_service = self._snippets
+        workflow = (
+            snippet_service.get_published_workflow_by_id(snippet, workflow_id)
+            if workflow_id
+            else snippet_service.get_published_workflow(snippet)
+        )
         if not workflow:
             raise ValueError("No published workflow found for snippet")
 
         # Inject a virtual Start node when the graph doesn't have one.
-        workflow = cls._ensure_start_node(workflow, snippet)
+        workflow = self._ensure_start_node(workflow, snippet)
 
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
-        response = WorkflowAppGenerator().generate(
+        response = WorkflowAppGenerator(
+            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+        ).generate(
             app_model=app_proxy,
             workflow=workflow,
             user=user,
+            execution_identity=build_workflow_execution_identity(user),
             args=args,
             invoke_from=invoke_from,
             streaming=False,
             call_depth=0,
+            task_id=task_id,
+            capture_agent_evaluation_trace=capture_agent_evaluation_trace,
+            allow_human_input=False,
         )
         return response
 
@@ -237,9 +304,15 @@ class SnippetGenerateService:
         returned unchanged.  Otherwise a virtual Start node is injected and the
         workflow object is detached from the SQLAlchemy session so the in-memory
         change is never flushed to the database.
+
+        Precondition: workflow.graph_dict is a decoded workflow JSON mapping.
+        Postcondition: Existing Start graphs return unchanged; otherwise the virtual
+            Start graph is attached only to the transient workflow object.
+        Failure: Malformed graph structure raises a Pydantic validation error before
+            detachment; container ownership validation errors propagate.
         """
-        graph_dict = workflow.graph_dict
-        nodes: list[dict[str, Any]] = graph_dict.get("nodes", [])
+        graph_dict = _SNIPPET_GRAPH_ADAPTER.validate_python(workflow.graph_dict)
+        nodes = graph_dict.get("nodes", [])
 
         has_start = any(node.get("data", {}).get("type") == "start" for node in nodes)
         if has_start:
@@ -259,35 +332,44 @@ class SnippetGenerateService:
     @classmethod
     def _inject_virtual_start_node(
         cls,
-        graph_dict: Mapping[str, Any],
-        input_fields: list[dict[str, Any]],
-    ) -> dict[str, Any]:
+        graph_dict: SnippetGraph,
+        input_fields: list[dict[str, object]],
+    ) -> SnippetGraph:
         """
         Build a new graph dict with a virtual Start node prepended.
 
-        The virtual Start node is wired to every existing node that has no
-        incoming edges (i.e. the current root candidates).  This guarantees:
+        The virtual Start node is wired to top-level nodes with no incoming
+        edges. Container children retain their own entry points.
 
+        Precondition: graph_dict has the validated SnippetGraph shape.
+        Postcondition: Returns a copy with the virtual Start wiring and preserves the
+            input graph and all extra editor metadata.
+        Failure: Ambiguous or invalid container ownership errors propagate.
         :param graph_dict: Original graph configuration.
         :param input_fields: Snippet input field definitions from
             ``CustomizedSnippet.input_fields_list``.
         :return: New graph dict containing the virtual Start node and edges.
         """
-        nodes: list[dict[str, Any]] = list(graph_dict.get("nodes", []))
-        edges: list[dict[str, Any]] = list(graph_dict.get("edges", []))
+        nodes = list(graph_dict.get("nodes", []))
+        edges = list(graph_dict.get("edges", []))
 
-        # Identify nodes with no incoming edges.
+        nodes_by_id = {node["id"]: node for node in nodes}
+        # A container's entry node has no incoming edges, but is not a graph root.
         nodes_with_incoming: set[str] = set()
         for edge in edges:
             target = edge.get("target")
             if isinstance(target, str):
                 nodes_with_incoming.add(target)
-        root_candidate_ids = [n["id"] for n in nodes if n["id"] not in nodes_with_incoming]
+        root_candidate_ids = [
+            node["id"]
+            for node in nodes
+            if node["id"] not in nodes_with_incoming and not resolve_container_id(node, nodes_by_id=nodes_by_id)
+        ]
 
         # Build Start node ``variables`` from snippet input fields.
-        start_variables: list[dict[str, Any]] = []
+        start_variables: list[dict[str, object]] = []
         for field in input_fields:
-            var: dict[str, Any] = {
+            var: dict[str, object] = {
                 "variable": field.get("variable", ""),
                 "label": field.get("label", field.get("variable", "")),
                 "type": field.get("type", "text-input"),
@@ -298,7 +380,7 @@ class SnippetGenerateService:
                 var["max_length"] = field["max_length"]
             start_variables.append(var)
 
-        virtual_start_node: dict[str, Any] = {
+        virtual_start_node: SnippetGraphNode = {
             "id": cls._VIRTUAL_START_NODE_ID,
             "data": {
                 "type": "start",
@@ -308,7 +390,7 @@ class SnippetGenerateService:
         }
 
         # Create edges from virtual Start to each root candidate.
-        new_edges: list[dict[str, Any]] = [
+        new_edges: list[SnippetGraphEdge] = [
             {
                 "source": cls._VIRTUAL_START_NODE_ID,
                 "sourceHandle": "source",
@@ -324,16 +406,14 @@ class SnippetGenerateService:
             "edges": [*edges, *new_edges],
         }
 
-    @classmethod
     def run_draft_node(
-        cls,
+        self,
         snippet: CustomizedSnippet,
         node_id: str,
         user_inputs: Mapping[str, Any],
         account: Account,
         query: str = "",
         files: Sequence[File] | None = None,
-        session_maker: sessionmaker[Session] | None = None,
     ) -> WorkflowNodeExecutionModel:
         """
         Run a single node in a snippet's draft workflow (single-step debugging).
@@ -350,15 +430,14 @@ class SnippetGenerateService:
         :return: WorkflowNodeExecutionModel with execution results
         :raises ValueError: If the snippet has no draft workflow
         """
-        snippet_service = SnippetService(session_maker)
-        draft_workflow = snippet_service.get_draft_workflow(snippet=snippet)
+        draft_workflow = self._snippets.get_draft_workflow(snippet=snippet)
         if not draft_workflow:
             raise ValueError("Workflow not initialized")
 
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
-        workflow_service = WorkflowService()
-        return workflow_service.run_draft_workflow_node(
+        return self._workflows.run_draft_workflow_node(
+            knowledge_retrieval=self._knowledge_retrieval,
             app_model=app_proxy,
             draft_workflow=draft_workflow,
             node_id=node_id,
@@ -368,16 +447,13 @@ class SnippetGenerateService:
             files=files,
         )
 
-    @classmethod
     def generate_single_iteration(
-        cls,
+        self,
         snippet: CustomizedSnippet,
-        user: Union[Account, EndUser],
+        user: Account | EndUser,
         node_id: str,
         args: Mapping[str, Any],
         streaming: bool = True,
-        *,
-        session_maker: sessionmaker[Session],
     ) -> Mapping[str, Any] | Generator[str]:
         """
         Run a single iteration node in a snippet's draft workflow.
@@ -391,40 +467,38 @@ class SnippetGenerateService:
         :param node_id: ID of the iteration node to run
         :param args: Dict containing 'inputs' key with iteration input data
         :param streaming: Whether to stream the response (should be True)
-        :param session_maker: Factory for the synchronous database work before worker startup
         :return: SSE streaming generator
         :raises ValueError: If the snippet has no draft workflow
         """
-        snippet_service = SnippetService(session_maker)
-        workflow = snippet_service.get_draft_workflow(snippet=snippet)
+        workflow = self._snippets.get_draft_workflow(snippet=snippet)
         if not workflow:
             raise ValueError("Workflow not initialized")
 
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
-        with session_maker() as session:
+        with self._sessions() as session:
             return WorkflowAppGenerator.convert_to_event_stream(
-                WorkflowAppGenerator().single_iteration_generate(
+                WorkflowAppGenerator(
+                    execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                ).single_iteration_generate(
                     app_model=app_proxy,
                     workflow=workflow,
                     node_id=node_id,
                     user=user,
+                    execution_identity=build_workflow_execution_identity(user),
                     args=args,
                     streaming=streaming,
                     session=session,
                 )
             )
 
-    @classmethod
     def generate_single_loop(
-        cls,
+        self,
         snippet: CustomizedSnippet,
-        user: Union[Account, EndUser],
+        user: Account | EndUser,
         node_id: str,
         args: Any,
         streaming: bool = True,
-        *,
-        session_maker: sessionmaker[Session],
     ) -> Mapping[str, Any] | Generator[str]:
         """
         Run a single loop node in a snippet's draft workflow.
@@ -438,24 +512,25 @@ class SnippetGenerateService:
         :param node_id: ID of the loop node to run
         :param args: Pydantic model with 'inputs' attribute containing loop input data
         :param streaming: Whether to stream the response (should be True)
-        :param session_maker: Factory for the synchronous database work before worker startup
         :return: SSE streaming generator
         :raises ValueError: If the snippet has no draft workflow
         """
-        snippet_service = SnippetService(session_maker)
-        workflow = snippet_service.get_draft_workflow(snippet=snippet)
+        workflow = self._snippets.get_draft_workflow(snippet=snippet)
         if not workflow:
             raise ValueError("Workflow not initialized")
 
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
-        with session_maker() as session:
+        with self._sessions() as session:
             return WorkflowAppGenerator.convert_to_event_stream(
-                WorkflowAppGenerator().single_loop_generate(
+                WorkflowAppGenerator(
+                    execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                ).single_loop_generate(
                     app_model=app_proxy,
                     workflow=workflow,
                     node_id=node_id,
                     user=user,
+                    execution_identity=build_workflow_execution_identity(user),
                     args=args,  # type: ignore[arg-type]
                     streaming=streaming,
                     session=session,
@@ -463,16 +538,28 @@ class SnippetGenerateService:
             )
 
     @staticmethod
-    def parse_files(workflow: Workflow, files: list[dict] | None = None) -> Sequence[File]:
+    def parse_files(
+        workflow: Workflow,
+        files: Sequence[Mapping[str, Any]] | None = None,
+        *,
+        file_upload_config_converter: _FileUploadConfigConverter = FileUploadConfigManager.convert,
+    ) -> Sequence[File]:
         """
         Parse file mappings into File objects based on workflow configuration.
 
+        Precondition: the converter accepts workflow feature config and files contain
+            file-factory mapping payloads.
+        Postcondition: Returns no files when uploads are disabled; otherwise delegates
+            the provided mappings and converted config to the file factory.
+        Failure: Converter and file-factory exceptions propagate unchanged.
         :param workflow: Workflow instance for file upload config
         :param files: Raw file mapping dicts
+        :param file_upload_config_converter: Config converter dependency; defaults to
+            the production file-upload config converter.
         :return: Parsed File objects
         """
         files = files or []
-        file_extra_config = FileUploadConfigManager.convert(workflow.features_dict, is_vision=False)
+        file_extra_config = file_upload_config_converter(workflow.features_dict, False)
         if file_extra_config is None:
             return []
         return file_factory.build_from_mappings(

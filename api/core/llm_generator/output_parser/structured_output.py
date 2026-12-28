@@ -2,10 +2,11 @@ import json
 from collections.abc import Generator, Mapping, Sequence
 from copy import deepcopy
 from enum import StrEnum
-from typing import Any, Literal, cast, overload
+from typing import Any, Literal, NotRequired, cast, overload
 
 import json_repair
 from pydantic import TypeAdapter, ValidationError
+from typing_extensions import TypedDict
 
 from core.llm_generator.output_parser.errors import OutputParserError
 from core.llm_generator.prompts import STRUCTURED_OUTPUT_PROMPT
@@ -41,6 +42,26 @@ class SpecialModelType(StrEnum):
 
     GEMINI = "gemini"
     OLLAMA = "ollama"
+
+
+class ModelParameters(TypedDict, extra_items=Any):
+    """Model parameters handed to an invocation of this parser.
+
+    ``json_schema`` and ``response_format`` are the keys negotiated here for
+    structured output. Every other provider parameter passes through untouched,
+    so unknown keys have to stay legal.
+    """
+
+    json_schema: NotRequired[str]
+    response_format: NotRequired[str]
+
+
+_MODEL_PARAMETERS_ADAPTER: TypeAdapter[ModelParameters] = TypeAdapter(ModelParameters)
+
+
+def parse_model_parameters(raw: Mapping[str, Any] | None = None) -> ModelParameters:
+    """Parse raw model parameters into the typed shape at the boundary."""
+    return _MODEL_PARAMETERS_ADAPTER.validate_python(dict(raw or {}))
 
 
 @overload
@@ -118,12 +139,10 @@ def invoke_llm_with_structured_output(
     """
 
     # handle native json schema
-    model_parameters_with_json_schema: dict[str, Any] = {
-        **(model_parameters or {}),
-    }
+    model_parameters_with_json_schema = parse_model_parameters(model_parameters)
 
     if model_schema.support_structure_output:
-        model_parameters = _handle_native_json_schema(
+        model_parameters_with_json_schema = _handle_native_json_schema(
             provider, model_schema, json_schema, model_parameters_with_json_schema, model_schema.parameter_rules
         )
     else:
@@ -206,9 +225,9 @@ def _handle_native_json_schema(
     provider: str,
     model_schema: AIModelEntity,
     structured_output_schema: Mapping,
-    model_parameters: dict[str, Any],
+    model_parameters: ModelParameters,
     rules: list[ParameterRule],
-) -> dict[str, Any]:
+) -> ModelParameters:
     """
     Handle structured output for models with native JSON schema support.
 
@@ -230,7 +249,7 @@ def _handle_native_json_schema(
     return model_parameters
 
 
-def _set_response_format(model_parameters: dict[str, Any], rules: list[ParameterRule]) -> None:
+def _set_response_format(model_parameters: ModelParameters, rules: list[ParameterRule]) -> None:
     """
     Set the appropriate response format parameter based on model rules.
 
@@ -283,17 +302,39 @@ def _handle_prompt_based_schema(
     return updated_prompt
 
 
+_MAPPING_ADAPTER: TypeAdapter[Mapping[str, Any]] = TypeAdapter(Mapping[str, Any])
+
+
 def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
     structured_output: Mapping[str, Any] = {}
     parsed: Mapping[str, Any] = {}
     try:
-        parsed = TypeAdapter(Mapping).validate_json(result_text)
+        parsed = _MAPPING_ADAPTER.validate_json(result_text)
         if not isinstance(parsed, dict):
             raise OutputParserError(f"Failed to parse structured output: {result_text}")
         structured_output = parsed
-    except ValidationError:
+    except ValidationError as caught_error:
         # if the result_text is not a valid json, try to repair it
         temp_parsed = json_repair.loads(result_text)
+        if isinstance(temp_parsed, list) and result_text.lstrip().lower().startswith("<think"):
+            # The response opens with a reasoning block and repaired into several objects.
+            # Reasoning models emit their chain of thought in a <think> block that the provider
+            # concatenates ahead of the answer, so a JSON object inside the reasoning becomes one
+            # of those candidates and the first one wins. Repair what follows the leading blocks
+            # instead, and keep that result only if it still yields candidates, so a truncated
+            # response behaves as it did before. This drops a prefix rather than substituting
+            # every <think> block, which would also empty literal tags inside the answer.
+            answer_text = result_text.lstrip()
+            while answer_text.lower().startswith("<think"):
+                close_index = answer_text.lower().find("</think>")
+                if close_index < 0:
+                    answer_text = ""
+                    break
+                answer_text = answer_text[close_index + len("</think>") :].lstrip()
+            if answer_text:
+                reparsed = json_repair.loads(answer_text)
+                if isinstance(reparsed, dict | list):
+                    temp_parsed = reparsed
         match temp_parsed:
             case dict():
                 pass
@@ -301,7 +342,7 @@ def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
                 # handle reasoning model like deepseek-r1 got '<think>\n\n</think>\n' prefix
                 temp_parsed = next((item for item in temp_parsed if isinstance(item, dict)), {})
             case _:
-                raise OutputParserError(f"Failed to parse structured output: {result_text}")
+                raise OutputParserError(f"Failed to parse structured output: {result_text}") from caught_error
         structured_output = cast(dict, temp_parsed)
     return structured_output
 
@@ -320,9 +361,6 @@ def _prepare_schema_for_model(provider: str, model_schema: AIModelEntity, schema
     # Deep copy to avoid modifying the original schema
     processed_schema = dict(deepcopy(schema))
 
-    # Convert boolean types to string types (common requirement)
-    convert_boolean_to_string(processed_schema)
-
     # Apply model-specific transformations
     if SpecialModelType.GEMINI in model_schema.model:
         remove_additional_properties(processed_schema)
@@ -334,12 +372,13 @@ def _prepare_schema_for_model(provider: str, model_schema: AIModelEntity, schema
         return {"schema": processed_schema, "name": "llm_response"}
 
 
-def remove_additional_properties(schema: dict[str, Any]) -> None:
+def remove_additional_properties(schema: dict[str, Any] | list[Any] | None) -> None:
     """
     Remove additionalProperties fields from JSON schema.
     Used for models like Gemini that don't support this property.
 
-    :param schema: JSON schema to modify in-place
+    :param schema: JSON schema to modify in-place; values that are not a
+        mapping are left untouched
     """
     if not isinstance(schema, dict):
         return
@@ -356,27 +395,3 @@ def remove_additional_properties(schema: dict[str, Any]) -> None:
                 for item in value:
                     if isinstance(item, dict):
                         remove_additional_properties(item)
-
-
-def convert_boolean_to_string(schema: dict[str, Any]) -> None:
-    """
-    Convert boolean type specifications to string in JSON schema.
-
-    :param schema: JSON schema to modify in-place
-    """
-    if not isinstance(schema, dict):
-        return
-
-    # Check for boolean type at current level
-    if schema.get("type") == "boolean":
-        schema["type"] = "string"
-
-    # Process nested dictionaries and lists recursively
-    for value in schema.values():
-        match value:
-            case dict():
-                convert_boolean_to_string(value)
-            case list():
-                for item in value:
-                    if isinstance(item, dict):
-                        convert_boolean_to_string(item)

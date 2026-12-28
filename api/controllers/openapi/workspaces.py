@@ -21,9 +21,12 @@ from werkzeug.exceptions import BadRequest, NotFound
 
 from configs import dify_config
 from constants.oauth_bearer import Scope
-from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
+from constants.personal_access_token import PersonalAccessTokenPolicy
+from controllers.common.errors import PaidPlanRequiredError
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace, enforce_cloud_paid_plan
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
+from controllers.openapi._errors import MemberLicenseExceeded, MemberLimitExceeded
 from controllers.openapi._models import (
     MemberActionResponse,
     MemberInvitePayload,
@@ -49,6 +52,8 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
+from libs.external_api import error_responses
+from machinery.scope import scope_admits
 from services.account_errors import AccountNotFoundError, AccountRegisterError, SeatsLimitExceededError
 from services.errors.base import NoPermissionError
 from services.errors.workspace import (
@@ -57,6 +62,8 @@ from services.errors.workspace import (
     InvalidWorkspaceMemberRoleError,
     MemberNotInTenantError,
     RoleAlreadyAssignedError,
+    WorkspaceInvitationQuotaError,
+    WorkspaceMemberLicenseQuotaError,
     WorkspaceNotLinkedError,
 )
 from services.workspace.contracts import WorkspaceInvitation, WorkspaceMemberRecord, WorkspaceSnapshot
@@ -77,6 +84,7 @@ def _member_response(account: WorkspaceMemberRecord) -> MemberResponse:
 class WorkspacesApi(Resource):
     @endpoint(
         op="get.workspace",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_DISCOVERY,
         kind=Kind.LIST,
         summary="List workspaces of the current account",
         examples=(Example(title="List my workspaces, first page", input={"page": 1, "limit": 20}),),
@@ -87,18 +95,19 @@ class WorkspacesApi(Resource):
     def get(self, ctx: Context, *, query: WorkspaceListQuery):
         if isinstance(ctx.subject, ResourceAccessSubject):
             tenant = ctx.workspace
-            item = WorkspaceSummaryResponse(
-                id=str(tenant.id), name=tenant.name, role="", status=tenant.status, current=True
-            )
+            item = WorkspaceSummaryResponse(id=str(tenant.id), name=tenant.name, role="", status=tenant.status)
             return WorkspaceListResponse.page_of([item], query=query)
         rows = application_services().workspaces.management.list_memberships(str(ctx.subject.account_id))
-        return WorkspaceListResponse.page_of([_workspace_summary(row) for row in rows], query=query)
+        return WorkspaceListResponse.page_of(
+            [_workspace_summary(row) for row in rows if scope_admits(ctx.personal_workspace_ids, row.id)], query=query
+        )
 
 
 @openapi_ns.route("/workspaces/<string:workspace_id>")
 class WorkspaceByIdApi(Resource):
     @endpoint(
         op="describe.workspace",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Workspace detail",
         examples=(
@@ -208,15 +217,21 @@ class WorkspaceMembersApi(Resource):
                 role=body.role,
             )
         except AccountAlreadyInTenantError as exc:
-            raise BadRequest(str(exc))
+            raise BadRequest(str(exc)) from exc
         except InvalidWorkspaceMemberRoleError as exc:
             raise BadRequest(str(exc)) from exc
         except NoPermissionError as exc:
-            raise BadRequest(str(exc))
-        except SeatsLimitExceededError:
-            raise BadRequest("licensed seats limit exceeded")
+            raise BadRequest(str(exc)) from exc
+        except SeatsLimitExceededError as caught_error:
+            raise BadRequest("licensed seats limit exceeded") from caught_error
+        except WorkspaceMemberLicenseQuotaError as caught_error:
+            raise MemberLicenseExceeded() from caught_error
+        except WorkspaceInvitationQuotaError as caught_error:
+            if caught_error.seats:
+                raise BadRequest("licensed seats limit exceeded") from caught_error
+            raise MemberLimitExceeded() from caught_error
         except AccountRegisterError as exc:
-            raise BadRequest(str(exc))
+            raise BadRequest(str(exc)) from exc
 
         return _invitation_response(invitation)
 
@@ -252,14 +267,15 @@ class WorkspaceMemberApi(Resource):
         except AccountNotFoundError:
             raise NotFound("member not found") from None
         except CannotOperateSelfError as exc:
-            raise BadRequest(str(exc))
+            raise BadRequest(str(exc)) from exc
         except NoPermissionError as exc:
-            raise BadRequest(str(exc))
+            raise BadRequest(str(exc)) from exc
         except MemberNotInTenantError as exc:
-            raise NotFound(str(exc))
+            raise NotFound(str(exc)) from exc
 
         return MemberActionResponse()
 
+    @error_responses(PaidPlanRequiredError)
     @endpoint(
         op="set.workspace.member_role",
         kind=Kind.OBJECT,
@@ -280,6 +296,8 @@ class WorkspaceMemberApi(Resource):
     )
     def patch(self, ctx: Context, workspace_id: str, member_id: str, *, body: MemberRoleUpdatePayload):
         member_id = _parse_member_id(member_id)
+        if dify_config.RBAC_ENABLED:
+            enforce_cloud_paid_plan(workspace_id)
         try:
             application_services().workspaces.members.update_role(
                 workspace_id, member_id, body.role, str(ctx.subject.account_id)
@@ -287,13 +305,13 @@ class WorkspaceMemberApi(Resource):
         except AccountNotFoundError:
             raise NotFound("member not found") from None
         except CannotOperateSelfError as exc:
-            raise BadRequest(str(exc))
+            raise BadRequest(str(exc)) from exc
         except NoPermissionError as exc:
-            raise BadRequest(str(exc))
+            raise BadRequest(str(exc)) from exc
         except MemberNotInTenantError as exc:
-            raise NotFound(str(exc))
+            raise NotFound(str(exc)) from exc
         except RoleAlreadyAssignedError as exc:
-            raise BadRequest(str(exc))
+            raise BadRequest(str(exc)) from exc
         except InvalidWorkspaceMemberRoleError as exc:
             raise BadRequest(str(exc)) from exc
 
@@ -309,12 +327,15 @@ def _parse_member_id(member_id: str) -> str:
 
 
 def _invitation_response(invitation: WorkspaceInvitation) -> MemberInviteResponse:
-    encoded_email = parse.quote(invitation.email)
+    invite_url = None
+    if invitation.token is not None:
+        email = parse.quote(invitation.email)
+        invite_url = f"{dify_config.CONSOLE_WEB_URL}/activate?email={email}&token={invitation.token}"
     return MemberInviteResponse(
         email=invitation.email,
         role=invitation.role,
         member_id=invitation.account_id,
-        invite_url=f"{dify_config.CONSOLE_WEB_URL}/activate?email={encoded_email}&token={invitation.token}",
+        invite_url=invite_url,
         tenant_id=invitation.workspace_id,
     )
 
@@ -325,7 +346,6 @@ def _workspace_summary(tenant: WorkspaceSnapshot) -> WorkspaceSummaryResponse:
         name=tenant.name,
         role=tenant.role or "",
         status=tenant.status,
-        current=tenant.current,
     )
 
 
@@ -335,6 +355,5 @@ def _workspace_detail(tenant: WorkspaceSnapshot) -> WorkspaceDetailResponse:
         name=tenant.name,
         role=tenant.role or "",
         status=tenant.status,
-        current=tenant.current,
         created_at=tenant.created_at.isoformat() if tenant.created_at else None,
     )

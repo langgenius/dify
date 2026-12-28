@@ -1,35 +1,23 @@
-'use client'
-
 import type { AgentDetailSectionKey } from './section'
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbSeparator,
-} from '@langgenius/dify-ui/breadcrumb'
 import { cn } from '@langgenius/dify-ui/cn'
-import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import NavLink from '@/app/components/app-sidebar/nav-link'
+import { NavLinkSkeleton } from '@/app/components/app-sidebar/nav-link/skeleton'
 import AppIcon from '@/app/components/base/app-icon'
-import { DetailSidebarToggleButton } from '@/app/components/detail-sidebar/toggle-button'
-import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/dialog-handle'
-import { GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
+import { DetailSidebarTop } from '@/app/components/detail-sidebar/top'
+import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { getAgentSectionAccess } from '@/features/agent-v2/acl'
 import { useAgentPermissions } from '@/features/agent-v2/permissions'
-import Link from '@/next/link'
-import { usePathname } from '@/next/navigation'
+import { consoleQuery } from '@/service/console'
 import { getAgentDetailPath, getAgentIdFromPathname } from './routes'
 import { AgentDetailSidebarActions } from './sidebar-actions'
 
 type AgentDetailTopProps = {
-  expand?: boolean
-  onToggle?: () => void
+  expand: boolean
+  onToggle: () => void
 }
 
 type AgentDetailSectionProps = {
@@ -42,13 +30,18 @@ type AgentDetailNavItem = {
   icon: string
   activeIcon: string
 }
-
 const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
   {
     labelKey: 'agentDetail.sections.configure',
     href: getAgentDetailPath(agentId, 'configure'),
     icon: 'i-custom-vender-agent-v2-configure',
     activeIcon: 'i-custom-vender-agent-v2-configure-active',
+  },
+  {
+    labelKey: 'agentDetail.sections.evaluation',
+    href: getAgentDetailPath(agentId, 'evaluation'),
+    icon: 'i-ri-flask-line',
+    activeIcon: 'i-ri-flask-fill',
   },
   {
     labelKey: 'agentDetail.sections.access',
@@ -76,98 +69,27 @@ const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
   },
 ]
 
-export function AgentDetailTop({ expand = true, onToggle }: AgentDetailTopProps) {
-  const { t: tApp } = useTranslation(['app'])
-  const { t: tCommon } = useTranslation(['navigation', 'agentRoster'])
-
-  if (!expand) {
-    return (
-      <div className="flex w-full items-center justify-center px-3 pt-2 pb-1">
-        {onToggle && (
-          <DetailSidebarToggleButton
-            expand={expand}
-            onToggle={onToggle}
-            icon={
-              <span aria-hidden className="i-custom-vender-line-arrows-sidebar-left-arrow size-4" />
-            }
-          />
-        )}
-      </div>
-    )
-  }
+export function AgentDetailTop({ expand, onToggle }: AgentDetailTopProps) {
+  const { t } = useTranslation(['agentRoster'])
 
   return (
-    <div className="flex items-center py-2 pr-2 pl-1">
-      <Breadcrumb
-        aria-label={tCommon(($) => $['roster.title'], { ns: 'agentRoster' })}
-        className="flex-1"
-      >
-        <BreadcrumbList className="gap-px">
-          <BreadcrumbItem className="shrink-0">
-            <BreadcrumbLink
-              render={<Link href="/" />}
-              aria-label={tCommon(($) => $['mainNav.home'], { ns: 'navigation' })}
-              className="gap-0 rounded-lg py-2 pr-1.5 pl-0.5 hover:bg-background-default-hover"
-            >
-              <span aria-hidden className="i-ri-arrow-left-s-line size-4" />
-              <span aria-hidden className="i-custom-vender-main-nav-app-home size-4" />
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator className="system-md-regular" />
-          <BreadcrumbItem className="shrink-0">
-            <BreadcrumbLink
-              render={<Link href="/agents" />}
-              className="rounded-lg px-1.5 py-2 system-sm-semibold-uppercase text-text-secondary hover:bg-background-default-hover hover:text-text-primary"
-            >
-              Agents
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DialogTrigger
-              handle={gotoAnythingDialogHandle}
-              render={
-                <button
-                  type="button"
-                  aria-label={tApp(($) => $['gotoAnything.searchTitle'])}
-                  className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-[10px] text-text-tertiary transition-colors hover:bg-state-base-hover hover:text-text-secondary"
-                >
-                  <span aria-hidden className="i-custom-vender-main-nav-quick-search size-4" />
-                </button>
-              }
-            />
-          }
-        />
-        <TooltipContent placement="bottom" className="flex items-center gap-1">
-          <span className="px-0.5">{tApp(($) => $['gotoAnything.quickAction'])}</span>
-          <KbdGroup>
-            {formatForDisplay(GOTO_ANYTHING_HOTKEY, { parts: true }).map((key) => (
-              <Kbd key={key}>{key}</Kbd>
-            ))}
-          </KbdGroup>
-        </TooltipContent>
-      </Tooltip>
-      {onToggle && (
-        <DetailSidebarToggleButton
-          expand={expand}
-          onToggle={onToggle}
-          icon={
-            <span aria-hidden className="i-custom-vender-line-arrows-sidebar-left-arrow size-4" />
-          }
-        />
-      )}
-    </div>
+    <DetailSidebarTop
+      expand={expand}
+      onToggle={onToggle}
+      returnHref="/agents"
+      returnLabel={t(($) => $['roster.title'])}
+    />
   )
 }
 
 export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
   const { t } = useTranslation(['agentV2'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const agentId = getAgentIdFromPathname(pathname)
   const { agentQuery, ...capabilities } = useAgentPermissions(agentId)
+  const { data: isEvaluationVisible = false } = useQuery(
+    consoleQuery.features.get.queryOptions({ select: selectEvaluationEntryVisible }),
+  )
 
   if (!agentId) return null
 
@@ -175,15 +97,9 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
   const sectionAccess = getAgentSectionAccess(capabilities)
   const navigation = getAgentDetailNavigation(agentId).filter(
     (item) =>
+      (item.labelKey !== 'agentDetail.sections.evaluation' || isEvaluationVisible) &&
       sectionAccess[item.labelKey.slice('agentDetail.sections.'.length) as AgentDetailSectionKey],
   )
-  const imageUrl =
-    agent?.icon_type === 'image'
-      ? agent.icon_url
-      : agent?.icon_type === 'link'
-        ? agent.icon
-        : undefined
-  const iconType = imageUrl ? 'image' : agent?.icon_type
 
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', expand ? 'px-2 pb-2' : 'pb-2')}>
@@ -200,25 +116,18 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
       <div className={cn('py-2', expand && '-mx-1')}>
         <div
           className={cn(
-            'flex h-13 items-center rounded-xl py-1.5 pr-2 pl-1.5',
+            'flex h-13 items-center rounded-xl py-1.5 ps-1.5 pe-2',
             !expand && 'justify-center',
           )}
         >
-          <div className={cn('shrink-0', expand && 'mr-2')}>
+          <div className={cn('shrink-0', expand && 'me-2')}>
             <span aria-hidden>
-              <AppIcon
-                size="large"
-                rounded
-                iconType={iconType}
-                icon={agent?.icon_type === 'emoji' ? (agent.icon ?? undefined) : undefined}
-                background={agent?.icon_background}
-                imageUrl={imageUrl}
-              />
+              <AppIcon size="large" shape="circle" icon={agent} />
             </span>
           </div>
           <div
             className={cn(
-              'relative flex h-10 min-w-0 flex-1 flex-col justify-center gap-0.5 pr-7',
+              'relative flex h-10 min-w-0 flex-1 flex-col justify-center gap-0.5 pe-7',
               !expand && 'hidden',
             )}
           >
@@ -232,7 +141,7 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
               <div className="truncate system-xs-regular text-text-tertiary">{agent.role}</div>
             )}
             {agent && expand && (
-              <div className="absolute -top-px right-0">
+              <div className="absolute inset-e-0 -top-px">
                 <AgentDetailSidebarActions agent={agent} />
               </div>
             )}
@@ -250,7 +159,9 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
       <nav
         className={cn('flex flex-col gap-y-0.5 py-2', expand ? 'px-1' : 'px-3')}
         aria-label={t(($) => $['agentDetail.navigationLabel'])}
+        aria-busy={agentQuery.isPending || undefined}
       >
+        {agentQuery.isPending && <NavLinkSkeleton expand={expand} />}
         {navigation.map((item) => (
           <NavLink
             key={item.href}
