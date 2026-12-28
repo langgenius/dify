@@ -1,8 +1,14 @@
 import type { NotionInfo, PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DataSourceNotionPage, DataSourceProvider } from './common'
-import type { IndexingType } from '@/app/components/datasets/create/step-two'
 import type { AppIconType, RetrievalConfig, TransferMethod } from '@/types/app'
 import type { I18nKeysByPrefix } from '@/types/i18n'
+
+export const IndexingType = {
+  QUALIFIED: 'high_quality',
+  ECONOMICAL: 'economy',
+} as const
+
+export type IndexingType = (typeof IndexingType)[keyof typeof IndexingType]
 
 export const DataSourceType = {
   FILE: 'upload_file',
@@ -83,17 +89,6 @@ export type FileItem = {
   fileID: string
   file: CustomFile
   progress: number
-}
-
-export type FetchDatasetsParams = {
-  params: {
-    page: number
-    ids?: string[]
-    tag_ids?: string[]
-    limit?: number
-    include_all?: boolean
-    keyword?: string
-  }
 }
 
 export type QA = {

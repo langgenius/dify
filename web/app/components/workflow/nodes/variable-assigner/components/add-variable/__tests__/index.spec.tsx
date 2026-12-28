@@ -34,7 +34,7 @@ function Assignments() {
     </output>
   )
 }
-const readAssignments = () => JSON.parse(screen.getByLabelText('Assignments').textContent!)
+const readAssignments = () => JSON.parse(screen.getByLabelText('Assignments').textContent)
 function setup(grouped = false) {
   const data: VariableAssignerNodeType = {
     title: 'Variable Assigner',
