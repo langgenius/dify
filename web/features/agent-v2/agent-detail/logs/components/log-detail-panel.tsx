@@ -58,7 +58,7 @@ export function AgentLogDetailPanel({
     'conversation_id' | 'is_sub_agent' | 'source' | 'title' | 'caller_agent_name'
   >
   targetMessageId?: string
-  linkedPage?: { log?: AgentLogConversationItemResponse; timezone?: string }
+  linkedPage?: { log?: AgentLogConversationItemResponse; timezone?: string; ready: boolean }
 }) {
   const { t } = useTranslation(['agentV2', 'appLog', 'common'])
   const { t: tAgentV2 } = useTranslation(['agentV2', 'agentRoster'])
@@ -154,7 +154,7 @@ export function AgentLogDetailPanel({
   const lookup = useLinkedAgentLog(
     verified ? response?.target_execution : undefined,
     targetMessage?.created_at,
-    linkedPage?.log ? undefined : linkedPage?.timezone,
+    linkedPage?.ready && !linkedPage.log ? linkedPage.timezone : undefined,
   )
   const checkTarget = linked && !!callerMessageId
   const pending =
@@ -198,7 +198,7 @@ export function AgentLogDetailPanel({
   }
 
   const metadata = linkedPage?.log ?? lookup.row ?? log
-  const canLinkCaller = verified && (!linked || (linkedPage && !lookup.unavailable))
+  const canLinkCaller = verified && (!linked || (linkedPage?.ready && !lookup.unavailable))
   const panelTitle =
     getAgentLogTitle(metadata, tAgentV2) ||
     (!checkPreview && log.conversation_id) ||

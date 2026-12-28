@@ -1020,9 +1020,9 @@ function mockExternalWait() {
 }
 
 it.each(['before', 'after'])(
-  'stops the Chatflow answer and canvas together when the workflow header stops an external wait %s the first poll returns',
+  'keeps a failed Chatflow stop retryable during an external wait %s the first poll returns',
   async (timing) => {
-    const { result, store } = await setupChatflow()
+    const { result, store, stopChat } = await setupChatflow()
     api.chatRun.mockResolvedValueOnce(
       eventStream([
         { ...started, message_id: 'reply' },
@@ -1037,22 +1037,33 @@ it.each(['before', 'after'])(
     const firstPoll = createDeferred<Awaited<ReturnType<typeof api.runDetail>>>()
     if (timing === 'before') api.runDetail.mockReturnValueOnce(firstPoll.promise)
     const answer = () => result.current.chat.chatList.at(-1)?.workflowProcess
-    act(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    await act(async () => {
       result.current.chat.handleSend({ query: 'hello' }, {})
+      await vi.advanceTimersByTimeAsync(0)
     })
-    await waitFor(() =>
-      expect(answer()).toMatchObject({
-        status: 'paused',
-        tracing: [{ node_id: 'node-1', status: timing === 'before' ? 'running' : 'paused' }],
-      }),
-    )
-    api.stop.mockRejectedValueOnce(new Error('Offline'))
-    await act(async () => result.current.run.handleStopRun('task-1'))
+    expect(answer()).toMatchObject({
+      status: 'paused',
+      tracing: [{ node_id: 'node-1', status: timing === 'before' ? 'running' : 'paused' }],
+    })
+    stopChat
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValueOnce({ result: 'success' })
+    await act(async () => result.current.chat.handleStop())
+    expect(stopChat).toHaveBeenCalledExactlyOnceWith(started.task_id)
+    expect(result.current.chat.isResponding).toBe(true)
     expect(answer()?.status).toBe('paused')
     expect(store.getState().workflowRunningData?.result.status).toBe('paused')
-    await act(async () => result.current.run.handleStopRun('task-1'))
-    expect(api.stop).toHaveBeenCalledTimes(2)
-    if (timing === 'before') await act(async () => firstPoll.resolve(pausedRun))
+
+    api.runDetail.mockResolvedValue({ ...pausedRun, status: 'stopped' })
+    await act(async () => result.current.chat.handleStop())
+    expect(stopChat).toHaveBeenCalledTimes(2)
+    expect(stopChat).toHaveBeenLastCalledWith(started.task_id)
+    await act(async () => {
+      if (timing === 'before') firstPoll.resolve(pausedRun)
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    expect(api.runDetail).toHaveBeenCalledTimes(2)
     expect(store.getState().workflowRunningData?.result.status).toBe('stopped')
     expect(result.current.flow.getNode('node-1')?.data._runningStatus).toBe('stopped')
     expect(answer()).toMatchObject({
@@ -1088,8 +1099,9 @@ async function startExternalWait() {
   return { result, store, onSnapshot, onCompleted }
 }
 
-it('settles a paused external wait as soon as its stop succeeds without waiting for polling', async () => {
+it('refreshes a paused external wait on a stop receipt and settles from its snapshot', async () => {
   const { result, store, onSnapshot, onCompleted } = await startExternalWait()
+  api.runDetail.mockResolvedValue({ ...pausedRun, status: 'stopped' })
   await act(async () => {
     result.current.run.handleStopRun('task-1')
     await vi.advanceTimersByTimeAsync(0)
@@ -1099,12 +1111,51 @@ it('settles a paused external wait as soon as its stop succeeds without waiting 
     tracing: [{ node_id: 'node-1', status: 'stopped' }],
   })
   expect(result.current.flow.getNode('node-1')?.data._runningStatus).toBe('stopped')
+  expect(result.current.flow.getNode('node-1')?.data._waitingRun).toBe(false)
   await act(async () => vi.advanceTimersByTimeAsync(3000))
-  expect(api.runDetail).toHaveBeenCalledOnce()
+  expect(api.runDetail).toHaveBeenCalledTimes(2)
   expect(onSnapshot.mock.calls.map(([run]) => run.status)).toEqual(['paused', 'stopped'])
   expect(onSnapshot.mock.invocationCallOrder.at(-1)).toBeLessThan(
     onCompleted.mock.invocationCallOrder[0]!,
   )
+  expect(onCompleted).toHaveBeenCalledOnce()
+})
+
+it('preserves the real output when an external wait succeeds between the last poll and Stop', async () => {
+  const { result, store, onSnapshot, onCompleted } = await startExternalWait()
+  api.runDetail.mockResolvedValue({
+    ...pausedRun,
+    status: 'succeeded',
+    outputs: { answer: 'Already finished' },
+  })
+  api.executions.mockResolvedValue({
+    data: [{ id: 'execution-1', node_id: 'node-1', node_type: 'agent', status: 'succeeded' }],
+  })
+  await act(async () => {
+    result.current.run.handleStopRun('task-1')
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(store.getState().workflowRunningData).toMatchObject({
+    result: { status: 'succeeded' },
+    resultText: 'Already finished',
+  })
+  expect(onSnapshot.mock.calls.map(([run]) => run.status)).toEqual(['paused', 'succeeded'])
+  expect(onCompleted).toHaveBeenCalledExactlyOnceWith(false, undefined)
+})
+
+it('keeps polling when the stop receipt arrives before the external run has finished', async () => {
+  const { result, store, onCompleted } = await startExternalWait()
+  api.runDetail
+    .mockResolvedValueOnce({ ...pausedRun, status: 'running' })
+    .mockResolvedValue({ ...pausedRun, status: 'stopped' })
+  await act(async () => {
+    result.current.run.handleStopRun('task-1')
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(store.getState().workflowRunningData?.result.status).toBe('running')
+  expect(onCompleted).not.toHaveBeenCalled()
+  await act(async () => vi.advanceTimersByTimeAsync(1500))
+  expect(store.getState().workflowRunningData?.result.status).toBe('stopped')
   expect(onCompleted).toHaveBeenCalledOnce()
 })
 

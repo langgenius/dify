@@ -2,12 +2,14 @@ import type {
   WorkflowRunDetailResponse,
   WorkflowRunNodeExecutionResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { QueryClient } from '@tanstack/react-query'
 import { QueryObserver, useQueryClient } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useCallback, useEffect, useEffectEvent, useRef } from 'react'
 import { useStoreApi } from 'reactflow'
 import { getFilesInLogs } from '@/app/components/base/file-uploader/utils'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
+import { useSettleWorkflowCanvas } from '@/app/components/workflow/hooks/use-workflow-run-event/use-workflow-stopped'
 import { isExternalAgentWaiting } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
@@ -20,6 +22,16 @@ const activeStatuses = ['paused', 'running']
 type RunSnapshot = {
   run: WorkflowRunDetailResponse
   executions: WorkflowRunNodeExecutionResponse[]
+}
+
+function snapshotKey(appId: string, runId: string) {
+  return ['external-agent-run-snapshot', { app_id: appId, run_id: runId }] as const
+}
+
+// A stop receipt can race a resume or a terminal result. Let the active poller
+// reconcile both the canvas and the Chatflow answer from the same snapshot.
+export function refreshExternalWaitRun(client: QueryClient, appId: string, runId: string) {
+  void client.refetchQueries({ queryKey: snapshotKey(appId, runId), exact: true, type: 'active' })
 }
 
 /** Bridges the asynchronous engine read model into the existing SSE-owned run store. */
@@ -36,6 +48,7 @@ export function useExternalWaitRun(
   const flowStore = useStoreApi()
   const queryClient = useQueryClient()
   const { setNodes } = useCollaborativeWorkflow()
+  const settleCanvas = useSettleWorkflowCanvas()
   const discardRef = useRef<() => void>(() => {})
   const complete = useEffectEvent(onCompleted)
   const resumeHumanInput = useEffectEvent((runId: string) => onHumanInputWait?.(runId))
@@ -114,6 +127,7 @@ export function useExternalWaitRun(
         }
       })
       if (currentNodes !== nextNodes) setNodes(nextNodes, false)
+      if (run.status === 'stopped') settleCanvas(NodeRunningStatus.Stopped)
       return run.status === 'paused' && humanInputWait
     }
 
@@ -122,7 +136,7 @@ export function useExternalWaitRun(
       const input = { params: { app_id: appId, run_id: runId } }
       const query = consoleQuery.apps.byAppId.workflowRuns.byRunId
       const observer = new QueryObserver<RunSnapshot>(queryClient, {
-        queryKey: ['external-agent-run-snapshot', input.params],
+        queryKey: snapshotKey(appId, runId),
         queryFn: async () => {
           const meta = { errorToast: false } as const
           const [run, executions] = await Promise.all([
@@ -177,6 +191,6 @@ export function useExternalWaitRun(
       unsubscribe()
       discardRef.current = () => {}
     }
-  }, [appId, flowStore, queryClient, setNodes, workflowStore])
+  }, [appId, flowStore, queryClient, setNodes, settleCanvas, workflowStore])
   return useCallback(() => discardRef.current(), [])
 }

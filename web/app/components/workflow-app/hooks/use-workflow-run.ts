@@ -36,7 +36,7 @@ import { consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { lastRunQueryKey, workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
-import { useExternalWaitRun } from './use-external-wait-run'
+import { refreshExternalWaitRun, useExternalWaitRun } from './use-external-wait-run'
 import { useNodesSyncDraft, useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
 import {
   createBaseWorkflowRunCallbacks,
@@ -136,7 +136,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   > = (run, executions) => {
     externalCallbacksRef.current.onExternalWorkflowSnapshot?.(run, executions)
   }
-  const completeExternalWaitRun = (run: Pick<WorkflowRunDetailResponse, 'status' | 'error'>) => {
+  const completeExternalWaitRun = (run: WorkflowRunDetailResponse) => {
     void fetchInspectVars({})
     invalidAllLastRun()
     invalidateRunHistory()
@@ -493,23 +493,13 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const onStopSuccess = (taskId: string) => {
     const current = workflowStore.getState().workflowRunningData
     if (current?.task_id !== taskId) return
-    // The server stops a paused external wait synchronously. Its stream has already closed.
     if (
       current.result.status === WorkflowRunningStatus.Paused &&
       current.result.external_wait &&
       !current.result.human_input_wait
     ) {
       workflowStore.getState().setShowVariableInspectPanel(true)
-      // Updating the store retires the poller. Publish the same terminal status to
-      // Chatflow first, including any traces received before the first poll returned.
-      const { id, outputs } = current.result
-      if (id)
-        updateExternalRunSnapshot(
-          { id, status: WorkflowRunningStatus.Stopped, outputs },
-          current.tracing ?? [],
-        )
-      handleWorkflowStopped(true)
-      completeExternalWaitRun({ status: WorkflowRunningStatus.Stopped })
+      if (current.result.id) refreshExternalWaitRun(queryClient, appId, current.result.id)
       return
     }
     const getActiveRun = () => {

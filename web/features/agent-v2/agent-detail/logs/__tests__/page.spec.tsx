@@ -414,6 +414,7 @@ describe('AgentLogsPage', () => {
 
   async function openLongConversation(
     hint: 'valid' | 'wrong conversation' | 'stale position' | 'unavailable',
+    targetPage = hint === 'valid' ? 9 : 2,
   ) {
     const agentId = '019a0000-0000-7000-8000-000000000100'
     const conversationId = '019a0000-0000-7000-8000-000000000101'
@@ -431,7 +432,7 @@ describe('AgentLogsPage', () => {
       if (query.end) return { ...messagesResponse, total: 812 }
       const page = query.page
       pages.push(page)
-      const id = page === (hint === 'valid' ? 9 : 2) ? messageId : `other-${page}`
+      const id = page === targetPage ? messageId : `other-${page}`
       return {
         ...messagesResponse,
         total: 1000,
@@ -478,6 +479,26 @@ describe('AgentLogsPage', () => {
     expect(await dialog.findByText('Page 8')).toBeVisible()
     await user.click(dialog.getByRole('button', { name: /loadMore/ }))
     expect(await dialog.findByText('Page 10')).toBeVisible()
+  })
+
+  // spec: agent-v2-conversation-runtime/locate-an-authorized-target-message
+  it.each(['valid', 'stale position'] as const)(
+    'does not wait for or repeatedly restart a slow log list when the bookmark hint is %s',
+    async (hint) => {
+      const list = createDeferred<AgentLogListResponse>()
+      mocks.logsQueryFn.mockReturnValue(list.promise)
+      const { pages } = await openLongConversation(hint, hint === 'valid' ? 9 : 4)
+      expect(pages).toEqual(hint === 'valid' ? [1, 9] : [1, 9, 2, 3, 4])
+      expect(mocks.logsQueryFn).toHaveBeenCalledTimes(2)
+      list.resolve(populatedLogsResponse)
+      await screen.findByText('Previous conversation')
+    },
+  )
+
+  it('seeks an authorized message even if the conversation list fails', async () => {
+    mocks.logsQueryFn.mockRejectedValue(new ORPCError('FORBIDDEN'))
+    const { pages } = await openLongConversation('valid')
+    expect(pages).toEqual([1, 9])
   })
 
   it.each(['wrong conversation', 'stale position', 'unavailable'] as const)(

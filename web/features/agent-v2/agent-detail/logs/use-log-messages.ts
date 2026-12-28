@@ -92,7 +92,10 @@ export function useLogMessages(
     message.conversation_id === params?.conversation_id && message.message_id === targetMessageId
   // The two positioning requests cost more than paging through a short history.
   const seek =
-    targetMessageId && first?.has_more && first.total > 3 * pageSize && !first.data.some(matches)
+    targetMessageId &&
+    first?.has_more &&
+    first.total > 3 * pageSize &&
+    !history.data?.pages.some((entry) => entry.data.some(matches))
   const { page, locating } = useLinkedPage(
     seek ? params : undefined,
     sources,
@@ -106,10 +109,13 @@ export function useLogMessages(
   const targetMessage = targetMessageId ? messages.find(matches) : undefined
   const found = !targetMessageId || !!targetMessage
   const { fetchNextPage, hasNextPage, isFetching, isError } = messagesQuery
-  const searching = !found && hasNextPage && !isError
+  // Fast pages can resolve before React renders a fetching state. Advance the
+  // fallback search whenever the last loaded page changes as well.
+  const searchAfterPage =
+    !found && hasNextPage && !isError ? messagesQuery.data?.pages.at(-1)?.page : undefined
   const waiting = isFetching || locating || nearby.isLoading
   useEffect(() => {
-    if (searching && !waiting) void fetchNextPage()
-  }, [searching, waiting, fetchNextPage])
-  return { messagesQuery, messages, targetMessage, found, searching }
+    if (searchAfterPage !== undefined && !waiting) void fetchNextPage()
+  }, [searchAfterPage, waiting, fetchNextPage])
+  return { messagesQuery, messages, targetMessage, found, searching: searchAfterPage !== undefined }
 }
