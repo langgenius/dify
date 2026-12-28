@@ -6,6 +6,7 @@ import { fetchNamespace } from '../locale-files'
 
 vi.unmock('react-i18next')
 vi.mock('virtual:i18n-locale-files', () => ({
+  availableFileNamespaces: new Set(['app-debug', 'common']),
   default: { 'de-DE': '/base/assets/i18n/de-DE.1a', 'fr-FR': '/base/assets/i18n/fr-FR.2b' },
 }))
 
@@ -23,6 +24,11 @@ it('reads a single namespace next to the bundle of its locale', async () => {
 
   await expect(fetchNamespace('de-DE', 'app-debug')).resolves.toEqual({ save: 'Speichern' })
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/base/assets/i18n/de-DE.1a/app-debug.json')
+})
+
+it('returns an empty object without fetching when a namespace is excluded from the build', async () => {
+  await expect(fetchNamespace('de-DE', 'education')).resolves.toEqual({})
+  expect(fetchMock).not.toHaveBeenCalled()
 })
 
 it('downloads a bundle once for every route that needs it', async () => {

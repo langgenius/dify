@@ -7,6 +7,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { hasExtension } from '@/extensions/registry'
 import { LocalFilePreviewContent } from './local-file-preview'
 import { canPreviewLocalFile } from './local-file-preview-policy'
 import { documentUploadFileExtension, documentUploadIssue } from './policy'
@@ -68,6 +69,7 @@ export function DocumentUploadFileList({
   const { i18n, t } = useTranslation(['knowledgeSpace', 'knowledgeCreate'])
   const { t: tCommon } = useTranslation(['common'])
   const { t: tFileScan } = useTranslation(['fileScan'])
+  const fileScanAvailable = hasExtension('file-scan')
   const [previewDialog] = useState(() => createDialogHandle<File>())
 
   return (
@@ -81,7 +83,7 @@ export function DocumentUploadFileList({
           const fileUploading = phase === 'pending' || phase === 'scanning'
           const scanFailure = fileUploading ? undefined : uploadFailures.get(item.file)
           const status = fileUploading
-            ? phase === 'scanning'
+            ? phase === 'scanning' && fileScanAvailable
               ? tFileScan(($) => $['upload.scanning'])
               : t(($) => $.uploadingFiles, { ns: 'knowledgeCreate' })
             : phase === 'completed'
@@ -192,13 +194,19 @@ export function DocumentUploadFileList({
               {scanFailure && (
                 <div className="flex items-start gap-2 px-3 pb-2">
                   <p className="min-w-0 flex-1 system-xs-regular wrap-break-word text-text-destructive">
-                    {fileScanFailureMessage(tFileScan, scanFailure)}
+                    {fileScanAvailable
+                      ? fileScanFailureMessage(tFileScan, scanFailure)
+                      : tCommon(($) => $['api.actionFailed'])}
                   </p>
                   {scanFailure.retryable && onRetry && (
                     <Button
-                      aria-label={tFileScan(($) => $['upload.retryFile'], {
-                        file: item.file.name,
-                      })}
+                      aria-label={
+                        fileScanAvailable
+                          ? tFileScan(($) => $['upload.retryFile'], {
+                              file: item.file.name,
+                            })
+                          : tCommon(($) => $['operation.retry'])
+                      }
                       className="shrink-0"
                       disabled={disabled}
                       size="sm"

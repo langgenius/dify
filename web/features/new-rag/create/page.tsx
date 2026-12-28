@@ -40,6 +40,7 @@ import { useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { datasetDefaultPermissionKeysAtom } from '@/context/permission-state'
+import { hasExtension } from '@/extensions/registry'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { deploymentEditionAtom, rbacEnabledAtom } from '@/features/system-features/state'
 import useDocumentTitle from '@/hooks/use-document-title'
@@ -201,7 +202,9 @@ function CreateKnowledgeSession() {
           filesNumber: 1,
         })
       case 'someFilesNotAdded':
-        return tFileScan(($) => $['upload.someFilesNotAdded'])
+        return hasExtension('file-scan')
+          ? tFileScan(($) => $['upload.someFilesNotAdded'])
+          : t(($) => $.documentUploadFailed)
       case 'incomplete':
         return tDocuments(($) => $.documentUploadIncomplete, {
           completed: error.completed,

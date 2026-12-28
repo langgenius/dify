@@ -23,14 +23,13 @@ const coverageSourceExtensions = ['js', 'jsx', 'ts', 'tsx', 'mjs', 'mts', 'cjs',
 const coverageOnlyExecuted = process.env.DIFY_TEST_COVERAGE_ONLY_EXECUTED === 'true'
 // For builds whose revision another build already checks. Only the exact value `true` opts out.
 const skipI18nAnalysis = process.env.DIFY_SKIP_I18N_ANALYSIS === 'true'
+const enabledLocalesDirs = [
+  fileURLToPath(new URL('./i18n/locales', import.meta.url)),
+  ...enabledExtensionIds.map((extId) => path.join(repoRoot, EXTENSION_PACKAGES[extId].localesDir)),
+]
 const localeFiles = () =>
   i18nLocaleFilesPlugin({
-    localesDirs: [
-      fileURLToPath(new URL('./i18n/locales', import.meta.url)),
-      ...enabledExtensionIds.map((extId) =>
-        path.join(repoRoot, EXTENSION_PACKAGES[extId].localesDir),
-      ),
-    ],
+    localesDirs: enabledLocalesDirs,
     locales: languages.languages.filter(({ supported }) => supported).map(({ value }) => value),
     defaultLocale: 'en-US',
   })
@@ -155,7 +154,10 @@ export default defineConfig(({ mode }) => {
         react({ compiler: true }),
         spaDevPlugin(projectRoot),
         documentPlugin(projectRoot, { enabledExtensionIds }),
-        customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
+        customI18nHmrPlugin({
+          injectTarget: rootClientInjectTarget,
+          localesDirs: enabledLocalesDirs,
+        }),
       ]
     }),
     resolve: {

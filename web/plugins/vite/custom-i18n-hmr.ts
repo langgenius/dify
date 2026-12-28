@@ -1,17 +1,23 @@
 import type { Plugin } from 'vite'
 import fs from 'node:fs'
+import { normalizePath } from 'vite'
 import { injectClientSnippet, normalizeViteModuleId } from './utils.ts'
 
 type CustomI18nHmrPluginOptions = {
   injectTarget: string
+  localesDirs?: readonly string[]
 }
 
-export const customI18nHmrPlugin = ({ injectTarget }: CustomI18nHmrPluginOptions): Plugin => {
+export const customI18nHmrPlugin = ({
+  injectTarget,
+  localesDirs = [],
+}: CustomI18nHmrPluginOptions): Plugin => {
+  const normalizedLocalesDirs = localesDirs.map((dir) => normalizePath(dir).replace(/\/+$/, ''))
   const i18nHmrClientMarker = 'custom-i18n-hmr-client'
   const i18nHmrClientSnippet = `/* ${i18nHmrClientMarker} */
 if (import.meta.hot) {
   const getI18nUpdateTarget = (file) => {
-    const match = file.match(/[/\\\\]i18n[/\\\\]locales[/\\\\]([^/\\\\]+)[/\\\\]([^/\\\\]+)\\.json$/)
+    const match = file.match(/[/\\\\](?:i18n|extensions[/\\\\][^/\\\\]+)[/\\\\]locales[/\\\\]([^/\\\\]+)[/\\\\]([^/\\\\]+)\\.json$/)
     if (!match)
       return null
     const [, locale, namespaceFile] = match
@@ -49,11 +55,22 @@ if (import.meta.hot) {
 }
 `
 
+  const isWatchedLocaleFile = (file: string) => {
+    if (!file.endsWith('.json')) return false
+    const normalized = normalizePath(file)
+    if (normalizedLocalesDirs.length > 0)
+      return normalizedLocalesDirs.some((dir) => normalized.startsWith(`${dir}/`))
+    return normalized.includes('/i18n/locales/')
+  }
+
   return {
     name: 'custom-i18n-hmr',
     apply: 'serve',
+    configureServer(server) {
+      if (normalizedLocalesDirs.length > 0) server.watcher.add(normalizedLocalesDirs)
+    },
     handleHotUpdate({ file, server }) {
-      if (file.endsWith('.json') && file.includes('/i18n/locales/')) {
+      if (isWatchedLocaleFile(file)) {
         server.ws.send({
           type: 'custom',
           event: 'i18n-update',
