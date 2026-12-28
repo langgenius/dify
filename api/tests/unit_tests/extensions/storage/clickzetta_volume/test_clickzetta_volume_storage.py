@@ -1,9 +1,10 @@
 """Unit coverage for ClickZetta configuration and path generation."""
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from extensions.storage.clickzetta_volume import clickzetta_volume_storage as storage_module
 from extensions.storage.clickzetta_volume.clickzetta_volume_storage import (
     ClickZettaVolumeConfig,
     ClickZettaVolumeStorage,
@@ -22,9 +23,11 @@ def _table_storage() -> ClickZettaVolumeStorage:
         volume_type="table",
         table_prefix="test_dataset_",
     )
-    storage = ClickZettaVolumeStorage.__new__(ClickZettaVolumeStorage)
-    storage._config = config
-    return storage
+    with (
+        patch.object(storage_module.clickzetta, "connect", return_value=MagicMock()),
+        patch.object(storage_module, "VolumePermissionManager", return_value=MagicMock()),
+    ):
+        return ClickZettaVolumeStorage(config)
 
 
 def test_config_validation() -> None:
