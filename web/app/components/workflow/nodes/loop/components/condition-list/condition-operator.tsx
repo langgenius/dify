@@ -52,7 +52,7 @@ const ConditionOperator = ({
         render={
           <Button
             className={cn('shrink-0', !selectedOption && 'opacity-50', className)}
-            size="small"
+            size="sm"
             variant="ghost"
             disabled={disabled}
           />
@@ -63,7 +63,7 @@ const ConditionOperator = ({
           : t(($) => $[`${i18nPrefix}.select`], { ns: 'workflowLogic' })}
         <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
       </MenuTrigger>
-      <MenuContent className="rounded-xl border-[0.5px] bg-components-panel-bg-blur">
+      <MenuContent>
         <MenuRadioGroup value={selectedOption?.value} onValueChange={onSelect}>
           {options.map((option) => (
             <MenuRadioItem

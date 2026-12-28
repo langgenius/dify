@@ -1,13 +1,9 @@
-'use client'
-import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
   isActive?: boolean
-  isItemHovering?: boolean
   isPinned: boolean
   isShowRenameConversation?: boolean
   onRenameConversation?: () => void
@@ -18,7 +14,6 @@ type Props = {
 
 const Operation = ({
   isActive,
-  isItemHovering,
   isPinned,
   togglePin,
   isShowRenameConversation,
@@ -27,10 +22,10 @@ const Operation = ({
   onDelete,
 }: Props) => {
   const { t } = useTranslation(['common', 'explore'])
-  const handleDeferredAction = useCallback((action?: () => void) => {
+  const handleDeferredAction = (action?: () => void) => {
     if (!action) return
     queueMicrotask(action)
-  }, [])
+  }
   return (
     <Menu modal={false}>
       <MenuTrigger
@@ -38,10 +33,7 @@ const Operation = ({
           <IconButton
             aria-label={t(($) => $['operation.more'], { ns: 'common' })}
             data-active={isActive ? '' : undefined}
-            className={cn(
-              'pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100 data-active:bg-state-accent-active data-active:text-text-accent data-active:hover:bg-state-accent-active-alt data-popup-open:pointer-events-auto data-popup-open:bg-state-base-hover data-popup-open:opacity-100 data-active:data-popup-open:bg-state-accent-active data-active:data-popup-open:text-text-accent',
-              isItemHovering && 'pointer-events-auto opacity-100',
-            )}
+            className="pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 data-active:bg-state-accent-active data-active:text-text-accent data-active:hover:bg-state-accent-active-alt data-popup-open:pointer-events-auto data-popup-open:bg-state-base-hover data-popup-open:opacity-100 data-active:data-popup-open:bg-state-accent-active data-active:data-popup-open:text-text-accent [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
           >
             <span aria-hidden className="i-ri-more-fill size-4" />
           </IconButton>
@@ -97,4 +89,4 @@ const Operation = ({
     </Menu>
   )
 }
-export default memo(Operation)
+export default Operation

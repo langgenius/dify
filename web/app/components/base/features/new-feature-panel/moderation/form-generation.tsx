@@ -3,10 +3,12 @@ import type { CodeBasedExtensionForm } from '@/service/console/code-based-extens
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useLocale } from '#i18n'
@@ -71,8 +73,9 @@ const FormGeneration = ({ forms, value, onChange }: FormGenerationProps) => {
                   nextValue && handleFormChange(form.variable, nextValue)
                 }
               >
-                <SelectTrigger className="w-full">
-                  {selectedOption?.name ?? form.placeholder}
+                <SelectTrigger>
+                  <SelectValue>{selectedOption?.name ?? form.placeholder ?? ''}</SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {selectOptions.map((option) => (

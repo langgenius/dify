@@ -4,7 +4,6 @@ import type {
   ExternalAgentWorkflowPreviewDefaultValue,
   ExternalAgentWorkflowWaitLimit,
 } from './types'
-import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 
 export const externalAgentDefaultWaitLimit: Readonly<ExternalAgentWorkflowWaitLimit> = {
   enabled: true,
@@ -33,6 +32,5 @@ export function createExternalAgentWorkflowPreviewData(
     agent_task: '',
     agent_declared_outputs: externalAgentDefaultOutputs.map((output) => ({ ...output })),
     external_wait: { ...externalAgentDefaultWaitLimit },
-    error_strategy: ErrorHandleTypeEnum.failBranch,
   }
 }

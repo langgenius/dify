@@ -280,62 +280,40 @@ def _table_page(header: str, next_cursor: str | None = None) -> dict[str, object
     }
 
 
-def test_table_rows_empty_response_returns_empty_content(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A valid terminal page without rows produces empty content after one request."""
-    requests: list[httpx.Request] = []
+@pytest.mark.parametrize(
+    ("pages", "expected_content"),
+    [
+        ({None: {"results": [], "next_cursor": None}}, ""),
+        (
+            {None: {"results": [], "next_cursor": "next-page"}, "next-page": _table_page("Header")},
+            "| Header |\n| --- |\n",
+        ),
+        (
+            {None: _table_page("Header", "next-page"), "next-page": {"results": [], "next_cursor": None}},
+            "| Header |\n| --- |\n",
+        ),
+    ],
+    ids=["only-page", "first-page", "final-page"],
+)
+def test_table_rows_skip_empty_pages(
+    monkeypatch: pytest.MonkeyPatch,
+    pages: dict[str | None, dict[str, object]],
+    expected_content: str,
+) -> None:
+    """Empty pages add no content, keep earlier pages intact, and still advance the cursor."""
+    remaining = dict(pages)
 
     def respond(request: httpx.Request) -> httpx.Response:
-        """Record the synthetic table request and return a valid empty terminal page."""
-        requests.append(request)
-        return httpx.Response(200, json={"results": [], "next_cursor": None})
+        """Serve the page behind the requested cursor once."""
+        assert request.headers["Authorization"] == "Bearer token"
+        return httpx.Response(200, json=remaining.pop(request.url.params.get("start_cursor")))
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
         content = _table_extractor()._read_table_rows("table")
 
-    assert content == ""
-    assert len(requests) == 1
-    assert requests[0].url.params.get("start_cursor") is None
-
-
-def test_table_rows_empty_page_advances_to_the_next_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An empty nonterminal page advances its cursor and returns the later page's Markdown."""
-    cursors: list[str | None] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        """Return an empty first page followed by one table page for the supplied cursor."""
-        cursor = request.url.params.get("start_cursor")
-        cursors.append(cursor)
-        if cursor is None:
-            return httpx.Response(200, json={"results": [], "next_cursor": "next-page"})
-        return httpx.Response(200, json=_table_page("Header"))
-
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
-        content = _table_extractor()._read_table_rows("table")
-
-    assert content == "| Header |\n| --- |\n"
-    assert cursors == [None, "next-page"]
-
-
-def test_table_rows_empty_final_page_preserves_prior_content(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A terminal empty page leaves successfully rendered prior pages intact."""
-    cursors: list[str | None] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        """Return one rendered page followed by an empty terminal page."""
-        cursor = request.url.params.get("start_cursor")
-        cursors.append(cursor)
-        if cursor is None:
-            return httpx.Response(200, json=_table_page("Header", "next-page"))
-        return httpx.Response(200, json={"results": [], "next_cursor": None})
-
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
-        content = _table_extractor()._read_table_rows("table")
-
-    assert content == "| Header |\n| --- |\n"
-    assert cursors == [None, "next-page"]
+    assert content == expected_content
+    assert remaining == {}
 
 
 @pytest.mark.parametrize("status", [401, 403, 429, 500, 503])

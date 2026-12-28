@@ -69,7 +69,7 @@ resource registry. Its private control-plane endpoints create or destroy
 backend resources from requests made by Dify API. Redis run records and event
 streams are observability state, not the Home/Workspace/Binding ledger.
 
-When `DIFY_AGENT_API_TOKEN` is configured, every private control-plane request must carry the matching Dify API `AGENT_BACKEND_API_TOKEN` as a Bearer token.
+Every private control-plane request requires `DIFY_AGENT_API_TOKEN` to be configured and must carry the matching Dify API `AGENT_BACKEND_API_TOKEN` as a Bearer token; unconfigured servers fail closed with HTTP 503.
 
 ## Creation and execution flow
 

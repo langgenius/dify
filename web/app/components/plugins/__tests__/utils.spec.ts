@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { Plugin } from '../types'
 import { describe, expect, it } from 'vite-plus/test'
 import { API_PREFIX } from '@/config'

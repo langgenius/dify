@@ -22,7 +22,7 @@ from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
 from flask import Flask
 from flask.testing import FlaskClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, Table, text
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 from testcontainers.core.container import DockerContainer
@@ -183,6 +183,20 @@ def postgres_container(testcontainers_network: Network) -> Generator[PostgresCon
 
 
 @pytest.fixture(scope="session")
+def mysql_server() -> Generator[MySqlContainer]:
+    """Provide one MySQL server per worker for tests that compare database backends.
+
+    Starting MySQL takes seconds, so these tests share the server and each use their own
+    database through ``separate_database``. The data is discarded, so it stays in memory.
+    """
+    mysql = MySqlContainer(image=get_test_mysql_image(), dialect="pymysql").with_tmpfs_mount(
+        "/var/lib/mysql", size="rw,size=1g"
+    )
+    with mysql:
+        yield mysql
+
+
+@pytest.fixture(scope="session")
 def redis_container(testcontainers_network: Network) -> Generator[RedisContainer]:
     """Provide Redis with its process environment scoped to the fixture."""
     redis = RedisContainer(image="redis:6-alpine", port=6379).with_network(testcontainers_network)
@@ -225,16 +239,20 @@ def application_redis(redis_container: RedisContainer) -> Generator[RedisClientW
 
 @pytest.fixture(scope="session")
 def dify_sandbox_container(testcontainers_network: Network) -> Generator[DockerContainer]:
-    """Provide Dify Sandbox with its endpoint environment."""
+    """Start Sandbox on the test network and yield it once its health check passes.
+
+    Scope code execution settings to the container lifetime and restore them on teardown.
+    """
     sandbox_image = os.getenv(SANDBOX_TEST_IMAGE_ENV, DEFAULT_SANDBOX_TEST_IMAGE)
     sandbox = DockerContainer(image=sandbox_image).with_network(testcontainers_network)
     sandbox.with_exposed_ports(8194)
     sandbox.waiting_for(HttpWaitStrategy(8194, "/health").with_startup_timeout(180))
+    # Even a simple JavaScript worker hit 60s in CI. Leave room for the client
+    # to receive the Sandbox error before the integration job's 180s pytest timeout.
+    worker_timeout = 120
     sandbox.env = {
         "API_KEY": "test_api_key",
-        # Python startup under parallel CI load has exhausted the 15-second worker
-        # budget. Allow more time in this fixture while keeping the worker bounded.
-        "WORKER_TIMEOUT": "30",
+        "WORKER_TIMEOUT": str(worker_timeout),
     }
 
     with ExitStack() as stack:
@@ -254,6 +272,8 @@ def dify_sandbox_container(testcontainers_network: Network) -> Generator[DockerC
         with config_overrides_context(
             CODE_EXECUTION_ENDPOINT=f"http://{sandbox_host}:{sandbox_port}",
             CODE_EXECUTION_API_KEY="test_api_key",
+            # Give Sandbox time to report a worker timeout before the client stops waiting.
+            CODE_EXECUTION_READ_TIMEOUT=worker_timeout + 15.0,
         ):
             yield sandbox
 
@@ -276,7 +296,7 @@ def dify_plugin_daemon_container(
     db_username = "root" if is_mysql else postgres_container.username
     db_password = postgres_container.root_password if is_mysql else postgres_container.password
 
-    plugin_daemon = DockerContainer(image="langgenius/dify-plugin-daemon:0.6.16-local").with_network(
+    plugin_daemon = DockerContainer(image="langgenius/dify-plugin-daemon:0.6.17-local").with_network(
         testcontainers_network
     )
     plugin_daemon.with_exposed_ports(5002)
@@ -591,7 +611,18 @@ def db_session_with_containers(flask_app_with_containers: Flask) -> Generator[Se
             logger.debug("Database session closed")
 
 
-def _truncate_container_database(app: Flask) -> None:
+def _tables_to_reset(conn: Connection, tables: list[Table]) -> list[Table]:
+    """Return the tables that hold rows, plus those whose id counter outlives deleted rows."""
+    preparer = conn.dialect.identifier_preparer
+    query = " UNION ALL ".join(
+        f"SELECT {index} WHERE EXISTS (SELECT 1 FROM {preparer.format_table(table)})"
+        for index, table in enumerate(tables)
+    )
+    with_rows = set(conn.scalars(text(query)))
+    return [table for index, table in enumerate(tables) if index in with_rows or table.autoincrement_column is not None]
+
+
+def _truncate_container_database(app: Flask, *, lock_timeout_seconds: int = 5) -> None:
     """
     Reset application tables after a container integration test.
 
@@ -601,6 +632,11 @@ def _truncate_container_database(app: Flask) -> None:
     a central DB isolation contract that does not depend on which session a test used.
     This only covers SQLAlchemy application tables in db.metadata for now;
     object storage and custom ad hoc metadata still need their own cleanup.
+
+    TRUNCATE costs about the same for an empty table as for a used one, and most tests
+    write to few tables or none, so only tables that hold rows are truncated. Every table is
+    locked first, so a transaction that a test left open fails the cleanup instead of hiding
+    its uncommitted rows from that check.
     """
     with app.app_context():
         db.session.remove()
@@ -622,19 +658,26 @@ def _truncate_container_database(app: Flask) -> None:
 
         preparer = db.engine.dialect.identifier_preparer
 
+        table_names = [preparer.format_table(table) for table in tables]
+
         if db.engine.dialect.name == "postgresql":
-            table_names = ", ".join(preparer.format_table(table) for table in tables)
             with db.engine.begin() as conn:
-                conn.execute(text("SET LOCAL lock_timeout = '5s'"))
-                conn.execute(text(f"TRUNCATE TABLE {table_names} RESTART IDENTITY CASCADE"))
+                conn.execute(text(f"SET LOCAL lock_timeout = '{lock_timeout_seconds}s'"))
+                conn.execute(text(f"LOCK TABLE {', '.join(table_names)} IN ACCESS EXCLUSIVE MODE"))
+                used_names = ", ".join(preparer.format_table(table) for table in _tables_to_reset(conn, tables))
+                if used_names:
+                    conn.execute(text(f"TRUNCATE TABLE {used_names} RESTART IDENTITY CASCADE"))
         else:
             with db.engine.begin() as conn:
-                conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+                conn.execute(text(f"SET lock_wait_timeout = {lock_timeout_seconds}, FOREIGN_KEY_CHECKS = 0"))
                 try:
-                    for table in tables:
+                    conn.execute(text(f"LOCK TABLES {', '.join(f'{name} WRITE' for name in table_names)}"))
+                    for table in _tables_to_reset(conn, tables):
                         conn.execute(text(f"TRUNCATE TABLE {preparer.format_table(table)}"))
                 finally:
-                    conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+                    # These outlive the transaction, and the connection returns to the pool.
+                    conn.execute(text("UNLOCK TABLES"))
+                    conn.execute(text("SET lock_wait_timeout = DEFAULT, FOREIGN_KEY_CHECKS = 1"))
 
         db.session.remove()
 

@@ -54,7 +54,7 @@ names. This guide records how those contracts apply to Web pages.
   real sidebar's role. Distinguish DOM assertions and Cucumber dry-runs from actual
   browser or assistive-technology verification.
 
-[MainNavLayout]: ../app/components/main-nav/layout.tsx
+[MainNavLayout]: ../app/components/main-nav/main-nav-layout.tsx
 [W3C landmark guide]: https://www.w3.org/WAI/ARIA/apg/practices/landmark-regions
 [Web testing policy]: test.md
 [naming contract]: ../../packages/dify-ui-docs/content/guides/accessible-names/index.mdx

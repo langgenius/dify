@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { PromptVariable } from '@/models/debug'
 import type { UserInputFormItem } from '@/types/app'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'

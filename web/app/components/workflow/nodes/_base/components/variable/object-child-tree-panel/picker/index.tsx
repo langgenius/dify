@@ -1,9 +1,7 @@
-'use client'
-import type { StructuredOutput } from '../../../../../llm/types'
+import type { Field as FieldType, StructuredOutput } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useHover } from 'ahooks'
-import { memo, useRef } from 'react'
+import { useId } from 'react'
 import Field from './field'
 
 type Props = {
@@ -11,8 +9,12 @@ type Props = {
   root: { nodeId?: string; nodeName?: string; attrName: string; attrAlias?: string }
   payload: StructuredOutput
   readonly?: boolean
-  onSelect?: (valueSelector: ValueSelector) => void
-  onHovering?: (value: boolean) => void
+  listboxId?: string
+  optionIdPrefix?: string
+  activeKey?: string
+  isFieldDisabled?: (valueSelector: ValueSelector, field: FieldType) => boolean
+  onHighlight?: (key: string) => void
+  onSelect?: (valueSelector: ValueSelector, field?: FieldType) => void
 }
 
 export const PickerPanelMain = ({
@@ -20,27 +22,35 @@ export const PickerPanelMain = ({
   root,
   payload,
   readonly,
-  onHovering,
+  listboxId,
+  optionIdPrefix,
+  activeKey,
+  isFieldDisabled,
+  onHighlight,
   onSelect,
 }: Props) => {
-  const ref = useRef<HTMLDivElement>(null)
-  useHover(ref, {
-    onChange: (hovering) => {
-      if (hovering) {
-        onHovering?.(true)
-      } else {
-        setTimeout(() => {
-          onHovering?.(false)
-        }, 100)
-      }
-    },
-  })
+  const headerId = useId()
   const schema = payload.schema
   const fieldNames = Object.keys(schema.properties)
+  const fields = fieldNames.map((name) => (
+    <Field
+      key={name}
+      name={name}
+      payload={schema.properties[name]!}
+      readonly={readonly}
+      optionIdPrefix={optionIdPrefix}
+      activeKey={activeKey}
+      isFieldDisabled={isFieldDisabled}
+      onHighlight={onHighlight}
+      valueSelector={[root.nodeId!, root.attrName]}
+      onSelect={onSelect}
+    />
+  ))
+
   return (
-    <div className={cn(className)} ref={ref}>
+    <div className={cn(className)}>
       {/* Root info */}
-      <div className="flex items-center justify-between px-2 py-1">
+      <div id={headerId} className="flex items-center justify-between px-2 py-1">
         <div className="flex">
           {root.nodeName && (
             <>
@@ -59,16 +69,13 @@ export const PickerPanelMain = ({
           {root.attrAlias || 'object'}
         </div>
       </div>
-      {fieldNames.map((name) => (
-        <Field
-          key={name}
-          name={name}
-          payload={schema.properties[name]!}
-          readonly={readonly}
-          valueSelector={[root.nodeId!, root.attrName]}
-          onSelect={onSelect}
-        />
-      ))}
+      {listboxId ? (
+        <div id={listboxId} role="listbox" aria-labelledby={headerId}>
+          {fields}
+        </div>
+      ) : (
+        fields
+      )}
     </div>
   )
 }
@@ -85,4 +92,4 @@ const PickerPanel = ({ className, ...props }: Props) => {
     </div>
   )
 }
-export default memo(PickerPanel)
+export default PickerPanel

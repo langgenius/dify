@@ -1,6 +1,7 @@
 import type { GetInstalledAppsByInstalledAppIdConversationsData } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { WebAppEntryState } from '@/app/components/share/webapp-entry'
 import { page } from 'vite-plus/test/browser'
+import { registerWebAppEventTracker } from '@/app/components/base/amplitude/web-app-event'
 import share from '@/i18n/locales/en-US/share.json'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { chatConnectionEntry, createChatConnections } from '../../__tests__/connection-fixture'
@@ -46,6 +47,8 @@ it.each([
   { hasTenant: true, destination: 'https://console.example.com/dify/' },
   { hasTenant: false, destination: 'https://console.example.com/dify/create-workspace' },
 ])('offers $destination above the authenticated account avatar', async (scenario) => {
+  const track = vi.fn()
+  onTestFinished(registerWebAppEventTracker(track))
   setHasTenant(scenario.hasTenant)
   await renderSidebar({}, noBranding, false, chatConnectionEntry)
   const link = conversationHistory().getByRole('link', { name: buildAppLabel })
@@ -59,6 +62,13 @@ it.each([
   expect(link.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
     avatar.element().getBoundingClientRect().top,
   )
+
+  link.element().addEventListener('click', (event) => event.preventDefault(), { once: true })
+  await link.click()
+  expect(track).toHaveBeenCalledExactlyOnceWith('end_user_to_builder_cta', {
+    entry_point: 'web_app',
+    has_workspace: scenario.hasTenant,
+  })
 })
 
 it('keeps the connection warning readable below history and above the account footer', async () => {

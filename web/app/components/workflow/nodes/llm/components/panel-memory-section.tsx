@@ -1,8 +1,9 @@
 import type { LLMNodeType } from '../types'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { Memory, Node, NodeOutPutVar } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import MemoryConfig from '@/app/components/workflow/nodes/_base/components/memory-config'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
@@ -83,9 +84,7 @@ const PanelMemorySection = ({
                 </InfotipContent>
               </Infotip>
             </div>
-            <div className="flex h-4.5 items-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 text-xs font-semibold text-text-tertiary uppercase">
-              {t(($) => $['nodes.common.memories.builtIn'], { ns: 'workflow' })}
-            </div>
+            <Badge>{t(($) => $['nodes.common.memories.builtIn'], { ns: 'workflow' })}</Badge>
           </div>
           <div className="mt-4">
             <Editor
@@ -139,4 +138,4 @@ const PanelMemorySection = ({
   )
 }
 
-export default memo(PanelMemorySection)
+export default PanelMemorySection

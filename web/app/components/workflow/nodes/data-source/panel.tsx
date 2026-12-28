@@ -1,7 +1,7 @@
 import type { DataSourceNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import TagInput from '@/app/components/base/tag-input'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -12,9 +12,8 @@ import { useStore } from '@/app/components/workflow/store/workflow'
 import { datasourceParametersToFormSchemas } from '@/app/components/workflow/utils/data-source'
 import { matchDataSource } from '@/app/components/workflow/utils/plugin-install-check'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
-import useMatchSchemaType, {
-  getMatchedSchemaType,
-} from '../_base/components/variable/use-match-schema-type'
+import { getMatchedSchemaType } from '../_base/components/variable/match-schema-type'
+import useMatchSchemaType from '../_base/components/variable/use-match-schema-type'
 import ToolForm from '../tool/components/tool-form'
 import { COMMON_OUTPUT, LOCAL_FILE_OUTPUT } from './constants'
 import { useConfig } from './hooks/use-config'
@@ -151,4 +150,4 @@ const Panel = ({ id, data }: NodePanelProps<DataSourceNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

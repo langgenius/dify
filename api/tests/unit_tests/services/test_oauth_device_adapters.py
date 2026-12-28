@@ -6,8 +6,9 @@ import pytest
 
 from extensions.ext_redis import RedisClientWrapper
 from libs import jws
-from libs.rate_limit import LIMIT_APPROVE_EXT_PER_EMAIL
 from services.oauth_device_adapters import (
+    EXTERNAL_APPROVAL_WINDOW,
+    EXTERNAL_APPROVALS_PER_EMAIL,
     DifyConfigOAuthDeviceSettings,
     EnterpriseDeviceSSOService,
     EnterpriseOAuthDeviceSSOGateway,
@@ -147,8 +148,8 @@ def test_external_approval_limiter_owns_rate_limit_policy() -> None:
     limiter = RedisExternalApprovalLimiter(redis=RedisClientWrapper())
 
     assert limiter._rate_limiter.prefix == "rl:subject_email"
-    assert limiter._rate_limiter.max_attempts == LIMIT_APPROVE_EXT_PER_EMAIL.limit
-    assert limiter._rate_limiter.time_window == int(LIMIT_APPROVE_EXT_PER_EMAIL.window.total_seconds())
+    assert limiter._rate_limiter.max_attempts == EXTERNAL_APPROVALS_PER_EMAIL
+    assert limiter._rate_limiter.time_window == int(EXTERNAL_APPROVAL_WINDOW.total_seconds())
 
 
 def test_approval_nonce_release_only_removes_matching_reservation(config_overrides: Callable[..., None]) -> None:

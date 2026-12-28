@@ -1,9 +1,10 @@
 import { Button } from '@langgenius/dify-ui/button'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
@@ -30,7 +31,6 @@ export type HeaderInRestoringProps = {
 const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
   const { t } = useTranslation(['billing', 'workflow', 'workflowHistory'])
   const describeRequestError = useRequestErrorDescriber()
-  const [isRestorePlanUpgradeModalOpen, setIsRestorePlanUpgradeModalOpen] = useState(false)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -64,6 +64,7 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
   const canRestore =
     !!currentVersion?.id && !!resourceId && currentVersion.version !== WorkflowVersion.Draft
   const isPlanUnavailable = deploymentEdition === 'CLOUD' && plan === undefined
+  const requiresUpgrade = deploymentEdition === 'CLOUD' && plan === 'sandbox'
   const canEmitCollaborationEvents = resource.kind === 'app'
 
   const handleCancelRestore = useCallback(() => {
@@ -118,12 +119,7 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
   }, [canEmitCollaborationEvents, resourceId])
 
   const handleRestore = useCallback(async () => {
-    if (isPlanUnavailable || !canRestore || !currentVersion) return
-
-    if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
-      setIsRestorePlanUpgradeModalOpen(true)
-      return
-    }
+    if (isPlanUnavailable || !canRestore || !currentVersion || requiresUpgrade) return
 
     setShowWorkflowVersionHistoryPanel(false)
     await emitRestoreIntent()
@@ -154,8 +150,7 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
     isPlanUnavailable,
     canRestore,
     currentVersion,
-    deploymentEdition,
-    plan,
+    requiresUpgrade,
     setShowWorkflowVersionHistoryPanel,
     emitRestoreIntent,
     restoreWorkflow,
@@ -171,20 +166,34 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
     onRestoreSettled,
   ])
 
+  const restoreButton = (
+    <Button
+      onClick={requiresUpgrade ? undefined : handleRestore}
+      disabled={isPlanUnavailable || !canRestore}
+      variant="primary"
+      className="rounded-lg inset-ring-1 inset-ring-transparent dark:bg-white/10 dark:inset-ring-black/5 dark:backdrop-blur-xs"
+    >
+      {t(($) => $['common.restore'], { ns: 'workflow' })}
+    </Button>
+  )
+
   return (
     <>
       <div>
         <RestoringTitle />
       </div>
       <div className="flex items-center justify-end gap-x-2">
-        <Button
-          onClick={handleRestore}
-          disabled={isPlanUnavailable || !canRestore}
-          variant="primary"
-          className="rounded-lg inset-ring-1 inset-ring-transparent dark:bg-white/10 dark:inset-ring-black/5 dark:backdrop-blur-xs"
-        >
-          {t(($) => $['common.restore'], { ns: 'workflow' })}
-        </Button>
+        {requiresUpgrade ? (
+          <Dialog>
+            <DialogTrigger disabled={isPlanUnavailable || !canRestore} render={restoreButton} />
+            <PlanUpgradeDialogContent
+              title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
+              description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
+            />
+          </Dialog>
+        ) : (
+          restoreButton
+        )}
         <Button
           onClick={handleCancelRestore}
           className="rounded-lg text-components-button-secondary-accent-text inset-ring-1 inset-ring-transparent dark:bg-white/10 dark:inset-ring-black/5 dark:backdrop-blur-xs"
@@ -195,14 +204,6 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
           </div>
         </Button>
       </div>
-      {isRestorePlanUpgradeModalOpen && (
-        <PlanUpgradeModal
-          show
-          onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
-          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
-          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
-        />
-      )}
     </>
   )
 }

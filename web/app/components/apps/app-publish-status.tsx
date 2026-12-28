@@ -1,22 +1,15 @@
-'use client'
-
-import { cn } from '@langgenius/dify-ui/cn'
+import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import { useTranslation } from 'react-i18next'
+import { ResourceCardStatus } from '@/app/components/base/resource-card'
+import { showsAppPublishStatus } from './app-type'
 
-export function AppPublishStatus({ id, published }: { id: string; published: boolean }) {
+export function AppPublishStatus({ app }: { app: AppPartial }) {
   const { t } = useTranslation(['workflow'])
+  if (!showsAppPublishStatus(app)) return null
+
   return (
-    <span
-      id={id}
-      data-testid="app-publish-status"
-      className={cn(
-        'shrink-0 system-xs-regular',
-        published ? 'text-util-colors-green-green-700' : 'text-util-colors-warning-warning-700',
-      )}
-    >
-      {published
-        ? t(($) => $['common.published'], { ns: 'workflow' })
-        : t(($) => $['common.unpublished'], { ns: 'workflow' })}
-    </span>
+    <ResourceCardStatus data-testid="app-publish-status">
+      {t(($) => $['common.unpublished'], { ns: 'workflow' })}
+    </ResourceCardStatus>
   )
 }

@@ -100,11 +100,11 @@ class _Replay(Subscription):
 def _converted[R: AppBlockingResponse](
     converter: type[AppGenerateResponseConverter[R]], responses: list[AppStreamResponse]
 ) -> Generator[str | Mapping[str, object]]:
-    """Convert as the OPENAPI surface does, and prove it takes the converter's full-response branch."""
+    """Convert as the OPENAPI surface does, and prove it takes the converter's trimmed branch."""
     converted = converter.convert((response for response in responses), InvokeFrom.OPENAPI)
     assert isinstance(converted, Generator)
     frames = list(converted)
-    assert frames == list(converter.convert_stream_full_response(response for response in responses))
+    assert frames == list(converter.convert_stream_simple_response(response for response in responses))
     return (frame for frame in frames)
 
 

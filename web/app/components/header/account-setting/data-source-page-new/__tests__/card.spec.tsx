@@ -11,9 +11,11 @@ import { createErrorToastCaches } from '@/app/query-error-toast'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import requestErrors from '@/i18n/locales/zh-Hans/request-errors.json'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
-import Card from '../card'
+import { Card } from '../card'
 
 const { mockRequest, mockGetPluginOAuthUrl } = vi.hoisted(() => ({
   mockRequest: vi.fn(),
@@ -80,9 +82,8 @@ async function expectCommand(path: string, { body }: { body: unknown }) {
 const renderCard = (
   data = item,
   permissions = ['credential.use', 'credential.create', 'credential.manage'],
-  disabled = false,
 ) => {
-  const queryClient = createConsoleQueryClient()
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   const affectedKeys = [
     consoleQuery.auth.plugin.datasource.list.get.queryKey(),
     consoleQuery.auth.plugin.datasource.defaultList.get.queryKey(),
@@ -102,21 +103,15 @@ const renderCard = (
     { result: [] },
   )
   queryClient.setQueryData(consoleQuery.rag.pipelines.datasourcePlugins.get.queryKey(), [])
-  const unrelatedKeys = [
-    consoleQuery.account.profile.get.queryKey(),
-    consoleQuery.auth.plugin.datasource.byProviderId.get.queryKey({
-      input: { params: { provider_id: 'other-plugin/other-provider' } },
-    }),
-  ] as const
-  queryClient.setQueryData(unrelatedKeys[1], { result: [] })
-  const view = renderWithConsoleQuery(<Card item={data} disabled={disabled} />, {
+  const view = renderWithConsoleQuery(<Card item={data} />, {
     queryClient,
     workspacePermissionKeys: permissions,
   })
   const expectInvalidated = () => {
     for (const key of affectedKeys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-    for (const key of unrelatedKeys)
-      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+    expect(
+      queryClient.getQueryState(consoleQuery.account.profile.get.queryKey())?.isInvalidated,
+    ).toBe(false)
   }
   const expectFresh = () => {
     for (const key of affectedKeys)
@@ -260,7 +255,7 @@ describe('Datasource Card', () => {
     const confirm = await screen.findByRole('button', { name: 'common.operation.confirm' })
     await user.click(confirm)
     await user.click(confirm)
-    expect(confirm).toBeDisabled()
+    expect(confirm).toHaveAttribute('aria-disabled', 'true')
     await expectCommand(`${endpoint}/delete`, {
       body: { credential_id: 'c1' },
     })
