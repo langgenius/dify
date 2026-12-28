@@ -62,6 +62,7 @@ from services.agent.roster_package_entities import (
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.agent.workspace_skills import WorkspaceSkillReader
+from services.app.initial_access import InitialAccessNotSavedError
 from services.app_import_source import download_app_import_source
 from services.entities.app_entities import AppEvent
 from services.entities.dsl_entities import DslImportWarning, serialize_app_dsl
@@ -460,6 +461,21 @@ class RosterAgentPackageImporter:
 
         try:
             self._notify_created(AppEvent(app_id, tenant_id, "agent"), account_id, agent_id)
+        except InitialAccessNotSavedError:
+            logger.warning(
+                "Web app access of imported Agent App could not be saved: tenant_id=%s app_id=%s",
+                tenant_id,
+                app_id,
+                exc_info=True,
+            )
+            warnings.append(
+                DslImportWarning(
+                    code="web_app_access_not_saved",
+                    path="agent",
+                    message="The app is offline because its web app access could not be saved. "
+                    "Set who may open it before you turn it on.",
+                )
+            )
         except Exception:
             logger.warning(
                 "Imported Agent App post-commit initialization failed: tenant_id=%s app_id=%s",

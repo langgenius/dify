@@ -12,7 +12,6 @@ from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
 from core.rbac import RBACPermission
 from machinery.context import RequestContext
-from models.account import TenantPluginInstallPermission
 from repositories.knowledge.pipeline_query_repository import require_pipeline_actor
 from services.enterprise.rbac_service import RBACService
 from services.knowledge.dataset_access import DatasetAccessDeniedError
@@ -30,11 +29,8 @@ def can_install_pipeline_plugins(context: RequestContext, *, sessions: sessionma
         )
     with sessions() as session:
         account = require_pipeline_actor(session, context)
-        settings = PluginPermissionService.get_permission(context.active_workspace_id, session=session)
-        return may_install_plugins(
-            settings.install_permission if settings else TenantPluginInstallPermission.ADMINS,
-            is_admin_or_owner=account.is_admin_or_owner,
-        )
+        permissions = PluginPermissionService.get_effective_permissions(context.active_workspace_id, session=session)
+        return may_install_plugins(permissions.install, is_admin_or_owner=account.is_admin_or_owner)
 
 
 def provision_pipeline_plugins(

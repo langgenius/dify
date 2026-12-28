@@ -7,11 +7,35 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from typing import Any, Literal, override
+from typing import Any, Literal, Protocol, override
 
 from core.rag.models.document import BaseDocumentTransformer, Document
 
 logger = logging.getLogger(__name__)
+
+
+class _HuggingFaceTokenizer(Protocol):
+    """Tokenizer surface required for counting Hugging Face tokens."""
+
+    def encode(self, text: str) -> list[int]: ...
+
+
+class _HuggingFaceTokenizerBaseProvider(Protocol):
+    """Resolve the transformers tokenizer base class used for validation."""
+
+    def __call__(self) -> type[_HuggingFaceTokenizer]: ...
+
+
+def _load_huggingface_tokenizer_base() -> type[_HuggingFaceTokenizer]:
+    """Return transformers' tokenizer base class used for validation.
+
+    Preconditions: None.
+    Result/effects: Lazily imports transformers and returns its base class.
+    Failure: ImportError propagates when transformers is unavailable.
+    """
+    from transformers import PreTrainedTokenizerBase
+
+    return PreTrainedTokenizerBase
 
 
 def _split_text_with_regex(text: str, separator: str, keep_separator: bool) -> list[str]:
@@ -131,16 +155,30 @@ class TextSplitter(BaseDocumentTransformer, ABC):
         return docs
 
     @classmethod
-    def from_huggingface_tokenizer(cls, tokenizer: Any, **kwargs: Any) -> TextSplitter:
-        """Text splitter that uses HuggingFace tokenizer to count length."""
-        try:
-            from transformers import PreTrainedTokenizerBase
+    def from_huggingface_tokenizer(
+        cls,
+        tokenizer: Any,
+        *,
+        tokenizer_base_provider: _HuggingFaceTokenizerBaseProvider = _load_huggingface_tokenizer_base,
+        **kwargs: Any,
+    ) -> TextSplitter:
+        """Text splitter that uses HuggingFace tokenizer to count length.
 
-            if not isinstance(tokenizer, PreTrainedTokenizerBase):
+        Preconditions: tokenizer_base_provider resolves the tokenizer base class; by default it lazily
+        imports transformers.PreTrainedTokenizerBase.
+        Result/effects: Returns a splitter whose length function counts encoded tokens.
+        Failure: ValueError if transformers is unavailable or the tokenizer fails validation.
+        """
+        try:
+            tokenizer_base = tokenizer_base_provider()
+
+            if not isinstance(tokenizer, tokenizer_base):
                 raise ValueError("Tokenizer received was not an instance of PreTrainedTokenizerBase")
 
+            tokenizer_impl: _HuggingFaceTokenizer = tokenizer
+
             def _huggingface_tokenizer_length(text: str) -> int:
-                return len(tokenizer.encode(text))
+                return len(tokenizer_impl.encode(text))
 
         except ImportError as caught_error:
             raise ValueError(

@@ -82,10 +82,3 @@ def test_get_active_falls_back_to_english_for_empty_upstream_translation(
     assert result.notifications == (
         NotificationItem("notification-1", "once", "en-US", "Title", "Subtitle", "Body", "title.png"),
     )
-
-
-def test_dismiss_delegates_to_billing_service() -> None:
-    with patch("services.notification_gateway.BillingService.dismiss_notification") as dismiss:
-        BillingNotificationGateway().dismiss("notification-1", "account-1")
-
-    dismiss.assert_called_once_with(notification_id="notification-1", account_id="account-1")

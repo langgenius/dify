@@ -13,11 +13,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import Annotation from '../index'
 

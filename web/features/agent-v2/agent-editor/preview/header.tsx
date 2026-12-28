@@ -1,14 +1,17 @@
+import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { MouseEvent, ReactNode } from 'react'
+import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
-import { AgentConfigureClearSessionConfirmDialog } from '../confirm-clear-session-dialog'
+import { ClearSessionConfirmDialogContent } from '../confirm-clear-session-dialog'
 
 type AgentConfigureRightPanelMode = 'build' | 'preview'
 
@@ -126,6 +129,7 @@ export function AgentPreviewHeader({
 }) {
   const { t } = useTranslation(['agentV2'])
   const docLink = useDocLink()
+  const clearSessionActionsRef = useRef<AlertDialogActions>(null)
   const buildLabel = t(($) => $['agentDetail.configure.rightPanel.build'])
   const buildTipBody = t(($) => $['agentDetail.configure.rightPanel.buildTipBody'])
   const previewLabel = t(($) => $['agentDetail.configure.rightPanel.preview'])
@@ -206,9 +210,15 @@ export function AgentPreviewHeader({
                   {mode === 'preview' ? (
                     restartButton
                   ) : (
-                    <AgentConfigureClearSessionConfirmDialog onConfirm={onRefresh}>
-                      {restartButton}
-                    </AgentConfigureClearSessionConfirmDialog>
+                    <AlertDialog actionsRef={clearSessionActionsRef}>
+                      <AlertDialogTrigger render={restartButton} />
+                      <ClearSessionConfirmDialogContent
+                        onConfirm={() => {
+                          onRefresh()
+                          clearSessionActionsRef.current?.close()
+                        }}
+                      />
+                    </AlertDialog>
                   )}
                 </span>
               }

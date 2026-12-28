@@ -1,5 +1,4 @@
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const i18nPrefix = 'nodes.startPlaceholder'
@@ -19,4 +18,4 @@ const Node = ({ data }: NodeProps) => {
   )
 }
 
-export default memo(Node)
+export default Node

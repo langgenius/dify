@@ -1,13 +1,23 @@
 import type { KnowledgeFsProductPermission } from '@dify/contracts/api/console/knowledge-fs/types.gen'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { QualityPage } from '../page'
+
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
 
 // The evaluation panel and report have their own suite; this page only routes to them.
 vi.mock('../quality-evaluation-panel', () => ({
@@ -42,21 +52,12 @@ const serviceMock = vi.hoisted(() => ({
   updateGolden: vi.fn(),
 }))
 
-const routerMock = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-}))
-
 const navigationMock = vi.hoisted(() => ({
   run: undefined as string | undefined,
   tab: undefined as string | undefined,
 }))
 const knowledgeSpacePermissionState = vi.hoisted(() => ({
   keys: ['knowledge_space_edit'] as KnowledgeFsProductPermission[],
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => routerMock,
 }))
 
 vi.mock('@/app/notifications', () => ({
@@ -199,7 +200,7 @@ describe('QualityPage', () => {
 
   // spec: knowledge-quality/a-viewer-opens-the-quality-page
   it('keeps quality mutations hidden for viewers while preserving trace access', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     knowledgeSpacePermissionState.keys = []
     const rendered = renderPage()
 
@@ -241,7 +242,7 @@ describe('QualityPage', () => {
   // spec: knowledge-quality/share-a-link-to-the-bad-cases-tab
   // spec: knowledge-quality/switch-between-tabs
   it('keeps the selected tab in the URL without adding history entries', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { onUrlUpdate } = renderPage()
 
     const goldenTab = await screen.findByRole('tab', {
@@ -260,7 +261,7 @@ describe('QualityPage', () => {
 
   // spec: knowledge-quality/return-from-a-report-with-browser-back
   it('owns evaluation report navigation in the URL', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     navigationMock.tab = 'evaluations'
     const { onUrlUpdate } = renderPage()
 
@@ -274,7 +275,7 @@ describe('QualityPage', () => {
 
   // spec: knowledge-quality/return-from-a-report-with-browser-back
   it('renders a URL-selected evaluation report outside the tab chrome', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     navigationMock.run = 'run-1'
     navigationMock.tab = 'evaluations'
     const { onUrlUpdate } = renderPage()
@@ -312,7 +313,7 @@ describe('QualityPage', () => {
 
   // spec: knowledge-quality/create-a-question-with-only-the-required-field
   it('renders persisted quality data and creates a golden question through the API', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     expect(await screen.findByText('What is the refund policy?')).toBeInTheDocument()
@@ -338,7 +339,7 @@ describe('QualityPage', () => {
 
   // spec: knowledge-quality/enter-tags
   it('submits comma-separated tags', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -391,7 +392,7 @@ describe('QualityPage', () => {
       evidence: 'refund within 30 days',
       matched: true,
     })
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -457,7 +458,7 @@ describe('QualityPage', () => {
       evidence: 'refund and cancellation policy',
       matched: true,
     })
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -530,7 +531,7 @@ describe('QualityPage', () => {
   // spec: knowledge-quality/import-a-mixed-file
   it('parses a CSV and sends all rows through one bulk-import mutation', async () => {
     serviceMock.bulkImport.mockResolvedValue({ active_count: 1, draft_count: 1, items: [] })
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -581,7 +582,7 @@ describe('QualityPage', () => {
     serviceMock.bulkImport.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 422 }), { code: 'limit_exceeded', message }),
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage({ errorToasts: true })
 
     await screen.findByText('What is the refund policy?')
@@ -607,7 +608,7 @@ describe('QualityPage', () => {
   // spec: knowledge-quality/fill-in-the-golden-question-dialog
   // spec: knowledge-quality/submit-without-a-question
   it('requires only the question and allows an empty annotation', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -648,7 +649,7 @@ describe('QualityPage', () => {
     serviceMock.matchEvidence.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 503 })),
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -673,7 +674,7 @@ describe('QualityPage', () => {
     serviceMock.matchEvidence.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 500 }), { message }),
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage({ errorToasts: true })
 
     await screen.findByText('What is the refund policy?')
@@ -701,7 +702,7 @@ describe('QualityPage', () => {
       mutation.mockRejectedValueOnce(
         createHttpError(new Response(null, { status: 403 }), { message }),
       )
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       renderPage()
 
       await screen.findByText('What is the refund policy?')
@@ -733,14 +734,26 @@ describe('QualityPage', () => {
 
   // spec: knowledge-quality/edit-a-golden-question
   it('reveals the full annotation and submits edits through the update contract', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     serviceMock.updateGolden.mockResolvedValue({})
     renderPage()
 
     await screen.findByText('What is the refund policy?')
     const annotation = screen.getByRole('button', { name: 'Must cite the refund clause.' })
-    await user.hover(annotation)
-    await waitFor(() => expect(screen.getAllByText('Must cite the refund clause.')).toHaveLength(2))
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    try {
+      await user.hover(annotation)
+      await act(async () => vi.advanceTimersByTimeAsync(600))
+      await waitFor(() =>
+        expect(screen.getAllByText('Must cite the refund clause.')).toHaveLength(2),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
 
     await user.click(
       screen.getByRole('button', {
@@ -826,7 +839,7 @@ describe('QualityPage', () => {
       },
     )
     serviceMock.updateGolden.mockResolvedValue({})
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('Who can change permissions?')
@@ -892,7 +905,7 @@ describe('QualityPage', () => {
     serviceMock.matchEvidence.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 500 }), { message: 'Evidence lookup failed' }),
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('Who can change permissions?')
@@ -909,7 +922,7 @@ describe('QualityPage', () => {
 
   // spec: knowledge-quality/the-original-record-is-gone
   it('resolves the protected trace reference before navigating', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     navigationMock.tab = 'bad-cases'
     renderPage()
 
@@ -930,7 +943,9 @@ describe('QualityPage', () => {
         params: { bad_case_id: 'bad-1', control_space_id: 'space-1' },
       }),
     )
-    expect(routerMock.push).toHaveBeenCalledWith('/datasets/new/space-1/retrieval?trace=trace-42')
+    expect(testNavigation.router.push).toHaveBeenCalledWith(
+      '/datasets/new/space-1/retrieval?trace=trace-42',
+    )
   })
 
   // spec: knowledge-quality/a-flagged-retrieval-appears-in-the-list
@@ -991,7 +1006,7 @@ describe('QualityPage', () => {
               next_cursor: 'golden-cursor-2',
             },
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -1042,7 +1057,7 @@ describe('QualityPage', () => {
             },
     )
     navigationMock.tab = 'bad-cases'
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     expect(
@@ -1059,7 +1074,7 @@ describe('QualityPage', () => {
 
   // spec: knowledge-quality/cancel-the-confirmation
   it('requires confirmation and clears hidden selections when switching tabs', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -1087,7 +1102,7 @@ describe('QualityPage', () => {
   // spec: knowledge-quality/replay-a-bad-case
   it('opens the source trace in retrieval test and requests one retest', async () => {
     navigationMock.tab = 'bad-cases'
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('Refund after activation')
@@ -1103,7 +1118,7 @@ describe('QualityPage', () => {
     )
 
     await waitFor(() =>
-      expect(routerMock.push).toHaveBeenCalledWith(
+      expect(testNavigation.router.push).toHaveBeenCalledWith(
         '/datasets/new/space-1/retrieval?retest=trace-42&trace=trace-42',
       ),
     )
@@ -1138,7 +1153,7 @@ describe('QualityPage', () => {
       }
     })
     navigationMock.tab = 'bad-cases'
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('Refund after activation')
@@ -1200,7 +1215,7 @@ describe('QualityPage', () => {
       tags: ['billing'],
     })
     navigationMock.tab = 'bad-cases'
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('Refund after activation')
@@ -1246,7 +1261,7 @@ describe('QualityPage', () => {
       .mockRejectedValueOnce(new Error('dismiss failed'))
       .mockResolvedValueOnce({ status: 'dismissed' })
     serviceMock.deleteGolden.mockRejectedValueOnce(new Error('rollback failed'))
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('Refund after activation')
@@ -1313,7 +1328,7 @@ describe('QualityPage', () => {
           })
       },
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('First question')
@@ -1353,7 +1368,7 @@ describe('QualityPage', () => {
 
   // spec: knowledge-quality/read-a-bad-case-row
   it('exposes golden questions and bad cases as tables with column headers', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     const goldenTable = await screen.findByRole('table', {
@@ -1385,7 +1400,7 @@ describe('QualityPage', () => {
   })
 
   it('keeps only the latest CSV selection when an earlier read finishes later', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -1420,7 +1435,7 @@ describe('QualityPage', () => {
   })
 
   it('withdraws loaded CSV rows while a replacement file is being read', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -1458,7 +1473,7 @@ describe('QualityPage', () => {
     const message = 'This workspace cannot import more golden questions'
     const importResult = deferred<{ active_count: number; draft_count: number; items: [] }>()
     serviceMock.bulkImport.mockReturnValue(importResult.promise)
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage({ errorToasts: true })
 
     await screen.findByText('What is the refund policy?')
@@ -1496,7 +1511,7 @@ describe('QualityPage', () => {
   it('locks the CSV selection during import and starts fresh after closing the result', async () => {
     const importResult = deferred<{ active_count: number; draft_count: number; items: [] }>()
     serviceMock.bulkImport.mockReturnValue(importResult.promise)
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -1558,7 +1573,7 @@ describe('QualityPage', () => {
   it('freezes the golden-question draft while a save is pending', async () => {
     const saved = deferred<unknown>()
     serviceMock.createGolden.mockReturnValue(saved.promise)
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('What is the refund policy?')
@@ -1584,6 +1599,17 @@ describe('QualityPage', () => {
     await user.type(question, ' edited')
     expect(question).toHaveValue('New question')
 
+    await user.keyboard('{Escape}')
+    expect(dialog).toHaveAttribute('data-open')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'knowledgeQuality.qualityPage.closeDialog' }),
+    )
+    expect(dialog).toHaveAttribute('data-open')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'knowledgeQuality.qualityPage.cancel' }),
+    )
+    expect(dialog).toHaveAttribute('data-open')
+
     saved.resolve({})
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
@@ -1593,7 +1619,7 @@ describe('QualityPage', () => {
     const created = deferred<unknown>()
     serviceMock.createGolden.mockReturnValue(created.promise)
     navigationMock.tab = 'bad-cases'
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderPage()
 
     await screen.findByText('Refund after activation')
