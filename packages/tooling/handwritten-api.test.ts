@@ -157,6 +157,7 @@ it('preserves default global and property restrictions alongside storage and tra
       'void self',
       'void ({} as { __proto__?: unknown }).__proto__',
       "localStorage.getItem('key')",
+      "sessionStorage.getItem('key')",
       "fetch('/one')",
       'crypto.randomUUID()',
     ].join('\n')
@@ -172,7 +173,8 @@ it('preserves default global and property restrictions alongside storage and tra
         ['eslint(no-restricted-properties)', 3],
         ['eslint(no-restricted-globals)', 4],
         ['eslint(no-restricted-globals)', 5],
-        ['eslint(no-restricted-properties)', 6],
+        ['eslint(no-restricted-globals)', 6],
+        ['eslint(no-restricted-properties)', 7],
       ])
     }
   } finally {
@@ -184,11 +186,11 @@ it('preserves storage and service import restrictions alongside transport restri
   const test = fixture()
   try {
     const result = test.lint(
-      "import { get } from './base'\nimport { useTheme } from 'next-themes'\nlocalStorage.getItem('key')\nwindow.localStorage.getItem('key')\nfetch('/one')",
+      "import { get } from './base'\nimport { useTheme } from 'next-themes'\nlocalStorage.getItem('key')\nwindow.localStorage.getItem('key')\nsessionStorage.getItem('key')\nwindow.sessionStorage.getItem('key')\nglobalThis.sessionStorage.getItem('key')\nfetch('/one')",
       'web/service/feature.ts',
     )
     expect(result.diagnostics.map((d) => d.labels[0]!.span.line).sort((a, b) => a - b)).toEqual([
-      1, 2, 3, 4, 5,
+      1, 2, 3, 4, 5, 6, 7, 8,
     ])
     expect(test.lint("fetch('/one')", 'web/instrumentation-client.ts').diagnostics).toHaveLength(1)
   } finally {

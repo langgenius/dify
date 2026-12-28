@@ -65,7 +65,12 @@ def build_knowledge_fs_layer_config(
     )
     return DifyKnowledgeFsLayerConfig(
         spaces=[
-            KnowledgeFsBinding.model_validate(space.model_dump(exclude={"is_missing"}))
+            KnowledgeFsBinding(
+                id=space.id,
+                control_space_id=space.control_space_id,
+                name=space.name,
+                description=space.description,
+            )
             for space in agent_soul.knowledge.spaces
         ],
         agent_supports_vision=ModelFeature.VISION in (schema.features or []),
