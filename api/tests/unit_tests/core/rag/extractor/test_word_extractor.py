@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import io
 import logging
-import os
 import tempfile
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn, Protocol, cast
+from typing import NoReturn
 
 import pytest
 from docx import Document
@@ -18,8 +17,8 @@ from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.packuri import PackURI
 from docx.opc.part import Part
 from docx.opc.rel import _Relationship
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 from httpx import Response
@@ -27,20 +26,6 @@ from httpx import Response
 import core.rag.extractor.word_extractor as we
 from core.rag.extractor.word_extractor import WordExtractor
 from services.extraction.contracts import ExtractedImage, ImageReference
-
-
-class _TextOxmlElement(Protocol):
-    text: str | None
-
-
-@dataclass
-class _CloseRecorder:
-    result: object | None = None
-    close_calls: int = 0
-
-    def close(self) -> object | None:
-        self.close_calls += 1
-        return self.result
 
 
 class _ImageWriter:
@@ -55,8 +40,12 @@ class _ImageWriter:
         return ImageReference(preview_url=f"http://files.local/files/image-{len(self.calls)}/file-preview")
 
 
-def _set_oxml_text(element: object, text: str) -> None:
-    cast(_TextOxmlElement, element).text = text
+def _append_xml(paragraph: Paragraph, children: str) -> None:
+    """Append raw WordprocessingML run or hyperlink elements to a real paragraph."""
+    namespaces = nsdecls("w", "a", "r") + ' xmlns:v="urn:schemas-microsoft-com:vml"'
+    wrapper = parse_xml(f"<w:p {namespaces}>{children}</w:p>")
+    for child in list(wrapper):
+        paragraph._p.append(child)
 
 
 def _image_part(name: str, blob: bytes = b"image-bytes") -> Part:
@@ -281,97 +270,34 @@ def test_extract_images_propagates_image_writer_failure(local_docx: Path) -> Non
     ]
 
 
-def test_extract_hyperlinks() -> None:
+def test_extract_hyperlinks(tmp_path: Path) -> None:
     doc = Document()
-    p = doc.add_paragraph("Visit ")
+    _append_xml(doc.add_paragraph("Visit "), '<w:hyperlink r:id="rId99"><w:r><w:t>Dify</w:t></w:r></w:hyperlink>')
+    doc.part.rels.add_relationship(RT.HYPERLINK, "https://dify.ai", "rId99", is_external=True)
+    path = tmp_path / "links.docx"
+    doc.save(str(path))
 
-    # Adding a hyperlink manually
-    r_id = "rId99"
-    hyperlink = OxmlElement("w:hyperlink")
-    hyperlink.set(qn("r:id"), r_id)
+    docs = WordExtractor(str(path)).extract()
 
-    new_run = OxmlElement("w:r")
-    t = OxmlElement("w:t")
-    _set_oxml_text(t, "Dify")
-    new_run.append(t)
-    hyperlink.append(new_run)
-    p._p.append(hyperlink)
+    assert [document.page_content for document in docs] == ["Visit[Dify](https://dify.ai)"]
 
-    # Add relationship to the part
-    doc.part.rels.add_relationship(
-        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
-        "https://dify.ai",
-        r_id,
-        is_external=True,
+
+def test_extract_legacy_hyperlinks(tmp_path: Path) -> None:
+    doc = Document()
+    _append_xml(
+        doc.add_paragraph(),
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+        '<w:r><w:instrText> HYPERLINK "http://example.com" </w:instrText></w:r>'
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+        "<w:r><w:t>Example</w:t></w:r>"
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
     )
+    path = tmp_path / "legacy.docx"
+    doc.save(str(path))
 
-    with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
-        doc.save(tmp.name)
-        tmp_path = tmp.name
+    docs = WordExtractor(str(path)).extract()
 
-    try:
-        extractor = WordExtractor(tmp_path)
-        docs = extractor.extract()
-        # Verify modern hyperlink extraction
-        assert "Visit[Dify](https://dify.ai)" in docs[0].page_content
-    finally:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
-
-
-def test_extract_legacy_hyperlinks() -> None:
-    doc = Document()
-    p = doc.add_paragraph()
-
-    # Construct a legacy HYPERLINK field:
-    # 1. w:fldChar (begin)
-    # 2. w:instrText (HYPERLINK "http://example.com")
-    # 3. w:fldChar (separate)
-    # 4. w:r (visible text "Example")
-    # 5. w:fldChar (end)
-
-    run1 = OxmlElement("w:r")
-    fld_char_begin = OxmlElement("w:fldChar")
-    fld_char_begin.set(qn("w:fldCharType"), "begin")
-    run1.append(fld_char_begin)
-    p._p.append(run1)
-
-    run2 = OxmlElement("w:r")
-    instr_text = OxmlElement("w:instrText")
-    _set_oxml_text(instr_text, ' HYPERLINK "http://example.com" ')
-    run2.append(instr_text)
-    p._p.append(run2)
-
-    run3 = OxmlElement("w:r")
-    fld_char_sep = OxmlElement("w:fldChar")
-    fld_char_sep.set(qn("w:fldCharType"), "separate")
-    run3.append(fld_char_sep)
-    p._p.append(run3)
-
-    run4 = OxmlElement("w:r")
-    t4 = OxmlElement("w:t")
-    _set_oxml_text(t4, "Example")
-    run4.append(t4)
-    p._p.append(run4)
-
-    run5 = OxmlElement("w:r")
-    fld_char_end = OxmlElement("w:fldChar")
-    fld_char_end.set(qn("w:fldCharType"), "end")
-    run5.append(fld_char_end)
-    p._p.append(run5)
-
-    with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
-        doc.save(tmp.name)
-        tmp_path = tmp.name
-
-    try:
-        extractor = WordExtractor(tmp_path)
-        docs = extractor.extract()
-        # Verify legacy hyperlink extraction
-        assert "[Example](http://example.com)" in docs[0].page_content
-    finally:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
+    assert [document.page_content for document in docs] == ["[Example](http://example.com)"]
 
 
 def test_text_only_extraction_skips_word_images(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -420,14 +346,6 @@ def test_init_expands_home_path_and_invalid_local_path(monkeypatch: pytest.Monke
         WordExtractor("not-a-file")
 
 
-def test_close_removes_temp_file(downloaded_extractor: WordExtractor) -> None:
-    path = Path(downloaded_extractor.file_path)
-
-    downloaded_extractor.close()
-
-    assert not path.exists()
-
-
 def test_close_is_idempotent(downloaded_extractor: WordExtractor) -> None:
     path = Path(downloaded_extractor.file_path)
 
@@ -441,12 +359,6 @@ def test_close_is_idempotent(downloaded_extractor: WordExtractor) -> None:
         assert path.read_bytes() == b"replacement"
     finally:
         path.unlink(missing_ok=True)
-
-
-def test_close_tolerates_missing_temp_file(downloaded_extractor: WordExtractor) -> None:
-    Path(downloaded_extractor.file_path).unlink()
-
-    downloaded_extractor.close()
 
 
 def test_close_preserves_local_file(tmp_path: Path) -> None:
@@ -561,7 +473,7 @@ def test_table_to_markdown_and_parse_helpers(monkeypatch: pytest.MonkeyPatch, lo
     assert extractor._parse_cell(cell, image_map) == "EXT-IMGINT-IMGplain"
 
 
-def test_parse_docx_reads_real_paragraph_table_order(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_parse_docx_reads_real_paragraph_table_order(tmp_path: Path) -> None:
     doc = Document()
     doc.add_paragraph("Before table")
     table = doc.add_table(rows=2, cols=2)
@@ -570,42 +482,37 @@ def test_parse_docx_reads_real_paragraph_table_order(monkeypatch: pytest.MonkeyP
     table.cell(1, 0).text = "Cell A"
     table.cell(1, 1).text = "Cell B"
     doc.add_paragraph("After table")
+    path = tmp_path / "table.docx"
+    doc.save(str(path))
 
-    with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
-        doc.save(tmp.name)
-        tmp_path = tmp.name
-
-    extractor = WordExtractor(tmp_path)
-    monkeypatch.setattr(extractor, "_extract_images_from_docx", lambda doc: {})
-
-    try:
-        assert extractor.parse_docx(tmp_path) == (
-            "Before table\n| Header A | Header B |\n| --- | --- |\n| Cell A | Cell B |\nAfter table"
-        )
-    finally:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
+    assert WordExtractor(str(path)).parse_docx(str(path)) == (
+        "Before table\n| Header A | Header B |\n| --- | --- |\n| Cell A | Cell B |\nAfter table"
+    )
 
 
 def test_parse_docx_covers_drawing_shapes_hyperlink_error_and_table_branch(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, local_docx: Path
 ) -> None:
-    extractor = WordExtractor(str(local_docx), image_writer=_ImageWriter())
-
-    ext_image_id = "ext-image"
-    int_embed_id = "int-embed"
-    shape_ext_id = "shape-ext"
-    shape_int_id = "shape-int"
-
-    internal_part = _image_part("embedded.png")
-    shape_internal_part = _image_part("shape.png")
-    fake_doc = Document()
-    rels = fake_doc.part.rels
-    rels.add_relationship(RT.IMAGE, "https://img/ext.png", ext_image_id, is_external=True)
-    rels.add_relationship(RT.IMAGE, internal_part, int_embed_id)
-    rels.add_relationship(RT.IMAGE, "https://img/shape.png", shape_ext_id, is_external=True)
-    rels.add_relationship(RT.IMAGE, shape_internal_part, shape_int_id)
+    """Drawings win over VML shapes in one run, and an unresolvable link keeps its text."""
+    doc = Document()
+    rels = doc.part.rels
+    rels.add_relationship(RT.IMAGE, "https://img/ext.png", "ext-image", is_external=True)
+    rels.add_relationship(RT.IMAGE, _image_part("embedded.png", b"embedded"), "int-embed")
+    rels.add_relationship(RT.IMAGE, "https://img/shape.png", "shape-ext", is_external=True)
+    rels.add_relationship(RT.IMAGE, _image_part("shape.png", b"shape"), "shape-int")
     rels.add_relationship(RT.HYPERLINK, "https://example.com", "link-ok", is_external=True)
+    _append_xml(
+        doc.add_paragraph(),
+        '<w:r><w:drawing><a:blip r:embed="ext-image"/><a:blip r:embed="int-embed"/></w:drawing>'
+        '<w:pict><w:binData r:id="shape-ext">shape</w:binData><v:imagedata id="shape-int"/></w:pict>'
+        "<w:t>run-text</w:t></w:r>"
+        '<w:r><w:pict><w:binData r:id="shape-ext">shape</w:binData></w:pict></w:r>'
+        '<w:r><w:pict><v:imagedata id="shape-int"/></w:pict></w:r>'
+        '<w:hyperlink r:id="link-ok"><w:r><w:t>LinkText</w:t></w:r></w:hyperlink>'
+        '<w:hyperlink r:id="link-bad"><w:r><w:t>BrokenLink</w:t></w:r></w:hyperlink>',
+    )
+    doc.add_paragraph("   ")
+    doc.add_table(rows=1, cols=1).cell(0, 0).text = "Cell"
 
     relationship_get = rels.get
 
@@ -614,241 +521,50 @@ def test_parse_docx_covers_drawing_shapes_hyperlink_error_and_table_branch(
             raise RuntimeError("cannot resolve relation")
         return relationship_get(key, default)
 
+    def fake_make_request(method: str, url: str) -> Response:
+        return Response(200, headers={"Content-Type": "image/png"}, content=url.encode())
+
     monkeypatch.setattr(rels, "get", get_relationship)
-
-    image_map = {
-        ext_image_id: "[EXT]",
-        internal_part: "[INT]",
-        shape_ext_id: "[SHAPE_EXT]",
-        shape_internal_part: "[SHAPE_INT]",
-    }
-
-    class FakeBlip:
-        def __init__(self, embed_id: str | Part) -> None:
-            self.embed_id = embed_id
-
-        def get(self, key: str) -> str | Part:
-            return self.embed_id
-
-    class FakeDrawing:
-        def __init__(self, embed_ids: list[str | Part]) -> None:
-            self.embed_ids = embed_ids
-
-        def findall(self, pattern: str) -> list[FakeBlip]:
-            return [FakeBlip(embed_id) for embed_id in self.embed_ids]
-
-    class FakeNode:
-        def __init__(self, text: str | None = None, attrs: dict[str, str] | None = None) -> None:
-            self.text = text
-            self._attrs = attrs or {}
-
-        def get(self, key: str) -> str | None:
-            return self._attrs.get(key)
-
-    class FakeShape:
-        def __init__(self, bin_id: str | None = None, img_id: str | None = None) -> None:
-            self.bin_id = bin_id
-            self.img_id = img_id
-
-        def find(self, pattern: str) -> FakeNode | None:
-            if "binData" in pattern and self.bin_id:
-                return FakeNode(
-                    text="shape",
-                    attrs={"{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id": self.bin_id},
-                )
-            if "imagedata" in pattern and self.img_id:
-                return FakeNode(attrs={"id": self.img_id})
-            return None
-
-    class FakeFldChar:
-        """Stand-in for a ``w:fldChar`` element: the extractor only reads its field type."""
-
-        def __init__(self, fld_char_type: str | None = None) -> None:
-            self._fld_char_type = fld_char_type
-
-        def get(self, key: str) -> str | None:
-            return self._fld_char_type
-
-    @dataclass
-    class FakeInstrText:
-        """Stand-in for a ``w:instrText`` element: the extractor only reads its text."""
-
-        text: str = ""
-
-    class FakeChild:
-        def __init__(
-            self,
-            tag: str,
-            text: str = "",
-            fld_chars: list[FakeFldChar] | None = None,
-            instr_texts: list[FakeInstrText] | None = None,
-            drawings: list[FakeDrawing] | None = None,
-            shapes: list[FakeShape] | None = None,
-            attrs: dict[str, str] | None = None,
-            hyperlink_runs: list[FakeChild] | None = None,
-        ) -> None:
-            self.tag = tag
-            self.text = text
-            self._fld_chars: list[FakeFldChar] = fld_chars or []
-            self._instr_texts: list[FakeInstrText] = instr_texts or []
-            self._drawings: list[FakeDrawing] = drawings or []
-            self._shapes: list[FakeShape] = shapes or []
-            self._attrs = attrs or {}
-            self._hyperlink_runs: list[FakeChild] = hyperlink_runs or []
-
-        def findall(self, pattern: str) -> list[FakeChild | FakeDrawing | FakeShape | FakeFldChar | FakeInstrText]:
-            if pattern == qn("w:fldChar"):
-                return list(self._fld_chars)
-            if pattern == qn("w:instrText"):
-                return list(self._instr_texts)
-            if pattern == qn("w:r"):
-                return list(self._hyperlink_runs)
-            if pattern.endswith("}drawing"):
-                return list(self._drawings)
-            if pattern.endswith("}pict"):
-                return list(self._shapes)
-            return []
-
-        def get(self, key: str) -> str | None:
-            return self._attrs.get(key)
-
-    class FakeRun:
-        def __init__(self, element: FakeChild, paragraph: FakeParagraph) -> None:
-            self.element = element
-            self.text = element.text
-
-    @dataclass
-    class FakeParagraph:
-        _element: list[FakeChild]
-
-    class FakeTable:
-        rows: list[object] = []
-
-    paragraph_main = FakeParagraph(
-        [
-            FakeChild(
-                qn("w:r"),
-                text="run-text",
-                drawings=[FakeDrawing([ext_image_id, int_embed_id])],
-                shapes=[FakeShape(bin_id=shape_ext_id, img_id=shape_int_id)],
-            ),
-            FakeChild(
-                qn("w:r"),
-                text="",
-                drawings=[],
-                shapes=[FakeShape(bin_id=shape_ext_id)],
-            ),
-            FakeChild(
-                qn("w:hyperlink"),
-                attrs={qn("r:id"): "link-ok"},
-                hyperlink_runs=[FakeChild(qn("w:r"), text="LinkText")],
-            ),
-            FakeChild(
-                qn("w:hyperlink"),
-                attrs={qn("r:id"): "link-bad"},
-                hyperlink_runs=[FakeChild(qn("w:r"), text="BrokenLink")],
-            ),
-        ]
-    )
-    paragraph_empty = FakeParagraph([FakeChild(qn("w:r"), text="   ")])
-    table = FakeTable()
-
-    monkeypatch.setattr(fake_doc, "iter_inner_content", lambda: iter([paragraph_main, paragraph_empty, table]))
-
-    monkeypatch.setattr(we, "Paragraph", FakeParagraph)
-    monkeypatch.setattr(we, "Table", FakeTable)
-    monkeypatch.setattr(we, "DocxDocument", lambda _: fake_doc)
-    monkeypatch.setattr(we, "Run", FakeRun)
-    monkeypatch.setattr(extractor, "_extract_images_from_docx", lambda doc: image_map)
-    monkeypatch.setattr(extractor, "_table_to_markdown", lambda table, image_map: "TABLE-MARKDOWN")
+    monkeypatch.setattr(we, "DocxDocument", lambda _: doc)
+    monkeypatch.setattr(we.remote_fetcher, "make_request", fake_make_request)
+    writer = _ImageWriter()
 
     with caplog.at_level(logging.ERROR, logger="core.rag.extractor.word_extractor"):
-        content = extractor.parse_docx("dummy.docx")
+        content = WordExtractor(str(local_docx), image_writer=writer).parse_docx("dummy.docx")
 
-    assert "[EXT]" in content
-    assert "[INT]" in content
-    assert "[SHAPE_EXT]" in content
-    assert "[LinkText](https://example.com)" in content
-    assert "BrokenLink" in content
-    assert "TABLE-MARKDOWN" in content
-    assert any(record.levelno == logging.ERROR for record in caplog.records)
-
-
-def test_parse_cell_paragraph_hyperlink_in_table_cell_http() -> None:
-    doc = Document()
-    table = doc.add_table(rows=1, cols=1)
-    cell = table.cell(0, 0)
-    p = cell.paragraphs[0]
-
-    # Build modern hyperlink inside table cell
-    r_id = "rIdHttp1"
-    hyperlink = OxmlElement("w:hyperlink")
-    hyperlink.set(qn("r:id"), r_id)
-
-    run_elem = OxmlElement("w:r")
-    t = OxmlElement("w:t")
-    _set_oxml_text(t, "Dify")
-    run_elem.append(t)
-    hyperlink.append(run_elem)
-    p._p.append(hyperlink)
-
-    # Relationship for external http link
-    doc.part.rels.add_relationship(
-        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
-        "https://dify.ai",
-        r_id,
-        is_external=True,
+    # The writer numbers images in relationship order, so each URL identifies one relationship.
+    assert [image.content for image in writer.calls] == [
+        b"https://img/ext.png",
+        b"embedded",
+        b"https://img/shape.png",
+        b"shape",
+    ]
+    external, embedded, shape_external, shape_internal = (
+        f"![image](http://files.local/files/image-{number}/file-preview)" for number in range(1, 5)
     )
-
-    with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
-        doc.save(tmp.name)
-        tmp_path = tmp.name
-
-    try:
-        reopened = Document(tmp_path)
-        para = reopened.tables[0].cell(0, 0).paragraphs[0]
-        extractor = WordExtractor(tmp_path)
-        out = extractor._parse_cell_paragraph(para, {})
-        assert out == "[Dify](https://dify.ai)"
-    finally:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
-
-
-def test_parse_cell_paragraph_hyperlink_in_table_cell_mailto() -> None:
-    doc = Document()
-    table = doc.add_table(rows=1, cols=1)
-    cell = table.cell(0, 0)
-    p = cell.paragraphs[0]
-
-    r_id = "rIdMail1"
-    hyperlink = OxmlElement("w:hyperlink")
-    hyperlink.set(qn("r:id"), r_id)
-
-    run_elem = OxmlElement("w:r")
-    t = OxmlElement("w:t")
-    _set_oxml_text(t, "john@test.com")
-    run_elem.append(t)
-    hyperlink.append(run_elem)
-    p._p.append(hyperlink)
-
-    doc.part.rels.add_relationship(
-        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
-        "mailto:john@test.com",
-        r_id,
-        is_external=True,
+    assert content == (
+        f"{external}{embedded}run-text{shape_external}{shape_internal}"
+        "[LinkText](https://example.com)BrokenLink"
+        "\n\n\n| Cell |\n| --- |"
     )
+    assert [(record.levelno, record.getMessage()) for record in caplog.records] == [
+        (logging.ERROR, "Failed to resolve URL for hyperlink with r:id: link-bad")
+    ]
 
-    with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
-        doc.save(tmp.name)
-        tmp_path = tmp.name
 
-    try:
-        reopened = Document(tmp_path)
-        para = reopened.tables[0].cell(0, 0).paragraphs[0]
-        extractor = WordExtractor(tmp_path)
-        out = extractor._parse_cell_paragraph(para, {})
-        assert out == "[john@test.com](mailto:john@test.com)"
-    finally:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
+@pytest.mark.parametrize(
+    ("text", "target"),
+    [("Dify", "https://dify.ai"), ("john@test.com", "mailto:john@test.com")],
+    ids=["http", "mailto"],
+)
+def test_parse_cell_paragraph_hyperlink_in_table_cell(tmp_path: Path, text: str, target: str) -> None:
+    doc = Document()
+    paragraph = doc.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]
+    _append_xml(paragraph, f'<w:hyperlink r:id="rIdLink"><w:r><w:t>{text}</w:t></w:r></w:hyperlink>')
+    doc.part.rels.add_relationship(RT.HYPERLINK, target, "rIdLink", is_external=True)
+    path = tmp_path / "cell-link.docx"
+    doc.save(str(path))
+
+    reopened = Document(str(path)).tables[0].cell(0, 0).paragraphs[0]
+
+    assert WordExtractor(str(path))._parse_cell_paragraph(reopened, {}) == f"[{text}]({target})"

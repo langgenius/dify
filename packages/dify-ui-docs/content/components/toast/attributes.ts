@@ -6,12 +6,20 @@ const stacking = 'Stacking geometry derived from the Base UI toast variables on 
 export const attributes = {
   Toaster: {
     internal: [
-      '--toast-current-height',
-      '--toast-expanded-offset-y',
-      '--toast-gap',
-      '--toast-peek',
-      '--toast-scale',
-      '--toast-shrink',
-    ].map((name) => ({ name, reason: stacking })),
+      {
+        name: 'data-side',
+        reason:
+          'Anchors the viewport and cards to the top or bottom edge and mirrors their motion.',
+      },
+      ...[
+        '--toast-current-height',
+        '--toast-direction',
+        '--toast-expanded-offset-y',
+        '--toast-gap',
+        '--toast-peek',
+        '--toast-scale',
+        '--toast-shrink',
+      ].map((name) => ({ name, reason: stacking })),
+    ],
   },
 } satisfies DifyOwnedAttributes<typeof ToastModule>

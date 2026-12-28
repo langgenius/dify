@@ -1,4 +1,3 @@
-'use client'
 import type { ComponentProps } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
@@ -55,6 +54,7 @@ export function ApiSecretKeyButton({
         </Badge>
       </DialogTrigger>
       <ApiKeyDialogContent
+        allowCopy
         closeDisabled={pending}
         limitDescription={t(($) => $['apiKeyModal.keyLimit'], { limit: API_KEY_LIMIT })}
       >

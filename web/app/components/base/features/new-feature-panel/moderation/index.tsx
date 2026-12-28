@@ -1,7 +1,12 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { ModerationConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
-import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import {
+  createDialogHandle,
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +14,7 @@ import { useLocale } from '#i18n'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
 import { codeBasedExtensionsQueryOptions } from '@/service/console/code-based-extension-query'
-import { ModerationDialogContent } from './dialog-content'
+import ModerationSettingModal from './moderation-setting-modal'
 
 type Props = {
   disabled?: boolean
@@ -126,17 +131,19 @@ const Moderation = ({ disabled, onChange }: Props) => {
         </>
       </FeatureCard>
       <Dialog handle={dialog} disablePointerDismissal>
-        {({ payload }) =>
-          payload && (
-            <ModerationDialogContent
-              data={payload}
-              onSave={(value) => {
-                updateModeration(value)
-                dialog.close()
-              }}
-            />
-          )
-        }
+        {({ payload }) => (
+          <DialogContent className="w-150">
+            {payload && (
+              <ModerationSettingModal
+                data={payload}
+                onSave={(value) => {
+                  updateModeration(value)
+                  dialog.close()
+                }}
+              />
+            )}
+          </DialogContent>
+        )}
       </Dialog>
     </>
   )

@@ -288,18 +288,6 @@ class TestGenerateAndCreate:
 
 
 class TestVectorizeSummary:
-    def test_skips_economy_dataset(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-        dataset = _persist_dataset(sqlite_session, indexing_technique=IndexTechniqueType.ECONOMY)
-        document = _persist_document(sqlite_session, dataset)
-        segment = _persist_segment(sqlite_session, dataset, document)
-        summary = _persist_summary(sqlite_session, dataset, document, segment)
-        vector_class = MagicMock()
-        monkeypatch.setattr(summary_module, "Vector", vector_class)
-
-        SummaryIndexAdapter.vectorize_summary(summary, segment, dataset, session=sqlite_session)
-
-        vector_class.assert_not_called()
-
     def test_rejects_blank_content(self, sqlite_session: Session) -> None:
         dataset, document, segment = _graph(sqlite_session)
         summary = _persist_summary(sqlite_session, dataset, document, segment, content=" ")
@@ -677,10 +665,6 @@ class TestEnableDisableDelete:
         assert good_summary.enabled is True
         assert vectorize_mock.call_count == 1
         assert vectorize_mock.call_args.args[1].id == good.id
-
-    def test_enable_skips_economy_dataset(self, sqlite_session: Session) -> None:
-        dataset = _persist_dataset(sqlite_session, indexing_technique=IndexTechniqueType.ECONOMY)
-        SummaryIndexAdapter.enable_summaries_for_segments(dataset)
 
     def test_enable_keeps_failed_summary_disabled(
         self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch

@@ -138,11 +138,16 @@ def test_a_personal_token_naming_a_workspace_has_it_authorized(
 SSO_APPS_READ_OPS: frozenset[str] = frozenset({"get.console_app", "describe.console_app"})
 
 
-def test_apps_read_admits_an_external_sso_login_only_where_pinned() -> None:
+@pytest.fixture(scope="module")
+def openapi_app() -> Flask:
     app = Flask(__name__)
     app.register_blueprint(openapi_bp)
+    return app
+
+
+def test_apps_read_admits_an_external_sso_login_only_where_pinned(openapi_app: Flask) -> None:
     reachable = set()
-    specs = [spec for _, _, handler in iter_handlers(app) if (spec := spec_of(handler)) is not None]
+    specs = [spec for _, _, handler in iter_handlers(openapi_app) if (spec := spec_of(handler)) is not None]
     for spec in specs:
         checks_apps_read = any(isinstance(r, CheckScope) and r.scope is Scope.APPS_READ for r in spec.requirements)
         subject_checks = [r for r in spec.requirements if isinstance(r, CheckSubject)]

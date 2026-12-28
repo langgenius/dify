@@ -19,9 +19,9 @@ import { ComboboxMultipleChipsDemo } from './demos/multiple-chips'
 - Give the input an accessible name: `FieldLabel` inside a `Field`, otherwise `aria-label`.
 - Pass `items` to the root so filtering, typeahead and `ComboboxValue` share one source of truth. Keep the caller's value type with `Combobox<Value, Multiple, Item>`; in multiple mode the second generic is the literal `true` and matches `multiple`.
 - Use `ComboboxClear` to clear the selected value, in the input group.
-- Set `size` on `ComboboxInputGroup` (`sm`, `md`, or `lg`; `md` by default). `ComboboxInput`, `ComboboxClear`, and `ComboboxTrigger` inherit it from the group.
+- Set `size` on `ComboboxInputGroup`; the parts inside follow it.
 - Render chips through `ComboboxValue` around `ComboboxChips`, and label the chips container only while it has chips and the `toolbar` role. Localize the chip's Backspace/Delete description, each `ComboboxChipRemove` name, and the input's selection count and Left Arrow hint.
-- The popup follows the anchor width and clamps to the viewport with Base UI's `--anchor-width` and `--available-width`. Do not replace that sizing with a fixed width.
+- Do not give the popup a fixed width: it follows the input group and stays inside the viewport.
 
 ## Anatomy
 

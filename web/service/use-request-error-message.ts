@@ -11,7 +11,7 @@ export function useRequestErrorMessage(error: unknown, fallback?: string) {
 
 /**
  * Describes failed requests where one hook call cannot, such as several errors in one owner:
- * `describe(error, fallback)` follows the order of `resolveRequestErrorMessage`. It keeps its
+ * `describe(error, fallback)` follows the order of `describeRequestError`. It keeps its
  * identity while the language does, so it can be a hook dependency.
  */
 export function useRequestErrorDescriber() {

@@ -156,6 +156,16 @@ it('clears external filters while preserving sorting and Dify parameters and res
   expect(cleared?.has('external_connected_by_me')).toBe(false)
 })
 
+it('describes a disabled agent link with its status before its description', async () => {
+  await setup()
+  await expect
+    .element(card('Vendor Screening Agent').getByRole('link'))
+    .toHaveAccessibleDescription('Disabled Reviews contracts for risky terms.')
+  await expect
+    .element(card('Contract Review Agent').getByRole('link'))
+    .toHaveAccessibleDescription('Reviews contracts for risky terms.')
+})
+
 it('offers list retry without presenting a failed request as empty results', async () => {
   const pending = hold(requests.list)
   await setup()

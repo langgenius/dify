@@ -8,6 +8,7 @@ import pytest
 from dify_agent.layers.dify_core_tools.client import DifyCoreToolsClient, DifyCoreToolsClientError
 from dify_agent.layers.dify_core_tools.configs import DifyCoreToolConfig
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
+from dify_agent.layers.execution_context.configs import AgentCallFileAuthority
 
 
 def _execution_context() -> DifyExecutionContextLayerConfig:
@@ -50,7 +51,18 @@ def _connect_error(request: httpx.Request) -> httpx.RequestError:
 
 
 @pytest.mark.parametrize("trace_id", ["trace-session-1", None])
-def test_core_tools_client_posts_inner_api_request(trace_id: str | None) -> None:
+@pytest.mark.parametrize(
+    "authority",
+    [
+        None,
+        AgentCallFileAuthority(
+            run_id="run-1", capability="parent-capability", call_id="call-1", dispatch_token="token-1"
+        ),
+    ],
+)
+def test_core_tools_client_posts_inner_api_request(
+    trace_id: str | None, authority: AgentCallFileAuthority | None
+) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == "http://dify-api/inner/api/agent/tools/invoke"
         assert request.headers["X-Inner-Api-Key"] == "inner-secret"
@@ -62,6 +74,10 @@ def test_core_tools_client_posts_inner_api_request(trace_id: str | None) -> None
             assert "trace_session_id" not in caller
         else:
             assert caller["trace_session_id"] == trace_id
+        if authority is None:
+            assert "agent_call_authority" not in caller
+        else:
+            assert caller["agent_call_authority"] == authority.model_dump(mode="json")
         assert tool["provider_type"] == "builtin"
         assert tool["runtime_parameters"] == {"language": "en"}
         assert tool["tool_parameters"] == {"audio_url": "https://example.com/a.mp3"}
@@ -78,7 +94,9 @@ def test_core_tools_client_posts_inner_api_request(trace_id: str | None) -> None
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
             client = DifyCoreToolsClient(base_url="http://dify-api", api_key="inner-secret", http_client=http_client)
             response = await client.invoke(
-                execution_context=_execution_context().model_copy(update={"trace_id": trace_id}),
+                execution_context=_execution_context().model_copy(
+                    update={"trace_id": trace_id, "agent_call_authority": authority}
+                ),
                 tool_config=_tool_config(),
                 tool_parameters={"audio_url": "https://example.com/a.mp3"},
             )

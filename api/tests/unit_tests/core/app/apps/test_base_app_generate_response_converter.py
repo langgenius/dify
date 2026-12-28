@@ -3,6 +3,15 @@ from __future__ import annotations
 from collections.abc import Generator
 from typing import ClassVar
 
+import pytest
+
+from clients.agent_backend.errors import (
+    AgentBackendHTTPError,
+    AgentBackendRequestBuildError,
+    AgentBackendStreamError,
+    AgentBackendTransportError,
+    AgentBackendValidationError,
+)
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
 from core.app.apps.exc import AppGenerateError
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -13,6 +22,7 @@ from core.app.entities.task_entities import (
     WorkflowAppStreamResponse,
 )
 from graphon.enums import WorkflowExecutionStatus
+from graphon.model_runtime.errors.invoke import InvokeError
 
 
 class _DummyConverter(AppGenerateResponseConverter[WorkflowAppBlockingResponse]):
@@ -132,15 +142,6 @@ def test_plugin_runtime_failure_preserves_details_through_pipeline_and_stream() 
     }
 
 
-def test_unexpected_failure_still_hides_internal_details() -> None:
-    """Unclassified internal failures remain generic instead of exposing arbitrary diagnostics."""
-    assert AppGenerateResponseConverter._error_to_stream_response(RuntimeError("database secret")) == {
-        "code": "internal_server_error",
-        "message": "Internal Server Error, please contact support.",
-        "status": 500,
-    }
-
-
 def test_plugin_runtime_details_match_debugger_and_service_api_events() -> None:
     """Both full-response callers receive the plugin diagnostic in their serialized error event."""
     from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
@@ -170,3 +171,47 @@ def test_plugin_runtime_details_match_debugger_and_service_api_events() -> None:
             }
         ]
     )
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code"),
+    [
+        (
+            AgentBackendHTTPError("backend unavailable", status_code=503, detail={"code": "backend_unavailable"}),
+            503,
+            "backend_unavailable",
+        ),
+        (AgentBackendHTTPError("bad request", status_code=422, detail={"code": ""}), 422, "agent_backend_error"),
+        (AgentBackendHTTPError("invalid DTO", status_code=200, detail=[]), 502, "agent_backend_error"),
+        (AgentBackendTransportError("timeout"), 502, "agent_backend_error"),
+        (AgentBackendStreamError("incomplete SSE"), 502, "agent_backend_error"),
+        (AgentBackendValidationError("invalid DTO", detail=[]), 502, "agent_backend_error"),
+        (AgentBackendRequestBuildError("invalid config"), 400, "completion_request_error"),
+        (ValueError("invalid input"), 400, "invalid_param"),
+        (InvokeError(), 400, "completion_request_error"),
+    ],
+)
+def test_stream_error_mapping(error: Exception, status: int, code: str) -> None:
+    data = AppGenerateResponseConverter._error_to_stream_response(error)
+
+    assert data == {"status": status, "code": code, "message": str(error)}
+    data["message"] = "changed by caller"
+    assert AppGenerateResponseConverter._error_to_stream_response(error)["message"] == str(error)
+
+
+@pytest.mark.parametrize("has_cause", [False, True])
+def test_unhandled_stream_error_logs_original_exception(caplog: pytest.LogCaptureFixture, has_cause: bool) -> None:
+    error = RuntimeError("internal failure")
+    cause = OSError("original failure")
+    if has_cause:
+        error.__cause__ = cause
+
+    assert AppGenerateResponseConverter._error_to_stream_response(error) == {
+        "code": "internal_server_error",
+        "status": 500,
+        "message": "Internal Server Error, please contact support.",
+    }
+    record = caplog.records[-1]
+    assert record.message == "Unhandled error in app generate stream"
+    assert record.exc_info
+    assert record.exc_info[1] is (cause if has_cause else error)
