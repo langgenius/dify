@@ -330,6 +330,7 @@ def template_service() -> MessageTemplateTestService:
 )
 def test_template_test_dispatches_for_current_editor(
     template_service: MessageTemplateTestService,
+    sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     resource: type[controller.WorkflowDraftMessageTemplateTestApi | controller.AdvancedChatDraftMessageTemplateTestApi],
 ) -> None:
@@ -361,7 +362,7 @@ def test_template_test_dispatches_for_current_editor(
     application = Flask(__name__)
 
     with application.test_request_context(json={"channel": "email", "inputs": {"#start.name#": "Alice"}}):
-        response = unwrap(resource.post)(resource(), account, app_model, "approval")
+        response = unwrap(resource.post)(resource(), account, sqlite_session, app_model, "approval")
 
     assert response == {}
     assert builder_calls == [("tenant-id", "editor-id", "editor@example.com")]
@@ -377,6 +378,7 @@ def test_template_test_dispatches_for_current_editor(
 )
 def test_send_failures_have_explicit_http_errors(
     template_service: MessageTemplateTestService,
+    sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     error: Exception,
     status: int,
@@ -401,7 +403,7 @@ def test_send_failures_have_explicit_http_errors(
     with Flask(__name__).test_request_context(json={"channel": "slack"}):
         with pytest.raises(controller.BaseHTTPException) as raised:
             unwrap(controller.WorkflowDraftMessageTemplateTestApi.post)(
-                controller.WorkflowDraftMessageTemplateTestApi(), account, app_model, "approval"
+                controller.WorkflowDraftMessageTemplateTestApi(), account, sqlite_session, app_model, "approval"
             )
     assert raised.value.code == status
     assert raised.value.error_code == code

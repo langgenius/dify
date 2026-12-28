@@ -12,6 +12,7 @@ from flask import request
 from flask.typing import ResponseReturnValue
 from flask_restx import Resource
 from pydantic import Field, StringConstraints
+from sqlalchemy.orm import Session
 
 from controllers.common.human_input_v2._common import StrictModel
 from controllers.common.human_input_v2.config_version import (
@@ -39,6 +40,7 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_models,
 )
+from controllers.common.session import with_session
 from controllers.common.wraps import rbac_permission_required
 from controllers.console import console_ns
 from controllers.console.wraps import (
@@ -47,7 +49,7 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user,
 )
-from core.db.session_factory import session_factory
+from core.db.session_factory import sessionmaker_for
 from core.human_input_v2.entities import (
     ChannelKind,
     DebugChannel,
@@ -472,7 +474,8 @@ class ListTestChannelsApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.APP_EDIT, Workspace()))
     @with_current_user
     @with_current_tenant_id
-    def get(self, tenant_id: str, current_user: Account) -> ResponseReturnValue:
+    @with_session(write=False)
+    def get(self, session: Session, tenant_id: str, current_user: Account) -> ResponseReturnValue:
         """List test identifiers for a workspace orchestrator in every edition.
 
         Discovery grants no channel-management or app-execution permissions and
@@ -482,7 +485,7 @@ class ListTestChannelsApi(Resource):
             tenant_id=tenant_id,
             account_id=current_user.id,
             account_email=current_user.email,
-            session_maker=session_factory.get_session_maker(),
+            session_maker=sessionmaker_for(session),
         )
         channels = service.list_channels()
         return HumanInputTestChannelsResponse(channels=channels).model_dump(mode="json")
