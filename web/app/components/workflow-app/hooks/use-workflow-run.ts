@@ -500,6 +500,14 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       !current.result.human_input_wait
     ) {
       workflowStore.getState().setShowVariableInspectPanel(true)
+      // Updating the store retires the poller. Publish the same terminal status to
+      // Chatflow first, including any traces received before the first poll returned.
+      const { id, outputs } = current.result
+      if (id)
+        updateExternalRunSnapshot(
+          { id, status: WorkflowRunningStatus.Stopped, outputs },
+          current.tracing ?? [],
+        )
       handleWorkflowStopped(true)
       completeExternalWaitRun({ status: WorkflowRunningStatus.Stopped })
       return
@@ -547,9 +555,15 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
 
   const handleStopRun = (taskId: string) => {
     if (taskId) {
+      // A new run takes ownership before its draft sync replaces the previous task in the store.
+      const owner = activeRunRef.current
       stopRun(
         { params: { app_id: appId, task_id: taskId } },
-        { onSuccess: () => onStopSuccess(taskId) },
+        {
+          onSuccess: () => {
+            if (activeRunRef.current === owner && !owner?.signal.aborted) onStopSuccess(taskId)
+          },
+        },
       )
       return
     }
