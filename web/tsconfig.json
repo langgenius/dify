@@ -7,6 +7,9 @@
     "paths": {
       "@/*": ["./*"],
       "~@/*": ["./*"],
+      "@dify/web-sdk/contracts": ["../packages/web-sdk/src/contracts.ts"],
+      "@dify/web-sdk/testing": ["./test/sdk-testing.ts"],
+      "@dify/web-sdk/testing-browser": ["./test/sdk-testing-browser.ts"],
       "@dify/web-sdk/*": ["./sdk/*"],
       "@dify-ext/education": ["../packages/extensions/education/src/index.ts"],
       "@dify-ext/education/locales/*": ["../packages/extensions/education/locales/*"],

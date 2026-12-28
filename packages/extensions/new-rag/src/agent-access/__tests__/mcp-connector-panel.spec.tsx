@@ -2,11 +2,10 @@ import type {
   KnowledgeAgentGrantResponse,
   KnowledgeAgentMineResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
-import type { consoleClient } from '@/service/console'
+import type { consoleClient } from '@dify/web-sdk/console'
+import { createHttpError, renderWithConsoleQuery } from '@dify/web-sdk/testing'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/render'
 import { McpConnectorButton } from '../mcp-connector-panel'
 
 const api = vi.hoisted(() => ({

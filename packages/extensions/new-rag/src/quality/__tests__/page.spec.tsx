@@ -1,14 +1,18 @@
 import type { KnowledgeFsProductPermission } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import { toast } from '@dify/web-sdk/notifications'
+import {
+  createConsoleQueryClient,
+  createErrorToastCaches,
+  createHttpError,
+  createKnowledgeSpaceFixture,
+  createRouterTestRenderer,
+  createTestNavigation,
+  KnowledgeSpaceTestProvider,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@dify/web-sdk/testing'
 import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { toast } from '@/app/notifications'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
-import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { QualityPage } from '../page'
 
 const testNavigation = createTestNavigation()

@@ -5,12 +5,12 @@ import type {
   RouteManifestNode,
   StartupShellPolicy,
 } from '../../app/routes/handle.ts'
-import type { DifyExtensionId } from '../../extensions/catalog.ts'
+import type { DifyExtensionId, ExtensionPackageMeta } from '../../extensions/catalog.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { normalizePath } from 'vite'
-import { EXTENSION_PACKAGES, resolveEnabledExtensionIds } from '../../extensions/catalog.ts'
+import { discoverExtensionPackages, resolveEnabledExtensionIds } from '../../extensions/catalog.ts'
 
 const VIRTUAL_ID = 'virtual:dify-route-manifest'
 const RESOLVED_ID = `\0${VIRTUAL_ID}`
@@ -168,12 +168,15 @@ export function extractRouteManifest(
   projectRoot: string,
   options: {
     enabledExtensionIds?: readonly DifyExtensionId[]
+    extensionPackages?: Readonly<Record<DifyExtensionId, ExtensionPackageMeta>>
     onReadFile?: (filePath: string) => void
   } = {},
 ): RouteManifest {
   const repoRoot = path.resolve(projectRoot, '..')
+  const extensionPackages = options.extensionPackages ?? discoverExtensionPackages(repoRoot)
   const enabledExtensionIds =
-    options.enabledExtensionIds ?? resolveEnabledExtensionIds(process.env.DIFY_EXTENSIONS)
+    options.enabledExtensionIds ??
+    resolveEnabledExtensionIds(process.env.DIFY_EXTENSIONS, extensionPackages)
   const moduleCache = new Map<string, ParsedModule>()
   const getModule = (filePath: string) => {
     let mod = moduleCache.get(filePath)
@@ -454,9 +457,9 @@ export function extractRouteManifest(
       const exportName = `${mount.replace(/\.([a-z])/g, (_, ch: string) => ch.toUpperCase())}Routes`
       const result: RouteManifestNode[] = []
       for (const extId of enabledExtensionIds) {
-        const meta = EXTENSION_PACKAGES[extId]
-        if (!meta.routesFile) continue
-        const routesFilePath = path.join(repoRoot, meta.routesFile)
+        const meta = extensionPackages[extId]
+        if (!meta?.routesFile) continue
+        const routesFilePath = meta.routesFile
         if (!fs.existsSync(routesFilePath)) continue
         const extMod = getModule(routesFilePath)
         const extDecl = extMod.declarations.get(exportName)
@@ -607,7 +610,10 @@ export function extractRouteManifest(
 
 export function routeManifestPlugin(
   projectRoot: string,
-  options: { enabledExtensionIds?: readonly DifyExtensionId[] } = {},
+  options: {
+    enabledExtensionIds?: readonly DifyExtensionId[]
+    extensionPackages?: Readonly<Record<DifyExtensionId, ExtensionPackageMeta>>
+  } = {},
 ): Plugin {
   const routesDirPrefix = `${normalizePath(path.join(projectRoot, 'app/routes'))}/`
   const routerFile = normalizePath(path.join(projectRoot, 'app/routes/router.ts'))
@@ -621,6 +627,7 @@ export function routeManifestPlugin(
       if (id !== RESOLVED_ID) return
       const manifest = extractRouteManifest(projectRoot, {
         enabledExtensionIds: options.enabledExtensionIds,
+        extensionPackages: options.extensionPackages,
         onReadFile: (filePath) => this.addWatchFile(filePath),
       })
       return `export const routeManifest = ${JSON.stringify(manifest)};\n`

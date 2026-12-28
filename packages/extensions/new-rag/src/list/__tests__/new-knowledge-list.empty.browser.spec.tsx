@@ -1,5 +1,5 @@
+import { installFakeApi, pendingResponse } from '@dify/web-sdk/testing'
 import { page } from 'vite-plus/test/browser'
-import { installFakeApi, pendingResponse } from '@/test/fake-api'
 import {
   datasetsPage,
   members,

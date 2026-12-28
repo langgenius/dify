@@ -1,12 +1,14 @@
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import { consoleQuery } from '@dify/web-sdk/console'
+import { PREFETCH_INTENT_DELAY_MS } from '@dify/web-sdk/hooks'
+import {
+  createConsoleQueryWrapper,
+  guardUnexpectedFetch,
+  installFakeApi,
+  TEST_DATASET_ID,
+} from '@dify/web-sdk/testing'
+import { renderWithRouter as render } from '@dify/web-sdk/testing-browser'
 import { userEvent } from 'vite-plus/test/browser'
-import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
-import { consoleQuery } from '@/service/console'
-import { TEST_DATASET_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { installFakeApi } from '@/test/fake-api'
-import { render } from '@/test/render-with-router'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { KnowledgeSpaceCard } from '../knowledge-space-card'
 
 const knowledgeSpace: KnowledgeFsSpaceListItemResponse = {

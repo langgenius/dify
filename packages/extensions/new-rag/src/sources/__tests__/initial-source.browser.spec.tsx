@@ -1,5 +1,5 @@
+import { consoleQuery } from '@dify/web-sdk/console'
 import { page } from 'vite-plus/test/browser'
-import { consoleQuery } from '@/service/console'
 import { SourcesPage } from '../page'
 import {
   clearSourceClients,

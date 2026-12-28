@@ -1,12 +1,14 @@
 import type { KnowledgeFsUpgradeJobResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { consoleClient } from '@/service/console'
-import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
+import type { consoleClient } from '@dify/web-sdk/console'
+import type { ConsoleQueryTestOptions } from '@dify/web-sdk/testing'
+import { consoleQuery } from '@dify/web-sdk/console'
+import {
+  createConsoleQueryWrapper,
+  createDatasetFixture,
+  createNuqsTestWrapper,
+} from '@dify/web-sdk/testing'
+import { renderWithRouter as render } from '@dify/web-sdk/testing-browser'
 import { page } from 'vite-plus/test/browser'
-import { consoleQuery } from '@/service/console'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import { render } from '@/test/render-with-router'
 import { KnowledgeUpgradeProvider } from '../../upgrade/knowledge-upgrade-context'
 import { NewKnowledgeList } from '../new-knowledge-list'
 

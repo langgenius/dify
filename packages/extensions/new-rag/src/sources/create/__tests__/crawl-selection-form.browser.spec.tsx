@@ -2,18 +2,22 @@ import type {
   KnowledgeFsSettingsResponse,
   KnowledgeFsSourceWorkflowResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { TestNavigation } from '@dify/web-sdk/testing'
 import type { SyncPolicyValue } from '../../setup/sync-policy-field'
 import type { Source, SourceWorkflowRun } from '../../source-models'
-import type { TestNavigation } from '@/test/navigation'
+import {
+  apiError,
+  AppToaster,
+  createConsoleQueryClient,
+  createConsoleQueryWrapper,
+  createDeferred,
+  createErrorToastCaches,
+  createTestNavigation,
+  setupFakeApi,
+} from '@dify/web-sdk/testing'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { AppToaster } from '@/app/notifications/app-toaster'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createDeferred } from '@/test/deferred'
-import { apiError, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/navigation'
 import { CrawlSelectionForm } from '../crawl-selection-form'
 
 let navigation: TestNavigation

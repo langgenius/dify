@@ -1,12 +1,14 @@
 import { zKnowledgeFsLogicalDocumentListResponse } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
+import {
+  createConsoleQueryWrapper,
+  createKnowledgeSpaceFixture,
+  createTestNavigation,
+  installFakeApi,
+  QueryClientTestProvider,
+  QueryTestingAdapter,
+} from '@dify/web-sdk/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { installFakeApi } from '@/test/fake-api'
-import { createKnowledgeSpaceFixture } from '@/test/knowledge-space'
-import { createTestNavigation } from '@/test/navigation'
-import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { KnowledgeSpaceShell } from '../../space/shell'
 import { DocumentResultsSurface } from '../results/surface'
 import { DocumentsStateBoundary } from '../state/boundary'

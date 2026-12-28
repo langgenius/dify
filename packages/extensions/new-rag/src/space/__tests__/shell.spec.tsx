@@ -3,14 +3,17 @@ import type {
   KnowledgeFsSpaceDetailResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { ReactNode } from 'react'
+import { useDocumentTitle } from '@dify/web-sdk/hooks'
+import {
+  createConsoleQueryClient,
+  createHttpError,
+  createKnowledgeSpaceFixture,
+  createRouterTestRenderer,
+  createTestNavigation,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@dify/web-sdk/testing'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import useDocumentTitle from '@/hooks/use-document-title'
-import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
-import { createKnowledgeSpaceFixture } from '@/test/knowledge-space'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { KnowledgeSpaceShell } from '../shell'
 
 const testNavigation = createTestNavigation()

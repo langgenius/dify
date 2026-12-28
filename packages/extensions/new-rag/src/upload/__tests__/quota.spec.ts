@@ -2,8 +2,8 @@ import type {
   LimitationModel,
   VectorSpaceLimitationModel,
 } from '@dify/contracts/api/console/features/types.gen'
+import { consoleQuery } from '@dify/web-sdk/console'
 import { QueryClient } from '@tanstack/react-query'
-import { consoleQuery } from '@/service/console'
 import { getKnowledgeFsUploadQuotaFailure } from '../quota'
 
 const request = vi.hoisted(() => vi.fn())

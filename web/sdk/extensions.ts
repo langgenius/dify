@@ -1,4 +1,5 @@
 export { useDatasetSettingsSectionControllers, useUploadScanFeedback } from '@/extensions/registry'
+export type { DifyWebExtension, IntegrationSectionExtension } from '@/extensions/types'
 export type {
   BillingPlanCardOffer,
   BillingPricingOfferEligibility,
@@ -6,9 +7,7 @@ export type {
   DatasetSettingsSectionController,
   DatasetSettingsSectionExtension,
   DatasetSettingsSectionParams,
-  DifyWebExtension,
-  IntegrationSectionExtension,
   UploadScanFailureInfo,
   UploadScanFeedback,
   UploadScanFeedbackExtension,
-} from '@/extensions/types'
+} from '@dify/web-sdk/contracts'

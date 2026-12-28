@@ -1,7 +1,7 @@
 import type { SourceSyncPolicy } from '../source-models'
 import type { SourceApi } from './source-server'
+import { createDeferred } from '@dify/web-sdk/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { createDeferred } from '@/test/deferred'
 import { SourcesPage } from '../page'
 import { clearSourceClients, renderSources as render, settle } from './source-browser-env'
 import { firecrawlDatasourcePlugin, notionDatasourcePlugin, source } from './source-fixtures'

@@ -1,5 +1,5 @@
+import { renderConsole as render } from '@dify/web-sdk/testing'
 import { screen } from '@testing-library/react'
-import { render } from '@/test/console/render'
 import { EvidenceCard, ResearchAnswer } from '../results'
 
 describe('ResearchAnswer', () => {

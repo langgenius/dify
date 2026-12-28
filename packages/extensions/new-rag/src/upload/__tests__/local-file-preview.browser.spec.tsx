@@ -1,11 +1,11 @@
-import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import {
   createPreviewPdf,
   guardPreviewFetch,
   hasPaintedPdfText,
-} from '@/test/fixtures/preview-files'
+} from '@dify/web-sdk/testing-browser'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { page } from 'vite-plus/test/browser'
+import { render } from 'vitest-browser-react'
 import { LocalFilePreviewContent } from '../local-file-preview'
 
 function Preview({ file }: { file: File }) {

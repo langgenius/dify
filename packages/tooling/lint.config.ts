@@ -228,13 +228,8 @@ export const lintConfig = {
       },
     },
     {
-      // Extension boundary: packages/extensions/* must only consume CE through @dify/web-sdk/*.
+      // Extension boundary: packages/extensions/* (including tests) must only consume CE through @dify/web-sdk/*.
       files: ['packages/extensions/**/*.{ts,cts,mts,tsx}'],
-      excludeFiles: [
-        'packages/extensions/**/__tests__/**',
-        'packages/extensions/**/*.spec.{ts,tsx}',
-        'packages/extensions/**/*.test.{ts,tsx}',
-      ],
       rules: {
         'no-restricted-imports': restrictImports(
           webExtensionHostRestrictedImports,
@@ -252,8 +247,37 @@ export const lintConfig = {
       },
     },
     {
+      // Extension production code must not import test-only SDK helpers.
+      files: ['packages/extensions/**/*.{ts,cts,mts,tsx}'],
+      excludeFiles: [
+        'packages/extensions/**/__tests__/**',
+        'packages/extensions/**/*.spec.{ts,tsx}',
+        'packages/extensions/**/*.test.{ts,tsx}',
+      ],
+      rules: {
+        'no-restricted-imports': restrictImports(
+          webExtensionHostRestrictedImports,
+          nextThemesRestrictedImport,
+          {
+            patterns: [
+              {
+                group: ['@/*', '~@/*', '**/web/app/*', '**/web/features/*', '**/web/service/*'],
+                message:
+                  'Extension packages must not import CE internals directly. Import host capabilities from @dify/web-sdk/*, @dify/contracts/*, or @langgenius/dify-ui/*.',
+              },
+              {
+                group: ['@dify/web-sdk/testing', '@dify/web-sdk/testing-browser'],
+                message:
+                  'Extension production code must not import test-only helpers from @dify/web-sdk/testing*.',
+              },
+            ],
+          },
+        ),
+      },
+    },
+    {
       // Host SDK facade intentionally re-exports stable host capabilities for extensions.
-      files: ['web/sdk/**/*.{ts,tsx}'],
+      files: ['web/sdk/**/*.{ts,tsx}', 'web/test/sdk-testing*.ts'],
       rules: {
         'no-barrel-files/no-barrel-files': 'off',
       },

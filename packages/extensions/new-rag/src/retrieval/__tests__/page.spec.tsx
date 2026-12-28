@@ -3,20 +3,24 @@ import type {
   KnowledgeFsSettingsResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
+import { consoleQuery } from '@dify/web-sdk/console'
+import { toast } from '@dify/web-sdk/notifications'
+import {
+  createConsoleQueryClient,
+  createErrorToastCaches,
+  createHttpError,
+  createKnowledgeSpaceFixture,
+  createMutationInvalidation,
+  createQueryTestWrapper,
+  createRouterTestRenderer,
+  createTestNavigation,
+  KnowledgeSpaceTestProvider,
+  QueryTestingAdapter,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@dify/web-sdk/testing'
 import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { toast } from '@/app/notifications'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import { consoleQuery } from '@/service/console'
-import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
-import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
-import { createQueryTestWrapper } from '@/test/query-state-testing'
-import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { RetrievalTestPage } from '../page'
 
 const navigation = createTestNavigation({ url: '/datasets/new/space-1/retrieval' })

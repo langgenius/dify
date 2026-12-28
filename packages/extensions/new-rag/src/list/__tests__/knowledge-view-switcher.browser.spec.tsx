@@ -1,9 +1,8 @@
+import { createConsoleQueryWrapper, guardUnexpectedFetch } from '@dify/web-sdk/testing'
 import { DirectionProvider } from '@langgenius/dify-ui/direction-provider'
 import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { KnowledgeViewSwitcher } from '../knowledge-view-switcher'
 
 function ViewOwner() {

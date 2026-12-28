@@ -1,6 +1,6 @@
+import { createHttpError } from '@dify/web-sdk/testing'
 import { act, render } from '@testing-library/react'
 import { getDefaultStore } from 'jotai/vanilla'
-import { createHttpError } from '@/service/http-error'
 import { documentsKnowledgeSpaceIdAtom } from '../../state/inputs'
 import { TaskEventObserver } from '../event-observer'
 

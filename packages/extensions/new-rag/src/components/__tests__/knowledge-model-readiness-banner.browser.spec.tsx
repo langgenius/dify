@@ -1,10 +1,9 @@
 import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import { apiError, createConsoleQueryWrapper, setupFakeApi } from '@dify/web-sdk/testing'
+import { createBrowserRouterWrapper } from '@dify/web-sdk/testing-browser'
 import { useQueryState } from 'nuqs'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createBrowserRouterWrapper } from '@/test/browser-router'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { apiError, setupFakeApi } from '@/test/fake-api'
 import { KnowledgeModelReadinessBanner } from '../knowledge-model-readiness-banner'
 
 const allCapabilities = {

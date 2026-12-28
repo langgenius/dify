@@ -1,15 +1,18 @@
 import type { ComponentProps } from 'react'
+import { workspacePermissionKeysAtom } from '@dify/web-sdk/state'
+import {
+  apiError,
+  createConsoleQueryWrapper,
+  DatasetApiKeyDialogContent,
+  hasPermission,
+  installFakeApi,
+  useDatasetApiKeyMutations,
+} from '@dify/web-sdk/testing'
+import { renderWithRouter as render } from '@dify/web-sdk/testing-browser'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { DatasetApiKeyDialogContent } from '@/app/components/api-key/dataset-api-key-dialog-content'
-import { useDatasetApiKeyMutations } from '@/app/components/api-key/use-dataset-api-key-mutations'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { apiError, installFakeApi } from '@/test/fake-api'
-import { render } from '@/test/render-with-router'
-import { hasPermission } from '@/utils/permission'
 import { KnowledgeFsApiAccessDialogContent } from '../api-access-dialog'
 
 function installApiAccessApi() {

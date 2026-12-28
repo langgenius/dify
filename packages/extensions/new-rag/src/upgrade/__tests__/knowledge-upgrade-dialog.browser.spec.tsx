@@ -1,20 +1,22 @@
 import type { KnowledgeFsUpgradePreparationResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import {
+  apiError,
+  AppToaster,
+  createConsoleQueryClient,
+  createConsoleQueryWrapper,
+  createErrorToastCaches,
+  expectedUpgradeModels as expectedPayload,
+  upgradeModelCatalogs as modelCatalogs,
+  QueryTestingAdapter,
+  recommendedUpgradeModels as recommendedModels,
+  seedUpgradeModels,
+  setupFakeApi,
+  upgradeDataset,
+  upgradeJob,
+} from '@dify/web-sdk/testing'
 import { useRef } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { AppToaster } from '@/app/notifications/app-toaster'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { apiError, setupFakeApi } from '@/test/fake-api'
-import {
-  expectedUpgradeModels as expectedPayload,
-  upgradeModelCatalogs as modelCatalogs,
-  recommendedUpgradeModels as recommendedModels,
-  seedUpgradeModels,
-  upgradeDataset,
-  upgradeJob,
-} from '@/test/new-rag-upgrade'
-import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { KnowledgeUpgradeCard } from '../knowledge-upgrade-card'
 import { KnowledgeUpgradeProvider } from '../knowledge-upgrade-context'
 import { useKnowledgeUpgrade } from '../knowledge-upgrade-context-value'

@@ -1,9 +1,9 @@
 import type { KnowledgeAgentMineResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import { consoleQuery } from '@dify/web-sdk/console'
 import { Sheet } from '@langgenius/dify-ui/sheet'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { consoleQuery } from '@/service/console'
 import { McpConnectorSheetContent } from '../mcp-connector-panel'
 
 // boundary: the workspace role comes from the app shell; a member sees no workspace section.

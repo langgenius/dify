@@ -1,7 +1,7 @@
+import { createConsoleQueryWrapper } from '@dify/web-sdk/testing'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { DocumentUploadPlanNotice } from '../plan-notice'
 
 async function renderNotice(plan: 'sandbox' | 'professional') {

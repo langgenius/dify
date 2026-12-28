@@ -1,6 +1,6 @@
 import type { SourceApi } from './source-server'
+import { apiError, hold, pendingResponse } from '@dify/web-sdk/testing'
 import { page } from 'vite-plus/test/browser'
-import { apiError, hold, pendingResponse } from '@/test/fake-api'
 import { SourcesPage } from '../page'
 import { clearSourceClients, renderSources as render } from './source-browser-env'
 import { firecrawlDatasourcePlugin, source } from './source-fixtures'

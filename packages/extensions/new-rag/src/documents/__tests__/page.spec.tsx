@@ -8,19 +8,23 @@ import {
   zKnowledgeFsLogicalDocumentListResponse,
   zKnowledgeFsSourceListResponse,
 } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
+import { consoleQuery } from '@dify/web-sdk/console'
+import {
+  consoleQueryKey,
+  createConsoleQueryClient,
+  createDeferred,
+  createErrorToastCaches,
+  createHttpError,
+  createKnowledgeSpaceFixture,
+  createMutationInvalidation,
+  createRouterTestRenderer,
+  createTestNavigation,
+  KnowledgeSpaceTestProvider,
+  QueryTestingAdapter,
+  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
+} from '@dify/web-sdk/testing'
 import { act, fireEvent, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import { consoleQuery } from '@/service/console'
-import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import { createHttpError } from '@/service/http-error'
-import { consoleQueryKey } from '@/test/console/operation-hooks'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
-import { createDeferred } from '@/test/deferred'
-import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
-import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { DocumentsPage } from '../page'
 import {
   documentSourcesInfiniteOptions,

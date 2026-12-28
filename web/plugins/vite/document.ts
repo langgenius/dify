@@ -1,6 +1,6 @@
 import type { HtmlTagDescriptor, Plugin, Rolldown } from 'vite'
 import type { I18nPreloadKind, RouteManifestNode } from '../../app/routes/handle.ts'
-import type { DifyExtensionId } from '../../extensions/catalog.ts'
+import type { DifyExtensionId, ExtensionPackageMeta } from '../../extensions/catalog.ts'
 import type { RoutePreloads } from '../../utils/document-markers.ts'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
@@ -106,7 +106,10 @@ export function collectRoutePreloads(
 
 export function documentPlugin(
   projectRoot: string,
-  options?: { enabledExtensionIds?: readonly DifyExtensionId[] },
+  options?: {
+    enabledExtensionIds?: readonly DifyExtensionId[]
+    extensionPackages?: Readonly<Record<DifyExtensionId, ExtensionPackageMeta>>
+  },
 ): Plugin {
   let base = '/'
   return {

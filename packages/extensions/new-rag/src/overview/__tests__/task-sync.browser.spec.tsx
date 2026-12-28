@@ -1,17 +1,19 @@
 import type { KnowledgeFsOverviewAttentionResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { zGetFeaturesVectorSpaceResponse } from '@dify/contracts/api/console/features/zod.gen'
-import { QueryObserver } from '@tanstack/react-query'
-import { page } from 'vite-plus/test/browser'
-import { consoleQuery } from '@/service/console'
+import { consoleQuery } from '@dify/web-sdk/console'
 import {
   createConsoleQueryClient,
   createConsoleQueryWrapper,
+  createOverviewData,
+  installFakeApi,
+  QueryTestingAdapter,
+  route,
   seedFeatures,
-} from '@/test/console/query-data'
-import { installFakeApi, route } from '@/test/fake-api'
-import { createOverviewData, createOverviewTask as task } from '@/test/new-rag-overview'
-import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
-import { render } from '@/test/render-with-router'
+  createOverviewTask as task,
+} from '@dify/web-sdk/testing'
+import { renderWithRouter as render } from '@dify/web-sdk/testing-browser'
+import { QueryObserver } from '@tanstack/react-query'
+import { page } from 'vite-plus/test/browser'
 import { OverviewActivity } from '../overview-activity'
 import { AttentionPanel } from '../overview-attention'
 import { OverviewTaskSync } from '../overview-task-sync'

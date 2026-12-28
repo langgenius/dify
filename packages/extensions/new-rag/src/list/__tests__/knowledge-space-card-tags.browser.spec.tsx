@@ -1,13 +1,16 @@
 import type { TagResponse as Tag } from '@dify/contracts/api/console/tags/types.gen'
-import type { consoleClient } from '@/service/console'
+import type { consoleClient } from '@dify/web-sdk/console'
+import { consoleQuery } from '@dify/web-sdk/console'
+import {
+  apiError,
+  AppToaster,
+  createConsoleQueryWrapper,
+  createDeferred,
+  setupFakeApi,
+} from '@dify/web-sdk/testing'
 import { useQuery } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { AppToaster } from '@/app/notifications/app-toaster'
-import { consoleQuery } from '@/service/console'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createDeferred } from '@/test/deferred'
-import { apiError, setupFakeApi } from '@/test/fake-api'
 import { KnowledgeSpaceCardTags } from '../knowledge-space-card-tags'
 
 type KnowledgeFsSpaceListItemResponse = Awaited<

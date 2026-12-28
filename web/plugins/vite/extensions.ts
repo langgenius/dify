@@ -1,8 +1,8 @@
 import type { Plugin } from 'vite'
-import type { DifyExtensionId } from '../../extensions/catalog.ts'
+import type { DifyExtensionId, ExtensionPackageMeta } from '../../extensions/catalog.ts'
 import path from 'node:path'
 import { normalizePath } from 'vite'
-import { EXTENSION_PACKAGES } from '../../extensions/catalog.ts'
+import { discoverExtensionPackages } from '../../extensions/catalog.ts'
 
 const EXTENSIONS_VIRTUAL_ID = 'virtual:dify-extensions'
 const EXTENSIONS_RESOLVED_ID = `\0${EXTENSIONS_VIRTUAL_ID}`
@@ -23,6 +23,9 @@ const QUERY_GROUPS_RESOLVED_ID = `\0${QUERY_GROUPS_VIRTUAL_ID}`
 export function extensionsPlugin(
   repoRoot: string,
   enabledExtensionIds: readonly DifyExtensionId[],
+  extensionPackages: Readonly<
+    Record<DifyExtensionId, ExtensionPackageMeta>
+  > = discoverExtensionPackages(repoRoot),
 ): Plugin {
   return {
     name: 'dify-extensions',
@@ -30,8 +33,11 @@ export function extensionsPlugin(
     transform(code, id) {
       const cleanId = id.split('?')[0] ?? id
       if (!cleanId.endsWith('/app/styles/globals.css') || enabledExtensionIds.length === 0) return
+      const stylesDir = path.dirname(cleanId)
       const extraSources = enabledExtensionIds.flatMap((extId) => {
-        const srcDir = `../../../${EXTENSION_PACKAGES[extId].packageDir}/src`
+        const pkg = extensionPackages[extId]
+        if (!pkg) return []
+        const srcDir = normalizePath(path.relative(stylesDir, path.join(pkg.packageRoot, 'src')))
         return [`@source '${srcDir}';`, `@source not '${srcDir}/**/*.{spec,test}.{ts,tsx}';`]
       })
       return `${code}\n${extraSources.join('\n')}\n`
@@ -44,12 +50,12 @@ export function extensionsPlugin(
     },
     load(id) {
       if (id === ROUTES_RESOLVED_ID) {
-        const routeIds = enabledExtensionIds.filter((extId) => EXTENSION_PACKAGES[extId].routesFile)
+        const routeIds = enabledExtensionIds.filter((extId) => extensionPackages[extId]?.routesFile)
         if (routeIds.length === 0) {
           return 'export const extensionRoutesByMount = {}\n'
         }
         const imports = routeIds.map((extId, index) => {
-          const entry = normalizePath(path.join(repoRoot, EXTENSION_PACKAGES[extId].routesFile!))
+          const entry = normalizePath(extensionPackages[extId]!.routesFile!)
           return `import * as routes_${index} from '${entry}'`
         })
         const standaloneExpr = routeIds
@@ -87,8 +93,8 @@ export function extensionsPlugin(
           ].join('\n')
         }
         const imports = enabledExtensionIds.map((extId, index) => {
-          const pkg = EXTENSION_PACKAGES[extId]
-          const entry = normalizePath(path.join(repoRoot, pkg.packageDir, 'src/index.ts'))
+          const pkg = extensionPackages[extId]!
+          const entry = normalizePath(pkg.entryFile)
           return `import { extension as ext_${index} } from '${entry}'`
         })
         const names = enabledExtensionIds.map((_, index) => `ext_${index}`)
@@ -180,13 +186,13 @@ export function extensionsPlugin(
 
       if (id === POLICIES_RESOLVED_ID) {
         const policyIds = enabledExtensionIds.filter(
-          (extId) => EXTENSION_PACKAGES[extId].policiesFile,
+          (extId) => extensionPackages[extId]?.policiesFile,
         )
         if (policyIds.length === 0) {
           return 'export const activeExtensionPolicies = []\n'
         }
         const imports = policyIds.map((extId, index) => {
-          const entry = normalizePath(path.join(repoRoot, EXTENSION_PACKAGES[extId].policiesFile!))
+          const entry = normalizePath(extensionPackages[extId]!.policiesFile!)
           return `import { createExtensionPolicies as policy_${index} } from '${entry}'`
         })
         const names = policyIds.map((_, index) => `policy_${index}`)
@@ -194,15 +200,13 @@ export function extensionsPlugin(
       }
       if (id === QUERY_GROUPS_RESOLVED_ID) {
         const groupIds = enabledExtensionIds.filter(
-          (extId) => EXTENSION_PACKAGES[extId].queryGroupsFile,
+          (extId) => extensionPackages[extId]?.queryGroupsFile,
         )
         if (groupIds.length === 0) {
           return 'export const activeExtensionQueryGroups = []\n'
         }
         const imports = groupIds.map((extId, index) => {
-          const entry = normalizePath(
-            path.join(repoRoot, EXTENSION_PACKAGES[extId].queryGroupsFile!),
-          )
+          const entry = normalizePath(extensionPackages[extId]!.queryGroupsFile!)
           return `import { extensionQueryGroups as groups_${index} } from '${entry}'`
         })
         const spreads = groupIds.map((_, index) => `...groups_${index}`)

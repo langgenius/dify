@@ -3,9 +3,9 @@ import type {
   KnowledgeFsTidyFindingResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { PlanConfirmation } from '../card-parts'
+import { createRouterTestRenderer } from '@dify/web-sdk/testing'
 import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRouterTestRenderer } from '@/test/navigation'
 import { DuplicateGroupCard } from '../duplicate-group-card'
 import { groupDuplicates } from '../review'
 

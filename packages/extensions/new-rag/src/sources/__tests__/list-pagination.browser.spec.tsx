@@ -1,5 +1,5 @@
+import { apiError } from '@dify/web-sdk/testing'
 import { page } from 'vite-plus/test/browser'
-import { apiError } from '@/test/fake-api'
 import { SourcesPage } from '../page'
 import { clearSourceClients, renderSources as render } from './source-browser-env'
 import { source } from './source-fixtures'

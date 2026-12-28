@@ -218,14 +218,16 @@ export function sseResponse(events: Iterable<unknown> | AsyncIterable<unknown>) 
   return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
+const defaultOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost'
+
 const prefixes: Record<ApiBase, URL> = {
   // Same-origin deployments configure relative prefixes such as `/console/api`; resolve them
   // against the page like the app's clients do.
-  console: new URL(API_PREFIX, window.location.origin),
-  public: new URL(PUBLIC_API_PREFIX, window.location.origin),
-  marketplace: new URL(MARKETPLACE_API_PREFIX, window.location.origin),
+  console: new URL(API_PREFIX, defaultOrigin),
+  public: new URL(PUBLIC_API_PREFIX, defaultOrigin),
+  marketplace: new URL(MARKETPLACE_API_PREFIX, defaultOrigin),
   // Relative endpoints on the page's own origin, such as the device-flow `/openapi/v1/...` calls.
-  origin: new URL('/', window.location.origin),
+  origin: new URL('/', defaultOrigin),
 }
 
 function baseOf(url: URL): ApiBase | undefined {

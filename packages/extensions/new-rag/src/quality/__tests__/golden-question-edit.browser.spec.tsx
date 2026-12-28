@@ -1,9 +1,13 @@
 import type { KnowledgeFsGoldenQuestionResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import {
+  createConsoleQueryClient,
+  createKnowledgeSpaceFixture,
+  hold,
+  KnowledgeSpaceTestProvider,
+  setupFakeApi,
+} from '@dify/web-sdk/testing'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { render } from 'vitest-browser-react'
-import { createConsoleQueryClient } from '@/test/console/query-data'
-import { hold, setupFakeApi } from '@/test/fake-api'
-import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
 import { GoldenQuestionsPanel } from '../golden-questions-panel'
 
 const question = {

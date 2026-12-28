@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { createHttpError } from '@/service/http-error'
+import { createHttpError } from '@dify/web-sdk/testing'
 import {
   createKnowledge,
   isDefinitiveCreationRejection,
