@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { DebugWithMultipleModelContextType } from './context'
 import { DebugWithMultipleModelContext } from './context'
@@ -13,17 +11,15 @@ export const DebugWithMultipleModelContextProvider = ({
   multipleModelConfigs,
   onDebugWithMultipleModelChange,
   checkCanSend,
+  onOpenLog,
 }: DebugWithMultipleModelContextProviderProps) => {
-  return (
-    <DebugWithMultipleModelContext.Provider
-      value={{
-        onMultipleModelConfigsChange,
-        multipleModelConfigs,
-        onDebugWithMultipleModelChange,
-        checkCanSend,
-      }}
-    >
-      {children}
-    </DebugWithMultipleModelContext.Provider>
-  )
+  const value: DebugWithMultipleModelContextType = {
+    onMultipleModelConfigsChange,
+    multipleModelConfigs,
+    onDebugWithMultipleModelChange,
+    checkCanSend,
+    onOpenLog,
+  }
+
+  return <DebugWithMultipleModelContext value={value}>{children}</DebugWithMultipleModelContext>
 }

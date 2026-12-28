@@ -1,8 +1,8 @@
-import type { RefObject } from 'react'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { Dispatch, SetStateAction } from 'react'
 import type { KnowledgeRetrievalNodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, Var, Variable } from '@/app/components/workflow/types'
-import type { DataSet } from '@/models/datasets'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
@@ -16,46 +16,35 @@ type Params = {
   id: string
   payload: KnowledgeRetrievalNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, any>) => void
+  setRunInputData: Dispatch<SetStateAction<Record<string, any>>>
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
-const useSingleRunFormParams = ({
-  id,
-  payload,
-  runInputData,
-  runInputDataRef,
-  setRunInputData,
-}: Params) => {
-  const { t } = useTranslation()
+const useSingleRunFormParams = ({ id, payload, runInputData, setRunInputData }: Params) => {
+  const { t } = useTranslation(['workflow', 'workflowModels'])
   const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
   const query = runInputData.query
   const queryAttachment = runInputData.queryAttachment
 
   const setQuery = useCallback(
     (newQuery: string) => {
-      setRunInputData({
-        ...runInputDataRef.current,
-        query: newQuery,
-      })
+      setRunInputData((previous) => ({ ...previous, query: newQuery }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
   const setQueryAttachment = useCallback(
     (newQueryAttachment: string) => {
-      setRunInputData({
-        ...runInputDataRef.current,
-        queryAttachment: newQueryAttachment,
-      })
+      setRunInputData((previous) => ({ ...previous, queryAttachment: newQueryAttachment }))
     },
-    [runInputDataRef, setRunInputData],
+    [setRunInputData],
   )
 
-  const filterFileVar = useCallback((varPayload: Var) => {
-    return [VarType.file, VarType.arrayFile].includes(varPayload.type)
-  }, [])
+  const filterFileVar = (varPayload: Var) => {
+    const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
+
+    return fileVariableTypes.includes(varPayload.type)
+  }
 
   // Get all variables from previous nodes that are file or array of file
   const { availableVars: availableFileVars } = useAvailableVarList(id, {
@@ -65,7 +54,7 @@ const useSingleRunFormParams = ({
 
   const forms = useMemo(() => {
     const datasetIds = payload.dataset_ids
-    const datasets = datasetIds.reduce<DataSet[]>((acc, id) => {
+    const datasets = datasetIds.reduce<DatasetDetailWithPartialMembersResponse[]>((acc, id) => {
       if (datasetsDetail[id]) acc.push(datasetsDetail[id])
       return acc
     }, [])
@@ -74,7 +63,7 @@ const useSingleRunFormParams = ({
       {
         inputs: [
           {
-            label: t(($) => $[`${i18nPrefix}.queryText`], { ns: 'workflow' })!,
+            label: t(($) => $[`${i18nPrefix}.queryText`], { ns: 'workflowModels' }),
             variable: 'query',
             type: InputVarType.paragraph,
             required: false,
@@ -92,7 +81,7 @@ const useSingleRunFormParams = ({
       inputFields.push({
         inputs: [
           {
-            label: t(($) => $[`${i18nPrefix}.queryAttachment`], { ns: 'workflow' })!,
+            label: t(($) => $[`${i18nPrefix}.queryAttachment`], { ns: 'workflowModels' }),
             variable: 'queryAttachment',
             type: currentVariable?.formType as InputVarType,
             required: false,

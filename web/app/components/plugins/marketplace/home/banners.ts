@@ -75,6 +75,7 @@ const blogContentSchema = z.object({
   blog_title: z.string().min(1),
   subtitle: lenientOptionalString,
   description: lenientOptionalString,
+  cover_image: lenientNonEmptyString,
   link: z.string().min(1),
   link_target_type: z.enum(['blog', 'github']),
 })
@@ -123,7 +124,7 @@ const bannersResponseSchema = z.object({
   }),
 })
 
-const normalizePluginBanners = (response: unknown): PluginBanner[] => {
+export const normalizePluginBanners = (response: unknown): PluginBanner[] => {
   const parsedResponse = bannersResponseSchema.safeParse(response)
   if (!parsedResponse.success) return []
 

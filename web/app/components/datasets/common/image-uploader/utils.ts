@@ -1,5 +1,5 @@
+import type { UploadConfig } from '@dify/contracts/api/console/files/types.gen'
 import type { FileEntity } from './types'
-import type { FileUploadConfigResponse } from '@/models/common'
 import {
   DEFAULT_IMAGE_FILE_BATCH_LIMIT,
   DEFAULT_IMAGE_FILE_SIZE_LIMIT,
@@ -13,40 +13,6 @@ export const getFileType = (currentFile: File) => {
   return arr[arr.length - 1]!
 }
 
-type FileWithPath = {
-  relativePath?: string
-} & File
-
-export const traverseFileEntry = (entry: FileSystemEntry, prefix = ''): Promise<FileWithPath[]> => {
-  return new Promise((resolve) => {
-    if (entry.isFile) {
-      ;(entry as FileSystemFileEntry).file((file: FileWithPath) => {
-        file.relativePath = `${prefix}${file.name}`
-        resolve([file])
-      })
-    } else if (entry.isDirectory) {
-      const reader = (entry as FileSystemDirectoryEntry).createReader()
-      const entries: FileSystemEntry[] = []
-      const read = () => {
-        reader.readEntries(async (results: FileSystemEntry[]) => {
-          if (!results.length) {
-            const files = await Promise.all(
-              entries.map((ent) => traverseFileEntry(ent, `${prefix}${entry.name}/`)),
-            )
-            resolve(files.flat())
-          } else {
-            entries.push(...results)
-            read()
-          }
-        })
-      }
-      read()
-    } else {
-      resolve([])
-    }
-  })
-}
-
 export const fileIsUploaded = (file: FileEntity) => {
   if (file.uploadedId || file.progress === 100) return true
 }
@@ -58,9 +24,7 @@ const getNumberValue = (value: number | string | undefined | null): number => {
   return 0
 }
 
-export const getFileUploadConfig = (
-  fileUploadConfigResponse: FileUploadConfigResponse | undefined,
-) => {
+export const getFileUploadConfig = (fileUploadConfigResponse: UploadConfig | undefined) => {
   if (!fileUploadConfigResponse) {
     return {
       imageFileSizeLimit: DEFAULT_IMAGE_FILE_SIZE_LIMIT,
