@@ -1,4 +1,5 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import fileScan from '@dify-ext/file-scan/locales/en-US/file-scan.json'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
@@ -11,7 +12,6 @@ import { Component as SettingsPage } from '@/app/routes/console/datasets/detail/
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import datasetSettings from '@/i18n/locales/en-US/dataset-settings.json'
-import fileScan from '@/i18n/locales/en-US/file-scan.json'
 import { consoleQuery } from '@/service/console'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { seedModelProviderQueries } from '@/test/console/model-provider'

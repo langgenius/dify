@@ -1,0 +1,27 @@
+{
+  "name": "@dify-ext/file-scan",
+  "version": "0.0.0-private",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./locales/*": "./locales/*",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@dify/contracts": "workspace:*",
+    "@langgenius/dify-ui": "workspace:*",
+    "@orpc/client": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "i18next": "catalog:",
+    "react": "catalog:",
+    "react-i18next": "catalog:",
+    "react-router": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/react": "catalog:",
+    "vitest-browser-react": "catalog:"
+  }
+}

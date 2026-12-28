@@ -1,0 +1,109 @@
+import type { Plugin } from 'vite'
+import type { DifyExtensionId } from '../../extensions/catalog.ts'
+import path from 'node:path'
+import { normalizePath } from 'vite'
+import { EXTENSION_PACKAGES } from '../../extensions/catalog.ts'
+
+const EXTENSIONS_VIRTUAL_ID = 'virtual:dify-extensions'
+const EXTENSIONS_RESOLVED_ID = `\0${EXTENSIONS_VIRTUAL_ID}`
+const POLICIES_VIRTUAL_ID = 'virtual:dify-extension-policies'
+const POLICIES_RESOLVED_ID = `\0${POLICIES_VIRTUAL_ID}`
+
+/**
+ * Generates build-time virtual modules for the extensions enabled by `DIFY_EXTENSIONS`:
+ * - `virtual:dify-extensions`: UI/route/slot extensions + unrolled static composite hooks
+ * - `virtual:dify-extension-policies`: UI-free console query policies
+ */
+export function extensionsPlugin(
+  repoRoot: string,
+  enabledExtensionIds: readonly DifyExtensionId[],
+): Plugin {
+  return {
+    name: 'dify-extensions',
+    resolveId(id) {
+      if (id === EXTENSIONS_VIRTUAL_ID) return EXTENSIONS_RESOLVED_ID
+      if (id === POLICIES_VIRTUAL_ID) return POLICIES_RESOLVED_ID
+    },
+    load(id) {
+      if (id === EXTENSIONS_RESOLVED_ID) {
+        if (enabledExtensionIds.length === 0) {
+          return [
+            'export const activeExtensions = []',
+            'export function useIntegrationSectionEnabledMap() { return {} }',
+            'export function useIntegrationSectionNavEntries() { return [] }',
+            'export function useDatasetSettingsSectionControllers() { return [] }',
+            '',
+          ].join('\n')
+        }
+        const imports = enabledExtensionIds.map((extId, index) => {
+          const pkg = EXTENSION_PACKAGES[extId]
+          const entry = normalizePath(path.join(repoRoot, pkg.packageDir, 'src/index.ts'))
+          return `import { extension as ext_${index} } from '${entry}'`
+        })
+        const names = enabledExtensionIds.map((_, index) => `ext_${index}`)
+        const enabledCalls = names.map(
+          (name, index) =>
+            `  const enabled_${index} = ${name}.integrationSections?.[0]?.useEnabled()`,
+        )
+        const enabledEntries = names.map(
+          (name, index) =>
+            `  if (${name}.integrationSections?.[0]) result[${name}.integrationSections[0].id] = Boolean(enabled_${index})`,
+        )
+        const navCalls = names.map(
+          (name, index) =>
+            `  const nav_${index} = ${name}.integrationSections?.[0]?.useNavEntry() ?? null`,
+        )
+        const navEntries = names.map(
+          (name, index) =>
+            `  if (${name}.integrationSections?.[0] && nav_${index}) result.push({ id: ${name}.integrationSections[0].id, entry: nav_${index} })`,
+        )
+        const datasetCalls = names.map(
+          (name, index) =>
+            `  const ds_${index} = ${name}.datasetSettingsSections?.[0]?.useController(params) ?? null`,
+        )
+        const datasetEntries = names.map(
+          (name, index) =>
+            `  if (${name}.datasetSettingsSections?.[0] && ds_${index}) result.push({ ext: ${name}.datasetSettingsSections[0], controller: ds_${index} })`,
+        )
+        return [
+          ...imports,
+          `export const activeExtensions = [${names.join(', ')}]`,
+          'export function useIntegrationSectionEnabledMap() {',
+          ...enabledCalls,
+          '  const result = {}',
+          ...enabledEntries,
+          '  return result',
+          '}',
+          'export function useIntegrationSectionNavEntries() {',
+          ...navCalls,
+          '  const result = []',
+          ...navEntries,
+          '  return result',
+          '}',
+          'export function useDatasetSettingsSectionControllers(params) {',
+          ...datasetCalls,
+          '  const result = []',
+          ...datasetEntries,
+          '  return result',
+          '}',
+          '',
+        ].join('\n')
+      }
+
+      if (id === POLICIES_RESOLVED_ID) {
+        const policyIds = enabledExtensionIds.filter(
+          (extId) => EXTENSION_PACKAGES[extId].policiesFile,
+        )
+        if (policyIds.length === 0) {
+          return 'export const activeExtensionPolicies = []\n'
+        }
+        const imports = policyIds.map((extId, index) => {
+          const entry = normalizePath(path.join(repoRoot, EXTENSION_PACKAGES[extId].policiesFile!))
+          return `import { createExtensionPolicies as policy_${index} } from '${entry}'`
+        })
+        const names = policyIds.map((_, index) => `policy_${index}`)
+        return `${imports.join('\n')}\nexport const activeExtensionPolicies = [${names.join(', ')}]\n`
+      }
+    },
+  }
+}

@@ -5,21 +5,34 @@ import {
   sectionByToolCategory,
   TOOL_CATEGORY_VALUES,
 } from '@/app/components/integrations/routes'
-import { useFileScanEnabled } from '@/features/file-scan/provider-types'
+import { useIntegrationSectionEnabledMap } from '@/extensions/registry'
 
 const parseAsIntegrationSection = parseAsStringLiteral(INTEGRATION_SECTION_VALUES)
 const parseAsToolCategory = parseAsStringLiteral(TOOL_CATEGORY_VALUES)
+
+const BUILTIN_INTEGRATION_SECTIONS = new Set<IntegrationSection>([
+  'provider',
+  'builtin',
+  'mcp',
+  'custom-tool',
+  'workflow-tool',
+  'data-source',
+  'custom-endpoint',
+  'trigger',
+  'agent-strategy',
+  'extension',
+])
 
 export function useIntegrationSection(routeSection?: IntegrationSection) {
   const [sectionParam] = useQueryState('section', parseAsIntegrationSection)
   const [categoryParam] = useQueryState('category', parseAsToolCategory)
 
-  const fileScanEnabled = useFileScanEnabled()
+  const extensionEnabledMap = useIntegrationSectionEnabledMap()
   const section =
     routeSection ??
     sectionParam ??
     (categoryParam ? sectionByToolCategory[categoryParam] : 'provider')
 
-  // The malware scanners section does not exist while the workspace has the feature turned off.
-  return section === 'file-scan' && !fileScanEnabled ? 'provider' : section
+  if (!BUILTIN_INTEGRATION_SECTIONS.has(section) && !extensionEnabledMap[section]) return 'provider'
+  return section
 }

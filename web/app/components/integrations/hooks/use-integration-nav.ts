@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
-import { useFileScanEnabled } from '@/features/file-scan/provider-types'
+import { useIntegrationSectionNavEntries } from '@/extensions/registry'
 
 export type IntegrationHeader = {
   description: string
@@ -19,8 +19,8 @@ export const getPluginCategoryBySection = (section: IntegrationSection) => {
 }
 
 export function useIntegrationNav(section: IntegrationSection) {
-  const { t } = useTranslation(['common', 'plugin', 'workflow', 'navigation', 'fileScan'])
-  const fileScanEnabled = useFileScanEnabled()
+  const { t } = useTranslation(['common', 'plugin', 'workflow', 'navigation'])
+  const extensionEntries = useIntegrationSectionNavEntries()
   const providerItem: IntegrationSidebarNavItemData = {
     section: 'provider',
     label: t(($) => $['settings.provider'], { ns: 'navigation' }),
@@ -40,15 +40,7 @@ export function useIntegrationNav(section: IntegrationSection) {
     icon: 'i-custom-vender-integrations-api-extension',
     iconClassName: 'h-[13px] w-3.5',
   }
-  // Malware scanners only exist in workspaces that have the feature turned on.
-  const fileScanItem: IntegrationSidebarNavItemData | null = fileScanEnabled
-    ? {
-        section: 'file-scan',
-        label: t(($) => $['settings.title'], { ns: 'fileScan' }),
-        icon: 'i-ri-shield-check-line',
-        iconClassName: 'size-4',
-      }
-    : null
+  const extensionItems = extensionEntries.map(({ entry }) => entry.item)
   const toolItems = useMemo<IntegrationSidebarNavItemData[]>(() => {
     const items: IntegrationSidebarNavItemData[] = [
       {
@@ -105,12 +97,7 @@ export function useIntegrationNav(section: IntegrationSection) {
       iconClassName: 'h-[13.5px] w-3',
     },
   ]
-  const remainingItems = [
-    dataSourceItem,
-    ...secondaryItems,
-    customEndpointItem,
-    ...(fileScanItem ? [fileScanItem] : []),
-  ]
+  const remainingItems = [dataSourceItem, ...secondaryItems, customEndpointItem, ...extensionItems]
   const activeItem = [providerItem, ...toolItems, ...remainingItems].find(
     (item) => item.section === section,
   )
@@ -141,11 +128,6 @@ export function useIntegrationNav(section: IntegrationSection) {
           title: t(($) => $['settings.customEndpoint'], { ns: 'navigation' }),
           description: t(($) => $['apiBasedExtensionPage.description'], { ns: 'common' }),
         }
-      case 'file-scan':
-        return {
-          title: t(($) => $['settings.title'], { ns: 'fileScan' }),
-          description: t(($) => $['settings.description'], { ns: 'fileScan' }),
-        }
       case 'data-source':
         return {
           title: t(($) => $['settings.dataSource'], { ns: 'navigation' }),
@@ -167,15 +149,14 @@ export function useIntegrationNav(section: IntegrationSection) {
           description: t(($) => $['agentStrategyPage.description'], { ns: 'common' }),
         }
       default:
-        return null
+        return extensionEntries.find(({ id }) => id === section)?.entry.header ?? null
     }
-  }, [section, t])
+  }, [extensionEntries, section, t])
 
   return {
     activeItem,
     customEndpointItem,
     dataSourceItem,
-    fileScanItem,
     integrationHeader,
     providerItem,
     remainingItems,

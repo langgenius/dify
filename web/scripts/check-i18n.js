@@ -2,11 +2,25 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findMissingKeys, getTranslationSourceKey } from '@dify/tooling/i18n-plurals'
+import { EXTENSION_PACKAGES } from '../extensions/catalog.ts'
 import data from '../i18n/languages.ts'
 import { findValueIssues, formatValueIssue } from './check-i18n-values.ts'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
+const repoRoot = path.resolve(__dirname, '../..')
+const allLocalesDirs = [
+  path.resolve(__dirname, '../i18n/locales'),
+  ...Object.values(EXTENSION_PACKAGES).map((pkg) => path.join(repoRoot, pkg.localesDir)),
+]
+
+function resolveLocaleFilePath(language, fileName) {
+  for (const dir of allLocalesDirs) {
+    const candidate = path.join(dir, language, `${fileName}.json`)
+    if (fs.existsSync(candidate)) return candidate
+  }
+  return path.join(allLocalesDirs[0], language, `${fileName}.json`)
+}
 
 const targetLanguage = 'en-US'
 
@@ -106,49 +120,41 @@ Examples:
 }
 
 async function getKeysFromLanguage(language) {
-  return new Promise((resolve, reject) => {
-    const folderPath = path.resolve(__dirname, '../i18n/locales', language)
-    const allKeys = []
-    fs.readdir(folderPath, (err, files) => {
-      if (err) {
-        console.error('Error reading folder:', err)
-        reject(err)
-        return
-      }
+  const allKeys = []
+  for (const localesDir of allLocalesDirs) {
+    const folderPath = path.join(localesDir, language)
+    if (!fs.existsSync(folderPath)) continue
+    const files = fs.readdirSync(folderPath)
+    const translationFiles = files.filter((file) => file.endsWith('.json'))
 
-      // Filter only .json files
-      const translationFiles = files.filter((file) => file.endsWith('.json'))
+    for (const file of translationFiles) {
+      const filePath = path.join(folderPath, file)
+      const fileName = file.replace(/\.json$/, '') // Remove file extension
+      const camelCaseFileName = fileName.replace(/[-_](.)/g, (_, c) => c.toUpperCase()) // Convert to camel case
 
-      translationFiles.forEach((file) => {
-        const filePath = path.join(folderPath, file)
-        const fileName = file.replace(/\.json$/, '') // Remove file extension
-        const camelCaseFileName = fileName.replace(/[-_](.)/g, (_, c) => c.toUpperCase()) // Convert to camel case
+      try {
+        const content = fs.readFileSync(filePath, 'utf8')
+        const translationObj = JSON.parse(content)
 
-        try {
-          const content = fs.readFileSync(filePath, 'utf8')
-          const translationObj = JSON.parse(content)
-
-          if (!translationObj || typeof translationObj !== 'object') {
-            console.error(`Error parsing file: ${filePath}`)
-            reject(new Error(`Error parsing file: ${filePath}`))
-            return
-          }
-
-          // Flat structure: just get all keys directly
-          const fileKeys = Object.keys(translationObj).map((key) => `${camelCaseFileName}.${key}`)
-          allKeys.push(...fileKeys)
-        } catch (error) {
-          console.error(`Error processing file ${filePath}:`, error.message)
-          reject(error)
+        if (!translationObj || typeof translationObj !== 'object') {
+          console.error(`Error parsing file: ${filePath}`)
+          throw new Error(`Error parsing file: ${filePath}`)
         }
-      })
-      resolve(allKeys)
-    })
-  })
+
+        // Flat structure: just get all keys directly
+        const fileKeys = Object.keys(translationObj).map((key) => `${camelCaseFileName}.${key}`)
+        allKeys.push(...fileKeys)
+      } catch (error) {
+        console.error(`Error processing file ${filePath}:`, error.message)
+        throw error
+      }
+    }
+  }
+  return allKeys
 }
 
 async function removeExtraKeysFromFile(language, fileName, extraKeys) {
-  const filePath = path.resolve(__dirname, '../i18n/locales', language, `${fileName}.json`)
+  const filePath = resolveLocaleFilePath(language, fileName)
 
   if (!fs.existsSync(filePath)) {
     console.log(`⚠️  File not found: ${filePath}`)
@@ -199,7 +205,7 @@ async function removeExtraKeysFromFile(language, fileName, extraKeys) {
 }
 
 function readLocaleFile(language, fileName) {
-  const filePath = path.resolve(__dirname, '../i18n/locales', language, `${fileName}.json`)
+  const filePath = resolveLocaleFilePath(language, fileName)
 
   if (!fs.existsSync(filePath)) return null
 

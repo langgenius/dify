@@ -1,5 +1,5 @@
-import type { FileScanFailure } from '@/features/file-scan/scan-failure'
-import { FILE_SCAN_PENDING_CODE, fileScanFailureFromError } from '@/features/file-scan/scan-failure'
+import type { FileScanFailure } from '@dify-ext/file-scan/scan-failure'
+import { FILE_SCAN_PENDING_CODE, fileScanFailureFromError } from '@dify-ext/file-scan/scan-failure'
 import { consoleClient } from '@/service/console'
 
 export type KnowledgeFsUploadItem = {

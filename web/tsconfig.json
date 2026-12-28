@@ -6,7 +6,14 @@
     "incremental": true,
     "paths": {
       "@/*": ["./*"],
-      "~@/*": ["./*"]
+      "~@/*": ["./*"],
+      "@dify/web-sdk/*": ["./sdk/*"],
+      "@dify-ext/education": ["../packages/extensions/education/src/index.ts"],
+      "@dify-ext/education/locales/*": ["../packages/extensions/education/locales/*"],
+      "@dify-ext/education/*": ["../packages/extensions/education/src/*"],
+      "@dify-ext/file-scan": ["../packages/extensions/file-scan/src/index.ts"],
+      "@dify-ext/file-scan/locales/*": ["../packages/extensions/file-scan/locales/*"],
+      "@dify-ext/file-scan/*": ["../packages/extensions/file-scan/src/*"]
     },
     "resolveJsonModule": true,
     "types": ["vite/client", "vite-plus/test/globals", "vite-plus/test/matchers", "node"]

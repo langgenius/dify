@@ -147,7 +147,7 @@ export const lintConfig = {
     ...webReactOverrides,
     // Web TypeScript import boundaries, storage guards, and service relative import guards
     {
-      files: ['web/**/*.{ts,cts,mts,tsx}'],
+      files: ['web/**/*.{ts,cts,mts,tsx}', 'packages/extensions/**/*.{ts,cts,mts,tsx}'],
       rules: {
         'no-restricted-imports': restrictImports(
           webBaseRestrictedImports,
@@ -207,6 +207,62 @@ export const lintConfig = {
       ],
       rules: {
         'dify/no-raw-reactflow-graph-write': 'error',
+      },
+    },
+    {
+      // Extension boundary: CE code must not import @dify-ext/* packages directly; use web/extensions/registry.ts.
+      files: ['web/**/*.{ts,cts,mts,tsx}'],
+      excludeFiles: [
+        'web/extensions/**',
+        'web/plugins/vite/**',
+        'web/features/new-rag/**',
+        'web/**/__tests__/**',
+        'web/**/*.spec.{ts,tsx}',
+        'web/**/*.test.{ts,tsx}',
+      ],
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            patterns: [
+              {
+                group: ['@dify-ext/*', '**/packages/extensions/*'],
+                message:
+                  'CE code must not import @dify-ext/* directly. Register and consume capabilities through web/extensions/registry.ts or <ExtensionSlot />.',
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // Extension boundary: packages/extensions/* must only consume CE through @dify/web-sdk/*.
+      files: ['packages/extensions/**/*.{ts,cts,mts,tsx}'],
+      excludeFiles: [
+        'packages/extensions/**/__tests__/**',
+        'packages/extensions/**/*.spec.{ts,tsx}',
+        'packages/extensions/**/*.test.{ts,tsx}',
+      ],
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            patterns: [
+              {
+                group: ['@/*', '~@/*', '**/web/app/*', '**/web/features/*', '**/web/service/*'],
+                message:
+                  'Extension packages must not import CE internals directly. Import host capabilities from @dify/web-sdk/*, @dify/contracts/*, or @langgenius/dify-ui/*.',
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // Host SDK facade intentionally re-exports stable host capabilities for extensions.
+      files: ['web/sdk/**/*.{ts,tsx}'],
+      rules: {
+        'no-barrel-files/no-barrel-files': 'off',
       },
     },
     {

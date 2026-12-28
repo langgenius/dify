@@ -1,9 +1,12 @@
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
+import { EXTENSION_PACKAGES, resolveEnabledExtensionIds } from './extensions/catalog.ts'
 import languages from './i18n/languages.ts'
 import { customI18nHmrPlugin } from './plugins/vite/custom-i18n-hmr.ts'
 import { documentPlugin } from './plugins/vite/document.ts'
+import { extensionsPlugin } from './plugins/vite/extensions.ts'
 import { i18nAnalysisPlugin } from './plugins/vite/i18n-analysis.ts'
 import { routesFromManifest } from './plugins/vite/i18n-analysis/routes.ts'
 import { i18nLocaleFilesPlugin } from './plugins/vite/i18n-locale-files.ts'
@@ -13,6 +16,8 @@ import { spaDevPlugin } from './plugins/vite/spa-html.ts'
 import { loadServerEnvFiles } from './server/load-env.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
+const repoRoot = path.resolve(projectRoot, '..')
+const enabledExtensionIds = resolveEnabledExtensionIds(process.env.DIFY_EXTENSIONS)
 const isCI = !!process.env.CI
 const coverageSourceExtensions = ['js', 'jsx', 'ts', 'tsx', 'mjs', 'mts', 'cjs', 'cts'] as const
 const coverageOnlyExecuted = process.env.DIFY_TEST_COVERAGE_ONLY_EXECUTED === 'true'
@@ -20,7 +25,12 @@ const coverageOnlyExecuted = process.env.DIFY_TEST_COVERAGE_ONLY_EXECUTED === 't
 const skipI18nAnalysis = process.env.DIFY_SKIP_I18N_ANALYSIS === 'true'
 const localeFiles = () =>
   i18nLocaleFilesPlugin({
-    localesDir: fileURLToPath(new URL('./i18n/locales', import.meta.url)),
+    localesDirs: [
+      fileURLToPath(new URL('./i18n/locales', import.meta.url)),
+      ...enabledExtensionIds.map((extId) =>
+        path.join(repoRoot, EXTENSION_PACKAGES[extId].localesDir),
+      ),
+    ],
     locales: languages.languages.filter(({ supported }) => supported).map(({ value }) => value),
     defaultLocale: 'en-US',
   })
@@ -34,6 +44,8 @@ const compilerTestExclude = [
   /\/web\/test\//,
 ]
 const browserTestPattern = '{app,features}/**/*.browser.spec.{ts,tsx}'
+const extensionBrowserTestPattern = '../packages/extensions/*/src/**/*.browser.spec.{ts,tsx}'
+const extensionUnitTestPattern = '../packages/extensions/*/src/**/*.{spec,test}.{ts,tsx}'
 // `--changed` follows source imports, so inputs outside the module graph rerun every test.
 // Keep coverage-counted sources out of `?raw` imports: those report zero lines.
 const forceRerunTriggers = [
@@ -105,8 +117,9 @@ export default defineConfig(({ mode }) => {
 
       if (isTest)
         return [
+          extensionsPlugin(repoRoot, enabledExtensionIds),
           localeFiles(),
-          routeManifestPlugin(projectRoot),
+          routeManifestPlugin(projectRoot, { enabledExtensionIds }),
           react({ compiler: true, exclude: compilerTestExclude }),
         ]
 
@@ -116,12 +129,16 @@ export default defineConfig(({ mode }) => {
       ])
 
       return [
+        extensionsPlugin(repoRoot, enabledExtensionIds),
         localeFiles(),
-        routeManifestPlugin(projectRoot),
+        routeManifestPlugin(projectRoot, { enabledExtensionIds }),
         !skipI18nAnalysis &&
           i18nAnalysisPlugin({
             routes: () =>
-              routesFromManifest(extractRouteManifest(projectRoot).routes, ['app/routes/root.tsx']),
+              routesFromManifest(
+                extractRouteManifest(projectRoot, { enabledExtensionIds }).routes,
+                ['app/routes/root.tsx'],
+              ),
             adapters: [
               { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
               { module: 'i18n/translation.ts', exportName: 'getTranslation', namespaceArgument: 0 },
@@ -143,7 +160,11 @@ export default defineConfig(({ mode }) => {
     }),
     resolve: {
       tsconfigPaths: true,
-      alias: { '~@': projectRoot },
+      dedupe: ['react', 'react-dom'],
+      alias: {
+        '~@': projectRoot,
+        '@dify/web-sdk': path.join(projectRoot, 'sdk'),
+      },
     },
     ...(!isTest
       ? {
@@ -218,7 +239,8 @@ export default defineConfig(({ mode }) => {
             environment: 'happy-dom',
             globals: true,
             setupFiles: ['./vitest.setup.ts'],
-            exclude: [...configDefaults.exclude, browserTestPattern],
+            include: [...configDefaults.include, extensionUnitTestPattern],
+            exclude: [...configDefaults.exclude, browserTestPattern, extensionBrowserTestPattern],
             server: {
               deps: {
                 inline: ['nuqs', 'react-router'],
@@ -261,7 +283,7 @@ export default defineConfig(({ mode }) => {
             name: 'browser',
             globals: true,
             setupFiles: ['./vitest.browser.setup.ts'],
-            include: [browserTestPattern],
+            include: [browserTestPattern, extensionBrowserTestPattern],
             browser: {
               enabled: true,
               // Pin what the host machine would otherwise decide, so local runs match CI.

@@ -1,6 +1,6 @@
+import type { FileScanFailure } from '@dify-ext/file-scan/scan-failure'
 import type { KnowledgeFsUploadPhase } from '../upload/knowledge-fs-upload'
 import type { DocumentUploadIssue } from '../upload/policy'
-import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { useTranslation } from 'react-i18next'

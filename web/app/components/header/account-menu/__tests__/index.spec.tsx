@@ -1,3 +1,4 @@
+import EducationUserInfo from '@dify-ext/education/user-info'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
@@ -7,7 +8,6 @@ import {
 import EndUserAccountMenu from '@/app/components/end-user/layout/account-menu'
 import AccountSection from '@/app/components/main-nav/components/account-section'
 import AccountAvatar from '@/app/routes/standalone/account/avatar'
-import EducationUserInfo from '@/app/routes/standalone/education/user-info'
 import * as webAppPortal from '@/service/webapp/portal-login'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
 import { renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlStateWithoutRouter } from '@/test/console/render'

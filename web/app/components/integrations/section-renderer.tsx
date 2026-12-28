@@ -11,7 +11,7 @@ import {
   toolsContentInsetClassNames,
 } from '@/app/components/tools/content-inset'
 import { MCPList } from '@/app/components/tools/mcp'
-import { FileScanProvidersPage } from '@/features/file-scan/scanner-page'
+import { getIntegrationSectionExtension } from '@/extensions/registry'
 import { IntegrationPageHeader } from './page-header'
 import PluginCategoryPage from './plugin-category-page'
 import { IntegrationSectionLayout } from './section-layout'
@@ -107,16 +107,18 @@ const IntegrationSectionRenderer = ({
       )
     case 'custom-endpoint':
       return <ApiBasedExtensionPage layout={renderScrollableLayout} />
-    case 'file-scan':
-      return <FileScanProvidersPage layout={renderScrollableLayout} />
     case 'trigger':
       return renderPluginCategoryPage(PluginCategoryEnum.trigger)
     case 'agent-strategy':
       return renderPluginCategoryPage(PluginCategoryEnum.agent)
     case 'extension':
       return renderPluginCategoryPage(PluginCategoryEnum.extension)
-    default:
-      return null
+    default: {
+      const ext = getIntegrationSectionExtension(section)
+      if (!ext) return null
+      const ExtensionPage = ext.Component
+      return <ExtensionPage layout={renderScrollableLayout} />
+    }
   }
 }
 

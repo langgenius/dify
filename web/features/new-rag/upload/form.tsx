@@ -1,6 +1,6 @@
+import type { FileScanFailure } from '@dify-ext/file-scan/scan-failure'
 import type { Ref } from 'react'
 import type { KnowledgeFsUploadPhase } from './knowledge-fs-upload'
-import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { Button } from '@langgenius/dify-ui/button'
 import { FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import {

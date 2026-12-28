@@ -1,5 +1,6 @@
 import type { RouteObject } from 'react-router'
 import type { RouteHandle } from './handle'
+import { getExtensionRoutes } from '@/extensions/registry'
 import { ExploreAppsRedirect } from './standalone/explore-apps-redirect'
 import { accountLoader, translationsLoader } from './startup-loaders'
 import { routeTitle } from './title'
@@ -91,26 +92,5 @@ export const standaloneRoutes: RouteObject[] = [
       },
     ],
   },
-  {
-    path: 'education',
-    lazy: {
-      Component: () => import('./standalone/education/education-layout').then((m) => m.Component),
-    },
-    children: [
-      {
-        path: 'apply',
-        lazy: {
-          Component: () =>
-            import('./standalone/education/apply/apply.route').then((m) => m.Component),
-        },
-      },
-      {
-        path: 'verify',
-        lazy: {
-          Component: () =>
-            import('./standalone/education/verify/verify.route').then((m) => m.Component),
-        },
-      },
-    ],
-  },
+  ...getExtensionRoutes('standalone'),
 ]

@@ -194,4 +194,42 @@ describe('i18nLocaleFilesPlugin', () => {
       await server.close()
     }
   })
+
+  it('merges namespaces across multiple localesDirs and rejects duplicate namespace files', async () => {
+    await write('ext-locales/en-US/extra-feature.json', JSON.stringify({ title: 'Extra' }))
+    await write('ext-locales/ru-RU/extra-feature.json', JSON.stringify({ title: 'Доп' }))
+
+    const createMultiDirConfig = () => ({
+      root,
+      base: '/base/',
+      logLevel: 'silent' as const,
+      configFile: false as const,
+      plugins: [
+        i18nLocaleFilesPlugin({
+          localesDirs: [path.join(root, 'locales'), path.join(root, 'ext-locales')],
+          locales: ['en-US', 'ru-RU'],
+          defaultLocale: 'en-US',
+        }),
+      ],
+    })
+
+    const result = await build({
+      ...createMultiDirConfig(),
+      build: { write: false, rolldownOptions: { input: path.join(root, 'main.js') } },
+    })
+    const outputs = Array.isArray(result) ? result : [result]
+    const assets = outputs.flatMap((o) => ('output' in o ? o.output : []))
+    const extraFile = assets.find((a) => a.fileName.endsWith('/extra-feature.json'))
+    expect(extraFile).toBeDefined()
+
+    // Duplicate namespace across two directories must fail fast.
+    await write('ext-locales/en-US/contacts.json', JSON.stringify({ save: 'Dup' }))
+    await write('ext-locales/ru-RU/contacts.json', JSON.stringify({ save: 'Dup' }))
+    await expect(
+      build({
+        ...createMultiDirConfig(),
+        build: { write: false, rolldownOptions: { input: path.join(root, 'main.js') } },
+      }),
+    ).rejects.toThrow(/Duplicate i18n namespace file "contacts\.json"/)
+  })
 })

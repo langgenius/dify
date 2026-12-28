@@ -1,3 +1,4 @@
+import type { FileScanFailure } from '@dify-ext/file-scan/scan-failure'
 import type { KnowledgeFsSpaceCreateResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { KnowledgeFsTaskFailureMessageKey } from '../knowledge-fs-task-error'
 import type { NewKnowledgeStartMode } from '../routes'
@@ -9,7 +10,6 @@ import type {
 import type { QueuedUpload } from './upload-queue'
 import type { CreationModelSelections } from './use-creation-models'
 import type { KnowledgeVisibility } from './workflow'
-import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   createDialogHandle,

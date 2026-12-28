@@ -1,11 +1,10 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { Separator } from '@langgenius/dify-ui/separator'
+import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
 import { useDatasetDetailContext } from '@/context/dataset-detail'
-import { FileScanSetting } from '@/features/file-scan/file-scan-setting'
-import { useFileScanPolicyController } from '@/features/file-scan/use-file-scan-policy'
+import { useDatasetSettingsSectionControllers } from '@/extensions/registry'
 import BasicInfoSection from './components/basic-info-section'
 import ExternalKnowledgeSection from './components/external-knowledge-section'
 import IndexingSection from './components/indexing-section'
@@ -17,7 +16,6 @@ const DatasetSettingsForm = ({
   currentDataset: DatasetDetailWithPartialMembersResponse
 }) => {
   const { t } = useTranslation(['datasetSettings'])
-  const { t: tFileScan } = useTranslation(['fileScan'])
   const {
     canEditSettings,
 
@@ -71,24 +69,19 @@ const DatasetSettingsForm = ({
 
   const isExternalProvider = currentDataset?.provider === 'external'
   const readonly = !canEditSettings
-  const fileScan = useFileScanPolicyController({
-    // An external knowledge base stores no uploaded files, so there is nothing to scan.
-    active: !isExternalProvider,
-    product: 'dataset',
+  const extensionSections = useDatasetSettingsSectionControllers({
+    datasetId: currentDataset.id,
+    isExternalProvider,
     readonly,
-    resourceId: currentDataset.id,
   })
+  const isSavingExtensions = extensionSections.some(({ controller }) => controller.isSaving)
 
   const saveAll = async () => {
-    // The scan policy has its own endpoint; it goes first so a rejected policy stops the save.
-    const fileScanResult = await fileScan.save()
-    if (fileScanResult.status === 'invalid') {
-      toast.error(tFileScan(($) => $['policy.scannerRequired']))
-      return
-    }
-    if (fileScanResult.status === 'failed') {
-      toast.error(fileScanResult.errorMessage ?? tFileScan(($) => $['policy.saveFailed']))
-      return
+    // Extension sections save before the host form so a rejected policy stops the save.
+    for (const { controller } of extensionSections) {
+      if (!controller.active) continue
+      const ok = await controller.save()
+      if (!ok) return
     }
     await handleSave()
   }
@@ -141,12 +134,16 @@ const DatasetSettingsForm = ({
 
       <Separator decorative orientation="horizontal" className="my-1 bg-divider-subtle" />
 
-      {fileScan.active && (
-        <>
-          <FileScanSetting controller={fileScan} />
-          <Separator decorative orientation="horizontal" className="my-1 bg-divider-subtle" />
-        </>
-      )}
+      {extensionSections.map(({ ext, controller }) => {
+        if (!controller.active) return null
+        const SectionComponent = ext.Component
+        return (
+          <Fragment key={ext.id}>
+            <SectionComponent controller={controller} />
+            <Separator decorative orientation="horizontal" className="my-1 bg-divider-subtle" />
+          </Fragment>
+        )
+      })}
 
       {/* Save Button */}
       <div className="flex gap-x-1">
@@ -155,7 +152,7 @@ const DatasetSettingsForm = ({
           <Button
             className="min-w-24"
             variant="primary"
-            loading={loading || fileScan.isSaving}
+            loading={loading || isSavingExtensions}
             disabled={readonly}
             onClick={() => void saveAll()}
           >

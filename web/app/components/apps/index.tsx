@@ -6,8 +6,8 @@ import { useAtomValue } from 'jotai'
 import { parseAsString, useQueryState } from 'nuqs'
 import { lazy, Suspense, useState } from 'react'
 import TryApp from '@/app/components/explore/try-app'
-import { EducationExpireNotice } from '@/app/routes/standalone/education/expire-notice'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { ExtensionSlot } from '@/extensions/slot'
 import DSLConfirmModal from '@/features/app-creation/dsl-version-confirm-dialog'
 import { TemplateCreateDialog } from '@/features/app-creation/template-create-dialog'
 import { useAppImport } from '@/features/app-creation/use-app-import'
@@ -84,7 +84,7 @@ const AppsContent = () => {
 
   return (
     <>
-      <EducationExpireNotice />
+      <ExtensionSlot name="apps.list.overlay" />
       <div className="relative flex h-0 shrink-0 grow flex-col overflow-hidden bg-background-body">
         <List onCreateLearnDify={createLearnDify} onTryLearnDify={openPreview} />
         <TryApp

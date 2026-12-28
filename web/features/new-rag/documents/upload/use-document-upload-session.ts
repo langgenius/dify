@@ -1,8 +1,8 @@
+import type { FileScanFailure } from '@dify-ext/file-scan/scan-failure'
 import type {
   KnowledgeFsUploadPhase,
   KnowledgeFsUploadProgress,
 } from '../../upload/knowledge-fs-upload'
-import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRequestId } from '../../request-id'

@@ -1,4 +1,4 @@
-import type { FileScanFailure } from '@/features/file-scan/scan-failure'
+import type { FileScanFailure } from '@dify-ext/file-scan/scan-failure'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DocumentUploadFileList } from '../file-list'

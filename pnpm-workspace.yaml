@@ -272,6 +272,7 @@ packages:
   - e2e
   - sdks/nodejs-client
   - packages/*
+  - packages/extensions/*
   - cli
 patchedDependencies:
   # Use TanStack's skipToken as queryFn for skipToken inputs, so a caller's `enabled` cannot

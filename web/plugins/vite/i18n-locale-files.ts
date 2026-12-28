@@ -21,8 +21,10 @@ export const getBundledLocale = (file: string) => BUNDLE_FILE_RE.exec(file)?.[1]
 type Messages = Record<string, string>
 
 type LocaleFilesOptions = {
-  /** Directory with one folder of namespace JSON files per locale. */
-  localesDir: string
+  /** Single directory with one folder of namespace JSON files per locale. */
+  localesDir?: string
+  /** One or more directories (e.g. CE + enabled extensions) merged by namespace filename. */
+  localesDirs?: readonly string[]
   locales: readonly string[]
   defaultLocale: string
 }
@@ -32,29 +34,50 @@ type LocaleFilesOptions = {
  * `<locale>.<hash>/<namespace>.json` a single one. `virtual:i18n-locale-files` maps each locale to
  * the URL both start with. One hash per locale keeps that map small enough for the entry.
  *
- * A build fails when a locale misses a message. The application has no fallback language.
+ * A build fails when a locale misses a message or when two locale directories define the same
+ * namespace file. The application has no fallback language.
  */
 export function i18nLocaleFilesPlugin({
   localesDir,
+  localesDirs: rawLocalesDirs,
   locales,
   defaultLocale,
 }: LocaleFilesOptions): Plugin {
+  const localesDirs = rawLocalesDirs ?? (localesDir ? [localesDir] : [])
   let base = '/'
   let isBuild = false
   let builtFiles: Promise<Map<string, Map<string, Messages>>> | undefined
 
-  const listNamespaceFiles = async () =>
-    (await fs.readdir(path.join(localesDir, defaultLocale)))
-      .filter((name) => name.endsWith('.json'))
-      .sort()
+  /** Maps each namespace filename (sorted) to the locales directory that owns it. */
+  const listNamespaceOwners = async (): Promise<Map<string, string>> => {
+    const owners = new Map<string, string>()
+    for (const dir of localesDirs) {
+      const names = (await fs.readdir(path.join(dir, defaultLocale)))
+        .filter((name) => name.endsWith('.json'))
+        .sort()
+      for (const name of names) {
+        const existing = owners.get(name)
+        if (existing) {
+          throw new Error(
+            `Duplicate i18n namespace file "${name}" found in both ${existing} and ${dir}.`,
+          )
+        }
+        owners.set(name, dir)
+      }
+    }
+    return new Map(Array.from(owners.entries()).sort(([a], [b]) => a.localeCompare(b)))
+  }
 
-  const readMessages = async (locale: string, fileName: string): Promise<Messages> =>
-    JSON.parse(await fs.readFile(path.join(localesDir, locale, fileName), 'utf8'))
+  const readMessages = async (dir: string, locale: string, fileName: string): Promise<Messages> =>
+    JSON.parse(await fs.readFile(path.join(dir, locale, fileName), 'utf8'))
 
-  const readLocale = async (locale: string, fileNames: readonly string[]) =>
+  const readLocale = async (locale: string, owners: ReadonlyMap<string, string>) =>
     new Map(
       await Promise.all(
-        fileNames.map(async (name) => [name, await readMessages(locale, name)] as const),
+        Array.from(
+          owners.entries(),
+          async ([name, dir]) => [name, await readMessages(dir, locale, name)] as const,
+        ),
       ),
     )
 
@@ -69,17 +92,26 @@ export function i18nLocaleFilesPlugin({
     )
 
   const readCompleteLocales = async () => {
-    const fileNames = await listNamespaceFiles()
-    const source = await readLocale(defaultLocale, fileNames)
+    const owners = await listNamespaceOwners()
+    const source = await readLocale(defaultLocale, owners)
     const missing: string[] = []
     const files = new Map<string, Map<string, Messages>>()
     for (const locale of locales) {
-      const existing = new Set(await fs.readdir(path.join(localesDir, locale)))
-      const absent = fileNames.filter((name) => !existing.has(name))
-      missing.push(...absent.map((name) => `${locale}/${name}`))
+      const existingByDir = new Map<string, Set<string>>()
+      for (const dir of localesDirs) {
+        existingByDir.set(dir, new Set(await fs.readdir(path.join(dir, locale))))
+      }
 
-      const present = fileNames.filter((name) => existing.has(name))
-      const messagesByFile = await readLocale(locale, present)
+      const presentOwners = new Map<string, string>()
+      for (const [name, dir] of owners) {
+        if (existingByDir.get(dir)?.has(name)) {
+          presentOwners.set(name, dir)
+        } else {
+          missing.push(`${locale}/${name}`)
+        }
+      }
+
+      const messagesByFile = await readLocale(locale, presentOwners)
       for (const [name, messages] of messagesByFile) {
         const keys = new Set(Object.keys(messages))
         missing.push(
@@ -93,7 +125,7 @@ export function i18nLocaleFilesPlugin({
     if (missing.length)
       throw new Error(
         [
-          `Found ${missing.length} missing translations in ${localesDir}:`,
+          `Found ${missing.length} missing translations in ${localesDirs.join(', ')}:`,
           ...missing.map((item) => `  - ${item}`),
         ].join('\n'),
       )
@@ -105,12 +137,15 @@ export function i18nLocaleFilesPlugin({
    * file that does not exist cannot be watched; the locale directories report when one is added.
    */
   const listWatchedPaths = async () => {
+    const allLocales = Array.from(new Set([defaultLocale, ...locales]))
     const paths = await Promise.all(
-      Array.from(new Set([defaultLocale, ...locales]), async (locale) => {
-        const directory = path.join(localesDir, locale)
-        const names = (await fs.readdir(directory)).filter((name) => name.endsWith('.json'))
-        return [directory, ...names.map((name) => path.join(directory, name))]
-      }),
+      localesDirs.flatMap((dir) =>
+        allLocales.map(async (locale) => {
+          const directory = path.join(dir, locale)
+          const names = (await fs.readdir(directory)).filter((name) => name.endsWith('.json'))
+          return [directory, ...names.map((name) => path.join(directory, name))]
+        }),
+      ),
     )
     return paths.flat().map((watched) => normalizePath(watched))
   }
@@ -123,9 +158,10 @@ export function i18nLocaleFilesPlugin({
   const readServedFile = async (file: string) => {
     const [, locale, name] = /^([^/]+?)(?:\/([^/]+\.json)|\.json)$/.exec(file) ?? []
     if (!locale || !locales.includes(locale)) return
-    const fileNames = await listNamespaceFiles()
-    if (!name) return toBundle(await readLocale(locale, fileNames))
-    if (fileNames.includes(name)) return JSON.stringify(await readMessages(locale, name))
+    const owners = await listNamespaceOwners()
+    if (!name) return toBundle(await readLocale(locale, owners))
+    const ownerDir = owners.get(name)
+    if (ownerDir) return JSON.stringify(await readMessages(ownerDir, locale, name))
   }
 
   return {

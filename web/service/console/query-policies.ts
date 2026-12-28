@@ -1,6 +1,7 @@
 import type { RouterUtils } from '@orpc/tanstack-query'
 import type { ConsoleClient } from './index'
 import type { ConsolePolicies } from './policies/types'
+import { activeExtensionPolicies } from 'virtual:dify-extension-policies'
 import { createPolicyQueryUtils } from '@/service/mutation-policies'
 import { accountPolicies, authPolicies } from './policies/account'
 import { agentPolicies } from './policies/agents'
@@ -11,7 +12,6 @@ import { datasetPolicies } from './policies/datasets'
 import { enterprisePolicies } from './policies/enterprise'
 import { evaluationPolicies } from './policies/evaluation'
 import { externalAgentPolicies } from './policies/external-agents'
-import { fileScanPolicies } from './policies/file-scan'
 import { freshnessPolicies } from './policies/freshness'
 import { installedAppPolicies } from './policies/installed-apps'
 import { invalidationPolicies } from './policies/invalidation'
@@ -45,11 +45,11 @@ export function createConsolePolicies(query: RouterUtils<ConsoleClient>) {
       agent: agentPolicies(query),
       ...externalAgentPolicies(query),
       apiBasedExtension: apiBasedExtensionPolicies(query),
-      fileScan: fileScanPolicies(query),
       resourceAccessTokens: resourceAccessTokenPolicies(query),
       tags: tagPolicies(query),
       enterprise: enterprisePolicies(query),
     },
+    ...activeExtensionPolicies.map((factory) => factory(query)),
     freshnessPolicies,
     invalidationPolicies,
   )

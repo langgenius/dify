@@ -1,12 +1,31 @@
+import fs from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { mergeResourcesAsInterface } from 'i18next-resources-for-ts'
 import { kebabCase } from 'string-ts'
 import { format } from 'vite-plus/fmt'
+import { EXTENSION_PACKAGES } from '../extensions/catalog.ts'
 import { namespaces } from '../i18n/resources.ts'
 
 type Translation = string | string[]
 
 const output = new URL('../i18n/resources.generated.d.ts', import.meta.url)
+const webRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
+const repoRoot = path.resolve(webRoot, '..')
+const allLocalesDirs = [
+  path.join(webRoot, 'i18n/locales'),
+  ...Object.values(EXTENSION_PACKAGES).map((pkg) => path.join(repoRoot, pkg.localesDir)),
+]
+
+function resolveNamespaceFile(namespace: string): string {
+  const fileName = `${kebabCase(namespace)}.json`
+  for (const dir of allLocalesDirs) {
+    const candidate = path.join(dir, 'en-US', fileName)
+    if (fs.existsSync(candidate)) return candidate
+  }
+  throw new Error(`Could not find i18n file "${fileName}" in any locales directory.`)
+}
 
 export async function generateResourceTypes(
   resources: Record<string, Record<string, Translation>>,
@@ -27,8 +46,8 @@ export async function generateResourceTypes(
 async function main() {
   const resources: Record<string, Record<string, Translation>> = {}
   for (const namespace of namespaces) {
-    const file = new URL(`../i18n/locales/en-US/${kebabCase(namespace)}.json`, import.meta.url)
-    const entries: unknown = JSON.parse(await readFile(file, 'utf8'))
+    const filePath = resolveNamespaceFile(namespace)
+    const entries: unknown = JSON.parse(await readFile(filePath, 'utf8'))
     if (
       !entries ||
       typeof entries !== 'object' ||
@@ -39,7 +58,7 @@ async function main() {
           !(Array.isArray(value) && value.every((item) => typeof item === 'string')),
       )
     ) {
-      throw new Error(`${file.pathname} must contain flat string translations or string arrays`)
+      throw new Error(`${filePath} must contain flat string translations or string arrays`)
     }
     resources[namespace] = entries as Record<string, Translation>
   }
