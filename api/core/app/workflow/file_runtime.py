@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Literal, override
 
 from configs import dify_config
 from core.app.file_access import DatabaseFileAccessController, FileAccessControllerProtocol
+from core.app.file_access.controller import require_scoped_upload_file_access
+from core.app.file_access.scope import workflow_tool_file_owner
 from core.db.session_factory import session_factory
 from core.file import remote_fetcher
 from core.tools.signature import bind_file_uri, sign_tool_file_uri
@@ -136,6 +138,10 @@ class DifyWorkflowFileRuntime(WorkflowFileRuntimeProtocol):
         """Resolve a signed ToolFile URI without selecting an origin."""
 
         self._assert_tool_file_access(tool_file_id=tool_file_id)
+        if (owner := workflow_tool_file_owner(tool_file_id)) is not None:
+            from extensions.ext_application_services import application_services
+
+            return application_services().agent_call_files.workflow_output_download_uri(owner, tool_file_id)
         return sign_tool_file_uri(tool_file_id=tool_file_id, extension=extension)
 
     @override
@@ -197,13 +203,7 @@ class DifyWorkflowFileRuntime(WorkflowFileRuntimeProtocol):
             return tool_file.file_key
 
     def _assert_upload_file_access(self, *, upload_file_id: str) -> None:
-        if self._file_access_controller.current_scope() is None:
-            return
-
-        with session_factory.create_session() as session:
-            upload_file = self._file_access_controller.get_upload_file(session=session, file_id=upload_file_id)
-            if upload_file is None:
-                raise ValueError(f"Upload file {upload_file_id} not found")
+        require_scoped_upload_file_access(upload_file_id, self._file_access_controller)
 
     def _assert_tool_file_access(self, *, tool_file_id: str) -> None:
         if self._file_access_controller.current_scope() is None:

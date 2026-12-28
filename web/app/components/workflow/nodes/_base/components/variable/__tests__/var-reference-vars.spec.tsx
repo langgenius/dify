@@ -1,6 +1,7 @@
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { VarType } from '@/app/components/workflow/types'
 import VarReferenceVars from '../var-reference-vars'
 
@@ -306,7 +307,150 @@ describe('VarReferenceVars', () => {
     await user.click(await screen.findByText('child'))
     expect(onChange).toHaveBeenLastCalledWith(
       ['node-obj', 'payload', 'child'],
-      expect.objectContaining({ variable: 'payload' }),
+      expect.objectContaining({ variable: 'child', type: VarType.string }),
+    )
+  })
+
+  it('passes resolved child Var metadata when selecting structured_output leaf and nested fields', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+
+    render(
+      <VarReferenceVars
+        hideSearch
+        keyboardTarget={keyboardTarget}
+        vars={createVars([
+          {
+            title: 'LLM',
+            nodeId: 'llm-1',
+            vars: [
+              {
+                variable: 'structured_output',
+                type: VarType.object,
+                children: {
+                  schema: {
+                    type: Type.object,
+                    additionalProperties: false,
+                    properties: {
+                      summary: { type: Type.string, description: 'Short summary' },
+                      tags: { type: Type.array, items: { type: Type.string } },
+                      flags: { type: Type.array, items: { type: Type.boolean } },
+                      raw_list: { type: Type.array },
+                      profile: {
+                        type: Type.object,
+                        properties: {
+                          age: { type: 'integer' as Type },
+                          active: { type: Type.boolean },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ])}
+        onChange={onChange}
+      />,
+    )
+
+    const root = screen.getByText('structured_output')
+    await user.hover(root)
+
+    await user.click(await screen.findByText('summary'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'summary'],
+      expect.objectContaining({
+        variable: 'summary',
+        type: VarType.string,
+        des: 'Short summary',
+      }),
+    )
+
+    await user.click(screen.getByText('tags'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'tags'],
+      expect.objectContaining({ variable: 'tags', type: VarType.arrayString }),
+    )
+
+    await user.click(screen.getByText('flags'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'flags'],
+      expect.objectContaining({ variable: 'flags', type: VarType.arrayBoolean }),
+    )
+
+    await user.click(screen.getByText('raw_list'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'raw_list'],
+      expect.objectContaining({ variable: 'raw_list', type: VarType.array }),
+    )
+
+    await user.click(screen.getByText('profile'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'profile'],
+      expect.objectContaining({ variable: 'profile', type: VarType.object }),
+    )
+
+    await user.click(screen.getByText('age'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'profile', 'age'],
+      expect.objectContaining({ variable: 'age', type: VarType.integer }),
+    )
+
+    await user.click(screen.getByText('active'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'profile', 'active'],
+      expect.objectContaining({ variable: 'active', type: VarType.boolean }),
+    )
+  })
+
+  it('evaluates filterVar against the resolved child Var type', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+
+    render(
+      <VarReferenceVars
+        hideSearch
+        keyboardTarget={keyboardTarget}
+        vars={createVars([
+          {
+            title: 'LLM',
+            nodeId: 'llm-1',
+            vars: [
+              {
+                variable: 'structured_output',
+                type: VarType.object,
+                children: {
+                  schema: {
+                    type: Type.object,
+                    additionalProperties: false,
+                    properties: {
+                      answer: { type: Type.string },
+                      score: { type: Type.number },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ])}
+        filterVar={(variable) => variable.type === VarType.string}
+        onChange={onChange}
+      />,
+    )
+
+    const root = screen.getByText('structured_output')
+    await user.click(root)
+    expect(onChange).not.toHaveBeenCalled()
+
+    await user.hover(root)
+    await user.click(await screen.findByText('score'))
+    expect(onChange).not.toHaveBeenCalled()
+
+    await user.click(screen.getByText('answer'))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      ['llm-1', 'structured_output', 'answer'],
+      expect.objectContaining({ variable: 'answer', type: VarType.string }),
     )
   })
 
@@ -340,6 +484,50 @@ describe('VarReferenceVars', () => {
     expect(screen.queryByPlaceholderText('workflow.common.searchVar')).not.toBeInTheDocument()
     expect(screen.getByText('payload')).toBeInTheDocument()
     expect(screen.queryByText('other_value')).not.toBeInTheDocument()
+  })
+
+  it('keeps unsupported object containers navigable while guarding mouse, keyboard, and nested selection', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <VarReferenceVars
+        hideSearch
+        keyboardTarget={keyboardTarget}
+        vars={[
+          {
+            nodeId: 'source',
+            title: 'Source',
+            vars: [
+              {
+                variable: 'payload',
+                type: VarType.object,
+                children: [
+                  { variable: 'name', type: VarType.string },
+                  { variable: 'count', type: VarType.number },
+                ],
+              },
+            ],
+          },
+        ]}
+        filterVar={(_variable, selector) => selector.at(-1) === 'name'}
+        onChange={onChange}
+      />,
+    )
+
+    await user.click(keyboardTarget)
+    await user.keyboard('{Enter}')
+    const root = screen.getByText('payload')
+    await user.click(root)
+    expect(onChange).not.toHaveBeenCalled()
+
+    await user.hover(root)
+    await user.click(await screen.findByText('count'))
+    expect(onChange).not.toHaveBeenCalled()
+    await user.click(screen.getByText('name'))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      ['source', 'payload', 'name'],
+      expect.objectContaining({ variable: 'name', type: VarType.string }),
+    )
   })
 
   it('should ignore file vars when file support is disabled and notify when focus leaves the search group', async () => {

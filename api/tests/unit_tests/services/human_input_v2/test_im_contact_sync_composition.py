@@ -27,6 +27,7 @@ from core.human_input_v2.im_integration.adapters import (
     SlackCredentials,
 )
 from core.human_input_v2.im_integration.adapters.credentials import FeishuCredentials, IMProviderCredentials
+from core.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
 from core.human_input_v2.shared import AccountId, ContactId, DeploymentScope, IMSyncRunId, TenantId, WorkspaceScope
 from libs.uuid_utils import uuidv7
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
@@ -213,6 +214,18 @@ def test_application_composition_wires_commands_queries_and_worker(sqlite_engine
     assert "controllers" not in composition.__dict__
 
 
+def test_builders_default_to_the_shared_session_factory() -> None:
+    sync_service = composition.build_im_sync_service()
+    worker = composition.build_im_contact_sync_worker()
+    application = composition.build_im_contact_sync_application()
+
+    assert isinstance(sync_service, IMSyncService)
+    assert isinstance(worker, IMContactSyncWorker)
+    assert isinstance(application.sync_service, IMSyncService)
+    assert isinstance(application.binding_service, ContactIMBindingService)
+    assert isinstance(application.worker, IMContactSyncWorker)
+
+
 def _seed_run(
     sessions: sessionmaker[Session],
     channel: IMChannel,
@@ -225,7 +238,7 @@ def _seed_run(
             DeploymentIMChannelWriter(session).create(channel)
         decision = SQLAlchemyIMControlPlaneRepository(session, channel).create_or_get_active_run(
             sync_run_id=_RUN_ID,
-            started_by_account_id=None,
+            started_by=SysUserIMSyncInitiator(SysUserId("00000000-0000-0000-0000-000000000999")),
             now=_NOW,
         )
         assert decision.run is not None
