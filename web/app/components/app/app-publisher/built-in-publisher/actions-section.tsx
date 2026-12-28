@@ -89,6 +89,10 @@ export function PublisherActionsSection({
     : isEvaluationWorkflow
       ? t(($) => $['common.switchToStandardWorkflow'], { ns: 'workflow' })
       : t(($) => $['common.switchToEvaluationWorkflow'], { ns: 'workflow' })
+  const evaluationWorkflowDescription =
+    hasPublishedVersion && isEvaluationWorkflow
+      ? t(($) => $['common.switchToStandardWorkflowDescription'], { ns: 'workflow' })
+      : t(($) => $['common.evaluationWorkflowDescription'], { ns: 'workflow' })
   const evaluationWorkflowInfoLabel = `${t(($) => $['operation.viewDetails'])}: ${evaluationWorkflowActionLabel}`
   const handleEvaluationWorkflowAction = () => {
     if (workflowKindChangePending || isPublishing || published) return
@@ -131,7 +135,7 @@ export function PublisherActionsSection({
                 aria-label={evaluationWorkflowInfoLabel}
                 className={cn(
                   'absolute top-1/2 -translate-y-1/2',
-                  workflowKindChangePending ? 'end-7' : 'end-3',
+                  workflowKindChangePending ? 'inset-e-7' : 'inset-e-3',
                 )}
               />
               {/* Open below so the explanation covers neither the Publish button nor this label. */}
@@ -141,7 +145,7 @@ export function PublisherActionsSection({
                 aria-label={evaluationWorkflowInfoLabel}
                 className="max-w-72"
               >
-                {t(($) => $['common.evaluationWorkflowDescription'], { ns: 'workflow' })}
+                {evaluationWorkflowDescription}
               </InfotipContent>
             </Infotip>
           </div>

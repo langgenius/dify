@@ -1,8 +1,10 @@
+import type { Ref } from 'react'
 import type { NodeProps } from 'reactflow'
 import type { Node } from '../../types'
 import { detectPlatform } from '@tanstack/react-hotkeys'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef, useImperativeHandle } from 'react'
 import { ReactFlowProvider, useStoreApi } from 'reactflow'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
@@ -15,8 +17,6 @@ import { BlockEnum, ControlMode } from '../../types'
 import { useNodeKeyboardInteractions } from '../use-node-keyboard-interactions'
 import { useNodesInteractions } from '../use-nodes-interactions'
 
-let flowStore: ReturnType<typeof useStoreApi>
-const getNodes = () => flowStore.getState().getNodes()
 const node = (overrides: Parameters<typeof createNode>[0] = {}) =>
   createNode({
     id: 'node',
@@ -48,8 +48,15 @@ const nodeTypes = {
   [CUSTOM_NODE]: NodeContent,
   [CUSTOM_ITERATION_START_NODE]: NodeContent,
 }
-function Canvas({ nodes }: { nodes: Node[] }) {
-  flowStore = useStoreApi()
+function Canvas({
+  nodes,
+  flowRef,
+}: {
+  nodes: Node[]
+  flowRef: Ref<ReturnType<typeof useStoreApi>>
+}) {
+  const flow = useStoreApi()
+  useImperativeHandle(flowRef, () => flow, [flow])
   const { handleNodeSelect } = useNodesInteractions()
   const onKeyDownCapture = useNodeKeyboardInteractions(handleNodeSelect)
   return (
@@ -74,9 +81,10 @@ function setup({
   seedModelProviderQueries(queryClient)
   seedAppDslVersion(queryClient, '1.0.0')
   const sync = vi.fn(async () => null)
+  const flowRef = createRef<ReturnType<typeof useStoreApi>>()
   const rendered = renderWorkflowComponent(
     <ReactFlowProvider>
-      <Canvas nodes={nodes} />
+      <Canvas nodes={nodes} flowRef={flowRef} />
     </ReactFlowProvider>,
     {
       queryClient,
@@ -85,11 +93,12 @@ function setup({
       hooksStoreProps: { doSyncWorkflowDraft: sync },
     },
   )
-  return { ...rendered, sync, user: userEvent.setup() }
+  const flow = flowRef.current!
+  return { ...rendered, sync, user: userEvent.setup(), getNodes: () => flow.getState().getNodes() }
 }
 
 it('moves from the origin, syncs the draft and restores positions through canvas undo and redo', async () => {
-  const { user, store, sync } = setup()
+  const { user, store, sync, getNodes } = setup()
   await focusNode()
   await user.keyboard('{ArrowRight}')
   expect(getNodes()[0]!.position).toEqual({ x: 5, y: 0 })
@@ -110,7 +119,7 @@ it('moves from the origin, syncs the draft and restores positions through canvas
 it.each([false, true])(
   'selects and deselects a focused node with readonly=%s',
   async (readonly) => {
-    const { user, store } = setup({
+    const { user, store, getNodes } = setup({
       nodes: [node({ selected: false })],
       initialStoreState: { canvasReadOnly: readonly },
     })
@@ -128,7 +137,7 @@ it.each([false, true])(
 )
 
 it('moves a focused unselected node without moving a separate selection', async () => {
-  const { user } = setup({
+  const { user, getNodes } = setup({
     nodes: [node({ selected: false }), node({ id: 'other', position: { x: 100, y: 100 } })],
   })
   await focusNode()
@@ -140,7 +149,7 @@ it('moves a focused unselected node without moving a separate selection', async 
 })
 
 it('leaves editor and independent button keys to their controls', async () => {
-  const { user, store, sync } = setup({ nodes: [node({ selected: false })] })
+  const { user, store, sync, getNodes } = setup({ nodes: [node({ selected: false })] })
   await user.click(await screen.findByRole('textbox', { name: 'Title node' }))
   await user.type(screen.getByRole('textbox', { name: 'Title node' }), 'Draft')
   await user.keyboard('{ArrowLeft}x')
@@ -159,7 +168,7 @@ it('leaves editor and independent button keys to their controls', async () => {
 })
 
 it('moves selected containers and peers without moving their children twice', async () => {
-  const { user } = setup({
+  const { user, getNodes } = setup({
     nodes: [
       node({ data: { type: BlockEnum.Iteration }, position: { x: 100, y: 100 } }),
       node({ id: 'child', parentId: 'node', position: { x: 30, y: 60 } }),
@@ -178,7 +187,7 @@ it('moves selected containers and peers without moving their children twice', as
 it.each([BlockEnum.Iteration, BlockEnum.Loop])(
   'clamps a child to its %s container without syncing an unchanged draft',
   async (type) => {
-    const { user, store, sync } = setup({
+    const { user, store, sync, getNodes } = setup({
       nodes: [
         node({ id: 'parent', selected: false, width: 300, height: 250, data: { type } }),
         node({
@@ -202,7 +211,7 @@ it.each([BlockEnum.Iteration, BlockEnum.Loop])(
 it.each(['readonly', 'comment', 'locked', 'start'] as const)(
   'does not move in %s state',
   async (mode) => {
-    const { user, store, sync } = setup({
+    const { user, store, sync, getNodes } = setup({
       nodes: [
         node({
           draggable: mode !== 'locked',

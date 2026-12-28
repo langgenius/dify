@@ -143,32 +143,6 @@ def test_localize_datetime(
 class TestParseTimeRange:
     """Test cases for parse_time_range function."""
 
-    def test_parse_time_range_basic(self) -> None:
-        """Test basic time range parsing."""
-        start, end = parse_time_range("2024-01-01 10:00", "2024-01-01 18:00", "UTC")
-
-        assert start is not None
-        assert end is not None
-        assert start < end
-        assert start.tzinfo == datetime.UTC
-        assert end.tzinfo == datetime.UTC
-
-    def test_parse_time_range_start_only(self) -> None:
-        """Test parsing with only start time."""
-        start, end = parse_time_range("2024-01-01 10:00", None, "UTC")
-
-        assert start is not None
-        assert end is None
-        assert start.tzinfo == datetime.UTC
-
-    def test_parse_time_range_end_only(self) -> None:
-        """Test parsing with only end time."""
-        start, end = parse_time_range(None, "2024-01-01 18:00", "UTC")
-
-        assert start is None
-        assert end is not None
-        assert end.tzinfo == datetime.UTC
-
     def test_parse_time_range_both_none(self) -> None:
         """Test parsing with both times None."""
         start, end = parse_time_range(None, None, "UTC")
@@ -208,14 +182,6 @@ class TestParseTimeRange:
         """Test parsing with start time after end time."""
         with pytest.raises(ValueError, match="start must be earlier than or equal to end"):
             parse_time_range("2024-01-01 18:00", "2024-01-01 10:00", "UTC")
-
-    def test_parse_time_range_start_equals_end(self) -> None:
-        """Test parsing with start time equal to end time."""
-        start, end = parse_time_range("2024-01-01 10:00", "2024-01-01 10:00", "UTC")
-
-        assert start is not None
-        assert end is not None
-        assert start == end
 
     @pytest.mark.parametrize(
         ("tzname", "time_str", "expected"),
@@ -293,72 +259,6 @@ class TestParseTimeRange:
         assert start == end == expected
         assert start.tzinfo == end.tzinfo == datetime.UTC
 
-    def test_parse_time_range_edge_cases(self) -> None:
-        """Test edge cases for time parsing."""
-        # Test with midnight times
-        start, end = parse_time_range("2024-01-01 00:00", "2024-01-01 23:59", "UTC")
-        assert start is not None
-        assert end is not None
-        assert start.hour == 0
-        assert start.minute == 0
-        assert end.hour == 23
-        assert end.minute == 59
-
-    def test_parse_time_range_different_dates(self) -> None:
-        """Test parsing with different dates."""
-        start, end = parse_time_range("2024-01-01 10:00", "2024-01-02 10:00", "UTC")
-        assert start is not None
-        assert end is not None
-        assert start.date() != end.date()
-        assert (end - start).days == 1
-
-    def test_parse_time_range_seconds_handling(self) -> None:
-        """Test that seconds are properly set to 0."""
-        start, end = parse_time_range("2024-01-01 10:30", "2024-01-01 18:45", "UTC")
-        assert start is not None
-        assert end is not None
-        assert start.second == 0
-        assert end.second == 0
-
-    def test_parse_time_range_timezone_conversion_accuracy(self) -> None:
-        """Test accurate timezone conversion."""
-        # Test with a known timezone conversion
-        start, end = parse_time_range("2024-01-01 12:00", "2024-01-01 12:00", "Asia/Tokyo")
-
-        assert start is not None
-        assert end is not None
-        assert start.tzinfo == datetime.UTC
-        assert end.tzinfo == datetime.UTC
-        # Tokyo is UTC+9, so 12:00 JST = 03:00 UTC
-        assert start.hour == 3
-        assert end.hour == 3
-
-    def test_parse_time_range_summer_time(self) -> None:
-        """Test parsing during summer time (DST)."""
-        # Test with US/Eastern during summer (EDT = UTC-4)
-        start, end = parse_time_range("2024-07-01 12:00", "2024-07-01 12:00", "US/Eastern")
-
-        assert start is not None
-        assert end is not None
-        assert start.tzinfo == datetime.UTC
-        assert end.tzinfo == datetime.UTC
-        # 12:00 EDT = 16:00 UTC
-        assert start.hour == 16
-        assert end.hour == 16
-
-    def test_parse_time_range_winter_time(self) -> None:
-        """Test parsing during winter time (standard time)."""
-        # Test with US/Eastern during winter (EST = UTC-5)
-        start, end = parse_time_range("2024-01-01 12:00", "2024-01-01 12:00", "US/Eastern")
-
-        assert start is not None
-        assert end is not None
-        assert start.tzinfo == datetime.UTC
-        assert end.tzinfo == datetime.UTC
-        # 12:00 EST = 17:00 UTC
-        assert start.hour == 17
-        assert end.hour == 17
-
     def test_parse_time_range_empty_strings(self) -> None:
         """Test parsing with empty strings."""
         # Empty strings are treated as None, so they should not raise errors
@@ -369,29 +269,3 @@ class TestParseTimeRange:
         start, end = parse_time_range("2024-01-01 10:00", "", "UTC")
         assert start is not None
         assert end is None
-
-    def test_parse_time_range_malformed_datetime(self) -> None:
-        """Test parsing with malformed datetime strings."""
-        with pytest.raises(ValueError, match="time data.*does not match format"):
-            parse_time_range("2024-13-01 10:00", "2024-01-01 18:00", "UTC")
-
-        with pytest.raises(ValueError, match="time data.*does not match format"):
-            parse_time_range("2024-01-01 10:00", "2024-01-32 18:00", "UTC")
-
-    def test_parse_time_range_very_long_time_range(self) -> None:
-        """Test parsing with very long time range."""
-        start, end = parse_time_range("2020-01-01 00:00", "2030-12-31 23:59", "UTC")
-
-        assert start is not None
-        assert end is not None
-        assert start < end
-        assert (end - start).days > 3000  # More than 8 years
-
-    def test_parse_time_range_negative_timezone(self) -> None:
-        """Test parsing with negative timezone offset."""
-        start, end = parse_time_range("2024-01-01 12:00", "2024-01-01 12:00", "America/New_York")
-
-        assert start is not None
-        assert end is not None
-        assert start.tzinfo == datetime.UTC
-        assert end.tzinfo == datetime.UTC

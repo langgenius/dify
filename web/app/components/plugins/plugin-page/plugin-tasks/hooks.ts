@@ -5,7 +5,6 @@ import type {
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { PluginStatus, PluginTask, PluginTaskIcon } from '@/app/components/plugins/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { TaskStatus } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
 import { usePluginTaskList } from '@/service/use-plugins'
@@ -71,12 +70,9 @@ export const usePluginTaskStatus = (open = false) => {
     if (plugin.status === TaskStatus.success) successPlugins.push(plugin)
   })
 
-  const handleClearErrorPlugin = useCallback(
-    async (taskId: string, pluginId: string) => {
-      await mutateAsync({ params: { task_id: taskId, identifier: pluginId } })
-    },
-    [mutateAsync],
-  )
+  const handleClearErrorPlugin = async (taskId: string, pluginId: string) => {
+    await mutateAsync({ params: { task_id: taskId, identifier: pluginId } })
+  }
   const totalPluginsLength = allPlugins.length
   const runningPluginsLength = runningPlugins.length
   const errorPluginsLength = errorPlugins.length

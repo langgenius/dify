@@ -10,7 +10,7 @@ from uuid import UUID
 from flask_restx import Resource
 from werkzeug.exceptions import NotFound, ServiceUnavailable
 
-from constants.oauth_bearer import Scope
+from constants.oauth_bearer import Scope, SubjectType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.errors import ForbiddenError
 from controllers.common.fields import SimpleResultResponse
@@ -18,6 +18,7 @@ from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck, RBACPer
 from controllers.openapi import openapi_ns
 from controllers.openapi._app_response import app_list_row, build_app_describe_response
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
+from controllers.openapi._errors import AppDeployUnavailable, AppInUse
 from controllers.openapi._models import AppDescribeQuery, AppDescribeResponse, AppListQuery, AppListResponse, Hint
 from controllers.openapi.app_info import (
     AdvancedChatAppInfoApi,
@@ -40,10 +41,12 @@ from controllers.openapi.app_webapp import (
     WorkflowWebAppApi,
 )
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import get_auth_ctx
 from controllers.openapi.auth.loaders import route_has_workspace
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     CheckAppApiEnabled,
+    CheckAppDescribeAccess,
     CheckRBACPermission,
     CheckScope,
     CheckSubject,
@@ -57,7 +60,12 @@ from machinery.context import AppRequestContext, RequestContext
 from models.model import AppMode
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app.query_service import AppDiscoveryQuery, AppListLogin
-from services.errors.app import AppDiscoveryNotFoundError, PermittedAppsUnavailableError
+from services.errors.app import (
+    AppDeploymentCheckError,
+    AppDiscoveryNotFoundError,
+    AppStillDeployedError,
+    PermittedAppsUnavailableError,
+)
 from services.errors.base import NoPermissionError
 
 _SETTINGS_VIEWS: Final[dict[AppMode, tuple[Callable[..., object], ...]]] = {
@@ -109,11 +117,11 @@ class AppDescribeApi(Resource):
             ),
         ),
         requirements=(
-            CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)),
+            CheckSubject(allowed=(AccountSubject, ExternalSsoSubject, ResourceAccessSubject)),
             CheckAppApiEnabled(),
             CheckWorkspaceMember(),
             CheckScope(Scope.APPS_READ),
-            CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),
+            CheckAppDescribeAccess(),
         ),
         query=AppDescribeQuery,
         returns=(200, AppDescribeResponse, "App description"),
@@ -124,7 +132,8 @@ class AppDescribeApi(Resource):
         except AppDiscoveryNotFoundError as exc:
             raise NotFound(str(exc)) from exc
         response = build_app_describe_response(result, query.fields)
-        response.hints = settings_hints(result.app.id, result.app.mode)
+        if get_auth_ctx().subject_type is SubjectType.ACCOUNT:
+            response.hints = settings_hints(result.app.id, result.app.mode)
         return response
 
     @endpoint(
@@ -150,8 +159,9 @@ class AppDescribeApi(Resource):
     def delete(self, ctx: RequestContext, app_id: str):
         """Delete the app.
 
-        Answers 404 when the app does not exist in the workspace and 403 when the
-        caller is not allowed to delete it.
+        Answers 404 when the app does not exist in the workspace, 403 when the
+        caller is not allowed to delete it, and 409 while it is deployed to an
+        environment (Enterprise).
         """
         try:
             application_services().apps.console.delete(ctx, str(UUID(app_id)))
@@ -159,6 +169,10 @@ class AppDescribeApi(Resource):
             raise NotFound(str(exc)) from exc
         except NoPermissionError as exc:
             raise ForbiddenError(str(exc)) from exc
+        except AppStillDeployedError as exc:
+            raise AppInUse from exc
+        except AppDeploymentCheckError as exc:
+            raise AppDeployUnavailable from exc
         return SimpleResultResponse(result="success")
 
 

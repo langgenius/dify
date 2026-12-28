@@ -26,7 +26,7 @@ type ContactSupportProps = {
 }
 
 const sidebarItemClassName =
-  'flex h-8 w-full items-center gap-2 rounded-[10px] bg-components-main-nav-nav-button-bg px-2 py-1.5 text-start system-md-medium text-components-main-nav-nav-button-text outline-hidden transition-colors hover:bg-components-main-nav-nav-button-bg-hover hover:text-components-main-nav-nav-button-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid'
+  'flex h-8 w-full items-center gap-2 rounded-[10px] bg-components-main-nav-nav-button-bg px-2 py-1.5 text-start system-md-medium text-components-main-nav-nav-button-text outline-hidden -outline-offset-2 outline-state-accent-solid transition-colors hover:bg-components-main-nav-nav-button-bg-hover hover:text-components-main-nav-nav-button-text focus-visible:outline-2 focus-visible:outline-solid'
 
 export default function ContactSupport({
   placement,
@@ -77,7 +77,7 @@ export default function ContactSupport({
           onClick={openZendesk}
         >
           <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-            <span className="i-ri-message-3-line size-[18px]" />
+            <span className="i-ri-message-3-line size-4.5" />
           </span>
           {!compact && (
             <span className="min-w-0 truncate" title={label}>

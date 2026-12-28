@@ -61,7 +61,7 @@ export function RecipientAvatar({ identity, avatar, name, size, className }: Rec
           className={cn(
             'bg-linear-to-b from-components-avatar-shape-fill-stop-0 to-components-avatar-shape-fill-stop-100 bg-clip-text leading-[1.2] text-transparent opacity-90 text-shadow-[0_0.25px_0.5px_rgb(0_0_0/0.2)]',
             size === 'xxs'
-              ? 'text-[10px]'
+              ? 'text-2xs'
               : size === 'sm'
                 ? 'text-[13px] font-semibold'
                 : 'text-lg font-semibold',

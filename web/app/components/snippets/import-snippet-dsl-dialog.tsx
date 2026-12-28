@@ -1,7 +1,5 @@
-'use client'
-
+import type { SnippetImportResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { MouseEventHandler } from 'react'
-import type { SnippetDSLImportResponse } from '@/types/snippet'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -28,11 +26,16 @@ import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import { getImportedToolGraph } from '@/app/components/workflow/nodes/tool/authorization-config'
+import { importedSnippetDraft } from '@/app/components/workflow/utils/imported-draft'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { Uploader } from '@/features/dsl-import/uploader'
-import { useRouter } from '@/next/navigation'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { fetchSnippetDraftWorkflow } from '@/service/snippet-queries'
+import { getErrorMessage } from '@/utils/error-message'
 import { canCreateAndModifySnippets } from './utils/permission'
 
 type ImportSnippetDSLDialogProps = {
@@ -55,7 +58,38 @@ const SnippetImportStatus = {
   Pending: 'pending',
 } as const
 
-const getImportedSnippetId = (response: SnippetDSLImportResponse) => response.snippet_id
+const isImportComplete = (response: SnippetImportResponse) =>
+  response.status === SnippetImportStatus.Completed ||
+  response.status === SnippetImportStatus.CompletedWithWarnings
+
+async function resetImportedToolAuthorization(response: SnippetImportResponse) {
+  const snippetId = response.snippet_id
+  if (!isImportComplete(response) || !snippetId) return
+
+  try {
+    const draft = await fetchSnippetDraftWorkflow(snippetId)
+    if (!draft) return
+    const graph = getImportedToolGraph(draft.graph, 'snippet')
+    if (graph === draft.graph) {
+      importedSnippetDraft.prepare(snippetId, draft)
+      return
+    }
+
+    const saved = await consoleClient.snippets.bySnippetId.workflows.draft.post({
+      params: { snippet_id: snippetId },
+      body: { graph, hash: draft.hash, input_fields: draft.input_fields },
+    })
+    importedSnippetDraft.prepare(snippetId, {
+      ...draft,
+      graph,
+      hash: saved.hash,
+      updated_at: saved.updated_at,
+    })
+  } catch (error) {
+    // The snippet already exists. Keep the editor navigation so a retry cannot duplicate it.
+    reportRequestError(error)
+  }
+}
 
 function SnippetDSLConfirmDialog({
   open = true,
@@ -113,12 +147,12 @@ function SnippetDSLConfirmDialog({
 
 function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps) {
   const { t } = useTranslation(['common', 'snippet'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canCreateAndModifySnippet = canCreateAndModifySnippets(workspacePermissionKeys)
   const { mutateAsync: confirmSnippetImport, isPending: isConfirmingImport } = useMutation(
     consoleQuery.workspaces.current.customizedSnippets.imports.byImportId.confirm.post.mutationOptions(
-      { meta: { errorToast: false } },
+      { meta: { errorToast: false }, onSuccess: resetImportedToolAuthorization },
     ),
   )
   const [showConfirmModal, setShowConfirmModal] = useState(false)
@@ -126,59 +160,43 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
   const [importId, setImportId] = useState<string>()
   const sessionIdRef = useRef(0)
 
-  const invalidateSession = useCallback(() => {
+  const invalidateSession = () => {
     sessionIdRef.current += 1
-  }, [])
+  }
 
-  const getSessionId = useCallback(() => sessionIdRef.current, [])
+  const getSessionId = () => sessionIdRef.current
 
-  const handleClose = useCallback(() => {
+  const handleClose = () => {
     invalidateSession()
     setShowConfirmModal(false)
     setVersions(undefined)
     setImportId(undefined)
     onClose()
-  }, [invalidateSession, onClose])
+  }
 
-  const handleImportSuccess = useCallback(
-    (response: SnippetDSLImportResponse) => {
-      const snippetId = getImportedSnippetId(response)
+  const handleImportResponse = (response: SnippetImportResponse, sessionId: number) => {
+    if (sessionId !== sessionIdRef.current) return
 
+    if (isImportComplete(response)) {
       handleClose()
+      if (response.snippet_id) void navigate(`/snippets/${response.snippet_id}/orchestrate`)
+      return
+    }
 
-      if (snippetId) push(`/snippets/${snippetId}/orchestrate`)
-    },
-    [handleClose, push],
-  )
+    if (response.status === SnippetImportStatus.Pending) {
+      setVersions({
+        importedVersion: response.imported_dsl_version ?? '',
+        systemVersion: response.current_dsl_version ?? '',
+      })
+      setImportId(response.id)
+      setShowConfirmModal(true)
+      return
+    }
 
-  const handleImportResponse = useCallback(
-    (response: SnippetDSLImportResponse, sessionId: number) => {
-      if (sessionId !== sessionIdRef.current) return
+    if (response.error) toast.error(response.error)
+  }
 
-      if (
-        response.status === SnippetImportStatus.Completed ||
-        response.status === SnippetImportStatus.CompletedWithWarnings
-      ) {
-        handleImportSuccess(response)
-        return
-      }
-
-      if (response.status === SnippetImportStatus.Pending) {
-        setVersions({
-          importedVersion: response.imported_dsl_version ?? '',
-          systemVersion: response.current_dsl_version ?? '',
-        })
-        setImportId(response.id)
-        setShowConfirmModal(true)
-        return
-      }
-
-      if (response.error) toast.error(response.error)
-    },
-    [handleImportSuccess],
-  )
-
-  const handleConfirmImport: MouseEventHandler = useCallback(async () => {
+  const handleConfirmImport: MouseEventHandler = async () => {
     if (!canCreateAndModifySnippet || !importId) return
 
     const sessionId = sessionIdRef.current
@@ -190,34 +208,30 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
       handleImportResponse(response, sessionId)
     } catch (error) {
       if (sessionId !== sessionIdRef.current) return
-      toast.error(
-        error instanceof Error ? error.message : t(($) => $['api.actionFailed'], { ns: 'common' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }))
     }
-  }, [canCreateAndModifySnippet, confirmSnippetImport, handleImportResponse, importId, t])
+  }
 
   return (
-    <>
-      <Dialog open={isOpen} onOpenChange={(open) => !open && !showConfirmModal && handleClose()}>
-        <DialogContent className="w-120">
-          <ImportSnippetDSLDialogContent
-            canCreateAndModifySnippet={canCreateAndModifySnippet}
-            isConfirmingImport={isConfirmingImport}
-            getSessionId={getSessionId}
-            onClose={handleClose}
-            onImportResponse={handleImportResponse}
-            onSessionInvalidate={invalidateSession}
-          />
-        </DialogContent>
-      </Dialog>
-      <SnippetDSLConfirmDialog
-        open={showConfirmModal}
-        versions={versions}
-        confirmDisabled={isConfirmingImport || !canCreateAndModifySnippet}
-        onCancel={() => setShowConfirmModal(false)}
-        onConfirm={handleConfirmImport}
-      />
-    </>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && !showConfirmModal && handleClose()}>
+      <DialogContent className="w-120">
+        <ImportSnippetDSLDialogContent
+          canCreateAndModifySnippet={canCreateAndModifySnippet}
+          isConfirmingImport={isConfirmingImport}
+          getSessionId={getSessionId}
+          onClose={handleClose}
+          onImportResponse={handleImportResponse}
+          onSessionInvalidate={invalidateSession}
+        />
+        <SnippetDSLConfirmDialog
+          open={showConfirmModal}
+          versions={versions}
+          confirmDisabled={isConfirmingImport || !canCreateAndModifySnippet}
+          onCancel={() => setShowConfirmModal(false)}
+          onConfirm={handleConfirmImport}
+        />
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -233,7 +247,7 @@ function ImportSnippetDSLDialogContent({
   isConfirmingImport: boolean
   getSessionId: () => number
   onClose: () => void
-  onImportResponse: (response: SnippetDSLImportResponse, sessionId: number) => void
+  onImportResponse: (response: SnippetImportResponse, sessionId: number) => void
   onSessionInvalidate: () => void
 }) {
   const dslUrlInputId = useId()
@@ -241,6 +255,7 @@ function ImportSnippetDSLDialogContent({
   const { mutateAsync: importSnippet, isPending: isImporting } = useMutation(
     consoleQuery.workspaces.current.customizedSnippets.imports.post.mutationOptions({
       meta: { errorToast: false },
+      onSuccess: resetImportedToolAuthorization,
     }),
   )
   const [currentTab, setCurrentTab] = useState<ImportSnippetDSLDialogTab>(
@@ -265,16 +280,13 @@ function ImportSnippetDSLDialogContent({
     reader.readAsText(file)
   }, [])
 
-  const handleFileChange = useCallback(
-    (file?: File) => {
-      setCurrentFile(file)
-      if (file) readFile(file)
-      else setFileContent('')
-    },
-    [readFile],
-  )
+  const handleFileChange = (file?: File) => {
+    setCurrentFile(file)
+    if (file) readFile(file)
+    else setFileContent('')
+  }
 
-  const handleImport = useCallback(async () => {
+  const handleImport = async () => {
     if (!canCreateAndModifySnippet) return
 
     const sessionId = getSessionId()
@@ -291,20 +303,9 @@ function ImportSnippetDSLDialogContent({
       onImportResponse(response, sessionId)
     } catch (error) {
       if (sessionId !== getSessionId()) return
-      toast.error(
-        error instanceof Error ? error.message : t(($) => $['api.actionFailed'], { ns: 'common' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }))
     }
-  }, [
-    t,
-    canCreateAndModifySnippet,
-    currentTab,
-    dslUrl,
-    fileContent,
-    getSessionId,
-    onImportResponse,
-    importSnippet,
-  ])
+  }
 
   const handleTabChange = (value: string | number) => {
     if (value === ImportSnippetDSLDialogTab.FromFile)

@@ -55,16 +55,20 @@ async function setup(
   await expect.element(page.getByRole('heading', { name: 'Monitoring', exact: true })).toBeVisible()
   return router
 }
-async function openProvider() {
-  await page.getByRole('button', { name: /Tracing app performance/ }).click()
-  const tracing = page.getByRole('dialog', { name: 'Tracing', exact: true })
-  await tracing
+async function openProviderConfig() {
+  await page
+    .getByRole('dialog', { name: 'Tracing', exact: true })
     .getByRole('group', { name: 'LangSmith', exact: true })
     .getByRole('button', { name: 'Config', exact: true })
     .click()
   const dialog = page.getByRole('dialog', { name: 'Config LangSmith', exact: true })
   await expect.element(dialog).toBeVisible()
   return dialog
+}
+
+async function openProvider() {
+  await page.getByRole('button', { name: /Tracing app performance/ }).click()
+  return openProviderConfig()
 }
 
 beforeEach(({ onTestFinished }) => {
@@ -208,14 +212,18 @@ it('saves a write-only provider secret with CAS, reads back the saved configurat
       },
     },
   })
-  dialog = await openProvider()
+  // The Tracing popover stays open beneath the provider dialog it opened.
+  const tracing = page.getByRole('dialog', { name: 'Tracing', exact: true })
+  await expect.element(tracing).toBeVisible()
+  dialog = await openProviderConfig()
   await expect.element(dialog.getByLabelText('API Key', { exact: true })).toHaveValue('')
   await expect
     .element(dialog.getByRole('textbox', { name: 'Project', exact: true }))
     .toHaveValue('BYOA monitoring')
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await page.getByRole('button', { name: /Tracing app performance.*LangSmith.*In Service/ }).click()
-  const tracing = page.getByRole('dialog', { name: 'Tracing', exact: true })
+  await expect
+    .element(page.getByRole('button', { name: /Tracing app performance.*LangSmith.*In Service/ }))
+    .toBeVisible()
   await tracing.getByRole('switch', { name: 'Tracing', exact: true }).click()
   await expect
     .element(tracing.getByRole('switch', { name: 'Tracing', exact: true }))
@@ -229,11 +237,7 @@ it('saves a write-only provider secret with CAS, reads back the saved configurat
       config: { project: 'BYOA monitoring', endpoint: 'https://api.smith.langchain.com' },
     },
   })
-  await tracing
-    .getByRole('group', { name: 'LangSmith', exact: true })
-    .getByRole('button', { name: 'Config', exact: true })
-    .click()
-  dialog = page.getByRole('dialog', { name: 'Config LangSmith', exact: true })
+  dialog = await openProviderConfig()
   await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
   const confirmation = page.getByRole('alertdialog', {
     name: 'Remove LangSmith configuration?',
@@ -245,14 +249,10 @@ it('saves a write-only provider secret with CAS, reads back the saved configurat
     params: { agent_id: agentId, provider: 'langsmith' },
     query: { expected_revision: 2 },
   })
-  await page.getByRole('button', { name: 'Tracing app performance', exact: true }).click()
   await expect
-    .element(
-      page
-        .getByRole('dialog', { name: 'Tracing', exact: true })
-        .getByRole('switch', { name: 'Tracing', exact: true }),
-    )
-    .toBeDisabled()
+    .element(page.getByRole('button', { name: 'Tracing app performance', exact: true }))
+    .toBeVisible()
+  await expect.element(tracing.getByRole('switch', { name: 'Tracing', exact: true })).toBeDisabled()
 })
 
 it('lets the user retry a failed initial tracing overview read', async () => {
