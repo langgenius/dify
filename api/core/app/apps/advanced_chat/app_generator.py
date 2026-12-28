@@ -4,7 +4,7 @@ import contextvars
 import logging
 import threading
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from flask import Flask, current_app
@@ -15,10 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 import contexts
 from configs import dify_config
 from constants import UUID_NIL
-
-if TYPE_CHECKING:
-    from controllers.console.app.workflow import LoopNodeRunPayload
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
+from context.connection_execution import ConnectionExecutionContext
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
@@ -29,6 +26,7 @@ from core.app.apps.advanced_chat.generate_task_pipeline import (
     MessageSnapshot,
     WorkflowSnapshot,
 )
+from core.app.apps.base_app_generator import noop_restore_file_access
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
 from core.app.apps.exc import GenerateTaskStoppedError
@@ -43,11 +41,9 @@ from core.app.entities.task_entities import (
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.helper.trace_id_helper import extract_external_trace_id_from_args, extract_trace_session_id_from_args
-from core.ops.ops_trace_manager import TraceQueueManager
 from core.prompt.utils.get_thread_messages_length import get_thread_messages_length
-from core.repositories import DifyCoreRepositoryFactory
-from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from extensions.ext_database import db
+from extensions.tracing import create_trace_scope
 from factories import file_factory
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
@@ -56,13 +52,21 @@ from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
 from libs.flask_utils import preserve_flask_contexts
 from models import Account, App, Conversation, EndUser, Message, Workflow, WorkflowNodeExecutionTriggeredFrom
 from models.enums import WorkflowRunTriggeredFrom
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app.file_input_defaults import grant_file_default_access
 from services.conversation_service import ConversationService
 from services.errors.conversation import ConversationNotExistsError
+from services.file_adapters import build_file_service
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import (
     DraftVarLoader,
     WorkflowDraftVariableService,
 )
+
+if TYPE_CHECKING:
+    from controllers.console.app.workflow import LoopNodeRunPayload
+    from core.app.apps.workflow_app_runner import WorkflowRunDriver
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +78,14 @@ def _extract_trace_session_id_from_debug_args(args: Mapping[str, Any] | Any) -> 
 
 
 class AdvancedChatAppGenerator(MessageBasedAppGenerator):
-    def __init__(self, *, execution_driver: WorkflowRunDriver) -> None:
+    def __init__(
+        self,
+        *,
+        execution_driver: WorkflowRunDriver,
+        knowledge_retrieval: KnowledgeRetriever,
+    ) -> None:
         self._execution_driver = execution_driver
+        self._knowledge_retrieval = knowledge_retrieval
 
     _dialogue_count: int
 
@@ -92,6 +102,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         *,
         session: Session,
+        connection_context: ConnectionExecutionContext | None = None,
     ) -> Mapping[str, Any]: ...
 
     @overload
@@ -107,6 +118,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         *,
         session: Session,
+        connection_context: ConnectionExecutionContext | None = None,
     ) -> Generator[Mapping | str]: ...
 
     @overload
@@ -122,6 +134,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         *,
         session: Session,
+        connection_context: ConnectionExecutionContext | None = None,
     ) -> Mapping[str, Any] | Generator[str | Mapping]: ...
 
     def generate(
@@ -136,6 +149,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         *,
         session: Session,
+        connection_context: ConnectionExecutionContext | None = None,
     ) -> Mapping[str, Any] | Generator[str | Mapping]:
         """
         Generate App response.
@@ -200,9 +214,12 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             # convert to app config
             app_config = AdvancedChatAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
 
-            # get tracing instance
-            trace_manager = TraceQueueManager(
-                app_id=app_model.id, user_id=user.id if isinstance(user, Account) else user.session_id
+            trace_scope = create_trace_scope(
+                tenant_id=app_model.tenant_id,
+                app_id=app_model.id,
+                app_tracing=app_model.tracing,
+                user_id=user.id if isinstance(user, Account) else user.session_id,
+                extras=extras,
             )
 
             if invoke_from == InvokeFrom.DEBUGGER:
@@ -211,6 +228,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
 
             # init application generate entity
             application_generate_entity = AdvancedChatAppGenerateEntity(
+                connection_context=connection_context,
                 task_id=str(uuid.uuid4()),
                 app_config=app_config,
                 file_upload_config=file_extra_config,
@@ -229,7 +247,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                 stream=streaming,
                 invoke_from=invoke_from,
                 extras=extras,
-                trace_manager=trace_manager,
+                trace_scope=trace_scope,
                 workflow_run_id=str(workflow_run_id),
             )
             contexts.plugin_tool_providers.set({})
@@ -244,7 +262,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                 workflow_triggered_from = WorkflowRunTriggeredFrom.DEBUGGING
             else:
                 workflow_triggered_from = WorkflowRunTriggeredFrom.APP_RUN
-            workflow_execution_repository = DifyCoreRepositoryFactory.create_workflow_execution_repository(
+            workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
                 session_factory=session_factory,
                 tenant_id=app_model.tenant_id,
                 user=user,
@@ -252,12 +270,13 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                 triggered_from=workflow_triggered_from,
             )
             # Create workflow node execution repository
-            workflow_node_execution_repository = DifyCoreRepositoryFactory.create_workflow_node_execution_repository(
+            workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
                 session_factory=session_factory,
                 tenant_id=app_model.tenant_id,
                 user=user,
                 app_id=application_generate_entity.app_config.app_id,
                 triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                files=build_file_service(session_factory=session_factory),
             )
 
             return self._generate(
@@ -288,19 +307,27 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         graph_runtime_state: RuntimeState,
         pause_state_config: PauseStateLayerConfig | None = None,
         response_stream_filter: ResponseStreamFilter | None = None,
+        restore_file_access: Callable[[], None] = noop_restore_file_access,
     ):
         """
         Resume a paused advanced chat execution.
 
-        ``trace_manager`` is transient and excluded from generate-entity serialization,
-        so resumed executions rebuild it here before persistence layers receive the entity.
+        ``restore_file_access`` restores host-owned grants inside the new
+        execution scope before worker contexts are copied. The default callback
+        leaves existing access rules unchanged.
+
+        ``trace_scope`` is transient and excluded from generate-entity serialization,
+        so resumed executions create it again before persistence layers receive the entity.
         """
-        if application_generate_entity.trace_manager is None:
+        if application_generate_entity.trace_scope is None:
             application_generate_entity = application_generate_entity.model_copy(
                 update={
-                    "trace_manager": TraceQueueManager(
+                    "trace_scope": create_trace_scope(
+                        tenant_id=app_model.tenant_id,
                         app_id=app_model.id,
+                        app_tracing=app_model.tracing,
                         user_id=user.id if isinstance(user, Account) else user.session_id,
+                        extras=application_generate_entity.extras,
                     )
                 }
             )
@@ -318,6 +345,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             pause_state_config=pause_state_config,
             graph_runtime_state=graph_runtime_state,
             response_stream_filter=response_stream_filter,
+            restore_file_access=restore_file_access,
             session=session,
         )
 
@@ -379,7 +407,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         # Create session factory
         session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
         # Create workflow execution(aka workflow run) repository
-        workflow_execution_repository = DifyCoreRepositoryFactory.create_workflow_execution_repository(
+        workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
             session_factory=session_factory,
             tenant_id=app_model.tenant_id,
             user=user,
@@ -387,12 +415,13 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
         )
         # Create workflow node execution repository
-        workflow_node_execution_repository = DifyCoreRepositoryFactory.create_workflow_node_execution_repository(
+        workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
             session_factory=session_factory,
             tenant_id=app_model.tenant_id,
             user=user,
             app_id=application_generate_entity.app_config.app_id,
             triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+            files=build_file_service(session_factory=session_factory),
         )
         var_loader = DraftVarLoader(
             engine=db.engine,
@@ -472,7 +501,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         # Create session factory
         session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
         # Create workflow execution(aka workflow run) repository
-        workflow_execution_repository = DifyCoreRepositoryFactory.create_workflow_execution_repository(
+        workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
             session_factory=session_factory,
             tenant_id=app_model.tenant_id,
             user=user,
@@ -480,12 +509,13 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
         )
         # Create workflow node execution repository
-        workflow_node_execution_repository = DifyCoreRepositoryFactory.create_workflow_node_execution_repository(
+        workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
             session_factory=session_factory,
             tenant_id=app_model.tenant_id,
             user=user,
             app_id=application_generate_entity.app_config.app_id,
             triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+            files=build_file_service(session_factory=session_factory),
         )
         var_loader = DraftVarLoader(
             engine=db.engine,
@@ -526,9 +556,13 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         graph_runtime_state: RuntimeState | None = None,
         response_stream_filter: ResponseStreamFilter | None = None,
+        restore_file_access: Callable[[], None] = noop_restore_file_access,
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
         """
         Generate App response.
+
+        On resume, HITL submissions must already be committed. Restore their
+        EndUser file grants before capturing worker and response contexts.
 
         :param workflow: Workflow
         :param user: account or end user
@@ -546,6 +580,8 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             invoke_from=invoke_from,
         ):
             grant_file_default_access(application_generate_entity.app_config.variables)
+            # Restore grants before copying contexts for both workers and responses.
+            restore_file_access()
             is_first_conversation = conversation is None
 
             if conversation is not None and message is not None:
@@ -562,6 +598,24 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                 conversation.override_model_configs = workflow.features
                 session.commit()
                 session.refresh(conversation)
+
+            # Single-node debug runs also create throwaway Conversations; only a
+            # Chatflow debug chat supersedes the editor's previous participant.
+            is_debug_chat_run = (
+                invoke_from == InvokeFrom.DEBUGGER
+                and application_generate_entity.single_iteration_run is None
+                and application_generate_entity.single_loop_run is None
+            )
+            if is_first_conversation and is_debug_chat_run:
+                # Debug Conversations are hidden from the Console list and have no
+                # delete affordance, so a new one abandons the previous participant.
+                ConversationService.retire_superseded_debug_conversations(
+                    session=session,
+                    tenant_id=application_generate_entity.app_config.tenant_id,
+                    app_id=application_generate_entity.app_config.app_id,
+                    account_id=application_generate_entity.user_id,
+                    current_conversation_id=conversation.id,
+                )
 
             # get conversation dialogue count
             # NOTE: dialogue_count should not start from 0,
@@ -599,7 +653,14 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                 },
             )
 
-            worker_thread.start()
+            with self._web_workflow_launch(
+                application_generate_entity,
+                workflow=workflow,
+                user=user,
+                conversation_id=conversation.id,
+                resume=graph_runtime_state is not None,
+            ):
+                worker_thread.start()
 
             # Capture the scalar fields needed by the response pipeline before
             # releasing the request-scoped SQLAlchemy session.
@@ -662,60 +723,74 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         :return:
         """
 
-        with preserve_flask_contexts(flask_app, context_vars=context):
-            # get conversation and message
-            conversation = self._get_conversation(conversation_id)
-            message = self._get_message(message_id)
+        with (
+            preserve_flask_contexts(flask_app, context_vars=context),
+            self._web_workflow_worker(application_generate_entity),
+        ):
+            # The caller blocks on the queue until this worker publishes an event, so a
+            # failure while preparing the run must be published like a failure during it.
+            try:
+                # get conversation and message
+                conversation = self._get_conversation(conversation_id)
+                message = self._get_message(message_id)
 
-            with Session(db.engine, expire_on_commit=False) as session:
-                workflow = session.scalar(
-                    select(Workflow).where(
-                        Workflow.tenant_id == application_generate_entity.app_config.tenant_id,
-                        Workflow.app_id == application_generate_entity.app_config.app_id,
-                        Workflow.id == application_generate_entity.app_config.workflow_id,
+                with Session(db.engine, expire_on_commit=False) as session:
+                    workflow = session.scalar(
+                        select(Workflow).where(
+                            Workflow.tenant_id == application_generate_entity.app_config.tenant_id,
+                            Workflow.app_id == application_generate_entity.app_config.app_id,
+                            Workflow.id == application_generate_entity.app_config.workflow_id,
+                        )
                     )
+                    if workflow is None:
+                        raise ValueError("Workflow not found")
+                    if graph_runtime_state is not None:
+                        self._restore_workflow_run_graph(
+                            session=session,
+                            workflow=workflow,
+                            workflow_run_id=application_generate_entity.workflow_run_id,
+                        )
+
+                    # Determine system_user_id based on invocation source
+                    is_external_api_call = application_generate_entity.invoke_from in {
+                        InvokeFrom.WEB_APP,
+                        InvokeFrom.SERVICE_API,
+                    }
+
+                    if is_external_api_call:
+                        # For external API calls, use end user's session ID
+                        end_user = session.scalar(
+                            select(EndUser).where(EndUser.id == application_generate_entity.user_id)
+                        )
+                        system_user_id = end_user.session_id if end_user else ""
+                    else:
+                        # For internal calls, use the original user ID
+                        system_user_id = application_generate_entity.user_id
+
+                    app = session.scalar(select(App).where(App.id == application_generate_entity.app_config.app_id))
+                    if app is None:
+                        raise ValueError("App not found")
+
+                runner = AdvancedChatAppRunner(
+                    application_generate_entity=application_generate_entity,
+                    execution_driver=self._execution_driver,
+                    knowledge_retrieval=self._knowledge_retrieval,
+                    queue_manager=queue_manager,
+                    conversation=conversation,
+                    message=message,
+                    dialogue_count=self._dialogue_count,
+                    variable_loader=variable_loader,
+                    workflow=workflow,
+                    system_user_id=system_user_id,
+                    app=app,
+                    graph_runtime_state=graph_runtime_state,
+                    response_stream_filter=response_stream_filter,
                 )
-                if workflow is None:
-                    raise ValueError("Workflow not found")
-                if graph_runtime_state is not None:
-                    self._restore_workflow_run_graph(
-                        session=session,
-                        workflow=workflow,
-                        workflow_run_id=application_generate_entity.workflow_run_id,
-                    )
-
-                # Determine system_user_id based on invocation source
-                is_external_api_call = application_generate_entity.invoke_from in {
-                    InvokeFrom.WEB_APP,
-                    InvokeFrom.SERVICE_API,
-                }
-
-                if is_external_api_call:
-                    # For external API calls, use end user's session ID
-                    end_user = session.scalar(select(EndUser).where(EndUser.id == application_generate_entity.user_id))
-                    system_user_id = end_user.session_id if end_user else ""
-                else:
-                    # For internal calls, use the original user ID
-                    system_user_id = application_generate_entity.user_id
-
-                app = session.scalar(select(App).where(App.id == application_generate_entity.app_config.app_id))
-                if app is None:
-                    raise ValueError("App not found")
-
-            runner = AdvancedChatAppRunner(
-                application_generate_entity=application_generate_entity,
-                execution_driver=self._execution_driver,
-                queue_manager=queue_manager,
-                conversation=conversation,
-                message=message,
-                dialogue_count=self._dialogue_count,
-                variable_loader=variable_loader,
-                workflow=workflow,
-                system_user_id=system_user_id,
-                app=app,
-                graph_runtime_state=graph_runtime_state,
-                response_stream_filter=response_stream_filter,
-            )
+            except Exception as e:
+                logger.exception("Failed to prepare the chatflow run")
+                queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
+                db.session.close()
+                return
 
             try:
                 with active_workflow_task(application_generate_entity.task_id):

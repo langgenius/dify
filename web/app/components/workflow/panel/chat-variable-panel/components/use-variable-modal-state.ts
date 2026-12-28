@@ -4,12 +4,12 @@ import type {
   ToastPayload,
 } from './variable-modal.helpers'
 import type { ConversationVariable } from '@/app/components/workflow/types'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { v4 as uuid4 } from 'uuid'
-import { DEFAULT_OBJECT_VALUE } from '@/app/components/workflow/panel/chat-variable-panel/components/object-value-item'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import {
   buildObjectValueItems,
+  DEFAULT_OBJECT_VALUE,
   formatChatVariableValue,
   formatObjectValueFromList,
   getEditorMinHeight,
@@ -82,8 +82,8 @@ export const useVariableModalState = ({
 }: UseVariableModalStateOptions) => {
   const [state, setState] = useState<VariableModalState>(() => buildInitialState(chatVar))
 
-  const editorMinHeight = useMemo(() => getEditorMinHeight(state.type), [state.type])
-  const placeholder = useMemo(() => getPlaceholderByType(state.type), [state.type])
+  const editorMinHeight = getEditorMinHeight(state.type)
+  const placeholder = getPlaceholderByType(state.type)
 
   const handleVarNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setState((prev) => ({ ...prev, name: e.target.value || '' }))

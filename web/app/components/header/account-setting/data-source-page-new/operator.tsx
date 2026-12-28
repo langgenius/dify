@@ -2,7 +2,6 @@ import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/a
 import type { Ref } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
 
@@ -24,20 +23,17 @@ const Operator = ({
 }: OperatorProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const { type } = credentialItem
-  const handleAction = useCallback(
-    (action: string, allowed: boolean) => {
-      if (!allowed) return
+  const handleAction = (action: string, allowed: boolean) => {
+    if (!allowed) return
 
-      queueMicrotask(() => {
-        if (action === 'rename') {
-          onRename?.()
-          return
-        }
-        onAction(action, credentialItem)
-      })
-    },
-    [credentialItem, onAction, onRename],
-  )
+    queueMicrotask(() => {
+      if (action === 'rename') {
+        onRename?.()
+        return
+      }
+      onAction(action, credentialItem)
+    })
+  }
 
   return (
     <Menu>
@@ -117,4 +113,4 @@ const Operator = ({
   )
 }
 
-export default memo(Operator)
+export default Operator

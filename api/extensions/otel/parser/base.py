@@ -8,20 +8,19 @@ Gate is only active in the Enterprise edition when
 """
 
 import json
+from collections.abc import Mapping
 from typing import Any, Protocol
 
 from opentelemetry.trace import Span
 from opentelemetry.trace.status import Status, StatusCode
-from pydantic import BaseModel
 
 from configs import dify_config
 from enums import DeploymentEdition
 from extensions.otel.semconv.gen_ai import ChainAttributes, GenAIAttributes
 from graphon.engine_events import NodeEvent
 from graphon.enums import BuiltinNodeTypes
-from graphon.file import File
 from graphon.nodes.base.node import Node
-from graphon.variables import Segment
+from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 
 
 def should_include_content() -> bool:
@@ -36,13 +35,11 @@ def should_include_content() -> bool:
 
 def safe_json_dumps(obj: Any, ensure_ascii: bool = False) -> str:
     """
-    Safely serialize objects to JSON, handling non-serializable types.
+    Safely serialize objects to JSON using Graphon's runtime encoder.
 
-    Handles:
-    - Segment types (ArrayFileSegment, FileSegment, etc.) - converts to their value
-    - File objects - converts to dict using to_dict()
-    - BaseModel objects - converts using model_dump()
-    - Other types - falls back to str() representation
+    Delegates Segment (including sensitive SecretSegment / SegmentGroup masking),
+    File, Decimal, and BaseModel conversion to ``WorkflowRuntimeTypeConverter``,
+    falling back to ``str()`` for unknown types.
 
     Args:
         obj: Object to serialize
@@ -51,34 +48,17 @@ def safe_json_dumps(obj: Any, ensure_ascii: bool = False) -> str:
     Returns:
         JSON string representation of the object
     """
+    converter = WorkflowRuntimeTypeConverter()
 
-    def _convert_value(value: Any) -> Any:
-        """Recursively convert non-serializable values."""
-        match value:
-            case None:
-                return None
-            case bool() | int() | float() | str():
-                return value
-            case Segment():
-                # Convert Segment to its underlying value
-                return _convert_value(value.value)
-            case File():
-                # Convert File to dict
-                return value.to_dict()
-            case BaseModel():
-                # Convert Pydantic model to dict
-                return _convert_value(value.model_dump(mode="json"))
-            case dict():
-                return {k: _convert_value(v) for k, v in value.items()}
-            case list() | tuple():
-                return [_convert_value(item) for item in value]
-            case _:
-                # Fallback to string representation for unknown types
-                return str(value)
+    def _default(value: Any) -> Any:
+        if isinstance(value, Mapping):
+            return converter.value_to_json_encodable_recursive(dict(value))
+        return str(value)
 
     try:
-        converted = _convert_value(obj)
-        return json.dumps(converted, ensure_ascii=ensure_ascii)
+        target = dict(obj) if isinstance(obj, Mapping) and not isinstance(obj, dict) else obj
+        converted = converter.value_to_json_encodable_recursive(target)
+        return json.dumps(converted, ensure_ascii=ensure_ascii, default=_default)
     except (TypeError, ValueError) as e:
         # If conversion still fails, return error message as string
         return json.dumps(

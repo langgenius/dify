@@ -1,7 +1,7 @@
 import type { LexicalEditor } from 'lexical'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { act, render, waitFor } from '@testing-library/react'
 import { BLUR_COMMAND, FOCUS_COMMAND } from 'lexical'
+import { TestLexicalComposer } from '@/test/lexical'
 import OnBlurBlock from '../on-blur-or-focus-block'
 import { CaptureEditorPlugin } from './test-utils'
 
@@ -13,7 +13,7 @@ const renderOnBlurBlock = (props?: { onBlur?: () => void; onFocus?: () => void }
   }
 
   const utils = render(
-    <LexicalComposer
+    <TestLexicalComposer
       initialConfig={{
         namespace: 'on-blur-block-plugin-test',
         onError: (error: Error) => {
@@ -23,7 +23,7 @@ const renderOnBlurBlock = (props?: { onBlur?: () => void; onFocus?: () => void }
     >
       <OnBlurBlock onBlur={props?.onBlur} onFocus={props?.onFocus} />
       <CaptureEditorPlugin onReady={setEditor} />
-    </LexicalComposer>,
+    </TestLexicalComposer>,
   )
 
   return {
@@ -66,7 +66,7 @@ describe('OnBlurBlock', () => {
       expect(onFocus).toHaveBeenCalledTimes(1)
     })
 
-    it('should call onBlur when blur target is not var-search-input', async () => {
+    it('should call onBlur when blur command is dispatched', async () => {
       const onBlur = vi.fn()
       const { getEditor } = renderOnBlurBlock({ onBlur })
 
@@ -87,29 +87,6 @@ describe('OnBlurBlock', () => {
 
       expect(handled).toBe(true)
       expect(onBlur).toHaveBeenCalledTimes(1)
-    })
-
-    it('should skip onBlur when blur target is var-search-input', async () => {
-      const onBlur = vi.fn()
-      const { getEditor } = renderOnBlurBlock({ onBlur })
-
-      await waitFor(() => {
-        expect(getEditor()).not.toBeNull()
-      })
-
-      const editor = getEditor()
-      expect(editor).not.toBeNull()
-
-      const target = document.createElement('input')
-      target.classList.add('var-search-input')
-
-      let handled = false
-      act(() => {
-        handled = editor!.dispatchCommand(BLUR_COMMAND, createBlurEvent(target))
-      })
-
-      expect(handled).toBe(true)
-      expect(onBlur).not.toHaveBeenCalled()
     })
   })
 

@@ -1,19 +1,17 @@
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type { RAGPipelineVariables } from '@/models/pipeline'
 import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { DSL_EXPORT_CHECK, WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
 import codeNodeDefault from '@/app/components/workflow/nodes/code/default'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { EventEmitterContext } from '@/context/event-emitter'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { PipelineInputVarType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -22,11 +20,25 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { captureDownloads } from '@/test/download'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import { createRagPipelineSliceSlice } from '../../store'
 import RagPipelineMain from '../rag-pipeline-main'
 
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1/pipeline',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  navigation,
+)
+
 const api = vi.hoisted(() => ({
+  fetchDraft:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.rag.pipelines.byPipelineId.workflows.draft.get
+    >(),
   saveDraft:
     vi.fn<
       typeof import('@/service/console').consoleClient.rag.pipelines.byPipelineId.workflows.draft.post
@@ -37,6 +49,9 @@ const api = vi.hoisted(() => ({
     >(),
 }))
 beforeEach(() => {
+  api.fetchDraft
+    .mockReset()
+    .mockResolvedValue(createWorkflowResponseFixture({ environment_variables: [] }))
   api.saveDraft
     .mockReset()
     .mockResolvedValue({ result: 'success', hash: 'saved-hash', updated_at: 2 })
@@ -47,13 +62,6 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/datasets/dataset-1/pipeline',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -65,6 +73,7 @@ vi.mock('@/service/console', async (importOriginal) => {
         createWorkflowResponseFixture(),
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'rag.pipelines.byPipelineId.workflows.draft.get': api.fetchDraft,
       'rag.pipelines.byPipelineId.workflows.draft.post': api.saveDraft,
       'rag.pipelines.byPipelineId.exports.get': api.exportPipeline,
       'rag.pipelines.byPipelineId.workflows.draft.variables.get': async () => ({
@@ -74,10 +83,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-
-// These use-context-selector contexts expose Provider components, not React 19 context components.
-const DatasetDetailProvider = DatasetDetailContext.Provider
-const WorkflowEventProvider = EventEmitterContext.Provider
 
 const nodes = [
   createNode({
@@ -122,76 +127,66 @@ function renderMain(
   })
   const view = renderWorkflowComponent(
     <NuqsTestingAdapter>
-      <DatasetDetailProvider value={{ dataset }}>
-        <WorkflowEventProvider value={{ eventEmitter }}>
+      <DatasetDetailContext value={{ dataset }}>
+        <EventEmitterContext value={{ eventEmitter }}>
           <WorkflowWithDefaultContext nodes={nodes} edges={[]}>
             <RagPipelineMain nodes={nodes} edges={[]} viewport={{ x: 0, y: 0, zoom: 1 }} />
           </WorkflowWithDefaultContext>
-        </WorkflowEventProvider>
-      </DatasetDetailProvider>
+        </EventEmitterContext>
+      </DatasetDetailContext>
     </NuqsTestingAdapter>,
     {
       queryClient,
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
       initialStoreState: { isWorkflowDataLoaded: true, knowledgeName: 'Documentation' },
     },
   )
   return { ...view, eventEmitter }
 }
 
-it.each([
-  {
-    name: 'full access',
-    permissions: Object.values(DatasetACLPermission),
-    canEdit: true,
-    canRunAndRelease: true,
-  },
-  {
-    name: 'edit only',
-    permissions: [DatasetACLPermission.Edit],
-    canEdit: true,
-    canRunAndRelease: false,
-  },
-  {
-    name: 'read only',
-    permissions: [DatasetACLPermission.Readonly],
-    canEdit: false,
-    canRunAndRelease: false,
-  },
-])(
-  'respects $name for execution, publishing and saving on exit',
-  async ({ permissions, canEdit, canRunAndRelease }) => {
-    const { unmount } = renderMain(permissions)
-    expect(screen.getByText('Transform documents')).toBeInTheDocument()
-    const publish = screen.getByRole('button', { name: 'workflow.common.publish' })
-    if (canRunAndRelease) {
-      expect(publish).toBeEnabled()
-      expect(screen.getByRole('button', { name: /pipeline.common.testRun/ })).toBeEnabled()
-    } else {
-      expect(publish).toBeDisabled()
-      expect(
-        screen.queryByRole('button', { name: /pipeline.common.testRun/ }),
-      ).not.toBeInTheDocument()
-    }
-    await act(async () => unmount())
-    if (canEdit) {
-      expect(api.saveDraft).toHaveBeenCalledWith(
-        expect.objectContaining({
-          params: { pipeline_id: 'pipeline-1' },
-          body: expect.objectContaining({
-            graph: expect.objectContaining({
-              nodes: expect.arrayContaining([expect.objectContaining({ id: 'code' })]),
-            }),
-          }),
+function renderPipelineForPermissions(permissions: Parameters<typeof renderMain>[0]) {
+  const { unmount } = renderMain(permissions)
+  expect(screen.getByText('Transform documents')).toBeInTheDocument()
+  const publish = screen.getByRole('button', { name: 'workflow.common.publish' })
+  return { unmount, publish }
+}
+
+async function expectDraftSavedOnUnmount(unmount: () => void) {
+  await act(async () => unmount())
+  expect(api.saveDraft).toHaveBeenCalledWith(
+    expect.objectContaining({
+      params: { pipeline_id: 'pipeline-1' },
+      body: expect.objectContaining({
+        graph: expect.objectContaining({
+          nodes: expect.arrayContaining([expect.objectContaining({ id: 'code' })]),
         }),
-        expect.anything(),
-      )
-    } else {
-      expect(api.saveDraft).not.toHaveBeenCalled()
-    }
-  },
-)
+      }),
+    }),
+  )
+}
+
+it('enables execution, publishing, and saving on exit with full access', async () => {
+  const { unmount, publish } = renderPipelineForPermissions(Object.values(DatasetACLPermission))
+  expect(publish).toBeEnabled()
+  expect(screen.getByRole('button', { name: /pipeline.common.testRun/ })).toBeEnabled()
+  await expectDraftSavedOnUnmount(unmount)
+})
+
+it('allows saving on exit while withholding execution and publishing with edit-only access', async () => {
+  const { unmount, publish } = renderPipelineForPermissions([DatasetACLPermission.Edit])
+  expect(publish).toBeDisabled()
+  expect(screen.queryByRole('button', { name: /pipeline.common.testRun/ })).not.toBeInTheDocument()
+  await expectDraftSavedOnUnmount(unmount)
+})
+
+it('withholds execution, publishing, and saving on exit with read-only access', async () => {
+  const { unmount, publish } = renderPipelineForPermissions([DatasetACLPermission.Readonly])
+  expect(publish).toBeDisabled()
+  expect(screen.queryByRole('button', { name: /pipeline.common.testRun/ })).not.toBeInTheDocument()
+  await act(async () => unmount())
+  expect(api.saveDraft).not.toHaveBeenCalled()
+})
 
 it('applies graph and variables from the workflow update event to the real pipeline', async () => {
   const user = userEvent.setup()
@@ -245,37 +240,46 @@ it('retains omitted variable slices and allows an explicit empty list to clear t
   expect(store.getState()).toMatchObject({ ragPipelineVariables: fields, environmentVariables: [] })
 })
 
-it('closes the real import dialog and clears its open state', async () => {
+it('opens and closes the real import dialog from the canvas menu', async () => {
   const user = userEvent.setup()
-  const { store } = renderMain()
-  act(() => store.getState().setShowImportDSLModal(true))
+  renderMain()
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.importApp' }))
   expect(
     await screen.findByRole('dialog', { name: 'workflow.common.importDSL' }),
   ).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(store.getState().showImportDSLModal).toBe(false)
 })
 
 it('exports the pipeline with secrets only after confirmation and downloads the response', async () => {
   const user = userEvent.setup()
   const downloads = captureDownloads()
-  const { eventEmitter } = renderMain()
-  act(() =>
-    eventEmitter.emit({
-      type: DSL_EXPORT_CHECK,
-      payload: { data: [{ name: 'API_KEY', value: 'masked' }] },
+  api.fetchDraft.mockResolvedValue(
+    createWorkflowResponseFixture({
+      environment_variables: [
+        { id: 'env-1', name: 'API_KEY', value: 'masked', value_type: 'secret', description: '' },
+      ],
     }),
   )
-  expect(screen.getByRole('alertdialog')).toHaveTextContent('API_KEY')
+  renderMain()
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('API_KEY')
   expect(api.exportPipeline).not.toHaveBeenCalled()
   await user.click(screen.getByRole('checkbox'))
   await user.click(screen.getByRole('button', { name: 'workflow.env.export.export' }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  expect(api.exportPipeline).toHaveBeenCalledExactlyOnceWith(
-    { params: { pipeline_id: 'pipeline-1' }, query: { include_secret: 'true' } },
-    { context: { silent: true } },
-  )
+  expect(api.exportPipeline).toHaveBeenCalledExactlyOnceWith({
+    params: { pipeline_id: 'pipeline-1' },
+    query: { include_secret: 'true' },
+  })
   expect(downloads).toHaveLength(1)
   expect(downloads[0]!.filename).toBe('Documentation.pipeline')
   expect(await downloads[0]!.blob.text()).toBe('kind: rag_pipeline')

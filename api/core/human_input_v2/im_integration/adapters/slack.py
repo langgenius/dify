@@ -46,6 +46,7 @@ from slack_sdk.web.slack_response import SlackResponse
 
 from core.human_input import ButtonStyle
 from core.human_input_v2.entities import IMProvider
+from core.human_input_v2.im_integration.adapters._provider_logging import log_provider_failure
 from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
 from core.human_input_v2.im_integration.adapters.credentials import SlackCredentials
 from core.human_input_v2.im_integration.adapters.entities import (
@@ -108,7 +109,7 @@ def _log_safe_error(message: str, *, extra: Mapping[str, JsonValue] | None = Non
 
 
 class _SlackLocatorPayload(_Base64JSONLocatorPayload):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
 
     _TIMESTAMP_PATTERN: ClassVar[re.Pattern[str]] = re.compile(r"^[0-9]+\.[0-9]+$")
 
@@ -136,7 +137,7 @@ class _SlackLocatorPayload(_Base64JSONLocatorPayload):
 class _SlackCardCodec(IMCardEventDecoder):
     """Own the complete sender-owned Slack card wire contract without I/O."""
 
-    _MAX_MARKDOWN_TEXT_LENGTH: ClassVar[int] = MarkdownBlock.text_max_length
+    _MAX_TOTAL_MARKDOWN_TEXT_LENGTH: ClassVar[int] = MarkdownBlock.text_max_length
     _MAX_HEADER_TEXT_LENGTH: ClassVar[int] = 150
     _MAX_BLOCK_COUNT: ClassVar[int] = 50
     _MAX_ACTION_COUNT: ClassVar[int] = 25
@@ -197,7 +198,7 @@ class _SlackCardCodec(IMCardEventDecoder):
         id: str = Field(min_length=1)
 
     class _ButtonMetadata(BaseModel):
-        model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+        model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
 
         version: Literal[1]
         action_id: str = Field(min_length=1)
@@ -549,8 +550,8 @@ class _SlackCardCodec(IMCardEventDecoder):
             input_element: dict[str, JsonValue] = {"action_id": input_name}
             if isinstance(block, ParagraphInput):
                 input_element.update({"type": "plain_text_input", "multiline": True})
-                if block.default_value is not None:
-                    input_element["initial_value"] = block.default_value
+                if block.resolved_default_value is not None:
+                    input_element["initial_value"] = block.resolved_default_value
             elif isinstance(block, SelectInput):
                 options: list[JsonValue] = [
                     {"text": {"type": "plain_text", "text": option}, "value": option} for option in block.options
@@ -562,11 +563,11 @@ class _SlackCardCodec(IMCardEventDecoder):
                         "options": options,
                     }
                 )
-                if block.default_value is not None:
+                if block.resolved_default_value is not None:
                     input_element["initial_option"] = next(
                         option
                         for option in options
-                        if isinstance(option, dict) and option["value"] == block.default_value
+                        if isinstance(option, dict) and option["value"] == block.resolved_default_value
                     )
             else:
                 raise DynamicCardMessagingError("Slack cards cannot represent file inputs.")
@@ -607,6 +608,12 @@ class _SlackCardCodec(IMCardEventDecoder):
 
     @classmethod
     def _unrepresentable_reason(cls, intent: ResolvedForm) -> str | None:
+        """Return a reason for an unsupported resolved form, or None, without I/O.
+
+        Slack's Markdown text limit covers all Markdown blocks in one payload;
+        input labels, defaults, the header and action text do not count toward it.
+        Oversized Markdown diagnostics include the complete total and the limit.
+        """
         if not intent.parts and not intent.actions:
             return "Slack cannot preserve an empty card."
         if len(intent.title) > cls._MAX_HEADER_TEXT_LENGTH:
@@ -618,20 +625,31 @@ class _SlackCardCodec(IMCardEventDecoder):
             return "Slack cannot preserve this number of card actions."
 
         input_names: set[str] = set()
+        total_markdown_text_length = sum(
+            len(block.text) for block in intent.parts if isinstance(block, MarkdownFragment)
+        )
         for block in intent.parts:
             match block:
                 case MarkdownFragment(text=text):
-                    if not text or len(text) > cls._MAX_MARKDOWN_TEXT_LENGTH:
-                        return "Slack cannot preserve one Markdown block of this length."
+                    if not text:
+                        return "Slack cannot preserve an empty Markdown block (length: 0 characters)."
+                    if total_markdown_text_length > cls._MAX_TOTAL_MARKDOWN_TEXT_LENGTH:
+                        return (
+                            f"Slack cannot preserve Markdown blocks with a total text length of "
+                            f"{total_markdown_text_length} characters "
+                            f"(maximum: {cls._MAX_TOTAL_MARKDOWN_TEXT_LENGTH} characters per payload)."
+                        )
                     continue
                 case FileInput() | FileListInput():
                     return "Slack cards cannot represent file inputs."
-                case ParagraphInput(output_variable_name=input_name, default_value=default_value):
+                case ParagraphInput(output_variable_name=input_name, resolved_default_value=default_value):
                     if len(input_name) > cls._MAX_ACTION_ID_LENGTH or len(input_name) > cls._MAX_INPUT_LABEL_LENGTH:
                         return "Slack cannot preserve one card input identifier."
                     if default_value is not None and len(default_value) > cls._MAX_INPUT_INITIAL_VALUE_LENGTH:
                         return "Slack cannot preserve one card input default."
-                case SelectInput(output_variable_name=input_name, options=options, default_value=default_value):
+                case SelectInput(
+                    output_variable_name=input_name, options=options, resolved_default_value=default_value
+                ):
                     if len(input_name) > cls._MAX_ACTION_ID_LENGTH or len(input_name) > cls._MAX_INPUT_LABEL_LENGTH:
                         return "Slack cannot preserve one card input identifier."
                     if not 1 <= len(options) <= cls._MAX_STATIC_SELECT_OPTION_COUNT:
@@ -707,6 +725,7 @@ class _SlackDirectory(IMDirectory):
 
     @override
     def read_directory(self) -> Directory | DirectoryReadFailure:
+        """Return a complete Slack directory, logging provider and snapshot failures."""
         entries: list[DirectoryEntry] = []
         cursor: str | None = None
         seen_cursors: set[str] = set()
@@ -716,28 +735,40 @@ class _SlackDirectory(IMDirectory):
                     response = self._client.users_list(limit=self._PAGE_SIZE)
                 else:
                     response = self._client.users_list(limit=self._PAGE_SIZE, cursor=cursor)
-                members = response.get("members")
+                members = response.get("members") if isinstance(response.data, Mapping) else None
                 if not isinstance(members, Sequence) or isinstance(members, (str, bytes, bytearray)):
-                    return DirectoryReadFailure("Slack returned an incomplete directory response.")
-                page_entries = self._directory_entries(members)
+                    failure = DirectoryReadFailure("Slack returned an incomplete directory response.")
+                    _log_api_failure("read_directory", failure.reason, response=response)
+                    return failure
+                try:
+                    page_entries = self._directory_entries(members)
+                except ValidationError as error:
+                    failure = DirectoryReadFailure("Slack returned an invalid directory entry.")
+                    _log_api_failure("read_directory", failure.reason, response=response, error=error)
+                    return failure
                 if page_entries is None:
-                    return DirectoryReadFailure("Slack returned an invalid directory entry.")
+                    failure = DirectoryReadFailure("Slack returned an invalid directory entry.")
+                    _log_api_failure("read_directory", failure.reason, response=response)
+                    return failure
                 pagination = self._pagination(response.get("response_metadata"))
-                if pagination is None:
-                    return DirectoryReadFailure("Slack returned invalid directory pagination.")
+                if pagination is None or pagination.next_cursor in seen_cursors:
+                    failure = DirectoryReadFailure("Slack returned invalid directory pagination.")
+                    _log_api_failure("read_directory", failure.reason, response=response)
+                    return failure
                 next_cursor = pagination.next_cursor
-                if next_cursor is not None and next_cursor in seen_cursors:
-                    return DirectoryReadFailure("Slack returned invalid directory pagination.")
                 entries.extend(page_entries)
                 if next_cursor is None:
                     return Directory(tuple(entries))
                 seen_cursors.add(next_cursor)
                 cursor = next_cursor
-        except (SlackClientError, AvatarReadError):
-            return DirectoryReadFailure("Slack directory could not be read completely.")
+        except (SlackClientError, AvatarReadError) as error:
+            failure = DirectoryReadFailure("Slack directory could not be read completely.")
+            _log_api_failure("read_directory", failure.reason, error=error)
+            return failure
 
     @staticmethod
     def _directory_entries(members: Sequence[JsonValue]) -> tuple[DirectoryEntry, ...] | None:
+        """Build entries from one Slack page or signal a malformed member."""
         entries: list[DirectoryEntry] = []
         avatar_urls: list[str | None] = []
         for member in members:
@@ -758,10 +789,7 @@ class _SlackDirectory(IMDirectory):
                 profile.get("real_name_normalized"),
             )
             email = _optional_non_empty_string(profile.get("email"))
-            try:
-                avatar_url = _SlackDirectory._AVATAR_URL_ADAPTER.validate_python(profile.get("image_192"), strict=True)
-            except ValidationError:
-                return None
+            avatar_url = _SlackDirectory._AVATAR_URL_ADAPTER.validate_python(profile.get("image_192"), strict=True)
             entries.append(DirectoryEntry(ProviderUserId(provider_user_id), display_name, email))
             avatar_urls.append(avatar_url)
         avatars = read_avatars(avatar_urls)
@@ -777,6 +805,24 @@ class _SlackDirectory(IMDirectory):
         return _SlackDirectoryPagination(next_cursor or None)
 
 
+def _log_api_failure(
+    operation: str, reason: str, *, response: SlackResponse | None = None, error: Exception | None = None
+) -> None:
+    """Log the failure with the exact error code supplied by the Slack SDK."""
+    if isinstance(error, SlackApiError):
+        response = error.response
+        reason = "Slack API rejected the request."
+    log_provider_failure(
+        logger,
+        IMProvider.SLACK,
+        operation,
+        reason=reason,
+        error=error,
+        provider_error_code=_slack_error_code(response) if response is not None else None,
+        http_status=response.status_code if response is not None else None,
+    )
+
+
 class _SlackMessaging(IMMessaging):
     def __init__(self, client: WebClient) -> None:
         self._client = client
@@ -785,6 +831,7 @@ class _SlackMessaging(IMMessaging):
     def send_text(
         self, provider_user_id: ProviderUserId, body: str, subject: str | None = None
     ) -> MessageSendingResult:
+        """Post the rendered text once and log safe Slack rejection metadata."""
         try:
             if subject is None:
                 response = self._client.chat_postMessage(channel=str(provider_user_id), markdown_text=body)
@@ -799,9 +846,11 @@ class _SlackMessaging(IMMessaging):
                 response = self._client.chat_postMessage(
                     channel=str(provider_user_id), text=f"{subject}\n\n{body}", blocks=blocks
                 )
-        except SlackClientError:
-            return MessageSendingError("Slack message acceptance could not be confirmed.")
-        return _accepted_message(response)
+        except SlackClientError as error:
+            failure = MessageSendingError("Slack message acceptance could not be confirmed.")
+            _log_api_failure("send_text", failure.reason, error=error)
+            return failure
+        return _accepted_message(response, operation="send_text")
 
 
 class _SlackDynamicCardMessaging(IMDynamicCardMessaging):
@@ -829,6 +878,7 @@ class _SlackDynamicCardMessaging(IMDynamicCardMessaging):
         intent: ResolvedForm,
         correlation_token: CorrelationToken,
     ) -> MessageSendingResult:
+        """Post one representable card and log safe Slack rejection metadata."""
         assessment = self._codec.assess(intent)
         if not assessment.representable:
             raise DynamicCardMessagingError(assessment.reason or "Slack cannot preserve this card.")
@@ -842,9 +892,11 @@ class _SlackDynamicCardMessaging(IMDynamicCardMessaging):
                 channel=str(provider_user_id),
                 blocks=blocks,
             )
-        except SlackClientError:
-            return MessageSendingError("Slack card acceptance could not be confirmed.")
-        return _accepted_message(response)
+        except SlackClientError as error:
+            failure = MessageSendingError("Slack card acceptance could not be confirmed.")
+            _log_api_failure("send_card", failure.reason, error=error)
+            return failure
+        return _accepted_message(response, operation="send_card")
 
     @override
     def replace_with_static(
@@ -869,7 +921,7 @@ class _SlackDynamicCardMessaging(IMDynamicCardMessaging):
                 blocks=blocks,
             )
         except SlackApiError as error:
-            error_code = _slack_error_code(error)
+            error_code = _slack_error_code(error.response)
             if error_code in self._STALE_MESSAGE_ERROR_CODES:
                 return ReplacementError(
                     ReplacementErrorKind.STALE_REFERENCE,
@@ -1230,11 +1282,12 @@ def _optional_non_empty_string(value: JsonValue) -> str | None:
     return value
 
 
-def _accepted_message(
-    response: SlackResponse,
-) -> MessageSendingResult:
-    if response.get("ok") is not True:
-        return MessageSendingError("Slack message acceptance could not be confirmed.")
+def _accepted_message(response: SlackResponse, *, operation: str) -> MessageSendingResult:
+    """Decode an accepted message locator or log the missing acceptance evidence."""
+    if not isinstance(response.data, Mapping) or response.get("ok") is not True:
+        failure = MessageSendingError("Slack message acceptance could not be confirmed.")
+        _log_api_failure(operation, failure.reason, response=response)
+        return failure
     channel_id = response.get("channel")
     message_ts = response.get("ts")
     if (
@@ -1243,7 +1296,9 @@ def _accepted_message(
         or not isinstance(message_ts, str)
         or _SlackLocatorPayload._TIMESTAMP_PATTERN.fullmatch(message_ts) is None
     ):
-        return MessageSendingError("Slack returned no exact message reference.")
+        failure = MessageSendingError("Slack returned no exact message reference.")
+        _log_api_failure(operation, failure.reason, response=response)
+        return failure
     return MessageAccepted(
         MessageLocator(
             _SlackLocatorPayload(
@@ -1330,8 +1385,9 @@ def _provider_tenant_id(body: Mapping[str, JsonValue]) -> str | None:
     return None
 
 
-def _slack_error_code(error: SlackApiError) -> str | None:
-    error_code = error.response.get("error")
+def _slack_error_code(response: SlackResponse) -> str | None:
+    """Get the response's error field when the SDK supplies a JSON object."""
+    error_code = response.get("error") if isinstance(response.data, Mapping) else None
     return error_code if isinstance(error_code, str) else None
 
 
@@ -1360,7 +1416,7 @@ def _slack_credential_failure(
     reason: str,
 ) -> CredentialTestFailure:
     http_status = _SlackHTTPResponseMetadata.model_validate(error.response).status_code
-    error_code = _slack_error_code(error)
+    error_code = _slack_error_code(error.response)
     kind = CredentialTestFailureKind.UNKNOWN
     if error_code in authentication_error_codes:
         kind = CredentialTestFailureKind.AUTHENTICATION_REJECTED

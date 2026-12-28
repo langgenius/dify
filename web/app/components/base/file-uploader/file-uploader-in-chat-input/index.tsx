@@ -1,6 +1,5 @@
 import type { FileUpload } from '@/app/components/base/features/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransferMethod } from '@/types/app'
 import FileFromLinkOrLocal from '../file-from-link-or-local'
@@ -11,15 +10,15 @@ type FileUploaderInChatInputProps = {
 }
 const FileUploaderInChatInput = ({ fileConfig, readonly }: FileUploaderInChatInputProps) => {
   const { t } = useTranslation(['common'])
-  const renderTrigger = useCallback(() => {
+  const renderTrigger = () => {
     return (
       <button
         type="button"
         aria-label={t(($) => $['fileUploader.uploadFromComputer'], { ns: 'common' })}
         className={cn(
-          'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg p-1.5 text-text-tertiary',
+          'inline-flex size-8 shrink-0 items-center justify-center rounded-lg p-1.5 text-text-tertiary',
           'hover:bg-state-base-hover hover:text-text-secondary',
-          'focus-visible:ring-inset',
+          'focus-visible:-outline-offset-2',
           'data-popup-open:bg-state-base-hover',
           'disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent disabled:hover:text-text-disabled',
         )}
@@ -28,7 +27,7 @@ const FileUploaderInChatInput = ({ fileConfig, readonly }: FileUploaderInChatInp
         <span className="i-ri-attachment-line size-5" aria-hidden="true" />
       </button>
     )
-  }, [readonly, t])
+  }
 
   return (
     <span className="inline-flex size-8 shrink-0 items-center justify-center">
@@ -50,4 +49,4 @@ const FileUploaderInChatInput = ({ fileConfig, readonly }: FileUploaderInChatInp
   )
 }
 
-export default memo(FileUploaderInChatInput)
+export default FileUploaderInChatInput

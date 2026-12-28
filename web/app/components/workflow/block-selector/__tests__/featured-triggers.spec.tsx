@@ -1,27 +1,28 @@
 import type { TriggerWithProvider } from '../types'
 import type { Plugin } from '@/app/components/plugins/types'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PluginCategoryEnum, SupportedCreationMethods } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { marketplaceLinks } from '@/features/marketplace/links'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { BlockEnum } from '../../types'
 import FeaturedTriggers from '../featured-triggers'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/app/components/workflow/block-selector/marketplace-plugin/action', () => ({
   default: () => <button type="button" aria-label="common.operation.more" />,
 }))
 
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
-  default: () => <div data-testid="install-from-marketplace" />,
+  default: ({ open = true }: { open?: boolean }) =>
+    !open ? null : <div data-testid="install-from-marketplace" />,
 }))
 
-vi.mock(
-  '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission',
-  () => ({
-    default: () => ({ canInstallPlugin: true, currentDifyVersion: '1.0.0' }),
-  }),
-)
+vi.mock('@/app/components/plugins/plugin-access', () => ({
+  usePluginAccess: () => ({ canInstall: true }),
+}))
 
 vi.mock('@/env', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/env')>()
@@ -127,7 +128,9 @@ describe('FeaturedTriggers', () => {
       expect(trigger).toHaveAttribute('aria-expanded', 'false')
 
       expect(
-        screen.queryByRole('link', { name: 'workflow.tabs.noFeaturedTriggers' }),
+        screen.queryByRole('link', {
+          name: 'workflow.tabs.noFeaturedTriggers common.operation.opensInNewTab',
+        }),
       ).not.toBeInTheDocument()
       expect(globalThis.localStorage.getItem('workflow_triggers_featured_collapsed')).toBe('true')
       unmount()
@@ -210,7 +213,9 @@ describe('FeaturedTriggers', () => {
       )
 
       expect(
-        screen.getByRole('link', { name: 'workflow.tabs.noFeaturedTriggers' }),
+        screen.getByRole('link', {
+          name: 'workflow.tabs.noFeaturedTriggers common.operation.opensInNewTab',
+        }),
       ).toHaveAttribute('href', 'https://marketplace.test/plugins/trigger')
     })
 
