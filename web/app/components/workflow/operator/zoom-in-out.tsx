@@ -1,20 +1,21 @@
-import type { FC } from 'react'
 import {
-  DropdownMenu,
-  DropdownMenuItem,
-  DropdownMenuPopup,
-  DropdownMenuPortal,
-  DropdownMenuPositioner,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { Fragment, memo } from 'react'
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuPortal,
+  MenuPositioner,
+  MenuSeparator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { useAtomValue } from 'jotai'
+import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useReactFlow, useViewport } from 'reactflow'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useReactFlow, useStore } from 'reactflow'
+import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor-resource/state'
 import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowReadOnly } from '../hooks/use-workflow'
+import { handleWorkflowMenuKeyDown } from '../shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from '../shortcuts/shortcut-kbd'
 import TipPopup from './tip-popup'
 
@@ -42,7 +43,7 @@ type ZoomInOutProps = {
   isCommentMode?: boolean
 }
 
-const ZoomInOut: FC<ZoomInOutProps> = ({
+const ZoomInOut = ({
   showMiniMap = true,
   onToggleMiniMap,
   showUserCursors = true,
@@ -50,16 +51,14 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
   showUserComments = true,
   onToggleUserComments,
   isCommentMode = false,
-}) => {
-  const { t } = useTranslation()
+}: ZoomInOutProps) => {
+  const { t } = useTranslation(['workflow'])
+  const [open, setOpen] = useState(false)
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow()
-  const { zoom } = useViewport()
+  const zoom = useStore((state) => state.transform[2])
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { workflowReadOnly, getWorkflowReadOnly } = useWorkflowReadOnly()
-  const { data: isCollaborationEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.enable_collaboration_mode,
-  })
+  const isCollaborationEnabled = useAtomValue(editorCollaborationEnabledAtom)
 
   const zoomOptions = [
     [
@@ -93,38 +92,30 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
           {
             key: ZoomType.toggleUserComments,
             text: t(($) => $['operator.showUserComments'], { ns: 'workflow' }),
+            checked: showUserComments,
           },
           {
             key: ZoomType.toggleUserCursors,
             text: t(($) => $['operator.showUserCursors'], { ns: 'workflow' }),
+            checked: showUserCursors,
           },
           {
             key: ZoomType.toggleMiniMap,
             text: t(($) => $['operator.showMiniMap'], { ns: 'workflow' }),
+            checked: showMiniMap,
           },
         ]
       : [
           {
             key: ZoomType.toggleMiniMap,
             text: t(($) => $['operator.showMiniMap'], { ns: 'workflow' }),
+            checked: showMiniMap,
           },
         ],
   ]
 
   const handleZoom = (type: ZoomType) => {
-    if (workflowReadOnly) return
-
-    if (type === ZoomType.zoomToFit) fitView()
-
-    if (type === ZoomType.zoomTo25) zoomTo(0.25)
-
-    if (type === ZoomType.zoomTo50) zoomTo(0.5)
-
-    if (type === ZoomType.zoomTo75) zoomTo(0.75)
-
-    if (type === ZoomType.zoomTo100) zoomTo(1)
-
-    if (type === ZoomType.zoomTo200) zoomTo(2)
+    if (getWorkflowReadOnly()) return
 
     if (type === ZoomType.toggleUserComments) {
       if (!isCommentMode) onToggleUserComments?.()
@@ -142,7 +133,18 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
       return
     }
 
+    if (type === ZoomType.zoomToFit) fitView()
+    if (type === ZoomType.zoomTo25) zoomTo(0.25)
+    if (type === ZoomType.zoomTo50) zoomTo(0.5)
+    if (type === ZoomType.zoomTo75) zoomTo(0.75)
+    if (type === ZoomType.zoomTo100) zoomTo(1)
+    if (type === ZoomType.zoomTo200) zoomTo(2)
     handleSyncWorkflowDraft()
+  }
+
+  function selectZoom(type: ZoomType) {
+    handleZoom(type)
+    setOpen(false)
   }
 
   return (
@@ -158,12 +160,13 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
             type="button"
             aria-label={t(($) => $['operator.zoomOut'], { ns: 'workflow' })}
             disabled={zoom <= 0.25}
-            className={`flex size-8 items-center justify-center rounded-lg ${zoom <= 0.25 ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-black/5'}`}
+            className={`flex size-8 items-center justify-center rounded-lg ${zoom <= 0.25 ? 'cursor-not-allowed' : 'hover:bg-black/5'}`}
             onClick={(e) => {
               if (zoom <= 0.25) return
 
               e.stopPropagation()
               zoomOut()
+              handleSyncWorkflowDraft()
             }}
           >
             <span
@@ -172,91 +175,90 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
             />
           </button>
         </TipPopup>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            disabled={getWorkflowReadOnly()}
+        <Menu open={open} onOpenChange={setOpen}>
+          <MenuTrigger
+            disabled={workflowReadOnly}
             className="flex h-8 w-8.5 items-center justify-center rounded-lg system-sm-medium text-text-tertiary hover:bg-black/5 hover:text-text-secondary data-popup-open:bg-black/5 data-popup-open:text-text-secondary"
           >
             {Number.parseFloat(`${zoom * 100}`).toFixed(0)}%
-          </DropdownMenuTrigger>
-          <DropdownMenuPortal>
-            <DropdownMenuPositioner placement="top-start" sideOffset={4} alignOffset={-2}>
-              <DropdownMenuPopup>
+          </MenuTrigger>
+          <MenuPortal>
+            <MenuPositioner sideOffset={4} side="top" align="start" alignOffset={-2}>
+              <MenuPopup
+                onKeyDown={(event) => {
+                  if (workflowReadOnly) return
+                  handleWorkflowMenuKeyDown(event, [
+                    ['workflow.zoom-to-fit', () => selectZoom(ZoomType.zoomToFit)],
+                    ['workflow.zoom-to-100', () => selectZoom(ZoomType.zoomTo100)],
+                    ['workflow.zoom-to-50', () => selectZoom(ZoomType.zoomTo50)],
+                  ])
+                }}
+              >
                 <div className="w-48 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-[5px]">
                   {zoomOptions.map((options, groupIndex) => (
                     <Fragment key={options[0]!.key}>
-                      {groupIndex !== 0 && <DropdownMenuSeparator className="my-0" />}
+                      {groupIndex !== 0 && <MenuSeparator className="my-0" />}
                       <div className="p-1">
-                        {options.map((option) => (
-                          <DropdownMenuItem
-                            key={option.key}
-                            className="justify-between px-3 py-1.5 system-md-regular text-text-secondary"
-                            disabled={option.key === ZoomType.toggleUserComments && isCommentMode}
-                            onClick={() => handleZoom(option.key)}
-                          >
-                            <div className="flex items-center gap-2">
-                              {option.key === ZoomType.toggleUserComments && showUserComments && (
-                                <span
-                                  aria-hidden
-                                  className="i-ri-check-line size-4 text-text-accent"
-                                />
-                              )}
-                              {option.key === ZoomType.toggleUserComments && !showUserComments && (
-                                <span aria-hidden className="size-4" />
-                              )}
-                              {option.key === ZoomType.toggleUserCursors && showUserCursors && (
-                                <span
-                                  aria-hidden
-                                  className="i-ri-check-line size-4 text-text-accent"
-                                />
-                              )}
-                              {option.key === ZoomType.toggleUserCursors && !showUserCursors && (
-                                <span aria-hidden className="size-4" />
-                              )}
-                              {option.key === ZoomType.toggleMiniMap && showMiniMap && (
-                                <span
-                                  aria-hidden
-                                  className="i-ri-check-line size-4 text-text-accent"
-                                />
-                              )}
-                              {option.key === ZoomType.toggleMiniMap && !showMiniMap && (
-                                <span aria-hidden className="size-4" />
-                              )}
-                              {option.key === ZoomType.zoomToFit && (
-                                <span
-                                  aria-hidden
-                                  className="i-ri-fullscreen-line size-4 text-text-tertiary"
-                                />
-                              )}
-                              {option.key !== ZoomType.toggleUserComments &&
-                                option.key !== ZoomType.toggleUserCursors &&
-                                option.key !== ZoomType.toggleMiniMap &&
-                                option.key !== ZoomType.zoomToFit && (
+                        {options.map((option) =>
+                          'checked' in option ? (
+                            <MenuCheckboxItem
+                              key={option.key}
+                              className="gap-2 px-3 py-1.5 system-md-regular text-text-secondary"
+                              checked={option.checked}
+                              disabled={option.key === ZoomType.toggleUserComments && isCommentMode}
+                              closeOnClick
+                              onCheckedChange={() => selectZoom(option.key)}
+                            >
+                              <span
+                                aria-hidden
+                                className={
+                                  option.checked
+                                    ? 'i-ri-check-line size-4 text-text-accent'
+                                    : 'size-4'
+                                }
+                              />
+                              <span>{option.text}</span>
+                            </MenuCheckboxItem>
+                          ) : (
+                            <MenuItem
+                              key={option.key}
+                              className="justify-between px-3 py-1.5 system-md-regular text-text-secondary"
+                              onClick={() => selectZoom(option.key)}
+                            >
+                              <div className="flex items-center gap-2">
+                                {option.key === ZoomType.zoomToFit && (
+                                  <span
+                                    aria-hidden
+                                    className="i-ri-fullscreen-line size-4 text-text-tertiary"
+                                  />
+                                )}
+                                {option.key !== ZoomType.zoomToFit && (
                                   <span aria-hidden className="size-4" />
                                 )}
-                              <span>{option.text}</span>
-                            </div>
-                            <div className="flex items-center space-x-0.5">
-                              {option.key === ZoomType.zoomToFit && (
-                                <ShortcutKbd shortcut="workflow.zoom-to-fit" />
-                              )}
-                              {option.key === ZoomType.zoomTo50 && (
-                                <ShortcutKbd shortcut="workflow.zoom-to-50" />
-                              )}
-                              {option.key === ZoomType.zoomTo100 && (
-                                <ShortcutKbd shortcut="workflow.zoom-to-100" />
-                              )}
-                            </div>
-                          </DropdownMenuItem>
-                        ))}
+                                <span>{option.text}</span>
+                              </div>
+                              <div className="flex items-center space-x-0.5">
+                                {option.key === ZoomType.zoomToFit && (
+                                  <ShortcutKbd shortcut="workflow.zoom-to-fit" />
+                                )}
+                                {option.key === ZoomType.zoomTo50 && (
+                                  <ShortcutKbd shortcut="workflow.zoom-to-50" />
+                                )}
+                                {option.key === ZoomType.zoomTo100 && (
+                                  <ShortcutKbd shortcut="workflow.zoom-to-100" />
+                                )}
+                              </div>
+                            </MenuItem>
+                          ),
+                        )}
                       </div>
                     </Fragment>
                   ))}
                 </div>
-              </DropdownMenuPopup>
-            </DropdownMenuPositioner>
-          </DropdownMenuPortal>
-        </DropdownMenu>
+              </MenuPopup>
+            </MenuPositioner>
+          </MenuPortal>
+        </Menu>
         <TipPopup
           title={t(($) => $['operator.zoomIn'], { ns: 'workflow' })}
           shortcut="workflow.zoom-in"
@@ -265,12 +267,13 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
             type="button"
             aria-label={t(($) => $['operator.zoomIn'], { ns: 'workflow' })}
             disabled={zoom >= 2}
-            className={`flex size-8 items-center justify-center rounded-lg ${zoom >= 2 ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-black/5'}`}
+            className={`flex size-8 items-center justify-center rounded-lg ${zoom >= 2 ? 'cursor-not-allowed' : 'hover:bg-black/5'}`}
             onClick={(e) => {
               if (zoom >= 2) return
 
               e.stopPropagation()
               zoomIn()
+              handleSyncWorkflowDraft()
             }}
           >
             <span
@@ -284,4 +287,4 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
   )
 }
 
-export default memo(ZoomInOut)
+export default ZoomInOut

@@ -1,9 +1,8 @@
 import type { LabelProps } from '../label'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback } from 'react'
 import FileTypeItem from '@/app/components/workflow/nodes/_base/components/file-type-item'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { useFieldContext } from '../..'
+import { useFieldContext } from '../../form-context'
 import Label from '../label'
 
 type FieldValue = {
@@ -20,29 +19,23 @@ type FileTypesFieldProps = {
 const FileTypesField = ({ label, labelOptions, className }: FileTypesFieldProps) => {
   const field = useFieldContext<FieldValue>()
 
-  const handleSupportFileTypeChange = useCallback(
-    (type: SupportUploadFileTypes) => {
-      const current = field.state.value.allowedFileTypes
-      const nextAllowFileTypes = current.includes(type)
-        ? current.filter((v) => v !== type)
-        : [...current, type]
-      field.handleChange({
-        ...field.state.value,
-        allowedFileTypes: nextAllowFileTypes,
-      })
-    },
-    [field],
-  )
+  const handleSupportFileTypeChange = (type: SupportUploadFileTypes) => {
+    const current = field.state.value.allowedFileTypes
+    const nextAllowFileTypes = current.includes(type)
+      ? current.filter((v) => v !== type)
+      : [...current, type]
+    field.handleChange({
+      ...field.state.value,
+      allowedFileTypes: nextAllowFileTypes,
+    })
+  }
 
-  const handleCustomFileTypesChange = useCallback(
-    (customFileTypes: string[]) => {
-      field.handleChange({
-        ...field.state.value,
-        allowedFileExtensions: customFileTypes,
-      })
-    },
-    [field],
-  )
+  const handleCustomFileTypesChange = (customFileTypes: string[]) => {
+    field.handleChange({
+      ...field.state.value,
+      allowedFileExtensions: customFileTypes,
+    })
+  }
 
   return (
     <div className={cn('flex flex-col gap-y-0.5', className)}>
@@ -57,10 +50,10 @@ const FileTypesField = ({ label, labelOptions, className }: FileTypesFieldProps)
           key={type}
           type={
             type as
-              | SupportUploadFileTypes.image
-              | SupportUploadFileTypes.document
-              | SupportUploadFileTypes.audio
-              | SupportUploadFileTypes.video
+              | typeof SupportUploadFileTypes.image
+              | typeof SupportUploadFileTypes.document
+              | typeof SupportUploadFileTypes.audio
+              | typeof SupportUploadFileTypes.video
           }
           selected={field.state.value.allowedFileTypes.includes(type)}
           onToggle={handleSupportFileTypeChange}

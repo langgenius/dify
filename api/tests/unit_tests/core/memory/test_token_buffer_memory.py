@@ -1,6 +1,8 @@
 """Comprehensive SQLite-backed tests for token-buffer memory."""
 
-from collections.abc import Iterator
+import json
+import re
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -11,19 +13,30 @@ import pytest
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session
 
-import models.model as model_module
+from core.app.file_access import FileAccessControllerProtocol
 from core.memory import token_buffer_memory as memory_module
 from core.memory.token_buffer_memory import TokenBufferMemory
-from graphon.file import FileTransferMethod, FileType
+from core.model_manager import ModelInstance
+from enums.creator import CreatorUserRole
+from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities import (
     AssistantPromptMessage,
     ImagePromptMessageContent,
-    PromptMessageRole,
+    PromptMessage,
+    SystemPromptMessage,
     TextPromptMessageContent,
     UserPromptMessage,
 )
-from models.base import TypeBase
-from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo
+from models.agent import (
+    AgentConfigDraft,
+    AgentConfigDraftType,
+    AgentConfigSnapshot,
+    AgentConfigVersionKind,
+    AgentDebugConversation,
+    AgentWorkspaceBinding,
+)
+from models.agent_config_entities import AgentSoulConfig
+from models.enums import ConversationFromSource, MessageFileBelongsTo
 from models.model import App, AppMode, Conversation, Message, MessageFile
 from models.workflow import (
     Workflow,
@@ -32,6 +45,7 @@ from models.workflow import (
     WorkflowRunTriggeredFrom,
     WorkflowType,
 )
+from tests.helpers.unit.core.model_fixtures import make_model_instance
 
 # ---------------------------------------------------------------------------
 # Helpers / shared fixtures
@@ -44,27 +58,39 @@ class Database:
 
     engine: Engine
     session: Session
-    statements: list[tuple[str, object]]
+    statements: list[tuple[str, Sequence[object] | Mapping[str, object]]]
+
+
+@dataclass(frozen=True)
+class SessionBinding:
+    """Expose the test session through the factory the memory module calls."""
+
+    sqlite_session: Session
+
+    def session(self) -> Session:
+        return self.sqlite_session
 
 
 @pytest.fixture
-def database(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Database]:
-    TypeBase.metadata.create_all(
-        sqlite_engine,
-        tables=[App.__table__, Conversation.__table__, Message.__table__, MessageFile.__table__, Workflow.__table__],
-    )
-    statements: list[tuple[str, object]] = []
+def database(sqlite_engine: Engine, sqlite_session: Session) -> Iterator[Database]:
+    statements: list[tuple[str, Sequence[object] | Mapping[str, object]]] = []
 
-    def record_statement(_connection, _cursor, statement, parameters, _context, _executemany) -> None:
+    def record_statement(
+        statement: str, parameters: Sequence[object] | Mapping[str, object], **_kwargs: object
+    ) -> None:
         statements.append((statement, parameters))
 
-    event.listen(sqlite_engine, "before_cursor_execute", record_statement)
-    with Session(sqlite_engine, expire_on_commit=False) as session:
-        database = Database(engine=sqlite_engine, session=session, statements=statements)
-        monkeypatch.setattr(memory_module, "db", database)
-        monkeypatch.setattr(model_module, "db", database)
-        yield database
-    event.remove(sqlite_engine, "before_cursor_execute", record_statement)
+    event.listen(sqlite_engine, "before_cursor_execute", record_statement, named=True)
+    try:
+        yield Database(engine=sqlite_engine, session=sqlite_session, statements=statements)
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", record_statement)
+
+
+@pytest.fixture
+def bind_wrapper_session(database: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Supply the real test session only for the wrapper that obtains it from Flask-SQLAlchemy."""
+    monkeypatch.setattr(memory_module, "db", SessionBinding(sqlite_session=database.session))
 
 
 def _make_app(*, app_id: str | None = None, mode: AppMode = AppMode.CHAT) -> App:
@@ -107,39 +133,33 @@ def _make_model_instance() -> MagicMock:
     return mi
 
 
-def _make_message(answer: str = "hello", answer_tokens: int = 5) -> Message:
-    return Message(
-        id=str(uuid4()),
-        app_id=str(uuid4()),
-        conversation_id=str(uuid4()),
-        _inputs={},
-        query="user query",
-        message={},
-        message_unit_price=Decimal(0),
-        answer=answer,
-        answer_tokens=answer_tokens,
-        answer_unit_price=Decimal(0),
-        currency="USD",
-        from_source=ConversationFromSource.API,
-        workflow_run_id=str(uuid4()),
-        created_at=datetime.now(UTC).replace(tzinfo=None),
-    )
+def _count_tokens_by_content(model_instance: ModelInstance, tokens: Mapping[str, int], *, default: int) -> None:
+    """Make the token count of a prompt list follow from the text of its messages."""
+
+    def count(prompt_messages: Sequence[PromptMessage]) -> int:
+        return sum(tokens.get(message.get_text_content(), default) for message in prompt_messages)
+
+    assert isinstance(model_instance, MagicMock)
+    model_instance.get_llm_num_tokens.side_effect = count
 
 
-def _make_message_file() -> MessageFile:
-    return MessageFile(
-        message_id=str(uuid4()),
-        type=FileType.IMAGE,
-        transfer_method=FileTransferMethod.REMOTE_URL,
-        created_by_role=CreatorUserRole.ACCOUNT,
-        created_by=str(uuid4()),
-        belongs_to=MessageFileBelongsTo.USER,
-        url="https://example.com/image.png",
-    )
+def _persist_turns(database: Database, conversation_id: str, turns: int) -> None:
+    """Store a thread of turns q1/a1, q2/a2 and so on, oldest first."""
+    base_time = datetime.now(UTC).replace(tzinfo=None)
+    parent_message_id: str | None = None
+    for turn in range(1, turns + 1):
+        parent_message_id = _persist_message(
+            database,
+            conversation_id,
+            query=f"q{turn}",
+            answer=f"a{turn}",
+            created_at=base_time + timedelta(seconds=turn),
+            parent_message_id=parent_message_id,
+        ).id
 
 
 def _make_workflow_run(*, workflow_id: str | None = None) -> WorkflowRun:
-    return WorkflowRun(
+    workflow_run = WorkflowRun(
         tenant_id=str(uuid4()),
         app_id=str(uuid4()),
         workflow_id=workflow_id or str(uuid4()),
@@ -152,6 +172,8 @@ def _make_workflow_run(*, workflow_id: str | None = None) -> WorkflowRun:
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by=str(uuid4()),
     )
+    workflow_run.id = str(uuid4())
+    return workflow_run
 
 
 def _persist_message(
@@ -163,6 +185,7 @@ def _persist_message(
     answer_tokens: int = 5,
     created_at: datetime | None = None,
     workflow_run_id: str | None = None,
+    parent_message_id: str | None = None,
 ) -> Message:
     message = Message(
         id=str(uuid4()),
@@ -171,6 +194,7 @@ def _persist_message(
         _inputs={},
         query=query,
         message={},
+        parent_message_id=parent_message_id,
         message_unit_price=Decimal(0),
         answer=answer,
         answer_tokens=answer_tokens,
@@ -178,8 +202,8 @@ def _persist_message(
         currency="USD",
         from_source=ConversationFromSource.API,
         workflow_run_id=workflow_run_id,
-        created_at=created_at or datetime.now(UTC).replace(tzinfo=None),
     )
+    message.created_at = created_at or datetime.now(UTC).replace(tzinfo=None)
     database.session.add(message)
     database.session.commit()
     return message
@@ -213,7 +237,7 @@ def _persist_workflow(database: Database, *, workflow_id: str) -> Workflow:
         type=WorkflowType.CHAT,
         version="1",
         graph="{}",
-        features="{}",
+        _features="{}",
         created_by="account-1",
     )
     database.session.add(workflow)
@@ -221,429 +245,39 @@ def _persist_workflow(database: Database, *, workflow_id: str) -> Workflow:
     return workflow
 
 
-# ===========================================================================
-# Tests for __init__ and workflow_run_repo property
-# ===========================================================================
-
-
-class TestInit:
-    def test_init_stores_conversation_and_model_instance(self):
-        conv = _make_conversation()
-        mi = _make_model_instance()
-        mem = TokenBufferMemory(conversation=conv, model_instance=mi)
-        assert mem.conversation is conv
-        assert mem.model_instance is mi
-        assert mem._workflow_run_repo is None
-
-    def test_workflow_run_repo_is_created_lazily(self, database: Database):
-        conv = _make_conversation()
-        mi = _make_model_instance()
-        mem = TokenBufferMemory(conversation=conv, model_instance=mi)
-
-        mock_repo = MagicMock()
-        with patch(
-            "core.memory.token_buffer_memory.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
-            return_value=mock_repo,
-        ) as repository_factory:
-            repo = mem.workflow_run_repo
-            assert repo is mock_repo
-            assert mem._workflow_run_repo is mock_repo
-
-        session_factory = repository_factory.call_args.args[0]
-        with session_factory() as session:
-            assert isinstance(session, Session)
-            assert session.get_bind() is database.engine
-
-    def test_workflow_run_repo_cached_after_first_access(self):
-        conv = _make_conversation()
-        mi = _make_model_instance()
-        mem = TokenBufferMemory(conversation=conv, model_instance=mi)
-
-        existing_repo = MagicMock()
-        mem._workflow_run_repo = existing_repo
-
-        with patch(
-            "core.memory.token_buffer_memory.DifyAPIRepositoryFactory.create_api_workflow_run_repository"
-        ) as mock_factory:
-            repo = mem.workflow_run_repo
-            mock_factory.assert_not_called()
-            assert repo is existing_repo
-
-
-# ===========================================================================
-# Tests for _build_prompt_message_with_files
-# ===========================================================================
-
-
-class TestBuildPromptMessageWithFiles:
-    """Tests for the private _build_prompt_message_with_files method."""
-
-    # ------------------------------------------------------------------
-    # Mode: CHAT / AGENT_CHAT / COMPLETION (simple branch)
-    # ------------------------------------------------------------------
-
-    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
-    def test_chat_mode_no_files_user_message(self, mode):
-        """When file_extra_config is falsy or app_record is None → plain UserPromptMessage."""
-        conv = _make_conversation(mode)
-        mi = _make_model_instance()
-        mem = TokenBufferMemory(conversation=conv, model_instance=mi)
-
-        with patch(
-            "core.memory.token_buffer_memory.FileUploadConfigManager.convert",
-            return_value=None,  # falsy → file_objs = []
-        ):
-            result = mem._build_prompt_message_with_files(
-                message_files=[],
-                text_content="hello",
-                message=_make_message(),
-                app_record=_make_app(),
-                is_user_message=True,
-            )
-
-        assert isinstance(result, UserPromptMessage)
-        assert result.content == "hello"
-
-    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
-    def test_chat_mode_no_files_assistant_message(self, mode):
-        """Plain AssistantPromptMessage when no files and is_user_message=False."""
-        conv = _make_conversation(mode)
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-
-        with patch(
-            "core.memory.token_buffer_memory.FileUploadConfigManager.convert",
-            return_value=None,
-        ):
-            result = mem._build_prompt_message_with_files(
-                message_files=[],
-                text_content="ai reply",
-                message=_make_message(),
-                app_record=None,
-                is_user_message=False,
-            )
-
-        assert isinstance(result, AssistantPromptMessage)
-        assert result.content == "ai reply"
-
-    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
-    def test_chat_mode_with_files_user_message(self, mode):
-        """When files are present, returns UserPromptMessage with list content."""
-        conv = _make_conversation(mode)
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-
-        mock_file_extra_config = MagicMock()
-        mock_file_extra_config.image_config = None  # no detail override
-
-        mock_file_obj = MagicMock()
-        # Must be a real entity so Pydantic's tagged union discriminator can validate it
-        real_image_content = ImagePromptMessageContent(
-            url="http://example.com/img.png", format="png", mime_type="image/png"
-        )
-
-        message_file = _make_message_file()
-        app_record = _make_app()
-
-        with (
-            patch(
-                "core.memory.token_buffer_memory.FileUploadConfigManager.convert",
-                return_value=mock_file_extra_config,
-            ),
-            patch(
-                "core.memory.token_buffer_memory.file_factory.build_from_message_file",
-                return_value=mock_file_obj,
-            ),
-            patch(
-                "core.memory.token_buffer_memory.file_manager.to_prompt_message_content",
-                return_value=real_image_content,
-            ),
-        ):
-            result = mem._build_prompt_message_with_files(
-                message_files=[message_file],
-                text_content="user text",
-                message=_make_message(),
-                app_record=app_record,
-                is_user_message=True,
-            )
-
-        assert isinstance(result, UserPromptMessage)
-        assert isinstance(result.content, list)
-        # Last element should be TextPromptMessageContent
-        assert isinstance(result.content[-1], TextPromptMessageContent)
-        assert result.content[-1].data == "user text"
-
-    def test_replay_does_not_pass_config_to_file_factory(self):
-        """Replay contract: history files were validated on upload, so this
-        path must not forward a FileUploadConfig. The factory's signature
-        no longer accepts ``config``; this test guards against a future
-        regression that re-introduces it."""
-        conv = _make_conversation(AppMode.CHAT)
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-
-        mock_file_extra_config = MagicMock()
-        mock_file_extra_config.image_config = None
-
-        real_image_content = ImagePromptMessageContent(
-            url="http://example.com/img.png", format="png", mime_type="image/png"
-        )
-        app_record = _make_app()
-
-        with (
-            patch(
-                "core.memory.token_buffer_memory.FileUploadConfigManager.convert",
-                return_value=mock_file_extra_config,
-            ),
-            patch(
-                "core.memory.token_buffer_memory.file_factory.build_from_message_file",
-                return_value=MagicMock(),
-            ) as mock_build,
-            patch(
-                "core.memory.token_buffer_memory.file_manager.to_prompt_message_content",
-                return_value=real_image_content,
-            ),
-        ):
-            mem._build_prompt_message_with_files(
-                message_files=[_make_message_file()],
-                text_content="user text",
-                message=_make_message(),
-                app_record=app_record,
-                is_user_message=True,
-            )
-
-        mock_build.assert_called_once()
-        assert "config" not in mock_build.call_args.kwargs
-
-    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
-    def test_chat_mode_with_files_assistant_message(self, mode):
-        """When files are present, returns AssistantPromptMessage with list content."""
-        conv = _make_conversation(mode)
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-
-        mock_file_extra_config = MagicMock()
-        mock_file_extra_config.image_config = None
-
-        mock_file_obj = MagicMock()
-        real_image_content = ImagePromptMessageContent(
-            url="http://example.com/img.png", format="png", mime_type="image/png"
-        )
-        app_record = _make_app()
-
-        with (
-            patch(
-                "core.memory.token_buffer_memory.FileUploadConfigManager.convert",
-                return_value=mock_file_extra_config,
-            ),
-            patch(
-                "core.memory.token_buffer_memory.file_factory.build_from_message_file",
-                return_value=mock_file_obj,
-            ),
-            patch(
-                "core.memory.token_buffer_memory.file_manager.to_prompt_message_content",
-                return_value=real_image_content,
-            ),
-        ):
-            result = mem._build_prompt_message_with_files(
-                message_files=[_make_message_file()],
-                text_content="ai text",
-                message=_make_message(),
-                app_record=app_record,
-                is_user_message=False,
-            )
-
-        assert isinstance(result, AssistantPromptMessage)
-        assert isinstance(result.content, list)
-
-    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
-    def test_chat_mode_with_files_image_detail_overridden(self, mode):
-        """When image_config.detail is set, detail is taken from config."""
-        conv = _make_conversation(mode)
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-
-        mock_image_config = MagicMock()
-        mock_image_config.detail = ImagePromptMessageContent.DETAIL.LOW
-
-        mock_file_extra_config = MagicMock()
-        mock_file_extra_config.image_config = mock_image_config
-
-        app_record = _make_app()
-
-        real_image_content = ImagePromptMessageContent(
-            url="http://example.com/img.png", format="png", mime_type="image/png"
-        )
-
-        with (
-            patch(
-                "core.memory.token_buffer_memory.FileUploadConfigManager.convert",
-                return_value=mock_file_extra_config,
-            ),
-            patch(
-                "core.memory.token_buffer_memory.file_factory.build_from_message_file",
-                return_value=MagicMock(),
-            ),
-            patch(
-                "core.memory.token_buffer_memory.file_manager.to_prompt_message_content",
-                return_value=real_image_content,
-            ) as mock_to_prompt,
-        ):
-            mem._build_prompt_message_with_files(
-                message_files=[_make_message_file()],
-                text_content="user text",
-                message=_make_message(),
-                app_record=app_record,
-                is_user_message=True,
-            )
-            # Ensure the LOW detail was passed through
-            mock_to_prompt.assert_called_once_with(
-                mock_to_prompt.call_args[0][0], image_detail_config=ImagePromptMessageContent.DETAIL.LOW
-            )
-
-    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
-    def test_chat_mode_app_record_none_returns_empty_file_objs(self, mode):
-        """app_record=None path → file_objs stays empty → plain messages."""
-        conv = _make_conversation(mode)
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-
-        mock_file_extra_config = MagicMock()
-
-        with patch(
-            "core.memory.token_buffer_memory.FileUploadConfigManager.convert",
-            return_value=mock_file_extra_config,
-        ):
-            result = mem._build_prompt_message_with_files(
-                message_files=[_make_message_file()],
-                text_content="hello",
-                message=_make_message(),
-                app_record=None,  # <-- forces the else branch → file_objs = []
-                is_user_message=True,
-            )
-
-        assert isinstance(result, UserPromptMessage)
-        assert result.content == "hello"
-
-    # ------------------------------------------------------------------
-    # Mode: ADVANCED_CHAT / WORKFLOW
-    # ------------------------------------------------------------------
-
-    @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def test_workflow_mode_no_app_raises(self, mode, database: Database):
-        """Raises ValueError when conversation.app is falsy."""
-        conv = _make_conversation(mode)
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-
-        with pytest.raises(ValueError, match="App not found for conversation"):
-            mem._build_prompt_message_with_files(
-                message_files=[],
-                text_content="text",
-                message=_make_message(),
-                app_record=_make_app(),
-                is_user_message=True,
-            )
-
-    @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def test_workflow_mode_no_workflow_run_id_raises(self, mode, database: Database):
-        """Raises ValueError when message.workflow_run_id is falsy."""
-        conv = _persist_conversation(database, mode)
-
-        message = _make_message()
-        message.workflow_run_id = None  # force missing
-
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-
-        with pytest.raises(ValueError, match="Workflow run ID not found"):
-            mem._build_prompt_message_with_files(
-                message_files=[],
-                text_content="text",
-                message=message,
-                app_record=_make_app(),
-                is_user_message=True,
-            )
-
-    @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def test_workflow_mode_workflow_run_not_found_raises(self, mode, database: Database):
-        """Raises ValueError when workflow_run_repo returns None."""
-        conv = _persist_conversation(database, mode)
-
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-        mem._workflow_run_repo = MagicMock()
-        mem._workflow_run_repo.get_workflow_run_by_id.return_value = None
-
-        with pytest.raises(ValueError, match="Workflow run not found"):
-            mem._build_prompt_message_with_files(
-                message_files=[],
-                text_content="text",
-                message=_make_message(),
-                app_record=_make_app(),
-                is_user_message=True,
-            )
-
-    @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def test_workflow_mode_workflow_not_found_raises(self, mode, database: Database):
-        """Raises ValueError when Workflow lookup returns None."""
-        conv = _persist_conversation(database, mode)
-        workflow_run = _make_workflow_run()
-
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-        mem._workflow_run_repo = MagicMock()
-        mem._workflow_run_repo.get_workflow_run_by_id.return_value = workflow_run
-
-        with pytest.raises(ValueError, match="Workflow not found"):
-            mem._build_prompt_message_with_files(
-                message_files=[],
-                text_content="text",
-                message=_make_message(),
-                app_record=_make_app(),
-                is_user_message=True,
-            )
-
-    @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def test_workflow_mode_success_no_files_user(self, mode, database: Database):
-        """Happy path: workflow mode, no message files → plain UserPromptMessage."""
-        conv = _persist_conversation(database, mode)
-        workflow_run = _make_workflow_run()
-        workflow = _persist_workflow(database, workflow_id=workflow_run.workflow_id)
-
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-        mem._workflow_run_repo = MagicMock()
-        mem._workflow_run_repo.get_workflow_run_by_id.return_value = workflow_run
-
-        with patch(
-            "core.memory.token_buffer_memory.FileUploadConfigManager.convert",
-            return_value=None,
-        ):
-            result = mem._build_prompt_message_with_files(
-                message_files=[],
-                text_content="wf text",
-                message=_make_message(),
-                app_record=_make_app(),
-                is_user_message=True,
-            )
-
-        assert isinstance(result, UserPromptMessage)
-        assert result.content == "wf text"
-        assert database.session.get(Workflow, workflow.id) is workflow
-
-    # ------------------------------------------------------------------
-    # Invalid mode
-    # ------------------------------------------------------------------
-
-    def test_invalid_mode_raises_assertion(self):
-        """Any unknown AppMode raises AssertionError."""
-        conv = _make_conversation()
-        conv.mode = "unknown_mode"  # not in any set
-        mem = TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
-
-        with pytest.raises(AssertionError, match="Invalid app mode"):
-            mem._build_prompt_message_with_files(
-                message_files=[],
-                text_content="text",
-                message=_make_message(),
-                app_record=_make_app(),
-                is_user_message=True,
-            )
+def _enable_file_uploads(
+    database: Database, conversation: Conversation, *, enabled: bool = True, detail: str = "high"
+) -> None:
+    conversation.override_model_configs = json.dumps(
+        {
+            "model": {"provider": "test", "name": "test", "completion_params": {}},
+            "file_upload": {
+                "enabled": enabled,
+                "allowed_file_types": ["image"],
+                "allowed_file_upload_methods": ["remote_url", "local_file", "tool_file"],
+                "image": {"detail": detail},
+            },
+        }
+    )
+    database.session.commit()
 
 
 # ===========================================================================
 # Tests for get_history_prompt_messages
 # ===========================================================================
+
+
+@pytest.mark.parametrize(("tenant_id", "end_user_id"), [("tenant", None), (None, "end-user")])
+def test_memory_rejects_incomplete_original_web_identity(tenant_id: str | None, end_user_id: str | None) -> None:
+    model_instance = make_model_instance(provider="test-provider", model="test-model")
+
+    with pytest.raises(ValueError, match="both tenant_id and end_user_id"):
+        TokenBufferMemory(
+            conversation=Conversation(),
+            model_instance=model_instance,
+            tenant_id=tenant_id,
+            end_user_id=end_user_id,
+        )
 
 
 class TestGetHistoryPromptMessages:
@@ -653,9 +287,49 @@ class TestGetHistoryPromptMessages:
         conv = _persist_conversation(database, mode)
         return TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
 
+    @pytest.mark.usefixtures("bind_wrapper_session")
     def test_returns_empty_when_no_messages(self, database: Database) -> None:
         assert self._make_memory(database).get_history_prompt_messages() == []
 
+    @pytest.mark.usefixtures("bind_wrapper_session")
+    def test_missing_app_preserves_text_history(self, database: Database) -> None:
+        conversation = _make_conversation()
+        mem = TokenBufferMemory(conversation=conversation, model_instance=_make_model_instance())
+        message = _persist_message(database, conversation.id, query="My query", answer="My answer")
+        _persist_message_file(database, message, belongs_to=MessageFileBelongsTo.USER)
+
+        with patch.object(memory_module.file_factory, "build_from_mapping") as build_file:
+            result = mem.get_history_prompt_messages()
+
+        assert [prompt.content for prompt in result] == ["My query", "My answer"]
+        build_file.assert_not_called()
+
+    @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+    @pytest.mark.usefixtures("bind_wrapper_session")
+    def test_workflow_history_uses_callers_uncommitted_app(self, database: Database, mode: AppMode) -> None:
+        mem = self._make_memory(database, mode)
+        workflow_run = _make_workflow_run()
+        workflow = _persist_workflow(database, workflow_id=workflow_run.workflow_id)
+        message = _persist_message(database, mem.conversation.id, workflow_run_id=workflow_run.id)
+        _persist_message_file(database, message, belongs_to=MessageFileBelongsTo.USER)
+        app = database.session.get(App, mem.conversation.app_id)
+        assert app is not None
+        app.tenant_id = str(uuid4())
+        repository = MagicMock()
+        repository.get_workflow_run_by_id.return_value = workflow_run
+
+        with patch.object(
+            memory_module.WorkflowRepositoryFactory, "create_api_workflow_run_repository", return_value=repository
+        ):
+            result = mem.get_history_prompt_messages()
+
+        assert [prompt.content for prompt in result] == ["user query", "hello"]
+        repository.get_workflow_run_by_id.assert_called_once_with(
+            tenant_id=app.tenant_id, app_id=app.id, run_id=message.workflow_run_id
+        )
+        assert database.session.get(Workflow, workflow.id) is workflow
+
+    @pytest.mark.usefixtures("bind_wrapper_session")
     def test_skips_newest_message_without_answer(self, database: Database) -> None:
         mem = self._make_memory(database)
         message = _persist_message(database, mem.conversation.id, answer="", answer_tokens=0)
@@ -663,6 +337,7 @@ class TestGetHistoryPromptMessages:
         assert mem.get_history_prompt_messages() == []
         assert database.session.get(Message, message.id) is message
 
+    @pytest.mark.usefixtures("bind_wrapper_session")
     def test_message_with_answer_returns_user_and_assistant_prompts(self, database: Database) -> None:
         mem = self._make_memory(database)
         _persist_message(database, mem.conversation.id, query="My query", answer="My answer", answer_tokens=10)
@@ -680,14 +355,20 @@ class TestGetHistoryPromptMessages:
         _persist_message(database, mem.conversation.id, answer="visible")
         _persist_message(database, "other-conversation", answer="hidden")
 
-        result = mem.get_history_prompt_messages()
+        history = mem.load_history(
+            conversation=mem.conversation,
+            app_record=mem.conversation.app(session=database.session),
+            session=database.session,
+            message_limit=None,
+        )
 
-        assert [prompt.content for prompt in result] == ["user query", "visible"]
+        assert [prompt.text for prompt in history.prompts] == ["user query", "visible"]
 
     @pytest.mark.parametrize(
         ("message_limit", "expected_limit"),
         [(None, 500), (9999, 500), (10, 10), (0, 500)],
     )
+    @pytest.mark.usefixtures("bind_wrapper_session")
     def test_message_limit_is_applied_to_executable_query(
         self,
         database: Database,
@@ -722,20 +403,21 @@ class TestGetHistoryPromptMessages:
         mem = self._make_memory(database)
         message = _persist_message(database, mem.conversation.id)
         message_file = _persist_message_file(database, message, belongs_to=belongs_to)
-        built_prompt = (
-            UserPromptMessage(content="built user")
-            if is_user_message
-            else AssistantPromptMessage(content="built assistant")
+        _enable_file_uploads(database, mem.conversation)
+        app = database.session.get(App, mem.conversation.app_id)
+        assert app is not None
+
+        history = TokenBufferMemory.load_history(
+            conversation=mem.conversation, app_record=app, session=database.session, message_limit=None
         )
 
-        with patch.object(mem, "_build_prompt_message_with_files", return_value=built_prompt) as build_prompt:
-            result = mem.get_history_prompt_messages()
+        file_prompt = history.prompts[0 if is_user_message else 1]
+        other_prompt = history.prompts[1 if is_user_message else 0]
+        assert [reference.id for reference in file_prompt.files] == [message_file.id]
+        assert file_prompt.is_user_message is is_user_message
+        assert other_prompt.files == ()
 
-        build_prompt.assert_called_once()
-        assert build_prompt.call_args.kwargs["message_files"] == [message_file]
-        assert build_prompt.call_args.kwargs["is_user_message"] is is_user_message
-        assert built_prompt in result
-
+    @pytest.mark.usefixtures("bind_wrapper_session")
     def test_message_files_are_batch_loaded_with_constant_query_count(self, database: Database) -> None:
         mem = self._make_memory(database)
         base_time = datetime.now(UTC).replace(tzinfo=None)
@@ -759,28 +441,76 @@ class TestGetHistoryPromptMessages:
         assert sum("FROM apps" in sql for sql in selects) == 1
         assert len(result) == 10
 
+    def test_history_query_skips_saved_prompt_column(self, database: Database) -> None:
+        """Message.message stores each turn's full prompt, so history must neither select nor lazy-load it."""
+        mem = self._make_memory(database)
+        base_time = datetime.now(UTC).replace(tzinfo=None)
+        parent_message_id: str | None = None
+        for index in range(3):
+            parent_message_id = _persist_message(
+                database,
+                mem.conversation.id,
+                query=f"query-{index}",
+                answer=f"answer-{index}",
+                created_at=base_time + timedelta(seconds=index),
+                parent_message_id=parent_message_id,
+            ).id
+        # Reload rows from the database instead of reusing fully loaded instances from the identity map.
+        database.session.expunge_all()
+        before = len(database.statements)
+
+        history = mem.load_history(
+            conversation=mem.conversation,
+            app_record=mem.conversation.app(session=database.session),
+            session=database.session,
+            message_limit=None,
+        )
+        result = history.get_prompt_messages(model_instance=mem.model_instance, max_token_limit=2000)
+
+        message_selects = [sql for sql, _ in database.statements[before:] if "FROM messages" in sql]
+        assert len(message_selects) == 1
+        assert re.search(r"\bmessages\.message\b", message_selects[0]) is None
+        assert [prompt.content for prompt in result] == [
+            "query-0",
+            "answer-0",
+            "query-1",
+            "answer-1",
+            "query-2",
+            "answer-2",
+        ]
+
     @pytest.mark.parametrize(
-        ("token_values", "max_token_limit", "expected_length"),
+        ("tokens", "max_token_limit", "expected_contents"),
         [
-            ([3000, 1500], 2000, 1),
-            ([99999, 99999], 1, 1),
-            ([50], 2000, 2),
+            pytest.param({"q1": 1500, "a1": 1500}, 2000, ["a1"], id="one-turn-drops-oldest-prompt"),
+            pytest.param({"q1": 99999, "a1": 99999}, 1, ["a1"], id="one-turn-keeps-newest-prompt-over-limit"),
+            pytest.param({"q1": 25, "a1": 25}, 2000, ["q1", "a1"], id="one-turn-under-limit"),
+            pytest.param(
+                {"q1": 1500, "a1": 500, "q2": 500, "a2": 500}, 2000, ["a1", "q2", "a2"], id="drops-oldest-prompt"
+            ),
+            pytest.param(
+                {"q1": 300, "a1": 400, "q2": 400, "a2": 400}, 1000, ["q2", "a2"], id="drops-until-under-limit"
+            ),
+            pytest.param(
+                {"q1": 99999, "a1": 99999, "q2": 99999, "a2": 99999}, 1, ["a2"], id="keeps-newest-prompt-over-limit"
+            ),
+            pytest.param({"q1": 10, "a1": 10, "q2": 15, "a2": 15}, 2000, ["q1", "a1", "q2", "a2"], id="under-limit"),
+            pytest.param(
+                {"q1": 500, "a1": 500, "q2": 500, "a2": 500}, 2000, ["q1", "a1", "q2", "a2"], id="exactly-at-limit"
+            ),
         ],
     )
+    @pytest.mark.usefixtures("bind_wrapper_session")
     def test_token_pruning_uses_persisted_history(
-        self,
-        database: Database,
-        token_values: list[int],
-        max_token_limit: int,
-        expected_length: int,
+        self, database: Database, tokens: dict[str, int], max_token_limit: int, expected_contents: list[str]
     ) -> None:
         mem = self._make_memory(database)
-        mem.model_instance.get_llm_num_tokens.side_effect = token_values
-        _persist_message(database, mem.conversation.id)
+        _count_tokens_by_content(mem.model_instance, tokens, default=0)
+        _persist_turns(database, mem.conversation.id, turns=len(tokens) // 2)
 
         result = mem.get_history_prompt_messages(max_token_limit=max_token_limit)
 
-        assert len(result) == expected_length
+        assert [prompt.content for prompt in result] == expected_contents
 
 
 # ===========================================================================
@@ -795,124 +525,367 @@ class TestGetHistoryPromptText:
         conv = _make_conversation()
         return TokenBufferMemory(conversation=conv, model_instance=_make_model_instance())
 
-    def test_empty_messages_returns_empty_string(self):
-        mem = self._make_memory()
-        with patch.object(mem, "get_history_prompt_messages", return_value=[]):
-            result = mem.get_history_prompt_text()
-        assert result == ""
-
-    def test_user_and_assistant_messages_formatted(self):
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(content="Hello"),
-            AssistantPromptMessage(content="World"),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text(human_prefix="H", ai_prefix="A")
-        assert result == "H: Hello\nA: World"
-
-    def test_custom_prefixes_applied(self):
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(content="Hi"),
-            AssistantPromptMessage(content="Bye"),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text(human_prefix="Human", ai_prefix="Bot")
-        assert "Human: Hi" in result
-        assert "Bot: Bye" in result
-
-    def test_list_content_with_text_and_image(self):
-        """List content: TextPromptMessageContent → text; ImagePromptMessageContent → [image]."""
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(
-                content=[
-                    TextPromptMessageContent(data="caption"),
-                    ImagePromptMessageContent(url="http://img", format="png", mime_type="image/png"),
-                ]
+    @pytest.mark.parametrize(
+        ("messages", "expected"),
+        [
+            pytest.param([], "", id="empty"),
+            pytest.param(
+                [
+                    UserPromptMessage(content="Q1"),
+                    AssistantPromptMessage(content="A1"),
+                    UserPromptMessage(content="Q2"),
+                    AssistantPromptMessage(content="A2"),
+                ],
+                "Human: Q1\nAssistant: A1\nHuman: Q2\nAssistant: A2",
+                id="multiple-turns",
             ),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text()
-        assert "caption" in result
-        assert "[image]" in result
-
-    def test_list_content_text_only(self):
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(content=[TextPromptMessageContent(data="just text")]),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text()
-        assert "just text" in result
-
-    def test_list_content_image_only(self):
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(
-                content=[
-                    ImagePromptMessageContent(url="http://img", format="jpg", mime_type="image/jpeg"),
-                ]
+            pytest.param(
+                [
+                    UserPromptMessage(
+                        content=[
+                            TextPromptMessageContent(data="caption"),
+                            ImagePromptMessageContent(url="http://img", format="png", mime_type="image/png"),
+                        ]
+                    )
+                ],
+                "Human: caption\n[image]",
+                id="user-text-and-image",
             ),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text()
-        assert "[image]" in result
-
-    def test_unknown_role_skipped(self):
-        """Messages with a role that is not USER or ASSISTANT are skipped."""
-        mem = self._make_memory()
-
-        # Create a mock message with a SYSTEM role
-        system_msg = MagicMock()
-        system_msg.role = PromptMessageRole.SYSTEM
-        system_msg.content = "system instruction"
-
-        user_msg = UserPromptMessage(content="hi")
-
-        with patch.object(mem, "get_history_prompt_messages", return_value=[system_msg, user_msg]):
-            result = mem.get_history_prompt_text()
-
-        assert "system instruction" not in result
-        assert "Human: hi" in result
-
-    def test_passes_max_token_limit_and_message_limit(self):
-        """Parameters are forwarded to get_history_prompt_messages."""
-        mem = self._make_memory()
-        with patch.object(mem, "get_history_prompt_messages", return_value=[]) as mock_get:
-            mem.get_history_prompt_text(max_token_limit=500, message_limit=10)
-        mock_get.assert_called_once_with(max_token_limit=500, message_limit=10)
-
-    def test_multiple_messages_joined_by_newline(self):
-        mem = self._make_memory()
-        messages = [
-            UserPromptMessage(content="Q1"),
-            AssistantPromptMessage(content="A1"),
-            UserPromptMessage(content="Q2"),
-            AssistantPromptMessage(content="A2"),
-        ]
-        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text()
-        lines = result.split("\n")
-        assert len(lines) == 4
-        assert lines[0] == "Human: Q1"
-        assert lines[1] == "Assistant: A1"
-        assert lines[2] == "Human: Q2"
-        assert lines[3] == "Assistant: A2"
-
-    def test_assistant_list_content_formatted(self):
-        """AssistantPromptMessage with list content is also handled."""
-        mem = self._make_memory()
-        messages = [
-            AssistantPromptMessage(
-                content=[
-                    TextPromptMessageContent(data="response text"),
-                    ImagePromptMessageContent(url="http://img2", format="png", mime_type="image/png"),
-                ]
+            pytest.param(
+                [UserPromptMessage(content=[TextPromptMessageContent(data="just text")])],
+                "Human: just text",
+                id="user-text-list",
             ),
-        ]
+            pytest.param(
+                [
+                    UserPromptMessage(
+                        content=[ImagePromptMessageContent(url="http://img", format="jpg", mime_type="image/jpeg")]
+                    )
+                ],
+                "Human: [image]",
+                id="user-image-only",
+            ),
+            pytest.param(
+                [
+                    AssistantPromptMessage(
+                        content=[
+                            TextPromptMessageContent(data="response text"),
+                            ImagePromptMessageContent(url="http://img2", format="png", mime_type="image/png"),
+                        ]
+                    )
+                ],
+                "Assistant: response text\n[image]",
+                id="assistant-text-and-image",
+            ),
+            pytest.param(
+                [SystemPromptMessage(content="system instruction"), UserPromptMessage(content="hi")],
+                "Human: hi",
+                id="other-roles-skipped",
+            ),
+        ],
+    )
+    def test_history_is_rendered_with_default_prefixes(self, messages: list[PromptMessage], expected: str) -> None:
+        mem = self._make_memory()
         with patch.object(mem, "get_history_prompt_messages", return_value=messages):
-            result = mem.get_history_prompt_text()
-        assert "response text" in result
-        assert "[image]" in result
+            assert mem.get_history_prompt_text() == expected
+
+    def test_custom_prefixes_apply_per_call(self) -> None:
+        mem = self._make_memory()
+        messages = [UserPromptMessage(content="Hello"), AssistantPromptMessage(content="World")]
+        with patch.object(mem, "get_history_prompt_messages", return_value=messages):
+            assert mem.get_history_prompt_text(human_prefix="H", ai_prefix="A") == "H: Hello\nA: World"
+            assert mem.get_history_prompt_text(human_prefix="Human", ai_prefix="Bot") == "Human: Hello\nBot: World"
+
+    @pytest.mark.usefixtures("bind_wrapper_session")
+    def test_limits_select_the_rendered_history(self, database: Database) -> None:
+        mem = TokenBufferMemory(conversation=_persist_conversation(database), model_instance=_make_model_instance())
+        _persist_turns(database, mem.conversation.id, turns=14)
+        # From a2 on, the 25 prompts need exactly 2000 tokens; q2 is the one token over the default limit.
+        _count_tokens_by_content(mem.model_instance, {"q2": 1}, default=80)
+
+        last_turns = "Human: q13\nAssistant: a13\nHuman: q14\nAssistant: a14"
+        assert mem.get_history_prompt_text(message_limit=2) == last_turns
+        assert mem.get_history_prompt_text(max_token_limit=240, message_limit=2) == last_turns.split("\n", 1)[1]
+        assert mem.get_history_prompt_text() == "\n".join(
+            ["Assistant: a2", *(f"Human: q{turn}\nAssistant: a{turn}" for turn in range(3, 15))]
+        )
+
+
+class TestPreparedHistory:
+    @pytest.mark.parametrize("enabled", [True, False])
+    @pytest.mark.parametrize("debug", [True, False])
+    def test_agent_attachments_use_conversation_soul(self, database: Database, enabled: bool, debug: bool) -> None:
+        """Persisted Agent settings govern both attachment roles, independently of legacy settings."""
+        conversation = _persist_conversation(database, AppMode.AGENT)
+        _enable_file_uploads(database, conversation, enabled=not enabled)
+        app = database.session.get(App, conversation.app_id)
+        assert app is not None
+        agent_id, account_id = str(uuid4()), str(uuid4())
+        snapshot = AgentConfigSnapshot(
+            tenant_id=app.tenant_id,
+            agent_id=agent_id,
+            version=1,
+            config_snapshot=AgentSoulConfig.model_validate(
+                {"app_features": {"file_upload": {"enabled": not enabled if debug else enabled}}}
+            ),
+        )
+        binding = AgentWorkspaceBinding(
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            workspace_id=str(uuid4()),
+            backend_binding_ref="memory-test",
+            agent_id=agent_id,
+            agent_config_version_id=snapshot.id,
+            agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+        )
+        conversation.agent_workspace_binding_id = binding.id
+        database.session.add_all([snapshot, binding])
+        if debug:
+            conversation.from_source = ConversationFromSource.CONSOLE
+            conversation.from_account_id = account_id
+            database.session.add_all(
+                [
+                    AgentConfigDraft(
+                        tenant_id=app.tenant_id,
+                        agent_id=agent_id,
+                        account_id=account_id,
+                        draft_type=AgentConfigDraftType.DEBUG_BUILD,
+                        config_snapshot=AgentSoulConfig.model_validate(
+                            {"app_features": {"file_upload": {"enabled": enabled}}}
+                        ),
+                    ),
+                    AgentDebugConversation(
+                        tenant_id=app.tenant_id,
+                        app_id=app.id,
+                        agent_id=agent_id,
+                        account_id=account_id,
+                        conversation_id=conversation.id,
+                        draft_type=AgentConfigDraftType.DEBUG_BUILD,
+                    ),
+                ]
+            )
+        database.session.commit()
+        message = _persist_message(database, conversation.id)
+        user_file = _persist_message_file(database, message, belongs_to=MessageFileBelongsTo.USER)
+        assistant_file = _persist_message_file(database, message, belongs_to=MessageFileBelongsTo.ASSISTANT)
+        expected_ids = [(user_file.id,), (assistant_file.id,)] if enabled else [(), ()]
+
+        history = TokenBufferMemory.load_history(
+            conversation=conversation, app_record=app, session=database.session, message_limit=3
+        )
+        database.session.close()
+
+        assert [prompt.text for prompt in history.prompts] == ["user query", "hello"]
+        assert [tuple(file.id for file in prompt.files) for prompt in history.prompts] == expected_ids
+        assert all(prompt.image_detail == ImagePromptMessageContent.DETAIL.HIGH for prompt in history.prompts)
+
+    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
+    @pytest.mark.parametrize("detail", ["low", "high"])
+    def test_load_detaches_history_before_attachment_and_token_io(
+        self, database: Database, mode: AppMode, detail: str
+    ) -> None:
+        conversation = _persist_conversation(database, mode)
+        _enable_file_uploads(database, conversation, detail=detail)
+        message = _persist_message(database, conversation.id, query="question", answer="answer")
+        message_file = _persist_message_file(database, message, belongs_to=MessageFileBelongsTo.USER)
+        app = database.session.get(App, conversation.app_id)
+        assert app is not None
+        file_id, tenant_id = message_file.id, app.tenant_id
+        model = _make_model_instance()
+
+        with (
+            patch.object(memory_module.file_factory, "build_from_mapping") as build_file,
+            patch.object(memory_module.file_manager, "to_prompt_message_content") as to_prompt,
+        ):
+            history = TokenBufferMemory.load_history(
+                conversation=conversation, app_record=app, session=database.session, message_limit=3
+            )
+            build_file.assert_not_called()
+            to_prompt.assert_not_called()
+            model.get_llm_num_tokens.assert_not_called()
+            message.query = "later query"
+            message_file.url = "https://example.com/later.png"
+            database.session.close()
+            statement_count = len(database.statements)
+
+            def restore_file(
+                *, mapping: Mapping[str, object], tenant_id: str, access_controller: FileAccessControllerProtocol
+            ) -> File:
+                assert not database.session.in_transaction()
+                assert mapping["id"] == file_id
+                assert mapping["url"] == "https://example.com/image.png"
+                assert tenant_id
+                assert access_controller is memory_module._file_access_controller
+                return File(
+                    filename="image.png",
+                    file_type=FileType.IMAGE,
+                    transfer_method=FileTransferMethod.REMOTE_URL,
+                    remote_url="https://example.com/image.png",
+                    mime_type="image/png",
+                    extension=".png",
+                    size=42,
+                )
+
+            def render_file(
+                file: File, *, image_detail_config: ImagePromptMessageContent.DETAIL
+            ) -> ImagePromptMessageContent:
+                assert not database.session.in_transaction()
+                assert image_detail_config == detail
+                assert file.remote_url is not None
+                return ImagePromptMessageContent(url=file.remote_url, format="png", mime_type="image/png")
+
+            def count_tokens(prompts: Sequence[PromptMessage]) -> int:
+                assert prompts
+                assert not database.session.in_transaction()
+                return 100
+
+            build_file.side_effect = restore_file
+            to_prompt.side_effect = render_file
+            model.get_llm_num_tokens.side_effect = count_tokens
+            text = history.get_prompt_text(model_instance=model, max_token_limit=3000)
+
+        assert text == "Human: [image]\nquestion\nAssistant: answer"
+        assert build_file.call_args.kwargs["tenant_id"] == tenant_id
+        assert "config" not in build_file.call_args.kwargs
+        assert len(database.statements) == statement_count
+
+    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
+    def test_disabled_file_uploads_keep_history_text(self, database: Database, mode: AppMode) -> None:
+        conversation = _persist_conversation(database, mode)
+        _enable_file_uploads(database, conversation, enabled=False)
+        message = _persist_message(database, conversation.id)
+        _persist_message_file(database, message, belongs_to=MessageFileBelongsTo.USER)
+        app = database.session.get(App, conversation.app_id)
+        history = TokenBufferMemory.load_history(
+            conversation=conversation, app_record=app, session=database.session, message_limit=None
+        )
+        database.session.close()
+
+        with patch.object(memory_module.file_factory, "build_from_mapping") as build_file:
+            text = history.get_prompt_text(model_instance=_make_model_instance(), max_token_limit=3000)
+
+        build_file.assert_not_called()
+        assert text == "Human: user query\nAssistant: hello"
+
+    @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+    def test_workflow_attachment_uses_message_run_configuration(self, database: Database, mode: AppMode) -> None:
+        conversation = _persist_conversation(database, mode)
+        workflow_run = _make_workflow_run()
+        workflow = _persist_workflow(database, workflow_id=workflow_run.workflow_id)
+        workflow.features = json.dumps({"file_upload": {"enabled": True}})
+        message = _persist_message(database, conversation.id, workflow_run_id=workflow_run.id)
+        _persist_message_file(database, message, belongs_to=MessageFileBelongsTo.ASSISTANT)
+        app = database.session.get(App, conversation.app_id)
+        assert app is not None
+        repository = MagicMock()
+        repository.get_workflow_run_by_id.return_value = workflow_run
+
+        history = TokenBufferMemory.load_history(
+            conversation=conversation,
+            app_record=app,
+            session=database.session,
+            message_limit=3,
+            workflow_run_repo=repository,
+        )
+
+        repository.get_workflow_run_by_id.assert_called_once_with(
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            run_id=workflow_run.id,
+        )
+        assert history.prompts[0].files == ()
+        assert len(history.prompts[1].files) == 1
+        assert history.prompts[1].image_detail == ImagePromptMessageContent.DETAIL.HIGH
+
+    @pytest.mark.parametrize(
+        ("missing", "error"),
+        [
+            ("app", "App not found for conversation"),
+            ("run_id", "Workflow run ID not found"),
+            ("run", "Workflow run not found"),
+            ("workflow", "Workflow not found"),
+        ],
+    )
+    def test_workflow_attachment_missing_context_preserves_error(
+        self, database: Database, missing: str, error: str
+    ) -> None:
+        conversation = _persist_conversation(database, AppMode.ADVANCED_CHAT)
+        workflow_run = _make_workflow_run()
+        message = _persist_message(
+            database, conversation.id, workflow_run_id=None if missing == "run_id" else workflow_run.id
+        )
+        _persist_message_file(database, message, belongs_to=MessageFileBelongsTo.USER)
+        app = None if missing == "app" else database.session.get(App, conversation.app_id)
+        repository = MagicMock()
+        repository.get_workflow_run_by_id.return_value = None if missing == "run" else workflow_run
+
+        with pytest.raises(ValueError, match=error):
+            TokenBufferMemory.load_history(
+                conversation=conversation,
+                app_record=app,
+                session=database.session,
+                message_limit=3,
+                workflow_run_repo=repository,
+            )
+
+    def test_history_preserves_branch_order_and_skips_unfinished_leaf(self, database: Database) -> None:
+        conversation = _persist_conversation(database)
+        base = datetime.now(UTC).replace(tzinfo=None)
+        parent = _persist_message(database, conversation.id, query="parent", created_at=base)
+        sibling = _persist_message(database, conversation.id, query="sibling", created_at=base + timedelta(seconds=1))
+        sibling.parent_message_id = parent.id
+        child = _persist_message(database, conversation.id, query="child", created_at=base + timedelta(seconds=2))
+        child.parent_message_id = parent.id
+        leaf = _persist_message(
+            database,
+            conversation.id,
+            query="unfinished",
+            answer="",
+            answer_tokens=0,
+            created_at=base + timedelta(seconds=3),
+        )
+        leaf.parent_message_id = child.id
+        database.session.commit()
+        app = database.session.get(App, conversation.app_id)
+        history = TokenBufferMemory.load_history(
+            conversation=conversation,
+            app_record=app,
+            session=database.session,
+            message_limit=4,
+        )
+        database.session.close()
+
+        assert history.get_prompt_text(model_instance=_make_model_instance(), max_token_limit=3000) == (
+            "Human: parent\nAssistant: hello\nHuman: child\nAssistant: hello"
+        )
+
+    def test_configured_workflow_repository_is_reused_for_history(self, database: Database) -> None:
+        conversation = _persist_conversation(database, AppMode.ADVANCED_CHAT)
+        workflow_run = _make_workflow_run()
+        workflow = _persist_workflow(database, workflow_id=workflow_run.workflow_id)
+        workflow.features = json.dumps({"file_upload": {"enabled": True}})
+        parent = _persist_message(database, conversation.id, workflow_run_id=workflow_run.id)
+        child = _persist_message(
+            database,
+            conversation.id,
+            workflow_run_id=workflow_run.id,
+            created_at=parent.created_at + timedelta(seconds=1),
+        )
+        child.parent_message_id = parent.id
+        for message in (parent, child):
+            _persist_message_file(database, message, belongs_to=MessageFileBelongsTo.USER)
+        app = database.session.get(App, conversation.app_id)
+        repository = MagicMock()
+        repository.get_workflow_run_by_id.return_value = workflow_run
+
+        with patch.object(
+            memory_module.WorkflowRepositoryFactory, "create_api_workflow_run_repository", return_value=repository
+        ) as create_repository:
+            history = TokenBufferMemory.load_history(
+                conversation=conversation, app_record=app, session=database.session, message_limit=3
+            )
+
+        create_repository.assert_called_once()
+        assert repository.get_workflow_run_by_id.call_count == 2
+        assert len(history.prompts) == 4
+        assert [len(prompt.files) for prompt in history.prompts] == [1, 0, 1, 0]

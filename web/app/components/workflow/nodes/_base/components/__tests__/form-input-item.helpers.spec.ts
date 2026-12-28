@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type {
   CredentialFormSchema,
   FormOption,
@@ -12,7 +14,6 @@ import {
   getCheckboxListValue,
   getFilterVar,
   getFormInputState,
-  getNumberInputValue,
   getSelectedLabels,
   getTargetVarType,
   getVarKindType,
@@ -28,20 +29,15 @@ const createSchema = (
       options?: FormOption[]
     }
   > = {},
-) =>
-  ({
-    label: { en_US: 'Field', zh_Hans: '字段' },
-    name: 'field',
-    required: false,
-    show_on: [],
-    type: FormTypeEnum.textInput,
-    variable: 'field',
-    ...overrides,
-  }) as CredentialFormSchema & {
-    _type?: FormTypeEnum
-    multiple?: boolean
-    options?: FormOption[]
-  }
+) => ({
+  label: { en_US: 'Field', zh_Hans: '字段' },
+  name: 'field',
+  required: false,
+  show_on: [],
+  type: FormTypeEnum.textInput,
+  variable: 'field',
+  ...overrides,
+})
 
 const createOption = (value: string, overrides: Partial<FormOption> = {}): FormOption => ({
   label: { en_US: value, zh_Hans: value },
@@ -157,12 +153,40 @@ describe('form-input-item helpers', () => {
       },
     }
 
+    expect(
+      filterVisibleOptions(options, { mode: { type: VarKindType.constant, value: 'basic' } }),
+    ).toEqual([options[0]])
     const visibleOptions = filterVisibleOptions(options, values)
-    expect(visibleOptions).toHaveLength(2)
     expect(mapSelectItems(visibleOptions, 'en_US')).toEqual([
       { name: 'always', value: 'always' },
       { name: 'premium', value: 'premium' },
     ])
+  })
+
+  it('should hide option-level show_on targets when sibling uses variable reference', () => {
+    const options = [
+      createOption('tier-x', {
+        show_on: [{ variable: 'mode', value: 'pro' }],
+      }),
+    ]
+    const values = {
+      mode: { type: VarKindType.variable, value: ['node', 'x'] },
+    }
+
+    expect(filterVisibleOptions(options, values)).toHaveLength(0)
+  })
+
+  it('should treat boolean true as matching show_on string true', () => {
+    const options = [
+      createOption('beta', {
+        show_on: [{ variable: 'flag', value: 'true' }],
+      }),
+    ]
+    const values = {
+      flag: { type: VarKindType.constant, value: true },
+    }
+
+    expect(filterVisibleOptions(options, values)).toHaveLength(1)
   })
 
   it('should compute selected labels and checkbox state from visible options', () => {
@@ -178,11 +202,7 @@ describe('form-input-item helpers', () => {
     expect(getCheckboxListValue(['alpha', 'missing'], ['beta'], options)).toEqual(['alpha'])
   })
 
-  it('should normalize number and variable selector values', () => {
-    expect(getNumberInputValue(Number.NaN)).toBe('')
-    expect(getNumberInputValue(2)).toBe(2)
-    expect(getNumberInputValue('3')).toBe('3')
-    expect(getNumberInputValue(undefined)).toBe('')
+  it('should normalize variable selector values', () => {
     expect(normalizeVariableSelectorValue([])).toEqual([])
     expect(normalizeVariableSelectorValue(['node', 'answer'])).toEqual(['node', 'answer'])
     expect(normalizeVariableSelectorValue('')).toBe('')

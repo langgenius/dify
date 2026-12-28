@@ -17,7 +17,8 @@ from core.app.entities.app_invoke_entities import (
     get_credit_usage_app_type,
     get_credit_usage_created_by,
 )
-from core.entities.provider_entities import ProviderQuotaType, QuotaUnit, SystemConfiguration
+from core.entities.provider_entities import QuotaUnit, SystemConfiguration
+from enums.provider import ProviderQuotaType
 from events.message_event import message_was_created
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client, redis_fallback
@@ -142,7 +143,7 @@ def handle(sender: Message, **kwargs):
         "created_by": get_credit_usage_created_by(app_mode),
     }
     credit_deduction_context: _CreditDeductionContext = {
-        "request_id": str(message.id) if message.id else None,
+        "request_id": message.id or None,
         "metadata": credit_deduction_metadata,
     }
     agent_gateway_metered = (
@@ -238,22 +239,13 @@ def _deduct_credit_pool_quota_capped(
     """Apply post-generation credit accounting without failing message persistence on quota exhaustion."""
     from services.credit_pool_service import CreditPoolService
 
-    if request_id is None and metadata is None:
-        deducted_credits = CreditPoolService.deduct_credits_capped(
-            tenant_id=tenant_id,
-            credits_required=credits_required,
-            pool_type=pool_type,
-            session=db.session(),
-        )
-    else:
-        deducted_credits = CreditPoolService.deduct_credits_capped(
-            tenant_id=tenant_id,
-            credits_required=credits_required,
-            pool_type=pool_type,
-            request_id=request_id,
-            metadata=metadata,
-            session=db.session(),
-        )
+    deducted_credits = CreditPoolService.deduct_credits_capped(
+        tenant_id=tenant_id,
+        credits_required=credits_required,
+        pool_type=pool_type,
+        request_id=request_id,
+        metadata=metadata,
+    )
     if deducted_credits < credits_required:
         logger.warning(
             "Credit pool exhausted during message-created accounting, "

@@ -1,21 +1,23 @@
 import type { ExecutedAction as ExecutedActionType } from './type'
-import { memo } from 'react'
-import { Trans } from 'react-i18next'
-import Divider from '@/app/components/base/divider'
+import { Separator } from '@langgenius/dify-ui/separator'
+import { Trans, useTranslation } from 'react-i18next'
 
 type ExecutedActionProps = {
   executedAction: ExecutedActionType
 }
 
 const ExecutedAction = ({ executedAction }: ExecutedActionProps) => {
+  const { t } = useTranslation(['workflowHumanInput'])
+
   return (
     <div className="flex flex-col gap-y-1 py-1" data-testid="executed-action">
-      <Divider className="mt-1 mb-2 w-7.5" />
+      <Separator className="mt-1 mb-2 h-[0.5px] w-7.5" />
       <div className="flex items-center gap-x-1 system-xs-regular text-text-tertiary">
         <div className="i-custom-vender-workflow-trigger-all size-3.5 shrink-0" />
         <Trans
+          t={t}
           i18nKey={($) => $['nodes.humanInput.userActions.triggered']}
-          ns="workflow"
+          ns="workflowHumanInput"
           components={{ strong: <span className="system-xs-medium text-text-secondary"></span> }}
           values={{ actionName: executedAction.id }}
         />
@@ -24,4 +26,4 @@ const ExecutedAction = ({ executedAction }: ExecutedActionProps) => {
   )
 }
 
-export default memo(ExecutedAction)
+export default ExecutedAction

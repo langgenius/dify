@@ -1,25 +1,23 @@
-'use client'
-import type { FC } from 'react'
 import type { Plugin, PluginDeclaration, PluginManifestInMarket } from '../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import Badge, { BadgeState } from '@/app/components/base/badge/index'
+import { Link } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
-import Link from '@/next/link'
 import Card from '../../card'
 import { PluginCategoryEnum } from '../../types'
 import { pluginManifestInMarketToPluginProps, pluginManifestToCardPluginProps } from '../utils'
 
-type Props = Readonly<{
+type Props = {
   payload?: Plugin | PluginDeclaration | PluginManifestInMarket | null
   isMarketPayload?: boolean
   isFailed: boolean
   errMsg?: string | null
   installContextCategory?: PluginCategoryEnum
   onCancel: () => void
-}>
+}
 
 type CategoryTarget = {
   labelKey:
@@ -59,21 +57,23 @@ const categoryTargetMap: Partial<Record<PluginCategoryEnum, CategoryTarget>> = {
   },
 }
 
-const Installed: FC<Props> = ({
+const Installed = ({
   payload,
   isMarketPayload,
   isFailed,
   errMsg,
   installContextCategory,
   onCancel,
-}) => {
-  const { t } = useTranslation('plugin')
+}: Props) => {
+  const { t } = useTranslation(['plugin', 'common', 'navigation'])
   const installedCategory = payload?.category
   const categoryTarget =
     !isFailed && installContextCategory && installedCategory !== installContextCategory
       ? categoryTargetMap[installedCategory as PluginCategoryEnum]
       : undefined
-  const categoryName = categoryTarget ? t(($) => $[categoryTarget.labelKey], { ns: 'common' }) : ''
+  const categoryName = categoryTarget
+    ? t(($) => $[categoryTarget.labelKey], { ns: 'navigation' })
+    : ''
 
   const handleClose = () => {
     onCancel()
@@ -119,7 +119,7 @@ const Installed: FC<Props> = ({
               installed={!isFailed}
               installFailed={isFailed}
               titleLeft={
-                <Badge className="mx-1" size="s" state={BadgeState.Default}>
+                <Badge className="mx-1">
                   {(payload as PluginDeclaration).version ||
                     (payload as PluginManifestInMarket).latest_version}
                 </Badge>
@@ -133,7 +133,7 @@ const Installed: FC<Props> = ({
       <div className="flex shrink-0 items-center justify-end gap-2 self-stretch p-6 pt-5">
         {categoryTarget ? (
           <Link
-            href={categoryTarget.path}
+            to={categoryTarget.path}
             className={cn(buttonVariants({ variant: 'primary' }), 'min-w-18')}
             onClick={handleClose}
           >
@@ -151,4 +151,4 @@ const Installed: FC<Props> = ({
     </>
   )
 }
-export default React.memo(Installed)
+export default memo(Installed)

@@ -1,3 +1,5 @@
+import type { JsonObject } from './common'
+
 export type AnnotationCreateRequest = {
   question: string
   answer: string
@@ -16,4 +18,3 @@ export type AnnotationListOptions = {
 }
 
 export type AnnotationResponse = JsonObject
-import type { JsonObject } from './common'

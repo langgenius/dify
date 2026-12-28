@@ -1,42 +1,61 @@
-'use client'
-
-import type { FC } from 'react'
-import type { DocumentDisplayStatus, FileItem, FullDocumentDetail } from '@/models/datasets'
-import type { SegmentImportStatus } from '@/types/dataset'
+import type {
+  DocumentDetailResponse,
+  SegmentBatchImportStatusResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
+import type { FileItem } from '@/models/datasets'
+import {
+  AlertDialog,
+  AlertDialogCancelButton,
+  AlertDialogConfirmButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import {
+  ScrollArea,
+  ScrollAreaContent,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from '@langgenius/dify-ui/scroll-area'
+import { Separator } from '@langgenius/dify-ui/separator'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { useQueryStates } from 'nuqs'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Divider from '@/app/components/base/divider'
-import FloatRightContainer from '@/app/components/base/float-right-container'
-import Loading from '@/app/components/base/loading'
+import { useNavigate } from 'react-router'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import Metadata from '@/app/components/datasets/metadata/metadata-document'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
+import { toast } from '@/app/notifications'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom } from '@/context/permission-state'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { ChunkingMode, DisplayStatusList } from '@/models/datasets'
-import { useRouter, useSearchParams } from '@/next/navigation'
-import {
-  useDocumentDetail,
-  useDocumentMetadata,
-  useInvalidDocumentList,
-} from '@/service/knowledge/use-document'
-import {
-  useCheckSegmentBatchImportProgress,
-  useChildSegmentListKey,
-  useSegmentBatchImport,
-  useSegmentListKey,
-} from '@/service/knowledge/use-segment'
-import { useInvalid } from '@/service/use-base'
-import { segmentImportStatus } from '@/types/dataset'
+import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { isSegmentImportStatus, segmentImportStatus } from '@/types/dataset'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import Operations from '../components/operations'
+import { RenameDocumentForm } from '../components/rename-document-form'
+import { documentListParsers, serializeDocumentListQuery } from '../route-query'
 import StatusItem from '../status-item'
 import BatchModal from './batch-modal'
 import Completed from './completed'
@@ -54,81 +73,89 @@ const NON_TERMINAL_DISPLAY_STATUSES = new Set<(typeof DisplayStatusList)[number]
   DisplayStatusList.filter((s) => s === 'queuing' || s === 'indexing' || s === 'paused'),
 )
 
-const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  const { t } = useTranslation()
-
-  const media = useBreakpoints()
-  const isMobile = media === MediaType.mobile
-
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const embeddingAvailable = !!dataset?.embedding_available
-  const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset?.maintainer,
-        workspacePermissionKeys,
-      }),
-    [dataset?.maintainer, dataset?.permission_keys, currentUserId, workspacePermissionKeys],
+const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const deletion = useMutation(
+    consoleQuery.datasets.byDatasetId.documents.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
+  const navigate = useNavigate()
+  const [listQuery] = useQueryStates(documentListParsers)
+  const { t } = useTranslation(['common', 'datasetDocuments', 'navigation'])
+  const describeRequestError = useRequestErrorDescriber()
+
+  const isBelowSm = useMediaQuery('(width < 40rem)', {})
+
+  const { dataset } = useDatasetDetailContext()
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const embeddingAvailable = !!dataset?.embedding_available
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
   const canEditDocument = datasetACLCapabilities.canEdit
-  const [showMetadata, setShowMetadata] = useState(!isMobile)
+  const [isMetadataPanelOpen, setIsMetadataPanelOpen] = useState(true)
+  const [isMetadataDrawerOpen, setIsMetadataDrawerOpen] = useState(false)
+  const showMetadata = isBelowSm ? isMetadataDrawerOpen : isMetadataPanelOpen
+  const setShowMetadata = isBelowSm ? setIsMetadataDrawerOpen : setIsMetadataPanelOpen
   const [newSegmentModalVisible, setNewSegmentModalVisible] = useState(false)
   const [batchModalVisible, setBatchModalVisible] = useState(false)
-  const [importStatus, setImportStatus] = useState<SegmentImportStatus>()
+  const [importJob, setImportJob] = useState<SegmentBatchImportStatusResponse>()
+  const importStatus =
+    importJob && isSegmentImportStatus(importJob.job_status) ? importJob.job_status : undefined
   const showNewSegmentModal = () => setNewSegmentModalVisible(true)
   const showBatchModal = () => setBatchModalVisible(true)
   const hideBatchModal = () => setBatchModalVisible(false)
-  const resetImportStatus = () => setImportStatus(undefined)
+  const resetImportStatus = () => setImportJob(undefined)
 
-  const { mutateAsync: checkSegmentBatchImportProgress } = useCheckSegmentBatchImportProgress()
+  const pollTimeout = useTimeout()
+  const refreshSegmentsTimeout = useTimeout()
+  const { mutateAsync: checkSegmentBatchImportProgress } = useMutation(
+    consoleQuery.datasets.batchImportStatus.byJobId.get.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
   const checkProcess = async (jobID: string) => {
     await checkSegmentBatchImportProgress(
-      { jobID },
+      { params: { job_id: jobID } },
       {
         onSuccess: (res) => {
-          setImportStatus(res.job_status)
-          if (
-            res.job_status === segmentImportStatus.waiting ||
-            res.job_status === segmentImportStatus.processing
-          )
-            setTimeout(() => checkProcess(res.job_id), 2500)
-          if (res.job_status === segmentImportStatus.error)
+          const status = isSegmentImportStatus(res.job_status) ? res.job_status : undefined
+          setImportJob(res)
+          if (status === segmentImportStatus.waiting || status === segmentImportStatus.processing) {
+            pollTimeout.start(2500, () => {
+              void checkProcess(res.job_id)
+            })
+          }
+          if (status === segmentImportStatus.error && !res.result)
             toast.error(`${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}`)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${e.message}` : ''
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
     )
   }
 
-  const { mutateAsync: segmentBatchImport } = useSegmentBatchImport()
+  const { mutateAsync: segmentBatchImport } = useMutation(
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.batchImport.post.mutationOptions(
+      { meta: { errorToast: false } },
+    ),
+  )
   const runBatch = async (csv: FileItem) => {
     await segmentBatchImport(
       {
-        url: `/datasets/${datasetId}/documents/${documentId}/segments/batch_import`,
+        params: { dataset_id: datasetId, document_id: documentId },
         body: { upload_file_id: csv.file.id! },
       },
       {
         onSuccess: (res) => {
-          setImportStatus(res.job_status)
+          setImportJob(res)
           checkProcess(res.job_id)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${e.message}` : ''
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
@@ -139,61 +166,77 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
     data: documentDetail,
     error,
     refetch: detailMutate,
-  } = useDocumentDetail({
-    datasetId,
-    documentId,
-    params: { metadata: 'without' },
-    refetchInterval: (query) => {
-      const status = query.state.data?.display_status
-      if (!status || NON_TERMINAL_DISPLAY_STATUSES.has(status)) return 2500
-      return false
-    },
-  })
+  } = useQuery(
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.queryOptions({
+      input: {
+        params: { dataset_id: datasetId, document_id: documentId },
+        query: { metadata: 'without' },
+      },
+      refetchInterval: (query) => {
+        const status = query.state.data?.display_status
+        if (!isDocumentDisplayStatus(status) || NON_TERMINAL_DISPLAY_STATUSES.has(status))
+          return 2500
+        return false
+      },
+    }),
+  )
   const documentTitle =
     documentDetail?.name || t(($) => $['datasetMenus.documents'], { ns: 'common' })
-  const datasetTitle = dataset?.name || t(($) => $['menus.datasets'], { ns: 'common' })
+  const datasetTitle = dataset?.name || t(($) => $['menus.datasets'], { ns: 'navigation' })
   useDocumentTitle(`${documentTitle} · ${datasetTitle}`)
 
-  const { data: documentMetadata } = useDocumentMetadata({
-    datasetId,
-    documentId,
-    params: { metadata: 'only' },
-  })
+  const { data: documentMetadata } = useQuery(
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.queryOptions({
+      input: {
+        params: { dataset_id: datasetId, document_id: documentId },
+        query: { metadata: 'only' },
+      },
+    }),
+  )
 
-  const backToPrev = useCallback(() => {
-    const queryString = searchParams.toString()
-    const backPath = `/datasets/${datasetId}/documents${queryString ? `?${queryString}` : ''}`
-    router.push(backPath)
-  }, [searchParams, datasetId, router])
+  const backToPrev = () => {
+    void navigate(serializeDocumentListQuery(`/datasets/${datasetId}/documents`, listQuery))
+  }
 
   const isDetailLoading = !documentDetail && !error
 
-  const embedding = NON_TERMINAL_DISPLAY_STATUSES.has(
-    documentDetail?.display_status as DocumentDisplayStatus,
-  )
+  const displayStatus = isDocumentDisplayStatus(documentDetail?.display_status)
+    ? documentDetail.display_status
+    : undefined
+  const embedding = !!displayStatus && NON_TERMINAL_DISPLAY_STATUSES.has(displayStatus)
 
-  const invalidChunkList = useInvalid(useSegmentListKey)
-  const invalidChildChunkList = useInvalid(useChildSegmentListKey)
-  const invalidDocumentList = useInvalidDocumentList(datasetId)
+  const queryClient = useQueryClient()
+  const invalidDocumentList = () =>
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.byDatasetId.documents.get.key({
+        input: { params: { dataset_id: datasetId } },
+      }),
+    ])
 
-  const handleOperate = useCallback(
-    (operateName?: string) => {
-      invalidDocumentList()
-      if (operateName === 'delete') {
-        backToPrev()
-      } else {
-        detailMutate()
-        // If operation is not rename, refresh the chunk list after 5 seconds
-        if (operateName) {
-          setTimeout(() => {
-            invalidChunkList()
-            invalidChildChunkList()
-          }, 5000)
-        }
+  const [renameOpen, setRenameOpen] = useState(false)
+  const handleOperate = (operateName?: string) => {
+    // Syncs run through read endpoints, which the invalidation fallback skips.
+    if (operateName === 'sync') void invalidDocumentList()
+    if (operateName === 'delete') {
+      backToPrev()
+    } else {
+      detailMutate()
+      // If operation is not rename, refresh the chunk list after 5 seconds
+      if (operateName) {
+        refreshSegmentsTimeout.start(5000, () => {
+          const params = { dataset_id: datasetId, document_id: documentId }
+          void invalidateQueryKeys(queryClient, [
+            consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+              input: { params },
+            }),
+            consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+              { input: { params } },
+            ),
+          ])
+        })
       }
-    },
-    [invalidDocumentList, backToPrev, detailMutate, invalidChunkList, invalidChildChunkList],
-  )
+    }
+  }
 
   const parentMode = useMemo(() => {
     return (
@@ -217,8 +260,9 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
       documentId,
       docForm: documentDetail?.doc_form as ChunkingMode,
       parentMode,
+      canEdit: canEditDocument,
     }),
-    [datasetId, documentId, documentDetail?.doc_form, parentMode],
+    [datasetId, documentId, documentDetail?.doc_form, parentMode, canEditDocument],
   )
 
   const statusDetail = useMemo(
@@ -230,33 +274,33 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
     [documentDetail?.enabled, documentDetail?.archived, documentId],
   )
 
-  const operationsDetail = useMemo(
-    () => ({
-      name: documentDetail?.name || '',
-      enabled: documentDetail?.enabled || false,
-      archived: documentDetail?.archived || false,
-      id: documentId,
-      data_source_type: documentDetail?.data_source_type || '',
-      doc_form: documentDetail?.doc_form || '',
-    }),
-    [
-      documentDetail?.name,
-      documentDetail?.enabled,
-      documentDetail?.archived,
-      documentId,
-      documentDetail?.data_source_type,
-      documentDetail?.doc_form,
-    ],
-  )
+  const operationsDetail = {
+    name: documentDetail?.name || '',
+    enabled: documentDetail?.enabled || false,
+    archived: documentDetail?.archived || false,
+    id: documentId,
+    data_source_type: documentDetail?.data_source_type || '',
+    data_source_info: documentDetail?.data_source_info,
+    doc_form: documentDetail?.doc_form || '',
+  }
 
-  const docDetail = useMemo(
-    () =>
-      ({
-        ...documentDetail,
-        ...documentMetadata,
-        doc_type: documentMetadata?.doc_type === 'others' ? '' : documentMetadata?.doc_type,
-      }) as FullDocumentDetail,
-    [documentDetail, documentMetadata],
+  const docDetail = useMemo((): DocumentDetailResponse | undefined => {
+    if (!documentDetail) return undefined
+    return {
+      ...documentDetail,
+      ...documentMetadata,
+      doc_type: documentMetadata?.doc_type === 'others' ? '' : documentMetadata?.doc_type,
+    }
+  }, [documentDetail, documentMetadata])
+
+  const metadataPanel = docDetail && (
+    <Metadata
+      className={cn(isBelowSm && 'w-full')}
+      datasetId={datasetId}
+      documentId={documentId}
+      docDetail={docDetail}
+      canEdit={canEditDocument}
+    />
   )
 
   const backButtonLabel = t(($) => $['operation.back'], { ns: 'common' })
@@ -267,16 +311,15 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
   } ${t(($) => $['metadata.title'], { ns: 'datasetDocuments' })}`
 
   return (
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts are not React 19 context components.
-    <DocumentContext.Provider value={contextValue}>
+    <DocumentContext value={contextValue}>
       <div className="flex h-full flex-col bg-background-default">
-        <div className="flex min-h-16 flex-wrap items-center justify-between border-b border-b-divider-subtle py-2.5 pr-4 pl-3">
+        <div className="flex min-h-16 flex-wrap items-center justify-between border-b border-b-divider-subtle py-2.5 ps-3 pe-4">
           <button
             type="button"
             aria-label={backButtonLabel}
             title={backButtonLabel}
             onClick={backToPrev}
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-transparent p-0 hover:bg-components-button-tertiary-bg focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 hover:bg-components-button-tertiary-bg focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           >
             <span
               aria-hidden="true"
@@ -286,7 +329,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
           <DocumentTitle
             datasetId={datasetId}
             document={documentDetail}
-            wrapperCls="mr-2"
+            wrapperCls="me-2"
             parentMode={parentMode}
           />
           <div className="flex flex-wrap items-center">
@@ -298,17 +341,18 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
                 <>
                   <SegmentAdd
                     importStatus={importStatus}
+                    result={importJob?.result}
                     clearImportStatus={resetImportStatus}
                     showNewSegmentModal={showNewSegmentModal}
                     showBatchModal={showBatchModal}
                     embedding={embedding}
                   />
-                  <Divider type="vertical" className="mx-3! h-3.5! bg-divider-regular!" />
+                  <Separator decorative orientation="vertical" className="mx-3 h-3.5" />
                 </>
               )}
             {documentDetail && (
               <StatusItem
-                status={documentDetail.display_status || 'available'}
+                status={displayStatus ?? 'available'}
                 scene="detail"
                 errorMessage={documentDetail.error || ''}
                 textCls="font-semibold text-xs uppercase"
@@ -318,12 +362,31 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
                 canEdit={canEditDocument}
               />
             )}
+            <Dialog
+              open={renameOpen}
+              onOpenChange={(open, details) => {
+                if (!open && queryClient.isMutating(documentRenameFilter(datasetId, documentId)))
+                  details.cancel()
+                else setRenameOpen(open)
+              }}
+            >
+              <DialogContent>
+                <RenameDocumentForm
+                  key={documentId}
+                  document={operationsDetail}
+                  datasetId={datasetId}
+                  onRenamed={() => setRenameOpen(false)}
+                />
+              </DialogContent>
+            </Dialog>
             <Operations
+              onRename={() => setRenameOpen(true)}
               scene="detail"
               embeddingAvailable={embeddingAvailable}
               detail={operationsDetail}
               datasetId={datasetId}
               onUpdate={handleOperate}
+              onDelete={() => setDeleteOpen(true)}
               className="w-50!"
               canEdit={canEditDocument}
               canDownload={datasetACLCapabilities.canDocumentDownload}
@@ -336,7 +399,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
               aria-label={metadataToggleLabel}
               aria-expanded={showMetadata}
               title={metadataToggleLabel}
-              className="ml-2"
+              className="ms-2"
               onClick={() => setShowMetadata(!showMetadata)}
             >
               {showMetadata ? (
@@ -353,21 +416,38 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
             </IconButton>
           </div>
         </div>
+        {!!importJob?.result?.errors.length && (
+          <ul
+            aria-live="polite"
+            className="max-h-32 shrink-0 overflow-y-auto border-b border-divider-subtle px-4 py-2 system-sm-regular text-text-secondary"
+          >
+            {importJob.result.errors.map(({ row, message }) => (
+              <li key={`${row}-${message}`}>
+                {row != null && (
+                  <span className="me-1 font-medium">
+                    {t(($) => $['list.batchModal.line'], { ns: 'datasetDocuments', row })}
+                  </span>
+                )}
+                {message}
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="flex flex-1 flex-row" style={{ height: 'calc(100% - 4rem)' }}>
           {isDetailLoading ? (
-            <Loading type="app" />
+            <LoadingPlaceholder className="h-full" />
           ) : (
             <div
               className={cn(
                 'flex h-full min-w-0 grow flex-col',
                 !embedding && isFullDocMode && 'relative px-11 pt-4',
-                !embedding && !isFullDocMode && 'relative pt-3 pr-11 pl-5',
+                !embedding && !isFullDocMode && 'relative ps-5 pe-11 pt-3',
               )}
             >
               {embedding ? (
                 <Embedding
                   detailUpdate={detailMutate}
-                  indexingType={dataset?.indexing_technique}
+                  indexingType={dataset?.indexing_technique ?? undefined}
                   retrievalMethod={dataset?.retrieval_model_dict?.search_method}
                 />
               ) : (
@@ -376,26 +456,39 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
                   showNewSegmentModal={newSegmentModalVisible}
                   onNewSegmentModalChange={setNewSegmentModalVisible}
                   importStatus={importStatus}
-                  archived={documentDetail?.archived}
+                  archived={documentDetail?.archived ?? undefined}
                 />
               )}
             </div>
           )}
-          <FloatRightContainer
-            showClose
-            isOpen={showMetadata}
-            onClose={() => setShowMetadata(false)}
-            isMobile={isMobile}
-            panelClassName="justify-start!"
-          >
-            <Metadata
-              className="mt-3 mr-2"
-              datasetId={datasetId}
-              documentId={documentId}
-              docDetail={docDetail}
-              canEdit={canEditDocument}
-            />
-          </FloatRightContainer>
+          {isBelowSm ? (
+            <Sheet open={isMetadataDrawerOpen} onOpenChange={setIsMetadataDrawerOpen}>
+              <SheetContent className="w-96">
+                <SheetHeader>
+                  <SheetTitle>
+                    {t(($) => $['metadata.title'], { ns: 'datasetDocuments' })}
+                  </SheetTitle>
+                  <SheetHeaderCloseButton
+                    aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                  />
+                </SheetHeader>
+                <SheetBody>{metadataPanel}</SheetBody>
+              </SheetContent>
+            </Sheet>
+          ) : (
+            isMetadataPanelOpen &&
+            metadataPanel && (
+              <ScrollArea className="mt-3 min-h-0 shrink-0 overflow-hidden">
+                <ScrollAreaViewport className="overscroll-contain">
+                  {/* Reserve space at inline-end for the 12px overlay scrollbar. */}
+                  <ScrollAreaContent className="pe-3 pb-3">{metadataPanel}</ScrollAreaContent>
+                </ScrollAreaViewport>
+                <ScrollAreaScrollbar orientation="vertical">
+                  <ScrollAreaThumb />
+                </ScrollAreaScrollbar>
+              </ScrollArea>
+            )
+          )}
         </div>
         <BatchModal
           isShow={batchModalVisible}
@@ -403,8 +496,62 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
           onConfirm={runBatch}
           docForm={documentDetail?.doc_form as ChunkingMode}
         />
+        <AlertDialog
+          open={deleteOpen}
+          onOpenChange={(open, details) => {
+            if (!open && deletion.isPending) {
+              details.cancel()
+              return
+            }
+            setDeleteOpen(open)
+          }}
+          onOpenChangeComplete={(open) => {
+            if (!open) deletion.reset()
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t(($) => $['list.delete.title'], { ns: 'datasetDocuments' })}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {t(($) => $['list.delete.content'], { ns: 'datasetDocuments' })}
+              </AlertDialogDescription>
+              {deletion.isError && (
+                <p role="alert" className="text-text-destructive">
+                  {describeRequestError(
+                    deletion.error,
+                    t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+                  )}
+                </p>
+              )}
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton disabled={deletion.isPending}>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton
+                loading={deletion.isPending}
+                onClick={() => {
+                  if (deletion.isPending) return
+                  deletion.mutate(
+                    { params: { dataset_id: datasetId }, query: { document_id: [documentId] } },
+                    {
+                      onSuccess: () => {
+                        setDeleteOpen(false)
+                        backToPrev()
+                      },
+                    },
+                  )
+                }}
+              >
+                {t(($) => $['operation.sure'], { ns: 'common' })}
+              </AlertDialogConfirmButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
-    </DocumentContext.Provider>
+    </DocumentContext>
   )
 }
 
