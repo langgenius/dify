@@ -85,15 +85,12 @@ const {
 })
 
 vi.mock('../../../context', () => ({
-  useDocumentContext: (selector: (value: DocumentContextValue) => unknown) => {
-    const value: DocumentContextValue = {
-      datasetId: mockDatasetId.current,
-      documentId: mockDocumentId.current,
-      docForm: mockDocForm.current,
-      parentMode: mockParentMode.current,
-    }
-    return selector(value)
-  },
+  useDocumentContext: (): DocumentContextValue => ({
+    datasetId: mockDatasetId.current,
+    documentId: mockDocumentId.current,
+    docForm: mockDocForm.current,
+    parentMode: mockParentMode.current,
+  }),
 }))
 
 vi.mock('@/app/notifications', () => ({

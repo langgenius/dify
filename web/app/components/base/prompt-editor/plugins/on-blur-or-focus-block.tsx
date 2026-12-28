@@ -14,11 +14,8 @@ const OnBlurBlock = ({ onBlur, onFocus }: OnBlurBlockProps) => {
     return mergeRegister(
       editor.registerCommand(
         BLUR_COMMAND,
-        (event) => {
-          const target = event?.relatedTarget as HTMLElement
-          if (!target?.classList?.contains('var-search-input')) {
-            if (onBlur) onBlur()
-          }
+        () => {
+          onBlur?.()
           return true
         },
         COMMAND_PRIORITY_EDITOR,
@@ -26,7 +23,7 @@ const OnBlurBlock = ({ onBlur, onFocus }: OnBlurBlockProps) => {
       editor.registerCommand(
         FOCUS_COMMAND,
         () => {
-          if (onFocus) onFocus()
+          onFocus?.()
           return true
         },
         COMMAND_PRIORITY_EDITOR,

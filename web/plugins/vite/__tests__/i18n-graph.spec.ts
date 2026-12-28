@@ -17,8 +17,8 @@ const checkTranslationGraph = (root: string, modules: ReadonlyMap<string, string
       { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
       { module: 'i18n/translation.ts', exportName: 'getTranslation', namespaceArgument: 1 },
       {
-        module: 'app/route-metadata.ts',
-        exportName: 'getRouteMetadata',
+        module: 'app/routes/title.ts',
+        exportName: 'routeTitle',
         namespaceArgument: 0,
         selectorArgument: 1,
       },
@@ -74,7 +74,7 @@ describe('translation graph analysis', () => {
       'analyzes repository adapter calls with %s namespaces',
       (mode) => {
         writeJson('i18n/locales/en-US/common.json', { used: 'Used', unused: 'Unused' })
-        for (const file of ['i18n/lib.client.ts', 'app/route-metadata.ts']) {
+        for (const file of ['i18n/lib.client.ts', 'app/routes/title.ts']) {
           writeSource(
             file,
             readFileSync(path.resolve(import.meta.dirname, '../../..', file), 'utf8'),
@@ -85,11 +85,11 @@ describe('translation graph analysis', () => {
           `
         import { useTranslation as clientTranslation } from '../i18n/lib.client'
         import { getTranslation as serverTranslation } from '../i18n/translation'
-        import { getRouteMetadata as metadata } from '../app/route-metadata'
+        import { routeTitle as title } from '../app/routes/title'
         export function page(ns: string) {
           clientTranslation(${mode === 'static' ? "'common'" : 'ns'})
           void serverTranslation('en-US', ${mode === 'static' ? "'common'" : 'ns'})
-          return metadata(${mode === 'static' ? "'common'" : 'ns'}, $ => $.used)
+          return title(${mode === 'static' ? "'common'" : 'ns'}, $ => $.used)
         }
       `,
         )
@@ -99,7 +99,7 @@ describe('translation graph analysis', () => {
         expect(unknown.every((item) => item.file === 'src/page.ts')).toBe(true)
         expect(result.unused).toEqual({ common: ['unused'] })
         expect(result.protectedNamespaces).toEqual([])
-        for (const file of ['i18n/lib.client.ts', 'i18n/translation.ts', 'app/route-metadata.ts']) {
+        for (const file of ['i18n/lib.client.ts', 'i18n/translation.ts', 'app/routes/title.ts']) {
           expect(result.moduleNamespaces.get(path.join(webRoot, file))).toEqual(new Set())
         }
       },
@@ -162,7 +162,7 @@ describe('translation graph analysis', () => {
     it('does not exempt unrelated functions or all code in an adapter module', () => {
       writeJson('i18n/locales/en-US/common.json', { unused: 'Unused' })
       writeSource(
-        'app/route-metadata.ts',
+        'app/routes/title.ts',
         `
         import { useTranslation } from 'react-i18next'
         export function other(ns: string) { useTranslation(ns) }
@@ -172,7 +172,7 @@ describe('translation graph analysis', () => {
         'src/other.ts',
         `
         import { useTranslation } from 'react-i18next'
-        export function getRouteMetadata(ns: string) { useTranslation(ns) }
+        export function routeTitle(ns: string) { useTranslation(ns) }
       `,
       )
       const result = checkTranslationGraph(webRoot, modules)
@@ -181,7 +181,7 @@ describe('translation graph analysis', () => {
           .filter((item) => item.kind === 'unknown-namespace')
           .map((item) => item.file)
           .sort(),
-      ).toEqual(['app/route-metadata.ts', 'src/other.ts'])
+      ).toEqual(['app/routes/title.ts', 'src/other.ts'])
     })
 
     it.each([

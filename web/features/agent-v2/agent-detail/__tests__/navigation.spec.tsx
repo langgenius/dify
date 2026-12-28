@@ -43,6 +43,12 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.delete': mocks.deleteAgent,
+      'agent.byAgentId.referencingWorkflows.get': async () => ({
+        data: [],
+        agent_app_references: [
+          { agent_id: 'parent', app_id: 'parent-app', app_name: 'Calling Agent' },
+        ],
+      }),
       'agent.byAgentId.get': async () => mocks.queryData,
     }),
   }
@@ -176,6 +182,7 @@ describe('AgentDetailSection', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: /agentRoster\.roster\.deleteDialog\.title/,
     })
+    expect(await within(dialog).findByText('Calling Agent')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
 
@@ -210,6 +217,7 @@ describe('AgentDetailSection', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: /agentRoster\.roster\.deleteDialog\.title/,
     })
+    expect(await within(dialog).findByText('Calling Agent')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
 

@@ -3,19 +3,18 @@ import type { FileUpload } from '@/app/components/base/features/types'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createRouterTestRenderer } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
-import { fileUpload } from '../../utils'
+import { fileUpload } from '../../file-upload'
 import FileUploaderInAttachmentWrapper from '../index'
 
 const render = createRouterTestRenderer(renderWithoutRouter)
 
 const request = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>())
 vi.mock('@/service/base', () => ({ request }))
-vi.mock('../../utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../utils')>()),
+vi.mock('../../file-upload', () => ({
   fileUpload: vi.fn(),
 }))
 const createFileConfig = (overrides: Partial<FileUpload> = {}): FileUpload => ({

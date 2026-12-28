@@ -32,6 +32,7 @@ export function AgentPreviewChatSession({
   answerActionPosition,
   agentName,
   agentSoulConfig,
+  canReadCallAgentReferences,
   clearChatList,
   controllerRef,
   conversationId,
@@ -57,6 +58,7 @@ export function AgentPreviewChatSession({
   answerActionPosition?: AgentChatRuntimeProps['answerActionPosition']
   agentName?: AgentChatRuntimeProps['agentName']
   agentSoulConfig?: AgentSoulConfig
+  canReadCallAgentReferences?: boolean
   clearChatList: boolean
   controllerRef?: Ref<AgentPreviewChatController>
   conversationId?: string | null
@@ -86,17 +88,13 @@ export function AgentPreviewChatSession({
       enabled: !!agentSoulConfig?.app_features?.file_upload?.enabled,
     }),
   )
-  const config = useMemo(
-    () =>
-      buildChatConfig({
-        agentSoulConfig,
-        currentModel,
-        fileUploadConfig,
-        prompt,
-      }),
-    [agentSoulConfig, currentModel, fileUploadConfig, prompt],
-  )
-  const inputsForm = useMemo(() => getAgentSoulInputsForm(agentSoulConfig), [agentSoulConfig])
+  const config = buildChatConfig({
+    agentSoulConfig,
+    currentModel,
+    fileUploadConfig,
+    prompt,
+  })
+  const inputsForm = getAgentSoulInputsForm(agentSoulConfig)
   const inputs = useMemo(() => getAgentSoulInputs(inputsForm), [inputsForm])
   const conversationRef = useRef<AgentPreviewChatController>(null)
   const [runtimeState, setRuntimeState] = useState<AgentPreviewChatRuntimeState>(() => ({
@@ -104,7 +102,7 @@ export function AgentPreviewChatSession({
     isResponding: false,
     isSendPending: false,
   }))
-  const handleRuntimeStateChange = useCallback((nextState: AgentPreviewChatRuntimeState) => {
+  const handleRuntimeStateChange = (nextState: AgentPreviewChatRuntimeState) => {
     setRuntimeState((currentState) => {
       if (
         currentState.isEmptyChat === nextState.isEmptyChat &&
@@ -115,7 +113,7 @@ export function AgentPreviewChatSession({
 
       return nextState
     })
-  }, [])
+  }
   const handleInputSend: OnSend = useCallback(
     (
       message: string,
@@ -195,6 +193,7 @@ export function AgentPreviewChatSession({
           answerActionPosition={answerActionPosition}
           agentSoulConfig={agentSoulConfig}
           chatContentClassName={chatContentClassName}
+          canReadCallAgentReferences={canReadCallAgentReferences}
           clearChatList={clearChatList}
           config={config}
           conversationId={conversationId}

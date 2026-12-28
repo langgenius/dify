@@ -4,7 +4,7 @@
   "mainNav.help.docs": "文件",
   "mainNav.help.learnDify": "學習 Dify",
   "mainNav.help.openMenu": "開啟幫助選單",
-  "mainNav.help.stepByStepTour": "Step-by-step Tour",
+  "mainNav.help.stepByStepTour": "逐步導覽",
   "mainNav.home": "首頁",
   "mainNav.integrations": "整合",
   "mainNav.marketplace": "Marketplace",
@@ -31,7 +31,7 @@
   "settings.accessToken": "存取權杖",
   "settings.accessTokenDescription": "建立僅可存取指定應用和知識庫的 Service API 權杖。",
   "settings.agentStrategy": "Agent 策略",
-  "settings.billing": "賬單",
+  "settings.billing": "帳單",
   "settings.customEndpoint": "自訂端點",
   "settings.dataSource": "資料來源",
   "settings.extension": "擴充",
@@ -47,5 +47,5 @@
   "settings.trigger": "觸發器",
   "settings.workspace": "工作區",
   "toolsPage.description": "工作區中所有可用工具，包括內建工具和從 Marketplace 安裝的整合。",
-  "toolsPage.toolPlugin": "Tool Plugin"
+  "toolsPage.toolPlugin": "工具外掛"
 }

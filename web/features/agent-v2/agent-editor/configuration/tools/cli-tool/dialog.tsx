@@ -17,7 +17,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { TextLink } from '@/app/components/base/text-link'
@@ -61,79 +61,64 @@ function CliToolFormSession({
     tool?.envVariables?.length ? tool.envVariables : [createCliEnvVariable()],
   )
 
-  const updateEnvVariable = useCallback(
-    (id: string, updater: (variable: EnvVariable) => EnvVariable) => {
-      setEnvVariables((currentVariables) =>
-        currentVariables.map((variable) => (variable.id === id ? updater(variable) : variable)),
-      )
-    },
-    [],
-  )
+  const updateEnvVariable = (id: string, updater: (variable: EnvVariable) => EnvVariable) => {
+    setEnvVariables((currentVariables) =>
+      currentVariables.map((variable) => (variable.id === id ? updater(variable) : variable)),
+    )
+  }
 
-  const addEnvVariable = useCallback(() => {
+  const addEnvVariable = () => {
     setEnvVariables((currentVariables) => [...currentVariables, createCliEnvVariable()])
-  }, [])
+  }
 
-  const deleteEnvVariable = useCallback((id: string) => {
+  const deleteEnvVariable = (id: string) => {
     setEnvVariables((currentVariables) =>
       currentVariables.length > 1
         ? currentVariables.filter((variable) => variable.id !== id)
         : [createCliEnvVariable()],
     )
-  }, [])
+  }
 
-  const handleKeyChange = useCallback(
-    (id: string, key: string) => {
-      updateEnvVariable(id, (variable) => ({ ...variable, key }))
-    },
-    [updateEnvVariable],
-  )
+  const handleKeyChange = (id: string, key: string) => {
+    updateEnvVariable(id, (variable) => ({ ...variable, key }))
+  }
 
-  const handleScopeChange = useCallback(
-    (id: string, scope: EnvScope) => {
-      updateEnvVariable(id, (variable) => ({ ...variable, scope }))
-    },
-    [updateEnvVariable],
-  )
+  const handleScopeChange = (id: string, scope: EnvScope) => {
+    updateEnvVariable(id, (variable) => ({ ...variable, scope }))
+  }
 
-  const handleValueChange = useCallback(
-    (id: string, value: string) => {
-      updateEnvVariable(id, (variable) => ({ ...variable, value }))
-    },
-    [updateEnvVariable],
-  )
+  const handleValueChange = (id: string, value: string) => {
+    updateEnvVariable(id, (variable) => ({ ...variable, value }))
+  }
 
-  const handleSubmit = useCallback(
-    (formValues: CliToolFormValues) => {
-      const trimmedName = formValues.name?.trim() || toolName.trim()
-      const trimmedInstallCommand = formValues.installCommand?.trim() || installCommand.trim()
+  const handleSubmit = (formValues: CliToolFormValues) => {
+    const trimmedName = formValues.name?.trim() || toolName.trim()
+    const trimmedInstallCommand = formValues.installCommand?.trim() || installCommand.trim()
 
-      if (!trimmedInstallCommand) {
-        toast.error(t(($) => $['agentDetail.configure.tools.cliDialog.installCommand.required']))
-        return
-      }
-      if (!trimmedName) {
-        toast.error(t(($) => $['agentDetail.configure.tools.cliDialog.name.required']))
-        return
-      }
+    if (!trimmedInstallCommand) {
+      toast.error(t(($) => $['agentDetail.configure.tools.cliDialog.installCommand.required']))
+      return
+    }
+    if (!trimmedName) {
+      toast.error(t(($) => $['agentDetail.configure.tools.cliDialog.name.required']))
+      return
+    }
 
-      onSaveCliTool({
-        ...tool,
-        id: tool?.id ?? createCliToolId(),
-        kind: 'cli',
-        name: trimmedName,
-        installCommand: trimmedInstallCommand,
-        envVariables,
-      })
-    },
-    [envVariables, installCommand, onSaveCliTool, t, tool, toolName],
-  )
+    onSaveCliTool({
+      ...tool,
+      id: tool?.id ?? createCliToolId(),
+      kind: 'cli',
+      name: trimmedName,
+      installCommand: trimmedInstallCommand,
+      envVariables,
+    })
+  }
 
-  const handleDelete = useCallback(() => {
+  const handleDelete = () => {
     if (!tool) return
 
     onDeleteCliTool?.(tool.id)
-  }, [onDeleteCliTool, tool])
+  }
 
   return (
     <>

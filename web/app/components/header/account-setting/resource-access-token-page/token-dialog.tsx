@@ -17,7 +17,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -36,17 +36,13 @@ export default function ResourceAccessTokenDialog({
   const { t } = useTranslation(['common', 'accountSettings'])
   const isEdit = state.mode === 'edit'
   const [name, setName] = useState(isEdit ? state.row.name : '')
-  const initialResources = useMemo<ResourceCandidate[]>(
-    () =>
-      isEdit
-        ? state.row.relations.map((relation) => ({
-            id: relation.resource_id,
-            name: relation.resource_name,
-            type: relation.resource_type,
-          }))
-        : [],
-    [isEdit, state],
-  )
+  const initialResources: ResourceCandidate[] = isEdit
+    ? state.row.relations.map((relation) => ({
+        id: relation.resource_id,
+        name: relation.resource_name,
+        type: relation.resource_type,
+      }))
+    : []
   const [selectedResources, setSelectedResources] = useState<Map<string, ResourceCandidate>>(
     () => new Map(initialResources.map((resource) => [candidateKey(resource), resource])),
   )

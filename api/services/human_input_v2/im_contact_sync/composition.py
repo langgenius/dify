@@ -7,9 +7,9 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.db.session_factory import get_session_maker
 from core.human_input_v2.im_integration.adapters import IMProviderAdapter
 from core.human_input_v2.shared import DeploymentScope, DirectoryScope, IMSyncRunId, TenantId, WorkspaceScope
-from extensions.ext_database import db
 from extensions.ext_key_provider import key_provider_manager
 from libs.credential_cipher import CredentialCipherError
 from repositories.account.repository import SQLAlchemyAccountRepository
@@ -101,7 +101,7 @@ def build_im_contact_sync_application(
     workspace_adapter_factory: IMChannelAdapterFactory | None = None,
     deployment_adapter_factory: IMChannelAdapterFactory | None = None,
 ) -> IMContactSyncApplication:
-    sessions = session_maker or sessionmaker(bind=db.engine, expire_on_commit=False)
+    sessions = session_maker or get_session_maker()
     sync_service = IMSyncService(
         sessions, _resolve_channel, _dispatch, account_query=SQLAlchemyAccountRepository(sessions)
     )
@@ -137,7 +137,7 @@ def build_im_contact_sync_worker(
 
 
 def build_im_sync_service(*, session_maker: sessionmaker[Session] | None = None) -> IMSyncService:
-    sessions = session_maker or sessionmaker(bind=db.engine, expire_on_commit=False)
+    sessions = session_maker or get_session_maker()
     return IMSyncService(sessions, _resolve_channel, _dispatch, account_query=SQLAlchemyAccountRepository(sessions))
 
 

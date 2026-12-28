@@ -1,13 +1,8 @@
 import type { IncomingHttpHeaders } from 'node:http'
 import type { Plugin } from 'vite'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import process from 'node:process'
-import { getRequestListener } from '@hono/node-server'
 import { loadServerEnvFiles } from '../../server/load-env.ts'
 import { stripBasePath } from '../../utils/url-path.ts'
-
-/** URL namespaces that `server/routes.ts` owns; everything else is a client route. */
-const SERVER_ROUTE_RE = /^\/(?:auth\/refresh$|log-exports\/)/
 
 const devRequestHeadersStorage = new AsyncLocalStorage<Headers>()
 
@@ -31,21 +26,7 @@ export function spaDevPlugin(projectRoot: string): Plugin {
       loadServerEnvFiles({ envDir: projectRoot, nodeEnv: mode })
     },
     configureServer(server) {
-      const configuredBasePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '')
-
-      server.middlewares.use((req, res, next) => {
-        const [pathname = '/'] = (req.url ?? '/').split('?')
-
-        if (SERVER_ROUTE_RE.test(stripBasePath(pathname, configuredBasePath))) {
-          void (async () => {
-            const { createServerRoutesApp } = (await server.ssrLoadModule(
-              '/server/routes.ts',
-            )) as typeof import('../../server/routes.ts')
-            await getRequestListener(createServerRoutesApp().fetch)(req, res)
-          })().catch(next)
-          return
-        }
-
+      server.middlewares.use((req, _res, next) => {
         devRequestHeadersStorage.run(toWebHeaders(req.headers), next)
       })
     },

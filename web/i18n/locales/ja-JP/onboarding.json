@@ -1,7 +1,7 @@
 {
   "stepByStepTour.completion.description": "基本を確認しました。さあ、作り始めましょう。",
   "stepByStepTour.completion.dismiss": "閉じる",
-  "stepByStepTour.completion.label": "Step-by-step Tour が完了しました",
+  "stepByStepTour.completion.label": "ステップガイドが完了しました",
   "stepByStepTour.completion.title": "準備が整いました",
   "stepByStepTour.duration": "簡単なガイド — 約 5 分",
   "stepByStepTour.guides.home.create.description": "ここをクリックしてあなたのアプリにしましょう",
@@ -61,7 +61,7 @@
   "stepByStepTour.progressAriaValueText": "{{total}} ステップ中 {{completed}} 完了",
   "stepByStepTour.skip": "ガイドをスキップ",
   "stepByStepTour.skipRecovery.dismiss": "了解",
-  "stepByStepTour.skipRecovery.label": "Step-by-step Tour の復元ヒント",
+  "stepByStepTour.skipRecovery.label": "ステップガイドの復元ヒント",
   "stepByStepTour.skipRecovery.message": "ガイドを非表示にしました。ヘルプ → ステップガイド からいつでも再開できます。",
   "stepByStepTour.stepLabel": "{{current}} / {{total}}",
   "stepByStepTour.tasks.home.description": "Learn Dify のハンズオンレッスンを開いて、Dify を体験しましょう。",

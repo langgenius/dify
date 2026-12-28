@@ -1,5 +1,4 @@
 import type { FileAppearanceTypeEnum } from '@/app/components/base/file-uploader/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import FileIcon from '@/app/components/base/file-uploader/file-type-icon'
 
@@ -8,7 +7,7 @@ type ResultItemFooterProps = {
   readonly docTitle: string
 }
 
-export const ResultItemFooter = memo(({ docType, docTitle }: ResultItemFooterProps) => {
+export const ResultItemFooter = ({ docType, docTitle }: ResultItemFooterProps) => {
   const { t } = useTranslation(['datasetHitTesting'])
 
   return (
@@ -25,4 +24,4 @@ export const ResultItemFooter = memo(({ docType, docTitle }: ResultItemFooterPro
       </span>
     </span>
   )
-})
+}

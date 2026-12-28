@@ -21,7 +21,7 @@ import {
 } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
@@ -249,19 +249,13 @@ export function AppCardInteractions({
   const { t } = useTranslation(['app', 'common'])
   const permissionContext = useAtomValue(permissionContextAtom)
   const navigate = useNavigate()
-  const handleStarError = useCallback(
-    (error: unknown) => {
-      toast.error(getErrorMessage(error) ?? t(($) => $['studio.starFailed'], { ns: 'app' }))
-    },
-    [t],
-  )
+  const handleStarError = (error: unknown) => {
+    toast.error(getErrorMessage(error) ?? t(($) => $['studio.starFailed'], { ns: 'app' }))
+  }
   const queryClient = useQueryClient()
   const starSequenceKey = getAppStarSequenceKey(app.id)
-  const subscribeToStarSequence = useCallback(
-    (onStoreChange: () => void) =>
-      subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange),
-    [queryClient, starSequenceKey],
-  )
+  const subscribeToStarSequence = (onStoreChange: () => void) =>
+    subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange)
   const readLatestStarSequence = () => getLatestOptimisticSequence(queryClient, starSequenceKey)
   const latestStarSequence = useSyncExternalStore(subscribeToStarSequence, readLatestStarSequence)
   const readOptimisticStarred = () => getOptimisticAppStarred(queryClient, app.id)
@@ -298,11 +292,8 @@ export function AppCardInteractions({
   const { exportAppDsl, isExporting: isAppDslExporting } = useExportAppDsl()
   const { exportWorkflowAppDsl, isExporting: isWorkflowAppDslExporting } = useExportWorkflowAppDsl()
   const isExporting = isAppDslExporting || isWorkflowAppDslExporting
-  const isLatestLocalSequence = useCallback(
-    (sequence: number | undefined) =>
-      sequence === undefined || isLatestOptimisticSequence(queryClient, starSequenceKey, sequence),
-    [queryClient, starSequenceKey],
-  )
+  const isLatestLocalSequence = (sequence: number | undefined) =>
+    sequence === undefined || isLatestOptimisticSequence(queryClient, starSequenceKey, sequence)
   const hasLatestLocalStarMutation =
     (isStarring || isUnstarring) &&
     localStarMutation?.appId === app.id &&
@@ -311,10 +302,7 @@ export function AppCardInteractions({
   const isStarred = hasLatestLocalStarMutation
     ? localStarMutation.starred
     : (optimisticStarred ?? Boolean(app.is_starred))
-  const appACLCapabilities = useMemo(
-    () => getAppACLCapabilities(app, permissionContext),
-    [app, permissionContext],
-  )
+  const appACLCapabilities = getAppACLCapabilities(app, permissionContext)
   const canCreateApp = hasPermission(
     permissionContext.workspacePermissionKeys,
     'app.create_and_management',
@@ -331,25 +319,22 @@ export function AppCardInteractions({
       dialogs.exportSecrets.openWithPayload({ app, envList: result.secretEnvList })
   }
 
-  const handleToggleStar = useCallback(
-    (pressed: boolean) => {
-      const pending = pendingStarRef.current
-      if (pending?.appId === app.id && isLatestLocalSequence(pending.sequence)) return
+  const handleToggleStar = (pressed: boolean) => {
+    const pending = pendingStarRef.current
+    if (pending?.appId === app.id && isLatestLocalSequence(pending.sequence)) return
 
-      const token = Symbol('app-star-mutation')
-      const mutateStar = pressed ? starAppAsync : unstarAppAsync
-      const request = mutateStar({ params: { app_id: app.id } })
-      const sequence = getLatestOptimisticSequence(queryClient, starSequenceKey)
-      const nextPending = { token, appId: app.id, sequence }
-      pendingStarRef.current = nextPending
-      setLocalStarMutation({ ...nextPending, starred: pressed })
-      void request.catch(noop).finally(() => {
-        if (pendingStarRef.current?.token === token) pendingStarRef.current = null
-        setLocalStarMutation((current) => (current?.token === token ? null : current))
-      })
-    },
-    [app.id, isLatestLocalSequence, queryClient, starAppAsync, starSequenceKey, unstarAppAsync],
-  )
+    const token = Symbol('app-star-mutation')
+    const mutateStar = pressed ? starAppAsync : unstarAppAsync
+    const request = mutateStar({ params: { app_id: app.id } })
+    const sequence = getLatestOptimisticSequence(queryClient, starSequenceKey)
+    const nextPending = { token, appId: app.id, sequence }
+    pendingStarRef.current = nextPending
+    setLocalStarMutation({ ...nextPending, starred: pressed })
+    void request.catch(noop).finally(() => {
+      if (pendingStarRef.current?.token === token) pendingStarRef.current = null
+      setLocalStarMutation((current) => (current?.token === token ? null : current))
+    })
+  }
 
   const shouldShowEditOption = appACLCapabilities.canEdit
   const shouldShowDuplicateOption = canCreateApp

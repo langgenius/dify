@@ -31,7 +31,7 @@ export function VectorSpaceInfo({ className, isSandboxPlan }: Props) {
         isLoading && !isFetched ? (
           <>
             <UsageCardValue>
-              <SkeletonText className="w-20 system-md-semibold" />
+              <SkeletonText className="w-20" />
             </UsageCardValue>
             <UsageCardTrack />
           </>

@@ -3,7 +3,7 @@ import type { ExternalTraceRun } from '../external-trace-row'
 import type { TracingPanelProps } from '../tracing-panel'
 import type { LoopDurationMap, LoopVariableMap, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
@@ -43,12 +43,12 @@ const LoopResultPanel = ({
   const { t } = useTranslation(['workflow', 'workflowLogic'])
   const [expandedLoops, setExpandedLoops] = useState<Record<number, boolean>>({})
 
-  const toggleLoop = useCallback((index: number) => {
+  const toggleLoop = (index: number) => {
     setExpandedLoops((prev) => ({
       ...prev,
       [index]: !prev[index],
     }))
-  }, [])
+  }
 
   const countLoopDuration = (
     loop: NodeTracing[],
@@ -191,4 +191,4 @@ const LoopResultPanel = ({
     </div>
   )
 }
-export default memo(LoopResultPanel)
+export default LoopResultPanel

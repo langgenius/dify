@@ -1,7 +1,6 @@
 import type { KeyValue } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import KeyValueItem from './item'
 
@@ -32,29 +31,23 @@ const KeyValueList = ({
 }: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
-  const handleChange = useCallback(
-    (index: number) => {
-      return (newItem: KeyValue) => {
-        const newList = produce(list, (draft) => {
-          draft[index] = newItem
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleChange = (index: number) => {
+    return (newItem: KeyValue) => {
+      const newList = produce(list, (draft) => {
+        draft[index] = newItem
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newList = produce(list, (draft) => {
-          draft.splice(index, 1)
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleRemove = (index: number) => {
+    return () => {
+      const newList = produce(list, (draft) => {
+        draft.splice(index, 1)
+      })
+      onChange(newList)
+    }
+  }
 
   if (!Array.isArray(list)) return null
 
@@ -107,4 +100,4 @@ const KeyValueList = ({
     </div>
   )
 }
-export default memo(KeyValueList)
+export default KeyValueList

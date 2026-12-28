@@ -158,10 +158,10 @@ function CalendarGrid({
   const direction = useDirection()
   const selected = value ? toCalendarDate(value) : undefined
   const calendarRef = React.useRef<HTMLDivElement>(null)
-  const restoreSelectionFocusRef = React.useRef(false)
+  const restoreFocusMonthRef = React.useRef<string | null>(null)
   React.useLayoutEffect(() => {
-    if (!restoreSelectionFocusRef.current) return
-    restoreSelectionFocusRef.current = false
+    if (restoreFocusMonthRef.current !== displayMonth) return
+    restoreFocusMonthRef.current = null
     // DayPicker keys day buttons by both date and display month, so outside-day selection remounts them.
     calendarRef.current?.querySelector<HTMLElement>('[role="grid"] button[tabindex="0"]')?.focus()
   }, [displayMonth])
@@ -180,7 +180,7 @@ function CalendarGrid({
             const next = fromCalendarDate(date)
             const nextMonth = `${next.slice(0, 7)}-01`
             if (nextMonth !== displayMonth) {
-              restoreSelectionFocusRef.current = true
+              restoreFocusMonthRef.current = nextMonth
               onDisplayMonthChange(nextMonth)
             }
             onSelect(next, event)

@@ -1,6 +1,6 @@
 import type { GeneratorType } from './types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useWorkflowVariableType } from '@/app/components/workflow/hooks/use-workflow-variables'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
@@ -27,18 +27,15 @@ const InstructionEditorInWorkflow = ({
   isShowCurrentBlock,
 }: Props) => {
   const workflowStore = useWorkflowStore()
-  const filterVar = useCallback(
-    (payload: Var, selector: ValueSelector) => {
-      const { nodesWithInspectVars } = workflowStore.getState()
-      const nodeId = selector?.[0]
-      return (
-        !!nodesWithInspectVars.find((node) => node.nodeId === nodeId) &&
-        payload.type !== VarType.file &&
-        payload.type !== VarType.arrayFile
-      )
-    },
-    [workflowStore],
-  )
+  const filterVar = (payload: Var, selector: ValueSelector) => {
+    const { nodesWithInspectVars } = workflowStore.getState()
+    const nodeId = selector?.[0]
+    return (
+      !!nodesWithInspectVars.find((node) => node.nodeId === nodeId) &&
+      payload.type !== VarType.file &&
+      payload.type !== VarType.arrayFile
+    )
+  }
   const { availableVars, availableNodes } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
     filterVar,

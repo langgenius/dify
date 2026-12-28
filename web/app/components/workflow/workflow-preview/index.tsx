@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { EdgeChange, NodeChange, Viewport } from 'reactflow'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import ReactFlow, {
   applyEdgeChanges,
   applyNodeChanges,
@@ -57,14 +57,10 @@ const WorkflowPreview = ({
   const [nodesData, setNodesData] = useState(() => initialNodes(nodes, edges))
   const [edgesData, setEdgesData] = useState(() => initialEdges(edges, nodes))
 
-  const onNodesChange = useCallback(
-    (changes: NodeChange[]) => setNodesData((nds) => applyNodeChanges(changes, nds)),
-    [],
-  )
-  const onEdgesChange = useCallback(
-    (changes: EdgeChange[]) => setEdgesData((eds) => applyEdgeChanges(changes, eds)),
-    [],
-  )
+  const onNodesChange = (changes: NodeChange[]) =>
+    setNodesData((nds) => applyNodeChanges(changes, nds))
+  const onEdgesChange = (changes: EdgeChange[]) =>
+    setEdgesData((eds) => applyEdgeChanges(changes, eds))
 
   return (
     <div id="workflow-container" className={cn('relative size-full', className)}>

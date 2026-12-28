@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { FieldApi, FormApi } from '@tanstack/react-form'
 import { FormTypeEnum } from '../../../types'
 import { getValuesKeepingSavedSecrets } from '../index'

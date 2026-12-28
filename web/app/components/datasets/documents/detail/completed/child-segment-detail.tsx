@@ -5,7 +5,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
-import { memo, useMemo, useRef, useState } from 'react'
+import { noop } from 'es-toolkit/function'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { formatNumber } from '@/utils/format'
@@ -15,7 +16,6 @@ import { ActionButtons } from './common/action-buttons'
 import ChunkContent from './common/chunk-content'
 import Dot from './common/dot'
 import { SegmentIndexTag } from './common/segment-index-tag'
-import { useSegmentListContext } from './segment-list-context'
 
 type IChildSegmentDetailProps = {
   chunkId: string
@@ -23,6 +23,8 @@ type IChildSegmentDetailProps = {
   onUpdate: (segmentId: string, childChunkId: string, content: string) => void
   onCancel: () => void
   docForm: ChunkingMode
+  fullScreen?: boolean
+  onToggleFullScreen?: () => void
 }
 
 function ChildSegmentLoadingUpdates({
@@ -49,15 +51,15 @@ const ChildSegmentDetail = ({
   onUpdate,
   onCancel,
   docForm,
+  fullScreen = false,
+  onToggleFullScreen = noop,
 }: IChildSegmentDetailProps) => {
   const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
-  const canEdit = useDocumentContext((s) => s.canEdit)
+  const { canEdit } = useDocumentContext()
   const [content, setContent] = useState(childChunkInfo?.content || '')
   const { eventEmitter } = useEventEmitterContextContext()
   const [loading, setLoading] = useState(false)
-  const fullScreen = useSegmentListContext((s) => s.fullScreen)
-  const toggleFullScreen = useSegmentListContext((s) => s.toggleFullScreen)
 
   const handleCancel = () => {
     onCancel()
@@ -127,7 +129,7 @@ const ChildSegmentDetail = ({
             })}
             size="lg"
             className="me-1"
-            onClick={toggleFullScreen}
+            onClick={onToggleFullScreen}
           >
             <span
               aria-hidden="true"
@@ -182,4 +184,4 @@ const ChildSegmentDetail = ({
   )
 }
 
-export default memo(ChildSegmentDetail)
+export default ChildSegmentDetail

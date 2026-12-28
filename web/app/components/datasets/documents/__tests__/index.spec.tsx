@@ -7,12 +7,9 @@ import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
@@ -110,9 +107,9 @@ async function renderDocuments({
   await act(async () => {
     rendered = renderWithConsoleQuery(
       <NuqsTestingAdapter hasMemory searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
-        <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: currentDataset }}>
+        <DatasetDetailContext value={{ dataset: currentDataset }}>
           <Documents datasetId="dataset-1" />
-        </ContextSelectorProvider>
+        </DatasetDetailContext>
       </NuqsTestingAdapter>,
       { queryClient, accountProfile: { id: 'user-1' }, workspacePermissionKeys: [], features: {} },
     )
@@ -472,12 +469,9 @@ it('does not retain previous dataset documents when datasetId changes', async ()
   await act(async () => {
     rerender(
       <NuqsTestingAdapter hasMemory searchParams="" onUrlUpdate={onUrlUpdate}>
-        <ContextSelectorProvider
-          context={DatasetDetailContext}
-          value={{ dataset: createDatasetFixture({ id: 'dataset-2' }) }}
-        >
+        <DatasetDetailContext value={{ dataset: createDatasetFixture({ id: 'dataset-2' }) }}>
           <Documents datasetId="dataset-2" />
-        </ContextSelectorProvider>
+        </DatasetDetailContext>
       </NuqsTestingAdapter>,
     )
   })

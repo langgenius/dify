@@ -75,6 +75,7 @@
   "pricing.logs.paid": "Păstrarea și arhivarea jurnalelor aplicațiilor",
   "pricing.logs.paidNote": "Jurnalele conversațiilor sunt păstrate cât timp abonamentul tău plătit este activ. Jurnalele mai vechi ale rulărilor fluxurilor de lucru sunt arhivate lunar. Membrii cu acces la descărcare pot descărca arhivele din Setări → Jurnale arhivate. Doar proprietarul spațiului de lucru poate șterge arhiva unei luni întregi.",
   "pricing.logs.sandboxNote": "Durata de păstrare a jurnalelor de execuție și conversație. Ștergere automată după această perioadă.",
+  "pricing.members_few": "{{count,number}} membri ai echipei",
   "pricing.members_one": "{{count,number}} membru al echipei",
   "pricing.members_other": "{{count,number}} membri ai echipei",
   "pricing.monthly": "Lunar",

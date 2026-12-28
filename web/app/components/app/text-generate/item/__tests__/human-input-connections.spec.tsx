@@ -5,7 +5,7 @@ import { ConnectionsContext } from '@/app/components/share/connections/use-conne
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { AppSourceType, submitHumanInputForm } from '@/service/share'
 import { submitHumanInputForm as submitInstalledForm } from '@/service/workflow'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,

@@ -5,7 +5,6 @@ import type {
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -13,10 +12,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
@@ -166,9 +163,9 @@ function setup({
   const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper({ hasMemory: true })
   const view = renderWithConsoleQuery(
     <UrlProvider>
-      <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+      <DatasetDetailContext value={{ dataset }}>
         <DatasetUpdateForm datasetId={dataset?.id} />
-      </ContextSelectorProvider>
+      </DatasetDetailContext>
     </UrlProvider>,
     {
       queryClient,

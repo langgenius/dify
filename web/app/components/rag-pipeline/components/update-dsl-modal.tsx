@@ -12,7 +12,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { memo, useCallback, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Uploader } from '@/features/dsl-import/uploader'
 import { useUpdateDSLModal } from '../hooks/use-update-dsl-modal'
@@ -34,9 +34,9 @@ const UpdateDSLModal = ({
 }: UpdateDSLModalProps) => {
   const actionsRef = useRef<DialogActions>(null)
   const { t } = useTranslation(['app', 'common', 'workflow'])
-  const closeDialog = useCallback(() => {
+  const closeDialog = () => {
     actionsRef.current?.close()
-  }, [])
+  }
   const {
     currentFile,
     handleFile,
@@ -126,4 +126,4 @@ const UpdateDSLModal = ({
   )
 }
 
-export default memo(UpdateDSLModal)
+export default UpdateDSLModal

@@ -21,7 +21,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { RadioControl, RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { produce } from 'immer'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -123,29 +123,28 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
     }
   }, [defaultModel, model])
 
-  const handleModelChange = useCallback(
-    (newValue: { modelId: string; provider: string; mode?: string; features?: string[] }) => {
-      setModel((prev) => ({
-        ...prev,
-        provider: newValue.provider,
-        name: newValue.modelId,
-        mode: (newValue.mode as ModelModeType) || prev.mode || ModelModeTypeEnum.chat,
-      }))
-    },
-    [],
-  )
+  const handleModelChange = (newValue: {
+    modelId: string
+    provider: string
+    mode?: string
+    features?: string[]
+  }) => {
+    setModel((prev) => ({
+      ...prev,
+      provider: newValue.provider,
+      name: newValue.modelId,
+      mode: (newValue.mode as ModelModeType) || prev.mode || ModelModeTypeEnum.chat,
+    }))
+  }
 
-  const handleCompletionParamsChange = useCallback(
-    (newParams: FormValue) => {
-      setModel({
-        ...selectedModel,
-        completion_params: newParams,
-      })
-    },
-    [selectedModel],
-  )
+  const handleCompletionParamsChange = (newParams: FormValue) => {
+    setModel({
+      ...selectedModel,
+      completion_params: newParams,
+    })
+  }
 
-  const handleSave = useCallback(() => {
+  const handleSave = () => {
     const trimmedPrompt = prompt.trim()
     const nextFollowUpState = produce(data, (draft) => {
       if (selectedModel.provider && selectedModel.name) draft.model = selectedModel
@@ -154,7 +153,7 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
       draft.prompt = promptMode === PROMPT_MODE.custom ? trimmedPrompt || undefined : undefined
     })
     onSave(nextFollowUpState)
-  }, [data, onSave, prompt, promptMode, selectedModel])
+  }
 
   const isCustomPromptInvalid = promptMode === PROMPT_MODE.custom && !prompt.trim()
 

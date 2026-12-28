@@ -1,7 +1,7 @@
 import type { SchemaRoot } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Spinner } from '@langgenius/dify-ui/spinner'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getValidationErrorMessage, validateSchemaAgainstDraft7 } from '../../../utils'
 import CodeEditor from '../code-editor'
@@ -38,7 +38,7 @@ const GeneratedResult = ({
     }
   }, [schema])
 
-  const handleApply = useCallback(() => {
+  const handleApply = () => {
     const validationErrors = validateSchemaAgainstDraft7(schema)
     if (validationErrors.length > 0) {
       setValidationError(getValidationErrorMessage(validationErrors))
@@ -46,7 +46,7 @@ const GeneratedResult = ({
     }
     onApply()
     setValidationError('')
-  }, [schema, onApply])
+  }
 
   return (
     <div className="flex w-120 flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-2xl shadow-shadow-shadow-9">
@@ -112,4 +112,4 @@ const GeneratedResult = ({
   )
 }
 
-export default memo(GeneratedResult)
+export default GeneratedResult
