@@ -1,18 +1,17 @@
-'use client'
-
 import type { DateTimePickerProps } from '@langgenius/dify-ui/date-time-picker'
 import { DateTimePicker as BaseDateTimePicker } from '@langgenius/dify-ui/date-time-picker'
-import { getCalendarLocale } from './calendar-locales'
+import { useCalendarLocale } from './calendar-locales'
 import { usePickerLabels } from './use-picker-labels'
 
 export function DateTimePicker(props: DateTimePickerProps) {
   const defaults = usePickerLabels()
+  const locale = useCalendarLocale(defaults.locale, props.locale)
   return (
     <BaseDateTimePicker
       {...defaults}
       {...props}
       placeholder={props.placeholder ?? defaults.labels.backToDate}
-      locale={getCalendarLocale(defaults.locale, props.locale)}
+      locale={locale}
       labels={{ ...defaults.labels, ...props.labels }}
     />
   )
@@ -22,6 +21,8 @@ export function DateTimePicker(props: DateTimePickerProps) {
 export {
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
+  DateTimePickerIcon,
   DateTimePickerLabel,
   DateTimePickerTrigger,
   DateTimePickerValue,
@@ -32,6 +33,8 @@ export type {
   DateTimePickerChangeEventReason,
   DateTimePickerClearProps,
   DateTimePickerContentProps,
+  DateTimePickerGroupProps,
+  DateTimePickerIconProps,
   DateTimePickerLabelProps,
   DateTimePickerProps,
   DateTimePickerTriggerProps,

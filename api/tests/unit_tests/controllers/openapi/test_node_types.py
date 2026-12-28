@@ -10,11 +10,11 @@ from constants.oauth_bearer import TokenType
 from controllers.openapi import node_types
 from controllers.openapi._models import NodeTypeDetailResponse
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.code import CodeNode
 from graphon.nodes.http_request import HttpRequestNode
-from libs.oauth_bearer import AuthContext
 from services.workflow_service import WorkflowService
 
 
@@ -42,7 +42,7 @@ def describe(
     )
 
     def run(node_type: str) -> NodeTypeDetailResponse:
-        ctx = Context(AccountSubject(auth), sqlite_session, {"node_type": node_type})
+        ctx = Context(AccountSubject(auth), sqlite_session, {"node_type": node_type}, grant_scopes=frozenset())
         api = node_types.NodeTypeDetailApi()
         with app.test_request_context(f"/openapi/v1/node-types/{node_type}"):
             return cast(NodeTypeDetailResponse, cast(_EndpointView, api.get).__handler__(api, ctx, node_type))
@@ -82,3 +82,24 @@ def test_sub_objects_that_fail_their_model_pass_through(describe: Callable[[str]
     response = describe(BuiltinNodeTypes.CODE)
 
     assert response.default_config == dict(graphon_default)
+
+
+def test_human_input_description_matches_version_two(describe: Callable[[str], NodeTypeDetailResponse]) -> None:
+    response = describe(BuiltinNodeTypes.HUMAN_INPUT)
+
+    assert response.version == "2"
+    properties = response.schema_["properties"]
+    assert {"recipients_spec", "message_template", "debug_mode"} <= properties.keys()
+    assert "delivery_methods" not in properties
+    config = response.default_config["config"]
+    assert config["version"] == "2"
+    assert config["recipients_spec"] == []
+    assert config["message_template"] == {
+        "subject": "Action required",
+        "body": (
+            "A request is waiting for your review. Please review the details and submit your decision to continue. "
+            "Review and respond: {{#url#}}"
+        ),
+    }
+    assert config["debug_mode"] == {"enabled": False, "channels": []}
+    assert "delivery_methods" not in config

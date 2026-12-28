@@ -20,18 +20,18 @@ from controllers.common.schema import register_response_schema_models, register_
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
 from models.agent_config_entities import (
     AgentFeatureToggleConfig,
     AgentSensitiveWordAvoidanceFeatureConfig,
     AgentSuggestedQuestionsAfterAnswerFeatureConfig,
     AgentTextToSpeechFeatureConfig,
 )
+from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.errors import AgentNotFoundError
-from services.app.agent_app_contracts import AgentAppNotFoundError
 
 
 class AgentAppFeaturesPayload(BaseModel):

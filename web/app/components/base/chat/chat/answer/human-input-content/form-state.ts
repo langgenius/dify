@@ -10,14 +10,17 @@ type HumanInputFormState = {
   humanInputFilledFormDataList?: HumanInputFilledFormData[]
 }
 
+// The chat memoizes answers by comparing their fields, so each update replaces the lists it changes
+// instead of changing them in place.
+
 export const updatePendingHumanInputForm = (
   state: HumanInputFormState,
   data: HumanInputFormData,
 ) => {
-  const forms = (state.humanInputFormDataList ??= [])
-  const index = forms.findIndex((form) => form.form_id === data.form_id)
-  if (index === -1) forms.push(data)
-  else forms[index] = data
+  const forms = state.humanInputFormDataList ?? []
+  state.humanInputFormDataList = forms.some((form) => form.form_id === data.form_id)
+    ? forms.map((form) => (form.form_id === data.form_id ? data : form))
+    : [...forms, data]
 }
 
 export const updateFilledHumanInputForm = (
@@ -25,19 +28,23 @@ export const updateFilledHumanInputForm = (
   data: HumanInputFilledFormData,
 ) => {
   const pendingForms = state.humanInputFormDataList
-  const index = pendingForms?.findIndex((form) => form.form_id === data.form_id) ?? -1
-  const pendingForm = index === -1 ? undefined : pendingForms?.splice(index, 1)[0]
+  const pendingForm = pendingForms?.find((form) => form.form_id === data.form_id)
+  if (pendingForms && pendingForm)
+    state.humanInputFormDataList = pendingForms.filter((form) => form !== pendingForm)
   const filledForm = enrichSubmittedHumanInputFormData(data, pendingForm)
-  const filledForms = (state.humanInputFilledFormDataList ??= [])
-  const existingForm = filledForms.find((form) => form.form_id === data.form_id)
-  if (existingForm) Object.assign(existingForm, filledForm)
-  else filledForms.push(filledForm)
+  const filledForms = state.humanInputFilledFormDataList ?? []
+  state.humanInputFilledFormDataList = filledForms.some((form) => form.form_id === data.form_id)
+    ? filledForms.map((form) => (form.form_id === data.form_id ? { ...form, ...filledForm } : form))
+    : [...filledForms, filledForm]
 }
 
 export const updateHumanInputFormTimeout = (
   state: HumanInputFormState,
   data: HumanInputFormTimeoutData,
 ) => {
-  const form = state.humanInputFormDataList?.find((form) => form.form_id === data.form_id)
-  if (form) form.expiration_time = data.expiration_time
+  const forms = state.humanInputFormDataList
+  if (!forms?.some((form) => form.form_id === data.form_id)) return
+  state.humanInputFormDataList = forms.map((form) =>
+    form.form_id === data.form_id ? { ...form, expiration_time: data.expiration_time } : form,
+  )
 }
