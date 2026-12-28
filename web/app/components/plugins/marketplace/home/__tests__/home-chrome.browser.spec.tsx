@@ -2,10 +2,10 @@ import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import plugin from '@/i18n/locales/en-US/plugin.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { render } from '@/test/render-with-router'
 import HomeCatalogNavigation from '../home-catalog-navigation'
 import HomeCatalogTabs from '../home-catalog-tabs'
 import HomeHeader from '../home-header'
@@ -42,7 +42,7 @@ describe('Marketplace home chrome', () => {
 
   it('keeps localized catalog navigation and the standalone guide keyboard reachable', async () => {
     const screen = await renderChrome(
-      <TooltipProvider delay={0} closeDelay={0}>
+      <TooltipProvider delay={0}>
         <HomeStickyStateProvider>
           <button type="button">Before header</button>
           <HomeHeader
@@ -127,7 +127,7 @@ describe('Marketplace home chrome', () => {
 
   it('keeps console navigation local and reopens the Enterprise guide from the keyboard', async () => {
     const screen = await renderChrome(
-      <TooltipProvider delay={0} closeDelay={0}>
+      <TooltipProvider delay={0}>
         <HomeStickyStateProvider>
           <HomeHeader activeTab={null} isMarketplacePlatform={false} />
           <HomeCatalogNavigation

@@ -12,13 +12,13 @@ export const useTestRunSteps = () => {
   const { t } = useTranslation(['datasetPipeline'])
   const [currentStep, setCurrentStep] = useState(1)
 
-  const handleNextStep = useCallback(() => {
+  const handleNextStep = () => {
     setCurrentStep((preStep) => preStep + 1)
-  }, [])
+  }
 
-  const handleBackStep = useCallback(() => {
+  const handleBackStep = () => {
     setCurrentStep((preStep) => preStep - 1)
-  }, [])
+  }
 
   const steps = [
     {
@@ -63,14 +63,8 @@ export const useOnlineDocument = () => {
   const dataSourceStore = useDataSourceStore()
 
   const clearOnlineDocumentData = useCallback(() => {
-    const {
-      setDocumentsData,
-      setSearchValue,
-      setSelectedPagesId,
-      setOnlineDocuments,
-      setCurrentDocument,
-    } = dataSourceStore.getState()
-    setDocumentsData([])
+    const { setSearchValue, setSelectedPagesId, setOnlineDocuments, setCurrentDocument } =
+      dataSourceStore.getState()
     setSearchValue('')
     setSelectedPagesId(new Set())
     setOnlineDocuments([])

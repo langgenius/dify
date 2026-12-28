@@ -225,6 +225,7 @@ def test_due_claim_requires_complete_owner_chain_and_enabled_due_schedule(
 def test_poll_publishes_real_celery_tasks_and_advances_batch(
     sqlite_session_factory: sessionmaker[Session],
     repository: TriggerScheduleRepository,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     plans = [_plan(sqlite_session_factory) for _ in range(3)]
     from tasks.workflow_schedule_tasks import run_schedule_trigger
@@ -233,6 +234,16 @@ def test_poll_publishes_real_celery_tasks_and_advances_batch(
     with closing(Celery("schedule-test", broker="memory://", backend="cache+memory://")) as app:
         app.set_current()
         try:
+            # Fire-and-forget publication must not register pending results on the backend:
+            # group().apply_async() calls add_pending_result(), opening a Redis PubSub consumer
+            # and permanent drainer greenlet even with task_ignore_result=True.
+            pending_result_calls: list[object] = []
+
+            def record_pending_result(*args: object, **_kwargs: object) -> object:
+                pending_result_calls.append(args)
+                return args[0] if args else None
+
+            monkeypatch.setattr(app.backend, "add_pending_result", record_pending_result)
             with (
                 app.connection_for_write() as connection,
                 SimpleQueue(connection.channel(), "schedule_executor") as queue,
@@ -245,6 +256,8 @@ def test_poll_publishes_real_celery_tasks_and_advances_batch(
                 assert {message.headers["task"] for message in messages} == {
                     "tasks.workflow_schedule_tasks.run_schedule_trigger"
                 }
+                assert {message.headers.get("group") for message in messages} == {None}
+                assert pending_result_calls == []
                 for message in messages:
                     message.ack()
                 assert queue.qsize() == 0
@@ -254,6 +267,65 @@ def test_poll_publishes_real_celery_tasks_and_advances_batch(
         assert {plan.next_run_at for plan in session.scalars(select(WorkflowSchedulePlan))} == {
             ensure_naive_utc(_NOW + timedelta(minutes=1))
         }
+
+
+def test_publish_schedules_reuses_producer_without_result_backend_subscriptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fire-and-forget schedule batches must reuse one producer and never open Redis PubSub."""
+    from celery.backends.redis import RedisBackend
+    from celery.utils.objects import FallbackContext
+    from kombu import Producer
+
+    from tasks.workflow_schedule_tasks import run_schedule_trigger
+
+    previous = run_schedule_trigger.app
+    with closing(Celery("schedule-no-result-sub-test", broker="memory://", backend="redis://127.0.0.1:1/0")) as app:
+        app.conf.task_ignore_result = True
+        app.conf.result_backend_max_retries = 0
+        app.set_current()
+        acquired_without_producer = 0
+        reused_producers: list[Producer] = []
+        original_producer_or_acquire = app.producer_or_acquire
+
+        def recording_producer_or_acquire(producer: Producer | None = None) -> FallbackContext:
+            nonlocal acquired_without_producer
+            if producer is None:
+                acquired_without_producer += 1
+            else:
+                reused_producers.append(producer)
+            return original_producer_or_acquire(producer)
+
+        monkeypatch.setattr(app, "producer_or_acquire", recording_producer_or_acquire)
+        try:
+            with (
+                app.connection_for_write() as connection,
+                SimpleQueue(connection.channel(), "schedule_executor") as queue,
+            ):
+                queue.clear()
+                publish_schedules(())
+                assert acquired_without_producer == 0
+                assert reused_producers == []
+                assert queue.qsize() == 0
+
+                publish_schedules(("schedule-1", "schedule-2"))
+                assert acquired_without_producer == 1
+                assert len(reused_producers) == 2
+                assert reused_producers[0] is reused_producers[1]
+                messages = [queue.get(block=False) for _ in range(2)]
+                assert [message.payload[0][0] for message in messages] == ["schedule-1", "schedule-2"]
+                assert [message.headers["task"] for message in messages] == [
+                    "tasks.workflow_schedule_tasks.run_schedule_trigger",
+                    "tasks.workflow_schedule_tasks.run_schedule_trigger",
+                ]
+                assert [message.headers.get("group") for message in messages] == [None, None]
+                for message in messages:
+                    message.ack()
+                assert queue.qsize() == 0
+                assert isinstance(app.backend, RedisBackend)
+                assert app.backend.result_consumer._pubsub is None
+        finally:
+            previous.set_current()
 
 
 def test_publish_failure_rolls_back_next_run_and_releases_claims(
@@ -445,11 +517,13 @@ def test_wired_publication_handler_uses_the_publishers_transaction(harness: _Har
 
 
 def test_wired_schedule_tasks_enqueue_workflow_with_tenant_owner(
-    harness: _Harness, broker: SimpleQueue, caplog: pytest.LogCaptureFixture
+    harness: _Harness, broker: SimpleQueue, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Given one due plan, the wired tasks enqueue one workflow as its tenant owner."""
     caplog.set_level(logging.INFO, logger="services.trigger.schedule_service")
     from celery import current_app
 
+    from extensions.ext_application_services import application_services
     from models.enums import CreatorUserRole, WorkflowTriggerStatus
     from models.model import AppMode
     from models.trigger import WorkflowTriggerLog
@@ -470,7 +544,7 @@ def test_wired_schedule_tasks_enqueue_workflow_with_tenant_owner(
         node_id="schedule",
         cron_expression="* * * * *",
         timezone="UTC",
-        next_run_at=ensure_naive_utc(datetime.now(UTC) - timedelta(minutes=1)),
+        next_run_at=ensure_naive_utc(_NOW - timedelta(minutes=1)),
     )
     with harness.session_factory.begin() as session:
         session.add_all(
@@ -493,6 +567,8 @@ def test_wired_schedule_tasks_enqueue_workflow_with_tenant_owner(
         current_app.connection_for_write() as connection,
         SimpleQueue(connection.channel(), "schedule_executor") as schedules,
     ):
+        # Keep the next cron occurrence in the future throughout this poll.
+        monkeypatch.setattr(application_services().triggers.schedules, "_now", lambda: _NOW)
         schedules.clear()
         try:
             poll_workflow_schedules()

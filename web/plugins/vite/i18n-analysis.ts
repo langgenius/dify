@@ -1,9 +1,9 @@
-import type { PluginApi } from '@vitejs/plugin-rsc'
 import type { Logger, Plugin } from 'vite'
 import type { TranslationAdapter } from './i18n-analysis/api'
 import type { createImportBindingReader, ModuleResolutions } from './i18n-analysis/compiler'
 import type { AnalysisEvidence } from './i18n-analysis/graph'
 import type {
+  AnalyzedRoute,
   EnvironmentUsage,
   ModuleDependencies,
   ModuleLocation,
@@ -15,6 +15,7 @@ import path from 'node:path'
 import { normalizePath } from 'vite'
 import { analyzeEnvironmentRoutes, validateRouteNamespaces } from './i18n-analysis/routes'
 import { analyzeGraphInWorker } from './i18n-analysis/worker'
+import { isLocaleFilesModule } from './i18n-locale-files'
 
 const SOURCE_META = 'dify:i18n-source'
 
@@ -44,6 +45,7 @@ export type AnalysisReport = {
 export function i18nAnalysisPlugin(
   options: {
     adapters?: readonly TranslationAdapter[]
+    routes?: readonly AnalyzedRoute[] | (() => readonly AnalyzedRoute[])
     onAnalysis?: (report: AnalysisReport) => void
     strictNamespaces?: boolean
     getDeclaredNamespaces?: (route: string) => readonly string[] | undefined
@@ -53,7 +55,7 @@ export function i18nAnalysisPlugin(
   let logger: Logger
   let reportPath: string | undefined
   let buildingApp = false
-  let rscApi: PluginApi | undefined
+  let rscApi: { manager?: { isScanBuild?: boolean } } | undefined
   let readBindings: ReturnType<typeof createImportBindingReader> | undefined
   const graphs = new Map<
     string,
@@ -127,7 +129,13 @@ export function i18nAnalysisPlugin(
             )
     }
     const routesStarted = performance.now()
-    const { routes, modules, paths } = analyzeEnvironmentRoutes(normalizePath(root), environments)
+    const configuredRoutes =
+      typeof options.routes === 'function' ? options.routes() : (options.routes ?? [])
+    const { routes, modules, paths } = analyzeEnvironmentRoutes(
+      normalizePath(root),
+      environments,
+      configuredRoutes,
+    )
     metrics.routesMs = performance.now() - routesStarted
     metrics.totalMs =
       performance.now() -
@@ -193,14 +201,14 @@ export function i18nAnalysisPlugin(
       apply: 'build',
       enforce: 'pre',
       sharedDuringBuild: true,
-      async configResolved(config) {
-        const { getPluginApi } = await import('@vitejs/plugin-rsc')
-        rscApi = getPluginApi(config)
+      configResolved(config) {
+        const rscPlugin = config.plugins.find(
+          (plugin) => plugin.name === 'rsc' || plugin.name.startsWith('rsc:'),
+        ) as { api?: { manager?: { isScanBuild?: boolean } } } | undefined
+        rscApi = rscPlugin?.api
         root = config.root
         logger = config.logger
-        reportPath = config.build.write
-          ? path.resolve(root, config.build.outDir, 'i18n-routes.json')
-          : undefined
+        reportPath = config.build.write ? path.resolve(root, 'dist/i18n-routes.json') : undefined
       },
       async buildApp() {
         readBindings = undefined
@@ -234,9 +242,7 @@ export function i18nAnalysisPlugin(
       },
       async buildEnd(error) {
         if (error) return
-        // RSC explicitly marks its reference scans; write:false alone also
-        // describes ordinary in-memory builds whose usage must be checked.
-        if (buildingApp && rscApi?.manager.isScanBuild) return
+        if (buildingApp && rscApi?.manager?.isScanBuild) return
         const resolutionStarted = performance.now()
         const graph = new Map<string, string>()
         const compiledModules = new Map<string, string>()
@@ -299,7 +305,10 @@ export function i18nAnalysisPlugin(
           async (specifier, importer) => {
             const resolved = await this.resolve(specifier, importer)
             return resolved
-              ? { id: moduleId(resolved.id), external: !!resolved.external }
+              ? {
+                  id: moduleId(resolved.id),
+                  external: !!resolved.external || isLocaleFilesModule(resolved.id),
+                }
               : undefined
           },
           (specifier) =>
@@ -338,8 +347,8 @@ export function i18nAnalysisPlugin(
         order: 'post',
         async handler(builder) {
           try {
-            // Vite's default environment loop runs after post hooks. Vinext
-            // builds earlier; plain Vite needs its default loop completed here.
+            // Vite's default environment loop runs after post hooks. Complete it here
+            // unless another plugin already built the environments.
             if (Object.values(builder.environments).every((environment) => !environment.isBuilt)) {
               for (const environment of Object.values(builder.environments))
                 await builder.build(environment)
