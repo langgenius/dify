@@ -6,9 +6,14 @@ from sqlalchemy import select
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from core.db.session_factory import session_factory
+from core.workflow.nodes.agent_v2.session_store import (
+    WorkflowAgentWorkspaceStore,
+    resolve_workflow_agent_workspace_owner_scope,
+)
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
+    AgentConfigVersionKind,
     AgentScope,
     AgentStatus,
     WorkflowAgentBindingType,
@@ -43,8 +48,22 @@ class WorkflowAgentBindingResolver:
         node_id: str,
         binding_id: str | None = None,
         snapshot_id: str | None = None,
+        conversation_id: str | None = None,
+        workflow_tool_invocation_id: str | None = None,
+        workflow_run_id: str | None = None,
+        node_execution_id: str | None = None,
+        continue_agent_session: bool = True,
+        session_generation: str = "",
+        session_branch: str = "",
     ) -> WorkflowAgentBindingBundle:
-        """Resolve the current binding, optionally at a generation pinned by an existing execution."""
+        """Resolve an owned config generation within the frozen session policy.
+
+        Pre: caller identity and policy came from the run graph or a persisted
+        execution; explicit binding and snapshot must be supplied together.
+        Post: an active participant pins config and Home within the run or
+        conversation and its exact Iteration path. Workflow Tools only use
+        explicit pins. Unavailable identities fail closed.
+        """
 
         if (binding_id is None) != (snapshot_id is None):
             raise WorkflowAgentBindingError(
@@ -85,6 +104,35 @@ class WorkflowAgentBindingResolver:
                     "agent_not_available",
                     f"Agent {binding.agent_id} is not available or has not been published.",
                 )
+
+            has_session_owner = bool(workflow_run_id) or (
+                bool(conversation_id) and (continue_agent_session or node_execution_id is not None)
+            )
+            if snapshot_id is None and workflow_tool_invocation_id is None and has_session_owner:
+                participant = WorkflowAgentWorkspaceStore.load_active_participant(
+                    session=session,
+                    scope=resolve_workflow_agent_workspace_owner_scope(
+                        tenant_id=tenant_id,
+                        app_id=app_id,
+                        conversation_id=conversation_id,
+                        workflow_run_id=workflow_run_id,
+                        node_id=node_id,
+                        workflow_agent_binding_id=binding.id,
+                        node_execution_id=node_execution_id,
+                        continue_agent_session=continue_agent_session,
+                        session_generation=session_generation,
+                        session_branch=session_branch,
+                    ),
+                    agent_id=agent.id,
+                )
+                if participant is not None:
+                    if participant.agent_config_version_kind != AgentConfigVersionKind.SNAPSHOT:
+                        surface = "Chatflow" if conversation_id else "Workflow"
+                        raise WorkflowAgentBindingError(
+                            "agent_binding_generation_invalid",
+                            f"{surface} Agent participant must reference a config snapshot.",
+                        )
+                    snapshot_id = participant.agent_config_version_id
 
             effective_snapshot_id = (
                 (
