@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { getDriveFileIconType } from '@/features/agent-v2/file-icon'
 

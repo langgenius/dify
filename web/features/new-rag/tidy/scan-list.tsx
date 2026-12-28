@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsTidyScanResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { I18nKeysWithoutVariables } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'

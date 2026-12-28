@@ -3,8 +3,7 @@ import type {
   DeletedTool,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { ConfigurationPublishConfig } from './types'
-import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
+import type { ConfigurationAppMode, ConfigurationPublishConfig } from './types'
 import type { Collection } from '@/app/components/tools/types'
 import type { AnnotationReplyConfig, DatasetConfigs, ModelConfig } from '@/models/debug'
 import {

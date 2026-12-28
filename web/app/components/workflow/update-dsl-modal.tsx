@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppDetailWithSite, Import } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
@@ -15,11 +13,9 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { RiFileDownloadLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
-import { memo, useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { Uploader } from '@/features/dsl-import/uploader'
@@ -30,6 +26,7 @@ import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getErrorMessage } from '@/utils/error-message'
 import { collaborationManager } from './collaboration/core/collaboration-manager'
 import { WORKFLOW_DATA_UPDATE } from './constants'
+import { usePluginDependencies } from './plugin-dependency/hooks'
 import {
   getImportNotificationPayload,
   isImportCompleted,
@@ -62,76 +59,74 @@ function UpdateDSLModal({
   const { eventEmitter } = useEventEmitterContextContext()
   const { handleCheckPluginDependencies } = usePluginDependencies()
 
-  const handleWorkflowUpdate = useCallback(
-    async (app_id: string) => {
-      const { graph, features, hash, conversation_variables, environment_variables } =
-        await fetchAppWorkflowDraft(app_id)
+  const handleWorkflowUpdate = async (app_id: string) => {
+    const { graph, features, hash, conversation_variables, environment_variables } =
+      await fetchAppWorkflowDraft(app_id)
 
-      const { nodes, edges, viewport } = graph
-      const importedNodes = initialNodes(nodes, edges)
-      const importedEdges = initialEdges(edges, nodes)
-      if (
-        collaborationManager.isConnected() &&
-        !collaborationManager.replaceGraphFromCommittedDraft(app_id, importedNodes, importedEdges)
-      )
-        throw new Error('Collaborative graph is not ready to apply the imported draft.')
+    const { nodes, edges, viewport } = graph
+    const importedNodes = initialNodes(nodes, edges)
+    const importedEdges = initialEdges(edges, nodes)
+    if (
+      collaborationManager.isConnected() &&
+      !collaborationManager.replaceGraphFromCommittedDraft(app_id, importedNodes, importedEdges)
+    )
+      throw new Error('Collaborative graph is not ready to apply the imported draft.')
 
-      eventEmitter?.emit({
-        type: WORKFLOW_DATA_UPDATE,
-        payload: {
-          nodes: importedNodes,
-          edges: importedEdges,
-          viewport,
-          features: normalizeWorkflowFeatures(features),
-          hash,
-          conversation_variables: conversation_variables || [],
-          environment_variables: environment_variables || [],
-        },
-      })
-    },
-    [eventEmitter],
-  )
+    eventEmitter?.emit({
+      type: WORKFLOW_DATA_UPDATE,
+      payload: {
+        nodes: importedNodes,
+        edges: importedEdges,
+        viewport,
+        features: normalizeWorkflowFeatures(features),
+        hash,
+        conversation_variables: conversation_variables || [],
+        environment_variables: environment_variables || [],
+      },
+    })
+  }
 
-  const handleCompletedImport = useCallback(
-    async (status: Import['status'], appId?: string | null, warnings: Import['warnings'] = []) => {
-      if (!appId) {
-        toast.error(t(($) => $['common.importFailure'], { ns: 'workflow' }))
-        return
-      }
+  const handleCompletedImport = async (
+    status: Import['status'],
+    appId?: string | null,
+    warnings: Import['warnings'] = [],
+  ) => {
+    if (!appId) {
+      toast.error(t(($) => $['common.importFailure'], { ns: 'workflow' }))
+      return
+    }
 
-      const payload = getImportNotificationPayload(status, t)
-      toast[payload.type](
-        payload.message,
-        payload.children
-          ? {
-              description: (
-                <DSLImportWarningDescription warnings={warnings} fallback={payload.children} />
-              ),
-            }
-          : undefined,
-      )
-      try {
-        await handleWorkflowUpdate(appId)
-      } catch (error) {
-        collaborationManager.emitWorkflowUpdate(appId)
-        toast.error(
-          t(($) => $.error, { ns: 'common' }),
-          {
-            description: getErrorMessage(error),
-          },
-        )
-        // Reload the committed graph before the old canvas can resume autosaving.
-        window.location.reload()
-        return
-      }
+    const payload = getImportNotificationPayload(status, t)
+    toast[payload.type](
+      payload.message,
+      payload.children
+        ? {
+            description: (
+              <DSLImportWarningDescription warnings={warnings} fallback={payload.children} />
+            ),
+          }
+        : undefined,
+    )
+    try {
+      await handleWorkflowUpdate(appId)
+    } catch (error) {
       collaborationManager.emitWorkflowUpdate(appId)
-      onImport?.()
-      // Dependency checks own their feedback after the import has already succeeded.
-      await handleCheckPluginDependencies(appId)
-      actionsRef.current?.close()
-    },
-    [handleCheckPluginDependencies, handleWorkflowUpdate, onImport, t],
-  )
+      toast.error(
+        t(($) => $.error, { ns: 'common' }),
+        {
+          description: getErrorMessage(error),
+        },
+      )
+      // Reload the committed graph before the old canvas can resume autosaving.
+      window.location.reload()
+      return
+    }
+    collaborationManager.emitWorkflowUpdate(appId)
+    onImport?.()
+    // Dependency checks own their feedback after the import has already succeeded.
+    await handleCheckPluginDependencies(appId)
+    actionsRef.current?.close()
+  }
 
   const handleImportResponse = async (response: Import) => {
     if (isImportCompleted(response.status)) {
@@ -184,24 +179,27 @@ function UpdateDSLModal({
       if (response) await handleImportResponse(response)
     },
   })
-  const confirmImportMutation = useMutation(
+  const { mutateAsync: requestImportConfirmation } = useMutation(
     consoleQuery.apps.imports.byImportId.confirm.post.mutationOptions({
       meta: { errorToast: false },
-      onError: (error) => notifyImportError(error),
-      onSettled: async (response) => {
-        if (response) await handleImportResponse(response)
-      },
     }),
   )
+  const confirmImportMutation = useMutation({
+    meta: { errorToast: false },
+    mutationFn: (importId: string) =>
+      requestImportConfirmation({ params: { import_id: importId } }),
+    onError: notifyImportError,
+    onSettled: async (response) => {
+      if (response) await handleImportResponse(response)
+    },
+  })
   const pendingImport = importMutation.data?.status === 'pending' ? importMutation.data : undefined
   const isImporting = importMutation.isPending || confirmImportMutation.isPending
 
   const onUpdateDSLConfirm = () => {
     if (!pendingImport || isImporting) return
 
-    confirmImportMutation.mutate({
-      params: { import_id: pendingImport.id },
-    })
+    confirmImportMutation.mutate(pendingImport.id)
   }
 
   return (
@@ -327,8 +325,8 @@ function ImportForm({
             {t(($) => $['common.importDSLTip'], { ns: 'workflow' })}
           </AlertTitle>
           <AlertActions>
-            <Button type="button" size="small" disabled={isImporting} onClick={onBackup}>
-              <RiFileDownloadLine className="size-3.5" />
+            <Button type="button" size="sm" disabled={isImporting} onClick={onBackup}>
+              <span aria-hidden="true" className="i-ri-file-download-line size-3.5" />
               {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
             </Button>
           </AlertActions>
@@ -367,4 +365,4 @@ function ImportForm({
   )
 }
 
-export default memo(UpdateDSLModal)
+export default UpdateDSLModal

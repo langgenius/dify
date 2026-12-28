@@ -6,6 +6,7 @@ import {
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
+  SelectIcon,
   SelectItem,
   SelectItemText,
   SelectLabel,
@@ -72,9 +73,9 @@ export function CredentialField({
           <WorkflowDependencyPreview subjectName={name} paths={paths} />
         </div>
         <SelectTrigger id={inputId} className="ps-2">
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 grow items-center gap-1.5">
             <StatusDot />
-            <SelectValue<string> className="truncate text-text-secondary">
+            <SelectValue<string> className="text-text-secondary">
               {(value) =>
                 slot.candidates.find((candidate) => candidate.credential_id === value)
                   ?.display_name ??
@@ -84,6 +85,7 @@ export function CredentialField({
               }
             </SelectValue>
           </span>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent className="w-(--anchor-width) bg-components-panel-bg-blur backdrop-blur-[5px]">
           {slot.candidates.length === 0 ? (
@@ -110,7 +112,7 @@ export function CredentialField({
                   className="h-8 gap-1.5 py-1 ps-3 pe-1 system-md-regular data-selected:bg-state-base-hover"
                 >
                   <span className="flex size-2 shrink-0 items-center justify-center">
-                    <StatusDot size="small" />
+                    <StatusDot size="sm" />
                   </span>
                   <SelectItemText className="me-0 system-md-regular">
                     {candidate.display_name || candidate.credential_id}

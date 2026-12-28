@@ -1,7 +1,6 @@
-'use client'
-
 import type { IconButtonProps } from '@langgenius/dify-ui/icon-button'
 import type { ReactElement, Ref } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -19,10 +18,7 @@ import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  useLearnDifyHiddenValue,
-  useSetLearnDifyHidden,
-} from '@/app/components/explore/learn-dify/storage'
+import { learnDifyHiddenStorage } from '@/app/components/explore/learn-dify/storage'
 import Compliance from '@/app/components/header/account-menu/compliance'
 import {
   ExternalLinkIndicator,
@@ -50,6 +46,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useMarketplace } from '@/features/marketplace/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { useStorageValue } from '@/utils/storage'
 import styles from './help-menu.module.css'
 import AccountAboutDialog from './help-menu/account-about-dialog'
 import SupportMenu from './support-menu'
@@ -110,8 +107,7 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
   const langGeniusVersionInfo = getLangGeniusVersionInfo({ meta: profileMeta, versionData })
   const currentWorkspaceId = useAtomValue(currentWorkspaceIdAtom)
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
-  const learnDifyHidden = useLearnDifyHiddenValue()
-  const setLearnDifyHidden = useSetLearnDifyHidden()
+  const learnDifyHidden = useStorageValue(learnDifyHiddenStorage)
   const stepByStepTourEnabled = useAtomValue(stepByStepTourEnabledForCurrentWorkspaceAtom)
   const stepByStepTourStateUpdating = useAtomValue(stepByStepTourStateUpdatingAtom)
   const skipRecoveryVisible = useAtomValue(stepByStepTourSkipRecoveryVisibleAtom)
@@ -215,7 +211,7 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
                   checked={!learnDifyHidden}
                   closeOnClick={false}
                   className="h-8 gap-1 py-1 ps-3 pe-2"
-                  onCheckedChange={(checked) => setLearnDifyHidden(!checked)}
+                  onCheckedChange={(checked) => learnDifyHiddenStorage.set(!checked)}
                 >
                   <span
                     aria-hidden
@@ -279,13 +275,10 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
                   iconClassName="i-ri-github-line"
                   label={t(($) => $['userProfile.github'], { ns: 'common' })}
                   trailing={
-                    <div className="flex items-center gap-0.5 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.25 py-0.75">
-                      <span
-                        aria-hidden
-                        className="i-ri-star-line size-3 shrink-0 text-text-tertiary"
-                      />
-                      <GithubStar className="system-2xs-medium-uppercase text-text-tertiary" />
-                    </div>
+                    <Badge>
+                      <span aria-hidden className="i-ri-star-line size-3 shrink-0" />
+                      <GithubStar className="tabular-nums" />
+                    </Badge>
                   }
                 />
               </MenuLinkItem>

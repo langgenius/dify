@@ -13,11 +13,9 @@ let collaborationEnabled = true
 const renderZoomInOut = ({
   ui = <ZoomInOut />,
   initialZoom = 1,
-  viewportInteractiveWhileReadOnly = false,
 }: {
   ui?: React.ReactElement
   initialZoom?: number
-  viewportInteractiveWhileReadOnly?: boolean
 } = {}) => {
   const { queryClient } = createConsoleQueryWrapper()
   const doSyncWorkflowDraft = vi
@@ -32,7 +30,6 @@ const renderZoomInOut = ({
     ],
     initialStoreState: {
       canvasReadOnly: workflowReadOnly,
-      viewportInteractiveWhileReadOnly,
     },
     hooksStoreProps: { doSyncWorkflowDraft },
     reactFlowProps: {
@@ -210,34 +207,6 @@ describe('workflow zoom controls', () => {
     expect(getZoomControls().label).toBeDisabled()
     await user.click(getZoomControls().label)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-  })
-
-  it('keeps viewport navigation available when locked with interactive viewport', async () => {
-    const user = userEvent.setup()
-    workflowReadOnly = true
-    renderZoomInOut({ viewportInteractiveWhileReadOnly: true })
-
-    expect(getZoomControls().label).toBeEnabled()
-    await user.click(getZoomControls().label)
-    expect(screen.getByRole('menu')).toBeInTheDocument()
-  })
-
-  it('allows zooming and fitting while canvas editing is locked with interactive viewport', async () => {
-    const user = userEvent.setup()
-    const { store, doSyncWorkflowDraft } = renderZoomInOut({
-      viewportInteractiveWhileReadOnly: true,
-    })
-    act(() => store.setState({ canvasReadOnly: true, viewportInteractiveWhileReadOnly: true }))
-
-    await user.click(getZoomControls().zoomInTrigger)
-    await waitFor(() => expect(getZoomControls().label).toHaveAccessibleName('120%'))
-    await user.click(getZoomControls().zoomOutTrigger)
-    await waitFor(() => expect(getZoomControls().label).toHaveAccessibleName('100%'))
-    const menu = await openZoomMenu(user)
-    await user.click(menu.getByRole('menuitem', { name: /^workflow\.operator\.zoomToFit/ }))
-    await waitFor(() => expect(getZoomControls().label).toHaveAccessibleName('25%'))
-    act(() => store.getState().flushPendingSync())
-    expect(doSyncWorkflowDraft).not.toHaveBeenCalled()
   })
 
   it('disables inline zoom controls at the supported viewport bounds', async () => {

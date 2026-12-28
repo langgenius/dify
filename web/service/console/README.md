@@ -1,20 +1,21 @@
 # Console service
 
 Use `consoleClient` and `consoleQuery` from `@/service/console`
-in Server and Client Components. Calls use the appropriate HTTP
-transport for the Python Console API.
+to call the Python Console API.
 
 - [Browser transport] preserves the existing request
   layer's authentication and error handling.
-- [Server transport] requires an absolute API address;
-  see [server configuration].
-  [Instrumentation] and the [root layout]
-  register this transport. Only the transport is shared globally;
-  request identity is resolved per request.
 - Shared query/mutation defaults live in [policies/], one file per
   API domain, and are registered in [query-policies.ts].
-- Routes/layouts own prefetching and hydration. Use the existing
-  [QueryClient factory].
+- Routes request their first content early; see [page queries].
+
+## Requests without contracts
+
+The browser sends requests from the generated table of methods and paths in
+`@dify/contracts/api/console/routes.gen`, so pages do not download contract schemas. Documented
+errors load only after a request fails with a documented code. Types still come from
+`@dify/contracts/console`. After changing a contract by hand, such as `sso.ts`, run
+`pnpm -C packages/contracts gen-console-routes`.
 
 ## Policy ownership
 
@@ -86,7 +87,9 @@ stale and refetches the observed ones, restarting a read already running; unobse
 mutation of the same domain is pending it waits, so the last one refreshes for all; writes
 that opt out of refreshing (autosaves) count, reads sent as POST (`meta.readOnly`) do not. A read
 that remounts its owner on new data and is kept current by it (a streaming chat's history)
-sets `meta: { invalidateAfterWrites: false }` in its `queryOptions` policy.
+sets `meta: { invalidateAfterWrites: false }` in its `queryOptions` policy. A query call site that
+passes its own `meta` replaces the policy's, so it sets the flag itself (an Agent's build draft).
+Restarting an observed first load does not reject a caller that awaits it.
 
 A policy that writes into the cache (`setQueryData`, `setQueriesData`) first awaits
 `cancelQueries` for those keys, so a read that started before the write cannot land over it.
@@ -120,13 +123,9 @@ call-site override only when that screen needs something the others do not.
 Use generated options and types directly. A feature-owned options factory is
 appropriate only when it owns a shared request policy or a composed query;
 forwarding hooks and handwritten API DTOs create a second owner.
-[Instrumentation]: ../../instrumentation.ts
-[QueryClient factory]: ../../app/get-query-client.ts
-[Server transport]: ./server.ts
+[page queries]: ../../app/components/main-nav/route-prefetch.ts
 [policies/]: ./policies
 [query-policies.ts]: ./query-policies.ts
-[root layout]: ../../app/layout.tsx
-[server configuration]: ../../config/server.ts
 
 `code-based-extension-query.ts` owns the shared projection of plugin-defined JSON
 into the legacy extension form schema. Moderation and external-data-tool workflows

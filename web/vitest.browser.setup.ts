@@ -94,12 +94,27 @@ afterEach(({ task }) => {
 // taken before `afterEach`.
 afterEach(cleanup)
 
+// Track whether a test moved or pressed the pointer on the shared Playwright page so subsequent
+// tests skip redundant CDP roundtrips when the cursor is already parked outside the viewport.
+const POINTER_DIRTY_KEY = '__difyVitestPointerDirty'
+const pageState = (window.parent ?? window) as Window & { [POINTER_DIRTY_KEY]?: boolean }
+const markPointerDirty = (event: MouseEvent) => {
+  if (event.clientX === -1 && event.clientY === -1) return
+  pageState[POINTER_DIRTY_KEY] = true
+}
+for (const eventName of ['pointermove', 'pointerdown', 'mousemove', 'mousedown'] as const)
+  window.addEventListener(eventName, markPointerDirty, { capture: true, passive: true })
+
 // Tests in one file share a page, so the viewport and pointer position outlive the test that set them.
 beforeEach(async () => {
   const { width, height } = server.config.browser.viewport
-  await page.viewport(width, height)
-  // Move outside the test viewport without waiting for body hover actionability.
-  await userEvent.pointer({ coords: { x: -1, y: -1 } })
+  if (window.innerWidth !== width || window.innerHeight !== height)
+    await page.viewport(width, height)
+  if (pageState[POINTER_DIRTY_KEY] !== false) {
+    // Move outside the test viewport without waiting for body hover actionability.
+    await userEvent.pointer({ coords: { x: -1, y: -1 } })
+    pageState[POINTER_DIRTY_KEY] = false
+  }
 })
 
 vi.mock('react-i18next', async () => {

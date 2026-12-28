@@ -16,10 +16,10 @@ import {
   CoachmarkStepLabel,
   CoachmarkTitle,
 } from '..'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Dialog, DialogContent, DialogTitle } from '../../dialog'
 import { DirectionProvider } from '../../direction-provider'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Switch } from '../../switch'
 
 type Step = 'first' | 'second'
@@ -191,6 +191,44 @@ it('keeps Tab between the popup and the target when modal allows the target', as
   await expect.element(next).toHaveFocus()
 })
 
+it('scrolls a long description back to the top when the step changes', async () => {
+  function Tour({ step }: { step: Step }) {
+    const [target, setTarget] = React.useState<HTMLElement | null>(null)
+    return (
+      <React.Fragment>
+        <button key={step} ref={setTarget} type="button">
+          Target
+        </button>
+        <Coachmark open target={target} payload={step}>
+          {({ payload }) => (
+            <CoachmarkPortal>
+              <CoachmarkPositioner>
+                <CoachmarkPopup>
+                  <CoachmarkTitle>{payload}</CoachmarkTitle>
+                  <CoachmarkDescription data-testid="description" style={{ height: 40 }}>
+                    {`${payload} `.repeat(400)}
+                  </CoachmarkDescription>
+                </CoachmarkPopup>
+              </CoachmarkPositioner>
+            </CoachmarkPortal>
+          )}
+        </Coachmark>
+      </React.Fragment>
+    )
+  }
+  const screen = await render(<Tour step="first" />)
+  await expect.element(screen.getByRole('dialog', { name: 'first' })).toBeVisible()
+  const description = screen.getByTestId('description').element()
+  description.scrollTop = 30
+  expect(description.scrollTop).toBe(30)
+
+  await screen.rerender(<Tour step="second" />)
+
+  await expect.element(screen.getByRole('dialog', { name: 'second' })).toBeVisible()
+  expect(screen.getByTestId('description').element()).toBe(description)
+  expect(description.scrollTop).toBe(0)
+})
+
 it('keeps the shown step while the next target is pending, then glides to it', async () => {
   const onNext = vi.fn()
   const screen = await render(<Demo onNext={onNext} secondTargetMounted={false} />)
@@ -233,6 +271,10 @@ it('waits for declared highlight parts and ignores elements that appear later in
   document.body.append(part)
   const coachmark = screen.getByRole('dialog', { name: 'Start here' })
   await expect.element(coachmark).toBeVisible()
+  // The opening scale transition changes the popup's measured bounds.
+  await expect.element(coachmark).not.toHaveAttribute('data-starting-style')
+  await expect.poll(() => coachmark.element().getAnimations()).toHaveLength(0)
+
   const readRect = (element: Element) => {
     const { top, right, bottom, left, width, height, x, y } = element.getBoundingClientRect()
     return { top, right, bottom, left, width, height, x, y }

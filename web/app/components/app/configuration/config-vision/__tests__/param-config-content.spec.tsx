@@ -18,9 +18,9 @@ it('preserves the other vision settings when changing resolution, upload method 
     },
   })
   render(
-    <FeaturesContext.Provider value={store}>
+    <FeaturesContext value={store}>
       <ParamConfigContent />
-    </FeaturesContext.Provider>,
+    </FeaturesContext>,
   )
   await user.click(screen.getByRole('radio', { name: 'fileUpload.vision.visionSettings.high' }))
   await user.click(

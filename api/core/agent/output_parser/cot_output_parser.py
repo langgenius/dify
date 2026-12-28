@@ -15,7 +15,7 @@ Invariants:
 """
 
 import json
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from enum import StrEnum
 from typing import Any
 
@@ -480,7 +480,7 @@ class CotAgentOutputParser:
     @classmethod
     def handle_react_stream_output(
         cls,
-        llm_response: Generator[LLMResultChunk],
+        llm_response: Iterable[LLMResultChunk],
         usage_dict: dict[str, Any],
         *,
         result: LLMResultAccumulator | None = None,
@@ -488,12 +488,13 @@ class CotAgentOutputParser:
         """Parse a stream of LLM chunks into ReAct text deltas and tool actions.
 
         Preconditions: ``llm_response`` yields ``LLMResultChunk`` items and
-        ``usage_dict`` is a mutable mapping for capturing the latest non-empty usage.
+        ``usage_dict`` is a mutable mapping for capturing the latest non-empty usage
+        under ``"usage"``.
         Postconditions: every chunk is consumed by ``result`` (when supplied),
         ``usage_dict["usage"]`` holds the final observed usage (if any), all complete
-        ReAct action payloads are yielded as ``AgentScratchpadUnit.Action``, and all
-        non-action text (including non-JSON code blocks and trailing buffers) is
-        yielded without silent drops.
+        ReAct action payloads are yielded as ``AgentScratchpadUnit.Action`` without
+        raising on malformed JSON, and all non-action text (including non-JSON code
+        blocks and trailing buffers) is yielded without silent drops.
         """
         parser = _ReactStreamParser()
         for response in llm_response:

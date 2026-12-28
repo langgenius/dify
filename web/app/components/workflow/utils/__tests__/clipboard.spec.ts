@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import {
   parseWorkflowClipboardText,

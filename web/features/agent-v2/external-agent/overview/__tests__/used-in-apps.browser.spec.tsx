@@ -2,7 +2,6 @@ import type { ExternalAgentAppReferenceResponse } from '@dify/contracts/api/cons
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -11,6 +10,7 @@ import { createExternalAgentReferences } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createGifFile } from '@/test/fixtures/image-files'
+import { render } from '@/test/render-with-router'
 import { ExternalAgentUsedInApps } from '../used-in-apps'
 
 vi.unmock('react-i18next')
@@ -78,6 +78,34 @@ it('retries a failed first read and shows the newly loaded app', async () => {
   await expect.element(page.getByRole('link', { name: /Approvals/ })).toBeVisible()
   await expect.element(alert).not.toBeInTheDocument()
   expect(references()).toHaveBeenCalledTimes(2)
+})
+
+// spec: agent-v2-access/count-direct-agent-app-callers-once
+it('opens an Agent App caller by its Agent ID and keeps existing Workflow links', async () => {
+  const parent = '33333333-3333-4333-8333-333333333333'
+  references().mockResolvedValue(
+    createExternalAgentReferences({
+      apps: [
+        appReference(),
+        appReference({
+          agent_id: parent,
+          app_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          mode: 'agent',
+          node_ids: [],
+          name: 'Billing Agent',
+        }),
+      ],
+    }),
+  )
+  await setup()
+
+  await expect.element(page.getByRole('heading', { name: /Used in apps.*2/ })).toBeVisible()
+  await expect
+    .element(page.getByRole('link', { name: /Billing Agent/ }))
+    .toHaveAttribute('href', `/agents/${parent}/configure`)
+  await expect
+    .element(page.getByRole('link', { name: /Approvals/ }))
+    .toHaveAttribute('href', '/app/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/workflow')
 })
 
 it('uses the referenced App emoji and background instead of its workflow mode icon', async () => {

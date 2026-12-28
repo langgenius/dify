@@ -10,7 +10,7 @@ import {
 } from '@langgenius/dify-ui/tooltip'
 import { Link, useLocation, useRouter } from '@tanstack/react-router'
 import * as React from 'react'
-import { entryLocation, githubTree } from '../site/links'
+import { entryLocation, githubTree, npmPackage, packageVersion } from '../site/links'
 import { defaultEntry, findNavigationEntry, navigation } from '../site/navigation'
 import { pagePath } from '../site/paths'
 import { CopyToastProvider } from './copy-button'
@@ -154,6 +154,38 @@ function useRouteFocus() {
   )
 }
 
+function SideNavPackageLink() {
+  return (
+    <div className="mt-6 border-t border-divider-subtle pt-4">
+      <a
+        href={npmPackage}
+        className={cn(
+          'group docs-small flex min-h-8 items-center gap-2 rounded-lg px-3 py-1 text-text-secondary hover:bg-state-base-hover hover:text-text-primary active:bg-state-base-active',
+          insetFocusRingClassName,
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="i-ri-npmjs-line size-4 shrink-0 text-text-tertiary group-hover:text-text-secondary"
+        />
+        <span className="inline-flex items-baseline gap-1.5">
+          <span>npm</span>
+          {packageVersion && (
+            <span className="docs-inline-code text-text-tertiary tabular-nums">
+              {packageVersion}
+            </span>
+          )}
+        </span>
+        <span className="sr-only"> package</span>
+        <span
+          aria-hidden="true"
+          className="ms-auto i-ri-arrow-right-up-line size-3.5 shrink-0 text-text-quaternary transition-colors group-hover:text-text-tertiary rtl:-scale-x-100"
+        />
+      </a>
+    </div>
+  )
+}
+
 function DocsShell({ children }: { children: React.ReactNode }) {
   useRouteFocus()
   return (
@@ -162,7 +194,7 @@ function DocsShell({ children }: { children: React.ReactNode }) {
         <a
           href="#main"
           className={cn(
-            'docs-small sr-only rounded-lg bg-background-default font-medium text-text-accent underline decoration-text-accent/70 underline-offset-[0.2em] focus-visible:not-sr-only focus-visible:fixed focus-visible:start-3 focus-visible:top-3 focus-visible:z-2 focus-visible:inline-flex focus-visible:h-8 focus-visible:items-center focus-visible:px-2.5',
+            'docs-small sr-only rounded-lg bg-background-default font-medium text-text-accent underline decoration-text-accent/70 underline-offset-[0.2em] focus-visible:not-sr-only focus-visible:fixed focus-visible:inset-s-3 focus-visible:top-3 focus-visible:z-2 focus-visible:inline-flex focus-visible:h-8 focus-visible:items-center focus-visible:px-2.5',
             insetFocusRingClassName,
           )}
         >
@@ -172,9 +204,10 @@ function DocsShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto w-full max-w-(--docs-shell-max-width) pt-(--docs-header-height) lg:grid lg:grid-cols-[var(--docs-sidebar-width)_minmax(0,1fr)]">
           <SideNav
             aria-label="Documentation"
-            className="fixed start-[max(0px,calc(50%_-_var(--docs-shell-max-width)/2))] top-(--docs-header-height) bottom-0 w-(--docs-sidebar-width) max-lg:hidden"
+            className="fixed inset-s-[max(0px,calc(50%-var(--docs-shell-max-width)/2))] top-(--docs-header-height) bottom-0 w-(--docs-sidebar-width) max-lg:hidden"
           >
             <DocsNavigation />
+            <SideNavPackageLink />
           </SideNav>
           <div className="min-w-0 lg:col-start-2">{children}</div>
         </div>
@@ -192,18 +225,14 @@ type DocsMainProps = {
 function DocsMain({ toc = [], children }: DocsMainProps) {
   return (
     <div className="px-4 sm:px-8 lg:px-10 xl:grid xl:grid-cols-[minmax(0,1fr)_var(--docs-toc-width)] xl:gap-10 xl:ps-10 xl:pe-6">
-      <main
-        id="main"
-        tabIndex={-1}
-        className="mx-auto w-full max-w-(--docs-content-max-width) min-w-0 outline-hidden"
-      >
+      <main id="main" className="mx-auto w-full max-w-(--docs-content-max-width) min-w-0">
         {children}
       </main>
       {toc.length >= 2 && (
         <div className="max-xl:hidden">
           <Toc
             entries={toc}
-            className="fixed end-[max(1.5rem,calc(50%_-_var(--docs-shell-max-width)/2_+_1.5rem))] top-(--docs-header-height) bottom-0 w-(--docs-toc-width) pt-12 pb-6"
+            className="fixed inset-e-[max(1.5rem,calc(50%-var(--docs-shell-max-width)/2+1.5rem))] top-(--docs-header-height) bottom-0 w-(--docs-toc-width) pt-12 pb-6"
           />
         </div>
       )}

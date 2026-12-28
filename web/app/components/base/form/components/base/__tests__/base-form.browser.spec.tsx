@@ -213,3 +213,34 @@ it('preserves false and zero schema defaults in submitted values', async () => {
     isCheckValidated: true,
   })
 })
+
+it('follows newer saved values until it is edited, then keeps its own and their secret', async () => {
+  const formRef = createRef<FormRefObject>()
+  const schemas: FormSchema[] = [
+    { type: FormTypeEnum.textInput, name: 'url', label: 'URL', required: true },
+    { type: FormTypeEnum.secretInput, name: 'token', label: 'Token', required: true },
+  ]
+  const { wrapper: Providers } = createConsoleQueryWrapper()
+  const form = (saved: Record<string, string>) => (
+    <Providers>
+      <BaseForm ref={formRef} formSchemas={schemas} defaultValues={saved} savedValues={saved} />
+    </Providers>
+  )
+  const screen = await renderBrowser(form({ url: 'https://stale.test', token: 'aa****aa' }))
+  const url = page.getByRole('textbox', { name: 'URL' })
+  const token = page.getByLabelText(/Token/)
+  await expect.element(url).toHaveValue('https://stale.test')
+
+  await screen.rerender(form({ url: 'https://current.test', token: 'bb****bb' }))
+  await expect.element(url).toHaveValue('https://current.test')
+  await expect.element(token).toHaveValue('bb****bb')
+
+  await token.fill('typo')
+  await token.fill('bb****bb')
+  await screen.rerender(form({ url: 'https://later.test', token: 'cc****cc' }))
+  await expect.element(url).toHaveValue('https://current.test')
+  expect(formRef.current?.getFormValues({})).toEqual({
+    isCheckValidated: true,
+    values: { url: 'https://current.test', token: '[__HIDDEN__]' },
+  })
+})
