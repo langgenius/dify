@@ -1,6 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
-import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import {
   NumberField,
   NumberFieldControls,
@@ -17,10 +16,11 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import { memo, useCallback, useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Field } from '@/app/components/workflow/nodes/_base/components/layout'
-import { ChunkStructureEnum, IndexMethodEnum } from '../types'
+import { Field } from '@/app/components/workflow/nodes/_base/components/layout/field'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
+import { ChunkStructureEnum } from '../types'
 import OptionCard from './option-card'
 
 type IndexMethodProps = {
@@ -39,25 +39,19 @@ const IndexMethod = ({
   onKeywordNumberChange,
   readonly = false,
 }: IndexMethodProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetCreation', 'datasetSettings'])
   const keywordInputId = useId()
   const keywordNumberLabel = t(($) => $['form.numberOfKeywords'], { ns: 'datasetSettings' })
   const isHighQuality = indexMethod === IndexMethodEnum.QUALIFIED
   const isEconomy = indexMethod === IndexMethodEnum.ECONOMICAL
 
-  const handleIndexMethodChange = useCallback(
-    (newIndexMethod: IndexMethodEnum) => {
-      onIndexMethodChange(newIndexMethod)
-    },
-    [onIndexMethodChange],
-  )
+  const handleIndexMethodChange = (newIndexMethod: IndexMethodEnum) => {
+    onIndexMethodChange(newIndexMethod)
+  }
 
-  const handleInputChange = useCallback(
-    (value: number | null) => {
-      if (value !== null) onKeywordNumberChange(value)
-    },
-    [onKeywordNumberChange],
-  )
+  const handleInputChange = (value: number | null) => {
+    if (value !== null) onKeywordNumberChange(value)
+  }
 
   return (
     <Field
@@ -120,16 +114,10 @@ const IndexMethod = ({
                 >
                   {keywordNumberLabel}
                 </label>
-                <Infotip>
-                  <InfotipTrigger aria-label={keywordNumberLabel} className="ml-0.5 size-3.5" />
-                  <InfotipContent aria-label={keywordNumberLabel}>
-                    {keywordNumberLabel}
-                  </InfotipContent>
-                </Infotip>
               </div>
               <Slider
                 disabled={readonly}
-                className="mr-3 w-24 shrink-0"
+                className="me-3 w-24 shrink-0"
                 value={keywordNumber}
                 onValueChange={onKeywordNumberChange}
               >
@@ -151,7 +139,7 @@ const IndexMethod = ({
                 onValueChange={handleInputChange}
               >
                 <NumberFieldGroup>
-                  <NumberFieldInput className="px-2" />
+                  <NumberFieldInput />
                   <NumberFieldControls>
                     <NumberFieldIncrement />
                     <NumberFieldDecrement />

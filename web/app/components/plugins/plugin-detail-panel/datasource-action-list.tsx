@@ -3,12 +3,12 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   detail: Pick<PluginDetail, 'plugin_id'>
-}>
+}
 
 const ActionList = ({ detail }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
   const { data: hasProvider } = useQuery(
     consoleQuery.rag.pipelines.datasourcePlugins.get.queryOptions({
       select: (providers) => providers.some((provider) => provider.plugin_id === detail.plugin_id),

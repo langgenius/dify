@@ -1,16 +1,13 @@
-'use client'
-
-import type { FC, MouseEventHandler } from 'react'
-import type {
-  PreProcessingRule,
-  SummaryIndexSetting as SummaryIndexSettingType,
-} from '@/models/datasets'
+import type { PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
+import type { MouseEventHandler } from 'react'
+import type { SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
+import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiAlertFill, RiSearchEyeLine } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import SummaryIndexSetting from '@/app/components/datasets/settings/summary-index-setting'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -25,7 +22,7 @@ type TextLabelProps = {
   children: React.ReactNode
 }
 
-const TextLabel: FC<TextLabelProps> = ({ children }) => {
+const TextLabel = ({ children }: TextLabelProps) => {
   return <label className="system-sm-semibold text-text-secondary">{children}</label>
 }
 
@@ -58,7 +55,7 @@ type GeneralChunkingOptionsProps = {
   onSummaryIndexSettingChange?: (payload: SummaryIndexSettingType) => void
 }
 
-export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
+export const GeneralChunkingOptions = ({
   segmentIdentifier,
   maxChunkLength,
   overlap,
@@ -81,8 +78,10 @@ export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
   showSummaryIndexSetting,
   summaryIndexSetting,
   onSummaryIndexSettingChange,
-}) => {
-  const { t } = useTranslation()
+}: GeneralChunkingOptionsProps) => {
+  const qaLabelId = useId()
+
+  const { t } = useTranslation(['datasetCreation'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
@@ -106,7 +105,7 @@ export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
         <img
           width={20}
           height={20}
-          src={SettingCog.src}
+          src={SettingCog}
           alt={t(($) => $['stepTwo.general'], { ns: 'datasetCreation' })}
         />
       }
@@ -117,7 +116,7 @@ export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
       actions={
         <>
           <Button variant="secondary-accent" onClick={onPreview}>
-            <RiSearchEyeLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-search-eye-line size-4" />
             {t(($) => $['stepTwo.previewChunk'], { ns: 'datasetCreation' })}
           </Button>
           <Button variant="ghost" onClick={onReset}>
@@ -150,7 +149,7 @@ export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
             {rules.map((rule) => (
               <label key={rule.id} className={`${s.ruleItem} cursor-pointer`}>
                 <Checkbox checked={rule.enabled} onCheckedChange={() => onRuleToggle(rule.id)} />
-                <span className="ml-2 system-sm-regular text-text-secondary">
+                <span className="ms-2 system-sm-regular text-text-secondary">
                   {getRuleName(rule.id)}
                 </span>
               </label>
@@ -180,7 +179,7 @@ export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
                         else onDocFormChange(ChunkingMode.qa)
                       }}
                     />
-                    <span className="ml-2 system-sm-regular text-text-secondary">
+                    <span id={qaLabelId} className="ms-2 system-sm-regular text-text-secondary">
                       {t(($) => $['stepTwo.useQALanguage'], { ns: 'datasetCreation' })}
                     </span>
                   </label>
@@ -190,30 +189,18 @@ export const GeneralChunkingOptions: FC<GeneralChunkingOptionsProps> = ({
                     disabled={currentDocForm !== ChunkingMode.qa}
                   />
                   <Infotip>
-                    <InfotipTrigger
-                      aria-label={t(($) => $['stepTwo.QATip'], { ns: 'datasetCreation' })}
-                      className="size-3.5"
-                    />
-                    <InfotipContent
-                      aria-label={t(($) => $['stepTwo.QATip'], { ns: 'datasetCreation' })}
-                    >
+                    <InfotipTrigger aria-labelledby={qaLabelId} />
+                    <InfotipContent aria-labelledby={qaLabelId}>
                       {t(($) => $['stepTwo.QATip'], { ns: 'datasetCreation' })}
                     </InfotipContent>
                   </Infotip>
                 </div>
                 {currentDocForm === ChunkingMode.qa && (
-                  <div
-                    style={{
-                      background:
-                        'linear-gradient(92deg, rgba(247, 144, 9, 0.1) 0%, rgba(255, 255, 255, 0.00) 100%)',
-                    }}
-                    className="mt-2 flex min-h-10 items-center gap-2 rounded-xl border border-components-panel-border px-3 text-xs shadow-xs backdrop-blur-[5px]"
-                  >
-                    <RiAlertFill className="size-4 text-text-warning-secondary" />
-                    <span className="system-xs-medium text-text-primary">
+                  <Alert type="warning" className="mt-2">
+                    <AlertTitle>
                       {t(($) => $['stepTwo.QATip'], { ns: 'datasetCreation' })}
-                    </span>
-                  </div>
+                    </AlertTitle>
+                  </Alert>
                 )}
               </>
             )}

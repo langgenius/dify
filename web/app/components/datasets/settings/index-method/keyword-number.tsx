@@ -1,5 +1,4 @@
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
-import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import {
   NumberField,
   NumberFieldControls,
@@ -16,8 +15,6 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import * as React from 'react'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const MIN_KEYWORD_NUMBER = 0
@@ -30,29 +27,22 @@ type KeyWordNumberProps = {
 }
 
 const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWordNumberProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetSettings'])
   const label = t(($) => $['form.numberOfKeywords'], { ns: 'datasetSettings' })
 
-  const handleInputChange = useCallback(
-    (value: number | null) => {
-      onKeywordNumberChange(value ?? MIN_KEYWORD_NUMBER)
-    },
-    [onKeywordNumberChange],
-  )
+  const handleInputChange = (value: number | null) => {
+    onKeywordNumberChange(value ?? MIN_KEYWORD_NUMBER)
+  }
 
   return (
     <Fieldset className="flex items-center gap-x-1">
       <FieldsetLegend className="sr-only">{label}</FieldsetLegend>
       <div className="flex grow items-center gap-x-0.5">
         <div className="truncate system-xs-medium text-text-secondary">{label}</div>
-        <Infotip>
-          <InfotipTrigger aria-label={label} className="size-3.5" />
-          <InfotipContent aria-label={label}>{label}</InfotipContent>
-        </Infotip>
       </div>
       <Slider
         disabled={disabled}
-        className="mr-3 w-51.5 shrink-0"
+        className="me-3 w-51.5 shrink-0"
         value={keywordNumber}
         min={MIN_KEYWORD_NUMBER}
         max={MAX_KEYWORD_NUMBER}
@@ -75,7 +65,7 @@ const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWo
         onValueChange={handleInputChange}
       >
         <NumberFieldGroup>
-          <NumberFieldInput aria-label={label} className="w-12 flex-none px-2 text-center" />
+          <NumberFieldInput aria-label={label} className="w-12 flex-none text-center" />
           <NumberFieldControls>
             <NumberFieldIncrement />
             <NumberFieldDecrement />
@@ -86,4 +76,4 @@ const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWo
   )
 }
 
-export default React.memo(KeyWordNumber)
+export default KeyWordNumber

@@ -1,4 +1,3 @@
-'use client'
 import type { Node } from 'reactflow'
 import type { TabType } from '../hooks/use-tool-selector'
 import type { ReasoningConfigValue } from './reasoning-config-form'
@@ -8,10 +7,10 @@ import type { ToolValue } from '@/app/components/workflow/block-selector/types'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import type { NodeOutPutVar, ToolWithProvider } from '@/app/components/workflow/types'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useTranslation } from 'react-i18next'
 import ToolForm from '@/app/components/workflow/nodes/tool/components/tool-form'
-import ReasoningConfigForm from './reasoning-config-form'
+import { ReasoningConfigForm } from './reasoning-config-form'
 
 type ToolSettingsPanelProps = {
   value?: ToolValue
@@ -35,7 +34,7 @@ type ToolSettingsPanelProps = {
  * Renders the settings/params tips section
  */
 function ParamsTips() {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
   return (
     <div className="pb-1">
       <div className="system-xs-regular text-text-tertiary">
@@ -65,7 +64,7 @@ export function ToolSettingsPanel({
   onSettingsFormChange,
   onParamsFormChange,
 }: ToolSettingsPanelProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
 
   // Check if panel should be shown
   const hasSettings = settingsFormSchemas.length > 0
@@ -77,7 +76,6 @@ export function ToolSettingsPanel({
   const settingsForm = (
     <div className="px-4 py-2">
       <ToolForm
-        inPanel
         readOnly={false}
         nodeId={nodeId}
         schema={settingsFormSchemas as CredentialFormSchema[]}
@@ -114,6 +112,7 @@ export function ToolSettingsPanel({
             <TabsTab value="params">
               {t(($) => $['detailPanel.toolSelector.params'], { ns: 'plugin' })}
             </TabsTab>
+            <TabsIndicator />
           </TabsList>
           <TabsPanel value="settings">{settingsForm}</TabsPanel>
           <TabsPanel value="params">

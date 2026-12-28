@@ -1,7 +1,5 @@
-'use client'
-
 import type { SelectorParam } from 'i18next'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
 import { PluginSource } from '../../../types'
@@ -49,8 +47,8 @@ const SOURCE_CONFIG_MAP: Record<PluginSource, SourceConfig | null> = {
   },
 }
 
-const PluginSourceBadge: FC<PluginSourceBadgeProps> = ({ source }) => {
-  const { t } = useTranslation()
+const PluginSourceBadge = ({ source }: PluginSourceBadgeProps) => {
+  const { t } = useTranslation(['plugin'])
 
   const config = SOURCE_CONFIG_MAP[source]
   if (!config) return null
@@ -58,7 +56,7 @@ const PluginSourceBadge: FC<PluginSourceBadgeProps> = ({ source }) => {
 
   return (
     <>
-      <div className="mr-0.5 ml-1 system-xs-regular text-text-quaternary">·</div>
+      <div className="ms-1 me-0.5 system-xs-regular text-text-quaternary">·</div>
       <Tooltip>
         <TooltipTrigger
           render={

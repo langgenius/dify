@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioItem } from '@langgenius/dify-ui/radio-group'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { EffectColor } from './chunk-structure/types'
 
 const HEADER_EFFECT_MAP: Record<EffectColor, string> = {
@@ -26,7 +26,7 @@ type OptionCardProps<T> = {
   disabled?: boolean
   children?: ReactNode
   showChildren?: boolean
-  ref?: React.Ref<HTMLDivElement>
+  ref?: Ref<HTMLDivElement>
 }
 const OptionCard = <T,>({
   id,
@@ -44,9 +44,9 @@ const OptionCard = <T,>({
   showChildren,
   ref,
 }: OptionCardProps<T>) => {
-  const { t } = useTranslation()
-  const titleId = React.useId()
-  const descriptionId = React.useId()
+  const { t } = useTranslation(['datasetCreation'])
+  const titleId = useId()
+  const descriptionId = useId()
 
   return (
     <div
@@ -59,50 +59,52 @@ const OptionCard = <T,>({
       )}
     >
       <RadioItem<T>
+        nativeButton
+        render={<button type="button" />}
         value={id}
         disabled={disabled}
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          'relative flex w-full cursor-pointer rounded-t-xl border-0 bg-transparent p-2 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:ring-inset',
+          'relative flex w-full rounded-t-xl border-0 bg-transparent p-2 text-start outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           className,
         )}
       >
         {effectColor && showEffectColor && (
-          <div
+          <span
             className={cn(
-              'absolute -top-0.5 -left-0.5 h-14 w-14 rounded-full blur-[80px]',
+              'absolute -inset-s-0.5 -top-0.5 h-14 w-14 rounded-full blur-[80px]',
               `${HEADER_EFFECT_MAP[effectColor]}`,
             )}
           />
         )}
         {!!icon && (
-          <div
+          <span
             className={cn(
               'flex size-6 shrink-0 items-center justify-center text-text-tertiary',
               isActive && iconActiveColor,
             )}
           >
             {icon}
-          </div>
+          </span>
         )}
-        <div className="flex min-w-0 grow flex-col gap-y-0.5 py-px">
-          <div className="flex items-center gap-x-1">
+        <span className="flex min-w-0 grow flex-col gap-y-0.5 py-px">
+          <span className="flex items-center gap-x-1">
             <span id={titleId} className="system-sm-medium text-text-secondary">
               {title}
             </span>
             {isRecommended && (
-              <Badge className="h-4.5 border-text-accent-secondary text-text-accent-secondary">
+              <Badge tone="accent">
                 {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
               </Badge>
             )}
-          </div>
+          </span>
           {description && (
-            <div id={descriptionId} className="system-xs-regular text-text-tertiary">
+            <span id={descriptionId} className="system-xs-regular text-text-tertiary">
               {description}
-            </div>
+            </span>
           )}
-        </div>
+        </span>
       </RadioItem>
       {!!(children && showChildren) && (
         <div
@@ -115,7 +117,7 @@ const OptionCard = <T,>({
         >
           <span
             aria-hidden
-            className="absolute -top-2.75 left-3.5 i-custom-vender-knowledge-arrow-shape size-4 text-components-panel-bg"
+            className="absolute inset-s-3.5 -top-2.75 i-custom-vender-knowledge-arrow-shape size-4 text-components-panel-bg"
           />
           {children}
         </div>
@@ -124,4 +126,4 @@ const OptionCard = <T,>({
   )
 }
 
-export default React.memo(OptionCard) as typeof OptionCard
+export default memo(OptionCard) as typeof OptionCard

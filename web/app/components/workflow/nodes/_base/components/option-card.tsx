@@ -1,11 +1,8 @@
-'use client'
 import type { VariantProps } from 'class-variance-authority'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { cva } from 'class-variance-authority'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useId } from 'react'
 
 const variants = cva([], {
   variants: {
@@ -20,7 +17,7 @@ const variants = cva([], {
   },
 })
 
-type Props = Readonly<{
+type Props = {
   className?: string
   title: string
   onSelect: () => void
@@ -28,10 +25,9 @@ type Props = Readonly<{
   disabled?: boolean
   align?: 'left' | 'center' | 'right'
   tooltip?: string
-}> &
-  VariantProps<typeof variants>
+} & VariantProps<typeof variants>
 
-const OptionCard: FC<Props> = ({
+const OptionCard = ({
   className,
   title,
   onSelect,
@@ -39,11 +35,13 @@ const OptionCard: FC<Props> = ({
   disabled,
   align = 'center',
   tooltip,
-}) => {
-  const handleSelect = useCallback(() => {
+}: Props) => {
+  const titleId = useId()
+
+  const handleSelect = () => {
     if (selected || disabled) return
     onSelect()
-  }, [onSelect, selected, disabled])
+  }
 
   return (
     <div
@@ -59,13 +57,23 @@ const OptionCard: FC<Props> = ({
         variants({ align }),
         className,
       )}
-      onClick={handleSelect}
     >
-      <span>{title}</span>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={selected}
+        onClick={handleSelect}
+        className={cn(
+          'flex min-w-0 flex-1 items-center self-stretch rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+          variants({ align }),
+        )}
+      >
+        <span id={titleId}>{title}</span>
+      </button>
       {tooltip && (
         <Infotip>
-          <InfotipTrigger aria-label={tooltip} />
-          <InfotipContent aria-label={tooltip} className="w-60">
+          <InfotipTrigger aria-labelledby={titleId} />
+          <InfotipContent aria-labelledby={titleId} className="w-60">
             {tooltip}
           </InfotipContent>
         </Infotip>
@@ -74,4 +82,4 @@ const OptionCard: FC<Props> = ({
   )
 }
 
-export default React.memo(OptionCard)
+export default memo(OptionCard)

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ResourceVarInputs } from '../types'
 import type {
   CredentialFormSchema,
@@ -8,6 +6,7 @@ import type {
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { toolSettingShowOnConditionMet } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
 import { VarType } from '@/app/components/workflow/types'
 import { VarKindType } from '../types'
 
@@ -26,8 +25,8 @@ export type FormInputSchema = Omit<CredentialFormSchema, 'default'> &
 type FormInputValue = ResourceVarInputs[string] | undefined
 
 type ShowOnCondition = {
-  value: unknown
   variable: string
+  value: string
 }
 
 type OptionLabel = string | Record<string, string>
@@ -73,8 +72,7 @@ type FormInputState = {
 }
 
 const optionMatchesValue = (values: ResourceVarInputs, showOnItem: ShowOnCondition) =>
-  values[showOnItem.variable]?.value === showOnItem.value ||
-  values[showOnItem.variable] === showOnItem.value
+  toolSettingShowOnConditionMet(values, showOnItem)
 
 const getOptionLabel = (option: SelectableOption, language: string) => {
   if (typeof option.label === 'string') return option.label
@@ -219,6 +217,7 @@ export const mapSelectItems = (options: SelectableOption[], language: string): S
     name: getOptionLabel(option, language),
     value: option.value,
   }))
+
 export const getSelectedLabels = (
   selectedValues: string[] | undefined,
   options: SelectableOption[],
@@ -247,9 +246,9 @@ export const getCheckboxListValue = (
 ) => {
   let current: string[] = []
 
-  if (Array.isArray(currentValue)) current = currentValue as string[]
+  if (Array.isArray(currentValue)) current = currentValue
   else if (typeof currentValue === 'string') current = [currentValue]
-  else if (Array.isArray(defaultValue)) current = defaultValue as string[]
+  else if (Array.isArray(defaultValue)) current = defaultValue
 
   const allowedValues = new Set(availableOptions.map((option) => option.value))
   return current.filter((item) => allowedValues.has(item))

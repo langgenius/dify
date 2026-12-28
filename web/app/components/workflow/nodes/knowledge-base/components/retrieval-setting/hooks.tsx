@@ -1,10 +1,14 @@
 import type { HybridSearchModeOption, Option } from './type'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { HybridSearchModeEnum, IndexMethodEnum, RetrievalSearchMethodEnum } from '../../types'
+import {
+  RerankingModeEnum as HybridSearchModeEnum,
+  IndexingType as IndexMethodEnum,
+} from '@/models/datasets'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 
 export const useRetrievalSetting = (indexMethod?: IndexMethodEnum) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'dataset', 'modelProvider'])
   const VectorSearchOption: Option = useMemo(() => {
     return {
       id: RetrievalSearchMethodEnum.semantic,
@@ -52,8 +56,8 @@ export const useRetrievalSetting = (indexMethod?: IndexMethodEnum) => {
   const RerankModelModeOption: HybridSearchModeOption = useMemo(() => {
     return {
       id: HybridSearchModeEnum.RerankingModel,
-      title: t(($) => $['modelProvider.rerankModel.key'], { ns: 'common' }),
-      description: t(($) => $['modelProvider.rerankModel.tip'], { ns: 'common' }),
+      title: t(($) => $['modelProvider.rerankModel.key'], { ns: 'modelProvider' }),
+      description: t(($) => $['modelProvider.rerankModel.tip'], { ns: 'modelProvider' }),
     }
   }, [t])
 
