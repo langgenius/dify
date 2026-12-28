@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 
 type FileIconProps = {
@@ -6,7 +5,7 @@ type FileIconProps = {
   className?: string
 }
 
-const FileIcon: FC<FileIconProps> = ({ type, className }) => {
+const FileIcon = ({ type, className }: FileIconProps) => {
   switch (type) {
     case 'csv':
       return <span aria-hidden className={cn('i-custom-public-files-csv h-8.5 w-8', className)} />

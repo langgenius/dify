@@ -131,7 +131,7 @@ describe('variable-assigner/node-group-item', () => {
           enteringNodePayload: {
             nodeId: 'assigner-node',
             nodeData: data,
-          } as never,
+          },
           hoveringAssignVariableGroupId: undefined,
         },
       },

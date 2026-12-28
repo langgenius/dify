@@ -8,9 +8,14 @@ import { CloudPlanCard } from '@/app/components/billing/pricing/plan-card'
 import { PlanFeatureInfotip } from '@/app/components/billing/pricing/plan-card/features'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render } from '@/test/console/render'
+import { createErrorToastCaches } from '@/app/query-error-toast'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import { render as renderWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+
+const navigation = createTestNavigation({ url: '/billing' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const { mockGetSubscription, mockGetInvoices } = vi.hoisted(() => ({
   mockGetSubscription: vi.fn(),
@@ -23,31 +28,34 @@ vi.mock('@/context/workspace-state', async () => {
 })
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'billing.subscription.get': mockGetSubscription,
       'billing.invoices.get': mockGetInvoices,
     }),
   }
 })
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/billing',
-  useSearchParams: () => new URLSearchParams(),
-}))
 
 const renderPlan = ({
   currentPlan = 'sandbox',
   plan = 'professional',
   billingInterval = 'month',
+  rbacEnabled = false,
+  workspacePermissionKeys = [],
 }: {
   currentPlan?: CloudPlan
   plan?: CloudPlan
   billingInterval?: GetBillingSubscriptionData['query']['interval']
+  rbacEnabled?: boolean
+  workspacePermissionKeys?: string[]
 } = {}) => {
-  const { wrapper } = createConsoleQueryWrapper()
+  const { wrapper } = createConsoleQueryWrapper({
+    queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: rbacEnabled },
+    workspacePermissionKeys,
+  })
   return render(
     <>
       <AppToaster timeout={0} />
@@ -94,10 +102,7 @@ describe('Cloud plan payment flow', () => {
       expect(screen.getByText(`$${price * (interval === 'year' ? 10 : 1)}`)).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: `billing.plansCommon.${label}` }))
       await waitFor(() => expect(window.location.href).toBe('https://pay.example.com/checkout'))
-      expect(mockGetSubscription).toHaveBeenCalledExactlyOnceWith(
-        { query: { plan, interval } },
-        { context: { silent: true } },
-      )
+      expect(mockGetSubscription).toHaveBeenCalledExactlyOnceWith({ query: { plan, interval } })
       expect(mockGetInvoices).not.toHaveBeenCalled()
     },
   )
@@ -110,12 +115,15 @@ describe('Cloud plan payment flow', () => {
         defined: true,
         status: 429,
         message: 'Backend text',
+        data: { code: 'billing_request_in_progress' },
       }),
     )
     renderPlan()
     const button = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
     await user.click(button)
-    expect(await screen.findByText('billing.errors.requestInProgress')).toBeInTheDocument()
+    expect(
+      await screen.findByText('requestErrors.code.billing_request_in_progress'),
+    ).toBeInTheDocument()
     expect(screen.queryByText('Backend text')).not.toBeInTheDocument()
     expect(window.location.href).toBe(startUrl)
     expect(button).toBeEnabled()
@@ -130,7 +138,7 @@ describe('Cloud plan payment flow', () => {
     renderPlan({ currentPlan, plan })
     expect(
       screen.queryByRole('button', {
-        name: /billing\.plansCommon\.(startForFree|startBuilding|getStarted|upgradeToProfessional|upgradeToTeam|manageSubscription)$/,
+        name: /billing\.plansCommon\.(upgradeToProfessional|upgradeToTeam|manageSubscription)$/,
       }),
     ).not.toBeInTheDocument()
   })
@@ -152,11 +160,16 @@ describe('Cloud plan payment flow', () => {
   it('stays on the billing page and reports a portal URL request failure', async () => {
     const user = userEvent.setup()
     mockGetInvoices.mockRejectedValueOnce(
-      new ORPCError('billing_unavailable', { defined: true, status: 503, message: 'Backend text' }),
+      new ORPCError('billing_unavailable', {
+        defined: true,
+        status: 503,
+        message: 'Backend text',
+        data: { code: 'billing_unavailable' },
+      }),
     )
     renderPlan({ currentPlan: 'professional', plan: 'professional' })
     await user.click(screen.getByRole('button', { name: 'billing.plansCommon.manageSubscription' }))
-    expect(await screen.findByText('billing.errors.unavailable')).toBeInTheDocument()
+    expect(await screen.findByText('requestErrors.code.billing_unavailable')).toBeInTheDocument()
     expect(screen.queryByText('Backend text')).not.toBeInTheDocument()
     expect(window.location.href).toBe('https://app.example.com/billing')
     expect(window.open).not.toHaveBeenCalled()
@@ -176,19 +189,88 @@ describe('Cloud plan payment flow', () => {
   })
 
   it.each([
-    { currentPlan: 'sandbox', label: 'startBuilding' },
-    { currentPlan: 'professional', label: 'startBuilding' },
+    { currentPlan: 'sandbox', plan: 'professional', label: 'upgradeToProfessional' },
+    { currentPlan: 'professional', plan: 'team', label: 'upgradeToTeam' },
   ] as const)(
-    'blocks the $label action without billing permission',
-    async ({ currentPlan, label }) => {
+    'tells a member without billing permission to contact the owner on $label before any click',
+    async ({ currentPlan, plan, label }) => {
       const user = userEvent.setup()
       canManageBilling = false
-      renderPlan({ currentPlan })
-      await user.click(screen.getByRole('button', { name: `billing.plansCommon.${label}` }))
-      expect(await screen.findByText('billing.buyPermissionDeniedTip')).toBeInTheDocument()
+      renderPlan({ currentPlan, plan })
+      const button = screen.getByRole('button', { name: `billing.plansCommon.${label}` })
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      expect(button).toHaveAccessibleDescription('billing.buyPermissionDeniedTip')
+      await user.click(button)
       expect(mockGetSubscription).not.toHaveBeenCalled()
       expect(mockGetInvoices).not.toHaveBeenCalled()
       expect(window.open).not.toHaveBeenCalled()
     },
   )
+
+  it.each([
+    ['sandbox', 'sandbox'],
+    ['professional', 'sandbox'],
+    ['professional', 'professional'],
+    ['team', 'professional'],
+    ['team', 'team'],
+  ] as const)(
+    'shows no action to a member without billing permission for %s viewing %s',
+    (currentPlan, plan) => {
+      canManageBilling = false
+      renderPlan({ currentPlan, plan })
+      expect(
+        screen.queryByRole('button', {
+          name: /billing\.plansCommon\.(upgradeToProfessional|upgradeToTeam|manageSubscription)$/,
+        }),
+      ).not.toBeInTheDocument()
+    },
+  )
+
+  it('allows plan upgrades under RBAC with billing.manage regardless of legacy role', async () => {
+    const user = userEvent.setup()
+    canManageBilling = false
+    renderPlan({
+      currentPlan: 'sandbox',
+      plan: 'professional',
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.manage'],
+    })
+    await user.click(
+      screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' }),
+    )
+    await waitFor(() => expect(window.location.href).toBe('https://pay.example.com/checkout'))
+    expect(mockGetSubscription).toHaveBeenCalledExactlyOnceWith({
+      query: { plan: 'professional', interval: 'month' },
+    })
+  })
+
+  it('allows portal management under RBAC with billing.subscription.manage regardless of legacy role', async () => {
+    const user = userEvent.setup()
+    canManageBilling = false
+    renderPlan({
+      currentPlan: 'professional',
+      plan: 'professional',
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.subscription.manage'],
+    })
+    await user.click(screen.getByRole('button', { name: 'billing.plansCommon.manageSubscription' }))
+    await waitFor(() => expect(window.location.href).toBe('https://pay.example.com/invoices'))
+    expect(mockGetInvoices).toHaveBeenCalledOnce()
+    expect(mockGetSubscription).not.toHaveBeenCalled()
+  })
+
+  it('blocks plan upgrades under RBAC when only billing.subscription.manage is granted', async () => {
+    const user = userEvent.setup()
+    canManageBilling = true
+    renderPlan({
+      currentPlan: 'sandbox',
+      plan: 'professional',
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.subscription.manage'],
+    })
+    const button = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    await user.click(button)
+    expect(mockGetSubscription).not.toHaveBeenCalled()
+  })
 })

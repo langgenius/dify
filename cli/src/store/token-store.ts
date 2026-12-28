@@ -60,13 +60,17 @@ export class FileTokenStore implements TokenStore {
 }
 
 /**
- * One OS-keyring entry per (host, email).
+ * One OS-keyring entry per (host, email) and config dir. The keyring is shared by every config
+ * dir on the machine, so `deviceId` (the config dir's installation id) keeps their tokens apart.
+ * A login saved before device ids has none and keeps its entry without the suffix.
  */
 export class KeychainTokenStore implements TokenStore {
   private readonly service: string
+  private readonly deviceId: string | null
 
-  constructor(service: string) {
+  constructor(service: string, deviceId: string | null) {
     this.service = service
+    this.deviceId = deviceId
   }
 
   async read(host: string, email: string): Promise<string> {
@@ -104,7 +108,8 @@ export class KeychainTokenStore implements TokenStore {
   }
 
   private entry(host: string, email: string): string {
-    return `${KEYCHAIN_ENTRY_PREFIX}.${host}.${email}`
+    const shared = `${KEYCHAIN_ENTRY_PREFIX}.${host}.${email}`
+    return this.deviceId === null ? shared : `${shared}.${this.deviceId}`
   }
 }
 

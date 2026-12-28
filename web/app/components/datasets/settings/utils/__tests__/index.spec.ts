@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type {
   ProviderModelWithStatusEntity,
   ProviderWithModelsResponse,
@@ -9,7 +11,7 @@ import {
   ModelStatusEnum,
   ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { IndexingType } from '../../../create/step-two'
+import { IndexingType } from '@/models/datasets'
 import { checkShowMultiModalTip } from '../index'
 
 describe('checkShowMultiModalTip', () => {

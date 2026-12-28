@@ -1,0 +1,58 @@
+name: Agent plugin checks
+
+on:
+  pull_request:
+    paths:
+      - 'connectors/agent-plugin/**'
+      - 'skills/difyctl/**'
+      - '.claude-plugin/**'
+      - '.agents/plugins/**'
+      - '.github/workflows/agent-plugin-*.yml'
+      - '.github/workflows/cli-release.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-plugin-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    name: Source checks and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: connectors/agent-plugin
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+
+      - name: Install check tools
+        run: python -m pip install --quiet pyflakes vermin
+
+      - name: Manifests and marketplaces agree
+        run: python scripts/check_manifests.py
+
+      - name: Lint Python
+        run: python -m pyflakes scripts tests release
+
+      - name: Scripts run on Python 3.8 and later
+        run: vermin --target=3.8- --no-tips --violations scripts tests release
+
+      - name: Offline tests
+        run: python -m unittest discover -s tests -v
+
+  build:
+    name: Build and test the plugin
+    uses: ./.github/workflows/agent-plugin-build.yml
+    with:
+      dry_run: true

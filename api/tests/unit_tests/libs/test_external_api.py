@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from enum import StrEnum
 from functools import wraps
 from typing import Literal
 
@@ -12,6 +13,7 @@ from werkzeug.datastructures import WWWAuthenticate
 from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable, Unauthorized
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_CSRF_TOKEN, COOKIE_NAME_REFRESH_TOKEN
+from controllers.common.bearer_rate_limit import _BearerRateLimited
 from core.errors.error import AppInvokeQuotaExceededError
 from core.plugin.impl.exc import PluginRuntimeError
 from libs.exception import BaseHTTPException
@@ -24,7 +26,6 @@ from libs.external_api import (
     error_responses,
     keeps_placeholder_error_code,
 )
-from libs.rate_limit import _BearerRateLimited
 
 
 def _as_mapping(value: object) -> dict[str, object]:
@@ -313,12 +314,14 @@ _ERROR_BODY_REF = {"$ref": "#/components/schemas/ErrorResponse"}
 
 
 class _Schema(BaseModel):
-    """The slice of a JSON-Schema node the documented responses are read through."""
+    """Read the documented response schema and preserve public key names through aliases."""
 
     model_config = ConfigDict(populate_by_name=True)
 
     ref: str | None = Field(default=None, alias="$ref")
-    anyOf: list["_Schema"] = Field(default_factory=list)
+    any_of: list["_Schema"] = Field(default_factory=list, alias="anyOf")
+    properties: dict[str, "_Schema"] = Field(default_factory=dict)
+    enum: list[str | int] = Field(default_factory=list)
 
 
 class _MediaType(BaseModel):
@@ -465,10 +468,13 @@ def _responses(document: _Document) -> dict[str, _Response]:
 
 
 def _error_options(document: _Document, status: str, body_ref: dict[str, str] = _ERROR_BODY_REF) -> list[str]:
-    """The component names a status documents, in order, before the open error body that ends them."""
+    """Given a documented status ending in the open error body, return its component names.
+
+    Invalid response shapes raise AssertionError. The document stays unchanged.
+    """
     schema = _responses(document)[status].content["application/json"].schema_
     assert schema is not None
-    options = schema.anyOf or [schema]
+    options = schema.any_of or [schema]
     # A generic error can answer any documented status, so the open body is always the last option.
     assert options[-1].model_dump(by_alias=True, exclude_defaults=True) == body_ref
     names: list[str] = []
@@ -705,6 +711,33 @@ class _EnumConflictError(BaseHTTPException):
     error_code = "enum_conflict"
     code = 409
     details_model = _EnumConflictDetails
+
+
+class _StringConflictState(StrEnum):
+    RETRY = "retry"
+    CONFIGURE = "configure"
+
+
+class _StringEnumConflictDetails(BaseModel):
+    state: _StringConflictState
+
+
+class _StringEnumConflictError(BaseHTTPException):
+    error_code = "string_enum_conflict"
+    code = 409
+    details_model = _StringEnumConflictDetails
+
+
+def test_details_added_by_document_finisher_have_deterministic_enum_order() -> None:
+    """Finalized typed error details expose the same stable enum order as exported specs."""
+    document = _documented_operation(ExternalApi(Blueprint("enum_details", __name__)), _StringEnumConflictError)
+
+    details = _Schema.model_validate(document.components.schemas["_StringEnumConflictDetails"])
+    state = details.properties["state"]
+    assert state.ref is not None
+    state_schema = _Schema.model_validate(document.components.schemas[state.ref.rsplit("/", 1)[-1]])
+    assert state_schema.enum == ["configure", "retry"]
+    assert _error_options(document, "409") == ["StringEnumConflictError"]
 
 
 def test_details_model_reuses_registered_schema_with_reordered_enum_values() -> None:
