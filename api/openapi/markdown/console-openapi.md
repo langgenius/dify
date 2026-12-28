@@ -37226,6 +37226,27 @@ Enum class for large language model mode.
 | ---- | ---- | ----------- | -------- |
 | LLMMode | string, <br>**Available values:** "chat", "completion" | Enum class for large language model mode. |  |
 
+#### LLMUsage
+
+Model class for llm usage.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| completion_price | string |  | Yes |
+| completion_price_unit | string |  | Yes |
+| completion_tokens | integer |  | Yes |
+| completion_unit_price | string |  | Yes |
+| currency | string |  | Yes |
+| latency | number |  | Yes |
+| prompt_price | string |  | Yes |
+| prompt_price_unit | string |  | Yes |
+| prompt_tokens | integer |  | Yes |
+| prompt_unit_price | string |  | Yes |
+| time_to_first_token | number |  | No |
+| time_to_generate | number |  | No |
+| total_price | string |  | Yes |
+| total_tokens | integer |  | Yes |
+
 #### LarkCredentialsInput
 
 | Name | Type | Description | Required |
@@ -44698,6 +44719,7 @@ Data entity
 | status | [WorkflowExecutionStatus](#workflowexecutionstatus) |  | Yes |
 | total_steps | integer |  | Yes |
 | total_tokens | integer |  | Yes |
+| usage | [LLMUsage](#llmusage) |  | No |
 | workflow_id | string |  | Yes |
 
 #### WorkflowAppLogAgentCallNodeResponse

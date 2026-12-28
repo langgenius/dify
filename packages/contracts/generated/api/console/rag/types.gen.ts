@@ -774,6 +774,7 @@ export type WorkflowAppBlockingResponseData = {
   status: WorkflowExecutionStatus
   total_steps: number
   total_tokens: number
+  usage?: LlmUsage | null
   workflow_id: string
 }
 
@@ -871,6 +872,23 @@ export type WorkflowExecutionStatus =
   | 'scheduled'
   | 'stopped'
   | 'succeeded'
+
+export type LlmUsage = {
+  completion_price: string
+  completion_price_unit: string
+  completion_tokens: number
+  completion_unit_price: string
+  currency: string
+  latency: number
+  prompt_price: string
+  prompt_price_unit: string
+  prompt_tokens: number
+  prompt_unit_price: string
+  time_to_first_token?: number | null
+  time_to_generate?: number | null
+  total_price: string
+  total_tokens: number
+}
 
 export type Option = {
   label: I18nObject

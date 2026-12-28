@@ -959,6 +959,28 @@ export const zWorkflowExecutionStatus = z.enum([
 ])
 
 /**
+ * LLMUsage
+ *
+ * Model class for llm usage.
+ */
+export const zLlmUsage = z.object({
+  completion_price: z.string().regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/),
+  completion_price_unit: z.string().regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/),
+  completion_tokens: z.int(),
+  completion_unit_price: z.string().regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/),
+  currency: z.string(),
+  latency: z.number(),
+  prompt_price: z.string().regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/),
+  prompt_price_unit: z.string().regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/),
+  prompt_tokens: z.int(),
+  prompt_unit_price: z.string().regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/),
+  time_to_first_token: z.number().nullish(),
+  time_to_generate: z.number().nullish(),
+  total_price: z.string().regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/),
+  total_tokens: z.int(),
+})
+
+/**
  * Data
  *
  * Data entity
@@ -973,6 +995,7 @@ export const zWorkflowAppBlockingResponseData = z.object({
   status: zWorkflowExecutionStatus,
   total_steps: z.int(),
   total_tokens: z.int(),
+  usage: zLlmUsage.nullish(),
   workflow_id: z.string(),
 })
 
