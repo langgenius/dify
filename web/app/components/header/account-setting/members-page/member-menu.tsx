@@ -1,201 +1,163 @@
-'use client'
+import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { RoleAssignmentMode } from './role-assignment'
 import type { Role } from '@/models/access-control'
-import type { Member } from '@/models/common'
-import {
-  AlertDialog,
-  AlertDialogActions,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useQueryClient } from '@tanstack/react-query'
-import { memo, useCallback, useState } from 'react'
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { useMutation } from '@tanstack/react-query'
+import { useQueryState } from 'nuqs'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useUpdateRolesOfMember } from '@/service/access-control/use-member-roles'
-import { deleteMemberOrCancelInvitation } from '@/service/common'
-import { commonQueryKeys } from '@/service/use-common'
-import AssignRolesModal from './assign-roles-modal'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { createSelectedRolePlaceholder } from '../workspace-role-list-query'
+import { AssignRolesContent } from './assign-roles-content'
+import { TransferOwnershipContent } from './transfer-ownership-content'
 
 type MemberMenuProps = {
-  member: Member
+  member: AccountWithRoleResponse
+  onRemove: () => void
   isCurrentUser: boolean
   canTransferOwnership?: boolean
-  allowMultipleRoles?: boolean
-  onTransferOwnership?: () => void
+  roleAssignment?: RoleAssignmentMode
 }
 
-const MemberMenu = ({
+export const MemberMenu = ({
   member,
+  onRemove,
   isCurrentUser,
   canTransferOwnership = false,
-  allowMultipleRoles = true,
-  onTransferOwnership,
+  roleAssignment = 'multiple',
 }: MemberMenuProps) => {
-  const { t } = useTranslation()
-  const queryClient = useQueryClient()
-  const [open, setOpen] = useState(false)
+  const { t } = useTranslation(['common', 'workspaceMembers'])
+  const describeRequestError = useRequestErrorDescriber()
+  const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const [transferOpen, setTransferOpen] = useState(false)
   const [assignModalOpen, setAssignModalOpen] = useState(false)
-  const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false)
-  const [removing, setRemoving] = useState(false)
 
   const isOwner = member.role === 'owner'
   const canAssignRoles = !isOwner && !isCurrentUser
   const canRemove = !isOwner && !isCurrentUser
   const showTransferOwnership = isOwner && canTransferOwnership
+  const allowMultipleRoles = roleAssignment === 'multiple'
 
-  const selectedRoles = member.roles || []
+  const selectedRoles = (member.roles ?? []).map(createSelectedRolePlaceholder)
   const memberName = member.name || member.email
   const assignRolesLabel = allowMultipleRoles
-    ? t(($) => $['members.assignRoles'], { ns: 'common', defaultValue: 'Assign Roles' })
-    : t(($) => $['members.editRole'], { ns: 'common', defaultValue: 'Edit Role' })
+    ? t(($) => $['members.assignRoles'], { ns: 'workspaceMembers', defaultValue: 'Assign Roles' })
+    : t(($) => $['members.editRole'], { ns: 'workspaceMembers', defaultValue: 'Edit Role' })
 
-  const handleOpenAssignRoles = useCallback(() => {
-    setOpen(false)
-    setAssignModalOpen(true)
-  }, [])
-
-  const { mutateAsync: updateRolesOfMember } = useUpdateRolesOfMember()
-
-  const handleAssignRolesSubmit = useCallback(
-    (roles: Role[]) => {
-      const roleIds = allowMultipleRoles
-        ? roles.map((role) => role.id)
-        : roles.slice(0, 1).map((role) => role.id)
-
-      updateRolesOfMember(
-        {
-          memberId: member.id,
-          roleIds,
-        },
-        {
-          onSuccess: () => {
-            toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-          },
-        },
-      )
-    },
-    [allowMultipleRoles, member.id, t, updateRolesOfMember],
+  const {
+    mutate: updateRolesOfMember,
+    isPending: isSavingRoles,
+    isError: roleSaveFailed,
+    error: roleSaveError,
+    reset: resetRoleSave,
+  } = useMutation(
+    consoleQuery.workspaces.current.rbac.members.byMemberId.rbacRoles.put.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
 
-  const handleOpenRemoveConfirm = useCallback(() => {
-    setOpen(false)
-    setRemoveConfirmOpen(true)
-  }, [])
+  const roleSaveErrorMessage = roleSaveFailed
+    ? describeRequestError(
+        roleSaveError,
+        t(($) => $['api.actionFailed'], { ns: 'common' }),
+      )
+    : undefined
 
-  const handleRemove = useCallback(async () => {
-    setRemoving(true)
-    try {
-      await deleteMemberOrCancelInvitation({ url: `/workspaces/current/members/${member.id}` })
-      void queryClient.invalidateQueries({ queryKey: commonQueryKeys.members })
-      toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-      setRemoveConfirmOpen(false)
-    } catch {
-    } finally {
-      setRemoving(false)
+  const handleOpenAssignRoles = () => {
+    if (roleAssignment === 'upgrade') {
+      if (pricing !== 'open') void setPricing('open')
+      return
     }
-  }, [member.id, queryClient, t])
+    resetRoleSave()
+    setAssignModalOpen(true)
+  }
 
-  const handleTransferOwnership = useCallback(() => {
-    setOpen(false)
-    onTransferOwnership?.()
-  }, [onTransferOwnership])
+  const handleAssignRolesSubmit = (roles: Role[]) => {
+    if (isSavingRoles) return
+    const roleIds = allowMultipleRoles
+      ? roles.map((role) => role.id)
+      : roles.slice(0, 1).map((role) => role.id)
+
+    updateRolesOfMember(
+      { params: { member_id: member.id }, body: { role_ids: roleIds } },
+      { onSuccess: () => setAssignModalOpen(false) },
+    )
+  }
 
   if (!canAssignRoles && !canRemove && !showTransferOwnership) return null
 
   return (
-    <div role="presentation">
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger
+    <div>
+      <Menu>
+        <MenuTrigger
           render={
             <IconButton
               size="lg"
-              aria-label={t(($) => $['members.memberActions'], {
-                ns: 'common',
-                defaultValue: 'Member actions',
-              })}
+              aria-label={`${t(($) => $['members.memberActions'], { ns: 'workspaceMembers' })}: ${memberName}`}
               className="data-popup-open:bg-state-base-hover"
             >
-              <span aria-hidden className="i-ri-more-fill h-4 w-4 text-text-tertiary" />
+              <span aria-hidden className="i-ri-more-fill size-4 text-text-tertiary" />
             </IconButton>
           }
         />
-        <DropdownMenuContent
-          placement="bottom-end"
-          sideOffset={4}
-          className="min-w-[180px] rounded-xl"
-        >
+        <MenuContent align="end" className="min-w-45">
           {canAssignRoles && (
-            <DropdownMenuItem
+            <MenuItem
               className="system-sm-medium text-text-secondary"
+              disabled={isSavingRoles}
               onClick={handleOpenAssignRoles}
             >
               {assignRolesLabel}
-            </DropdownMenuItem>
+            </MenuItem>
           )}
           {showTransferOwnership && (
-            <DropdownMenuItem
+            <MenuItem
               className="system-sm-medium text-text-secondary"
-              onClick={handleTransferOwnership}
+              onClick={() => setTransferOpen(true)}
             >
-              {t(($) => $['members.transferOwnership'], { ns: 'common' })}
-            </DropdownMenuItem>
+              {t(($) => $['members.transferOwnership'], { ns: 'workspaceMembers' })}
+            </MenuItem>
           )}
-          {(canAssignRoles || showTransferOwnership) && canRemove && <DropdownMenuSeparator />}
+          {(canAssignRoles || showTransferOwnership) && canRemove && <MenuSeparator />}
           {canRemove && (
-            <DropdownMenuItem
-              variant="destructive"
-              className="system-sm-medium"
-              onClick={handleOpenRemoveConfirm}
-            >
-              {t(($) => $['members.removeFromTeam'], { ns: 'common' })}
-            </DropdownMenuItem>
+            <MenuItem variant="destructive" className="system-sm-medium" onClick={onRemove}>
+              {t(($) => $['members.removeFromTeam'], { ns: 'workspaceMembers' })}
+            </MenuItem>
           )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <AlertDialog
-        open={removeConfirmOpen}
-        onOpenChange={(open) => !open && setRemoveConfirmOpen(false)}
-      >
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
-          <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-            <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
-              {t(($) => $['members.removeFromTeamConfirmTitle'], { ns: 'common', memberName })}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
-              {t(($) => $['members.removeFromTeamConfirmDescription'], { ns: 'common' })}
-            </AlertDialogDescription>
-          </div>
-          <AlertDialogActions>
-            <AlertDialogCancelButton>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton disabled={removing} onClick={handleRemove}>
-              {t(($) => $['operation.confirm'], { ns: 'common' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogActions>
-        </AlertDialogContent>
-      </AlertDialog>
-      {assignModalOpen && (
-        <AssignRolesModal
-          selectedRoles={selectedRoles}
-          allowMultipleRoles={allowMultipleRoles}
-          onClose={() => setAssignModalOpen(false)}
-          onSubmit={handleAssignRolesSubmit}
-        />
+        </MenuContent>
+      </Menu>
+      {roleSaveFailed && !assignModalOpen && (
+        <p role="alert" className="mt-1 system-xs-regular text-text-destructive">
+          {roleSaveErrorMessage}
+        </p>
       )}
+      {roleAssignment !== 'upgrade' && (
+        <Dialog open={assignModalOpen} onOpenChange={setAssignModalOpen}>
+          <DialogContent className="h-121" initialFocus={searchInputRef}>
+            <AssignRolesContent
+              searchInputRef={searchInputRef}
+              selectedRoles={selectedRoles}
+              allowMultipleRoles={allowMultipleRoles}
+              isSubmitting={isSavingRoles}
+              submitError={roleSaveErrorMessage}
+              onSubmit={handleAssignRolesSubmit}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+      <Dialog open={transferOpen} onOpenChange={setTransferOpen} disablePointerDismissal>
+        <DialogContent className="w-105">
+          <TransferOwnershipContent />
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
-
-export default memo(MemberMenu)

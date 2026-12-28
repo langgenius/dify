@@ -1,4 +1,6 @@
-import { consoleClient } from '@/service/client'
+// @vitest-environment node
+
+import { consoleClient } from '@/service/console'
 import { AppSourceType, audioToText } from '@/service/share'
 import { transcribeAudio } from '../api'
 
@@ -10,7 +12,7 @@ vi.mock('@/service/share', async (importOriginal) => {
   }
 })
 
-vi.mock('@/service/client', () => ({
+vi.mock('@/service/console', () => ({
   consoleClient: {
     apps: {
       byAppId: {
@@ -51,9 +53,7 @@ describe('transcribeAudio', () => {
     )
 
     expect(result).toEqual({ text: 'app transcript' })
-    const formData = vi.mocked(audioToText).mock.calls[0]![2]
-    expect(audioToText).toHaveBeenCalledWith(AppSourceType.installedApp, 'app-1', formData, signal)
-    expect(formData.get('file')).toBe(file)
+    expect(audioToText).toHaveBeenCalledWith(AppSourceType.installedApp, 'app-1', file, signal)
   })
 
   it('should send console App audio through its generated multipart contract', async () => {

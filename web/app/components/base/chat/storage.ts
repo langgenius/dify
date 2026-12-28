@@ -1,133 +1,142 @@
-import { createLocalStorageState } from 'foxact/create-local-storage-state'
-import { createSessionStorageState } from 'foxact/create-session-storage-state'
-import { useCallback, useEffect } from 'react'
+import { isPlainObject } from 'es-toolkit/predicate'
+import { useEffect } from 'react'
+import {
+  createLocalStorageItem,
+  createSessionStorageItem,
+  isOneOf,
+  useStorageValue,
+} from '@/utils/storage'
 import { CONVERSATION_ID_INFO, TAB_CONVERSATION_ID_INFO } from './constants'
 
 type ConversationIdInfo = Record<string, Record<string, string>>
 
-const [useLastConversationIdInfo, _useLastConversationIdInfoValue, _useSetLastConversationIdInfo] =
-  createLocalStorageState<ConversationIdInfo>(CONVERSATION_ID_INFO, {})
+// Only the outer record is checked. An unusable scope must not discard the others.
+const isConversationIdInfo = (stored: unknown): stored is ConversationIdInfo =>
+  isPlainObject(stored)
 
-const [useTabConversationIdInfo, _useTabConversationIdInfoValue, _useSetTabConversationIdInfo] =
-  createSessionStorageState<ConversationIdInfo>(TAB_CONVERSATION_ID_INFO, {})
+const lastConversationIdInfoStorage = createLocalStorageItem(CONVERSATION_ID_INFO, {
+  is: isConversationIdInfo,
+  defaultValue: {},
+})
 
-const [
-  useWebAppSidebarCollapseState,
-  _useWebAppSidebarCollapseStateValue,
-  _useSetWebAppSidebarCollapseState,
-] = createLocalStorageState<string>('webappSidebarCollapse', undefined, { raw: true })
+const tabConversationIdInfoStorage = createSessionStorageItem(TAB_CONVERSATION_ID_INFO, {
+  is: isConversationIdInfo,
+  defaultValue: {},
+})
 
-const getAppConversationIds = (conversationIdInfo: ConversationIdInfo | null, appId: string) => {
-  const appConversationIds = conversationIdInfo?.[appId]
-  return typeof appConversationIds === 'object' && appConversationIds !== null
-    ? appConversationIds
+export const webAppSidebarStateStorage = createLocalStorageItem('webappSidebarCollapse', {
+  is: isOneOf('collapsed', 'expanded'),
+  format: 'text',
+})
+
+const getScopeConversationIds = (conversationIdInfo: ConversationIdInfo, scopeId: string) => {
+  const scopeConversationIds = conversationIdInfo[scopeId]
+  return typeof scopeConversationIds === 'object' && scopeConversationIds !== null
+    ? scopeConversationIds
     : undefined
 }
 
 const hasConversationId = (
-  conversationIdInfo: ConversationIdInfo | null,
-  appId: string,
+  conversationIdInfo: ConversationIdInfo,
+  scopeId: string,
   userId: string,
-) => Object.hasOwn(getAppConversationIds(conversationIdInfo, appId) ?? {}, userId)
+) => Object.hasOwn(getScopeConversationIds(conversationIdInfo, scopeId) ?? {}, userId)
 
 const getConversationId = (
-  conversationIdInfo: ConversationIdInfo | null,
-  appId: string,
+  conversationIdInfo: ConversationIdInfo,
+  scopeId: string,
   userId: string,
-) => getAppConversationIds(conversationIdInfo, appId)?.[userId] ?? ''
+) => getScopeConversationIds(conversationIdInfo, scopeId)?.[userId] ?? ''
 
 const setConversationId = (
-  conversationIdInfo: ConversationIdInfo | null,
-  appId: string,
+  conversationIdInfo: ConversationIdInfo,
+  scopeId: string,
   userId: string,
   conversationId: string,
 ): ConversationIdInfo => ({
-  ...(conversationIdInfo ?? {}),
-  [appId]: {
-    ...getAppConversationIds(conversationIdInfo, appId),
+  ...conversationIdInfo,
+  [scopeId]: {
+    ...getScopeConversationIds(conversationIdInfo, scopeId),
     [userId]: conversationId,
   },
 })
 
-const removeAppConversationIds = (
-  conversationIdInfo: ConversationIdInfo | null,
-  appId: string,
+const removeScopeConversationIds = (
+  conversationIdInfo: ConversationIdInfo,
+  scopeId: string,
 ): ConversationIdInfo => {
-  const nextConversationIdInfo = { ...(conversationIdInfo ?? {}) }
-  delete nextConversationIdInfo[appId]
+  const nextConversationIdInfo = { ...conversationIdInfo }
+  delete nextConversationIdInfo[scopeId]
   return nextConversationIdInfo
 }
 
 type UseConversationSelectionOptions = {
-  appId?: string
+  scopeId?: string
   userId?: string
   conversationId?: string
 }
 
 const useConversationSelection = ({
-  appId,
+  scopeId,
   userId,
   conversationId,
 }: UseConversationSelectionOptions) => {
-  const [lastConversationIdInfo, setLastConversationIdInfo] = useLastConversationIdInfo()
-  const [tabConversationIdInfo, setTabConversationIdInfo] = useTabConversationIdInfo()
-  const storageAppId = appId ?? ''
+  const lastConversationIdInfo = useStorageValue(lastConversationIdInfoStorage)
+  const tabConversationIdInfo = useStorageValue(tabConversationIdInfoStorage)
+  const storageScopeId = scopeId ?? ''
   const storageUserId = userId || 'DEFAULT'
   const hasTabConversationId =
-    !!appId && hasConversationId(tabConversationIdInfo, storageAppId, storageUserId)
-  const lastConversationId = appId
-    ? getConversationId(lastConversationIdInfo, storageAppId, storageUserId)
+    !!scopeId && hasConversationId(tabConversationIdInfo, storageScopeId, storageUserId)
+  const lastConversationId = scopeId
+    ? getConversationId(lastConversationIdInfo, storageScopeId, storageUserId)
     : ''
-  const tabConversationId = appId
-    ? getConversationId(tabConversationIdInfo, storageAppId, storageUserId)
+  const tabConversationId = scopeId
+    ? getConversationId(tabConversationIdInfo, storageScopeId, storageUserId)
     : ''
 
   // Seed this tab once from the cross-tab last selection. Later localStorage updates can change
   // the fallback without changing the active conversation already owned by this tab.
   useEffect(() => {
-    if (!appId || hasTabConversationId) return
+    if (!scopeId || hasTabConversationId) return
 
-    setTabConversationIdInfo((currentConversationIdInfo) => {
-      if (hasConversationId(currentConversationIdInfo, appId, storageUserId))
+    tabConversationIdInfoStorage.set((currentConversationIdInfo) => {
+      if (hasConversationId(currentConversationIdInfo, scopeId, storageUserId))
         return currentConversationIdInfo
 
-      return setConversationId(currentConversationIdInfo, appId, storageUserId, lastConversationId)
+      return setConversationId(
+        currentConversationIdInfo,
+        scopeId,
+        storageUserId,
+        lastConversationId,
+      )
     })
-  }, [appId, hasTabConversationId, lastConversationId, setTabConversationIdInfo, storageUserId])
+  }, [scopeId, hasTabConversationId, lastConversationId, storageUserId])
 
-  const handleConversationIdInfoChange = useCallback(
-    (nextConversationId: string) => {
-      if (!appId) return
+  const handleConversationIdInfoChange = (nextConversationId: string) => {
+    if (!scopeId) return
 
-      setTabConversationIdInfo((currentConversationIdInfo) =>
-        setConversationId(currentConversationIdInfo, appId, storageUserId, nextConversationId),
-      )
-      setLastConversationIdInfo((currentConversationIdInfo) =>
-        setConversationId(currentConversationIdInfo, appId, storageUserId, nextConversationId),
-      )
-    },
-    [appId, setLastConversationIdInfo, setTabConversationIdInfo, storageUserId],
-  )
+    tabConversationIdInfoStorage.set((currentConversationIdInfo) =>
+      setConversationId(currentConversationIdInfo, scopeId, storageUserId, nextConversationId),
+    )
+    lastConversationIdInfoStorage.set((currentConversationIdInfo) =>
+      setConversationId(currentConversationIdInfo, scopeId, storageUserId, nextConversationId),
+    )
+  }
 
-  const removeConversationIdInfo = useCallback(
-    (targetAppId: string) => {
-      setTabConversationIdInfo((currentConversationIdInfo) => {
-        const nextConversationIdInfo = removeAppConversationIds(
-          currentConversationIdInfo,
-          targetAppId,
-        )
-        if (targetAppId !== appId) return nextConversationIdInfo
+  const removeConversationIdInfo = () => {
+    if (!scopeId) return
 
-        // An explicit empty entry keeps this tab on New Chat instead of falling back to a last
-        // conversation that another tab may write after the reset.
-        return setConversationId(nextConversationIdInfo, targetAppId, storageUserId, '')
-      })
-      setLastConversationIdInfo((currentConversationIdInfo) =>
-        removeAppConversationIds(currentConversationIdInfo, targetAppId),
-      )
-    },
-    [appId, setLastConversationIdInfo, setTabConversationIdInfo, storageUserId],
-  )
+    tabConversationIdInfoStorage.set((currentConversationIdInfo) => {
+      const nextConversationIdInfo = removeScopeConversationIds(currentConversationIdInfo, scopeId)
+
+      // An explicit empty entry keeps this tab on New Chat instead of falling back to a last
+      // conversation that another tab may write after the reset.
+      return setConversationId(nextConversationIdInfo, scopeId, storageUserId, '')
+    })
+    lastConversationIdInfoStorage.set((currentConversationIdInfo) =>
+      removeScopeConversationIds(currentConversationIdInfo, scopeId),
+    )
+  }
 
   return {
     currentConversationId:
@@ -137,4 +146,4 @@ const useConversationSelection = ({
   }
 }
 
-export { useConversationSelection, useWebAppSidebarCollapseState }
+export { useConversationSelection }

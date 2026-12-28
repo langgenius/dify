@@ -1,38 +1,54 @@
-'use client'
-
+import type {
+  AppDetailWithSite,
+  AppSiteUpdatePayload,
+} from '@dify/contracts/api/console/apps/types.gen'
+import type { MutationFilters } from '@tanstack/react-query'
 import type { SelectorParam } from 'i18next'
-import type { AccessPointAvailability } from '../shared/access-point-status'
-import type { AccessPointAppInfo, PublishedWorkflow } from '../shared/utils'
-import type { ConfigParams } from '@/app/components/app/overview/settings'
+import type { PublishedWorkflow } from '../shared/utils'
+import type { AccessPointAvailability } from '@/app/components/base/access-point/status'
 import {
   AlertDialog,
-  AlertDialogActions,
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
   AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useMutation } from '@tanstack/react-query'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import {
+  skipToken,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { isPlainObject } from 'es-toolkit/predicate'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AccessControl from '@/app/components/app/app-access-control'
-import CustomizeModal from '@/app/components/app/overview/customize'
-import EmbeddedModal from '@/app/components/app/overview/embedded'
-import SettingsModal from '@/app/components/app/overview/settings'
+import { hasWhitelistSubjects } from '@/app/components/app/app-access-control/whitelist-subjects'
+import { CustomizeDialog } from '@/app/components/app/overview/customize'
+import { EmbeddedDialogContent } from '@/app/components/app/overview/embedded'
+import { SettingsDialog } from '@/app/components/app/overview/settings'
 import { WorkflowLaunchDialog } from '@/app/components/app/overview/workflow-launch-dialog'
+import { AccessPointCard } from '@/app/components/base/access-point/card'
+import { getAccessPointStatus } from '@/app/components/base/access-point/status'
+import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import AppIcon from '@/app/components/base/app-icon'
+import { toast } from '@/app/notifications'
 import { AccessMode } from '@/models/access-control'
-import { useAppWhiteListSubjects } from '@/service/access-control/use-app-access-control'
-import { consoleQuery } from '@/service/client'
-import { AppModeEnum } from '@/types/app'
-import { AccessPointCard } from '../shared/access-point-card'
-import { getAccessPointStatus } from '../shared/access-point-status'
-import { AccessPointUrl } from '../shared/access-point-url'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
+import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
 import { getBuiltInAccessUrls, getHiddenStartInputs } from '../shared/utils'
-import { WebAppAccessControlEntry } from '../shared/web-app-access-control'
+import {
+  WebAppAccessControlEntry,
+  WebAppAccessControlEntrySkeleton,
+} from '../shared/web-app-access-control'
 
 const ACCESS_MODE_ICON_MAP: Record<AccessMode, string> = {
   [AccessMode.ORGANIZATION]: 'i-ri-building-line',
@@ -49,16 +65,13 @@ const ACCESS_MODE_LABEL_MAP: Record<AccessMode, SelectorParam<'app'>> = {
 }
 
 type WebAppAccessPointCardProps = {
-  appInfo: AccessPointAppInfo
+  appInfo: AppDetailWithSite
   availability: AccessPointAvailability
   canDeploy: boolean
-  canManageAccess: boolean
   canManageAccessPoint: boolean
   highlighted?: boolean
   showAccessControl: boolean
-  onAppStateChanged: () => Promise<void>
-  onRefreshApp: () => Promise<void>
-  onSaveSiteConfig: (params: ConfigParams) => Promise<void>
+  onSaveSiteConfig: (params: AppSiteUpdatePayload) => Promise<boolean>
   workflow: PublishedWorkflow
 }
 
@@ -66,76 +79,116 @@ export function WebAppAccessPointCard({
   appInfo,
   availability,
   canDeploy,
-  canManageAccess,
   canManageAccessPoint,
   highlighted,
-  onAppStateChanged,
-  onRefreshApp,
   onSaveSiteConfig,
   showAccessControl,
   workflow,
 }: WebAppAccessPointCardProps) {
-  const { t } = useTranslation()
-  const [showSettings, setShowSettings] = useState(false)
-  const [showEmbedded, setShowEmbedded] = useState(false)
-  const [showCustomize, setShowCustomize] = useState(false)
+  const { t } = useTranslation([
+    'agentV2',
+    'app',
+    'appOverview',
+    'common',
+    'deployments',
+    'navigation',
+  ])
   const [showAccess, setShowAccess] = useState(false)
-  const [showRegenerate, setShowRegenerate] = useState(false)
+  const [regenerateDialog] = useState(() => createAlertDialogHandle())
   const [showWorkflowLaunch, setShowWorkflowLaunch] = useState(false)
-  const updateSiteStatus = useMutation(
+  const queryClient = useQueryClient()
+  const toggleSiteMutation = useMutation(
     consoleQuery.apps.byAppId.siteEnable.post.mutationOptions({
-      onSuccess: onAppStateChanged,
-      onError: () => {
-        toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+      meta: { errorToast: false },
+      scope: {
+        id: `app-web-app-toggle:${appInfo.id}`,
+      },
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
       },
     }),
   )
-  const resetSiteAccessToken = useMutation(
-    consoleQuery.apps.byAppId.site.accessTokenReset.post.mutationOptions({
-      onSuccess: async () => {
-        await onAppStateChanged()
-        setShowRegenerate(false)
+  const resetSiteAccessTokenMutation = consoleQuery.apps.byAppId.site.accessTokenReset.post
+  const rotationFilter: MutationFilters = {
+    mutationKey: resetSiteAccessTokenMutation.mutationKey(),
+    exact: true,
+    predicate: ({ state: { variables } }) =>
+      isPlainObject(variables) && variables.params?.app_id === appInfo.id,
+  }
+  const regenerating = useIsMutating(rotationFilter) > 0
+  const { mutate: resetSiteAccessToken } = useMutation(
+    resetSiteAccessTokenMutation.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: (_site, { params }) => {
+        if (params.app_id === appInfo.id) regenerateDialog.close()
       },
-      onError: () => {
-        toast.error(t(($) => $['actionMsg.generatedUnsuccessfully'], { ns: 'common' }))
-        setShowRegenerate(false)
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['actionMsg.generatedUnsuccessfully'], { ns: 'common' }),
+        )
       },
     }),
   )
+  const site = appInfo.site
+  const siteAvailability = site ? availability : 'unavailable'
   const { webApp: webAppUrl } = getBuiltInAccessUrls(appInfo)
-  const running = availability === 'available' && appInfo.enable_site
-  const supportsEmbedded =
-    appInfo.mode !== AppModeEnum.COMPLETION && appInfo.mode !== AppModeEnum.WORKFLOW
+  const pendingEnabled = toggleSiteMutation.variables?.body.enable_site
+  const optimisticEnabled =
+    toggleSiteMutation.isPending && pendingEnabled !== undefined
+      ? pendingEnabled
+      : appInfo.enable_site
+  const running = siteAvailability === 'available' && optimisticEnabled
+  const actionsAvailable = running && Boolean(webAppUrl) && !toggleSiteMutation.isPending
+  const supportsEmbedded = appInfo.mode !== 'completion' && appInfo.mode !== 'workflow'
   const hiddenLaunchVariables = getHiddenStartInputs(workflow)
-  const accessIcon = ACCESS_MODE_ICON_MAP[appInfo.access_mode]
-  const accessLabel = ACCESS_MODE_LABEL_MAP[appInfo.access_mode]
-  const { data: accessSubjects } = useAppWhiteListSubjects(
-    appInfo.id,
-    showAccessControl &&
-      canManageAccess &&
-      appInfo.access_mode === AccessMode.SPECIFIC_GROUPS_MEMBERS,
+  const { data: hasAccessSubjects } = useQuery(
+    consoleQuery.apps.byAppId.webappAccess.subjects.get.queryOptions({
+      input:
+        showAccessControl &&
+        canManageAccessPoint &&
+        appInfo.access_mode === AccessMode.SPECIFIC_GROUPS_MEMBERS
+          ? { params: { app_id: appInfo.id } }
+          : skipToken,
+      select: hasWhitelistSubjects,
+    }),
   )
   const accessConfigured =
-    !accessSubjects ||
-    appInfo.access_mode !== AccessMode.SPECIFIC_GROUPS_MEMBERS ||
-    Boolean(accessSubjects?.groups?.length || accessSubjects?.members?.length)
+    appInfo.access_mode !== AccessMode.SPECIFIC_GROUPS_MEMBERS || hasAccessSubjects !== false
+  const { data: userCanAccessApp } = useQuery(
+    consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryOptions({
+      input: showAccessControl ? { query: { appId: appInfo.id } } : skipToken,
+    }),
+  )
+  const noAccessPermission =
+    showAccessControl &&
+    (appInfo.access_mode === null ||
+      (appInfo.access_mode !== AccessMode.EXTERNAL_MEMBERS && !userCanAccessApp?.result))
 
-  const handleStatusChange = (enabled: boolean) => {
+  const handleRegenerate = () => {
+    if (!canManageAccessPoint || !site || queryClient.isMutating(rotationFilter)) return
+
+    resetSiteAccessToken({ params: { app_id: appInfo.id } })
+  }
+
+  const handleEnabledChange = (enabled: boolean) => {
     if (!canManageAccessPoint) return
 
-    updateSiteStatus.mutate({
-      params: { app_id: appInfo.id },
-      body: { enable_site: enabled },
+    toggleSiteMutation.mutate({
+      params: {
+        app_id: appInfo.id,
+      },
+      body: {
+        enable_site: enabled,
+      },
     })
   }
 
-  const handleRegenerate = () => {
-    if (!canManageAccessPoint || resetSiteAccessToken.isPending) return
-
-    resetSiteAccessToken.mutate({ params: { app_id: appInfo.id } })
-  }
-
-  const status = getAccessPointStatus(availability, running)
+  const status = getAccessPointStatus(siteAvailability, running)
+  const statusLabel = useAccessPointStatusLabel(status)
 
   return (
     <>
@@ -144,28 +197,20 @@ export function WebAppAccessPointCard({
         description={t(($) => $['studio.accessPoint.webAppDescription'], {
           ns: 'deployments',
         })}
-        icon={
-          <AppIcon
-            size="large"
-            iconType={appInfo.icon_type}
-            icon={appInfo.icon}
-            background={appInfo.icon_background}
-            imageUrl={appInfo.icon_url}
-          />
-        }
+        icon={<AppIcon size="large" icon={appInfo} />}
         status={status}
+        statusLabel={statusLabel}
         highlighted={highlighted}
         switchDisabled={!canManageAccessPoint}
         switchLabel={t(($) => $['overview.appInfo.title'], { ns: 'appOverview' })}
-        switchLoading={updateSiteStatus.isPending}
-        onEnabledChange={availability === 'available' ? handleStatusChange : undefined}
+        onEnabledChange={siteAvailability === 'available' ? handleEnabledChange : undefined}
         actions={
           <>
             {hiddenLaunchVariables.length > 0 && (
               <Button
                 className="flex items-center gap-1 px-3"
                 variant="secondary"
-                disabled={!running}
+                disabled={!actionsAvailable || !canManageAccessPoint}
                 onClick={() => setShowWorkflowLaunch(true)}
               >
                 <span aria-hidden className="i-ri-settings-2-line size-4" />
@@ -173,36 +218,38 @@ export function WebAppAccessPointCard({
               </Button>
             )}
             {supportsEmbedded && (
-              <Button
-                className="flex items-center gap-1 px-3"
-                variant="secondary"
-                disabled={!running || !canManageAccessPoint}
-                onClick={() => setShowEmbedded(true)}
-              >
-                <span aria-hidden className="i-ri-window-line size-4" />
-                {t(($) => $['studio.accessPoint.embedIntoSite'], { ns: 'deployments' })}
-              </Button>
+              <Dialog>
+                <DialogTrigger
+                  disabled={!actionsAvailable || !canManageAccessPoint || !site?.access_token}
+                  render={<Button variant="secondary" className="px-3" />}
+                >
+                  <span aria-hidden className="i-ri-window-line size-4" />
+                  {t(($) => $['studio.accessPoint.embedIntoSite'], { ns: 'deployments' })}
+                </DialogTrigger>
+                {site?.access_token && (
+                  <EmbeddedDialogContent
+                    siteInfo={site}
+                    appBaseUrl={site.app_base_url}
+                    accessToken={site.access_token}
+                    hiddenInputs={hiddenLaunchVariables}
+                  />
+                )}
+              </Dialog>
             )}
-            <Button
-              className="flex items-center gap-1 px-3"
-              variant="secondary"
-              disabled={!running || !canManageAccessPoint}
-              onClick={() => setShowCustomize(true)}
-            >
-              <span aria-hidden className="i-custom-vender-deploy-code-block size-4" />
-              {t(($) => $['overview.appInfo.customize.entry'], {
-                ns: 'appOverview',
-              })}
-            </Button>
-            <Button
-              className="flex items-center gap-1 px-3"
-              variant="secondary"
-              disabled={availability !== 'available' || !canManageAccessPoint}
-              onClick={() => setShowSettings(true)}
-            >
-              <span aria-hidden className="i-ri-equalizer-2-line size-4" />
-              {t(($) => $['settings.settings'], { ns: 'common' })}
-            </Button>
+            <CustomizeDialog
+              appId={appInfo.id}
+              api_base_url={appInfo.api_base_url}
+              mode={appInfo.mode}
+              disabled={!actionsAvailable || !canManageAccessPoint}
+            />
+            <SettingsDialog
+              key={appInfo.id}
+              isChat={appInfo.mode !== 'completion' && appInfo.mode !== 'workflow'}
+              canDeploy={canDeploy}
+              appInfo={site ? { id: appInfo.id, mode: appInfo.mode, site } : undefined}
+              disabled={siteAvailability !== 'available' || !canManageAccessPoint}
+              onSave={onSaveSiteConfig}
+            />
           </>
         }
       >
@@ -210,8 +257,9 @@ export function WebAppAccessPointCard({
           label={t(($) => $['agentDetail.access.webApp.accessUrl'], { ns: 'agentV2' })}
           value={webAppUrl}
           enabled={running}
-          loading={availability === 'loading'}
-          unavailable={availability === 'unavailable'}
+          copyDisabled={regenerating}
+          loading={siteAvailability === 'loading'}
+          unavailable={siteAvailability === 'unavailable'}
           unavailableLabel={t(($) => $['health.ENVIRONMENT_STATUS_FAILED'], {
             ns: 'deployments',
           })}
@@ -219,88 +267,75 @@ export function WebAppAccessPointCard({
           showQrCode
           showRegenerate
           openLabel={t(($) => $['studio.accessPoint.open'], { ns: 'deployments' })}
-          openUrl={webAppUrl}
+          openDisabledReason={
+            noAccessPermission ? t(($) => $.noAccessPermission, { ns: 'app' }) : undefined
+          }
+          openUrl={actionsAvailable && !noAccessPermission && !regenerating ? webAppUrl : undefined}
           regenerateLabel={t(($) => $['overview.appInfo.regenerate'], {
             ns: 'appOverview',
           })}
-          regenerateDisabled={!canManageAccessPoint}
-          regenerating={resetSiteAccessToken.isPending}
-          onRegenerate={() => setShowRegenerate(true)}
+          regenerateDisabled={!site || !canManageAccessPoint}
+          regenerateDialogHandle={regenerateDialog}
+          regenerating={regenerating}
         />
-        {showAccessControl && (
-          <WebAppAccessControlEntry
-            accessConfigured={accessConfigured}
-            accessIcon={accessIcon}
-            accessLabel={t(accessLabel, { ns: 'app' })}
-            available={availability === 'available'}
-            disabled={!canManageAccess}
-            onClick={() => setShowAccess(true)}
-          />
-        )}
+        {showAccessControl &&
+          (siteAvailability === 'available' && appInfo.access_mode !== null ? (
+            <WebAppAccessControlEntry
+              accessConfigured={accessConfigured}
+              accessIcon={ACCESS_MODE_ICON_MAP[appInfo.access_mode]}
+              accessLabel={t(ACCESS_MODE_LABEL_MAP[appInfo.access_mode], { ns: 'app' })}
+              disabled={!canManageAccessPoint}
+              onClick={() => setShowAccess(true)}
+            />
+          ) : (
+            <WebAppAccessControlEntrySkeleton loading={siteAvailability === 'loading'} />
+          ))}
       </AccessPointCard>
 
-      <SettingsModal
-        isChat={appInfo.mode !== AppModeEnum.COMPLETION && appInfo.mode !== AppModeEnum.WORKFLOW}
-        canDeploy={canDeploy}
-        appInfo={appInfo}
-        isShow={showSettings}
-        onClose={() => setShowSettings(false)}
-        onSave={onSaveSiteConfig}
-      />
-      {supportsEmbedded && (
-        <EmbeddedModal
-          siteInfo={appInfo.site}
-          isShow={showEmbedded}
-          onClose={() => setShowEmbedded(false)}
-          appBaseUrl={appInfo.site?.app_base_url}
-          accessToken={appInfo.site?.access_token}
-          hiddenInputs={hiddenLaunchVariables}
-        />
-      )}
-      <CustomizeModal
-        isShow={showCustomize}
-        onClose={() => setShowCustomize(false)}
-        appId={appInfo.id}
-        api_base_url={appInfo.api_base_url}
-        mode={appInfo.mode}
-      />
       {showAccess && (
         <AccessControl
           app={appInfo}
           onClose={() => setShowAccess(false)}
-          onConfirm={async () => {
-            await onRefreshApp()
-            setShowAccess(false)
-          }}
+          onConfirm={() => setShowAccess(false)}
         />
       )}
       <WorkflowLaunchDialog
         hiddenVariables={hiddenLaunchVariables}
+        launchDisabled={noAccessPermission}
         open={showWorkflowLaunch}
         targetUrl={webAppUrl}
         onOpenChange={setShowWorkflowLaunch}
       />
-      <AlertDialog open={showRegenerate} onOpenChange={(open) => !open && setShowRegenerate(false)}>
+      <AlertDialog
+        key={appInfo.id}
+        handle={regenerateDialog}
+        onOpenChange={(open, eventDetails) => {
+          if (
+            !open &&
+            eventDetails.reason !== 'imperative-action' &&
+            (regenerating || queryClient.isMutating(rotationFilter) > 0)
+          ) {
+            eventDetails.cancel()
+          }
+        }}
+      >
         <AlertDialogContent>
-          <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-            <AlertDialogTitle className="title-2xl-semi-bold text-text-primary">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
               {t(($) => $['overview.appInfo.regenerate'], { ns: 'appOverview' })}
             </AlertDialogTitle>
-            <AlertDialogDescription className="system-md-regular text-text-tertiary">
+            <AlertDialogDescription>
               {t(($) => $['overview.appInfo.regenerateNotice'], { ns: 'appOverview' })}
             </AlertDialogDescription>
-          </div>
-          <AlertDialogActions>
-            <AlertDialogCancelButton>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancelButton disabled={regenerating}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              disabled={resetSiteAccessToken.isPending}
-              onClick={handleRegenerate}
-            >
+            <AlertDialogConfirmButton loading={regenerating} onClick={handleRegenerate}>
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
-          </AlertDialogActions>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </>

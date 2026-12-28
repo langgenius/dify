@@ -1,15 +1,20 @@
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppPublisherProps } from '../types'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import type { WorkflowKind } from '@/types/workflow'
+import { Sheet } from '@langgenius/dify-ui/sheet'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toDeploymentVersion } from '@/app/components/app/deploy/version'
-import { useStore as useAppStore } from '@/app/components/app/store'
-import { WorkflowToolDrawer } from '@/app/components/tools/workflow-tool'
+import { toDeploymentVersion } from '@/app/components/app/deploy/utils/version'
+import { WorkflowToolSheetContent } from '@/app/components/tools/workflow-tool'
+import { EditWorkflowToolSheetContent } from '@/app/components/tools/workflow-tool/edit-sheet-content'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { AccessMode } from '@/models/access-control'
-import { useGetUserCanAccessApp } from '@/service/access-control'
+import { consoleQuery } from '@/service/console'
 import { upgradeHighlightStyle } from '../built-in-publisher/constants'
+import { WorkflowKindChangeDialog } from '../built-in-publisher/workflow-kind-change-dialog'
 import { PublisherEnvironmentTabs } from '../environment-tabs'
 import { useRefreshAppEnvironmentsAfterPublisherDeploymentPolling } from '../hooks/use-refresh-app-environments-after-deployment-polling'
 import {
@@ -33,6 +38,7 @@ import { useWorkflowLaunch } from './use-workflow-launch'
 import { useWorkflowTool } from './use-workflow-tool'
 
 type PublisherContentProps = AppPublisherProps & {
+  appDetail: AppDetailWithSite
   canViewAccessPoint: boolean
   open: boolean
   supportsMultiEnvironment: boolean
@@ -40,34 +46,39 @@ type PublisherContentProps = AppPublisherProps & {
 }
 
 export function PublisherContent({
+  appDetail,
   canViewAccessPoint,
-  crossAxisOffset = 0,
+  alignOffset,
   debugWithMultipleModel = false,
   disabled = false,
   draftUpdatedAt,
-  hasHumanInputNode = false,
   hasTriggerNode = false,
+  hasEndUserAuthTools = false,
   inputs,
   missingStartNode = false,
   multipleModelConfigs = [],
+  onConvertWorkflowKind,
   onOpenStateChange,
   onPublish,
+  onPublishEvaluation,
   onRefreshData,
   onRestore,
   onToggle,
   open,
   outputs,
   publishDisabled = false,
+  publishNotice,
   publishedAt,
   startNodeLimitExceeded = false,
   supportsMultiEnvironment,
   toolPublished,
+  workflowKindChangePending = false,
   workflowToolAvailable = true,
 }: PublisherContentProps) {
-  const { t } = useTranslation()
-  const appDetail = useAppStore((state) => state.appDetail)
+  const { t } = useTranslation(['app', 'workflow', 'workflowHistory'])
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { formatTimeFromNow } = useFormatTimeFromNow()
+  const [kindChangeTarget, setKindChangeTarget] = useState<WorkflowKind | null>(null)
   const environments = useAtomValue(appPublisherEnvironmentsAtom)
   const joinedEnvironmentIds = useAtomValue(joinedPublisherEnvironmentIdsAtom)
   const selectedEnvironmentId = useAtomValue(selectedPublisherEnvironmentIdAtom)
@@ -82,20 +93,20 @@ export function PublisherContent({
   const addEnvironment = useSetAtom(addPublisherEnvironmentAtom)
   const selectEnvironment = useSetAtom(selectedPublisherEnvironmentIdAtom)
 
-  useRefreshAppEnvironmentsAfterPublisherDeploymentPolling(appDetail?.id)
+  useRefreshAppEnvironmentsAfterPublisherDeploymentPolling(appDetail.id)
 
   function closePublisher() {
     onOpenStateChange(false)
   }
 
   const publish = usePublishController({
-    appId: appDetail?.id,
-    appMode: appDetail?.mode,
-    appName: appDetail?.name,
+    appId: appDetail.id,
+    appMode: appDetail.mode,
+    appName: appDetail.name,
     onClose: closePublisher,
     onPublish,
+    onPublishEvaluation,
     onRestore,
-    publishDisabled,
     publishedAt,
     supportsMultiEnvironment,
   })
@@ -112,24 +123,24 @@ export function PublisherContent({
   }
 
   const workflowLaunch = useWorkflowLaunch(inputs)
-  const marketplace = useMarketplacePublish(appDetail?.id)
+  const marketplace = useMarketplacePublish(appDetail.id)
   const versionInfo = useVersionInfo({
-    appId: appDetail?.id,
+    appId: appDetail.id,
     publishedWorkflow: publish.publishedWorkflow,
     onClosePublisher: closePublisher,
   })
   const workflowTool = useWorkflowTool({
-    appDescription: appDetail?.description,
-    appIcon: appDetail?.icon,
-    appIconBackground: appDetail?.icon_background,
-    appIconType: appDetail?.icon_type,
-    appId: appDetail?.id,
-    appMode: appDetail?.mode,
-    appName: appDetail?.name,
+    appDescription: appDetail.description,
+    appIcon: appDetail.icon,
+    appIconBackground: appDetail.icon_background,
+    appIconType: appDetail.icon_type,
+    appId: appDetail.id,
+    appMode: appDetail.mode,
+    appName: appDetail.name,
     appPublished: publish.published,
-    hasHumanInputNode,
     hasPublishedVersion: publish.hasPublishedVersion,
     hasTriggerNode,
+    hasEndUserAuthTools,
     inputs,
     onClosePublisher: closePublisher,
     onPublish: publish.publishWorkflowTool,
@@ -138,22 +149,22 @@ export function PublisherContent({
     toolPublished,
     workflowToolAvailable,
   })
-  const { app_base_url: appBaseURL = '', access_token: accessToken = '' } = appDetail?.site ?? {}
+  const { app_base_url: appBaseURL = '', access_token: accessToken = '' } = appDetail.site ?? {}
   const appURL = getPublisherAppUrl({
     appBaseUrl: appBaseURL,
-    accessToken,
-    mode: appDetail?.mode,
+    accessToken: accessToken ?? '',
+    mode: appDetail.mode,
   })
   const shouldLoadUserCanAccessApp = Boolean(
-    appDetail?.id && open && systemFeatures.webapp_auth.enabled,
+    appDetail.id && open && systemFeatures.webapp_auth.enabled,
   )
-  const { data: userCanAccessApp } = useGetUserCanAccessApp({
-    appId: appDetail?.id,
-    enabled: shouldLoadUserCanAccessApp,
-  })
+  const { data: userCanAccessApp } = useQuery(
+    consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryOptions({
+      input: shouldLoadUserCanAccessApp ? { query: { appId: appDetail.id } } : skipToken,
+    }),
+  )
   const noAccessPermission = Boolean(
     systemFeatures.webapp_auth.enabled &&
-    appDetail &&
     appDetail.access_mode !== AccessMode.EXTERNAL_MEMBERS &&
     !userCanAccessApp?.result,
   )
@@ -169,7 +180,7 @@ export function PublisherContent({
     ? publish.publishedWorkflow
       ? toDeploymentVersion(
           publish.publishedWorkflow,
-          t(($) => $['versionHistory.defaultName'], { ns: 'workflow' }),
+          t(($) => $['versionHistory.defaultName'], { ns: 'workflowHistory' }),
           publish.publishedWorkflow.id,
         )
       : null
@@ -201,10 +212,12 @@ export function PublisherContent({
             handlePublish: publish.handlePublish,
             handleRestore: publish.handleRestore,
             isChatApp: publish.isChatApp,
+            isPublishing: publish.isPublishing,
             isWorkflowApp: publish.isWorkflowApp,
             multipleModelConfigs,
             onEditVersion: versionInfo.openEditor,
             publishDisabled,
+            publishNotice,
             published: publish.published,
             publishedAt: publish.currentPublishedAt,
             startNodeLimitExceeded,
@@ -213,32 +226,45 @@ export function PublisherContent({
           },
           actions: {
             appDetail,
+            appId: appDetail.id,
             appURL,
             canViewAccessPoint,
             disabledFunctionButton,
             disabledFunctionTooltip,
             handleOpenRunConfig: workflowLaunch.openDialog,
-            hasHumanInputNode,
             hasTriggerNode,
+            onRequestKindChange: onConvertWorkflowKind
+              ? (targetKind) => {
+                  // Close the publish menu so the confirmation is the only open layer.
+                  onOpenStateChange(false)
+                  setKindChangeTarget(targetKind)
+                }
+              : undefined,
+            onPublishEvaluation: onPublishEvaluation ? publish.handlePublishEvaluation : undefined,
             marketplaceActionDisabled: !publish.currentPublishedAt,
+            isPublishing: publish.isPublishing,
+            published: publish.published,
             publishedAt: publish.currentPublishedAt,
             publishingToMarketplace: marketplace.isPublishing,
             showDeployAction: supportsMultiEnvironment,
             showMarketplaceAction: systemFeatures.enable_creators_platform,
             showRunConfig: workflowLaunch.hasHiddenVariables,
+            showWorkflowTool: workflowTool.visible,
             toolPublished: workflowTool.published,
             workflowToolAvailable: workflowTool.availableForUser,
             workflowToolIsLoading: workflowTool.configuration.isLoading,
             workflowToolMessage: workflowTool.message,
+            workflowToolTooltipMessage: workflowTool.tooltipMessage,
             workflowToolOutdated: workflowTool.configuration.outdated,
+            workflowKindChangePending,
             onConfigureWorkflowTool: workflowTool.openDrawer,
             onPublishToMarketplace: marketplace.publish,
           },
         }}
-        crossAxisOffset={crossAxisOffset}
+        alignOffset={alignOffset}
         disabled={disabled}
         environmentPublisher={{
-          appId: appDetail?.id,
+          appId: appDetail.id,
           canViewAccessPoint,
           deployment: selectedEnvironmentDeployment,
           environmentId: selectedEnvironmentId,
@@ -268,6 +294,14 @@ export function PublisherContent({
         }}
         onOpenChange={handleOpenChange}
       />
+      <WorkflowKindChangeDialog
+        targetKind={kindChangeTarget}
+        onCancel={() => setKindChangeTarget(null)}
+        onConfirm={(targetKind) => {
+          setKindChangeTarget(null)
+          void Promise.resolve(onConvertWorkflowKind?.(targetKind)).catch(() => undefined)
+        }}
+      />
       {versionInfo.isOpen && (
         <VersionInfoModal
           isOpen={versionInfo.isOpen}
@@ -276,14 +310,30 @@ export function PublisherContent({
           onPublish={versionInfo.updateVersionInfo}
         />
       )}
-      {workflowTool.drawerOpen && workflowTool.canManageTools && (
-        <WorkflowToolDrawer
-          isAdd={!workflowTool.published}
-          payload={workflowTool.configuration.payload}
-          onHide={workflowTool.closeDrawer}
-          onCreate={workflowTool.configuration.handleCreate}
-          onSave={workflowTool.configuration.handleUpdate}
-        />
+      {workflowTool.canManageTools && (
+        <Sheet
+          open={workflowTool.drawer.open}
+          disablePointerDismissal
+          onOpenChange={(open) => {
+            if (!open) workflowTool.closeDrawer()
+          }}
+        >
+          {workflowTool.drawer.isAdd ? (
+            <WorkflowToolSheetContent
+              isAdd
+              payload={workflowTool.configuration.createPayload}
+              isSaving={workflowTool.configuration.isSaving}
+              onCreate={workflowTool.configuration.handleCreate}
+            />
+          ) : (
+            <EditWorkflowToolSheetContent
+              tool={{ workflow_app_id: appDetail.id }}
+              getPayload={workflowTool.configuration.getUpdatePayload}
+              isSaving={workflowTool.configuration.isSaving}
+              onSave={workflowTool.configuration.handleUpdate}
+            />
+          )}
+        </Sheet>
       )}
     </>
   )
