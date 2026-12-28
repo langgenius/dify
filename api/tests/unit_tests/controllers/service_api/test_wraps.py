@@ -129,6 +129,10 @@ class _RecordingSignal:
         self.calls.append((sender, user))
 
 
+def _unused_lookup(_token: str, _scope: str | None) -> ApiToken:
+    raise AssertionError("This test patches token lookup or auth resolution.")
+
+
 class _RecordingTokenValidator:
     def __init__(self, result: ApiToken) -> None:
         self.result = result
@@ -205,7 +209,7 @@ class TestValidateAndGetApiToken:
     def test_missing_authorization_header(self, app: Flask) -> None:
         with app.test_request_context("/", method="GET"):
             with pytest.raises(UnauthorizedError, match="Authorization header must be provided"):
-                validate_and_get_api_token("app", session_factory=Session)
+                validate_and_get_api_token("app", lookup=_unused_lookup)
 
     def test_invalid_auth_scheme(self, app: Flask) -> None:
         with app.test_request_context("/", method="GET", headers={"Authorization": "Basic token123"}):
@@ -213,7 +217,7 @@ class TestValidateAndGetApiToken:
                 UnauthorizedError,
                 match="Authorization header must be provided and start with 'Bearer'",
             ):
-                validate_and_get_api_token("app", session_factory=Session)
+                validate_and_get_api_token("app", lookup=_unused_lookup)
 
     def test_valid_token_returns_api_token(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         api_token = _api_token(
@@ -226,7 +230,7 @@ class TestValidateAndGetApiToken:
         monkeypatch.setattr(wraps_module, "fetch_token_with_single_flight", lambda _token, _scope, **_kwargs: api_token)
 
         with app.test_request_context("/", headers={"Authorization": "Bearer valid_token_123"}):
-            assert validate_and_get_api_token("app", session_factory=Session) is api_token
+            assert validate_and_get_api_token("app", lookup=_unused_lookup) is api_token
 
     def test_invalid_token_raises_unauthorized(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(wraps_module.ApiTokenCache, "get", lambda _token, _scope: None)
@@ -237,7 +241,7 @@ class TestValidateAndGetApiToken:
         monkeypatch.setattr(wraps_module, "fetch_token_with_single_flight", reject_token)
         with app.test_request_context("/", headers={"Authorization": "Bearer invalid_token"}):
             with pytest.raises(UnauthorizedError, match="Access token is invalid"):
-                validate_and_get_api_token("app", session_factory=Session)
+                validate_and_get_api_token("app", lookup=_unused_lookup)
 
 
 class TestValidateAppToken:

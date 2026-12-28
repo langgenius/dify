@@ -34,7 +34,7 @@ from controllers.service_api.knowledge_fs.error import (
 )
 from controllers.service_api.wraps import (
     check_knowledge_rate_limit,
-    open_api_token_session,
+    lookup_service_api_token,
     validate_and_get_api_token,
 )
 from core.db.session_factory import session_factory
@@ -397,7 +397,7 @@ def _profile(
         product_operation_action(operation_id)
     except KeyError as exc:
         raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {operation_id}") from exc
-    api_token = validate_and_get_api_token("dataset", session_factory=open_api_token_session)
+    api_token = validate_and_get_api_token("dataset", lookup=lookup_service_api_token)
     if api_token.tenant_id is None:
         raise KnowledgeFSServiceApiAuthorizationError("Dataset API key is not workspace-scoped")
     # Same per-workspace knowledge request rate limit as every legacy dataset service route.

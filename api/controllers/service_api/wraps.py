@@ -1,6 +1,5 @@
 import logging
 from collections.abc import Callable
-from contextlib import AbstractContextManager
 from enum import StrEnum, auto
 from functools import wraps
 from typing import Protocol, cast, overload
@@ -16,6 +15,7 @@ from werkzeug.exceptions import Forbidden, Unauthorized
 from controllers.common.access_response import MISSING_BEARER_MESSAGE
 from controllers.common.errors import InvalidArgumentError, UnauthorizedError
 from controllers.common.resource_access_token_errors import resource_access_token_errors
+from controllers.common.session import with_session
 from controllers.service_api.app import error as http_errors
 from controllers.service_api.schema import (
     USER_FETCH_FROM_ATTR,
@@ -23,7 +23,6 @@ from controllers.service_api.schema import (
     USER_QUERY_PARAM,
     USER_REQUIRED_ATTR,
 )
-from core.db.session_factory import sessionmaker_for
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from libs.login import current_user
@@ -34,6 +33,7 @@ from services.api_token_service import (
     ApiTokenInvalidError,
     CachedApiToken,
     fetch_token_with_single_flight,
+    query_token_from_db,
     record_token_usage,
 )
 from services.app_definition_query_service import (
@@ -102,13 +102,21 @@ def document_app_token_contract(view_func: Callable[..., object], fetch_user_arg
     )
 
 
-def open_api_token_session() -> AbstractContextManager[Session]:
-    """Open a fresh token-lookup session on the current Flask app's request bind."""
-    return sessionmaker_for(db.session())()
+_TOKEN_LOOKUP_OWNER = object()
+
+
+@with_session(write=False)
+def _query_token_in_request_scope(_owner: object, session: Session, auth_token: str, scope: str | None) -> ApiToken:
+    return query_token_from_db(auth_token, scope, session=session)
+
+
+def lookup_service_api_token(auth_token: str, scope: str | None) -> ApiToken:
+    """Read one API token through the bounded HTTP request session."""
+    return _query_token_in_request_scope(_TOKEN_LOOKUP_OWNER, auth_token, scope)
 
 
 def resolve_service_api_app_token(
-    *, session_factory: Callable[[], AbstractContextManager[Session]]
+    *, lookup: Callable[[str, str | None], ApiToken]
 ) -> tuple[str | None, str | None, ServiceApiCredential]:
     """Resolve one app scope for either token family, including older keys without a tenant."""
     auth_token = peek_service_api_bearer_token()
@@ -122,7 +130,7 @@ def resolve_service_api_app_token(
             next(iter(grant.app_ids)),
             ServiceApiCredential(token_id=grant.token_id, is_resource_token=True),
         )
-    token = validate_and_get_api_token("app", session_factory=session_factory)
+    token = validate_and_get_api_token("app", lookup=lookup)
     return token.tenant_id, token.app_id, ServiceApiCredential(token_id=token.id, is_resource_token=False)
 
 
@@ -143,7 +151,7 @@ def validate_app_token[**P, R](
         @wraps(view_func)
         def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
             with resource_access_token_errors():
-                tenant_id, app_id, credential = resolve_service_api_app_token(session_factory=open_api_token_session)
+                tenant_id, app_id, credential = resolve_service_api_app_token(lookup=lookup_service_api_token)
             session = db.session()
             with session.no_autoflush:
                 try:
@@ -327,7 +335,7 @@ def check_knowledge_rate_limit(api_token: ApiToken | CachedApiToken) -> None:
 
 
 def validate_and_get_api_token(
-    scope: str | None = None, *, session_factory: Callable[[], AbstractContextManager[Session]]
+    scope: str | None = None, *, lookup: Callable[[str, str | None], ApiToken]
 ) -> ApiToken | CachedApiToken:
     """
     Validate and get API token with Redis caching.
@@ -353,7 +361,7 @@ def validate_and_get_api_token(
     # Cache miss - use Redis lock for single-flight mode
     # This ensures only one request queries DB for the same token concurrently
     try:
-        return fetch_token_with_single_flight(auth_token, scope, session_factory=session_factory)
+        return fetch_token_with_single_flight(auth_token, scope, lookup=lookup)
     except ApiTokenInvalidError as error:
         raise UnauthorizedError(str(error)) from error
 

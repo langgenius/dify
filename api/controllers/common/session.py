@@ -12,9 +12,26 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Concatenate, overload
 
+from flask import has_app_context
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory
+from core.db.session_factory import session_factory, sessionmaker_for
+
+
+def _create_request_session() -> Session:
+    """Create the HTTP request session on the active Flask app's database bind when registered."""
+    if has_app_context():
+        from extensions.ext_database import db
+
+        try:
+            request_session = db.session()
+            maker = sessionmaker_for(request_session)
+        except RuntimeError:
+            pass
+        else:
+            maker.configure(expire_on_commit=False)
+            return maker()
+    return session_factory.create_session()
 
 
 @overload
@@ -46,7 +63,7 @@ def with_session[T, **P, R](
         @wraps(view)
         def wrapper(self: T, *args: P.args, **kwargs: P.kwargs) -> R:
             if write:
-                with session_factory.create_session() as session:
+                with _create_request_session() as session:
                     try:
                         result = view(self, session, *args, **kwargs)
                         session.commit()
@@ -55,7 +72,7 @@ def with_session[T, **P, R](
                         session.rollback()  # guard-ignore: no-new-controller-sqlalchemy -- decorator owns rollback
                         raise
 
-            with session_factory.create_session() as session:
+            with _create_request_session() as session:
                 return view(self, session, *args, **kwargs)
 
         return wrapper
