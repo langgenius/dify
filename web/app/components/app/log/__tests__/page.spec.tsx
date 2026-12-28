@@ -2,12 +2,13 @@ import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.g
 import { screen } from '@testing-library/react'
 import { Suspense } from 'react'
 import ErrorBoundary from '@/app/components/base/error-boundary'
-import { PageType } from '@/app/components/base/features/new-feature-panel/annotation-reply/type'
+import { Component as Annotations } from '@/app/routes/console/app-detail/annotations.route'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { renderWithConsoleQuery } from '@/test/console/render'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
-import LogAnnotation from '../index'
+import { createTestNavigation } from '@/test/navigation'
+import { AppLogs } from '../page'
 
 vi.mock('@/app/components/app/annotation', () => ({
   default: ({ appDetail }: { appDetail: AppDetailWithSite }) => (
@@ -54,7 +55,7 @@ vi.mock('@/service/base', async (importOriginal) => ({
   request: vi.fn(() => new Promise(() => {})),
 }))
 
-describe('LogAnnotation', () => {
+describe('AppLogs', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     appDetail = createMockApp()
@@ -67,7 +68,7 @@ describe('LogAnnotation', () => {
       appDetail = undefined
 
       // Act
-      render(<LogAnnotation appId="app-123" pageType={PageType.log} />)
+      render(<AppLogs appId="app-123" />)
 
       // Assert
       expect(screen.getByText('Loading logs')).toBeInTheDocument()
@@ -76,40 +77,37 @@ describe('LogAnnotation', () => {
 
   it.each(['chat', 'completion', 'workflow'] as const)('selects the correct log for %s', (mode) => {
     appDetail = createMockApp({ mode })
-    render(<LogAnnotation appId="app-123" pageType={PageType.log} />)
+    render(<AppLogs appId="app-123" />)
     expect(
       screen.getByRole('region', { name: mode === 'workflow' ? 'Workflow log' : 'App log' }),
     ).toHaveTextContent('app-123')
     expect(screen.queryByRole('region', { name: 'Annotation log' })).not.toBeInTheDocument()
   })
 
-  // Prop-driven behavior
-  describe('Props', () => {
-    it('should render annotation content when page type is annotation', () => {
-      // Arrange
-      appDetail = createMockApp({ mode: 'chat' })
-
-      // Act
-      render(<LogAnnotation appId="app-123" pageType={PageType.annotation} />)
-
-      // Assert
-      expect(screen.getByRole('region', { name: 'Annotation log' })).toBeInTheDocument()
-      expect(screen.queryByRole('region', { name: 'App log' })).not.toBeInTheDocument()
+  it('renders the annotations route without the logs application', () => {
+    const { NavigationProvider } = createTestNavigation({
+      url: '/app/app-123/annotations',
+      params: { appId: 'app-123' },
     })
+    render(
+      <NavigationProvider>
+        <Annotations />
+      </NavigationProvider>,
+    )
+    expect(screen.getByRole('region', { name: 'Annotation log' })).toHaveTextContent('app-123')
+    expect(screen.queryByRole('region', { name: 'App log' })).not.toBeInTheDocument()
   })
 })
 
 it('shows the destination log mode and app identity after navigation', () => {
   appDetail = createMockApp({ mode: 'chat' })
-  const { queryClient, rerender } = render(
-    <LogAnnotation appId="app-123" pageType={PageType.log} />,
-  )
+  const { queryClient, rerender } = render(<AppLogs appId="app-123" />)
   queryClient.setQueryData(
     consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'workflow-app' } } }),
     createMockApp({ id: 'workflow-app', mode: 'workflow' }),
   )
   expect(screen.getByRole('region', { name: 'App log' })).toHaveTextContent('app-123')
-  rerender(<LogAnnotation appId="workflow-app" pageType={PageType.log} />)
+  rerender(<AppLogs appId="workflow-app" />)
   expect(screen.getByRole('region', { name: 'Workflow log' })).toHaveTextContent('workflow-app')
   expect(screen.queryByRole('region', { name: 'App log' })).not.toBeInTheDocument()
 })
@@ -127,7 +125,7 @@ it('surfaces an initial detail error instead of staying in the loading state', a
     renderWithConsoleQuery(
       <ErrorBoundary>
         <Suspense fallback={<div>Loading logs</div>}>
-          <LogAnnotation appId="unavailable-app" pageType={PageType.log} />
+          <AppLogs appId="unavailable-app" />
         </Suspense>
       </ErrorBoundary>,
       { queryClient },

@@ -529,6 +529,58 @@ describe('useAgentConfigureSync', () => {
     expect(composerPutMutationFn).toHaveBeenNthCalledWith(2, original)
   })
 
+  it('retries an Add once with a fresh key and revision after a file upload', async () => {
+    const { result } = renderUseAgentConfigureSync({ composerState: createComposerState({}, 'r1') })
+    const target = { id: previousCallableAgent.agent_id, kind: previousCallableAgent.kind }
+    const afterUpload = createComposerState(
+      {
+        config_files: [{ name: 'notes.md', file_kind: 'upload_file' }],
+      },
+      'r2',
+    )
+    const unavailable = new TypeError('Response lost')
+    composerGetQueryFn.mockResolvedValueOnce(afterUpload)
+    composerPutMutationFn
+      .mockRejectedValueOnce(createHttpError(new Response(null, { status: 409 })))
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValueOnce(createComposerState({ call_agents: [previousCallableAgent] }, 'r3'))
+    await act(async () => {
+      await expect(result.current.addCallAgent(target)).rejects.toBe(unavailable)
+      await expect(result.current.addCallAgent(target)).resolves.toBe(true)
+    })
+    const [initial, retry, replay] = composerPutMutationFn.mock.calls
+    expect(initial?.[0].body).toMatchObject({ expected_config_revision: 'r1' })
+    expect(retry?.[0].body).toMatchObject({ expected_config_revision: 'r2' })
+    expect(retry?.[0].body).toHaveProperty('idempotency_key', expect.any(String))
+    expect(retry?.[0].body).not.toEqual({ ...initial?.[0].body, expected_config_revision: 'r2' })
+    expect(replay).toEqual(retry)
+  })
+
+  it('preserves a newly uploaded Skill when retrying removal and stops after a second conflict', async () => {
+    const composerState = createComposerState({ call_agents: [previousCallableAgent] }, 'r1')
+    const { result } = renderUseAgentConfigureSync({ composerState })
+    const afterUpload = createComposerState(
+      {
+        ...composerState.agent_soul,
+        config_skills: [
+          { name: 'Review', description: 'Check work', file_kind: 'tool_file', file_id: 'file-1' },
+        ],
+      },
+      'r2',
+    )
+    const conflict = createHttpError(new Response(null, { status: 409 }))
+    composerGetQueryFn.mockResolvedValueOnce(afterUpload).mockResolvedValueOnce(afterUpload)
+    composerPutMutationFn.mockRejectedValueOnce(conflict).mockRejectedValueOnce(conflict)
+    await act(async () => {
+      await expect(result.current.removeCallAgent(previousCallableAgent)).rejects.toBe(conflict)
+    })
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
+    expect(composerPutMutationFn.mock.calls[1]?.[0].body).toMatchObject({
+      expected_config_revision: 'r2',
+      agent_soul: { call_agents: [], config_skills: afterUpload.agent_soul.config_skills },
+    })
+  })
+
   it('rejects a replayed Add if another editor already removed the candidate', async () => {
     const { result } = renderUseAgentConfigureSync({ composerState: createComposerState({}, 'r1') })
     const target = { id: 'agent-2', kind: 'dify' } as const
@@ -548,6 +600,66 @@ describe('useAgentConfigureSync', () => {
     const [initial, replay, fresh] = composerPutMutationFn.mock.calls
     expect(replay).toEqual(initial)
     expect(fresh).not.toEqual(initial)
+  })
+
+  it.each(['remove', 'replace'])(
+    'saves a newly mentioned Agent before %s in the same queue slot',
+    async (action) => {
+      const mentioned = { kind: reviewAgent.kind, agent_id: reviewAgent.id }
+      const composerState = createComposerState({ call_agents: [mentioned] }, 'r1')
+      const { result, store } = renderUseAgentConfigureSync({ composerState })
+      const prompt = `Ask [§agent:${reviewAgent.id}:Review§]`
+      const saved = createComposerState(
+        { call_agents: [mentioned], prompt: { system_prompt: prompt } },
+        'r2',
+      )
+      const remaining = action === 'remove' ? [] : [replacedCallableAgent]
+      if (action === 'replace') callableCardQueryFn.mockResolvedValueOnce(replacementAgentCard)
+      composerPutMutationFn
+        .mockResolvedValueOnce(saved)
+        .mockResolvedValueOnce(
+          createComposerState({ ...saved.agent_soul, call_agents: remaining }, 'r3'),
+        )
+      act(() => store.set(agentComposerPromptAtom, prompt))
+      await act(async () => {
+        const change =
+          action === 'remove'
+            ? result.current.removeCallAgent(mentioned)
+            : result.current.replaceCallAgent(mentioned, replacementCallableAgent)
+        await expect(change).resolves.toBe(true)
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+
+      expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
+      const [first, second] = composerPutMutationFn.mock.calls
+      expect(first?.[0].body).toMatchObject({
+        expected_config_revision: 'r1',
+        agent_soul: { prompt: { system_prompt: prompt } },
+      })
+      expect(first?.[0].body.agent_soul).not.toHaveProperty('call_agents')
+      expect(second?.[0].body).toMatchObject({
+        expected_config_revision: 'r2',
+        agent_soul: { prompt: { system_prompt: prompt }, call_agents: remaining },
+      })
+    },
+  )
+
+  it('keeps a mentioned target when saving the new mention fails', async () => {
+    const target = { kind: reviewAgent.kind, agent_id: reviewAgent.id }
+    const composerState = createComposerState({ call_agents: [target] }, 'r1')
+    const { result, store } = renderUseAgentConfigureSync({ composerState })
+    const prompt = `Ask [§agent:${reviewAgent.id}:Review§]`
+    const failure = new Error('Unavailable')
+    composerPutMutationFn.mockRejectedValueOnce(failure)
+    act(() => store.set(agentComposerPromptAtom, prompt))
+    await act(async () => {
+      await expect(result.current.removeCallAgent(target)).rejects.toBe(failure)
+    })
+    expect(composerPutMutationFn).toHaveBeenCalledOnce()
+    expect(composerPutMutationFn.mock.calls[0]?.[0].body.agent_soul).not.toHaveProperty(
+      'call_agents',
+    )
+    expect(store.get(agentComposerPromptAtom)).toBe(prompt)
   })
 
   it('removes only the selected reference from the shared Composer draft', async () => {
