@@ -10,13 +10,13 @@ from typing import Any, cast
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import ToolInvoked, json_safe
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from yarl import URL
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
-from core.db.session_factory import session_factory
+from core.db.session_factory import sessionmaker_for
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import (
     ToolInvokeMessage,
@@ -131,7 +131,11 @@ class ToolEngine:
             binary_files = ToolEngine._extract_tool_response_binary_and_text(message_list)
             # create message file
             message_files = ToolEngine._create_message_files(
-                tool_messages=binary_files, agent_message=message, invoke_from=invoke_from, user_id=user_id
+                tool_messages=binary_files,
+                agent_message=message,
+                invoke_from=invoke_from,
+                user_id=user_id,
+                session_maker=sessionmaker_for(session),
             )
 
             plain_text = ToolEngine.tool_response_to_str(message_list)
@@ -379,6 +383,8 @@ class ToolEngine:
         agent_message: Message,
         invoke_from: InvokeFrom,
         user_id: str,
+        *,
+        session_maker: sessionmaker[Session],
     ) -> list[str]:
         """
         Create message files produced by a tool call.
@@ -391,7 +397,7 @@ class ToolEngine:
         """
         result = []
 
-        with session_factory.create_session() as session, session.begin():
+        with session_maker() as session, session.begin():
             for message in tool_messages:
                 # extract tool file id from url
                 tool_file_id = message.url.split("/")[-1].split(".")[0]

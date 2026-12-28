@@ -11,7 +11,7 @@ import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import ToolInvoked, TraceCorrelation, TraceEvent
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
@@ -343,7 +343,9 @@ def test_convert_tool_response_deduplicates_only_matching_json() -> None:
 
 
 @pytest.mark.parametrize("sqlite_session", [(MessageFile,)], indirect=True)
-def test_create_message_files_and_invoke_generator(sqlite_session: Session) -> None:
+def test_create_message_files_and_invoke_generator(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     binaries = [
         ToolInvokeMessageBinary(mimetype="image/png", url="https://example.com/abc.png"),
         ToolInvokeMessageBinary(mimetype="audio/wav", url="https://example.com/def.wav"),
@@ -354,6 +356,7 @@ def test_create_message_files_and_invoke_generator(sqlite_session: Session) -> N
         agent_message=agent_message,
         invoke_from=InvokeFrom.DEBUGGER,
         user_id=str(uuid4()),
+        session_maker=sqlite_session_factory,
     )
 
     message_files = list(sqlite_session.scalars(select(MessageFile).order_by(MessageFile.created_at)).all())
