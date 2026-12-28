@@ -1,16 +1,18 @@
-'use client'
-
-import type { AccessPoint } from '@/app/components/app/deploy/utils/access-point'
+import type { AccessPoint } from '@/models/app-access-point'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
+import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
-import { useAppWorkflow } from '@/service/use-workflow'
+import { getHttpErrorStatus } from '@/service/http-error'
+import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { useAccessPointActions } from '../shared/use-access-point-actions'
 import { getPublishedWorkflowState, isAdvancedApp } from '../shared/utils'
 import { MCPAccessPointCard } from './mcp-card'
@@ -20,6 +22,7 @@ import { WebAppAccessPointCard } from './web-app-card'
 
 type BuiltInAccessPointsProps = {
   appId: string
+  canViewLayout: boolean
   canDeploy: boolean
   canManageAccessPoint: boolean
   canReleaseAndVersion: boolean
@@ -28,6 +31,7 @@ type BuiltInAccessPointsProps = {
 
 export function BuiltInAccessPoints({
   appId,
+  canViewLayout,
   canDeploy,
   canManageAccessPoint,
   canReleaseAndVersion,
@@ -39,26 +43,52 @@ export function BuiltInAccessPoints({
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const shouldFetchWorkflow = Boolean(appInfo && isAdvancedApp(appInfo))
+  const workspace = useAtomValue(currentWorkspaceAtom)
+  const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
+  const canReadWorkflow =
+    canViewLayout &&
+    (systemFeatures.rbac_enabled ||
+      (!workspaceLoading && ['owner', 'admin', 'editor'].includes(workspace.role)))
+  const shouldFetchWorkflow = Boolean(appInfo && isAdvancedApp(appInfo) && canReadWorkflow)
   const {
     data: workflow,
     isError: workflowError,
     isPending: workflowLoading,
-  } = useAppWorkflow(shouldFetchWorkflow ? appId : '', {
+  } = useQuery({
+    ...appWorkflowQueryOptions(shouldFetchWorkflow ? appId : ''),
     retry: (failureCount, error) => {
-      if (error instanceof Response && error.status === 403) return false
+      if (getHttpErrorStatus(error) === 403) return false
 
       return failureCount < 3
     },
   })
+  const useWorkflowSummary = Boolean(appInfo && isAdvancedApp(appInfo) && !canReadWorkflow)
+  const needsPublishedTriggers =
+    useWorkflowSummary && appInfo?.mode === 'workflow' && Boolean(appInfo.workflow?.id)
+  const triggersQuery = useQuery(
+    consoleQuery.apps.byAppId.triggers.get.queryOptions({
+      input: needsPublishedTriggers ? { params: { app_id: appId } } : skipToken,
+      retry: false,
+    }),
+  )
   const actions = useAccessPointActions(appId, canManageAccessPoint)
 
   if (!appInfo) return <LoadingPlaceholder />
 
   const workflowState = getPublishedWorkflowState(appInfo, workflow)
-  const builtInLoading = workflowState.isWorkflowApp && workflowLoading
+  const isUnpublished = useWorkflowSummary ? !appInfo.workflow?.id : workflowState.isUnpublished
+  const hasTriggerNode = useWorkflowSummary
+    ? needsPublishedTriggers && Boolean(triggersQuery.data?.data.length)
+    : workflowState.hasTriggerNode
+  const builtInLoading =
+    workflowState.requiresPublishedWorkflow &&
+    (workspaceLoading ||
+      (shouldFetchWorkflow && workflowLoading) ||
+      (needsPublishedTriggers && triggersQuery.isPending))
+  const builtInError =
+    (shouldFetchWorkflow && workflowError) || (needsPublishedTriggers && triggersQuery.isError)
   const appCardsUnavailable =
-    workflowState.isWorkflowApp && (workflowState.isUnpublished || workflowState.hasTriggerNode)
+    workflowState.requiresPublishedWorkflow && (builtInError || isUnpublished || hasTriggerNode)
   const appCardAvailability = builtInLoading
     ? 'loading'
     : appCardsUnavailable
@@ -66,13 +96,20 @@ export function BuiltInAccessPoints({
       : 'available'
   const triggerAvailability = builtInLoading
     ? 'loading'
-    : workflowState.isUnpublished || !workflowState.hasTriggerNode
+    : builtInError || isUnpublished || !hasTriggerNode
+      ? 'unavailable'
+      : 'available'
+  const mcpAvailability = builtInLoading
+    ? 'loading'
+    : appCardsUnavailable ||
+        (!workflowState.requiresPublishedWorkflow && !appInfo.model_config?.updated_at) ||
+        (canReadWorkflow && workflowState.isWorkflowApp && !workflowState.hasStartNode)
       ? 'unavailable'
       : 'available'
 
   return (
     <div className="flex h-full flex-col gap-2">
-      {workflowState.isUnpublished && !workflowLoading && !workflowError && (
+      {isUnpublished && !builtInLoading && !builtInError && (
         <div className="flex flex-col items-start gap-2 rounded-xl bg-background-section-burn p-3">
           <div className="flex flex-col gap-0.5">
             <span className="block system-md-semibold text-text-secondary">
@@ -88,9 +125,9 @@ export function BuiltInAccessPoints({
           </div>
           {canReleaseAndVersion ? (
             <Link
-              href={`/app/${appId}/workflow`}
+              to={`/app/${appId}/workflow`}
               className={cn(
-                buttonVariants({ variant: 'primary', size: 'medium' }),
+                buttonVariants({ variant: 'primary', size: 'md' }),
                 'flex items-center gap-1',
               )}
             >
@@ -98,7 +135,7 @@ export function BuiltInAccessPoints({
               <span aria-hidden className="i-ri-arrow-right-line size-4" />
             </Link>
           ) : (
-            <Button variant="primary" size="medium" disabled className="flex items-center gap-1">
+            <Button variant="primary" size="md" disabled className="flex items-center gap-1">
               {t(($) => $['studio.accessPoint.goToPublish'], { ns: 'deployments' })}
               <span aria-hidden className="i-ri-arrow-right-line size-4" />
             </Button>
@@ -113,7 +150,6 @@ export function BuiltInAccessPoints({
           canDeploy={canDeploy}
           canManageAccessPoint={canManageAccessPoint}
           showAccessControl={systemFeatures.webapp_auth.enabled}
-          onRefreshApp={actions.refreshAppDetail}
           onSaveSiteConfig={actions.saveSiteConfig}
           workflow={workflow}
           highlighted={highlightedAccessPoint === 'webApp'}
@@ -128,8 +164,7 @@ export function BuiltInAccessPoints({
           appInfo={appInfo}
           canManageAccessPoint={canManageAccessPoint}
           workflow={workflow}
-          workflowLoading={workflowLoading}
-          triggerModeDisabled={workflowState.hasTriggerNode}
+          availability={mcpAvailability}
           highlighted={highlightedAccessPoint === 'mcp'}
         />
         {workflowState.isWorkflowApp && (
@@ -142,21 +177,16 @@ export function BuiltInAccessPoints({
         )}
       </div>
 
-      {workflowState.hasTriggerNode && (
+      {hasTriggerNode && (
         <div className="mt-2 flex min-h-10 items-center gap-2 rounded-xl bg-background-section-burn px-3 py-2 system-xs-regular text-text-tertiary">
           <span aria-hidden className="i-ri-information-line size-4 shrink-0" />
           <span>
             {t(($) => $['studio.accessPoint.triggerExclusiveNotice'], {
               ns: 'deployments',
             })}{' '}
-            <Link
-              href={docLink('/use-dify/nodes/start')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-text-accent hover:underline"
-            >
+            <TextLink href={docLink('/use-dify/nodes/start')} target="_blank">
               {t(($) => $['operation.learnMore'], { ns: 'common' })}
-            </Link>
+            </TextLink>
           </span>
         </div>
       )}

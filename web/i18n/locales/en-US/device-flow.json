@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl is requesting access via SSO. If you didn't start this from your terminal, close this tab.",
   "authorize.title": "Authorize difyctl",
   "authorize.viaSSO": "via SSO",
-  "authorize.workspace": "Workspace:",
   "chooser.signInAccount": "Sign in with Dify account",
   "chooser.signInSSO": "Sign in with SSO",
   "chooser.subtitle": "Code <codeTag>{{code}}</codeTag> is valid. Choose how to sign in.",

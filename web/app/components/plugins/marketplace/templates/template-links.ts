@@ -4,7 +4,7 @@ import { validate as isUuid } from 'uuid'
 import { isTemplateCategory } from './categories'
 
 export const PAGE_LINK_CLASS =
-  'flex h-8 items-center justify-center rounded-lg border-[0.5px] border-divider-regular px-3 system-sm-medium text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid'
+  'flex h-8 items-center justify-center rounded-lg border-[0.5px] border-divider-regular px-3 system-sm-medium text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-state-accent-solid'
 export const PAGE_LINK_DISABLED_CLASS =
   'flex h-8 cursor-not-allowed items-center justify-center rounded-lg border-[0.5px] border-divider-subtle px-3 system-sm-medium text-text-quaternary'
 
@@ -18,17 +18,6 @@ export function buildTemplateDetailHref(
 ) {
   const publisher = template.publisher_unique_handle || template.publisher_handle || 'template'
   return `/templates/${encodeURIComponent(publisher)}/${encodeURIComponent(template.id)}`
-}
-
-export function parseTemplateDetailPath(pathname: string): TemplateDetailSelection | undefined {
-  const match = pathname.match(/^\/templates\/([^/]+)\/([^/]+)\/?$/)
-  const publisherSegment = match?.[1]
-  const idSegment = match?.[2]
-  if (!publisherSegment || !idSegment) return undefined
-
-  const publisher = decodeURIComponent(publisherSegment)
-  const id = decodeURIComponent(idSegment)
-  return isUuid(id) ? { publisher, id } : undefined
 }
 
 export function parseTemplatesRoute(segments?: string[]): {

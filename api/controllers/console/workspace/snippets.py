@@ -8,6 +8,7 @@ from flask_restx import Resource
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, NotFound
 
+from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import TextFileResponse
 from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import (
@@ -33,7 +34,6 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user,
 )
-from core.db.session_factory import session_factory
 from core.plugin.entities.plugin import PluginDependency
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -76,8 +76,8 @@ class SnippetUseCountResponse(ResponseModel):
 
 def _snippet_service(session: Session | None = None) -> SnippetService:
     if session is not None:
-        return SnippetService(session=session)
-    return SnippetService(session_factory.get_session_maker())
+        return application_services().snippets.with_session(session)
+    return application_services().snippets
 
 
 def _snippet_list_query_from_request() -> SnippetListQuery:
@@ -193,7 +193,7 @@ class CustomizedSnippetsApi(Resource):
                 account=current_user,
             )
         except ValueError as e:
-            return {"message": str(e)}, 400
+            raise InvalidArgumentError(str(e)) from e
 
         return dump_response(SnippetResponse, snippet_response(snippet, session=session)), 201
 
@@ -259,7 +259,7 @@ class CustomizedSnippetDetailApi(Resource):
             update_data["icon_info"] = req_data.icon_info.model_dump() if req_data.icon_info else None
 
         if not update_data:
-            return {"message": "No valid fields to update"}, 400
+            raise InvalidArgumentError("No valid fields to update")
 
         try:
             snippet = session.merge(snippet)
@@ -339,7 +339,7 @@ class CustomizedSnippetExportApi(Resource):
         # Get include_secret parameter
         query = SnippetExportQuery.model_validate(request.args.to_dict())
 
-        export_service = SnippetDslService(session)
+        export_service = SnippetDslService(session, snippets=application_services().snippets.with_session(session))
         try:
             result = export_service.export_snippet_dsl(
                 snippet=snippet,
@@ -370,7 +370,7 @@ class CustomizedSnippetImportApi(Resource):
     @console_ns.expect(console_ns.models.get(SnippetImportPayload.__name__))
     @console_ns.response(200, "Snippet imported successfully", console_ns.models[SnippetImportResponse.__name__])
     @console_ns.response(202, "Import pending confirmation", console_ns.models[SnippetImportResponse.__name__])
-    @console_ns.response(400, "Import failed")
+    @console_ns.response(400, "Import failed", console_ns.models[SnippetImportResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -381,7 +381,7 @@ class CustomizedSnippetImportApi(Resource):
     @model_validate(SnippetImportPayload)
     def post(self, req_data: SnippetImportPayload, session: Session, current_user: Account):
         """Import snippet from DSL."""
-        import_service = SnippetDslService(session)
+        import_service = SnippetDslService(session, snippets=application_services().snippets.with_session(session))
         result = import_service.import_snippet(
             account=current_user,
             import_mode=req_data.mode,
@@ -407,7 +407,7 @@ class CustomizedSnippetImportConfirmApi(Resource):
     @console_ns.doc(description="Confirm a pending snippet import")
     @console_ns.doc(params={"import_id": "Import ID to confirm"})
     @console_ns.response(200, "Import confirmed successfully", console_ns.models[SnippetImportResponse.__name__])
-    @console_ns.response(400, "Import failed")
+    @console_ns.response(400, "Import failed", console_ns.models[SnippetImportResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
@@ -417,7 +417,7 @@ class CustomizedSnippetImportConfirmApi(Resource):
     @with_session
     def post(self, session: Session, current_user: Account, import_id: str):
         """Confirm a pending snippet import."""
-        import_service = SnippetDslService(session)
+        import_service = SnippetDslService(session, snippets=application_services().snippets.with_session(session))
         result = import_service.confirm_import(import_id=import_id, account=current_user)
 
         if result.status == ImportStatus.FAILED:
@@ -454,7 +454,7 @@ class CustomizedSnippetCheckDependenciesApi(Resource):
         if not snippet:
             raise NotFound("Snippet not found")
 
-        import_service = SnippetDslService(session)
+        import_service = SnippetDslService(session, snippets=application_services().snippets.with_session(session))
         result = import_service.check_dependencies(snippet=snippet)
 
         return result.model_dump(mode="json"), 200

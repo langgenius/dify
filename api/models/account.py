@@ -53,6 +53,8 @@ class Account(UserMixin, TypeBase):
     )
     status: Mapped[AccountStatus] = mapped_column(EnumText(AccountStatus, length=16), default=AccountStatus.ACTIVE)
     initialized_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    first_workspace_created_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    be_end_user_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.current_timestamp(), nullable=False, init=False
     )
@@ -315,7 +317,7 @@ class TenantPluginPermission(TypeBase):
     install_permission: Mapped[TenantPluginInstallPermission] = mapped_column(
         EnumText(TenantPluginInstallPermission, length=16),
         nullable=False,
-        default=TenantPluginInstallPermission.EVERYONE,
+        default=TenantPluginInstallPermission.ADMINS,
     )
     debug_permission: Mapped[TenantPluginDebugPermission] = mapped_column(
         EnumText(TenantPluginDebugPermission, length=16),

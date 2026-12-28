@@ -1,4 +1,3 @@
-'use client'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ReactElement } from 'react'
 import type { Authorization as AuthorizationPayloadType } from '../../types'
@@ -7,14 +6,17 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
+  DialogFooter,
+  DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
 import { produce } from 'immer'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputSupportSelectVar from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -24,12 +26,12 @@ import RadioGroup from './radio-group'
 
 const i18nPrefix = 'nodes.http.authorization'
 
-type AuthorizationDialogProps = Readonly<{
+type AuthorizationDialogProps = {
   nodeId: string
   payload: AuthorizationPayloadType
   onChange: (payload: AuthorizationPayloadType) => void
   readOnly: boolean
-}>
+}
 
 function Field({
   title,
@@ -46,7 +48,7 @@ function Field({
     <div>
       <div className="text-[13px] leading-8 font-medium text-text-secondary">
         {htmlFor ? <label htmlFor={htmlFor}>{title}</label> : title}
-        {isRequired && <span className="ml-0.5 text-text-destructive">*</span>}
+        {isRequired && <span className="ms-0.5 text-text-destructive">*</span>}
       </div>
       <div>{children}</div>
     </div>
@@ -73,58 +75,34 @@ function AuthorizationForm({
   })
 
   const [tempPayload, setTempPayload] = useState<AuthorizationPayloadType>(payload)
-  const handleAuthTypeChange = useCallback(
-    (type: string) => {
-      const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
-        draft.type = type as AuthorizationType
-        if (draft.type === AuthorizationType.apiKey && !draft.config) {
-          draft.config = {
-            type: APIType.basic,
-            api_key: '',
-          }
+  const handleAuthTypeChange = (type: string) => {
+    const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
+      draft.type = type as AuthorizationType
+      if (draft.type === AuthorizationType.apiKey && !draft.config) {
+        draft.config = {
+          type: APIType.basic,
+          api_key: '',
         }
-      })
-      setTempPayload(newPayload)
-    },
-    [tempPayload, setTempPayload],
-  )
-
-  const handleAuthAPITypeChange = useCallback(
-    (type: string) => {
-      const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
-        if (!draft.config) {
-          draft.config = {
-            type: APIType.basic,
-            api_key: '',
-          }
-        }
-        draft.config.type = type as APIType
-      })
-      setTempPayload(newPayload)
-    },
-    [tempPayload, setTempPayload],
-  )
-
-  const handleAPIKeyOrHeaderChange = useCallback(
-    (type: 'api_key' | 'header') => {
-      return (value: string) => {
-        const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
-          if (!draft.config) {
-            draft.config = {
-              type: APIType.basic,
-              api_key: '',
-            }
-          }
-          draft.config[type] = value
-        })
-        setTempPayload(newPayload)
       }
-    },
-    [tempPayload, setTempPayload],
-  )
+    })
+    setTempPayload(newPayload)
+  }
 
-  const handleAPIKeyChange = useCallback(
-    (str: string) => {
+  const handleAuthAPITypeChange = (type: string) => {
+    const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
+      if (!draft.config) {
+        draft.config = {
+          type: APIType.basic,
+          api_key: '',
+        }
+      }
+      draft.config.type = type as APIType
+    })
+    setTempPayload(newPayload)
+  }
+
+  const handleAPIKeyOrHeaderChange = (type: 'api_key' | 'header') => {
+    return (value: string) => {
       const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
         if (!draft.config) {
           draft.config = {
@@ -132,27 +110,42 @@ function AuthorizationForm({
             api_key: '',
           }
         }
-        draft.config.api_key = str
+        draft.config[type] = value
       })
       setTempPayload(newPayload)
-    },
-    [tempPayload, setTempPayload],
-  )
+    }
+  }
+
+  const handleAPIKeyChange = (str: string) => {
+    const newPayload = produce(tempPayload, (draft: AuthorizationPayloadType) => {
+      if (!draft.config) {
+        draft.config = {
+          type: APIType.basic,
+          api_key: '',
+        }
+      }
+      draft.config.api_key = str
+    })
+    setTempPayload(newPayload)
+  }
 
   return (
     <>
-      <DialogTitle className="title-2xl-semi-bold text-text-primary">
-        {t(($) => $[`${i18nPrefix}.authorization`], { ns: 'workflowIntegrations' })}
-      </DialogTitle>
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => $[`${i18nPrefix}.authorization`], { ns: 'workflowIntegrations' })}
+        </DialogTitle>
+      </DialogHeader>
 
       <form
+        className="contents"
         onSubmit={(event) => {
           event.preventDefault()
           onChange(tempPayload)
           onSaved()
         }}
       >
-        <div className="space-y-2">
+        <DialogBody className="space-y-2">
           <Field
             title={t(($) => $[`${i18nPrefix}.authorizationType`], { ns: 'workflowIntegrations' })}
           >
@@ -228,21 +221,21 @@ function AuthorizationForm({
                     availableNodes={availableNodesWithParent}
                     onFocusChange={setIsFocus}
                     placeholder={' '}
-                    placeholderClassName="leading-[21px]!"
+                    placeholderClassName="truncate leading-[21px]!"
                   />
                 </div>
               </Field>
             </>
           )}
-        </div>
-        <div className="mt-6 flex justify-end space-x-2">
+        </DialogBody>
+        <DialogFooter>
           <DialogClose render={<Button />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </DialogClose>
           <Button variant="primary" type="submit">
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </>
   )
@@ -259,7 +252,7 @@ export function AuthorizationDialog({
   const label = (
     <span className="text-xs font-medium text-text-tertiary">
       {t(($) => $[`${i18nPrefix}.authorization`])}
-      <span className="ml-1 text-text-secondary">
+      <span className="ms-1 text-text-secondary">
         {t(($) => $[`${i18nPrefix}.${payload.type}`])}
       </span>
     </span>
@@ -270,15 +263,15 @@ export function AuthorizationDialog({
   }
 
   return (
-    <Dialog actionsRef={actionsRef}>
-      <DialogTrigger className="flex h-6 cursor-pointer items-center space-x-1 rounded-md px-2 hover:bg-state-base-hover">
+    <Dialog actionsRef={actionsRef} disablePointerDismissal>
+      <DialogTrigger className="flex h-6 items-center space-x-1 rounded-md px-2 hover:bg-state-base-hover">
         <span
           aria-hidden
           className="i-custom-vender-line-general-settings-01 size-3 text-text-tertiary"
         />
         {label}
       </DialogTrigger>
-      <DialogContent className="border-none text-left align-middle">
+      <DialogContent>
         <AuthorizationForm
           nodeId={nodeId}
           payload={payload}

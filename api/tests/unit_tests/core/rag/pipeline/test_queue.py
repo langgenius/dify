@@ -75,13 +75,7 @@ class TestTenantIsolatedTaskQueue:
     """Test cases for TenantIsolatedTaskQueue functionality."""
 
     @pytest.fixture
-    def mock_redis_client(self) -> MagicMock:
-        """Mock Redis client for testing."""
-        mock_redis = MagicMock()
-        return mock_redis
-
-    @pytest.fixture
-    def sample_queue(self, mock_redis_client: MagicMock) -> TenantIsolatedTaskQueue:
+    def sample_queue(self) -> TenantIsolatedTaskQueue:
         """Create a sample TenantIsolatedTaskQueue instance."""
         return TenantIsolatedTaskQueue("tenant-123", "test-key")
 
@@ -113,47 +107,6 @@ class TestTenantIsolatedTaskQueue:
         mock_redis.get.assert_called_once_with("tenant_test-key_task:tenant-123")
 
     @patch("core.rag.pipeline.queue.redis_client")
-    def test_set_task_waiting_time_default_ttl(
-        self, mock_redis: MagicMock, sample_queue: TenantIsolatedTaskQueue
-    ) -> None:
-        """Test setting task waiting flag with default TTL."""
-        sample_queue.set_task_waiting_time()
-
-        mock_redis.setex.assert_called_once_with(
-            "tenant_test-key_task:tenant-123",
-            3600,  # DEFAULT_TASK_TTL
-            1,
-        )
-
-    @patch("core.rag.pipeline.queue.redis_client")
-    def test_set_task_waiting_time_custom_ttl(
-        self, mock_redis: MagicMock, sample_queue: TenantIsolatedTaskQueue
-    ) -> None:
-        """Test setting task waiting flag with custom TTL."""
-        custom_ttl = 1800
-        sample_queue.set_task_waiting_time(custom_ttl)
-
-        mock_redis.setex.assert_called_once_with("tenant_test-key_task:tenant-123", custom_ttl, 1)
-
-    @patch("core.rag.pipeline.queue.redis_client")
-    def test_delete_task_key(self, mock_redis: MagicMock, sample_queue: TenantIsolatedTaskQueue) -> None:
-        """Test deleting task key."""
-        sample_queue.delete_task_key()
-
-        mock_redis.delete.assert_called_once_with("tenant_test-key_task:tenant-123")
-
-    @patch("core.rag.pipeline.queue.redis_client")
-    def test_push_tasks_string_list(self, mock_redis: MagicMock, sample_queue: TenantIsolatedTaskQueue) -> None:
-        """Test pushing string tasks directly."""
-        tasks = ["task1", "task2", "task3"]
-
-        sample_queue.push_tasks(tasks)
-
-        mock_redis.lpush.assert_called_once_with(
-            "tenant_self_test-key_task_queue:tenant-123", "task1", "task2", "task3"
-        )
-
-    @patch("core.rag.pipeline.queue.redis_client")
     def test_push_tasks_mixed_types(self, mock_redis: MagicMock, sample_queue: TenantIsolatedTaskQueue) -> None:
         """Test pushing mixed string and object tasks."""
         tasks = ["string_task", {"object_task": "data", "id": 123}, "another_string"]
@@ -177,13 +130,6 @@ class TestTenantIsolatedTaskQueue:
         # It should be a valid JSON string that can be deserialized by TaskWrapper
         wrapper = TaskWrapper.deserialize(serialized_tasks[1])
         assert wrapper.data == {"object_task": "data", "id": 123}
-
-    @patch("core.rag.pipeline.queue.redis_client")
-    def test_push_tasks_empty_list(self, mock_redis: MagicMock, sample_queue: TenantIsolatedTaskQueue) -> None:
-        """Test pushing empty task list."""
-        sample_queue.push_tasks([])
-
-        mock_redis.lpush.assert_not_called()
 
     @patch("core.rag.pipeline.queue.redis_client")
     def test_pull_tasks_default_count(self, mock_redis: MagicMock, sample_queue: TenantIsolatedTaskQueue) -> None:

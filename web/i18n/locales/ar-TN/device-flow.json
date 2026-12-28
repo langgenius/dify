@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "يطلب difyctl الوصول عبر SSO. إذا لم تبدأ هذا من الطرفية الخاصة بك، فأغلق هذا التبويب.",
   "authorize.title": "تفويض difyctl",
   "authorize.viaSSO": "عبر SSO",
-  "authorize.workspace": "مساحة العمل:",
   "chooser.signInAccount": "تسجيل الدخول بحساب Dify",
   "chooser.signInSSO": "تسجيل الدخول عبر SSO",
   "chooser.subtitle": "الرمز <codeTag>{{code}}</codeTag> صالح. اختر طريقة تسجيل الدخول.",

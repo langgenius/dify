@@ -1,52 +1,52 @@
-'use client'
-
-import type { FormEvent } from 'react'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
+import type { SubmitEvent } from 'react'
 import type { DialogState, ResourceCandidate } from './types'
 import { Button } from '@langgenius/dify-ui/button'
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { candidateKey } from './resource-key'
 import ResourceSelector from './resource-selector'
-import { useInvalidateResourceAccessTokens } from './use-invalidate-resource-access-tokens'
 
 export default function ResourceAccessTokenDialog({
   open,
   state,
   onOpenChange,
   onSaved,
-}: {
-  open: boolean
+}: Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   state: DialogState
-  onOpenChange: (open: boolean) => void
   onSaved: () => void
 }) {
   const { t } = useTranslation(['common', 'accountSettings'])
   const isEdit = state.mode === 'edit'
   const [name, setName] = useState(isEdit ? state.row.name : '')
-  const initialResources = useMemo<ResourceCandidate[]>(
-    () =>
-      isEdit
-        ? state.row.relations.map((relation) => ({
-            id: relation.resource_id,
-            name: relation.resource_name,
-            type: relation.resource_type,
-          }))
-        : [],
-    [isEdit, state],
-  )
+  const initialResources: ResourceCandidate[] = isEdit
+    ? state.row.relations.map((relation) => ({
+        id: relation.resource_id,
+        name: relation.resource_name,
+        type: relation.resource_type,
+      }))
+    : []
   const [selectedResources, setSelectedResources] = useState<Map<string, ResourceCandidate>>(
     () => new Map(initialResources.map((resource) => [candidateKey(resource), resource])),
   )
   const [createdToken, setCreatedToken] = useState<string | null>(null)
-  const invalidateResourceAccessTokens = useInvalidateResourceAccessTokens()
   const createMutation = useMutation(consoleQuery.resourceAccessTokens.post.mutationOptions())
   const updateMutation = useMutation(
     consoleQuery.resourceAccessTokens.byTokenId.patch.mutationOptions(),
@@ -64,7 +64,7 @@ export default function ResourceAccessTokenDialog({
     })
   }
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const normalizedName = name.trim()
     if (!normalizedName) return
@@ -83,12 +83,7 @@ export default function ResourceAccessTokenDialog({
             token_id: state.row.tokenId,
           },
         },
-        {
-          onSuccess: () => {
-            void invalidateResourceAccessTokens()
-            onSaved()
-          },
-        },
+        { onSuccess: onSaved },
       )
       return
     }
@@ -103,7 +98,6 @@ export default function ResourceAccessTokenDialog({
       {
         onSuccess: (result) => {
           toast.success(t(($) => $['resourceAccessToken.created'], { ns: 'accountSettings' }))
-          void invalidateResourceAccessTokens()
           setCreatedToken(result.token)
         },
       },
@@ -119,32 +113,21 @@ export default function ResourceAccessTokenDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent
-        backdropProps={{ forceRender: true }}
-        className="w-160 border-none p-8 pb-6 text-left"
-      >
-        <DialogClose
-          render={
-            <IconButton
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              size="lg"
-              className="absolute inset-e-6 top-6"
-            >
-              <span aria-hidden className="i-ri-close-line size-4" />
-            </IconButton>
-          }
-        />
-        <DialogTitle className="mb-5 pr-8 text-xl font-semibold text-text-primary">
-          {isEdit
-            ? t(($) => $['resourceAccessToken.editTitle'], { ns: 'accountSettings' })
-            : createdToken
-              ? t(($) => $['resourceAccessToken.createdToken'], { ns: 'accountSettings' })
-              : t(($) => $['resourceAccessToken.createTitle'], { ns: 'accountSettings' })}
-        </DialogTitle>
+      <DialogContent className="w-2xl overflow-hidden">
+        <DialogHeader>
+          <DialogTitle>
+            {isEdit
+              ? t(($) => $['resourceAccessToken.editTitle'], { ns: 'accountSettings' })
+              : createdToken
+                ? t(($) => $['resourceAccessToken.createdToken'], { ns: 'accountSettings' })
+                : t(($) => $['resourceAccessToken.createTitle'], { ns: 'accountSettings' })}
+          </DialogTitle>
+          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+        </DialogHeader>
 
         {createdToken ? (
-          <div className="grid gap-5">
-            <div className="grid gap-2">
+          <>
+            <DialogBody className="grid gap-2">
               <div className="system-sm-regular text-text-tertiary">
                 {t(($) => $['resourceAccessToken.createdTokenDescription'], {
                   ns: 'accountSettings',
@@ -162,40 +145,42 @@ export default function ResourceAccessTokenDialog({
                   <span aria-hidden className="i-ri-file-copy-line size-4" />
                 </IconButton>
               </div>
-            </div>
-            <div className="flex justify-end">
-              <Button onClick={() => onOpenChange(false)}>
+            </DialogBody>
+            <DialogFooter>
+              <DialogClose render={<Button />}>
                 {t(($) => $['resourceAccessToken.done'], { ns: 'accountSettings' })}
-              </Button>
-            </div>
-          </div>
+              </DialogClose>
+            </DialogFooter>
+          </>
         ) : (
-          <form className="grid gap-5" onSubmit={handleSubmit}>
-            <Field name="name">
-              <FieldLabel>{nameLabel}</FieldLabel>
-              <Input
-                required
-                value={name}
-                placeholder={t(($) => $['resourceAccessToken.namePlaceholder'], {
-                  ns: 'accountSettings',
-                })}
-                onChange={(event) => setName(event.target.value)}
+          <form className="contents" onSubmit={handleSubmit}>
+            <DialogBody className="grid gap-6">
+              <Field name="name" className="border-b border-divider-subtle pb-6">
+                <FieldLabel>{nameLabel}</FieldLabel>
+                <Input
+                  required
+                  value={name}
+                  placeholder={t(($) => $['resourceAccessToken.namePlaceholder'], {
+                    ns: 'accountSettings',
+                  })}
+                  onChange={(event) => setName(event.target.value)}
+                />
+                <FieldError match="valueMissing">
+                  {t(($) => $['errorMsg.fieldRequired'], { ns: 'common', field: nameLabel })}
+                </FieldError>
+              </Field>
+
+              <ResourceSelector
+                initialResources={initialResources}
+                selectedResources={selectedResources}
+                onToggle={toggleResource}
               />
-              <FieldError match="valueMissing">
-                {t(($) => $['errorMsg.fieldRequired'], { ns: 'common', field: nameLabel })}
-              </FieldError>
-            </Field>
+            </DialogBody>
 
-            <ResourceSelector
-              initialResources={initialResources}
-              selectedResources={selectedResources}
-              onToggle={toggleResource}
-            />
-
-            <div className="flex items-center justify-end gap-2">
-              <Button type="button" onClick={() => onOpenChange(false)}>
+            <DialogFooter>
+              <DialogClose render={<Button type="button" />}>
                 {t(($) => $['operation.cancel'], { ns: 'common' })}
-              </Button>
+              </DialogClose>
               <Button
                 type="submit"
                 variant="primary"
@@ -205,7 +190,7 @@ export default function ResourceAccessTokenDialog({
                   ? t(($) => $['operation.save'], { ns: 'common' })
                   : t(($) => $['operation.create'], { ns: 'common' })}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
         )}
       </DialogContent>

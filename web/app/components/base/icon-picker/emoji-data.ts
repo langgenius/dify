@@ -20,6 +20,7 @@ export type EmojiGroup = { id: string; label: string; items: Emoji[] }
 const catalogUrl = `${basePath}/emoji/emojibase-17.0.0/en`
 
 async function fetchJson<T>(file: string, signal: AbortSignal): Promise<T> {
+  // oxlint-disable-next-line no-restricted-globals -- Static emoji catalog JSON assets are served from local /public rather than a backend API.
   const response = await fetch(`${catalogUrl}/${file}.json`, { signal })
   if (!response.ok) throw new Error(`Unable to load emoji ${file}: ${response.status}`)
   return response.json()
@@ -29,6 +30,9 @@ export const emojiCatalogOptions = queryOptions({
   queryKey: ['emoji-catalog', catalogUrl],
   staleTime: Infinity,
   gcTime: Infinity,
+  // Offline, fail at once and offer a retry instead of pausing or retrying in the loading state.
+  networkMode: 'always',
+  retry: (failureCount) => navigator.onLine && failureCount < 3,
   queryFn: async ({ signal }) => {
     const [emojis, messages] = await Promise.all([
       fetchJson<Emoji[]>('data', signal),

@@ -1,36 +1,33 @@
-'use client'
 import type { AgentAppUpdatePayload } from '@dify/contracts/api/console/agent/types.gen'
 import type { ChangeEventHandler, Ref } from 'react'
 import type { AgentFormSource, AgentFormValues, AgentIconSelection } from './agent-form'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { consoleQuery } from '@/service/console'
 import { createAgentIconSelection, getAgentIconKey } from './agent-form'
 import { AgentFormFields } from './agent-form-fields'
 
-type EditAgentDialogProps = {
+type EditAgentDialogContentProps = {
   agent: AgentFormSource
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  pending: boolean
+  onSubmit: (body: AgentAppUpdatePayload) => void
 }
 
 type EditAgentFormSessionProps = {
   agent: AgentFormSource
   nameInputRef: Ref<HTMLInputElement>
   pending: boolean
-  onCancel: () => void
-  onSubmit: (formValues: AgentFormValues, agentIcon: AgentIconSelection) => void
+  onSubmit: (body: AgentAppUpdatePayload) => void
 }
 
 const applyIconPayload = (body: AgentAppUpdatePayload, icon: AgentIconSelection) => {
@@ -50,7 +47,6 @@ function EditAgentFormSession({
   agent,
   nameInputRef,
   pending,
-  onCancel,
   onSubmit,
 }: EditAgentFormSessionProps) {
   const { t } = useTranslation(['agentRoster'])
@@ -70,29 +66,43 @@ function EditAgentFormSession({
 
   const handleFormChange: ChangeEventHandler<HTMLFormElement> = (event) => {
     const formValues = new FormData(event.currentTarget)
+    const readTrimmedField = (key: string) => {
+      const value = formValues.get(key)
+      return typeof value === 'string' ? value.trim() : ''
+    }
     setHasTextChanges(
-      String(formValues.get('name') ?? '').trim() !== initialValues.fields.name.trim() ||
-        String(formValues.get('description') ?? '').trim() !==
-          initialValues.fields.description.trim() ||
-        String(formValues.get('role') ?? '').trim() !== initialValues.fields.role.trim(),
+      readTrimmedField('name') !== initialValues.fields.name.trim() ||
+        readTrimmedField('description') !== initialValues.fields.description.trim() ||
+        readTrimmedField('role') !== initialValues.fields.role.trim(),
     )
   }
 
   return (
     <>
-      <div className="shrink-0 ps-6 pe-14 pt-6 pb-3">
-        <DialogTitle className="title-2xl-semi-bold text-text-primary">
-          {t(($) => $['roster.editDialog.title'], { ns: 'agentRoster' })}
-        </DialogTitle>
+      <DialogHeader>
+        <DialogTitle>{t(($) => $['roster.editDialog.title'], { ns: 'agentRoster' })}</DialogTitle>
         <DialogDescription className="sr-only">
           {t(($) => $['roster.editDialog.description'], { ns: 'agentRoster' })}
         </DialogDescription>
-      </div>
+        <DialogHeaderCloseButton
+          aria-label={tCommon(($) => $['operation.close'])}
+          disabled={pending}
+        />
+      </DialogHeader>
       <Form<AgentFormValues>
-        className="flex min-h-0 flex-1 flex-col"
+        className="contents"
         onChange={handleFormChange}
         onFormSubmit={(formValues) => {
-          if (hasChanges) onSubmit(formValues, agentIcon)
+          if (!hasChanges) return
+          const body: AgentAppUpdatePayload = {
+            name: formValues.name.trim(),
+            description: formValues.description.trim(),
+            // Keep sending the trimmed role even when empty: omitting the field
+            // preserves the current backing-agent role, while "" intentionally clears it.
+            role: formValues.role.trim(),
+          }
+          applyIconPayload(body, agentIcon)
+          onSubmit(body)
         }}
       >
         <AgentFormFields
@@ -102,10 +112,10 @@ function EditAgentFormSession({
           iconAriaLabel={t(($) => $['roster.createForm.changeIcon'], { ns: 'agentRoster' })}
           onIconChange={setAgentIcon}
         />
-        <div className="flex shrink-0 justify-end gap-2 px-6 pt-5 pb-6">
-          <Button type="button" className="min-w-18" onClick={onCancel} disabled={pending}>
+        <DialogFooter>
+          <DialogClose disabled={pending} render={<Button type="button" className="min-w-18" />}>
             {tCommon(($) => $['operation.cancel'])}
-          </Button>
+          </DialogClose>
           <Button
             type="submit"
             variant="primary"
@@ -115,79 +125,23 @@ function EditAgentFormSession({
           >
             {tCommon(($) => $['operation.save'])}
           </Button>
-        </div>
+        </DialogFooter>
       </Form>
     </>
   )
 }
 
-export function EditAgentDialog({ agent, open, onOpenChange }: EditAgentDialogProps) {
-  const { t } = useTranslation(['common'])
+export function EditAgentDialogContent({ agent, pending, onSubmit }: EditAgentDialogContentProps) {
   const nameInputRef = useRef<HTMLInputElement>(null)
-  const updateAgentMutation = useMutation(consoleQuery.agent.byAgentId.put.mutationOptions())
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && updateAgentMutation.isPending) return
-    onOpenChange(nextOpen)
-  }
-
-  const handleSubmit = (formValues: AgentFormValues, agentIcon: AgentIconSelection) => {
-    if (updateAgentMutation.isPending) return
-
-    const body: AgentAppUpdatePayload = {
-      name: formValues.name.trim(),
-      description: formValues.description.trim(),
-      // Keep sending the trimmed role even when empty: omitting the field
-      // preserves the current backing-agent role, while "" intentionally clears it.
-      role: formValues.role.trim(),
-    }
-
-    applyIconPayload(body, agentIcon)
-
-    updateAgentMutation.mutate(
-      {
-        params: {
-          agent_id: agent.id,
-        },
-        body,
-      },
-      {
-        onSuccess: () => {
-          onOpenChange(false)
-        },
-      },
-    )
-  }
 
   return (
-    <>
-      <Dialog open={open} onOpenChange={handleOpenChange} disablePointerDismissal>
-        <DialogContent
-          initialFocus={nameInputRef}
-          className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col overflow-hidden! p-0!"
-        >
-          <DialogClose
-            disabled={updateAgentMutation.isPending}
-            render={
-              <IconButton
-                aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                size="lg"
-                className="absolute inset-e-5 top-5"
-              >
-                <span aria-hidden className="i-ri-close-line size-4" />
-              </IconButton>
-            }
-          />
-          <EditAgentFormSession
-            key={agent.id}
-            agent={agent}
-            nameInputRef={nameInputRef}
-            pending={updateAgentMutation.isPending}
-            onCancel={() => onOpenChange(false)}
-            onSubmit={handleSubmit}
-          />
-        </DialogContent>
-      </Dialog>
-    </>
+    <DialogContent initialFocus={nameInputRef} className="w-130">
+      <EditAgentFormSession
+        agent={agent}
+        nameInputRef={nameInputRef}
+        pending={pending}
+        onSubmit={onSubmit}
+      />
+    </DialogContent>
   )
 }

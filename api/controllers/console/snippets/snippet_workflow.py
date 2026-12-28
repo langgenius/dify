@@ -8,7 +8,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
 
+from controllers.common.call_agent_publication import (
+    CALL_AGENT_PUBLICATION_ERRORS,
+    call_agent_publication_http_error,
+    publication_request_context,
+)
 from controllers.common.controller_schemas import WorkflowUpdatePayload
+from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import GeneratedAppResponse, SimpleResultResponse
 from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import register_response_schema_models, register_schema_models
@@ -25,14 +31,14 @@ from controllers.console.app.workflow import (
     WorkflowRestoreResponse,
 )
 from controllers.console.snippets.payloads import (
-    PublishWorkflowPayload,
     SnippetDraftNodeRunPayload,
     SnippetDraftRunPayload,
     SnippetDraftSyncPayload,
     SnippetIterationNodeRunPayload,
     SnippetLoopNodeRunPayload,
+    SnippetPublishWorkflowPayload,
     SnippetWorkflowListQuery,
-    WorkflowRunQuery,
+    SnippetWorkflowRunQuery,
 )
 from controllers.console.wraps import (
     RBACPermission,
@@ -43,10 +49,9 @@ from controllers.console.wraps import (
     setup_required,
     with_current_user,
 )
-from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import session_factory
-from extensions.ext_redis import redis_client
+from extensions.ext_application_services import application_services
 from fields.workflow_run_fields import (
     WorkflowRunDetailResponse,
     WorkflowRunNodeExecutionListResponse,
@@ -56,13 +61,16 @@ from fields.workflow_run_fields import (
     workflow_run_pagination_response_source,
     workflow_run_response_source,
 )
-from graphon.graph_engine.manager import GraphEngineManager
 from libs import helper
+from libs.external_api import error_responses
 from libs.helper import TimestampField
 from libs.login import current_account_with_tenant, login_required
 from models import Account
+from models.model import AppMode
 from models.snippet import CustomizedSnippet
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
+from services.agent_call_publication import CallAgentPublicationError
+from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.snippet_generate_service import SnippetGenerateService
@@ -74,7 +82,7 @@ logger = logging.getLogger(__name__)
 
 
 def _snippet_service() -> SnippetService:
-    return SnippetService(session_factory.get_session_maker())
+    return application_services().snippets
 
 
 class SnippetWorkflowResponse(WorkflowResponse):
@@ -100,9 +108,9 @@ register_schema_models(
     SnippetIterationNodeRunPayload,
     SnippetLoopNodeRunPayload,
     SnippetWorkflowListQuery,
-    WorkflowRunQuery,
+    SnippetWorkflowRunQuery,
     WorkflowUpdatePayload,
-    PublishWorkflowPayload,
+    SnippetPublishWorkflowPayload,
 )
 register_response_schema_models(
     console_ns,
@@ -159,6 +167,7 @@ def get_snippet[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft")
 class SnippetDraftWorkflowApi(Resource):
+    @error_responses(DraftWorkflowNotExist)
     @console_ns.doc("get_snippet_draft_workflow")
     @console_ns.response(
         200,
@@ -191,6 +200,7 @@ class SnippetDraftWorkflowApi(Resource):
         response["input_fields"] = snippet.input_fields_list
         return response
 
+    @error_responses(DraftWorkflowNotSync)
     @console_ns.doc("sync_snippet_draft_workflow")
     @console_ns.expect(console_ns.models.get(SnippetDraftSyncPayload.__name__))
     @console_ns.response(
@@ -219,10 +229,10 @@ class SnippetDraftWorkflowApi(Resource):
                 account=current_user,
                 input_fields=req_data.input_fields,
             )
-        except WorkflowHashNotEqualError:
-            raise DraftWorkflowNotSync()
+        except WorkflowHashNotEqualError as caught_error:
+            raise DraftWorkflowNotSync() from caught_error
         except ValueError as e:
-            return {"message": str(e)}, 400
+            raise InvalidArgumentError(str(e)) from e
 
         return {
             "result": "success",
@@ -283,8 +293,9 @@ class SnippetPublishedWorkflowApi(Resource):
         response["input_fields"] = snippet.input_fields_list
         return response
 
+    @error_responses(*CALL_AGENT_PUBLICATION_ERRORS)
     @console_ns.doc("publish_snippet_workflow")
-    @console_ns.expect(console_ns.models.get(PublishWorkflowPayload.__name__))
+    @console_ns.expect(console_ns.models.get(SnippetPublishWorkflowPayload.__name__))
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
     @console_ns.response(400, "No draft workflow found")
     @setup_required
@@ -300,6 +311,8 @@ class SnippetPublishedWorkflowApi(Resource):
         snippet_service = _snippet_service()
 
         snippet = session.merge(snippet)
+        # Rollback expires the snippet. Keep permission lookups from reopening the failed transaction.
+        tenant_id, account_id = snippet.tenant_id, current_user.id
         try:
             workflow = snippet_service.publish_workflow(
                 session=session,
@@ -307,11 +320,15 @@ class SnippetPublishedWorkflowApi(Resource):
                 account=current_user,
             )
             workflow_created_at = TimestampField().format(workflow.created_at)
+        except CallAgentPublicationError as exc:
+            session.rollback()  # guard-ignore: no-new-controller-sqlalchemy -- release locks before RBAC HTTP checks
+            context = publication_request_context(tenant_id=tenant_id, account_id=account_id)
+            raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
         except ValueError as e:
             # This domain validation remains a 400 response, so it cannot escape to
             # the request-session decorator that normally owns rollback-on-error.
             session.rollback()  # guard-ignore: no-new-controller-sqlalchemy -- translated validation response
-            return {"message": str(e)}, 400
+            raise InvalidArgumentError(str(e)) from e
 
         return {
             "result": "success",
@@ -456,7 +473,7 @@ class SnippetWorkflowByIdApi(Resource):
         update_data = req_data.model_dump(exclude_unset=True)
 
         if not update_data:
-            return {"message": "No valid fields to update"}, 400
+            raise InvalidArgumentError("No valid fields to update")
 
         snippet_service = _snippet_service()
         workflow = snippet_service.update_workflow(
@@ -498,11 +515,11 @@ class SnippetWorkflowByIdApi(Resource):
                     workflow_id=workflow_id,
                 )
             except WorkflowInUseError as e:
-                raise BadRequest(str(e))
+                raise BadRequest(str(e)) from e
             except DraftWorkflowDeletionError as e:
-                raise BadRequest(str(e))
+                raise BadRequest(str(e)) from e
             except ValueError as e:
-                raise NotFound(str(e))
+                raise NotFound(str(e)) from e
 
         return None, 204
 
@@ -510,7 +527,7 @@ class SnippetWorkflowByIdApi(Resource):
 @console_ns.route("/snippets/<uuid:snippet_id>/workflow-runs")
 class SnippetWorkflowRunsApi(Resource):
     @console_ns.doc("list_snippet_workflow_runs")
-    @console_ns.doc_query(WorkflowRunQuery)
+    @console_ns.doc_query(SnippetWorkflowRunQuery)
     @console_ns.response(
         200,
         "Workflow runs retrieved successfully",
@@ -523,7 +540,7 @@ class SnippetWorkflowRunsApi(Resource):
     @with_session(write=False)
     def get(self, session: Session, snippet: CustomizedSnippet):
         """List workflow runs for snippet."""
-        query = WorkflowRunQuery.model_validate(
+        query = SnippetWorkflowRunQuery.model_validate(
             {
                 "last_id": request.args.get("last_id"),
                 "limit": request.args.get("limit", type=int, default=20),
@@ -639,14 +656,13 @@ class SnippetDraftNodeRunApi(Resource):
 
         files = SnippetGenerateService.parse_files(draft_workflow, req_data.files)
 
-        workflow_node_execution = SnippetGenerateService.run_draft_node(
+        workflow_node_execution = application_services().snippet_generation.run_draft_node(
             snippet=snippet,
             node_id=node_id,
             user_inputs=user_inputs,
             account=current_user,
             query=req_data.query,
             files=files,
-            session_maker=session_factory.get_session_maker(),
         )
 
         with session_factory.create_session() as session:
@@ -729,21 +745,20 @@ class SnippetDraftRunIterationNodeApi(Resource):
         args = req_data.model_dump(exclude_none=True)
 
         try:
-            response = SnippetGenerateService.generate_single_iteration(
+            response = application_services().snippet_generation.generate_single_iteration(
                 snippet=snippet,
                 user=current_user,
                 node_id=node_id,
                 args=args,
                 streaming=True,
-                session_maker=session_factory.get_session_maker(),
             )
 
             return helper.compact_generate_response(response)
         except ValueError as e:
             raise e
-        except Exception:
+        except Exception as caught_error:
             logger.exception("internal server error.")
-            raise InternalServerError()
+            raise InternalServerError() from caught_error
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/loop/nodes/<string:node_id>/run")
@@ -780,21 +795,20 @@ class SnippetDraftRunLoopNodeApi(Resource):
         """
 
         try:
-            response = SnippetGenerateService.generate_single_loop(
+            response = application_services().snippet_generation.generate_single_loop(
                 snippet=snippet,
                 user=current_user,
                 node_id=node_id,
                 args=req_data,
                 streaming=True,
-                session_maker=session_factory.get_session_maker(),
             )
 
             return helper.compact_generate_response(response)
         except ValueError as e:
             raise e
-        except Exception:
+        except Exception as caught_error:
             logger.exception("internal server error.")
-            raise InternalServerError()
+            raise InternalServerError() from caught_error
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/run")
@@ -824,21 +838,20 @@ class SnippetDraftWorkflowRunApi(Resource):
         args = req_data.model_dump(exclude_none=True)
 
         try:
-            response = SnippetGenerateService.generate(
+            response = application_services().snippet_generation.generate(
                 snippet=snippet,
                 user=current_user,
                 args=args,
                 invoke_from=InvokeFrom.DEBUGGER,
                 streaming=True,
-                session_maker=session_factory.get_session_maker(),
             )
 
             return helper.compact_generate_response(response)
         except ValueError as e:
             raise e
-        except Exception:
+        except Exception as caught_error:
             logger.exception("internal server error.")
-            raise InternalServerError()
+            raise InternalServerError() from caught_error
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflow-runs/tasks/<string:task_id>/stop")
@@ -852,17 +865,13 @@ class SnippetWorkflowTaskStopApi(Resource):
     @get_snippet
     @edit_permission_required
     def post(self, snippet: CustomizedSnippet, task_id: str):
-        """
-        Stop a running snippet workflow task.
-
-        Uses both the legacy stop flag mechanism and the graph engine
-        command channel for backward compatibility.
-        """
-        # Stop using both mechanisms for backward compatibility
-        # Legacy stop flag mechanism (without user check)
-        AppQueueManager.set_stop_flag_no_user_check(task_id)
-
-        # New graph engine command channel mechanism
-        GraphEngineManager(redis_client).send_stop_command(task_id)
+        """Stop a running or paused task belonging to this snippet."""
+        AppTaskService.stop_workflow_task(
+            tenant_id=snippet.tenant_id,
+            app_id=snippet.id,
+            task_id=task_id,
+            app_mode=AppMode.WORKFLOW,
+            owner=None,
+        )
 
         return {"result": "success"}
