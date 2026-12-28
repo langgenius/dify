@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogClose, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type DialogProps = {
@@ -14,9 +13,9 @@ type DialogProps = {
 
 const AccessControlDialog = ({ className, children, show, onClose }: DialogProps) => {
   const { t } = useTranslation(['common'])
-  const close = useCallback(() => {
+  const close = () => {
     onClose?.()
-  }, [onClose])
+  }
 
   return (
     <Dialog open={show} disablePointerDismissal onOpenChange={(open) => !open && close()}>

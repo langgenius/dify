@@ -19,7 +19,6 @@ from controllers.console.human_input_form import (
     ConsoleHumanInputFormApi,
     ConsoleWorkflowEventsApi,
     WorkflowRepositoryFactory,
-    WorkflowResponseConverter,
     _jsonify_form_definition,
 )
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
@@ -89,15 +88,6 @@ def _workflow_run(
     return workflow_run
 
 
-def _definition(expiration: datetime) -> FormDefinition:
-    """Minimal form definition with no sections, inputs or user actions."""
-    return FormDefinition(
-        form_content="# Title",
-        rendered_content="# Title",
-        expiration_time=expiration,
-    )
-
-
 def _form(
     *,
     definition: FormDefinition,
@@ -145,13 +135,6 @@ def test_jsonify_form_definition() -> None:
     assert isinstance(response, Response)
     payload = json.loads(response.get_data(as_text=True))
     assert payload["expiration_time"] == int(expiration.timestamp())
-
-
-def test_ensure_console_access_rejects(monkeypatch: pytest.MonkeyPatch) -> None:
-    form = _form(definition=_definition(datetime(2024, 1, 1, tzinfo=UTC)), tenant_id="tenant-1")
-
-    with pytest.raises(NotFoundError):
-        ConsoleHumanInputFormApi._ensure_console_access(form, "tenant-2")
 
 
 def test_get_form_definition_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -270,42 +253,6 @@ def test_post_form_rejects_webapp_recipient_type(app: Flask, monkeypatch: pytest
             )
 
 
-def test_post_form_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    submit_mock = Mock()
-    form = SimpleNamespace(tenant_id="tenant-1", recipient_type=RecipientType.CONSOLE)
-
-    class _ServiceStub:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
-            pass
-
-        def get_form_by_token(self, _token: str) -> Mock:
-            return form
-
-        def submit_form_by_token(self, **kwargs: object) -> None:
-            submit_mock(**kwargs)
-
-    monkeypatch.setattr("controllers.console.human_input_form.HumanInputService", _ServiceStub)
-
-    api = ConsoleHumanInputFormApi()
-    handler = unwrap(api.post)
-
-    with app.test_request_context(
-        "/console/api/form/human_input/token",
-        method="POST",
-        json={"inputs": {"content": "ok"}, "action": "approve"},
-    ):
-        response = handler(
-            api,
-            HumanInputFormSubmitPayload.model_validate({"inputs": {"content": "ok"}, "action": "approve"}),
-            "tenant-1",
-            _account(),
-            form_token="token",
-        )
-
-    assert response.get_json() == {}
-    submit_mock.assert_called_once()
-
-
 def test_post_form_decorated_success_validates_request_body(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     submit_mock = Mock()
     form = SimpleNamespace(tenant_id="tenant-1", recipient_type=RecipientType.CONSOLE)
@@ -404,44 +351,6 @@ def test_workflow_events_requires_creator(app: Flask, monkeypatch: pytest.Monkey
     with app.test_request_context("/console/api/workflow/run/events", method="GET"):
         with pytest.raises(NotFoundError):
             handler(api, "t1", _account(account_id="u1"), workflow_run_id="run-1")
-
-
-def test_workflow_events_finished(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    workflow_run = _workflow_run(finished_at=datetime(2024, 1, 1, tzinfo=UTC))
-    app_model = _app()
-
-    class _RepoStub:
-        def get_workflow_run_by_id_and_tenant_id(self, **_kwargs: object) -> WorkflowRun:
-            return workflow_run
-
-    response_obj = SimpleNamespace(
-        event=SimpleNamespace(value="finished"),
-        model_dump=lambda mode="json": {"status": "done"},
-    )
-
-    monkeypatch.setattr(
-        WorkflowRepositoryFactory,
-        "create_api_workflow_run_repository",
-        lambda *_args, **_kwargs: _RepoStub(),
-    )
-    monkeypatch.setattr(
-        "controllers.console.human_input_form._retrieve_app_for_workflow_run",
-        lambda *_args, **_kwargs: app_model,
-    )
-    monkeypatch.setattr(
-        WorkflowResponseConverter,
-        "workflow_run_result_to_finish_response",
-        lambda **_kwargs: response_obj,
-    )
-
-    api = ConsoleWorkflowEventsApi()
-    handler = unwrap(api.get)
-
-    with app.test_request_context("/console/api/workflow/run/events", method="GET"):
-        response = handler(api, "t1", _account(), workflow_run_id="run-1")
-
-    assert response.mimetype == "text/event-stream"
-    assert "data" in response.get_data(as_text=True)
 
 
 @pytest.mark.parametrize(

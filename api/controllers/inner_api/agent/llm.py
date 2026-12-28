@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Generator
 
 from flask import Response, stream_with_context
@@ -29,6 +30,8 @@ from services.errors.agent_inner import (
     AgentLLMModelNotFoundError,
 )
 
+logger = logging.getLogger(__name__)
+
 register_schema_models(inner_api_ns, AgentLLMInvokeRequest)
 
 
@@ -41,6 +44,7 @@ class AgentLLMInvokeApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[AgentLLMInvokeRequest.__name__])
     @inner_api_ns.produces(["text/event-stream"])
     def post(self) -> Response:
+        """Validate an Agent request and stream model envelopes, logging unexpected prepare/invoke failures."""
         try:
             payload = AgentLLMInvokeRequest.model_validate(inner_api_ns.payload or {})
         except ValidationError as exc:
@@ -59,6 +63,18 @@ class AgentLLMInvokeApi(Resource):
             raise AgentLLMQuotaExceededHttpError(description=str(exc) or "Insufficient AI Credits.") from exc
         except ValueError as exc:
             raise AgentLLMInvalidModelRequestHttpError(description=str(exc)) from exc
+        except Exception:
+            logger.exception(
+                "Unexpected Agent LLM preparation failure: agent_run_id=%s invocation_id=%s "
+                "app_id=%s provider=%s model=%s trace_id=%s",
+                payload.caller.agent_run_id,
+                payload.caller.invocation_id,
+                payload.caller.app_id,
+                payload.target.provider,
+                payload.target.model,
+                payload.caller.trace_id,
+            )
+            raise
 
         def generate() -> Generator[str]:
             try:
@@ -85,6 +101,16 @@ class AgentLLMInvokeApi(Resource):
                 }
                 yield f"data: {json.dumps(envelope, ensure_ascii=False, separators=(',', ':'))}\n\n"
             except Exception as exc:
+                logger.exception(
+                    "Unexpected Agent LLM invocation failure: agent_run_id=%s invocation_id=%s "
+                    "app_id=%s provider=%s model=%s trace_id=%s",
+                    payload.caller.agent_run_id,
+                    payload.caller.invocation_id,
+                    payload.caller.app_id,
+                    payload.target.provider,
+                    payload.target.model,
+                    payload.caller.trace_id,
+                )
                 error = {
                     "error_type": type(exc).__name__,
                     "message": str(exc) or "Agent LLM invocation failed.",

@@ -108,8 +108,11 @@ def _fields(selection: DatasourceSelection) -> dict[str, object]:
     }
 
 
+_JSON_VALUE_ADAPTER: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
+
+
 def _json_object(parameters: object) -> JsonValue:
-    return TypeAdapter(JsonValue).validate_python(parameters)
+    return _JSON_VALUE_ADAPTER.validate_python(parameters)
 
 
 def _job(reply: JsonValue) -> PreviewJob:

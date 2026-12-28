@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.index_processor.index_processor_base import BaseIndexProcessor, SummaryIndexSettingDict
+from core.rag.index_processor.index_processor_base import BaseIndexProcessor, LoadVectorFactory, SummaryIndexSettingDict
 from core.workflow.nodes.knowledge_index.exc import KnowledgeIndexNodeError
 from core.workflow.nodes.knowledge_index.protocols import IndexingResultDict, Preview, PreviewItem, QaPreview
 from models.dataset import Dataset, Document, DocumentSegment
@@ -33,17 +33,17 @@ class IndexProcessorFactory:
         self._index_type = index_type
         self._files = files
 
-    def init_index_processor(self) -> BaseIndexProcessor:
-        """Create a processor for a supported index type."""
+    def init_index_processor(self, *, load_vector_factory: LoadVectorFactory | None = None) -> BaseIndexProcessor:
+        """Select a processor or raise for an unsupported form. Vector creation stays lazy until load."""
         if not self._index_type:
             raise ValueError("Index type must be specified.")
 
         if self._index_type == IndexStructureType.PARAGRAPH_INDEX:
-            return ParagraphIndexProcessor(files=self._files)
+            return ParagraphIndexProcessor(files=self._files, load_vector_factory=load_vector_factory)
         elif self._index_type == IndexStructureType.QA_INDEX:
-            return QAIndexProcessor(files=self._files)
+            return QAIndexProcessor(files=self._files, load_vector_factory=load_vector_factory)
         elif self._index_type == IndexStructureType.PARENT_CHILD_INDEX:
-            return ParentChildIndexProcessor(files=self._files)
+            return ParentChildIndexProcessor(files=self._files, load_vector_factory=load_vector_factory)
         else:
             raise ValueError(f"Index type {self._index_type} is not supported.")
 

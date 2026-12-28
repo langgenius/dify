@@ -1,7 +1,6 @@
-'use client'
-
 import type { PostAgentByAgentIdConfigSkillsUploadResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { PostAppsByAppIdAgentConfigSkillsUploadResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -21,11 +20,11 @@ import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
 import { toast } from '@/app/notifications'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { formatFileSize } from '@/utils/format'
 
@@ -101,7 +100,7 @@ function AgentSkillPackageUploader({
               {t(($) => $['agentDetail.configure.skills.upload.dropzone'])}
               <FileDropTrigger
                 aria-describedby={sizeLimitId}
-                className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent"
+                className="ms-1 rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
               >
                 {t(($) => $['agentDetail.configure.skills.upload.browse'])}
               </FileDropTrigger>
@@ -160,7 +159,7 @@ function AgentSkillPackageUploader({
                   components={{
                     specificationLink: (
                       <Link
-                        href="https://agentskills.io/specification"
+                        to="https://agentskills.io/specification"
                         target="_blank"
                         rel="noopener noreferrer"
                         className="rounded-sm underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
@@ -178,20 +177,68 @@ function AgentSkillPackageUploader({
   )
 }
 
-export function AgentSkillUploadDialog({
-  apiContext,
-  onUploaded,
-  open,
-  onOpenChange,
+function AgentSkillUploadPanel({
+  isError,
+  isPending,
+  onUpload,
 }: {
-  apiContext: AgentConfigApiContext
-  onUploaded?: (skill: AgentSkill) => void
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  isError: boolean
+  isPending: boolean
+  onUpload: (file: File) => void
 }) {
   const { t } = useTranslation(['agentV2', 'common'])
   const { t: tCommon } = useTranslation(['common'])
   const [file, setFile] = useState<File>()
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t(($) => $['agentDetail.configure.skills.upload.title'])}</DialogTitle>
+        <DialogDescription>
+          {t(($) => $['agentDetail.configure.skills.upload.description'])}
+        </DialogDescription>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody>
+        <AgentSkillPackageUploader
+          disabled={isPending}
+          file={file}
+          onChange={setFile}
+          showWarning={isError}
+        />
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose render={<Button disabled={isPending} />}>
+          {tCommon(($) => $['operation.cancel'])}
+        </DialogClose>
+        <Button
+          type="button"
+          variant="primary"
+          disabled={!file}
+          loading={isPending}
+          onClick={() => {
+            if (file) onUpload(file)
+          }}
+        >
+          {t(($) => $['agentDetail.configure.skills.upload.action'])}
+        </Button>
+      </DialogFooter>
+    </>
+  )
+}
+
+export function AgentSkillUploadDialog({
+  apiContext,
+  handle,
+  onUploaded,
+  open,
+  onOpenChange,
+}: Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'> & {
+  apiContext: AgentConfigApiContext
+  onUploaded?: (skill: AgentSkill) => void
+}) {
+  const { t } = useTranslation(['agentV2'])
+  const actionsRef = useRef<DialogActions>(null)
   const uploadAgentSkillMutation = useMutation(
     consoleQuery.agent.byAgentId.config.skills.upload.post.mutationOptions(),
   )
@@ -202,8 +249,8 @@ export function AgentSkillUploadDialog({
     ? uploadWorkflowSkillMutation
     : uploadAgentSkillMutation
 
-  const handleUpload = () => {
-    if (!file || uploadSkillMutation.isPending) return
+  const handleUpload = (file: File) => {
+    if (uploadSkillMutation.isPending) return
 
     const options = {
       onSuccess: (
@@ -213,7 +260,7 @@ export function AgentSkillUploadDialog({
       ) => {
         toast.success(t(($) => $['agentDetail.configure.skills.upload.success']))
         onUploaded?.(toUploadedSkill(response, file))
-        onOpenChange(false)
+        actionsRef.current?.close()
       },
     }
 
@@ -256,49 +303,27 @@ export function AgentSkillUploadDialog({
 
   return (
     <Dialog
+      handle={handle}
       open={open}
+      actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && uploadSkillMutation.isPending) details.cancel()
-        else onOpenChange(nextOpen)
-      }}
-      onOpenChangeComplete={(open) => {
-        if (!open) {
-          uploadSkillMutation.reset()
-          setFile(undefined)
+        if (!nextOpen && details.reason !== 'imperative-action' && uploadSkillMutation.isPending) {
+          details.cancel()
+          return
         }
+        onOpenChange?.(nextOpen, details)
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) uploadSkillMutation.reset()
       }}
       disablePointerDismissal
     >
-      <DialogContent backdropProps={{ forceRender: true, className: 'fixed' }}>
-        <DialogHeader>
-          <DialogTitle>{t(($) => $['agentDetail.configure.skills.upload.title'])}</DialogTitle>
-          <DialogDescription>
-            {t(($) => $['agentDetail.configure.skills.upload.description'])}
-          </DialogDescription>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <DialogBody>
-          <AgentSkillPackageUploader
-            disabled={uploadSkillMutation.isPending}
-            file={file}
-            onChange={setFile}
-            showWarning={uploadSkillMutation.isError}
-          />
-        </DialogBody>
-        <DialogFooter>
-          <DialogClose render={<Button disabled={uploadSkillMutation.isPending} />}>
-            {tCommon(($) => $['operation.cancel'])}
-          </DialogClose>
-          <Button
-            type="button"
-            variant="primary"
-            disabled={!file}
-            loading={uploadSkillMutation.isPending}
-            onClick={handleUpload}
-          >
-            {t(($) => $['agentDetail.configure.skills.upload.action'])}
-          </Button>
-        </DialogFooter>
+      <DialogContent>
+        <AgentSkillUploadPanel
+          isError={uploadSkillMutation.isError}
+          isPending={uploadSkillMutation.isPending}
+          onUpload={handleUpload}
+        />
       </DialogContent>
     </Dialog>
   )

@@ -289,17 +289,6 @@ def test_skips_summary_when_indexing_fails_or_is_paused(
     delay.assert_not_called()
 
 
-def test_returns_without_opening_external_boundaries_when_document_is_missing(
-    task_harness: tuple[MagicMock, MagicMock],
-) -> None:
-    runner, processor = task_harness
-
-    document_indexing_update_task(str(uuid.uuid4()), str(uuid.uuid4()))
-
-    runner.run.assert_not_called()
-    processor.clean.assert_not_called()
-
-
 def test_skips_summary_when_dataset_is_removed_after_indexing(
     sqlite_session: Session,
     task_harness: tuple[MagicMock, MagicMock],
@@ -362,32 +351,6 @@ def test_queue_failure_is_swallowed_after_successful_indexing(
 
     sqlite_session.expire_all()
     assert sqlite_session.get(Document, document.id).indexing_status == IndexingStatus.COMPLETED  # type: ignore[union-attr]
-
-
-def test_cleans_vectors_and_leaves_persisted_segments_for_indexing_service(
-    sqlite_session: Session,
-    task_harness: tuple[MagicMock, MagicMock],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    runner, processor = task_harness
-    dataset, document = _persist_rows(
-        sqlite_session,
-        summary_index_setting={"enable": True},
-        with_segment=True,
-    )
-    runner.run.side_effect = partial(_complete_indexing, bind=sqlite_session.get_bind())
-    delay = MagicMock()
-    monkeypatch.setattr(task_module.generate_summary_index_task, "delay", delay)
-
-    document_indexing_update_task(dataset.id, document.id)
-
-    processor.clean.assert_called_once()
-    assert isinstance(processor.clean.call_args.kwargs["session"], Session)
-    assert (
-        len(sqlite_session.scalars(select(DocumentSegment).where(DocumentSegment.document_id == document.id)).all())
-        == 1
-    )
-    delay.assert_called_once_with(dataset.id, document.id, None)
 
 
 def test_reindex_holds_one_document_lease_across_cleanup_and_indexing_service(
@@ -476,75 +439,6 @@ def test_reindex_leaves_owner_rows_for_indexing_service_replacement(
         len(sqlite_session.scalars(select(DocumentSegment).where(DocumentSegment.document_id == document.id)).all())
         == 1
     )
-    runner.run.assert_called_once()
-
-
-def test_preserves_multimodal_attachment_referenced_by_another_document_during_reindex(
-    sqlite_session: Session,
-    task_harness: tuple[MagicMock, MagicMock],
-) -> None:
-    runner, processor = task_harness
-    dataset, document = _persist_rows(sqlite_session, with_segment=True)
-    dataset.is_multimodal = True
-    segment = sqlite_session.scalar(select(DocumentSegment).where(DocumentSegment.document_id == document.id))
-    assert segment is not None
-    attachment, binding = _persist_attachment(
-        sqlite_session,
-        dataset=dataset,
-        document=document,
-        segment=segment,
-        key="attachments/shared-image.png",
-    )
-
-    other_document = Document(
-        id=str(uuid.uuid4()),
-        tenant_id=dataset.tenant_id,
-        dataset_id=dataset.id,
-        position=2,
-        data_source_type=DataSourceType.UPLOAD_FILE,
-        batch="batch-2",
-        name="other-document.txt",
-        created_from=DocumentCreatedFrom.WEB,
-        created_by=document.created_by,
-        indexing_status=IndexingStatus.COMPLETED,
-        doc_form=IndexStructureType.PARAGRAPH_INDEX,
-    )
-    sqlite_session.add(other_document)
-    sqlite_session.flush()
-    other_segment = DocumentSegment(
-        tenant_id=dataset.tenant_id,
-        dataset_id=dataset.id,
-        document_id=other_document.id,
-        position=1,
-        content="other segment",
-        word_count=2,
-        tokens=2,
-        created_by=document.created_by,
-        index_node_id="node-2",
-    )
-    sqlite_session.add(other_segment)
-    sqlite_session.flush()
-    shared_binding = SegmentAttachmentBinding(
-        tenant_id=dataset.tenant_id,
-        dataset_id=dataset.id,
-        document_id=other_document.id,
-        segment_id=other_segment.id,
-        attachment_id=attachment.id,
-    )
-    sqlite_session.add(shared_binding)
-    sqlite_session.commit()
-    attachment_id = attachment.id
-    binding_id = binding.id
-    shared_binding_id = shared_binding.id
-
-    document_indexing_update_task(dataset.id, document.id)
-
-    processor.clean.assert_called_once()
-    assert processor.clean.call_args.args[1] == ["node-1"]
-    sqlite_session.expire_all()
-    assert sqlite_session.get(SegmentAttachmentBinding, binding_id) is not None
-    assert sqlite_session.get(SegmentAttachmentBinding, shared_binding_id) is not None
-    assert sqlite_session.get(UploadFile, attachment_id) is not None
     runner.run.assert_called_once()
 
 

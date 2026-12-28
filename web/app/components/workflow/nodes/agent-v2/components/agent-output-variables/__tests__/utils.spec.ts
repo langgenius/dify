@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { OutputDraft } from '../utils'
 import { describe, expect, it } from 'vite-plus/test'
 import { createOutputFromDraft, getDefaultValueErrorKey } from '../utils'

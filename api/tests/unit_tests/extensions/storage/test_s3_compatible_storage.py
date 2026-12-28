@@ -90,13 +90,12 @@ def test_load_once_missing_key_raises_file_not_found(storage: tuple[S3Compatible
         s.load_once("missing.txt")
 
 
-def test_load_once_reraises_other_client_errors(storage: tuple[S3CompatibleStorage, FakeS3Client]) -> None:
+def test_load_once_translates_other_client_errors_to_os_error(storage: tuple[S3CompatibleStorage, FakeS3Client]) -> None:
     s, client = storage
-    error = ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
-    client.get_object_error = error
-    with pytest.raises(ClientError) as exc_info:
+    client.get_object_error = ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+    with pytest.raises(OSError, match="S3 read failed") as exc_info:
         s.load_once("secret.txt")
-    assert exc_info.value is error
+    assert not isinstance(exc_info.value, FileNotFoundError)
 
 
 def test_load_stream_yields_object_content(storage: tuple[S3CompatibleStorage, FakeS3Client]) -> None:
