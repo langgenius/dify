@@ -244,21 +244,22 @@ class TriggerWebhookNode(Node[WebhookData]):
         Preconditions: ``file`` is a parsed webhook file entry; its fields were validated once by
         :func:`parse_webhook_file`, so they are consumed directly without re-validation.
         Postconditions: returns the file variable when the entry can be resolved into a stored file,
-        and ``None`` otherwise. ``file`` is annotated in place with the transfer-method-specific id.
+        and ``None`` otherwise. ``file`` is annotated in place with the transfer-method-specific id
+        when the transfer method is valid.
         """
         file_id = resolve_file_record_id(_webhook_file_record_id(file))
         transfer_method_value = file.get("transfer_method")
         if transfer_method_value:
-            transfer_method = FileTransferMethod.value_of(transfer_method_value)
-            match transfer_method:
-                case FileTransferMethod.LOCAL_FILE | FileTransferMethod.REMOTE_URL:
-                    file["upload_file_id"] = file_id
-                case FileTransferMethod.TOOL_FILE:
-                    file["tool_file_id"] = file_id
-                case FileTransferMethod.DATASOURCE_FILE:
-                    file["datasource_file_id"] = file_id
-
             try:
+                transfer_method = FileTransferMethod.value_of(transfer_method_value)
+                match transfer_method:
+                    case FileTransferMethod.LOCAL_FILE | FileTransferMethod.REMOTE_URL:
+                        file["upload_file_id"] = file_id
+                    case FileTransferMethod.TOOL_FILE:
+                        file["tool_file_id"] = file_id
+                    case FileTransferMethod.DATASOURCE_FILE:
+                        file["datasource_file_id"] = file_id
+
                 file_obj = self._file_reference_factory.build_from_mapping(mapping=file)
                 return FileVariable(name=param_name, value=file_obj, selector=[self.id, param_name])
             except ValueError:
