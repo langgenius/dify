@@ -25,7 +25,7 @@ describe('SearchInput', () => {
         </form>,
       )
       expect(
-        new FormData(screen.getByTestId('search-form') as HTMLFormElement).get('provider-query'),
+        new FormData(screen.getByTestId<HTMLFormElement>('search-form')).get('provider-query'),
       ).toBe('tools')
     })
 

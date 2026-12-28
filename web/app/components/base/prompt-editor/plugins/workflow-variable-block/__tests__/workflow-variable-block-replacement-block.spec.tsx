@@ -1,4 +1,4 @@
-import type { WorkflowNodesMap } from '../node'
+import type { WorkflowNodesMap } from '../../../types'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { act, waitFor } from '@testing-library/react'
 import { $getRoot, $nodesOfType } from 'lexical'

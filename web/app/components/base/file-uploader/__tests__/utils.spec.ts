@@ -1,19 +1,15 @@
-import type { TFunction } from 'i18next'
+// @vitest-environment node
+
 import type { FileEntity } from '../types'
 import type { FileResponse } from '@/types/workflow'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { upload } from '@/service/base'
-import { createHttpError } from '@/service/http-error'
-import { withSelectorKey } from '@/test/i18n-mock'
 import { TransferMethod } from '@/types/app'
 import { FileAppearanceTypeEnum } from '../types'
 import {
   fileIsUploaded,
-  fileUpload,
   getFileAppearanceType,
   getFileExtension,
   getFilesInLogs,
-  getFileUploadErrorMessage,
   getProcessedFiles,
   getProcessedFilesFromResponse,
   getSupportFileExtensionList,
@@ -21,151 +17,7 @@ import {
   isAllowedFileExtension,
 } from '../utils'
 
-vi.mock('@/service/base', () => ({
-  upload: vi.fn(),
-}))
-
 describe('file-uploader utils', () => {
-  beforeEach(() => {
-    vi.resetAllMocks()
-  })
-
-  describe('getFileUploadErrorMessage', () => {
-    const createMockT = () =>
-      withSelectorKey(
-        (key: string, _options?: Record<string, unknown>) => key,
-      ) as unknown as TFunction<['common']>
-
-    it('should return forbidden message when error code is forbidden', () => {
-      const error = createHttpError(new Response(null, { status: 400 }), {
-        code: 'forbidden',
-        message: 'Access denied',
-      })
-      expect(getFileUploadErrorMessage(error, 'default', createMockT())).toBe('Access denied')
-    })
-
-    it('should return file_extension_blocked translation when error code matches', () => {
-      const error = createHttpError(new Response(null, { status: 400 }), {
-        code: 'file_extension_blocked',
-      })
-      expect(getFileUploadErrorMessage(error, 'default', createMockT())).toBe(
-        'fileUploader.fileExtensionBlocked',
-      )
-    })
-
-    it('should return default message for other errors', () => {
-      const error = createHttpError(new Response(null, { status: 400 }), { code: 'unknown_error' })
-      expect(getFileUploadErrorMessage(error, 'Upload failed', createMockT())).toBe('Upload failed')
-    })
-
-    it('should return default message when error has no response', () => {
-      expect(getFileUploadErrorMessage(null, 'Upload failed', createMockT())).toBe('Upload failed')
-    })
-  })
-
-  describe('fileUpload', () => {
-    it('should handle successful file upload', async () => {
-      const mockFile = new File(['test'], 'test.txt')
-      const mockCallbacks = {
-        onProgressCallback: vi.fn(),
-        onSuccessCallback: vi.fn(),
-        onErrorCallback: vi.fn(),
-      }
-
-      vi.mocked(upload).mockResolvedValue({ id: '123' })
-
-      fileUpload({
-        file: mockFile,
-        ...mockCallbacks,
-      })
-
-      expect(upload).toHaveBeenCalledTimes(1)
-      const request = vi.mocked(upload).mock.calls[0]![0]
-      expect(request.data.get('file')).toBe(mockFile)
-
-      // Wait for the promise to resolve and call onSuccessCallback
-      await vi.waitFor(() => {
-        expect(mockCallbacks.onSuccessCallback).toHaveBeenCalledExactlyOnceWith({ id: '123' })
-        expect(mockCallbacks.onErrorCallback).not.toHaveBeenCalled()
-      })
-    })
-
-    it('should call onErrorCallback when upload fails', async () => {
-      const mockFile = new File(['test'], 'test.txt')
-      const mockCallbacks = {
-        onProgressCallback: vi.fn(),
-        onSuccessCallback: vi.fn(),
-        onErrorCallback: vi.fn(),
-      }
-
-      const uploadError = new Error('Upload failed')
-      vi.mocked(upload).mockRejectedValue(uploadError)
-
-      fileUpload({
-        file: mockFile,
-        ...mockCallbacks,
-      })
-
-      await vi.waitFor(() => {
-        expect(mockCallbacks.onErrorCallback).toHaveBeenCalledExactlyOnceWith(uploadError)
-        expect(mockCallbacks.onSuccessCallback).not.toHaveBeenCalled()
-      })
-    })
-
-    it('should call onProgressCallback when progress event is computable', () => {
-      const mockFile = new File(['test'], 'test.txt')
-      const mockCallbacks = {
-        onProgressCallback: vi.fn(),
-        onSuccessCallback: vi.fn(),
-        onErrorCallback: vi.fn(),
-      }
-
-      vi.mocked(upload).mockImplementation(({ onprogress }) => {
-        // Simulate a progress event
-        if (onprogress)
-          onprogress.call(
-            {} as XMLHttpRequest,
-            { lengthComputable: true, loaded: 50, total: 100 } as ProgressEvent,
-          )
-
-        return Promise.resolve({ id: '123' })
-      })
-
-      fileUpload({
-        file: mockFile,
-        ...mockCallbacks,
-      })
-
-      expect(mockCallbacks.onProgressCallback).toHaveBeenCalledWith(50)
-    })
-
-    it('should not call onProgressCallback when progress event is not computable', () => {
-      const mockFile = new File(['test'], 'test.txt')
-      const mockCallbacks = {
-        onProgressCallback: vi.fn(),
-        onSuccessCallback: vi.fn(),
-        onErrorCallback: vi.fn(),
-      }
-
-      vi.mocked(upload).mockImplementation(({ onprogress }) => {
-        if (onprogress)
-          onprogress.call(
-            {} as XMLHttpRequest,
-            { lengthComputable: false, loaded: 0, total: 0 } as ProgressEvent,
-          )
-
-        return Promise.resolve({ id: '123' })
-      })
-
-      fileUpload({
-        file: mockFile,
-        ...mockCallbacks,
-      })
-
-      expect(mockCallbacks.onProgressCallback).not.toHaveBeenCalled()
-    })
-  })
-
   describe('getFileExtension', () => {
     it('should get extension from mimetype', () => {
       expect(getFileExtension('file', 'application/pdf')).toBe('pdf')

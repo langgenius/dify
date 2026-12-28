@@ -18,6 +18,7 @@ from controllers.console.wraps import (
     RBACPermission,
     model_validate,
 )
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.workflow_run_fields import (
@@ -104,6 +105,7 @@ def _triggered_from(value: str | None) -> WorkflowRunTriggeredFrom:
 class HumanInputPauseTypeResponse(ResponseModel):
     type: Literal["human_input"]
     form_id: str
+    form_version: Literal["1", "2"] = "1"
     backstage_input_url: str | None = None
 
 
@@ -287,7 +289,8 @@ class WorkflowRunDetailApi(Resource):
         """
         Get workflow run detail
         """
-        workflow_run = application_services().workflow_runs.get_workflow_run(
+        services = application_services()
+        workflow_run = services.workflow_runs.get_workflow_run(
             request_context,
             app_id=app_model.id,
             run_id=str(run_id),
@@ -295,7 +298,18 @@ class WorkflowRunDetailApi(Resource):
         if workflow_run is None:
             raise NotFoundError("Workflow run not found")
 
-        return dump_response(WorkflowRunDetailResponse, workflow_run_response_source(workflow_run, session=session))
+        result = dump_response(WorkflowRunDetailResponse, workflow_run_response_source(workflow_run, session=session))
+        # Only the account that ran the workflow may refresh its own stored previews.
+        if (
+            workflow_run.created_by_role == CreatorUserRole.ACCOUNT
+            and workflow_run.created_by == request_context.account_id
+        ):
+            services.tool_file_downloads.refresh_video_previews(
+                outputs=result["outputs"],
+                tenant_id=request_context.active_workspace_id,
+                user_id=request_context.account_id,
+            )
+        return result
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-runs/<uuid:run_id>/node-executions")
@@ -408,6 +422,7 @@ class ConsoleWorkflowPauseDetailsApi(Resource):
                             "pause_type": {
                                 "type": "human_input",
                                 "form_id": node.form_id,
+                                "form_version": node.form_version,
                                 "backstage_input_url": _build_backstage_input_url(node.form_token),
                             },
                         }

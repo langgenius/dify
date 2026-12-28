@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { getTranslationSourceKey } from '@dify/tooling/i18n-plurals'
+import { findMissingKeys, getTranslationSourceKey } from '@dify/tooling/i18n-plurals'
 import data from '../i18n/languages.ts'
 import { findValueIssues, formatValueIssue } from './check-i18n-values.ts'
 
@@ -256,7 +256,7 @@ async function main() {
     const sourceKeys = new Set(targetKeys)
     const comparison = languagesToProcess.reduce((result, language, index) => {
       const keys = languagesKeys[index]
-      const missing = targetKeys.filter((key) => !keys.includes(key))
+      const missing = findMissingKeys(targetKeys, new Set(keys), language)
       const extra = keys.filter((key) => !getTranslationSourceKey(sourceKeys, key, language))
       result[language] = missing.length - extra.length
       return result
@@ -268,7 +268,7 @@ async function main() {
     for (let index = 0; index < languagesToProcess.length; index++) {
       const language = languagesToProcess[index]
       const languageKeys = languagesKeys[index]
-      const missingKeys = targetKeys.filter((key) => !languageKeys.includes(key))
+      const missingKeys = findMissingKeys(targetKeys, new Set(languageKeys), language)
       const extraKeys = languageKeys.filter(
         (key) => !getTranslationSourceKey(sourceKeys, key, language),
       )

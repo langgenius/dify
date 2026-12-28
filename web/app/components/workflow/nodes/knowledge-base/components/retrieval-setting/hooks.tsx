@@ -1,7 +1,11 @@
 import type { HybridSearchModeOption, Option } from './type'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { HybridSearchModeEnum, IndexMethodEnum, RetrievalSearchMethodEnum } from '../../types'
+import {
+  RerankingModeEnum as HybridSearchModeEnum,
+  IndexingType as IndexMethodEnum,
+} from '@/models/datasets'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 
 export const useRetrievalSetting = (indexMethod?: IndexMethodEnum) => {
   const { t } = useTranslation(['common', 'dataset', 'modelProvider'])

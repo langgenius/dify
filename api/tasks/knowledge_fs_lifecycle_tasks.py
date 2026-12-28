@@ -10,13 +10,12 @@ from celery import shared_task
 
 from configs import dify_config
 from core.db.session_factory import session_factory
+from extensions.ext_application_services import application_services
 from libs.datetime_utils import naive_utc_now
 from services.knowledge_fs.lifecycle_readiness import get_configured_knowledge_fs_lifecycle_worker_readiness
 from services.knowledge_fs.lifecycle_saga import KnowledgeFSLifecycleSagaRunner
 from services.knowledge_fs.orphan_reconciler import KnowledgeFSOrphanReconciler
 from services.knowledge_fs.remote_registry import get_knowledge_fs_lifecycle_remote
-from services.knowledge_fs.runtime import get_knowledge_fs_runtime
-from services.knowledge_fs.staged_upload_service import KnowledgeFSStagedUploadService
 
 
 class KnowledgeFSLifecycleWorkerResult(TypedDict):
@@ -62,9 +61,7 @@ def cleanup_knowledge_fs_staged_uploads() -> int:
     readiness = get_configured_knowledge_fs_lifecycle_worker_readiness()
     if not readiness.ready:
         return 0
-    session_maker = session_factory.get_session_maker()
-    runtime = get_knowledge_fs_runtime(session_maker)
-    return KnowledgeFSStagedUploadService(session_maker, facade=runtime.facade).cleanup_expired(
+    return application_services().knowledge_fs.uploads.expire_staged_uploads(
         limit=dify_config.KNOWLEDGE_FS_LIFECYCLE_BATCH_SIZE
     )
 
