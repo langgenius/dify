@@ -1,5 +1,3 @@
-'use client'
-
 import type { NetworkAccessGroupResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { RefObject } from 'react'
@@ -77,7 +75,6 @@ export function DeletePolicyDialog({ dialog, groups, fallbackFocus }: DeletePoli
         const isBound = group.used_by_count > 0
         return (
           <AlertDialogContent
-            backdropProps={{ forceRender: true }}
             className="w-120"
             finalFocus={() => {
               // The list can still contain the deleted row when the dialog restores focus.

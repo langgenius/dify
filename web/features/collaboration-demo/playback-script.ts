@@ -1,9 +1,11 @@
 import type { DemoNodeId } from './demo-graph'
 import type { DemoUserId } from './demo-users'
+import type { Waypoint } from '@/app/components/base/timeline/path'
+import { easeInOut, pathAt } from '@/app/components/base/timeline/path'
 
 type Point = { x: number; y: number }
 export type CursorAnchor = Point | 'reply'
-type Waypoint = readonly [seconds: number, anchor: CursorAnchor]
+type CursorWaypoint = Waypoint<CursorAnchor>
 
 export const demoCommentPosition: Point = { x: 1280, y: 300 }
 
@@ -23,7 +25,7 @@ export const demoDuration = 19.5
 
 const markerPlacedAt = 1
 
-const alexPath: Waypoint[] = [
+const alexPath: CursorWaypoint[] = [
   [0, { x: 1100, y: 600 }],
   [1, demoCommentPosition],
   [4.6, demoCommentPosition],
@@ -34,7 +36,7 @@ const alexPath: Waypoint[] = [
   [18.6, { x: 860, y: 620 }],
 ]
 
-const samPath: Waypoint[] = [
+const samPath: CursorWaypoint[] = [
   [0, { x: 1180, y: 110 }],
   [4.8, { x: 1180, y: 110 }],
   [5.6, { x: 470, y: 300 }],
@@ -51,25 +53,12 @@ const presence: { node: DemoNodeId; from: number; to: number }[] = [
   { node: 'generateReply', from: 8.2, to: 9.8 },
 ]
 
-const easeInOut = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2)
-
-const cursorPaths: Record<DemoUserId, Waypoint[]> = { alex: alexPath, sam: samPath }
+const cursorPaths: Record<DemoUserId, CursorWaypoint[]> = { alex: alexPath, sam: samPath }
 
 /** Where a collaborator's cursor is between two anchors; reduced motion jumps to the next one. */
 export function cursorAt(user: DemoUserId, seconds: number, reducedMotion: boolean) {
-  const path = cursorPaths[user]
-  const next = path.findIndex(([at]) => at > seconds)
-  if (next <= 0) {
-    const [, anchor] = path[next === 0 ? 0 : path.length - 1]!
-    return { from: anchor, to: anchor, progress: 1 }
-  }
-  const [t0, from] = path[next - 1]!
-  const [t1, to] = path[next]!
-  return {
-    from,
-    to,
-    progress: reducedMotion ? 1 : easeInOut((seconds - t0) / (t1 - t0)),
-  }
+  const at = pathAt(cursorPaths[user], seconds, easeInOut)
+  return reducedMotion ? { ...at, progress: 1 } : at
 }
 
 type DemoMessageId = (typeof demoMessages)[number]['id']

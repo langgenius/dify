@@ -1,9 +1,9 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import copy from 'copy-to-clipboard'
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -19,26 +19,19 @@ function KeyValueItem({
   labelWidthClassName = 'w-10',
   value,
   maskedValue,
-  valueMaxWidthClassName = 'max-w-[162px]',
+  valueMaxWidthClassName = 'max-w-40.5',
 }: Props) {
   const { t } = useTranslation(['common'])
   const [isCopied, setIsCopied] = useState(false)
+  const copyResetTimeout = useTimeout()
   const labelId = useId()
-  const handleCopy = useCallback(() => {
+  const handleCopy = () => {
     copy(value)
     setIsCopied(true)
-  }, [value])
-
-  useEffect(() => {
-    if (isCopied) {
-      const timer = setTimeout(() => {
-        setIsCopied(false)
-      }, 2000)
-      return () => {
-        clearTimeout(timer)
-      }
-    }
-  }, [isCopied])
+    copyResetTimeout.start(2000, () => {
+      setIsCopied(false)
+    })
+  }
 
   const copiedLabel = t(($) => $['operation.copied'], { ns: 'common' })
   const copyLabel = t(($) => $['operation.copy'], { ns: 'common' })

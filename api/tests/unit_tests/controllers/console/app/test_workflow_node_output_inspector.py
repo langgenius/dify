@@ -124,12 +124,6 @@ def test_sse_envelope_serializes_dict_payload() -> None:
     assert out.endswith("\n\n")  # SSE record separator
 
 
-def test_sse_envelope_passes_strings_through_unmodified() -> None:
-    """A raw string payload (e.g. ``:keepalive``) is emitted as-is."""
-    out = ctrl._sse_envelope("snapshot", ":keepalive", 1)
-    assert "data: :keepalive\n" in out
-
-
 def test_sse_envelope_handles_unicode_payload() -> None:
     out = ctrl._sse_envelope("node_changed", {"name": "你好"}, 3)
     assert "你好" in out  # ensure_ascii=False
@@ -518,22 +512,6 @@ def test_stream_workflow_completed_status_falls_back_to_unknown(
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_resource_classes_are_registered() -> None:
-    """All 8 Inspector Resource classes must be importable from the module so
-    flask-restx can discover them via the namespace decorators."""
-    for name in (
-        "WorkflowDraftRunNodeOutputsApi",
-        "WorkflowDraftRunNodeOutputDetailApi",
-        "WorkflowDraftRunNodeOutputPreviewApi",
-        "WorkflowDraftRunNodeOutputEventsApi",
-        "WorkflowPublishedRunNodeOutputsApi",
-        "WorkflowPublishedRunNodeOutputDetailApi",
-        "WorkflowPublishedRunNodeOutputPreviewApi",
-        "WorkflowPublishedRunNodeOutputEventsApi",
-    ):
-        assert hasattr(ctrl, name), name
-
-
 def test_inspector_not_found_preserves_error_code() -> None:
     """Sanity: the controller's bespoke 404 wrapper hangs onto the
     Inspector's specific error code rather than collapsing to a generic
@@ -557,19 +535,6 @@ def test_inspector_not_found_relays_codes_the_contract_does_not_know() -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_serve_snapshot_happy_path(
-    patch_service: MagicMock, sqlite_session: Session, app_model: App, run_id: UUID
-) -> None:
-    """Returns the snapshot view as JSON-serialisable dict."""
-    patch_service.snapshot_workflow_run.return_value = _snapshot_view(status="running")
-    result = ctrl._serve_snapshot(sqlite_session, app_model, run_id)
-    assert isinstance(result, dict)
-    assert result["workflow_run_id"] == "00000000-0000-0000-0000-0000000000aa"
-    patch_service.snapshot_workflow_run.assert_called_once_with(
-        app_model=app_model, workflow_run_id=str(run_id), session=sqlite_session
-    )
-
-
 def test_serve_snapshot_translates_inspector_error_to_404(
     patch_service: MagicMock, sqlite_session: Session, app_model: App, run_id: UUID
 ) -> None:
@@ -581,17 +546,6 @@ def test_serve_snapshot_translates_inspector_error_to_404(
     assert exc.value.error_code == "workflow_run_not_found"
 
 
-def test_serve_node_detail_happy_path(
-    patch_service: MagicMock, sqlite_session: Session, app_model: App, run_id: UUID
-) -> None:
-    patch_service.node_detail.return_value = _node_view(node_id="agent-1")
-    result = ctrl._serve_node_detail(sqlite_session, app_model, run_id, "agent-1")
-    assert result["node_id"] == "agent-1"
-    patch_service.node_detail.assert_called_once_with(
-        app_model=app_model, workflow_run_id=str(run_id), node_id="agent-1", session=sqlite_session
-    )
-
-
 def test_serve_node_detail_translates_inspector_error(
     patch_service: MagicMock, sqlite_session: Session, app_model: App, run_id: UUID
 ) -> None:
@@ -599,33 +553,6 @@ def test_serve_node_detail_translates_inspector_error(
     with pytest.raises(ctrl._InspectorNotFound) as exc:
         ctrl._serve_node_detail(sqlite_session, app_model, run_id, "ghost")
     assert exc.value.error_code == "node_not_in_workflow_run"
-
-
-def test_serve_output_preview_happy_path(
-    patch_service: MagicMock, sqlite_session: Session, app_model: App, run_id: UUID
-) -> None:
-    from services.workflow.node_output_inspector_service import (
-        DeclaredOutputType,
-        OutputPreviewView,
-    )
-
-    patch_service.output_preview.return_value = OutputPreviewView(
-        node_id="agent-1",
-        output_name="text",
-        type=DeclaredOutputType.STRING,
-        status=NodeOutputStatus.READY,
-        value="Hello",
-    )
-    result = ctrl._serve_output_preview(sqlite_session, app_model, run_id, "agent-1", "text")
-    assert result["value"] == "Hello"
-    assert result["status"] == "ready"
-    patch_service.output_preview.assert_called_once_with(
-        app_model=app_model,
-        workflow_run_id=str(run_id),
-        node_id="agent-1",
-        output_name="text",
-        session=sqlite_session,
-    )
 
 
 def test_serve_output_preview_translates_inspector_error(

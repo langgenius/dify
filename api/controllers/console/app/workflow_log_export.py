@@ -5,12 +5,11 @@ from http import HTTPStatus
 from typing import Literal
 from uuid import UUID
 
-from flask import Response, request
+from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_serializer
 
 from controllers.common.errors import ForbiddenError, InvalidArgumentError, PaidPlanRequiredError
-from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import (
     query_params_from_model,
@@ -30,11 +29,10 @@ from controllers.console.app.error import (
 from controllers.console.app.log_export_response import (
     LogExportFileQuery,
     log_export_file_admission,
-    log_export_file_response,
     log_export_status_email_preference,
     update_log_export_email_preference,
 )
-from controllers.console.app.workflow_app_log import _get_workflow_log_scope, _WorkflowLogValidationError
+from controllers.console.app.workflow_app_log import WorkflowLogValidationError, get_workflow_log_scope
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, is_cloud_edition_billing_paid_plan, model_validate
 from enums.account import TenantAccountRole
@@ -43,6 +41,7 @@ from fields.base import ResponseModel
 from fields.log_export_fields import (
     MAX_LOG_EXPORT_IDENTITY_LABELS,
     MAX_LOG_FILTER_IDS,
+    LogExportDownloadUrlResponse,
     LogExportEmailNotificationPayload,
     LogExportEmailNotificationResponse,
     LogExportEstimatedRows,
@@ -161,7 +160,7 @@ def _resolve_log_export_scope(
         role if role is not None else current_account_with_tenant().account.role
     ):
         raise ForbiddenError()
-    scope = _get_workflow_log_scope(request_context, app_id)
+    scope = get_workflow_log_scope(request_context, app_id)
     if FeatureService.requires_paid_plan_for_log_export() and not is_cloud_edition_billing_paid_plan(scope.tenant_id):
         raise PaidPlanRequiredError()
     return scope
@@ -175,14 +174,14 @@ register_response_schema_models(
     WorkflowLogExportStatusResponse,
     WorkflowLogExportLatestResponse,
     LogExportEmailNotificationResponse,
-    BinaryFileResponse,
+    LogExportDownloadUrlResponse,
 )
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-log-exports/preview")
 class WorkflowLogExportPreviewApi(Resource):
     @error_responses(
-        AppNotFoundError, ForbiddenError, PaidPlanRequiredError, InvalidArgumentError, _WorkflowLogValidationError
+        AppNotFoundError, ForbiddenError, PaidPlanRequiredError, InvalidArgumentError, WorkflowLogValidationError
     )
     @console_ns.doc("preview_workflow_log_export")
     @console_ns.doc(description="Count CSV rows for published Workflow runs matching the Logs filters")
@@ -197,7 +196,7 @@ class WorkflowLogExportPreviewApi(Resource):
                 WorkflowLogExportPreviewQuery, list_fields=("end_user_ids", "account_ids")
             )
         except ValidationError as exc:
-            raise _WorkflowLogValidationError(
+            raise WorkflowLogValidationError(
                 exc.json(include_url=False, include_input=False, include_context=False)
             ) from None
         row_count = application_services().workflow_app_logs.count_log_export_rows(
@@ -214,7 +213,7 @@ class WorkflowLogExportApi(Resource):
         PaidPlanRequiredError,
         InvalidArgumentError,
         LogExportLimitReachedHTTPError,
-        _WorkflowLogValidationError,
+        WorkflowLogValidationError,
     )
     @console_ns.doc("create_workflow_log_export")
     @console_ns.doc(description="Create a pending CSV export task for published runs in a Workflow app")
@@ -230,7 +229,7 @@ class WorkflowLogExportApi(Resource):
         try:
             payload = WorkflowLogExportCreatePayload.model_validate(request.get_json(silent=True))
         except ValidationError as exc:
-            raise _WorkflowLogValidationError(
+            raise WorkflowLogValidationError(
                 exc.json(include_url=False, include_input=False, include_context=False)
             ) from None
         try:
@@ -362,37 +361,36 @@ class WorkflowLogExportCancelApi(Resource):
         return dump_response(WorkflowLogExportStatusResponse, task), HTTPStatus.OK, {"Cache-Control": "no-store"}
 
 
-@console_ns.route("/apps/<uuid:app_id>/workflow-log-exports/<uuid:task_id>/file")
-class WorkflowLogExportFileApi(Resource):
+@console_ns.route("/apps/<uuid:app_id>/workflow-log-exports/<uuid:task_id>/download-url")
+class WorkflowLogExportDownloadUrlApi(Resource):
     @error_responses(
         AppNotFoundError,
         WorkflowLogExportTaskNotFoundHTTPError,
         WorkflowLogExportTaskNotReadyHTTPError,
         WorkflowLogExportFileNotFoundHTTPError,
         ForbiddenError,
+        InvalidArgumentError,
         PaidPlanRequiredError,
     )
-    @console_ns.doc("download_workflow_log_export")
-    @console_ns.doc(description="Download a completed Workflow CSV from object storage or the Console API")
+    @console_ns.doc("issue_workflow_log_export_download_url")
+    @console_ns.doc(description="Issue a short-lived download URL for a completed Workflow log CSV export")
     @console_ns.doc(
         params={"app_id": "Application ID", "task_id": "Export task ID", **query_params_from_model(LogExportFileQuery)}
     )
-    @console_ns.produces(["text/csv"])
-    @console_ns.response(HTTPStatus.OK, "CSV attachment", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(
-        HTTPStatus.FOUND,
-        "Redirect to a pre-signed CSV download URL",
-        headers={"Location": {"description": "Pre-signed object storage URL", "type": "string"}},
+        HTTPStatus.OK,
+        "Short-lived CSV download URL",
+        console_ns.models[LogExportDownloadUrlResponse.__name__],
     )
     @log_export_file_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
-    def get(
+    def post(
         self, request_context: RequestContext, role: TenantAccountRole | None, app_id: UUID, task_id: UUID
-    ) -> Response:
-        """Authorize the Workflow app and ready export before opening its CSV."""
+    ) -> tuple[dict[str, object], HTTPStatus, dict[str, str]]:
+        """Authorize the Workflow app and ready export before issuing a short-lived CSV download URL."""
         scope = _resolve_log_export_scope(request_context, app_id, role=role)
         filename = f"workflow-logs-{task_id}.csv"
         try:
-            download = application_services().workflow_log_exports.download_csv(
+            link = application_services().workflow_log_exports.issue_download_url(
                 tenant_id=scope.tenant_id, app_id=scope.app_id, task_id=str(task_id), filename=filename
             )
         except LogExportTaskNotFoundError as exc:
@@ -401,5 +399,4 @@ class WorkflowLogExportFileApi(Resource):
             raise WorkflowLogExportTaskNotReadyHTTPError() from exc
         except LogExportFileNotFoundError as exc:
             raise WorkflowLogExportFileNotFoundHTTPError() from exc
-        # response-contract:ignore signed redirect or streamed CSV attachment
-        return log_export_file_response(download, filename=filename)
+        return dump_response(LogExportDownloadUrlResponse, link), HTTPStatus.OK, {"Cache-Control": "no-store"}

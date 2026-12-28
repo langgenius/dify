@@ -32,12 +32,6 @@ type Rejection = {
   issues: KnowledgeFsUpgradeModelIssueResponse[]
 }
 
-type UpgradeModelsState = {
-  datasetId?: string
-  rejection?: Rejection
-  selections: Selections
-}
-
 export function upgradeModelsFingerprint(models: KnowledgeFsUpgradeModelsPayload) {
   return UPGRADE_MODEL_KEYS.map(
     (key) => `${key}:${models[key].provider}/${models[key].model}`,
@@ -94,36 +88,26 @@ function useUpgradeModel({
 }
 
 export function useUpgradeModels({
-  datasetId,
   recommendations,
 }: {
-  datasetId: string | undefined
   recommendations: KnowledgeFsUpgradeModelRecommendationsResponse | null | undefined
 }) {
-  // Choices are scoped to one dataset so reopening the dialog for another one starts fresh.
-  const [state, setState] = useState<UpgradeModelsState>({ selections: {} })
-  const forDataset = (current: UpgradeModelsState): UpgradeModelsState =>
-    current.datasetId === datasetId ? current : { datasetId, selections: {} }
-  const scoped = forDataset(state)
-  const enabled = Boolean(datasetId && recommendations !== undefined)
+  const [selections, setSelections] = useState<Selections>({})
+  const [rejection, setRejection] = useState<Rejection>()
+  const enabled = recommendations !== undefined
   const setSelection = (key: UpgradeModelKey) => (value: ModelSelectorValue | undefined) =>
-    setState((current) => {
-      const own = forDataset(current)
-      return { ...own, selections: { ...own.selections, [key]: value } }
-    })
+    setSelections((current) => ({ ...current, [key]: value }))
   // Recommendations the backend marks unavailable start empty so the user must choose.
   const values: Record<UpgradeModelKey, ModelSelectorValue | undefined> = {
-    embedding: scoped.selections.embedding ?? recommendedValue(recommendations?.embedding),
-    rerank: scoped.selections.rerank ?? recommendedValue(recommendations?.rerank),
-    reasoning: scoped.selections.reasoning ?? recommendedValue(recommendations?.reasoning),
+    embedding: selections.embedding ?? recommendedValue(recommendations?.embedding),
+    rerank: selections.rerank ?? recommendedValue(recommendations?.rerank),
+    reasoning: selections.reasoning ?? recommendedValue(recommendations?.reasoning),
   }
   const draftPayload = toPayload(values)
   // A rejection only applies while the rejected combination is still selected.
   const activeRejection =
-    scoped.rejection &&
-    draftPayload &&
-    scoped.rejection.fingerprint === upgradeModelsFingerprint(draftPayload)
-      ? scoped.rejection
+    rejection && draftPayload && rejection.fingerprint === upgradeModelsFingerprint(draftPayload)
+      ? rejection
       : undefined
   const field = (key: UpgradeModelKey) => ({
     enabled,
@@ -147,12 +131,7 @@ export function useUpgradeModels({
     reject: (
       models: KnowledgeFsUpgradeModelsPayload,
       issues: KnowledgeFsUpgradeModelIssueResponse[],
-    ) =>
-      setState((current) => ({
-        ...forDataset(current),
-        rejection: { fingerprint: upgradeModelsFingerprint(models), issues },
-      })),
-    reset: () => setState({ selections: {} }),
+    ) => setRejection({ fingerprint: upgradeModelsFingerprint(models), issues }),
   }
 }
 

@@ -30,6 +30,9 @@ export const emojiCatalogOptions = queryOptions({
   queryKey: ['emoji-catalog', catalogUrl],
   staleTime: Infinity,
   gcTime: Infinity,
+  // Offline, fail at once and offer a retry instead of pausing or retrying in the loading state.
+  networkMode: 'always',
+  retry: (failureCount) => navigator.onLine && failureCount < 3,
   queryFn: async ({ signal }) => {
     const [emojis, messages] = await Promise.all([
       fetchJson<Emoji[]>('data', signal),

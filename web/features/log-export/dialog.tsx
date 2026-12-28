@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import type { LastLogExportDetails, LogExportCounts, LogExportPhase } from './types'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
-import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
+import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
   DialogClose,
@@ -20,16 +19,7 @@ import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { describeRequestError } from '@/service/request-error-message'
 import { LogExportProgressBar } from './progress-bar'
 import { useLogExportProgressDisplay } from './use-log-export'
-
-function formatLocalizedDateTime(value: string, locale: string, timezone: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: timezone,
-  }).format(date)
-}
+import { formatLocalizedDateTime } from './utils'
 
 function formatList(items: string[], locale: string) {
   return new Intl.ListFormat(locale, { style: 'short', type: 'conjunction' }).format(items)
@@ -37,7 +27,8 @@ function formatList(items: string[], locale: string) {
 
 function LastLogExport({
   task,
-  fileUrl,
+  onDownload,
+  downloading,
   start,
   end,
   keyword,
@@ -149,19 +140,23 @@ function LastLogExport({
           </p>
         )}
       </div>
-      {status === 'ready' && fileUrl && (
-        <a
-          href={fileUrl}
-          className={cn(buttonVariants({ size: 'small', variant: 'secondary' }), 'shrink-0')}
+      {status === 'ready' && onDownload && (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="shrink-0"
+          loading={downloading}
+          onClick={onDownload}
         >
           <span className="i-ri-download-line size-3.5" aria-hidden />
           {t(($) => $['operation.download'], { ns: 'common' })}
-        </a>
+        </Button>
       )}
       {onViewProgress && (
         <Button
           type="button"
-          size="small"
+          size="sm"
           variant="secondary"
           className="shrink-0"
           onClick={onViewProgress}

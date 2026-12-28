@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { PluginDetail } from '../../types'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -18,7 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useId, useMemo } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
@@ -29,7 +27,7 @@ import { BUILTIN_TOOLS_ARRAY } from '@/app/components/plugins/readme-panel/const
 import { useReadmePanelStore } from '@/app/components/plugins/readme-panel/store'
 import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { selectToolCollections } from '@/app/components/tools/utils/query-select'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -42,7 +40,8 @@ import Icon from '../../card/base/card-icon'
 import Description from '../../card/base/description'
 import OrgInfo from '../../card/base/org-info'
 import Title from '../../card/base/title'
-import useReferenceSetting from '../../plugin-page/use-reference-setting'
+import { usePluginAccess } from '../../plugin-access'
+import { PluginUpgradeBadge } from '../../plugin-page/plugin-upgrade-badge'
 import {
   convertUTCDaySecondsToLocalSeconds,
   timeOfDayToDayjs,
@@ -54,22 +53,13 @@ import { useDetailHeaderState } from './hooks/use-detail-header-state'
 import { usePluginOperations } from './hooks/use-plugin-operations'
 
 type Props = {
-  canDeletePlugin?: boolean
-  canUpdatePlugin?: boolean
   detail: PluginDetail
   isReadmeView?: boolean
   onHide?: () => void
   onUpdate?: (isDelete?: boolean) => void
 }
 
-const DetailHeader = ({
-  canDeletePlugin = true,
-  canUpdatePlugin = true,
-  detail,
-  isReadmeView = false,
-  onHide,
-  onUpdate,
-}: Props) => {
+const DetailHeader = ({ detail, isReadmeView = false, onHide, onUpdate }: Props) => {
   const { t } = useTranslation(['common', 'plugin', 'appLog'])
   const versionMenuLabelId = useId()
   const { formatDate } = useTimestamp()
@@ -83,8 +73,7 @@ const DetailHeader = ({
   const locale = useGetLanguage()
   const currentLocale = useLocale()
   const marketplace = useMarketplace()
-  const detailCategory = detail.declaration?.category ?? PluginCategoryEnum.tool
-  const { referenceSetting } = useReferenceSetting(detailCategory)
+  const { canDelete, canUpdate } = usePluginAccess()
 
   const {
     source,
@@ -110,16 +99,21 @@ const DetailHeader = ({
     isFromMarketplace,
   } = useDetailHeaderState(detail)
 
-  const { handleUpdate, handleUpdatedFromMarketplace, handleDelete, deleting, githubDialog } =
-    usePluginOperations({
-      detail,
-      modalStates,
-      canDeletePlugin,
-      canUpdatePlugin,
-      onUpdate,
-    })
+  const {
+    handleUpdate,
+    handleUpdatedFromMarketplace,
+    handleDelete,
+    deleting,
+    githubDialog,
+    showCheckVersion,
+    requiresUpgrade,
+  } = usePluginOperations({
+    detail,
+    modalStates,
+    onUpdate,
+  })
 
-  const canChangeVersion = canUpdatePlugin && isFromMarketplace && !!marketplace && !isReadmeView
+  const canChangeVersion = canUpdate && isFromMarketplace && !!marketplace && !isReadmeView
   const versionsQuery = useMarketplacePluginVersions(
     plugin_id,
     versionPicker.isShow && canChangeVersion,
@@ -137,31 +131,28 @@ const DetailHeader = ({
       select: selectToolCollections,
     }),
   )
-  const provider = useMemo(() => {
-    return collectionList.find((collection) => collection.name === providerKey)
-  }, [collectionList, providerKey])
+  const provider = collectionList.find((collection) => collection.name === providerKey)
 
   const canViewReadme =
     !!detail.plugin_unique_identifier && !BUILTIN_TOOLS_ARRAY.includes(detail.id)
-  const { auto_upgrade: autoUpgradeInfo } = referenceSetting || {}
   const nextUpdateLabel =
     isAutoUpgradeEnabled && !isReadmeView
       ? t(($) => $['autoUpdate.nextUpdateTime'], {
           ns: 'plugin',
           time: timeOfDayToDayjs(
             convertUTCDaySecondsToLocalSeconds(
-              autoUpgradeInfo?.upgrade_time_of_day || 0,
+              autoUpgradeSettings.data?.auto_upgrade.upgrade_time_of_day || 0,
               timezone!,
             ),
           ).format('hh:mm A'),
         })
       : ''
-  const handleViewReadme = useCallback(() => {
+  const handleViewReadme = () => {
     openReadmePanel({
       detail,
       presentation: 'drawer',
     })
-  }, [detail, openReadmePanel])
+  }
 
   const handleVersionSelect = (item: PluginVersionsResponse['data']['versions'][number]) => {
     const isDowngrade = isEarlierThanVersion(item.version, detail.version)
@@ -192,7 +183,9 @@ const DetailHeader = ({
         isReadmeView && 'border-b-0 bg-transparent p-0',
       )}
     >
-      <GitHubInstallDialog handle={githubDialog} onUpdated={handleUpdatedFromMarketplace} />
+      {githubDialog && (
+        <GitHubInstallDialog handle={githubDialog} onUpdated={handleUpdatedFromMarketplace} />
+      )}
       <div className="flex">
         {/* Plugin Icon */}
         <Icon
@@ -223,7 +216,7 @@ const DetailHeader = ({
                   render={
                     <Button
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       disabled={!canChangeVersion}
                       loading={loadingVersions}
                       className="relative mx-1 h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-xs-medium text-text-tertiary"
@@ -231,7 +224,7 @@ const DetailHeader = ({
                       {hasNewVersion && (
                         <StatusDot
                           status="error"
-                          size="small"
+                          size="sm"
                           className="absolute -inset-e-0.5 -top-0.5"
                         />
                       )}
@@ -303,23 +296,25 @@ const DetailHeader = ({
             )}
 
             {/* Update Button */}
-            {canUpdatePlugin && (hasNewVersion || isFromGitHub) && (
+            {((canUpdate && hasNewVersion) || showCheckVersion) && (
               <Tooltip>
                 <TooltipTrigger
-                  delay={300}
                   render={
                     <Button
                       variant="secondary-accent"
-                      size="small"
+                      size="sm"
                       className="h-5!"
                       onClick={handleTriggerLatestUpdate}
                     >
                       {t(($) => $['detailPanel.operation.update'], { ns: 'plugin' })}
+                      {requiresUpgrade && <PluginUpgradeBadge />}
                     </Button>
                   }
                 />
                 <TooltipContent>
-                  {t(($) => $['detailPanel.operation.updateTooltip'], { ns: 'plugin' })}
+                  {requiresUpgrade
+                    ? t(($) => $['compliance.sandboxUpgradeTooltip'], { ns: 'common' })
+                    : t(($) => $['detailPanel.operation.updateTooltip'], { ns: 'plugin' })}
                 </TooltipContent>
               </Tooltip>
             )}
@@ -349,10 +344,13 @@ const DetailHeader = ({
               onViewReadme={canViewReadme ? handleViewReadme : undefined}
               marketplacePlugin={{ org: author, name }}
               repo={meta?.repo}
-              showCheckVersion={canUpdatePlugin}
-              showRemove={canDeletePlugin}
+              triggerSize="lg"
+              showCheckVersion={showCheckVersion}
+              requiresUpgrade={requiresUpgrade}
+              showRemove={canDelete}
             />
             <IconButton
+              size="lg"
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
               onClick={onHide}
             >
