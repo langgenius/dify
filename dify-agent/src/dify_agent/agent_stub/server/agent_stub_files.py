@@ -29,6 +29,7 @@ from dify_agent.agent_stub.protocol.agent_stub import (
     AgentStubFileUploadResponse,
 )
 from dify_agent.agent_stub.server.tokens.agent_stub import AgentStubPrincipal
+from dify_agent.layers.agent_files import file_authority_fields
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 
 
@@ -150,6 +151,7 @@ class DifyApiAgentStubFileRequestHandler:
             "mimetype": request.mimetype,
             "conversation_id": execution_context.conversation_id,
             "max_size": self.max_upload_size_bytes,
+            **file_authority_fields(execution_context),
         }
         data = await self._post_inner_api("/inner/api/agent/files/upload-request", payload)
         upload_uri = data.get("upload_uri")
@@ -187,6 +189,7 @@ class DifyApiAgentStubFileRequestHandler:
             "user_from": execution_context.user_from,
             "invoke_from": execution_context.invoke_from,
             "file": file_mapping.model_dump(mode="json", exclude_none=True),
+            **file_authority_fields(execution_context),
         }
         payload["for_frontend"] = request.for_frontend
         data = await self._post_inner_api("/inner/api/agent/files/download-request", payload)

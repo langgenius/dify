@@ -10,7 +10,6 @@ serialized workflow storage blobs without decrypting and re-encrypting secrets.
 from collections.abc import Callable
 from datetime import datetime
 
-from models import Account
 from models.workflow import Workflow, WorkflowType
 
 UpdatedAtFactory = Callable[[], datetime]
@@ -22,7 +21,7 @@ def apply_published_workflow_snapshot_to_draft(
     app_id: str,
     source_workflow: Workflow,
     draft_workflow: Workflow | None,
-    account: Account,
+    account_id: str,
     updated_at_factory: UpdatedAtFactory,
 ) -> tuple[Workflow, bool]:
     """Copy a published workflow snapshot into a draft workflow record.
@@ -34,24 +33,22 @@ def apply_published_workflow_snapshot_to_draft(
     the published source row before the caller commits.
     """
     if not draft_workflow:
-        workflow_type = (
-            source_workflow.type.value if isinstance(source_workflow.type, WorkflowType) else source_workflow.type
-        )
+        workflow_type = WorkflowType(source_workflow.type)
         draft_workflow = Workflow(
             tenant_id=tenant_id,
             app_id=app_id,
             type=workflow_type,
             version=Workflow.VERSION_DRAFT,
             graph=source_workflow.graph,
-            features=source_workflow.serialized_features,
-            created_by=account.id,
+            _features=source_workflow.serialized_features,
+            created_by=account_id,
         )
         draft_workflow.copy_serialized_variable_storage_from(source_workflow)
         return draft_workflow, True
 
     draft_workflow.graph = source_workflow.graph
     draft_workflow.features = source_workflow.serialized_features
-    draft_workflow.updated_by = account.id
+    draft_workflow.updated_by = account_id
     draft_workflow.updated_at = updated_at_factory()
     draft_workflow.copy_serialized_variable_storage_from(source_workflow)
 

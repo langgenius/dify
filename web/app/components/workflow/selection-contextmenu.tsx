@@ -3,15 +3,15 @@ import type { I18nKeysWithPrefix } from '@/types/i18n'
 import {
   ContextMenuContent,
   ContextMenuGroup,
+  ContextMenuGroupLabel,
   ContextMenuItem,
-  ContextMenuLabel,
   ContextMenuSeparator,
 } from '@langgenius/dify-ui/context-menu'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore as useReactFlowStore } from 'reactflow'
+import { useStore as useReactFlowStore, useStoreApi } from 'reactflow'
 import { useCreateSnippetFromSelection } from '@/app/components/snippets/hooks/use-create-snippet-from-selection'
 import { canCreateAndModifySnippets } from '@/app/components/snippets/utils/permission'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -20,8 +20,9 @@ import { useNodesInteractions } from './hooks/use-nodes-interactions'
 import { useNodesSyncDraft } from './hooks/use-nodes-sync-draft'
 import { useNodesReadOnly } from './hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from './hooks/use-workflow-history'
+import { handleWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from './shortcuts/shortcut-kbd'
-import { useStore, useWorkflowStore } from './store'
+import { useStore, useWorkflowStore } from './store/workflow'
 import { BlockEnum } from './types'
 
 const AlignType = {
@@ -108,7 +109,9 @@ const unsupportedSnippetNodeTypes = new Set([
   BlockEnum.End,
   BlockEnum.Start,
   BlockEnum.HumanInput,
+  BlockEnum.HumanInputV2,
   BlockEnum.KnowledgeRetrieval,
+  BlockEnum.KnowledgeRetrievalV2,
 ])
 
 const getAlignableNodes = (nodes: Node[], selectedNodes: Node[]) => {
@@ -193,6 +196,8 @@ const alignNodePosition = (
       if (currentNode.positionAbsolute) currentNode.positionAbsolute.y = bottomY
       break
     }
+    default:
+      break
   }
 }
 
@@ -245,8 +250,10 @@ const distributeNodes = (nodesToAlign: Node[], nodes: Node[], alignType: AlignTy
 }
 
 export function SelectionContextmenu({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'workflow'])
   const { getNodesReadOnly } = useNodesReadOnly()
+  const flowStore = useStoreApi()
+  const deletingRef = useRef(false)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const { handleNodesCopy, handleNodesDelete, handleNodesDuplicate } = useNodesInteractions()
   const isSelectionContextMenu = useStore((s) => s.contextMenuTarget?.type === 'selection')
@@ -274,131 +281,136 @@ export function SelectionContextmenu({ onClose }: { onClose: () => void }) {
     canCreateAndModifySnippets(workspacePermissionKeys) &&
     selectedNodes.every((node) => !unsupportedSnippetNodeTypes.has(node.data.type))
 
-  const handleCopyNodes = useCallback(() => {
+  const handleCopyNodes = () => {
     handleNodesCopy()
     onClose()
-  }, [handleNodesCopy, onClose])
+  }
 
-  const handleDuplicateNodes = useCallback(() => {
+  const handleDuplicateNodes = () => {
     handleNodesDuplicate()
     onClose()
-  }, [handleNodesDuplicate, onClose])
+  }
 
-  const handleDeleteNodes = useCallback(() => {
+  const handleDeleteNodes = () => {
+    deletingRef.current = true
     handleNodesDelete()
     onClose()
-  }, [handleNodesDelete, onClose])
+  }
 
-  const handleAlignNodes = useCallback(
-    (alignType: AlignTypeValue) => {
-      if (getNodesReadOnly() || selectedNodes.length <= 1) {
-        onClose()
-        return
-      }
+  const handleAlignNodes = (alignType: AlignTypeValue) => {
+    if (getNodesReadOnly() || selectedNodes.length <= 1) {
+      onClose()
+      return
+    }
 
-      workflowStore.setState({ nodeAnimation: false })
+    workflowStore.setState({ nodeAnimation: false })
 
-      // Get all current nodes
-      const { nodes, setNodes } = collaborativeWorkflow.getState()
+    // Get all current nodes
+    const { nodes, setNodes } = collaborativeWorkflow.getState()
 
-      // Get all selected nodes
-      const selectedNodeIds = selectedNodes.map((node) => node.id)
+    // Get all selected nodes
+    const selectedNodeIds = selectedNodes.map((node) => node.id)
 
-      // Find container nodes and their children
-      // Container nodes (like Iteration and Loop) have child nodes that should not be aligned independently
-      // when the container is selected. This prevents child nodes from being moved outside their containers.
-      const childNodeIds = new Set<string>()
+    // Find container nodes and their children
+    // Container nodes (like Iteration and Loop) have child nodes that should not be aligned independently
+    // when the container is selected. This prevents child nodes from being moved outside their containers.
+    const childNodeIds = new Set<string>()
 
-      nodes.forEach((node) => {
-        // Check if this is a container node (Iteration or Loop)
-        if (node.data._children && node.data._children.length > 0) {
-          // If container node is selected, add its children to the exclusion set
-          if (selectedNodeIds.includes(node.id)) {
-            // Add all its children to the childNodeIds set
-            node.data._children.forEach((child: { nodeId: string; nodeType: string }) => {
-              childNodeIds.add(child.nodeId)
-            })
-          }
-        }
-      })
-
-      // Filter out child nodes from the alignment operation
-      // Only align nodes that are selected AND are not children of container nodes
-      // This ensures container nodes can be aligned while their children stay in the same relative position
-      const nodesToAlign = getAlignableNodes(nodes, selectedNodes)
-
-      if (nodesToAlign.length <= 1) {
-        onClose()
-        return
-      }
-
-      const bounds = getAlignBounds(nodesToAlign)
-      if (!bounds) {
-        onClose()
-        return
-      }
-
-      if (
-        alignType === AlignType.DistributeHorizontal ||
-        alignType === AlignType.DistributeVertical
-      ) {
-        const distributedNodes = distributeNodes(nodesToAlign, nodes, alignType)
-        if (distributedNodes) {
-          setNodes(distributedNodes)
-          onClose()
-
-          const { setHelpLineHorizontal, setHelpLineVertical } = workflowStore.getState()
-          setHelpLineHorizontal()
-          setHelpLineVertical()
-
-          handleSyncWorkflowDraft()
-          saveStateToHistory(WorkflowHistoryEvent.NodeDragStop)
-          return
+    nodes.forEach((node) => {
+      // Check if this is a container node (Iteration or Loop)
+      if (node.data._children && node.data._children.length > 0) {
+        // If container node is selected, add its children to the exclusion set
+        if (selectedNodeIds.includes(node.id)) {
+          // Add all its children to the childNodeIds set
+          node.data._children.forEach((child: { nodeId: string; nodeType: string }) => {
+            childNodeIds.add(child.nodeId)
+          })
         }
       }
+    })
 
-      const newNodes = produce(nodes, (draft) => {
-        const validNodesToAlign = nodesToAlign.filter((node) => node.width && node.height)
-        validNodesToAlign.forEach((nodeToAlign) => {
-          const currentNode = draft.find((n) => n.id === nodeToAlign.id)
-          if (!currentNode) return
+    // Filter out child nodes from the alignment operation
+    // Only align nodes that are selected AND are not children of container nodes
+    // This ensures container nodes can be aligned while their children stay in the same relative position
+    const nodesToAlign = getAlignableNodes(nodes, selectedNodes)
 
-          alignNodePosition(currentNode, nodeToAlign, alignType, bounds)
-        })
-      })
+    if (nodesToAlign.length <= 1) {
+      onClose()
+      return
+    }
 
-      try {
-        // Directly use setNodes to update nodes - consistent with handleNodeDrag
-        setNodes(newNodes)
+    const bounds = getAlignBounds(nodesToAlign)
+    if (!bounds) {
+      onClose()
+      return
+    }
 
-        // Close popup
+    if (
+      alignType === AlignType.DistributeHorizontal ||
+      alignType === AlignType.DistributeVertical
+    ) {
+      const distributedNodes = distributeNodes(nodesToAlign, nodes, alignType)
+      if (distributedNodes) {
+        setNodes(distributedNodes)
         onClose()
+
         const { setHelpLineHorizontal, setHelpLineVertical } = workflowStore.getState()
         setHelpLineHorizontal()
         setHelpLineVertical()
+
         handleSyncWorkflowDraft()
         saveStateToHistory(WorkflowHistoryEvent.NodeDragStop)
-      } catch (err) {
-        console.error('Failed to update nodes:', err)
+        return
       }
-    },
-    [
-      collaborativeWorkflow,
-      workflowStore,
-      selectedNodes,
-      getNodesReadOnly,
-      handleSyncWorkflowDraft,
-      saveStateToHistory,
-      onClose,
-    ],
-  )
+    }
+
+    const newNodes = produce(nodes, (draft) => {
+      const validNodesToAlign = nodesToAlign.filter((node) => node.width && node.height)
+      validNodesToAlign.forEach((nodeToAlign) => {
+        const currentNode = draft.find((n) => n.id === nodeToAlign.id)
+        if (!currentNode) return
+
+        alignNodePosition(currentNode, nodeToAlign, alignType, bounds)
+      })
+    })
+
+    try {
+      // Directly use setNodes to update nodes - consistent with handleNodeDrag
+      setNodes(newNodes)
+
+      // Close popup
+      onClose()
+      const { setHelpLineHorizontal, setHelpLineVertical } = workflowStore.getState()
+      setHelpLineHorizontal()
+      setHelpLineVertical()
+      handleSyncWorkflowDraft()
+      saveStateToHistory(WorkflowHistoryEvent.NodeDragStop)
+    } catch (err) {
+      console.error('Failed to update nodes:', err)
+    }
+  }
 
   if (!isSelectionContextMenu || selectedNodes.length <= 1)
     return isCreateSnippetDialogOpen ? createSnippetDialog : null
 
   return (
     <>
-      <ContextMenuContent className="w-[240px]" sideOffset={4}>
+      <ContextMenuContent
+        finalFocus={() => {
+          const returnToCanvas = deletingRef.current
+          deletingRef.current = false
+          return returnToCanvas ? (flowStore.getState().domNode ?? true) : true
+        }}
+        className="w-60"
+        onKeyDown={(event) => {
+          if (getNodesReadOnly()) return
+          handleWorkflowMenuKeyDown(event, [
+            ['workflow.copy', handleCopyNodes],
+            ['workflow.duplicate', handleDuplicateNodes],
+            ['workflow.delete', handleDeleteNodes],
+          ])
+        }}
+      >
         {canCreateSnippet && (
           <>
             <ContextMenuGroup>
@@ -443,7 +455,8 @@ export function SelectionContextmenu({ onClose }: { onClose: () => void }) {
         <ContextMenuSeparator />
         <ContextMenuGroup>
           <ContextMenuItem
-            className="justify-between px-3 text-text-secondary data-highlighted:bg-state-destructive-hover data-highlighted:text-text-destructive"
+            variant="destructive"
+            className="justify-between px-3"
             onClick={handleDeleteNodes}
           >
             <span>
@@ -456,9 +469,9 @@ export function SelectionContextmenu({ onClose }: { onClose: () => void }) {
         {menuSections.map((section, sectionIndex) => (
           <ContextMenuGroup key={section.titleKey}>
             {sectionIndex > 0 && <ContextMenuSeparator />}
-            <ContextMenuLabel>
+            <ContextMenuGroupLabel>
               {t(($) => $[section.titleKey], { defaultValue: section.titleKey, ns: 'workflow' })}
-            </ContextMenuLabel>
+            </ContextMenuGroupLabel>
             {section.items.map((item) => {
               return (
                 <ContextMenuItem

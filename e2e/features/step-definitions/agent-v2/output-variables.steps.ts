@@ -1,11 +1,11 @@
 import type { DataTable } from '@cucumber/cucumber'
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
-import type { AgentV2WorkflowOutputVariable, DifyWorld } from '../../support/world'
+import type { AgentV2WorkflowOutputVariable, DifyWorld } from '../../support/world.ts'
 import { Then, When } from '@cucumber/cucumber'
 import { zDeclaredOutputConfig } from '@dify/contracts/api/console/apps/zod.gen'
 import { expect } from '@playwright/test'
 import * as z from 'zod'
-import { getAgentV2WorkflowNodeData } from '../../agent-v2/support/workflow'
+import { getAgentV2WorkflowNodeData } from '../../agent-v2/support/workflow.ts'
 
 const taskOutputName = 'e2e_report'
 const renamedTaskOutputName = 'e2e_final_report'
@@ -87,8 +87,10 @@ When(
     await expect(taskEditor).toBeVisible()
     await taskEditor.click()
     await page.keyboard.type('/')
+    const typeaheadMenu = page.getByRole('listbox', { name: 'Typeahead menu', exact: true })
+    await expect(typeaheadMenu).toBeVisible()
     const insertResponse = waitForWorkflowDraftSave(this, appId)
-    await page.getByRole('button', { name: 'New output' }).click()
+    await typeaheadMenu.getByRole('option', { name: 'New output', exact: true }).click()
     expect((await insertResponse).ok()).toBe(true)
     const nameInput = page.getByRole('textbox', { name: 'Field name' })
     await expect(nameInput).toBeVisible()
@@ -105,7 +107,8 @@ When('I rename the Agent v2 workflow node task output reference', async function
   const taskEditor = page.getByRole('textbox', { name: 'Agent task' })
 
   await taskEditor.getByRole('button', { name: `Edit ${taskOutputName}`, exact: true }).click()
-  const editor = page.getByRole('form', { name: 'Output variable editor' })
+  // The task chip opens the shared editor as a popover dialog; only the in-panel editor is a form.
+  const editor = page.getByRole('dialog', { name: 'Output variable editor' })
   await expect(editor).toBeVisible()
   await editor.getByRole('textbox', { name: 'Field name' }).fill(renamedTaskOutputName)
 
