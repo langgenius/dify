@@ -7,6 +7,8 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useStoreApi } from 'reactflow'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
+import { createExternalAgentAsset, createExternalAgentDetail } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { renderWorkflowEditor } from '@/test/workflow-editor'
@@ -16,7 +18,7 @@ import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 import agentDefault from '../nodes/agent-v2/default'
 import webhookDefault from '../nodes/trigger-webhook/default'
 import { useOperator } from '../operator/hooks'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import { createNode } from './fixtures'
 
@@ -35,6 +37,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.workflows.triggers.webhook.get': webhook,
       'apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.put': createBinding,
       'agent.byAgentId.get': async () => createAgentFixture({ id: 'agent-1' }),
+      'externalAgents.byAgentId.get': async () => createExternalAgentDetail(),
     }),
   }
 })
@@ -191,71 +194,101 @@ it('keeps a roster binding when placing an agent without creating an inline agen
   expect(createBinding).not.toHaveBeenCalled()
 })
 
-it.each(['success', 'failure'] as const)(
-  'settles a temporary inline agent after the binding request %s',
-  async (outcome) => {
-    const request =
-      createDeferred<
-        Awaited<
-          ReturnType<
-            typeof consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.put
-          >
+it('saves a placed external agent without creating an inline agent binding', async () => {
+  const externalAgentData = createExternalAgentWorkflowPreviewData(createExternalAgentAsset())
+  const { store, place, nodes, sync } = setup(
+    createNode({
+      id: 'external-agent',
+      data: {
+        ...externalAgentData,
+        type: BlockEnum.Agent,
+        _isCandidate: true,
+      },
+    }),
+  )
+
+  await place()
+
+  expect(store.getState().candidateNode).toBeUndefined()
+  expect(nodes().map((node) => node.id)).toEqual(['existing-node', 'external-agent'])
+  const placedNode = nodes().find((node) => node.id === 'external-agent')!
+  expect(placedNode.data).toMatchObject({
+    ...externalAgentData,
+    _isCandidate: false,
+  })
+  expect(placedNode.data._isTempNode).toBeUndefined()
+  expect(sync).toHaveBeenCalledOnce()
+  expect(createBinding).not.toHaveBeenCalled()
+})
+
+async function startInlineAgentPlacement() {
+  const request =
+    createDeferred<
+      Awaited<
+        ReturnType<
+          typeof consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.put
         >
-      >()
-    createBinding.mockReturnValue(request.promise)
-    const { store, place, nodes, sync } = setup(inlineCandidate())
-    await place()
-    expect(createBinding).toHaveBeenCalledWith(
-      expect.objectContaining({
-        params: { app_id: 'app-1', node_id: 'inline-agent' },
-        body: expect.objectContaining({
-          variant: 'workflow',
-          binding: { binding_type: 'inline_agent' },
-          save_strategy: 'node_job_only',
-        }),
+      >
+    >()
+  createBinding.mockReturnValue(request.promise)
+  const { store, place, nodes, sync } = setup(inlineCandidate())
+  await place()
+  expect(createBinding).toHaveBeenCalledWith(
+    expect.objectContaining({
+      params: { app_id: 'app-1', node_id: 'inline-agent' },
+      body: expect.objectContaining({
+        variant: 'workflow',
+        binding: { binding_type: 'inline_agent' },
+        save_strategy: 'node_job_only',
       }),
-    )
+    }),
+  )
+  expect(nodes().find((node) => node.id === 'inline-agent')?.data).toMatchObject({
+    _isTempNode: true,
+    selected: true,
+  })
+  expect(store.getState().openInlineAgentPanelNodeId).toBe('inline-agent')
+  return { request, nodes, sync }
+}
+
+it('settles a temporary inline agent after the binding request failure', async () => {
+  const { request, nodes } = await startInlineAgentPlacement()
+  await act(async () => request.reject(new Error('Unavailable')))
+  await waitFor(() => expect(nodes().map((node) => node.id)).toEqual(['existing-node']))
+})
+
+it('settles a temporary inline agent after the binding request success', async () => {
+  const { request, nodes, sync } = await startInlineAgentPlacement()
+  const binding = {
+    binding_type: 'inline_agent',
+    agent_id: 'bound-agent',
+    current_snapshot_id: 'snapshot',
+  }
+  await act(async () =>
+    request.resolve(
+      zWorkflowAgentComposerResponse.parse({
+        variant: 'workflow',
+        agent_soul: { schema_version: 1, prompt: { system_prompt: '' } },
+        node_job: {},
+        save_options: [],
+        soul_lock: { locked: false },
+        binding: {
+          ...binding,
+          id: 'binding-1',
+          node_id: 'inline-agent',
+          workflow_id: 'workflow-1',
+        },
+      }),
+    ),
+  )
+  await waitFor(() =>
     expect(nodes().find((node) => node.id === 'inline-agent')?.data).toMatchObject({
-      _isTempNode: true,
-      selected: true,
-    })
-    expect(store.getState().openInlineAgentPanelNodeId).toBe('inline-agent')
-    if (outcome === 'failure') {
-      await act(async () => request.reject(new Error('Unavailable')))
-      await waitFor(() => expect(nodes().map((node) => node.id)).toEqual(['existing-node']))
-      return
-    }
-    const binding = {
-      binding_type: 'inline_agent',
-      agent_id: 'bound-agent',
-      current_snapshot_id: 'snapshot',
-    }
-    await act(async () =>
-      request.resolve(
-        zWorkflowAgentComposerResponse.parse({
-          variant: 'workflow',
-          agent_soul: { schema_version: 1, prompt: { system_prompt: '' } },
-          node_job: {},
-          save_options: [],
-          soul_lock: { locked: false },
-          binding: {
-            ...binding,
-            id: 'binding-1',
-            node_id: 'inline-agent',
-            workflow_id: 'workflow-1',
-          },
-        }),
-      ),
-    )
-    await waitFor(() =>
-      expect(nodes().find((node) => node.id === 'inline-agent')?.data).toMatchObject({
-        agent_binding: binding,
-      }),
-    )
-    expect(nodes().find((node) => node.id === 'inline-agent')?.data._isTempNode).toBeUndefined()
-    expect(sync).toHaveBeenCalledTimes(2)
-  },
-)
+      agent_binding: binding,
+    }),
+  )
+  expect(nodes().find((node) => node.id === 'inline-agent')?.data._isTempNode).toBeUndefined()
+  expect(sync).toHaveBeenCalledTimes(2)
+})
 
 it.each([
   [BlockEnum.Iteration, BlockEnum.IterationStart, 'isInIteration'],

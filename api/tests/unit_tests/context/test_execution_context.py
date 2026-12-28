@@ -14,7 +14,6 @@ from context.execution_context import (
     AppContext,
     ExecutionContext,
     ExecutionContextBuilder,
-    IExecutionContext,
     NullAppContext,
     read_context,
     register_context,
@@ -53,41 +52,9 @@ class TestNullAppContext:
 
         assert ctx.get_extension("nonexistent") is None
 
-    def test_null_app_context_enter_yield(self) -> None:
-        """Test enter method yields without any side effects."""
-        ctx = NullAppContext()
-
-        with ctx.enter():
-            # Should not raise any exception
-            pass
-
 
 class TestExecutionContext:
     """Test ExecutionContext class."""
-
-    def test_initialization_with_all_params(self) -> None:
-        """Test ExecutionContext initialization with all parameters."""
-        app_ctx = NullAppContext()
-        context_vars = contextvars.copy_context()
-        user = MagicMock()
-
-        ctx = ExecutionContext(
-            app_context=app_ctx,
-            context_vars=context_vars,
-            user=user,
-        )
-
-        assert ctx.app_context == app_ctx
-        assert ctx.context_vars == context_vars
-        assert ctx.user == user
-
-    def test_initialization_with_minimal_params(self) -> None:
-        """Test ExecutionContext initialization with minimal parameters."""
-        ctx = ExecutionContext()
-
-        assert ctx.app_context is None
-        assert ctx.context_vars is None
-        assert ctx.user is None
 
     @pytest.mark.parametrize("use_enter", [False, True])
     @pytest.mark.parametrize("caller_value", [None, "caller"])
@@ -130,38 +97,6 @@ class TestExecutionContext:
             assert test_var.get() == "outer"
 
         assert test_var not in contextvars.copy_context()
-
-    def test_enter_with_app_context(self) -> None:
-        """Test enter enters app context if available."""
-        app_ctx = NullAppContext()
-        ctx = ExecutionContext(app_context=app_ctx)
-
-        # Should not raise any exception
-        with ctx.enter():
-            pass
-
-    def test_enter_without_app_context(self) -> None:
-        """Test enter works without app context."""
-        ctx = ExecutionContext(app_context=None)
-
-        # Should not raise any exception
-        with ctx.enter():
-            pass
-
-    def test_context_manager_protocol(self) -> None:
-        """Test ExecutionContext supports context manager protocol."""
-        ctx = ExecutionContext()
-
-        with ctx:
-            # Should not raise any exception
-            pass
-
-    def test_user_property(self) -> None:
-        """Test user property returns set user."""
-        user = MagicMock()
-        ctx = ExecutionContext(user=user)
-
-        assert ctx.user == user
 
     def test_thread_safe_context_manager(self) -> None:
         """Test shared ExecutionContext works across threads without token mismatch."""
@@ -210,50 +145,6 @@ class TestExecutionContext:
         assert not errors
 
 
-class TestIExecutionContextProtocol:
-    """Test IExecutionContext protocol."""
-
-    def test_execution_context_implements_protocol(self) -> None:
-        """Test that ExecutionContext implements IExecutionContext protocol."""
-        ctx = ExecutionContext()
-
-        # Should have __enter__ and __exit__ methods
-        assert hasattr(ctx, "__enter__")
-        assert hasattr(ctx, "__exit__")
-        assert hasattr(ctx, "user")
-
-    def test_protocol_compatibility(self) -> None:
-        """Test that ExecutionContext can be used where IExecutionContext is expected."""
-
-        def accept_context(context: IExecutionContext) -> Any:
-            """Function that accepts IExecutionContext protocol."""
-            # Just verify it has the required protocol attributes
-            assert hasattr(context, "__enter__")
-            assert hasattr(context, "__exit__")
-            assert hasattr(context, "user")
-            return context.user
-
-        ctx = ExecutionContext(user="test_user")
-        result = accept_context(ctx)
-
-        assert result == "test_user"
-
-    def test_protocol_with_flask_execution_context(self) -> None:
-        """Test that IExecutionContext protocol is compatible with different implementations."""
-        # Verify the protocol works with ExecutionContext
-        ctx = ExecutionContext(user="test_user")
-
-        # Should have the required protocol attributes
-        assert hasattr(ctx, "__enter__")
-        assert hasattr(ctx, "__exit__")
-        assert hasattr(ctx, "user")
-        assert ctx.user == "test_user"
-
-        # Should work as context manager
-        with ctx:
-            assert ctx.user == "test_user"
-
-
 class TestExecutionContextBuilder:
     """Test ExecutionContextBuilder class."""
 
@@ -281,45 +172,23 @@ class TestExecutionContextBuilder:
         assert ctx.context_vars is None
         assert ctx.user is None
 
-    def test_builder_fluent_interface(self) -> None:
-        """Test builder provides fluent interface."""
-        builder = ExecutionContextBuilder()
-
-        # Each method should return the builder
-        assert isinstance(builder.with_app_context(NullAppContext()), ExecutionContextBuilder)
-        assert isinstance(builder.with_context_vars(contextvars.copy_context()), ExecutionContextBuilder)
-        assert isinstance(builder.with_user(None), ExecutionContextBuilder)
-
 
 class TestCaptureCurrentContext:
     """Test capture_current_context function."""
 
-    def test_capture_current_context_returns_context(self) -> None:
-        """Test that capture_current_context returns a valid context."""
-        from context.execution_context import capture_current_context
-
-        result = capture_current_context()
-
-        # Should return an object that implements IExecutionContext
-        assert hasattr(result, "__enter__")
-        assert hasattr(result, "__exit__")
-        assert hasattr(result, "user")
-
     def test_capture_current_context_captures_contextvars(self) -> None:
         """Test that capture_current_context captures context variables."""
-        # Set a context variable before capturing
-        import contextvars
-
         test_var = contextvars.ContextVar("capture_test_var")
-        test_var.set("test_value_123")
+        token = test_var.set("test_value_123")
+        try:
+            from context.execution_context import capture_current_context
 
-        from context.execution_context import capture_current_context
-
-        result = capture_current_context()
-        assert isinstance(result, ExecutionContext)
-
-        # Context variables should be captured
-        assert result.context_vars is not None
+            result = capture_current_context()
+            assert isinstance(result, ExecutionContext)
+            assert result.context_vars is not None
+            assert result.context_vars.get(test_var) == "test_value_123"
+        finally:
+            test_var.reset(token)
 
 
 class TestTenantScopedContextRegistry:

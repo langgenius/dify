@@ -1,4 +1,7 @@
-import type { InfiniteData, MutationFunctionContext, QueryKey } from '@tanstack/react-query'
+// @vitest-environment node
+
+import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
+import { zWorkspaceAccessMatrix } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
@@ -40,6 +43,24 @@ const track = (value: unknown) => {
   return state
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+it.each([true, false])(
+  'refreshes available tools only for completed marketplace installs (all_installed=%s)',
+  async (allInstalled) => {
+    const { client, context } = setup()
+    const workspace = consoleQuery.workspaces.current
+    const key = workspace.tools.builtin.get.queryKey()
+    client.setQueryData(key, [])
+    const { onSuccess } = workspace.plugin.install.marketplace.post.mutationOptions()
+    await (onSuccess as Callback)(
+      { all_installed: allInstalled, task_id: allInstalled ? '' : 'task-1' },
+      { body: {} },
+      undefined,
+      context,
+    )
+    expect(client.getQueryState(key)?.isInvalidated).toBe(allInstalled)
+  },
+)
 
 describe('sign-in policies', () => {
   const signIns = [
@@ -87,6 +108,28 @@ describe('sign-in policies', () => {
     expect(profile.queryFn).not.toHaveBeenCalled()
     profile.unsubscribe()
   })
+
+  it.each([signIns[0], signIns[1]])(
+    '%s does not refetch the Console profile after End User sign-in',
+    async (_name, procedure) => {
+      const { client, context } = setup()
+      const profile = observeProfile(client)
+
+      const state = track(
+        (procedure.mutationOptions().onSuccess as Callback)(
+          { result: 'success' },
+          { body: { mode: 'end_user' } },
+          undefined,
+          context,
+        ),
+      )
+      await settle()
+
+      expect(profile.queryFn).not.toHaveBeenCalled()
+      expect(state.done).toBe(true)
+      profile.unsubscribe()
+    },
+  )
 
   it('waits for the reloaded profile after the first account setup', async () => {
     const { client, context } = setup()
@@ -140,22 +183,16 @@ describe('access rule delete', () => {
   it('removes the deleted rule from every resource rule list', async () => {
     const { client, context } = setup()
     const lists = consoleQuery.workspaces.current.rbac.workspace
-    const page = (ids: string[]) => ({
-      items: ids.map((id) => ({ policy: { id } })),
-      pagination: { total_count: ids.length, current_page: 1, per_page: 20, total_pages: 1 },
-    })
-    const keys: QueryKey[] = [
-      lists.apps.accessPolicy.get.infiniteKey({
-        input: (pageParam: number) => ({ query: { language: 'en', page: pageParam } }),
-        initialPageParam: 1,
-      }),
-      lists.datasets.accessPolicy.get.infiniteKey({
-        input: (pageParam: number) => ({ query: { language: 'ja', page: pageParam } }),
-        initialPageParam: 1,
-      }),
+    const page = (ids: string[]) =>
+      zWorkspaceAccessMatrix.parse({
+        items: ids.map((id) => ({ policy: { id, name: id, resource_type: 'app' } })),
+        pagination: { total_count: ids.length, current_page: 1, per_page: 20, total_pages: 1 },
+      })
+    const keys = [
+      lists.apps.accessPolicy.get.queryKey({ input: { query: { language: 'en' } } }),
+      lists.datasets.accessPolicy.get.queryKey({ input: { query: { language: 'ja' } } }),
     ]
-    for (const key of keys)
-      client.setQueryData(key, { pages: [page(['rule-1', 'rule-2'])], pageParams: [1] })
+    for (const key of keys) client.setQueryData(key, page(['rule-1', 'rule-2']))
 
     const { onSuccess } =
       consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId.delete.mutationOptions()
@@ -166,39 +203,7 @@ describe('access rule delete', () => {
       context,
     )
 
-    for (const key of keys)
-      expect(client.getQueryData<InfiniteData<unknown>>(key)?.pages).toEqual([page(['rule-2'])])
-  })
-
-  it('drops the total on every page when the rule is on a later page', async () => {
-    const { client, context } = setup()
-    const key: QueryKey =
-      consoleQuery.workspaces.current.rbac.workspace.apps.accessPolicy.get.infiniteKey({
-        input: (pageParam: number) => ({ query: { language: 'en', page: pageParam } }),
-        initialPageParam: 1,
-      })
-    const page = (ids: string[], current_page: number) => ({
-      items: ids.map((id) => ({ policy: { id } })),
-      pagination: { total_count: 3, current_page, per_page: 2, total_pages: 2 },
-    })
-    client.setQueryData(key, {
-      pages: [page(['rule-1', 'rule-2'], 1), page(['rule-3'], 2)],
-      pageParams: [1, 2],
-    })
-
-    const { onSuccess } =
-      consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId.delete.mutationOptions()
-    await (onSuccess as Callback)(
-      undefined,
-      { params: { policy_id: 'rule-3' } },
-      undefined,
-      context,
-    )
-
-    // The section shows the first page's total.
-    const pages = client.getQueryData<InfiniteData<ReturnType<typeof page>>>(key)?.pages
-    expect(pages?.map((item) => item.pagination.total_count)).toEqual([2, 2])
-    expect(pages?.[1]?.items).toEqual([])
+    for (const key of keys) expect(client.getQueryData(key)?.items).toEqual(page(['rule-2']).items)
   })
 })
 
@@ -296,7 +301,7 @@ describe('policy writes over a read already in flight', () => {
     [
       'member list after a removal',
       () => workspace.members.byMemberId.delete.mutationOptions().onSuccess,
-      workspace.members.get.queryKey({ input: {} } as never),
+      workspace.members.get.queryKey({ input: {} }),
       { accounts: [{ id: 'member-1' }, { id: 'member-2' }] },
       undefined,
       { params: { member_id: 'member-1' } },
@@ -310,6 +315,53 @@ describe('policy writes over a read already in flight', () => {
       { task: { id: 'task-2' } },
       { body: {} },
       { tasks: [{ id: 'task-2' }, { id: 'task-1' }] },
+    ],
+    [
+      'plugin permissions after a change',
+      () => workspace.plugin.permission.change.post.mutationOptions().onSuccess,
+      workspace.plugin.permission.fetch.get.queryKey(),
+      { install_permission: 'admins', debug_permission: 'admins' },
+      { result: 'success' },
+      { body: { install_permission: 'everyone', debug_permission: 'everyone' } },
+      { install_permission: 'everyone', debug_permission: 'everyone' },
+    ],
+    [
+      'plugin auto-upgrade settings after a change',
+      () => workspace.plugin.autoUpgrade.change.post.mutationOptions().onSuccess,
+      workspace.plugin.autoUpgrade.fetch.get.queryKey({ input: { query: { category: 'tool' } } }),
+      {
+        category: 'tool',
+        auto_upgrade: {
+          strategy_setting: 'latest',
+          upgrade_mode: 'exclude',
+          upgrade_time_of_day: 0,
+          exclude_plugins: [],
+          include_plugins: [],
+        },
+      },
+      { success: true },
+      {
+        body: {
+          category: 'tool',
+          auto_upgrade: {
+            strategy_setting: 'fix_only',
+            upgrade_mode: 'all',
+            upgrade_time_of_day: 3600,
+            exclude_plugins: ['a'],
+            include_plugins: ['b'],
+          },
+        },
+      },
+      {
+        category: 'tool',
+        auto_upgrade: {
+          strategy_setting: 'fix_only',
+          upgrade_mode: 'all',
+          upgrade_time_of_day: 3600,
+          exclude_plugins: ['a'],
+          include_plugins: ['b'],
+        },
+      },
     ],
   ])(
     'the %s is not overwritten by the earlier read',
@@ -326,4 +378,107 @@ describe('policy writes over a read already in flight', () => {
       expect(client.getQueryData(key)).toEqual(written)
     },
   )
+})
+
+describe('plugin policies', () => {
+  const { plugin } = consoleQuery.workspaces.current
+
+  it('merges partial permission updates with the cached setting and skips incomplete initial writes', async () => {
+    const permissionKey = plugin.permission.fetch.get.queryKey()
+    const { client, context } = setup()
+    const { onSuccess } = plugin.permission.change.post.mutationOptions()
+
+    await (onSuccess as Callback)(
+      {},
+      { body: { install_permission: 'everyone' } },
+      undefined,
+      context,
+    )
+    expect(client.getQueryData(permissionKey)).toBeUndefined()
+
+    client.setQueryData(permissionKey, { install_permission: 'admins', debug_permission: 'noone' })
+    await (onSuccess as Callback)(
+      {},
+      { body: { install_permission: 'everyone' } },
+      undefined,
+      context,
+    )
+    expect(client.getQueryData(permissionKey)).toEqual({
+      install_permission: 'everyone',
+      debug_permission: 'noone',
+    })
+  })
+
+  it('updates only the saved category auto-upgrade setting in cache', async () => {
+    const toolKey = plugin.autoUpgrade.fetch.get.queryKey({
+      input: { query: { category: 'tool' } },
+    })
+    const modelKey = plugin.autoUpgrade.fetch.get.queryKey({
+      input: { query: { category: 'model' } },
+    })
+    const initialModel = {
+      category: 'model' as const,
+      auto_upgrade: {
+        strategy_setting: 'latest' as const,
+        upgrade_mode: 'all' as const,
+        upgrade_time_of_day: 0,
+        exclude_plugins: [],
+        include_plugins: [],
+      },
+    }
+    const { client, context } = setup()
+    client.setQueryData(modelKey, initialModel)
+
+    const { onSuccess } = plugin.autoUpgrade.change.post.mutationOptions()
+    await (onSuccess as Callback)(
+      { success: true },
+      {
+        body: {
+          category: 'tool',
+          auto_upgrade: {
+            strategy_setting: 'disabled',
+            upgrade_mode: 'partial',
+            upgrade_time_of_day: 7200,
+            exclude_plugins: [],
+            include_plugins: ['tool-1'],
+          },
+        },
+      },
+      undefined,
+      context,
+    )
+
+    expect(client.getQueryData(toolKey)).toEqual({
+      category: 'tool',
+      auto_upgrade: {
+        strategy_setting: 'disabled',
+        upgrade_mode: 'partial',
+        upgrade_time_of_day: 7200,
+        exclude_plugins: [],
+        include_plugins: ['tool-1'],
+      },
+    })
+    expect(client.getQueryData(modelKey)).toEqual(initialModel)
+  })
+
+  it('invalidates the task list after clearing a plugin task item', async () => {
+    const { client, context } = setup()
+    const invalidated = vi.spyOn(client, 'invalidateQueries')
+
+    await (plugin.tasks.byTaskId.delete.byIdentifier.post.mutationOptions().onSuccess as Callback)(
+      { success: true },
+      { params: { task_id: 'task-1', identifier: 'plugin-1' } },
+      undefined,
+      context,
+    )
+
+    expect(invalidated).toHaveBeenCalledWith({
+      queryKey: plugin.tasks.get.queryKey({ input: pluginTaskListInput }),
+      exact: true,
+    })
+  })
+
+  it('opts github upload staging out of fallback invalidation', () => {
+    expect(plugin.upload.github.post.mutationOptions().meta?.invalidate).toBe(false)
+  })
 })

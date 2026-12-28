@@ -31,26 +31,7 @@ class TestGuessFileInfoFromResponse:
 
         info = guess_file_info_from_response(response)
 
-        assert info.filename == "test.pdf"
-        assert info.extension == ".pdf"
-        assert info.mimetype == "application/pdf"
-
-    def test_filename_from_content_disposition(self) -> None:
-        headers = {
-            "Content-Disposition": "attachment; filename=myfile.csv",
-            "Content-Type": "text/csv",
-        }
-        response = make_response(
-            url="https://example.com/",
-            headers=headers,
-            content=b"Hello World",
-        )
-
-        info = guess_file_info_from_response(response)
-
-        assert info.filename == "myfile.csv"
-        assert info.extension == ".csv"
-        assert info.mimetype == "text/csv"
+        assert info == FileInfo(filename="test.pdf", extension=".pdf", mimetype="application/pdf", size=11)
 
     @pytest.mark.parametrize(
         ("magic_available", "expected_ext"),
@@ -104,8 +85,7 @@ class TestGuessFileInfoFromResponse:
 
         info = guess_file_info_from_response(response)
 
-        assert info.extension == ".png"
-        assert info.filename.endswith(".png")
+        assert info == FileInfo(filename="image.png", extension=".png", mimetype="image/png", size=11)
 
     def test_content_length_used_as_size(self) -> None:
         headers = {
@@ -127,7 +107,7 @@ class TestGuessFileInfoFromResponse:
 
         info = guess_file_info_from_response(response)
 
-        assert info.size == -1
+        assert info == FileInfo(filename="a.txt", extension=".txt", mimetype="text/plain", size=-1)
 
     def test_invalid_content_length_raises_typed_metadata_error(self) -> None:
         response = make_response(headers={"Content-Length": "not-a-number"})
@@ -149,13 +129,6 @@ class TestGuessFileInfoFromResponse:
 
         assert info.extension == ".bin"
         assert info.filename.endswith(".bin")
-
-    def test_return_type(self) -> None:
-        response = make_response()
-
-        info = guess_file_info_from_response(response)
-
-        assert isinstance(info, FileInfo)
 
 
 @pytest.mark.parametrize("url", ["https://example.com/download", "https://example.com/"])
@@ -251,40 +224,36 @@ class TestMagicImportWarnings:
                 sys.modules[remote_file_metadata.__name__] = original_metadata
 
 
-def test_quoted_content_disposition_filename_strips_quotes() -> None:
-    """A quoted filename must not keep the trailing quote."""
-    response = make_response(
-        url="https://example.com/",
-        headers={"Content-Disposition": 'attachment; filename="report.pdf"'},
-    )
+@pytest.mark.parametrize(
+    ("headers", "content", "expected"),
+    [
+        pytest.param(
+            {"Content-Disposition": "attachment; filename=myfile.csv", "Content-Type": "text/csv"},
+            b"Hello World",
+            FileInfo(filename="myfile.csv", extension=".csv", mimetype="text/csv", size=11),
+            id="unquoted-with-content-type",
+        ),
+        pytest.param(
+            {"Content-Disposition": "attachment; filename=myfile.csv"},
+            b"",
+            FileInfo(filename="myfile.csv", extension=".csv", mimetype="text/csv", size=-1),
+            id="unquoted",
+        ),
+        pytest.param(
+            {"Content-Disposition": 'attachment; filename="report.pdf"'},
+            b"",
+            FileInfo(filename="report.pdf", extension=".pdf", mimetype="application/pdf", size=-1),
+            id="quoted-strips-quotes",
+        ),
+        pytest.param(
+            {"Content-Disposition": 'attachment; filename="a;b.csv"'},
+            b"",
+            FileInfo(filename="a;b.csv", extension=".csv", mimetype="text/csv", size=-1),
+            id="quoted-keeps-semicolon",
+        ),
+    ],
+)
+def test_filename_from_content_disposition(headers: dict[str, str], content: bytes, expected: FileInfo) -> None:
+    response = make_response(url="https://example.com/", headers=headers, content=content)
 
-    info = guess_file_info_from_response(response)
-
-    assert info.filename == "report.pdf"
-    assert info.extension == ".pdf"
-
-
-def test_quoted_content_disposition_filename_with_semicolon() -> None:
-    """Quoted filenames may legitimately contain semicolons."""
-    response = make_response(
-        url="https://example.com/",
-        headers={"Content-Disposition": 'attachment; filename="a;b.csv"'},
-    )
-
-    info = guess_file_info_from_response(response)
-
-    assert info.filename == "a;b.csv"
-    assert info.extension == ".csv"
-
-
-def test_unquoted_content_disposition_filename_regression() -> None:
-    """Regression: unquoted filenames keep working."""
-    response = make_response(
-        url="https://example.com/",
-        headers={"Content-Disposition": "attachment; filename=myfile.csv"},
-    )
-
-    info = guess_file_info_from_response(response)
-
-    assert info.filename == "myfile.csv"
-    assert info.extension == ".csv"
+    assert guess_file_info_from_response(response) == expected

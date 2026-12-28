@@ -1,47 +1,40 @@
-'use client'
-import type { FC } from 'react'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 
-const ConfigDocument: FC = () => {
-  const titleId = React.useId()
+const ConfigDocument = () => {
+  const titleId = useId()
 
   const { t } = useTranslation(['fileUpload'])
   const file = useFeatures((s) => s.features.file)
   const featuresStore = useFeaturesStore()
-  const { isShowDocumentConfig, readonly } = useContext(ConfigContext)
+  const { isShowDocumentConfig, readonly } = useDebugConfigurationContext()
 
   const isDocumentEnabled =
     file?.allowed_file_types?.includes(SupportUploadFileTypes.document) ?? false
 
-  const handleChange = useCallback(
-    (value: boolean) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleChange = (value: boolean) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        if (value) {
-          draft.file!.allowed_file_types = Array.from(
-            new Set([...(draft.file?.allowed_file_types || []), SupportUploadFileTypes.document]),
-          )
-        } else {
-          draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
-            (type) => type !== SupportUploadFileTypes.document,
-          )
-        }
-        if (draft.file) draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
-      })
-      setFeatures(newFeatures)
-    },
-    [featuresStore],
-  )
+    const newFeatures = produce(features, (draft) => {
+      if (value) {
+        draft.file!.allowed_file_types = Array.from(
+          new Set([...(draft.file?.allowed_file_types || []), SupportUploadFileTypes.document]),
+        )
+      } else {
+        draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
+          (type) => type !== SupportUploadFileTypes.document,
+        )
+      }
+      if (draft.file) draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
+    })
+    setFeatures(newFeatures)
+  }
 
   if (!isShowDocumentConfig || (readonly && !isDocumentEnabled)) return null
 
@@ -75,4 +68,4 @@ const ConfigDocument: FC = () => {
     </div>
   )
 }
-export default React.memo(ConfigDocument)
+export default ConfigDocument

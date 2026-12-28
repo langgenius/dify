@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { draft07Validator, forbidBooleanProperties } from './validators'
 
 describe('Validators', () => {

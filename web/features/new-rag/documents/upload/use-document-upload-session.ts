@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   KnowledgeFsUploadPhase,
   KnowledgeFsUploadProgress,
@@ -66,7 +64,7 @@ export function useDocumentUploadSession() {
             if (settled) return
             settled = true
             cleanup()
-            reject(error)
+            reject(error instanceof Error ? error : new Error(String(error)))
           }
           function handleAbort() {
             rejectOnce(

@@ -16,7 +16,7 @@ const FormHarness = ({ onSubmit }: { onSubmit: (value: Record<string, unknown>) 
         void form.handleSubmit()
       }}
     >
-      <form.AppField name="title" children={(field) => <field.TextField label="Title" />} />
+      <form.AppField name="title">{(field) => <field.TextField label="Title" />}</form.AppField>
       <form.AppForm>
         <button type="submit">Submit</button>
       </form.AppForm>

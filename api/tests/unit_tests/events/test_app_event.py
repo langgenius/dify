@@ -14,7 +14,7 @@ from extensions.application_services.app import AppServices
 from machinery.context import RequestContext
 from models.account import Account
 from models.agent import Agent, AgentWorkspace
-from models.dataset import AppDatasetJoin
+from models.dataset import AppDatasetJoin, Dataset
 from models.model import App, AppMode, AppModelConfig, IconType, InstalledApp, Site
 from services.entities.app_entities import AppEvent, UpdateAppParams
 
@@ -199,7 +199,7 @@ class TestAppModelConfigWasUpdatedSignal:
         with pytest.raises(TypeError, match="session"):
             handle(app_model, app_model_config=None)  # pyrefly: ignore[missing-argument]
 
-    @pytest.mark.parametrize("sqlite_session", [(App, Account, AppModelConfig, AppDatasetJoin)], indirect=True)
+    @pytest.mark.parametrize("sqlite_session", [(App, Account, AppModelConfig, AppDatasetJoin, Dataset)], indirect=True)
     def test_reuses_provided_session_without_committing(
         self, sqlite_session_factory: sessionmaker[Session], app_model: App, sqlite_session: Session
     ) -> None:
@@ -215,6 +215,12 @@ class TestAppModelConfigWasUpdatedSignal:
         sqlite_session.add_all(
             [
                 app_model_config,
+                Dataset(
+                    id="dataset-1",
+                    tenant_id=app_model.tenant_id,
+                    name="Dataset",
+                    created_by=app_model.created_by or "account-1",
+                ),
                 AppDatasetJoin(app_id="other-app", dataset_id="dataset-1"),
             ]
         )
@@ -321,6 +327,17 @@ class TestCreateInstalledAppWhenAppCreated:
         assert installed_app.app_id == app_model.id
         assert installed_app.tenant_id == app_model.tenant_id
         assert commits == []
+
+
+@pytest.mark.parametrize("sqlite_session", [(App, Account, Site)], indirect=True)
+def test_create_site_handler_replaces_removed_account_language_with_english(
+    app_model: App, account: Account, sqlite_session: Session
+) -> None:
+    account.interface_language = "fa-IR"
+
+    create_site(app_model, account=account, session=sqlite_session)
+
+    assert sqlite_session.scalar(select(Site.default_language).where(Site.app_id == app_model.id)) == "en-US"
 
 
 @pytest.mark.parametrize("sqlite_session", [(App, Account, Site)], indirect=True)

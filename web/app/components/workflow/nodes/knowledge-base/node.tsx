@@ -1,19 +1,18 @@
-import type { FC } from 'react'
 import type { KnowledgeBaseNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { DERIVED_MODEL_STATUS_BADGE_I18N } from '@/app/components/header/account-setting/model-provider-page/derive-model-status'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
 import { renderI18nObject } from '@/i18n/metadata'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { useEmbeddingModelStatus } from './hooks/use-embedding-model-status'
 import { useSettingsDisplay } from './hooks/use-settings-display'
-import { IndexMethodEnum } from './types'
 import {
   getKnowledgeBaseValidationIssue,
   getKnowledgeBaseValidationMessage,
@@ -26,7 +25,7 @@ type SettingRowProps = {
   warning?: boolean
 }
 
-const SettingRow = memo(({ label, value, warning = false }: SettingRowProps) => {
+const SettingRow = ({ label, value, warning = false }: SettingRowProps) => {
   return (
     <div
       className={cn(
@@ -48,7 +47,7 @@ const SettingRow = memo(({ label, value, warning = false }: SettingRowProps) => 
       </div>
     </div>
   )
-})
+}
 
 const RETRIEVAL_WARNING_CODES = new Set<KnowledgeBaseValidationIssueCode>([
   KnowledgeBaseValidationIssueCode.retrievalSettingRequired,
@@ -56,7 +55,7 @@ const RETRIEVAL_WARNING_CODES = new Set<KnowledgeBaseValidationIssueCode>([
   KnowledgeBaseValidationIssueCode.rerankingModelInvalid,
 ])
 
-const Node: FC<NodeProps<KnowledgeBaseNodeType>> = ({ data }) => {
+const Node = ({ data }: NodeProps<KnowledgeBaseNodeType>) => {
   const { t } = useTranslation([
     'common',
     'datasetCreation',
@@ -126,11 +125,9 @@ const Node: FC<NodeProps<KnowledgeBaseNodeType>> = ({ data }) => {
     rerankModelList,
   ])
 
-  const validationIssue = useMemo(() => {
-    return getKnowledgeBaseValidationIssue({
-      ...validationPayload,
-    })
-  }, [validationPayload])
+  const validationIssue = getKnowledgeBaseValidationIssue({
+    ...validationPayload,
+  })
 
   const validationIssueMessage = useMemo(() => {
     return getKnowledgeBaseValidationMessage(validationIssue, t)
@@ -156,10 +153,7 @@ const Node: FC<NodeProps<KnowledgeBaseNodeType>> = ({ data }) => {
       return t(($) => $['detailPanel.configureModel'], { ns: 'plugin' })
 
     if (embeddingModelStatus !== 'active') {
-      const statusI18nKey =
-        DERIVED_MODEL_STATUS_BADGE_I18N[
-          embeddingModelStatus as keyof typeof DERIVED_MODEL_STATUS_BADGE_I18N
-        ]
+      const statusI18nKey = DERIVED_MODEL_STATUS_BADGE_I18N[embeddingModelStatus]
       if (statusI18nKey) return t(($) => $[statusI18nKey], { ns: 'modelProvider' })
     }
 
@@ -235,4 +229,4 @@ const Node: FC<NodeProps<KnowledgeBaseNodeType>> = ({ data }) => {
   )
 }
 
-export default memo(Node)
+export default Node

@@ -3,7 +3,7 @@ import type { CodeNodeType, OutputVar } from './types'
 import { useQueries } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import {
   editorAppIdAtom,
   editorPipelineIdAtom,
@@ -11,13 +11,26 @@ import {
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { consoleQuery } from '@/service/console'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
-import { useStore } from '../../store'
+import { useStore } from '../../store/workflow'
 import { BlockEnum, VarType } from '../../types'
 import useOutputVarList from '../_base/hooks/use-output-var-list'
 import useVarList from '../_base/hooks/use-var-list'
 import { CodeLanguage } from './types'
 
 const CODE_LANGUAGES = [CodeLanguage.javascript, CodeLanguage.python3] as const
+
+const getInitialOutputKeyOrders = (inputs: CodeNodeType, defaultConfig?: CodeNodeType) => {
+  if (inputs.code) {
+    return inputs.outputs && Object.keys(inputs.outputs).length > 0
+      ? Object.keys(inputs.outputs)
+      : []
+  }
+
+  const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
+  if (isReady && defaultConfig.outputs) return Object.keys(defaultConfig.outputs)
+
+  return []
+}
 
 const useConfig = (id: string, payload: CodeNodeType) => {
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
@@ -66,55 +79,56 @@ const useConfig = (id: string, payload: CodeNodeType) => {
     setInputs,
   })
 
-  const [outputKeyOrders, setOutputKeyOrders] = useState<string[]>([])
-  const syncOutputKeyOrders = useCallback((outputs: OutputVar) => {
+  const [outputKeyOrders, setOutputKeyOrders] = useState<string[]>(() =>
+    getInitialOutputKeyOrders(inputs, defaultConfig),
+  )
+  const syncOutputKeyOrders = (outputs: OutputVar) => {
     setOutputKeyOrders(Object.keys(outputs))
-  }, [])
-  useEffect(() => {
-    if (inputs.code) {
-      if (inputs.outputs && Object.keys(inputs.outputs).length > 0)
-        syncOutputKeyOrders(inputs.outputs)
+  }
+  const [prevDefaultConfig, setPrevDefaultConfig] = useState(defaultConfig)
+  if (prevDefaultConfig !== defaultConfig) {
+    setPrevDefaultConfig(defaultConfig)
+    const nextOrders = getInitialOutputKeyOrders(inputs, defaultConfig)
+    if (nextOrders.length > 0) setOutputKeyOrders(nextOrders)
+  }
 
-      return
-    }
+  const initCodeConfig = useEffectEvent((config: typeof defaultConfig) => {
+    if (inputs.code) return
 
-    const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
+    const isReady = config && Object.keys(config).length > 0
     if (isReady) {
       setInputs({
         ...inputs,
-        ...defaultConfig,
+        ...config,
       })
-      syncOutputKeyOrders(defaultConfig.outputs)
     }
+  })
+
+  useEffect(() => {
+    initCodeConfig(defaultConfig)
   }, [defaultConfig])
 
-  const handleCodeChange = useCallback(
-    (code: string) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.code = code
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleCodeChange = (code: string) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.code = code
+    })
+    setInputs(newInputs)
+  }
 
-  const handleCodeLanguageChange = useCallback(
-    (codeLanguage: CodeLanguage) => {
-      const currDefaultConfig = allLanguageDefault?.[codeLanguage]
+  const handleCodeLanguageChange = (codeLanguage: CodeLanguage) => {
+    const currDefaultConfig = allLanguageDefault?.[codeLanguage]
 
-      const newInputs = produce(inputs, (draft) => {
-        draft.code_language = codeLanguage
-        if (!currDefaultConfig) return
-        draft.code = currDefaultConfig.code
-        draft.variables = currDefaultConfig.variables
-        draft.outputs = currDefaultConfig.outputs
-      })
-      setInputs(newInputs)
-    },
-    [allLanguageDefault, inputs, setInputs],
-  )
+    const newInputs = produce(inputs, (draft) => {
+      draft.code_language = codeLanguage
+      if (!currDefaultConfig) return
+      draft.code = currDefaultConfig.code
+      draft.variables = currDefaultConfig.variables
+      draft.outputs = currDefaultConfig.outputs
+    })
+    setInputs(newInputs)
+  }
 
-  const handleSyncFunctionSignature = useCallback(() => {
+  const handleSyncFunctionSignature = () => {
     const generateSyncSignatureCode = (code: string) => {
       let mainDefRe
       let newMainDef
@@ -152,6 +166,8 @@ const useConfig = (id: string, payload: CodeNodeType) => {
             case VarType.arrayObject:
               param_type = ': list[dict]'
               break
+            default:
+              break
           }
           param += param_type
           param_list.push(`${param}`)
@@ -170,7 +186,7 @@ const useConfig = (id: string, payload: CodeNodeType) => {
       draft.code = generateSyncSignatureCode(draft.code)
     })
     setInputs(newInputs)
-  }, [inputs, setInputs])
+  }
 
   const {
     handleVarsChange,
@@ -187,7 +203,7 @@ const useConfig = (id: string, payload: CodeNodeType) => {
     onOutputKeyOrdersChange: setOutputKeyOrders,
   })
 
-  const filterVar = useCallback((varPayload: Var) => {
+  const filterVar = (varPayload: Var) => {
     const supportedVariableTypes: readonly VarType[] = [
       VarType.string,
       VarType.number,
@@ -205,20 +221,21 @@ const useConfig = (id: string, payload: CodeNodeType) => {
     ]
 
     return supportedVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
-  const handleCodeAndVarsChange = useCallback(
-    (code: string, inputVariables: Variable[], outputVariables: OutputVar) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.code = code
-        draft.variables = inputVariables
-        draft.outputs = outputVariables
-      })
-      setInputs(newInputs)
-      syncOutputKeyOrders(outputVariables)
-    },
-    [inputs, setInputs, syncOutputKeyOrders],
-  )
+  const handleCodeAndVarsChange = (
+    code: string,
+    inputVariables: Variable[],
+    outputVariables: OutputVar,
+  ) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.code = code
+      draft.variables = inputVariables
+      draft.outputs = outputVariables
+    })
+    setInputs(newInputs)
+    syncOutputKeyOrders(outputVariables)
+  }
   return {
     readOnly,
     inputs,

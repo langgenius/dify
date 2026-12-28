@@ -2,10 +2,13 @@ import type { InputVar } from '@/models/pipeline'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ReactFlowProvider } from 'reactflow'
-import { renderWorkflowComponent as renderWithWorkflowStore } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWithWorkflowStoreWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { PipelineInputVarType } from '@/models/pipeline'
+import { createRouterTestRenderer } from '@/test/navigation'
 import SnippetRunPanel from '../snippet-run-panel'
+
+const renderWithWorkflowStore = createRouterTestRenderer(renderWithWorkflowStoreWithoutRouter)
 
 const workflowHookMocks = vi.hoisted(() => ({
   handleRun: vi.fn(),
@@ -180,5 +183,53 @@ describe('SnippetRunPanel', () => {
     await user.click(screen.getByText('final answer'))
 
     expect(screen.getByText(`detail-${WorkflowRunningStatus.Succeeded}`)).toBeInTheDocument()
+  })
+
+  describe('Evaluation guidance', () => {
+    const evaluationHref = '/snippets/snippet-1/evaluation'
+    const queryGuidance = () =>
+      screen.queryByRole('link', { name: 'evaluation.testRunGuidance.action' })
+    const renderRun = (status: WorkflowRunningStatus, href?: string) =>
+      renderWorkflowComponent(<SnippetRunPanel fields={[]} evaluationHref={href} />, {
+        initialStoreState: {
+          workflowRunningData: {
+            task_id: 'task-1',
+            resultText: 'final answer',
+            tracing: [],
+            result: {
+              status,
+              inputs_truncated: false,
+              process_data_truncated: false,
+              outputs_truncated: false,
+            },
+          },
+        },
+      })
+
+    it('links to Evaluation from the result and detail tabs of a succeeded run', async () => {
+      const user = userEvent.setup()
+      renderRun(WorkflowRunningStatus.Succeeded, evaluationHref)
+
+      for (const name of ['runLog.result', 'runLog.detail']) {
+        await user.click(screen.getByRole('tab', { name }))
+        expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
+        expect(queryGuidance()).toHaveAttribute('href', evaluationHref)
+      }
+    })
+
+    it.each([
+      ['Evaluation is unavailable', WorkflowRunningStatus.Succeeded, undefined],
+      ['the run is still running', WorkflowRunningStatus.Running, evaluationHref],
+      ['the run failed', WorkflowRunningStatus.Failed, evaluationHref],
+    ])('does not link to Evaluation when %s', async (_, status, href) => {
+      const user = userEvent.setup()
+      renderRun(status, href)
+
+      for (const name of ['runLog.result', 'runLog.detail']) {
+        await user.click(screen.getByRole('tab', { name }))
+        expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
+        expect(queryGuidance()).not.toBeInTheDocument()
+      }
+    })
   })
 })

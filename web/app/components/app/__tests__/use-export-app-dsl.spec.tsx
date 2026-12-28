@@ -471,7 +471,16 @@ describe('useExportWorkflowAppDsl', () => {
       transport.mockImplementationOnce(
         (_input, { signal }: { signal: AbortSignal }) =>
           new Promise((_resolve, reject) => {
-            signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+            signal.addEventListener(
+              'abort',
+              () =>
+                reject(
+                  signal.reason instanceof Error
+                    ? signal.reason
+                    : new DOMException('Aborted', 'AbortError'),
+                ),
+              { once: true },
+            )
           }),
       )
       const { result } = renderHook(() => useExportWorkflowAppDsl(), { wrapper: createWrapper() })

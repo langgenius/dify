@@ -15,12 +15,16 @@ def _validate(
     file_transfer_method: FileTransferMethod = FileTransferMethod.LOCAL_FILE,
     config: FileUploadConfig,
 ) -> bool:
-    return is_file_valid_with_config(
+    """Validate one file and check that the config, which later files share, stays the same."""
+    config_before = config.model_copy(deep=True)
+    valid = is_file_valid_with_config(
         input_file_type=input_file_type,
         file_extension=file_extension,
         file_transfer_method=file_transfer_method,
         config=config,
     )
+    assert config == config_before
+    return valid
 
 
 @pytest.mark.parametrize(
@@ -37,6 +41,11 @@ def _validate(
         ("image", ".jpg", [FileType.IMAGE], [], True),
         ("video", ".mp4", [FileType.IMAGE, FileType.DOCUMENT], [], False),
         ("custom", ".exe", [FileType.CUSTOM], [".png"], False),
+        ("custom", ".pdf", [FileType.CUSTOM], [".png", ".jpg"], False),
+        # An empty whitelist denies in the CUSTOM bucket. The UI never submits it;
+        # this guards DSL / API paths from accidentally widening what's accepted.
+        ("custom", ".png", [FileType.CUSTOM], [], False),
+        ("image", ".png", [FileType.CUSTOM], [], False),
         # empty allowed_file_types == no type restriction
         ("video", ".mp4", [], [], True),
     ],
@@ -62,14 +71,6 @@ def test_extension_match_is_case_and_dot_insensitive(whitelist_entry: str) -> No
         allowed_file_extensions=[whitelist_entry],
     )
     assert _validate(input_file_type="custom", file_extension=".png", config=config) is True
-
-
-def test_extension_mismatch_still_rejected_after_normalization() -> None:
-    config = FileUploadConfig(
-        allowed_file_types=[FileType.CUSTOM],
-        allowed_file_extensions=[".png", ".jpg"],
-    )
-    assert _validate(input_file_type="custom", file_extension=".pdf", config=config) is False
 
 
 def test_mixed_case_whitelist_replicating_real_user_config() -> None:
@@ -127,19 +128,6 @@ def test_history_replay_matches_round_1_outcome_under_unchanged_config() -> None
     )
     assert _validate(input_file_type="custom", file_extension=".png", config=config) is True
     assert _validate(input_file_type="image", file_extension=".png", config=config) is True
-
-
-def test_empty_whitelist_in_custom_bucket_denies_by_default() -> None:
-    """Defensive: when a file lands in the CUSTOM bucket, an empty
-    allowed_file_extensions list rejects. The UI never submits empty;
-    this guards DSL / API paths that bypass the UI from accidentally
-    widening what's accepted."""
-    config = FileUploadConfig(
-        allowed_file_types=[FileType.CUSTOM],
-        allowed_file_extensions=[],
-    )
-    assert _validate(input_file_type="custom", file_extension=".png", config=config) is False
-    assert _validate(input_file_type="image", file_extension=".png", config=config) is False
 
 
 def test_normalize_handles_whitespace_and_empty_consistently() -> None:

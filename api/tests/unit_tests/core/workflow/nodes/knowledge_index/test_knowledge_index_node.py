@@ -15,6 +15,7 @@ from core.workflow.nodes.knowledge_index.entities import KnowledgeIndexNodeData
 from core.workflow.nodes.knowledge_index.exc import KnowledgeIndexNodeError
 from core.workflow.nodes.knowledge_index.knowledge_index_node import KnowledgeIndexNode
 from core.workflow.nodes.knowledge_index.protocols import (
+    SUMMARY_INDEX_SERVICE_CONTEXT_KEY,
     IndexingResultDict,
     Preview,
     PreviewItem,
@@ -171,7 +172,7 @@ class _RecordingSummaryIndexService:
 
 
 @pytest.fixture
-def mock_graph_init_params() -> InitParams:
+def mock_graph_init_params(summary_index_service: _RecordingSummaryIndexService) -> InitParams:
     """Create mock InitParams."""
     return build_test_graph_init_params(
         workflow_id=str(uuid.uuid4()),
@@ -182,6 +183,7 @@ def mock_graph_init_params() -> InitParams:
         user_from=UserFrom.ACCOUNT,
         invoke_from=InvokeFrom.DEBUGGER,
         call_depth=0,
+        extra_context={SUMMARY_INDEX_SERVICE_CONTEXT_KEY: summary_index_service},
     )
 
 
@@ -401,6 +403,7 @@ class TestKnowledgeIndexNode:
         assert len(index_processor.preview_calls) == 1
         assert index_processor.preview_calls[0].chunks == sample_chunks
         assert isinstance(index_processor.preview_calls[0].session, Session)
+        assert index_processor.index_calls == []
 
     def test_run_production_mode_success(
         self,
@@ -445,13 +448,12 @@ class TestKnowledgeIndexNode:
         index_processor.index_result = expected_result
 
         node_id = str(uuid.uuid4())
-        node = _build_node(
+        node = KnowledgeIndexNode(
             node_id=node_id,
-            node_data=sample_node_data,
+            data=sample_node_data,
             init_params=mock_graph_init_params,
             runtime_state=mock_graph_runtime_state,
             index_processor=index_processor,
-            summary_index_service=summary_index_service,
         )
 
         # Act
@@ -460,7 +462,7 @@ class TestKnowledgeIndexNode:
         # Assert
         assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
         assert result.outputs == expected_result
-        assert len(summary_index_service.calls) == 1
+        assert summary_index_service.calls == [_SummaryCall(dataset_id, document_id, False, None)]
         assert len(index_processor.index_calls) == 1
 
     def test_run_production_mode_without_batch(
