@@ -1,7 +1,7 @@
 import type { EmojiIcon, IconPickerValue } from '@/app/components/base/icon-picker'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import AppIcon from '@/app/components/base/app-icon'
 import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
@@ -56,10 +56,21 @@ function readFaceSlotValues(group: Element) {
 const faceTiles = page
   .getByRole('radiogroup', { name: 'app.iconPicker.agentFace.chooseFace', exact: true })
   .getByRole('radio')
+const colorGroup = page.getByRole('radiogroup', {
+  name: 'app.iconPicker.agentFace.color',
+  exact: true,
+})
+const surfaceGroup = page.getByRole('radiogroup', {
+  name: 'app.iconPicker.agentFace.background',
+  exact: true,
+})
 const color = (name: string) =>
-  page
-    .getByRole('radiogroup', { name: 'app.iconPicker.chooseStyle', exact: true })
-    .getByRole('radio', { name: `app.iconPicker.color.${name}`, exact: true })
+  colorGroup.getByRole('radio', { name: `app.iconPicker.color.${name}`, exact: true })
+const surface = (name: string) =>
+  surfaceGroup.getByRole('radio', {
+    name: `app.iconPicker.agentFace.surface.${name}`,
+    exact: true,
+  })
 const committedIcon = page.getByRole('status', { name: 'Committed agent icon', exact: true })
 const confirm = page.getByRole('button', { name: 'app.iconPicker.ok', exact: true })
 
@@ -74,25 +85,95 @@ async function openPicker(initialValue: EmojiIcon) {
   await page.getByRole('button', { name: 'Change agent icon', exact: true }).click()
 }
 
-it('keeps the color set on a face after comparing it with another one', async () => {
+it('keeps the color and gray surface set on a face after comparing it with another one', async () => {
   const face = getCuratedAgentFaces()[1]!
   await openPicker({ type: 'emoji', icon: formatAgentFaceIcon(face.id), background: '#F37200' })
   await expect.element(faceTiles.nth(1)).toBeChecked()
+  await expect.element(surface('warmGray')).toBeChecked()
 
   await color('teal').click()
+  await surface('coolGreenGray').click()
+  await expect.element(surface('coolGreenGray')).toBeChecked()
+
   await faceTiles.nth(5).click()
   await expect.element(color('teal')).not.toBeChecked()
+  await expect.element(surface('warmGray')).toBeChecked()
+
   await faceTiles.nth(1).click()
   await expect.element(color('teal')).toBeChecked()
+  await expect.element(surface('coolGreenGray')).toBeChecked()
 
   await confirm.click()
   await expect.element(committedIcon).toHaveTextContent(
     JSON.stringify({
       type: 'emoji',
       icon: formatAgentFaceIcon(face.id),
-      background: '#41C4AF',
+      background: '#41C4AF/#E9F4F1',
     }),
   )
+
+  // Reopening restores both the committed accent and gray surface.
+  await page.getByRole('button', { name: 'Change agent icon', exact: true }).click()
+  await expect.element(color('teal')).toBeChecked()
+  await expect.element(surface('coolGreenGray')).toBeChecked()
+})
+
+it('commits a bare accent hex when switching back to the default warm gray surface', async () => {
+  const face = getCuratedAgentFaces()[0]!
+  await openPicker({
+    type: 'emoji',
+    icon: formatAgentFaceIcon(face.id),
+    background: '#B498FF/#ECF2F9',
+  })
+  await expect.element(surface('coolGray')).toBeChecked()
+
+  await surface('warmGray').click()
+  await confirm.click()
+  await expect.element(committedIcon).toHaveTextContent(
+    JSON.stringify({
+      type: 'emoji',
+      icon: formatAgentFaceIcon(face.id),
+      background: '#B498FF',
+    }),
+  )
+})
+
+it('aligns the five gray surface circles with the first five color circles and keeps the 4x5 gallery scroll-free', async () => {
+  await page.viewport(1280, 900)
+  const face = getCuratedAgentFaces()[0]!
+  await openPicker({ type: 'emoji', icon: formatAgentFaceIcon(face.id), background: '#B498FF' })
+  await expect.element(colorGroup).toBeVisible()
+  await expect.element(surfaceGroup).toBeVisible()
+
+  const colorRadios = Array.from(colorGroup.element().querySelectorAll('[role="radio"]'))
+  const surfaceRadios = Array.from(surfaceGroup.element().querySelectorAll('[role="radio"]'))
+  expect(colorRadios).toHaveLength(8)
+  expect(surfaceRadios).toHaveLength(5)
+
+  for (let i = 0; i < surfaceRadios.length; i++) {
+    const colorRect = colorRadios[i]!.getBoundingClientRect()
+    const surfaceRect = surfaceRadios[i]!.getBoundingClientRect()
+    const colorCenterX = colorRect.left + colorRect.width / 2
+    const surfaceCenterX = surfaceRect.left + surfaceRect.width / 2
+    expect(Math.abs(surfaceCenterX - colorCenterX)).toBeLessThanOrEqual(0.5)
+  }
+
+  const galleryScroller = faceTiles.nth(0).element().closest('[role="radiogroup"]')?.parentElement
+  expect(galleryScroller).not.toBeNull()
+  expect(galleryScroller!.scrollHeight).toBeLessThanOrEqual(galleryScroller!.clientHeight)
+})
+
+it('supports keyboard arrow selection across the gray surface radio group', async () => {
+  const face = getCuratedAgentFaces()[0]!
+  await openPicker({ type: 'emoji', icon: formatAgentFaceIcon(face.id), background: '#B498FF' })
+  await surface('warmGray').click()
+  await expect.element(surface('warmGray')).toBeChecked()
+
+  await userEvent.keyboard('{ArrowRight}')
+  await expect.element(surface('neutralGray')).toBeChecked()
+
+  await userEvent.keyboard('{ArrowRight}')
+  await expect.element(surface('coolGray')).toBeChecked()
 })
 
 it('replaces an emoji with a face', async () => {
@@ -247,7 +328,7 @@ it('applies optical detail simplification across full, compact, and tiny AppIcon
   const icon = {
     icon_type: 'emoji' as const,
     icon: formatAgentFaceIcon(face.id),
-    icon_background: FACE_PALETTES[0].accent,
+    icon_background: `${FACE_PALETTES[0].accent}/#ECF2F9`,
   }
 
   await render(

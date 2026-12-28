@@ -42,8 +42,12 @@ export default function AppIcon({
   className,
 }: AppIconProps) {
   const resolved = resolveAppIcon(icon)
+  const cssBackground = (value?: string | null) =>
+    value && !value.includes('/') ? value : undefined
   const background =
-    (resolved?.type !== 'image' && icon?.icon_background) || fallback?.background || '#FFEAD5'
+    (resolved?.type === 'emoji' ? cssBackground(icon?.icon_background) : undefined) ||
+    cssBackground(fallback?.background) ||
+    '#FFEAD5'
 
   return (
     <Avatar
@@ -55,7 +59,7 @@ export default function AppIcon({
       {resolved?.type === 'face' ? (
         <AgentFaceArt
           face={resolved.face}
-          accent={icon?.icon_background}
+          background={icon?.icon_background}
           shape={shape}
           detail={size === 'xs' ? 'tiny' : size === 'tiny' || size === 'small' ? 'compact' : 'full'}
         />

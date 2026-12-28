@@ -1,7 +1,13 @@
 import type { AgentFaceEntry, AgentFaceId } from './faces'
-import type { FacePaletteAccent } from './palette'
+import type { FaceBackgroundToken, FacePaletteAccent, FaceSurfaceId } from './palette'
 import { formatAgentFaceIcon, getAgentFaces, parseAgentFaceId } from './faces'
-import { FACE_PALETTES, resolveFacePaletteByAccent } from './palette'
+import {
+  DEFAULT_FACE_SURFACE,
+  FACE_PALETTES,
+  FACE_SURFACES,
+  formatFaceBackground,
+  parseFaceBackground,
+} from './palette'
 
 /** One face for each of 20 eye and antenna pairs, in gallery order. */
 const CURATED_FACE_INDEXES = [
@@ -17,24 +23,43 @@ const pickRandom = <T>(items: readonly T[]) => items[Math.floor(Math.random() * 
 
 /**
  * Picks a random face for new agents and "Try your luck". Prefers unused faces whose eyes differ from
- * the current face, and never repeats the current face or an avoided color.
+ * the current face, and never repeats the current face, avoided colors, or avoided gray surfaces.
  */
 export function pickAntiCollisionAgentFace({
   usedFaceIds = [],
   avoidAccents = [],
+  avoidSurfaceIds = [],
   current,
 }: {
   usedFaceIds?: readonly AgentFaceId[]
   /** At most a few of the palette colors. */
   avoidAccents?: readonly FacePaletteAccent[]
+  /** At most a few of the gray paper surfaces. */
+  avoidSurfaceIds?: readonly FaceSurfaceId[]
   current?: AgentFaceEntry
-} = {}) {
+} = {}): {
+  face: AgentFaceEntry
+  icon: ReturnType<typeof formatAgentFaceIcon>
+  accent: FacePaletteAccent
+  surfaceId: FaceSurfaceId
+  background: FaceBackgroundToken
+} {
   const others = getAgentFaces().filter((face) => face !== current)
   const unused = others.filter((face) => !usedFaceIds.includes(face.id))
   const different = unused.filter((face) => face.attrs.eyes !== current?.attrs.eyes)
   const face = pickRandom([different, unused, others].find((pool) => pool.length)!)
-  const palette = pickRandom(FACE_PALETTES.filter(({ accent }) => !avoidAccents.includes(accent)))
-  return { face, icon: formatAgentFaceIcon(face.id), background: palette.accent }
+  const palettePool = FACE_PALETTES.filter(({ accent }) => !avoidAccents.includes(accent))
+  const palette = pickRandom(palettePool.length ? palettePool : FACE_PALETTES)
+  const surfacePool = FACE_SURFACES.filter(({ id }) => !avoidSurfaceIds.includes(id))
+  const surface =
+    pickRandom(surfacePool.length ? surfacePool : FACE_SURFACES) ?? DEFAULT_FACE_SURFACE
+  return {
+    face,
+    icon: formatAgentFaceIcon(face.id),
+    accent: palette.accent,
+    surfaceId: surface.id,
+    background: formatFaceBackground(palette.accent, surface.id),
+  }
 }
 
 export function extractUsedAgentFaceIds(
@@ -47,7 +72,7 @@ export function extractUsedAgentFaceIds(
     if (faceId) {
       usedFaceIds.push(faceId)
       if (avoidAccents.length < 3) {
-        const matchedPalette = resolveFacePaletteByAccent(item.icon_background)
+        const matchedPalette = parseFaceBackground(item.icon_background).palette
         if (matchedPalette) avoidAccents.push(matchedPalette.accent)
       }
     }

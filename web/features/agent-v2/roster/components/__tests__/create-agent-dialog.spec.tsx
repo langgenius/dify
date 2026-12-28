@@ -2,7 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { getAgentFaces, parseAgentFaceId } from '@/app/components/base/agent-faces/faces'
-import { FACE_PALETTES } from '@/app/components/base/agent-faces/palette'
+import {
+  formatFaceBackground,
+  parseFaceBackground,
+} from '@/app/components/base/agent-faces/palette'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AgentScope } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
@@ -101,7 +104,12 @@ describe('CreateAgentDialog', () => {
       icon_type: 'emoji',
     })
     expect(parseAgentFaceId(String(submittedBody.icon))).toBeDefined()
-    expect(FACE_PALETTES.map((pair) => pair.accent)).toContain(submittedBody.icon_background)
+    const background = String(submittedBody.icon_background)
+    const parsedBackground = parseFaceBackground(background)
+    expect(parsedBackground.palette).toBeDefined()
+    expect(
+      formatFaceBackground(parsedBackground.palette!.accent, parsedBackground.surface?.id),
+    ).toBe(background)
 
     await waitFor(() =>
       expect(navigation.router.push).toHaveBeenCalledWith('/agents/agent-1/configure'),
@@ -265,7 +273,12 @@ describe('CreateAgentDialog', () => {
       icon_type: 'emoji',
     })
     expect(parseAgentFaceId(String(submittedBody.icon))).toBeDefined()
-    expect(FACE_PALETTES.map((pair) => pair.accent)).toContain(submittedBody.icon_background)
+    const background = String(submittedBody.icon_background)
+    const parsedBackground = parseFaceBackground(background)
+    expect(parsedBackground.palette).toBeDefined()
+    expect(
+      formatFaceBackground(parsedBackground.palette!.accent, parsedBackground.surface?.id),
+    ).toBe(background)
   })
 
   it('stays open while the agent is being created', async () => {
