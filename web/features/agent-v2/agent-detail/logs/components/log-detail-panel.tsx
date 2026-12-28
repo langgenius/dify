@@ -101,6 +101,7 @@ export function AgentLogDetailPanel({
     invalid ? undefined : params,
     log.source ? [log.source.id] : linked ? ['webapp'] : undefined,
     targetMessageId,
+    linkedPage?.timezone,
   )
   // The location identifies an Agent App message, but not its invocation source.
   // Only try Preview after an exhaustive, successful regular lookup. The message
@@ -126,6 +127,7 @@ export function AgentLogDetailPanel({
     hasPreviewHandoff ? params : undefined,
     ['debugger'],
     targetMessageId,
+    linkedPage?.timezone,
   )
   const { messagesQuery, messages, targetMessage, found, searching } = hasPreviewHandoff
     ? preview
@@ -248,6 +250,16 @@ export function AgentLogDetailPanel({
         )}
         {chatList.length > 0 && (
           <div ref={linked ? observeConversation : undefined} className="mb-4 pt-4">
+            {!checkPreview && messagesQuery.hasPreviousPage && (
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={messagesQuery.isFetchingPreviousPage}
+                onClick={() => void messagesQuery.fetchPreviousPage()}
+              >
+                {t(($) => $['pagination.previous'], { ns: 'common' })}
+              </Button>
+            )}
             <Chat
               config={
                 {
