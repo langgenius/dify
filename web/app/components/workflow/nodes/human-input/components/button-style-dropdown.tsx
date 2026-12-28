@@ -1,29 +1,28 @@
-import type { FC } from 'react'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { RiFontSize } from '@remixicon/react'
-import * as React from 'react'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { UserActionButtonType } from '../types'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type Props = Readonly<{
+type Props = {
   text: string
   data: UserActionButtonType
   onChange: (state: UserActionButtonType) => void
   readonly?: boolean
-}>
+}
 
-const ButtonStyleDropdown: FC<Props> = ({ text = 'Button Text', data, onChange, readonly }) => {
-  const { t } = useTranslation(['workflow'])
+const ButtonStyleDropdown = ({ text = 'Button Text', data, onChange, readonly }: Props) => {
+  const { t } = useTranslation(['workflowHumanInput'])
   const [open, setOpen] = useState(false)
   const titleId = useId()
-  const chooseStyleLabel = t(($) => $[`${i18nPrefix}.userActions.chooseStyle`], { ns: 'workflow' })
+  const chooseStyleLabel = t(($) => $[`${i18nPrefix}.userActions.chooseStyle`], {
+    ns: 'workflowHumanInput',
+  })
   const accessibleLabel = `${text}: ${chooseStyleLabel}`
   const currentStyle = useMemo(() => {
     switch (data) {
@@ -63,13 +62,13 @@ const ButtonStyleDropdown: FC<Props> = ({ text = 'Button Text', data, onChange, 
                 'pointer-events-none',
               )}
             >
-              <RiFontSize className="size-4" />
+              <span aria-hidden="true" className="i-ri-font-size size-4" />
             </span>
           </IconButton>
         }
       />
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         sideOffset={4}
         alignOffset={44}
         className="border-none bg-transparent shadow-none"
@@ -87,10 +86,10 @@ const ButtonStyleDropdown: FC<Props> = ({ text = 'Button Text', data, onChange, 
           >
             <RadioItem
               value={UserActionButtonType.Primary}
-              aria-label={`${text}, ${t(($) => $[`${i18nPrefix}.userActions.buttonStyle.primary`], { ns: 'workflow' })}`}
+              aria-label={`${text}, ${t(($) => $[`${i18nPrefix}.userActions.buttonStyle.primary`], { ns: 'workflowHumanInput' })}`}
               nativeButton
               render={<button type="button" />}
-              className="box-border flex h-20 w-40 cursor-pointer items-center justify-center rounded-lg border-[1.5px] border-transparent bg-background-section outline-hidden hover:bg-background-section-burn focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-components-option-card-option-selected-border data-disabled:cursor-not-allowed"
+              className="box-border flex h-20 w-40 items-center justify-center rounded-lg border-[1.5px] border-transparent bg-background-section outline-hidden hover:bg-background-section-burn focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-components-option-card-option-selected-border data-disabled:cursor-not-allowed"
             >
               <span className={cn(buttonVariants({ variant: 'primary' }), 'pointer-events-none')}>
                 {text}
@@ -98,10 +97,10 @@ const ButtonStyleDropdown: FC<Props> = ({ text = 'Button Text', data, onChange, 
             </RadioItem>
             <RadioItem
               value={UserActionButtonType.Default}
-              aria-label={`${text}, ${t(($) => $[`${i18nPrefix}.userActions.buttonStyle.default`], { ns: 'workflow' })}`}
+              aria-label={`${text}, ${t(($) => $[`${i18nPrefix}.userActions.buttonStyle.default`], { ns: 'workflowHumanInput' })}`}
               nativeButton
               render={<button type="button" />}
-              className="box-border flex h-20 w-40 cursor-pointer items-center justify-center rounded-lg border-[1.5px] border-transparent bg-background-section outline-hidden hover:bg-background-section-burn focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-components-option-card-option-selected-border data-disabled:cursor-not-allowed"
+              className="box-border flex h-20 w-40 items-center justify-center rounded-lg border-[1.5px] border-transparent bg-background-section outline-hidden hover:bg-background-section-burn focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-components-option-card-option-selected-border data-disabled:cursor-not-allowed"
             >
               <span className={cn(buttonVariants({ variant: 'secondary' }), 'pointer-events-none')}>
                 {text}
@@ -109,10 +108,10 @@ const ButtonStyleDropdown: FC<Props> = ({ text = 'Button Text', data, onChange, 
             </RadioItem>
             <RadioItem
               value={UserActionButtonType.Accent}
-              aria-label={`${text}, ${t(($) => $[`${i18nPrefix}.userActions.buttonStyle.accent`], { ns: 'workflow' })}`}
+              aria-label={`${text}, ${t(($) => $[`${i18nPrefix}.userActions.buttonStyle.accent`], { ns: 'workflowHumanInput' })}`}
               nativeButton
               render={<button type="button" />}
-              className="box-border flex h-20 w-40 cursor-pointer items-center justify-center rounded-lg border-[1.5px] border-transparent bg-background-section outline-hidden hover:bg-background-section-burn focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-components-option-card-option-selected-border data-disabled:cursor-not-allowed"
+              className="box-border flex h-20 w-40 items-center justify-center rounded-lg border-[1.5px] border-transparent bg-background-section outline-hidden hover:bg-background-section-burn focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-components-option-card-option-selected-border data-disabled:cursor-not-allowed"
             >
               <span
                 className={cn(
@@ -125,10 +124,10 @@ const ButtonStyleDropdown: FC<Props> = ({ text = 'Button Text', data, onChange, 
             </RadioItem>
             <RadioItem
               value={UserActionButtonType.Ghost}
-              aria-label={`${text}, ${t(($) => $[`${i18nPrefix}.userActions.buttonStyle.ghost`], { ns: 'workflow' })}`}
+              aria-label={`${text}, ${t(($) => $[`${i18nPrefix}.userActions.buttonStyle.ghost`], { ns: 'workflowHumanInput' })}`}
               nativeButton
               render={<button type="button" />}
-              className="box-border flex h-20 w-40 cursor-pointer items-center justify-center rounded-lg border-[1.5px] border-transparent bg-background-section outline-hidden hover:bg-background-section-burn focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-components-option-card-option-selected-border data-disabled:cursor-not-allowed"
+              className="box-border flex h-20 w-40 items-center justify-center rounded-lg border-[1.5px] border-transparent bg-background-section outline-hidden hover:bg-background-section-burn focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-components-option-card-option-selected-border data-disabled:cursor-not-allowed"
             >
               <span className={cn(buttonVariants({ variant: 'ghost' }), 'pointer-events-none')}>
                 {text}

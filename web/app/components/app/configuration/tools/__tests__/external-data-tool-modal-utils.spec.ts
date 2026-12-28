@@ -1,6 +1,8 @@
+// @vitest-environment node
+
 import type { TFunction } from 'i18next'
 import type { I18nText } from '@/i18n/language'
-import type { CodeBasedExtensionItem } from '@/models/common'
+import type { CodeBasedExtensionItem } from '@/service/console/code-based-extension-query'
 import { LanguagesSupported } from '@/i18n/language'
 import { withSelectorKey } from '@/test/i18n-mock'
 import {
@@ -34,6 +36,14 @@ const codeBasedExtensionList: { data: CodeBasedExtensionItem[] } = {
           options: [],
           label: i18n('API Key', '接口密钥'),
         },
+        {
+          variable: 'optional_token',
+          required: false,
+          type: 'text',
+          placeholder: '',
+          options: [],
+          label: i18n('Optional token'),
+        },
       ],
     },
   ],
@@ -59,7 +69,7 @@ describe('external-data-tool-modal-utils', () => {
     ])
 
     expect(getProviderDefaultConfig('api', providers)).toBeUndefined()
-    expect(getProviderDefaultConfig('code-tool', providers)).toEqual({
+    expect(getProviderDefaultConfig('code-tool', providers)).toStrictEqual({
       api_key: 'default-key',
     })
   })

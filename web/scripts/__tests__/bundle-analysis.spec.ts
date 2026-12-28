@@ -1,8 +1,17 @@
+// @vitest-environment node
+
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { collect, compare, parseAnalysis, parseSnapshot, staticClosure } from '../bundle-analysis'
+import {
+  collect,
+  compare,
+  parseAnalysis,
+  parseSnapshot,
+  shouldComment,
+  staticClosure,
+} from '../bundle-analysis'
 
 const dirs: string[] = []
 const sha = 'a'.repeat(40)
@@ -40,13 +49,13 @@ const graph = () => ({
   ],
 })
 async function fixture(analysis = graph()) {
-  const root = await mkdtemp(join(tmpdir(), 'vinext-analysis-test-'))
+  const root = await mkdtemp(join(tmpdir(), 'bundle-analysis-test-'))
   dirs.push(root)
   const client = join(root, 'dist/client')
-  await mkdir(join(client, '_next/static/css'), { recursive: true })
-  await mkdir(join(root, 'node_modules/vinext'), { recursive: true })
+  await mkdir(join(client, 'assets'), { recursive: true })
+  await mkdir(join(root, 'node_modules/vite-plus'), { recursive: true })
   await writeFile(
-    join(root, 'node_modules/vinext/package.json'),
+    join(root, 'node_modules/vite-plus/package.json'),
     JSON.stringify({ version: '1.0.0' }),
   )
   await writeFile(join(client, 'bundle-analysis.json'), JSON.stringify(analysis))
@@ -54,7 +63,7 @@ async function fixture(analysis = graph()) {
     'entry.js': 'entry',
     'shared.js': 'shared',
     'lazy.js': 'lazy',
-    '_next/static/css/app.css': 'css',
+    'assets/app.css': 'css',
   }))
     await writeFile(join(client, name), data)
   return root
@@ -85,7 +94,7 @@ it('fails on missing emitted files instead of reporting false savings', async ()
 })
 it('rejects incompatible graph data and dangling references', () => {
   const invalid = graph()
-  invalid.chunks[0]!.imports![0]!.targetChunkIndex = 99
+  invalid.chunks[0]!.imports[0]!.targetChunkIndex = 99
   expect(() => parseAnalysis(JSON.stringify(invalid))).toThrow('Invalid')
   expect(() => parseAnalysis('{}')).toThrow('Invalid')
 })
@@ -111,4 +120,49 @@ it('reports additions, removals, gzip differences and package attribution withou
   expect(report).toContain('+1.00 KiB')
   expect(report).toContain('not page first-load metrics')
   expect(() => parseSnapshot(JSON.stringify({ ...base, totals: {} }))).toThrow('Invalid')
+})
+
+const snapshot = () => ({
+  version: 1 as const,
+  commit: sha,
+  vitePlus: '1.0.0',
+  rolldown: '1.2.9',
+  totals: { js: { raw: 100000, gzip: 20000 }, css: { raw: 50000, gzip: 10000 } },
+  entries: { shared: { raw: 50000, gzip: 10000 } },
+  packages: { example: 10000 },
+})
+
+it.each([
+  ['js', 5 * 1024],
+  ['css', 1024],
+  ['entry', 2 * 1024],
+] as const)('comments at the %s gzip threshold in either direction', (metric, threshold) => {
+  for (const direction of [-1, 1]) {
+    const base = snapshot()
+    const merged = snapshot()
+    const target = metric === 'entry' ? merged.entries.shared : merged.totals[metric]
+    target.gzip += direction * (threshold - 1)
+    expect(shouldComment(base, merged)).toBe(false)
+    target.gzip += direction
+    expect(shouldComment(base, merged)).toBe(true)
+    target.gzip += direction
+    expect(shouldComment(base, merged)).toBe(true)
+  }
+})
+
+it('keeps tiny gzip changes and attribution-only or entry-boundary changes in the full report', () => {
+  const base = snapshot()
+  expect(shouldComment(base, base)).toBe(false)
+  const merged = {
+    ...snapshot(),
+    totals: { js: { raw: 200000, gzip: 20500 }, css: { raw: 100000, gzip: 10000 } },
+    entries: { added: { raw: 100000, gzip: 20000 } },
+    packages: { example: 100000 },
+  }
+  expect(shouldComment(base, merged)).toBe(false)
+  const report = compare(base, merged)
+  expect(report).toContain('+500 B (+2.50%)')
+  expect(report).toContain('New entry')
+  expect(report).toContain('Removed entry')
+  expect(report).toContain('example')
 })
