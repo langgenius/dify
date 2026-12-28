@@ -1,4 +1,6 @@
-import { getEnvironmentTabLayout } from '../layout'
+// @vitest-environment node
+
+import { getEnvironmentTabLayout } from '../layout-calculations'
 
 const environmentTabWidths = {
   canary: 72,

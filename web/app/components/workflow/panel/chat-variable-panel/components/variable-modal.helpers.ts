@@ -1,4 +1,4 @@
-import type { SelectorParam } from 'i18next'
+import type { SelectorParam, TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import type { ChatVarType } from '../type'
 import type { ConversationVariable } from '@/app/components/workflow/types'
@@ -11,12 +11,17 @@ import {
   arrayStringPlaceholder,
   objectPlaceholder,
 } from '../utils'
-import { DEFAULT_OBJECT_VALUE } from './object-value-item'
 
 export type ObjectValueItem = {
   key: string
   type: ChatVarType
   value: string | number | undefined
+}
+
+export const DEFAULT_OBJECT_VALUE: ObjectValueItem = {
+  key: '',
+  type: ChatVarTypeEnum.String,
+  value: undefined,
 }
 
 export type ToastPayload = {
@@ -32,10 +37,7 @@ export type ToastPayload = {
 
 export const MAX_DESCRIPTION_LENGTH = 255
 
-export type ChatVariableTranslator = <Namespace extends 'workflow' | 'appDebug'>(
-  selector: SelectorParam<Namespace>,
-  options: { ns: Namespace } & Record<string, unknown>,
-) => string
+export type ChatVariableTranslator = TFunction<['appDebug', 'workflow']>
 
 type VariableNameErrorKey = Exclude<ReturnType<typeof checkKeys>['errorMessageKey'], ''>
 

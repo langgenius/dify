@@ -3,16 +3,40 @@ package agentcli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"sync"
+	"unicode/utf8"
 )
 
-const defaultConfigBase = ".dify_conf"
+const (
+	defaultConfigBase          = ".dify_conf"
+	configPullConcurrencyLimit = 4
+)
 
 type ConfigFileRef struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`
+}
+
+func runConfigPulls(count int, task func(index int) error) error {
+	errs := make([]error, count)
+	semaphore := make(chan struct{}, configPullConcurrencyLimit)
+
+	var waitGroup sync.WaitGroup
+	for index := 0; index < count; index++ {
+		semaphore <- struct{}{}
+		waitGroup.Go(func() {
+			defer func() { <-semaphore }()
+			errs[index] = task(index)
+		})
+	}
+	waitGroup.Wait()
+
+	return errors.Join(errs...)
 }
 
 // RunConfigManifest executes the `config manifest` command.
@@ -77,8 +101,12 @@ func RunConfigSkillsPull(env *Environment, names []string, localDir string, json
 		SkillMD       string `json:"skill_md"`
 	}
 	var items []pullItem
+	if len(names) > 0 {
+		items = make([]pullItem, len(names))
+	}
 
-	for _, name := range names {
+	err = runConfigPulls(len(names), func(index int) error {
+		name := names[index]
 		download, err := client.CreateConfigDownloadURL(ctx, "skill", name)
 		if err != nil {
 			return fmt.Errorf("request config skill %q download URL: %w", name, err)
@@ -108,12 +136,16 @@ func RunConfigSkillsPull(env *Environment, names []string, localDir string, json
 			skillMD = string(data)
 		}
 
-		items = append(items, pullItem{
+		items[index] = pullItem{
 			Name:          name,
 			ArchivePath:   archivePath,
 			DirectoryPath: skillDir,
 			SkillMD:       skillMD,
-		})
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	if jsonOutput {
@@ -175,13 +207,17 @@ func RunConfigFilesPull(env *Environment, names []string, localDir string, jsonO
 		Path string `json:"path"`
 	}
 	var items []fileItem
+	if len(names) > 0 {
+		items = make([]fileItem, len(names))
+	}
 
-	for _, name := range names {
+	err = runConfigPulls(len(names), func(index int) error {
+		name := names[index]
 		download, err := client.CreateConfigDownloadURL(ctx, "file", name)
 		if err != nil {
 			return fmt.Errorf("request config file %q download URL: %w", name, err)
 		}
-		payload, err := client.DownloadFromURL(download.DownloadURL)
+		payload, err := client.DownloadConfigFile(download)
 		if err != nil {
 			return fmt.Errorf("download config file %q: %w", name, err)
 		}
@@ -193,7 +229,11 @@ func RunConfigFilesPull(env *Environment, names []string, localDir string, jsonO
 		if err := os.WriteFile(targetPath, payload, 0o644); err != nil {
 			return fmt.Errorf("write file: %w", err)
 		}
-		items = append(items, fileItem{Name: name, Path: targetPath})
+		items[index] = fileItem{Name: name, Path: targetPath}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	if jsonOutput {
@@ -521,6 +561,82 @@ func RunConfigNotePush(env *Environment, localPath string) error {
 	defer func() { _ = client.Close() }()
 
 	body, err := client.PutConfigNote(context.Background(), note)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(body))
+	return nil
+}
+
+// RunConfigPromptPull saves the raw system prompt without expanding mentions.
+func RunConfigPromptPull(env *Environment, localPath string) error {
+	client, err := NewStubClient(env)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = client.Close() }()
+
+	body, err := client.GetConfigPrompt(context.Background())
+	if err != nil {
+		return err
+	}
+	var response struct {
+		Prompt *string `json:"prompt"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return fmt.Errorf("parse prompt response: %w", err)
+	}
+	if response.Prompt == nil {
+		return fmt.Errorf("prompt response is missing prompt text")
+	}
+
+	targetPath := localPath
+	if targetPath == "" {
+		targetPath = filepath.Join(defaultConfigBase, "prompt.md")
+	}
+	absPath, err := filepath.Abs(targetPath)
+	if err != nil {
+		return fmt.Errorf("resolve path: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+		return fmt.Errorf("create directory: %w", err)
+	}
+	if err := os.WriteFile(absPath, []byte(*response.Prompt), 0o644); err != nil {
+		return fmt.Errorf("write prompt: %w", err)
+	}
+	fmt.Println(absPath)
+	return nil
+}
+
+// RunConfigPromptPush replaces the build-draft prompt; empty text clears it.
+func RunConfigPromptPush(env *Environment, localPath string) error {
+	var data []byte
+	var err error
+	if localPath == "-" {
+		data, err = io.ReadAll(os.Stdin)
+		if err != nil {
+			return fmt.Errorf("read stdin: %w", err)
+		}
+	} else {
+		if localPath == "" {
+			localPath = filepath.Join(defaultConfigBase, "prompt.md")
+		}
+		data, err = os.ReadFile(localPath)
+		if err != nil {
+			return fmt.Errorf("read file: %w", err)
+		}
+	}
+	if !utf8.Valid(data) {
+		return fmt.Errorf("prompt must be valid UTF-8 text")
+	}
+
+	client, err := NewStubClient(env)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = client.Close() }()
+
+	body, err := client.PutConfigPrompt(context.Background(), string(data))
 	if err != nil {
 		return err
 	}

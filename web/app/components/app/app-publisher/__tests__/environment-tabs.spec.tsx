@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { PublisherEnvironmentTabs } from '../environment-tabs'
 import { BUILT_IN_ENVIRONMENT_ID } from '../state'
 
@@ -180,6 +180,6 @@ describe('PublisherEnvironmentTabs', () => {
 
     await user.hover(screen.getByRole('button', { name: longEnvironment.name }))
 
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(longEnvironment.name)
+    expect(await screen.findByText(longEnvironment.name, { selector: '[data-open]' })).toBeVisible()
   })
 })
