@@ -1,16 +1,18 @@
 import type { ImageFile } from '@/types/app'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { toast } from '@/app/notifications'
 import { isAppAccessError } from '@/features/app-access-error/state'
-import { useParams } from '@/next/navigation'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ALLOW_FILE_EXTENSIONS, TransferMethod } from '@/types/app'
 import { isAbortError } from '@/utils/is-abort-error'
-import { getImageUploadErrorMessage, imageUpload } from './utils'
+import { imageUpload } from './utils'
 
 export const useImageFiles = () => {
   const params = useParams()
   const { t } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const [files, setFiles] = useState<ImageFile[]>([])
   const filesRef = useRef<ImageFile[]>([])
   const handleUpload = (imageFile: ImageFile) => {
@@ -85,7 +87,7 @@ export const useImageFiles = () => {
       }
       imageUpload(
         {
-          file: currentImageFile!.file!,
+          file: currentImageFile.file!,
           onProgressCallback: (progress) => {
             updateCurrentFile({ progress })
           },
@@ -93,10 +95,9 @@ export const useImageFiles = () => {
             updateCurrentFile({ fileId: res.id, progress: 100 })
           },
           onErrorCallback: (error) => {
-            const errorMessage = getImageUploadErrorMessage(
+            const errorMessage = describeRequestError(
               error,
               t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
-              t,
             )
             if (!isAppAccessError(error) && !isAbortError(error)) toast.error(errorMessage)
             updateCurrentFile({ progress: -1 })
@@ -110,9 +111,7 @@ export const useImageFiles = () => {
     setFiles([])
     filesRef.current = []
   }
-  const filteredFiles = useMemo(() => {
-    return files.filter((file) => !file.deleted)
-  }, [files])
+  const filteredFiles = files.filter((file) => !file.deleted)
   return {
     files: filteredFiles,
     onUpload: handleUpload,
@@ -135,67 +134,64 @@ export const useLocalFileUploader = ({
 }: useLocalUploaderProps) => {
   const params = useParams()
   const { t } = useTranslation(['common'])
-  const handleLocalFileUpload = useCallback(
-    (file: File) => {
-      if (disabled) {
-        // TODO: leave some warnings?
-        return
-      }
-      if (!ALLOW_FILE_EXTENSIONS.includes(file.type.split('/')[1]!)) return
-      if (limit && file.size > limit * 1024 * 1024) {
-        toast.error(
-          t(($) => $['imageUploader.uploadFromComputerLimit'], { ns: 'common', size: limit }),
-        )
-        return
-      }
-      const reader = new FileReader()
-      reader.addEventListener(
-        'load',
-        () => {
-          const imageFile = {
-            type: TransferMethod.local_file,
-            _id: `${Date.now()}`,
-            fileId: '',
-            file,
-            url: reader.result as string,
-            base64Url: reader.result as string,
-            progress: 0,
-          }
-          onUpload(imageFile)
-          imageUpload(
-            {
-              file: imageFile.file,
-              onProgressCallback: (progress) => {
-                onUpload({ ...imageFile, progress })
-              },
-              onSuccessCallback: (res) => {
-                onUpload({ ...imageFile, fileId: res.id, progress: 100 })
-              },
-              onErrorCallback: (error) => {
-                const errorMessage = getImageUploadErrorMessage(
-                  error,
-                  t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
-                  t,
-                )
-                if (!isAppAccessError(error) && !isAbortError(error)) toast.error(errorMessage)
-                onUpload({ ...imageFile, progress: -1 })
-              },
+  const describeRequestError = useRequestErrorDescriber()
+  const handleLocalFileUpload = (file: File) => {
+    if (disabled) {
+      // TODO: leave some warnings?
+      return
+    }
+    if (!ALLOW_FILE_EXTENSIONS.includes(file.type.split('/')[1]!)) return
+    if (limit && file.size > limit * 1024 * 1024) {
+      toast.error(
+        t(($) => $['imageUploader.uploadFromComputerLimit'], { ns: 'common', size: limit }),
+      )
+      return
+    }
+    const reader = new FileReader()
+    reader.addEventListener(
+      'load',
+      () => {
+        const imageFile = {
+          type: TransferMethod.local_file,
+          _id: `${Date.now()}`,
+          fileId: '',
+          file,
+          url: reader.result as string,
+          base64Url: reader.result as string,
+          progress: 0,
+        }
+        onUpload(imageFile)
+        imageUpload(
+          {
+            file: imageFile.file,
+            onProgressCallback: (progress) => {
+              onUpload({ ...imageFile, progress })
             },
-            !!params?.token,
-          )
-        },
-        false,
-      )
-      reader.addEventListener(
-        'error',
-        () => {
-          toast.error(t(($) => $['imageUploader.uploadFromComputerReadError'], { ns: 'common' }))
-        },
-        false,
-      )
-      reader.readAsDataURL(file)
-    },
-    [disabled, limit, t, onUpload, params?.token],
-  )
+            onSuccessCallback: (res) => {
+              onUpload({ ...imageFile, fileId: res.id, progress: 100 })
+            },
+            onErrorCallback: (error) => {
+              const errorMessage = describeRequestError(
+                error,
+                t(($) => $['imageUploader.uploadFromComputerUploadError'], { ns: 'common' }),
+              )
+              if (!isAppAccessError(error) && !isAbortError(error)) toast.error(errorMessage)
+              onUpload({ ...imageFile, progress: -1 })
+            },
+          },
+          !!params?.token,
+        )
+      },
+      false,
+    )
+    reader.addEventListener(
+      'error',
+      () => {
+        toast.error(t(($) => $['imageUploader.uploadFromComputerReadError'], { ns: 'common' }))
+      },
+      false,
+    )
+    reader.readAsDataURL(file)
+  }
   return { disabled, handleLocalFileUpload }
 }

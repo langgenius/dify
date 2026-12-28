@@ -43,6 +43,7 @@ from enterprise.telemetry.id_generator import (
     set_span_id_source,
 )
 from enums import DeploymentEdition
+from libs.otlp import OTLPHeaderSession
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +72,10 @@ class _ExporterFactory:
         self._endpoint = endpoint
         self._headers = headers
         self._grpc_headers = tuple(headers.items()) if headers else None
-        self._http_headers = headers or None
         self._insecure = insecure
 
     def create_trace_exporter(self) -> HTTPSpanExporter | GRPCSpanExporter:
+        """Build a trace exporter from the factory settings, isolating HTTP headers per destination."""
         if self._protocol == "grpc":
             return GRPCSpanExporter(
                 endpoint=self._endpoint or None,
@@ -82,9 +83,10 @@ class _ExporterFactory:
                 insecure=self._insecure,
             )
         trace_endpoint = f"{self._endpoint}/v1/traces" if self._endpoint else ""
-        return HTTPSpanExporter(endpoint=trace_endpoint or None, headers=self._http_headers)
+        return HTTPSpanExporter(endpoint=trace_endpoint or None, session=OTLPHeaderSession(self._headers))
 
     def create_metric_exporter(self) -> HTTPMetricExporter | GRPCMetricExporter:
+        """Build a metric exporter from the factory settings, isolating HTTP headers per destination."""
         if self._protocol == "grpc":
             return GRPCMetricExporter(
                 endpoint=self._endpoint or None,
@@ -92,7 +94,7 @@ class _ExporterFactory:
                 insecure=self._insecure,
             )
         metric_endpoint = f"{self._endpoint}/v1/metrics" if self._endpoint else ""
-        return HTTPMetricExporter(endpoint=metric_endpoint or None, headers=self._http_headers)
+        return HTTPMetricExporter(endpoint=metric_endpoint or None, session=OTLPHeaderSession(self._headers))
 
 
 class EnterpriseExporter:

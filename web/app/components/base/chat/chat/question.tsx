@@ -1,18 +1,19 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
-import { CssTransform } from '../embedded-chatbot/theme/utils'
+import { cssTransform } from '../embedded-chatbot/theme/utils'
 import ContentSwitch from './content-switch'
-import { useChatContext } from './context'
+import { useChatConfigContext } from './context'
+import { areMessagePropsEqual } from './utils'
 
 type QuestionProps = {
   item: ChatItem
@@ -23,111 +24,92 @@ type QuestionProps = {
   hideAvatar?: boolean
 }
 
-const Question: FC<QuestionProps> = ({
+const Question = ({
   item,
   questionIcon,
   theme,
   enableEdit = true,
   switchSibling,
   hideAvatar,
-}) => {
+}: QuestionProps) => {
   const { t } = useTranslation(['common'])
 
   const { content, message_files } = item
 
-  const { onRegenerate } = useChatContext()
+  const { onRegenerate } = useChatConfigContext()
+  const canEdit = enableEdit && Boolean(onRegenerate)
   const editLabel = t(($) => $['operation.edit'], { ns: 'common' })
 
   const [isEditing, setIsEditing] = useState(false)
   const [editedContent, setEditedContent] = useState(content)
   const [contentWidth, setContentWidth] = useState(0)
   const contentRef = useRef<HTMLDivElement>(null)
+  const editInputRef = useRef<HTMLTextAreaElement>(null)
   const isComposingRef = useRef(false)
-  const compositionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const compositionEndTimeout = useTimeout()
 
-  const handleEdit = useCallback(() => {
+  useEffect(() => {
+    if (isEditing) editInputRef.current?.focus()
+  }, [isEditing])
+
+  const handleEdit = () => {
     setIsEditing(true)
     setEditedContent(content)
-  }, [content])
+  }
 
-  const handleResend = useCallback(() => {
-    if (compositionEndTimerRef.current) {
-      clearTimeout(compositionEndTimerRef.current)
-      compositionEndTimerRef.current = null
-    }
+  const handleResend = () => {
+    compositionEndTimeout.clear()
     isComposingRef.current = false
     setIsEditing(false)
     onRegenerate?.(item, { message: editedContent, files: message_files })
-  }, [editedContent, message_files, item, onRegenerate])
+  }
 
-  const handleCancelEditing = useCallback(() => {
-    if (compositionEndTimerRef.current) {
-      clearTimeout(compositionEndTimerRef.current)
-      compositionEndTimerRef.current = null
-    }
+  const handleCancelEditing = () => {
+    compositionEndTimeout.clear()
     isComposingRef.current = false
     setIsEditing(false)
     setEditedContent(content)
-  }, [content])
+  }
 
-  const handleEditInputKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key !== 'Enter' || e.shiftKey) return
+  const handleEditInputKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== 'Enter' || e.shiftKey) return
 
-      if (e.nativeEvent.isComposing) return
+    if (e.nativeEvent.isComposing) return
 
-      if (isComposingRef.current) {
-        e.preventDefault()
-        return
-      }
-
+    if (isComposingRef.current) {
       e.preventDefault()
-      handleResend()
-    },
-    [handleResend],
-  )
+      return
+    }
 
-  const clearCompositionEndTimer = useCallback(() => {
-    if (!compositionEndTimerRef.current) return
+    e.preventDefault()
+    handleResend()
+  }
 
-    clearTimeout(compositionEndTimerRef.current)
-    compositionEndTimerRef.current = null
-  }, [])
-
-  const handleCompositionStart = useCallback(() => {
-    clearCompositionEndTimer()
+  const handleCompositionStart = () => {
+    compositionEndTimeout.clear()
     isComposingRef.current = true
-  }, [clearCompositionEndTimer])
+  }
 
-  const handleCompositionEnd = useCallback(() => {
-    clearCompositionEndTimer()
-    compositionEndTimerRef.current = setTimeout(() => {
+  const handleCompositionEnd = () => {
+    compositionEndTimeout.start(50, () => {
       isComposingRef.current = false
-      compositionEndTimerRef.current = null
-    }, 50)
-  }, [clearCompositionEndTimer])
+    })
+  }
 
-  const handleSwitchSibling = useCallback(
-    (direction: 'prev' | 'next') => {
-      if (direction === 'prev') {
-        if (item.prevSibling) switchSibling?.(item.prevSibling)
-      } else {
-        if (item.nextSibling) switchSibling?.(item.nextSibling)
-      }
-    },
-    [switchSibling, item.prevSibling, item.nextSibling],
-  )
-
-  const getContentWidth = () => {
-    /* v8 ignore next 2 -- @preserve */
-    if (contentRef.current) setContentWidth(contentRef.current?.clientWidth)
+  const handleSwitchSibling = (direction: 'prev' | 'next') => {
+    if (direction === 'prev') {
+      if (item.prevSibling) switchSibling?.(item.prevSibling)
+    } else {
+      if (item.nextSibling) switchSibling?.(item.nextSibling)
+    }
   }
 
   useEffect(() => {
     /* v8 ignore next 2 -- @preserve */
     if (!contentRef.current) return
     const resizeObserver = new ResizeObserver(() => {
-      getContentWidth()
+      /* v8 ignore next 2 -- @preserve */
+      if (contentRef.current) setContentWidth(contentRef.current.clientWidth)
     })
     resizeObserver.observe(contentRef.current)
     return () => {
@@ -135,28 +117,22 @@ const Question: FC<QuestionProps> = ({
     }
   }, [])
 
-  useEffect(() => {
-    return () => {
-      clearCompositionEndTimer()
-    }
-  }, [clearCompositionEndTimer])
-
   return (
     <div className="mb-2 flex justify-end last:mb-0">
       <div
         className={cn(
-          'group relative mr-4 flex max-w-full items-start overflow-x-hidden pl-14',
+          'group relative me-4 flex max-w-full items-start overflow-x-hidden ps-14',
           isEditing && 'flex-1',
         )}
       >
-        <div className={cn('mr-2 gap-1', isEditing ? 'hidden' : 'flex')}>
+        <div className={cn('me-2 gap-1', isEditing ? 'hidden' : 'flex')}>
           <div
             data-testid="action-container"
             className="absolute hidden gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs group-hover:flex"
             style={{ right: contentWidth + 8 }}
           >
             <CopyFeedback content={content} />
-            {enableEdit && (
+            {canEdit && (
               <IconButton aria-label={editLabel} onClick={handleEdit}>
                 <div className="i-ri-edit-line size-4" aria-hidden="true" />
               </IconButton>
@@ -175,7 +151,7 @@ const Question: FC<QuestionProps> = ({
           )}
           style={
             !isEditing && theme?.chatBubbleColorStyle
-              ? CssTransform(theme.chatBubbleColorStyle)
+              ? cssTransform(theme.chatBubbleColorStyle)
               : {}
           }
         >
@@ -191,13 +167,11 @@ const Question: FC<QuestionProps> = ({
             <Markdown content={content} />
           ) : (
             <div className="flex flex-col gap-4">
-              <div className="max-h-39.5 overflow-x-hidden overflow-y-auto pr-1">
-                <Textarea
-                  className={cn(
-                    'w-full resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden',
-                  )}
-                  autoFocus
-                  minRows={1}
+              <div className="max-h-39.5 min-w-0 overflow-x-hidden overflow-y-auto pe-1">
+                <textarea
+                  ref={editInputRef}
+                  rows={2}
+                  className="block field-sizing-content min-h-7 w-full min-w-0 resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden"
                   value={editedContent}
                   onChange={(e) => setEditedContent(e.target.value)}
                   onKeyDown={handleEditInputKeyDown}
@@ -243,4 +217,4 @@ const Question: FC<QuestionProps> = ({
   )
 }
 
-export default memo(Question)
+export default memo(Question, areMessagePropsEqual)

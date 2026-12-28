@@ -1,24 +1,73 @@
 // @vitest-environment node
+import type { RouteManifestNode } from '../../../app/routes/handle'
 import { describe, expect, it } from 'vite-plus/test'
 import {
   analyzeEnvironmentRoutes,
   analyzeRouteNamespaces,
+  routesFromManifest,
   validateRouteNamespaces,
 } from '../i18n-analysis/routes'
 
 describe('route namespace analysis', () => {
-  it('includes ancestor boundaries and parallel slots without leaking sibling layouts', () => {
+  it('derives route URLs and ancestor shared boundaries from the route manifest', () => {
+    const manifest: RouteManifestNode[] = [
+      {
+        preloadModules: ['app/routes/console/console-layout.tsx'],
+        children: [
+          {
+            path: 'items/:itemId',
+            preloadModules: [
+              'app/routes/console/items/item-layout.tsx',
+              'app/components/item-sidebar.tsx',
+            ],
+            children: [
+              {
+                index: true,
+                preloadModules: ['app/routes/console/items/detail.route.tsx'],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        preloadModules: ['app/routes/public/public-layout.tsx'],
+        children: [
+          {
+            path: 'welcome',
+            preloadModules: ['app/routes/public/welcome.route.tsx'],
+          },
+        ],
+      },
+    ]
+
+    const routes = routesFromManifest(manifest, ['app/routes/root.tsx'])
+    expect(routes).toEqual([
+      {
+        route: '/items/:itemId',
+        page: 'app/routes/console/items/detail.route.tsx',
+        shared: [
+          'app/routes/root.tsx',
+          'app/routes/console/console-layout.tsx',
+          'app/routes/console/items/item-layout.tsx',
+          'app/components/item-sidebar.tsx',
+        ],
+      },
+      {
+        route: '/welcome',
+        page: 'app/routes/public/welcome.route.tsx',
+        shared: ['app/routes/root.tsx', 'app/routes/public/public-layout.tsx'],
+      },
+    ])
+
     const usage = new Map(
       Object.entries({
-        '/web/app/layout.tsx': ['common'],
-        '/web/app/(console)/layout.tsx': ['console'],
-        '/web/app/(console)/items/page.tsx': ['items'],
-        '/web/app/(console)/items/loading.tsx': ['loading'],
-        '/web/app/(console)/items/error.tsx': ['error'],
-        '/web/app/(console)/@sidebar/default.tsx': ['sidebar'],
-        '/web/app/(console)/@sidebar/detail/page.tsx': ['detail'],
-        '/web/app/(public)/layout.tsx': ['public'],
-        '/web/app/(public)/page.tsx': [],
+        '/web/app/routes/root.tsx': ['common'],
+        '/web/app/routes/console/console-layout.tsx': ['console'],
+        '/web/app/routes/console/items/item-layout.tsx': ['itemLayout'],
+        '/web/app/components/item-sidebar.tsx': ['sidebar'],
+        '/web/app/routes/console/items/detail.route.tsx': ['items'],
+        '/web/app/routes/public/public-layout.tsx': ['public'],
+        '/web/app/routes/public/welcome.route.tsx': [],
         '/web/shared.ts': ['shared'],
         '/web/lazy.ts': ['items', 'lazy'],
       }).map(([id, namespaces]) => [id, new Set(namespaces)]),
@@ -26,69 +75,46 @@ describe('route namespace analysis', () => {
     const dependencies = new Map([
       ['/web/lazy.ts', { static: new Set(['/web/shared.ts']), dynamic: new Set<string>() }],
       [
-        '/web/app/(console)/items/page.tsx',
+        '/web/app/routes/console/items/detail.route.tsx',
         { static: new Set(['\0virtual-component']), dynamic: new Set(['/web/lazy.ts']) },
       ],
       ['\0virtual-component', { static: new Set(['/web/shared.ts']), dynamic: new Set<string>() }],
       ['/web/shared.ts', { static: new Set(['\0virtual-component']), dynamic: new Set<string>() }],
     ])
-    const report = analyzeRouteNamespaces('/web', dependencies, usage)
-    expect(report.find((item) => item.page === 'app/(console)/items/page.tsx')).toMatchObject({
-      route: '/items',
-      page: 'app/(console)/items/page.tsx',
-      namespaces: [
-        'common',
-        'console',
-        'detail',
-        'error',
-        'items',
-        'lazy',
-        'loading',
-        'shared',
-        'sidebar',
-      ],
+
+    const report = analyzeRouteNamespaces('/web', dependencies, usage, { routes })
+    expect(report.find((item) => item.route === '/items/:itemId')).toMatchObject({
+      route: '/items/:itemId',
+      page: 'app/routes/console/items/detail.route.tsx',
+      namespaces: ['common', 'console', 'itemLayout', 'items', 'lazy', 'shared', 'sidebar'],
     })
     expect(() => validateRouteNamespaces(report, () => undefined)).not.toThrow()
     expect(() =>
       validateRouteNamespaces(report, (route) =>
-        route === '/items'
-          ? [
-              'common',
-              'console',
-              'detail',
-              'error',
-              'items',
-              'lazy',
-              'loading',
-              'shared',
-              'sidebar',
-            ]
+        route === '/items/:itemId'
+          ? ['common', 'console', 'itemLayout', 'items', 'lazy', 'shared', 'sidebar']
           : undefined,
       ),
     ).not.toThrow()
     expect(() =>
-      validateRouteNamespaces(report, (route) => (route === '/items' ? [] : undefined)),
+      validateRouteNamespaces(report, (route) => (route === '/items/:itemId' ? [] : undefined)),
     ).toThrow(
-      /Route namespace declarations[\s\S]*\/items[\s\S]*\[shared\] app\/layout.tsx[\s\S]*\[slots\][\s\S]*\[page\][\s\S]*\[lazy\] lazy.ts/,
+      /Route namespace declarations[\s\S]*\/items\/:itemId[\s\S]*\[shared\] app\/routes\/root.tsx[\s\S]*\[page\][\s\S]*\[lazy\] lazy.ts/,
     )
-    const groups = report.find((item) => item.page === 'app/(console)/items/page.tsx')!.groups
+    const groups = report.find((item) => item.route === '/items/:itemId')!.groups
     expect(groups.page).toEqual([
-      { namespace: 'items', sources: ['app/(console)/items/page.tsx'] },
+      { namespace: 'items', sources: ['app/routes/console/items/detail.route.tsx'] },
       { namespace: 'shared', sources: ['shared.ts'] },
     ])
     expect(groups.lazy).toEqual([
       { namespace: 'items', sources: ['lazy.ts'] },
       { namespace: 'lazy', sources: ['lazy.ts'] },
     ])
-    expect(groups.slots).toEqual([
-      { namespace: 'detail', sources: ['app/(console)/@sidebar/detail/page.tsx'] },
-      { namespace: 'sidebar', sources: ['app/(console)/@sidebar/default.tsx'] },
-    ])
-    expect(report.find((item) => item.page === 'app/(public)/page.tsx')).toMatchObject({
-      route: '/',
-      page: 'app/(public)/page.tsx',
+    expect(report.find((item) => item.route === '/welcome')).toMatchObject({
+      route: '/welcome',
+      page: 'app/routes/public/welcome.route.tsx',
       namespaces: ['common', 'public'],
-      groups: { page: [], lazy: [], slots: [] },
+      groups: { page: [], lazy: [] },
     })
   })
 })
@@ -96,6 +122,10 @@ describe('route namespace analysis', () => {
 describe('environment route boundaries', () => {
   const edge = (ids: string[]) => ({ static: new Set(ids), dynamic: new Set<string>() })
   it('shares dependency paths across routes and namespaces', () => {
+    const routes = [
+      { route: '/a', page: 'app/routes/a.route.ts', shared: ['app/routes/root.ts'] },
+      { route: '/b', page: 'app/routes/b.route.ts', shared: ['app/routes/root.ts'] },
+    ]
     const report = analyzeEnvironmentRoutes(
       '/web',
       new Map([
@@ -103,19 +133,20 @@ describe('environment route boundaries', () => {
           'client',
           {
             usage: new Map([
-              ['/web/app/a/page.ts', new Set<string>()],
-              ['/web/app/b/page.ts', new Set<string>()],
-              ['/web/app/layout.ts', new Set<string>()],
+              ['/web/app/routes/a.route.ts', new Set<string>()],
+              ['/web/app/routes/b.route.ts', new Set<string>()],
+              ['/web/app/routes/root.ts', new Set<string>()],
               ['/web/shared.ts', new Set(['common', 'app'])],
             ]),
             dependencies: new Map([
-              ['/web/app/layout.ts', edge(['/web/shared.ts'])],
-              ['/web/shared.ts', edge(['/web/app/layout.ts'])],
+              ['/web/app/routes/root.ts', edge(['/web/shared.ts'])],
+              ['/web/shared.ts', edge(['/web/app/routes/root.ts'])],
             ]),
             clientReferences: new Set<string>(),
           },
         ],
       ]),
+      routes,
     )
     expect(report.routes).toHaveLength(2)
     const references = report.routes.flatMap((route) =>
@@ -131,7 +162,7 @@ describe('environment route boundaries', () => {
     const [rootIndex, rootParent] = report.paths[parentIndex!]!
     expect(report.modules[rootIndex]).toEqual({
       environment: 'client',
-      moduleId: '/web/app/layout.ts',
+      moduleId: '/web/app/routes/root.ts',
     })
     expect(rootParent).toBeNull()
     expect(report.paths).toHaveLength(2)
@@ -139,7 +170,7 @@ describe('environment route boundaries', () => {
 
   it('does not combine unrelated paths from different environments', () => {
     const usage = new Map([
-      ['/web/app/page.ts', new Set<string>()],
+      ['/web/app/routes/home.route.ts', new Set<string>()],
       ['/web/bridge.ts', new Set<string>()],
       ['/web/extra.ts', new Set(['extra'])],
     ])
@@ -148,7 +179,7 @@ describe('environment route boundaries', () => {
         'client',
         {
           usage,
-          dependencies: new Map([['/web/app/page.ts', edge(['/web/bridge.ts'])]]),
+          dependencies: new Map([['/web/app/routes/home.route.ts', edge(['/web/bridge.ts'])]]),
           clientReferences: new Set<string>(),
         },
       ],
@@ -161,7 +192,10 @@ describe('environment route boundaries', () => {
         },
       ],
     ])
-    expect(analyzeEnvironmentRoutes('/web', graphs).routes[0]!.namespaces).toEqual([])
+    expect(
+      analyzeEnvironmentRoutes('/web', graphs, [{ route: '/', page: 'app/routes/home.route.ts' }])
+        .routes[0]!.namespaces,
+    ).toEqual([])
   })
 
   it('follows explicit client references into both SSR and client implementations', () => {
@@ -170,11 +204,11 @@ describe('environment route boundaries', () => {
         'rsc',
         {
           usage: new Map([
-            ['/web/app/page.ts', new Set<string>()],
+            ['/web/app/routes/home.route.ts', new Set<string>()],
             ['/web/widget.tsx', new Set<string>()],
           ]),
           dependencies: new Map([
-            ['/web/app/page.ts', edge(['/web/widget.tsx'])],
+            ['/web/app/routes/home.route.ts', edge(['/web/widget.tsx'])],
             ['/web/widget.tsx', edge([])],
           ]),
           clientReferences: new Set(['/web/widget.tsx']),
@@ -204,7 +238,10 @@ describe('environment route boundaries', () => {
         },
       ],
     ])
-    expect(analyzeEnvironmentRoutes('/web', graphs).routes).toMatchObject([
+    expect(
+      analyzeEnvironmentRoutes('/web', graphs, [{ route: '/', page: 'app/routes/home.route.ts' }])
+        .routes,
+    ).toMatchObject([
       {
         route: '/',
         namespaces: ['browser', 'server'],

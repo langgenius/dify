@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { cloneElement, createRef, useEffect, useRef, useState } from 'react'
-import { SkillPdfPreview } from '@/features/skills/detail/skill-pdf-preview'
+import { SkillPdfPreview } from '@/features/skills/detail/files/pdf-preview'
 import { PdfPreview } from '../pdf-preview'
 
 // Replicates react-pdf-highlighter's PdfLoader contract: it renders `beforeLoad`
