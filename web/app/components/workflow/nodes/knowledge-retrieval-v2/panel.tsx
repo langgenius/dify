@@ -1,8 +1,7 @@
-import type { FC } from 'react'
 import type { KnowledgeRetrievalV2NodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { useInfiniteQuery, useQueries } from '@tanstack/react-query'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
@@ -25,7 +24,7 @@ import useConfig from './use-config'
 const i18nPrefix = 'nodes.knowledgeRetrievalV2'
 const SPACE_PAGE_SIZE = 50
 
-const Panel: FC<NodePanelProps<KnowledgeRetrievalV2NodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<KnowledgeRetrievalV2NodeType>) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const {
     readOnly,
@@ -62,7 +61,7 @@ const Panel: FC<NodePanelProps<KnowledgeRetrievalV2NodeType>> = ({ id, data }) =
     () => spacesQuery.data?.pages.flatMap((page) => page.data) ?? [],
     [spacesQuery.data?.pages],
   )
-  const loadedSummaries = useMemo(() => loadedSpaces.map(toControlSpaceSummary), [loadedSpaces])
+  const loadedSummaries = loadedSpaces.map(toControlSpaceSummary)
   const metadataQueries = useQueries({
     queries: inputs.control_space_ids.map((controlSpaceId) =>
       knowledgeFsMetadataFieldsQueryOptions(controlSpaceId),
@@ -223,4 +222,4 @@ const Panel: FC<NodePanelProps<KnowledgeRetrievalV2NodeType>> = ({ id, data }) =
   )
 }
 
-export default memo(Panel)
+export default Panel

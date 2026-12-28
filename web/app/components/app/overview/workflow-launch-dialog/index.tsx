@@ -1,18 +1,18 @@
-'use client'
-
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { SubmitEvent } from 'react'
 import type { WorkflowHiddenStartVariable, WorkflowLaunchInputValue } from '../app-card-utils'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import {
   buildWorkflowLaunchUrl,
@@ -70,7 +70,9 @@ function WorkflowLaunchForm({
         />
       </DialogBody>
       <DialogFooter>
-        <Button onClick={onClose}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
+        <DialogClose render={<Button type="button" />}>
+          {t(($) => $['operation.cancel'], { ns: 'common' })}
+        </DialogClose>
         <Button type="submit" variant="primary" disabled={launchDisabled}>
           {t(($) => $['overview.appInfo.launch'], { ns: 'appOverview' })}
         </Button>
@@ -79,12 +81,10 @@ function WorkflowLaunchForm({
   )
 }
 
-type WorkflowLaunchDialogProps = {
+type WorkflowLaunchDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   hiddenVariables: WorkflowHiddenStartVariable[]
   launchDisabled?: boolean
-  open: boolean
   targetUrl: string
-  onOpenChange: (open: boolean) => void
 }
 
 export function WorkflowLaunchDialog({
@@ -95,12 +95,13 @@ export function WorkflowLaunchDialog({
   onOpenChange,
 }: WorkflowLaunchDialogProps) {
   const { t } = useTranslation(['appOverview'])
+  const actionsRef = useRef<DialogActions>(null)
   const supportedVariables = hiddenVariables.filter(isWorkflowLaunchInputSupported)
 
   if (!hiddenVariables.length) return null
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} actionsRef={actionsRef} disablePointerDismissal>
       <DialogContent className="w-140">
         <DialogHeader>
           <DialogTitle>
@@ -121,7 +122,7 @@ export function WorkflowLaunchDialog({
           hiddenVariables={supportedVariables}
           launchDisabled={launchDisabled}
           targetUrl={targetUrl}
-          onClose={() => onOpenChange(false)}
+          onClose={() => actionsRef.current?.close()}
         />
       </DialogContent>
     </Dialog>

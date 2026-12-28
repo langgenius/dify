@@ -4,7 +4,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useId, useMemo } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
@@ -41,33 +41,24 @@ const SummaryIndexSetting = ({
     }
   }, [summaryIndexSetting?.model_name, summaryIndexSetting?.model_provider_name])
 
-  const handleSummaryIndexEnableChange = useCallback(
-    (value: boolean) => {
-      onSummaryIndexSettingChange?.({
-        enable: value,
-      })
-    },
-    [onSummaryIndexSettingChange],
-  )
+  const handleSummaryIndexEnableChange = (value: boolean) => {
+    onSummaryIndexSettingChange?.({
+      enable: value,
+    })
+  }
 
-  const handleSummaryIndexModelChange = useCallback(
-    (model: DefaultModel) => {
-      onSummaryIndexSettingChange?.({
-        model_provider_name: model.provider,
-        model_name: model.model,
-      })
-    },
-    [onSummaryIndexSettingChange],
-  )
+  const handleSummaryIndexModelChange = (model: DefaultModel) => {
+    onSummaryIndexSettingChange?.({
+      model_provider_name: model.provider,
+      model_name: model.model,
+    })
+  }
 
-  const handleSummaryIndexPromptChange = useCallback(
-    (value: string) => {
-      onSummaryIndexSettingChange?.({
-        summary_prompt: value,
-      })
-    },
-    [onSummaryIndexSettingChange],
-  )
+  const handleSummaryIndexPromptChange = (value: string) => {
+    onSummaryIndexSettingChange?.({
+      summary_prompt: value,
+    })
+  }
 
   if (entry === 'knowledge-base') {
     return (

@@ -24,6 +24,7 @@ from repositories.credentials.query_repository import (
     CredentialQueryRepository,
     apply_credential_visibility_filter_for_actor,
 )
+from services.credentials.query import ToolCredentialMetadata
 
 
 @pytest.fixture
@@ -163,7 +164,7 @@ def test_datasource_hidden_default_and_complete_owner_scope(
     assert records[0].encrypted_credentials == {"access_token": "encrypted"}
     assert records[0].is_default is False
     internal = repository.list_datasources(workspace_id=tenant, provider="notion", plugin_id="plugin", actor_id=None)
-    assert {record.id for record in internal if record.is_default} == {hidden_default.id}
+    assert list(internal) == []
 
 
 def test_tool_borrowing_members_and_default_do_not_escape_scope_or_write_state(
@@ -554,6 +555,80 @@ class TestApplyVisibilityFilter:
         assert sqlite_session.scalars(query).all() == []
 
 
+def test_builder_actual_model_credential_id_cannot_borrow_visible_alternate(
+    sqlite_session: Session,
+    repository: CredentialQueryRepository,
+) -> None:
+    tenant, actor, other = (str(uuid4()) for _ in range(3))
+    visible = ProviderCredential(
+        tenant_id=tenant,
+        provider_name="openai",
+        credential_name="team",
+        encrypted_config="encrypted",
+        user_id=other,
+        visibility=PermissionEnum.ALL_TEAM,
+    )
+    hidden = ProviderCredential(
+        tenant_id=tenant,
+        provider_name="openai",
+        credential_name="private",
+        encrypted_config="encrypted",
+        user_id=other,
+        visibility=PermissionEnum.ONLY_ME,
+    )
+    sqlite_session.add_all([visible, hidden])
+    sqlite_session.commit()
+    assert repository.model_credentials_visible(
+        workspace_id=tenant,
+        actor_id=actor,
+        provider="langgenius/openai/openai",
+        provider_credential_ids=[visible.id],
+        model_credential_ids=[],
+    )
+    assert not repository.model_credentials_visible(
+        workspace_id=tenant,
+        actor_id=actor,
+        provider="openai",
+        provider_credential_ids=[hidden.id],
+        model_credential_ids=[],
+    )
+    assert not repository.model_credentials_visible(
+        workspace_id=str(uuid4()),
+        actor_id=actor,
+        provider="openai",
+        provider_credential_ids=[visible.id],
+        model_credential_ids=[],
+    )
+
+
+def test_builder_tool_lookup_does_not_substitute_for_a_private_default(
+    sqlite_session: Session, repository: CredentialQueryRepository, tenant_id: str, user_id: str, other_user_id: str
+) -> None:
+    provider = "langgenius/search/search"
+    private = BuiltinToolProvider(
+        tenant_id=tenant_id,
+        user_id=user_id,
+        provider=provider,
+        name="Private default",
+        visibility=PermissionEnum.ONLY_ME,
+        is_default=True,
+    )
+    shared = BuiltinToolProvider(tenant_id=tenant_id, user_id=user_id, provider="search", name="Shared")
+    sqlite_session.add_all([private, shared])
+    sqlite_session.commit()
+
+    lookup = {"workspace_id": tenant_id, "provider": provider, "legacy_provider": "search"}
+    assert repository.list_visible_tool_provider_ids(workspace_id=tenant_id, actor_id=None) == {"search"}
+    assert repository.list_visible_tool_provider_ids(workspace_id=tenant_id, actor_id=user_id) == {provider, "search"}
+    assert repository.resolve_tool_credential_metadata(**lookup, actor_id=other_user_id, credential_id=None) is None
+    assert repository.resolve_tool_credential_metadata(
+        **lookup, actor_id=user_id, credential_id=None
+    ) == ToolCredentialMetadata(id=private.id, provider=provider)
+    assert repository.resolve_tool_credential_metadata(
+        **lookup, actor_id=other_user_id, credential_id=shared.id
+    ) == ToolCredentialMetadata(id=shared.id, provider="search")
+
+
 @pytest.fixture
 def runtime_repository(sqlite_session_factory: sessionmaker[Session]) -> CredentialQueryRepository:
     with sqlite_session_factory.begin() as session:
@@ -620,6 +695,45 @@ def test_refresh_commits_for_a_detached_snapshot(
     assert record.encrypted_credentials == '{"token":"old"}'
     assert not runtime_repository.update_tool_credential_if_unchanged(
         record=record, encrypted_credentials="stale", expires_at=600
+    )
+
+
+def test_unknown_refresh_rowcount_commits_when_values_match(
+    runtime_repository: CredentialQueryRepository, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = runtime_repository.get_tool_credential(
+        workspace_id="workspace", providers=("provider",), credential_id=None
+    )
+    assert record is not None
+    monkeypatch.setattr(sqlite_engine.dialect.execution_ctx_cls, "rowcount", -1)
+
+    assert runtime_repository.update_tool_credential_if_unchanged(
+        record=record, encrypted_credentials="new", expires_at=500
+    )
+    assert runtime_repository.get_tool_credential(
+        workspace_id="workspace", providers=("provider",), credential_id=None
+    ) == replace(record, encrypted_credentials="new", expires_at=500)
+
+
+def test_unknown_refresh_rowcount_rejects_stale_snapshot(
+    runtime_repository: CredentialQueryRepository, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = runtime_repository.get_tool_credential(
+        workspace_id="workspace", providers=("provider",), credential_id=None
+    )
+    assert record is not None
+    assert record.encrypted_credentials is not None
+    monkeypatch.setattr(sqlite_engine.dialect.execution_ctx_cls, "rowcount", -1)
+
+    with pytest.raises(ValueError, match="affected-row count is uncertain"):
+        runtime_repository.update_tool_credential_if_unchanged(
+            record=replace(record, expires_at=2),
+            encrypted_credentials=record.encrypted_credentials,
+            expires_at=500,
+        )
+    assert (
+        runtime_repository.get_tool_credential(workspace_id="workspace", providers=("provider",), credential_id=None)
+        == record
     )
 
 
