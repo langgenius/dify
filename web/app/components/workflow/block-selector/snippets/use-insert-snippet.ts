@@ -9,12 +9,16 @@ import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { CUSTOM_EDGE, NESTED_ELEMENT_Z_INDEX, NODE_WIDTH_X_OFFSET, X_OFFSET } from '../../constants'
 import { editorResourceKindAtom } from '../../editor-resource/state'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '../../hooks/use-nodes-sync-draft'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../../hooks/use-workflow-history'
-import { getNodeUsedVars, updateNodeVars } from '../../nodes/_base/components/variable/utils'
+import {
+  getNodeUsedVars,
+  updateNodeVars,
+} from '../../nodes/_base/components/variable/node-used-vars'
 import { hasAgentV2OutputRoutes } from '../../nodes/agent-v2/types'
 import { AssignerNodeInputType } from '../../nodes/assigner/types'
 import { notifyHumanInputInsertionBlocked } from '../../nodes/human-input-v2/migration/insertion-feedback'
@@ -418,7 +422,12 @@ export const useInsertSnippet = () => {
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { saveStateToHistory } = useWorkflowHistory()
   const { mutate: incrementSnippetUseCount } = useMutation(
-    consoleQuery.workspaces.current.customizedSnippets.bySnippetId.useCount.increment.post.mutationOptions(),
+    consoleQuery.workspaces.current.customizedSnippets.bySnippetId.useCount.increment.post.mutationOptions(
+      {
+        // The snippet is already inserted; a use that was not counted is not the user's concern.
+        meta: { errorToast: false },
+      },
+    ),
   )
 
   const handleInsertSnippet = useCallback(
@@ -590,9 +599,7 @@ export const useInsertSnippet = () => {
         })
         return true
       } catch (error) {
-        toast.error(
-          error instanceof Error ? error.message : t(($) => $.createFailed, { ns: 'snippet' }),
-        )
+        toast.error(getErrorMessage(error) ?? t(($) => $.createFailed, { ns: 'snippet' }))
         return false
       }
     },

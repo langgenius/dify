@@ -8,9 +8,11 @@ import { render } from 'vitest-browser-react'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
-  expectedAutoLogExportDownload,
+  expectedLogExportDownload,
   logExportAccountId,
   logExportResultDismissHandlers,
+  mockLogExportDownloadHref,
+  mockLogExportDownloadUrlResponse,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -103,6 +105,10 @@ const fake = setupFakeApi(() => {
                 task = { ...task, status: 'ready' }
                 return { task_id: taskId, status: 'ready', estimated_rows: task.estimated_rows }
               },
+              downloadUrl: {
+                post: ({ params }) =>
+                  mockLogExportDownloadUrlResponse('workflow', params.app_id, params.task_id),
+              },
             },
           },
         },
@@ -144,7 +150,10 @@ async function renderLogs(
 }
 
 it('copies Workflow list filters including custom time range into export and resets on clear', async () => {
-  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    shouldAdvanceTime: true,
+  })
   vi.setSystemTime(new Date('2026-11-24T12:00:00Z'))
   onTestFinished(() => {
     vi.useRealTimers()
@@ -178,9 +187,11 @@ it('copies Workflow list filters including custom time range into export and res
     .getByRole('dialog', { name: identityLabel })
     .getByRole('searchbox', { name: 'common.operation.search' })
     .fill('042')
+  await vi.advanceTimersByTimeAsync(300)
   await page.getByRole('option', { name: /^customer-042\b/ }).click()
   await userEvent.keyboard('{Escape}')
   await screen.getByRole('searchbox', { name: 'common.operation.search' }).fill('report')
+  await vi.advanceTimersByTimeAsync(500)
   await expect.poll(() => latestListQuery()?.keyword).toBe('report')
   const listFilters = latestListQuery()
   expect(listFilters).toMatchObject({
@@ -237,6 +248,7 @@ it('copies Workflow list filters including custom time range into export and res
   const picker = page.getByRole('dialog', { name: identityLabel })
   const pickerSearch = picker.getByRole('searchbox', { name: 'common.operation.search' })
   await pickerSearch.fill('customer-')
+  await vi.advanceTimersByTimeAsync(300)
   await picker.getByRole('option', { name: /^customer-001\b/ }).click()
   await expect.poll(latestPreviewQuery).toMatchObject({
     end_user_ids: [olderEndUserId, endUserId],
@@ -324,11 +336,7 @@ it('disables export when preview has zero matches and submits the selected filte
     .toBeVisible()
   await expect
     .poll(() => downloadRequests)
-    .toEqual([
-      expectedAutoLogExportDownload(
-        `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`,
-      ),
-    ])
+    .toEqual([expectedLogExportDownload(mockLogExportDownloadHref('workflow', appId, taskId))])
 })
 
 it('restores the completed export summary and download link when reopened', async () => {
@@ -353,11 +361,12 @@ it('restores the completed export summary and download link when reopened', asyn
 
   await trigger.click()
   const last = dialog.getByRole('group', { name: 'appLog.export.last' })
-  const download = last.getByRole('link', { name: 'common.operation.download' })
+  const download = last.getByRole('button', { name: 'common.operation.download' })
   await expect.element(download).toBeVisible()
+  await download.click()
   await expect
-    .element(download)
-    .toHaveAttribute('href', `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`)
+    .poll(() => downloadRequests.at(-1))
+    .toEqual(expectedLogExportDownload(mockLogExportDownloadHref('workflow', appId, taskId)))
   await expect.element(last.getByText('Mia Chen', { exact: true })).toBeVisible()
 })
 

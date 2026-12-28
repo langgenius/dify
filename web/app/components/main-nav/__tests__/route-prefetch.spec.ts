@@ -5,6 +5,8 @@ import {
   buildAppListQueryInput,
 } from '@/app/components/apps/queries'
 import { datasetListInfiniteOptions } from '@/app/components/datasets/list/queries'
+import { learnDifyQueryOptions } from '@/app/components/explore/learn-dify/queries'
+import { LEARN_DIFY_HIDDEN_STORAGE_KEY } from '@/app/components/explore/learn-dify/storage'
 import { publishedAppsInfiniteOptions } from '@/app/components/explore/published-apps/queries'
 import { difyRosterInfiniteOptions } from '@/features/agent-v2/roster/queries'
 import {
@@ -79,11 +81,24 @@ it('requests the home banners only when they are on', () => {
   const queryClient = new QueryClient()
   queryClient.setQueryData(
     systemFeaturesQueryOptions().queryKey,
-    createSystemFeaturesFixture({ enable_explore_banner: true }),
+    createSystemFeaturesFixture({ enable_explore_banner: true, enable_learn_app: false }),
   )
   expect(getKeys('/', queryClient)).toEqual(
     [...home, homeExploreBannersQueryOptions('en-US')].map(({ queryKey }) => queryKey),
   )
+})
+
+it('requests the home lessons only when they are on and not hidden', () => {
+  const queryClient = new QueryClient()
+  queryClient.setQueryData(
+    systemFeaturesQueryOptions().queryKey,
+    createSystemFeaturesFixture({ enable_learn_app: true }),
+  )
+  const { queryKey } = learnDifyQueryOptions('en-US')
+  expect(getKeys('/', queryClient)).toContainEqual(queryKey)
+
+  localStorage.setItem(LEARN_DIFY_HIDDEN_STORAGE_KEY, 'true')
+  expect(getKeys('/', queryClient)).not.toContainEqual(queryKey)
 })
 
 it.each([

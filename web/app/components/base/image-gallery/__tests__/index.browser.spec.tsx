@@ -62,7 +62,7 @@ it('decodes the selected image in the preview and returns to the gallery after c
   const screen = await renderGallery([image, second])
   const trigger = screen.getByRole('button', { name: 'Preview image 2 of 2' })
   await trigger.click()
-  const preview = screen.getByRole('dialog').getByTestId('image-preview-image')
+  const preview = screen.getByRole('dialog').getByRole('img')
   await expect.element(preview).toBeVisible()
   await expect.poll(() => (preview.element() as HTMLImageElement).naturalWidth).toBe(31)
   expect((preview.element() as HTMLImageElement).currentSrc).toBe(second)
@@ -91,4 +91,13 @@ it('removes an image whose data cannot be decoded from the available preview act
   await expect
     .element(page.getByRole('button', { name: 'Preview image 1 of 1' }))
     .not.toBeInTheDocument()
+})
+
+it('leaves an image that cannot be decoded out of the preview', async () => {
+  await renderGallery(['data:image/png;base64,aW52YWxpZA==', image, image])
+  await expect
+    .element(page.getByRole('button', { name: 'Preview image 1 of 3' }))
+    .not.toBeInTheDocument()
+  await page.getByRole('button', { name: 'Preview image 2 of 3' }).click()
+  await expect.element(page.getByText('1 / 2')).toBeVisible()
 })

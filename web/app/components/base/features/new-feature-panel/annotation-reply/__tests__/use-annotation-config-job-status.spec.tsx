@@ -10,13 +10,10 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderHookWithConsoleQuery,
-  renderWithConsoleQuery,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery, renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import AnnotationReply from '../index'
 import useAnnotationConfig from '../use-annotation-config'
 
@@ -318,7 +315,7 @@ describe('annotation reply job status', () => {
       else pending.resolve(Response.json({ job_status: 'error', error_msg: expectedMessage }))
     })
 
-    const toastName = failure === 'network' ? /network error/ : expectedMessage
+    const toastName = failure === 'network' ? 'requestErrors.generic.network' : expectedMessage
     expect(await screen.findByRole('dialog', { name: toastName })).toBeVisible()
     expect(screen.getAllByRole('dialog', { name: toastName })).toHaveLength(1)
     expect(control).not.toHaveAttribute('aria-busy', 'true')

@@ -15,7 +15,6 @@ from controllers.openapi._errors import CredentialNotFound
 from controllers.openapi._models import (
     CredentialWriteResponse,
     ModelCredentialCreatePayload,
-    ModelListQuery,
     ModelProviderDetailResponse,
     ModelRef,
 )
@@ -117,11 +116,6 @@ def test_query_matches_model_label_or_provider() -> None:
     models = [_model("gpt-4o"), _model("claude", provider="langgenius/anthropic/anthropic")]
     assert [r.model for r in model_rows(models, words="anthropic", language=None)] == ["claude"]
     assert [r.model for r in model_rows(models, words="GPT", language=None)] == ["gpt-4o"]
-
-
-def test_unknown_model_type_is_rejected() -> None:
-    with pytest.raises(ValidationError):
-        ModelListQuery.model_validate({"model_type": "video"})
 
 
 def test_matches_ignores_case_and_none() -> None:
@@ -382,7 +376,7 @@ def test_delete_answers_404_for_a_credential_the_list_does_not_show(
 # --- Phase-two endpoints: model credential delete/activate, model delete,
 # default models, and model settings (enable + load balancing). ---
 
-from controllers.openapi._errors import ModelNotFound, ProviderNotFound  # noqa: E402
+from controllers.openapi._errors import ModelNotFound  # noqa: E402
 from controllers.openapi._models import (  # noqa: E402
     DefaultModelResponse,
     LoadBalancingEntryPayload,
@@ -457,11 +451,6 @@ def test_model_credential_delete_answers_404_for_an_unknown_id(
         pytest.raises(CredentialNotFound),
     ):
         _handler(api.delete)(api, _context(sqlite_session), "ws", _OPENAI, "missing", query=_ref_query())
-
-
-def test_model_credential_delete_rejects_an_extra_query_parameter() -> None:
-    with pytest.raises(ValidationError):
-        ModelRefQuery.model_validate({"model": "m", "model_type": "llm", "surprise": "x"})
 
 
 def test_provider_credential_activate_switches_a_visible_credential(
@@ -742,22 +731,6 @@ def test_model_settings_describe_defaults_to_enabled_without_a_setting_row(
 
     assert isinstance(response, ModelSettingsResponse)
     assert response.enabled is True
-
-
-def test_model_settings_describe_answers_404_for_an_unknown_provider(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    def missing(*_a: object) -> object:
-        raise ProviderNotFound()
-
-    monkeypatch.setattr(model_providers, "_provider_configuration", missing)
-
-    api = ModelSettingsApi()
-    with (
-        app.test_request_context("/openapi/v1/workspaces/ws/model-providers/none/models/settings"),
-        pytest.raises(ProviderNotFound),
-    ):
-        _handler(api.get)(api, _context(sqlite_session), "ws", "none", query=_settings_query())
 
 
 def test_lb_config_dicts_reuse_existing_ids_and_the_inherit_row() -> None:

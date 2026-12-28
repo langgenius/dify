@@ -1,14 +1,13 @@
-'use client'
 import type { RagPipelineImportResponse } from '@dify/contracts/api/console/rag/types.gen'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { prepareNewPipeline } from '@/app/components/rag-pipeline/utils/imported-draft'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 
@@ -35,7 +34,7 @@ export const useDSLImport = ({
   onSuccess,
   onClose,
 }: UseDSLImportOptions) => {
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const { t } = useTranslation(['app', 'datasetPipeline'])
   const [currentFile, setCurrentFile] = useState<File>()
   const [fileContent, setFileContent] = useState<string>()
@@ -85,9 +84,9 @@ export const useDSLImport = ({
       if (pipeline_id) {
         await prepareNewPipeline(pipeline_id, handleCheckPluginDependencies)
       }
-      push(`/datasets/${dataset_id}/pipeline`)
+      void navigate(`/datasets/${dataset_id}/pipeline`)
     },
-    [handleCheckPluginDependencies, push],
+    [handleCheckPluginDependencies, navigate],
   )
   const onCreate = useCallback(async () => {
     if (currentTab === CreateFromDSLModalTab.FROM_FILE && !currentFile) return

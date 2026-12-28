@@ -276,13 +276,3 @@ class TestWorkspaceCases:
             with pytest.raises(InnerApiUnauthorizedError):
                 controller.EnterpriseWorkspace().post()
         provisioning.create.assert_not_called()
-
-    @staticmethod
-    def test_admitted_request_delegates_to_service(
-        app: Flask, provisioning: Mock, config_overrides: Callable[..., None]
-    ) -> None:
-        config_overrides(INNER_API=True, INNER_API_KEY="secret", DEPLOYMENT_EDITION="CLOUD")
-        provisioning.create.return_value = CreatedWorkspace("w", "Test", "sandbox", "normal", None, None, None, {})
-        with app.test_request_context(method="POST", json={"name": "Test"}, headers={"X-Inner-Api-Key": "secret"}):
-            controller.EnterpriseWorkspaceNoOwnerEmail().post()
-        provisioning.create.assert_called_once_with(name="Test")

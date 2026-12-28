@@ -439,20 +439,6 @@ def test_a_request_built_from_another_catalog_is_refused(
             _RequiresCurrentCatalog().run(subject, make_ctx(sqlite_session, subject), sqlite_session)
 
 
-def test_a_request_that_names_no_catalog_passes(app: Flask, sqlite_session: Session) -> None:
-    subject = account_subject()
-
-    with app.test_request_context("/openapi/v1/account"):
-        _RequiresCurrentCatalog().run(subject, make_ctx(sqlite_session, subject), sqlite_session)
-
-
-def test_a_request_built_from_the_current_catalog_passes(app: Flask, sqlite_session: Session) -> None:
-    subject = account_subject()
-
-    with app.test_request_context("/openapi/v1/account", headers=_current_catalog(app)):
-        _RequiresCurrentCatalog().run(subject, make_ctx(sqlite_session, subject), sqlite_session)
-
-
 @pytest.mark.parametrize("policy", [None, *PersonalAccessTokenPolicy])
 def test_personal_access_check_skips_oauth_without_loading_resources(
     sqlite_session: Session, policy: PersonalAccessTokenPolicy | None

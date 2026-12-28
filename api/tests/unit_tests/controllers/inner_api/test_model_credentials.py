@@ -36,8 +36,16 @@ PLUGIN_ID = "example/activation"
 PROVIDER = f"{PLUGIN_ID}/activation"
 
 
+@pytest.fixture(scope="module")
+def _credential_app() -> Flask:
+    app = Flask(__name__)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def credential_client(
+    _credential_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     sqlite_engine: Engine,
@@ -76,9 +84,7 @@ def credential_client(
         ]
 
     monkeypatch.setattr(PluginModelClient, "fetch_model_providers", fetch_providers)
-    app = Flask(__name__)
-    app.register_blueprint(bp)
-    return app.test_client()
+    return _credential_app.test_client()
 
 
 def _activate(

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AgentTool } from '@/features/agent-v2/agent-composer/form-state'
 import { useQuery } from '@tanstack/react-query'

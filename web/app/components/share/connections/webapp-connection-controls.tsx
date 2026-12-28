@@ -1,5 +1,3 @@
-'use client'
-
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import SignIn from '../sign-in'
 import ConfigureConnectionsButton from './configure-connections-button'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps } from 'react'
 import type { ConnectionLoadStateProps } from './connection-load-state'

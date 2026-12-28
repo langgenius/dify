@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import type { LastLogExportDetails, LogExportCounts, LogExportPhase } from './types'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
-import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
+import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
   DialogClose,
@@ -28,7 +27,8 @@ function formatList(items: string[], locale: string) {
 
 function LastLogExport({
   task,
-  fileUrl,
+  onDownload,
+  downloading,
   start,
   end,
   keyword,
@@ -140,14 +140,18 @@ function LastLogExport({
           </p>
         )}
       </div>
-      {status === 'ready' && fileUrl && (
-        <a
-          href={fileUrl}
-          className={cn(buttonVariants({ size: 'sm', variant: 'secondary' }), 'shrink-0')}
+      {status === 'ready' && onDownload && (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="shrink-0"
+          loading={downloading}
+          onClick={onDownload}
         >
           <span className="i-ri-download-line size-3.5" aria-hidden />
           {t(($) => $['operation.download'], { ns: 'common' })}
-        </a>
+        </Button>
       )}
       {onViewProgress && (
         <Button

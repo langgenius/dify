@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { InvitationResultsContent } from '../index'
 
 const mockOnCancel = vi.fn()

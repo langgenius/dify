@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationResourceProps } from '../../types'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,9 +10,10 @@ import ConditionGroup from './condition-group'
 const ConditionsSection = ({ resourceType, resourceId }: EvaluationResourceProps) => {
   const { t } = useTranslation(['evaluation'])
   const resource = useEvaluationResource(resourceType, resourceId)
-  const conditionMetricOptions = useMemo(
-    () => buildConditionMetricOptions(resource.metrics, resourceType, resourceId),
-    [resource.metrics, resourceType, resourceId],
+  const conditionMetricOptions = buildConditionMetricOptions(
+    resource.metrics,
+    resourceType,
+    resourceId,
   )
   const groupedConditionMetricOptions = useMemo(
     () => groupConditionMetricOptions(conditionMetricOptions),
@@ -26,7 +25,7 @@ const ConditionsSection = ({ resourceType, resourceId }: EvaluationResourceProps
     : t(($) => $['conditions.emptyDescription'])
 
   return (
-    <section className="py-4 xl:max-w-[700px]">
+    <section className="py-4 xl:max-w-175">
       <InlineSectionHeader
         title={t(($) => $['conditions.title'])}
         tooltip={t(($) => $['conditions.description'])}

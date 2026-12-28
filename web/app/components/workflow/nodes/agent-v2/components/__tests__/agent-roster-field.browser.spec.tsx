@@ -1,9 +1,9 @@
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Suspense, use, useRef, useState } from 'react'
-import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { render } from '@/test/render-with-router'
 import { AgentRosterDetailDialogContent } from '../agent-roster-detail-dialog'
 import { AgentRosterField } from '../agent-roster-field'
 

@@ -7,6 +7,7 @@ a whole to English.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from enum import StrEnum, auto
 from pathlib import Path
@@ -15,17 +16,29 @@ from typing import Any, Protocol
 from flask import render_template
 from pydantic import TypeAdapter
 
+from configs import dify_config
 from extensions.ext_mail import Mail, mail
 from services.entities.feature_entities import BrandingModel
 from services.system_feature_service import SystemFeatureService
 
 _DEFAULT_LOCALE = "en-US"
-_RTL_LANGUAGES = frozenset({"ar", "fa"})
+_RTL_LANGUAGES = frozenset({"ar"})
 _LOCALE_ALIASES = {
     "zh-cn": "zh-hans",
     "zh-tw": "zh-hant",
     "zh-hk": "zh-hant",
 }
+
+
+def _normalize_locale(language_code: str | None) -> str:
+    normalized = (language_code or "").strip().replace("_", "-").lower()
+    return _LOCALE_ALIASES.get(normalized, normalized)
+
+
+def _normalize_enabled_locales(enabled_locales: Collection[str] | None) -> frozenset[str]:
+    if not enabled_locales:
+        return frozenset()
+    return frozenset(normalized for item in enabled_locales if (normalized := _normalize_locale(item)))
 
 
 class EmailType(StrEnum):
@@ -53,6 +66,8 @@ class EmailType(StrEnum):
     HUMAN_INPUT_APPROVAL_CODE = auto()
 
 
+_EMAIL_CATALOG_ADAPTER: TypeAdapter[dict[EmailType, dict[str, str]]] = TypeAdapter(dict[EmailType, dict[str, str]])
+
 _FIXED_BRANDING_EMAILS = frozenset(
     {
         EmailType.ACCOUNT_DELETION_SUCCESS,
@@ -71,12 +86,22 @@ class LocalizedEmailTemplate:
     template_path: str
     messages: dict[str, dict[str, str]]
 
-    def resolve(self, language_code: str | None) -> tuple[str, dict[str, str]]:
-        """Resolve a locale hint to a complete copy bundle and its canonical locale."""
+    def resolve(
+        self,
+        language_code: str | None,
+        enabled_locales: Collection[str] | None = None,
+    ) -> tuple[str, dict[str, str]]:
+        """Resolve a locale hint to a complete copy bundle and its canonical locale.
+
+        When ``enabled_locales`` is non-empty, only locales in that allowlist
+        are eligible; any other locale falls back to English.
+        """
         english = self.messages[_DEFAULT_LOCALE]
-        requested = (language_code or "").strip().replace("_", "-").lower()
-        requested = _LOCALE_ALIASES.get(requested, requested)
-        locale = next((locale for locale in self.messages if locale.lower() == requested), _DEFAULT_LOCALE)
+        requested = _normalize_locale(language_code)
+        locale = next((candidate for candidate in self.messages if candidate.lower() == requested), _DEFAULT_LOCALE)
+        allowed = _normalize_enabled_locales(enabled_locales)
+        if allowed and _normalize_locale(locale) not in allowed:
+            return _DEFAULT_LOCALE, english
         messages = self.messages[locale]
         if all(messages.get(key, "").strip() for key in english):
             return locale, messages
@@ -162,11 +187,13 @@ class EmailI18nService:
         renderer: EmailRenderer,
         branding_service: BrandingService,
         sender: EmailSender,
+        enabled_locales: Collection[str] | None = None,
     ):
         self._config = config
         self._renderer = renderer
         self._branding_service = branding_service
         self._sender = sender
+        self._enabled_locales = _normalize_enabled_locales(enabled_locales)
 
     def send_email(
         self,
@@ -259,7 +286,7 @@ class EmailI18nService:
             "branding_enabled": branding.enabled,
             "application_title": branding.application_title if branding.enabled else "Dify",
         }
-        locale, messages = template.resolve(language_code)
+        locale, messages = template.resolve(language_code, enabled_locales=self._enabled_locales)
         direction = "rtl" if locale.partition("-")[0] in _RTL_LANGUAGES else "ltr"
         copy = {key: message.format_map(context) for key, message in messages.items()}
         context.update(locale=locale, direction=direction, copy=copy)
@@ -272,8 +299,9 @@ class EmailI18nService:
 def create_default_email_config(locales_dir: Path | None = None) -> EmailI18nConfig:
     """Load bundled email copy. Every built-in email must have an English subject and template."""
     catalog_dir = locales_dir if locales_dir is not None else Path(__file__).resolve().parents[1] / "locales" / "email"
-    catalog_adapter: TypeAdapter[dict[EmailType, dict[str, str]]] = TypeAdapter(dict[EmailType, dict[str, str]])
-    catalogs = {path.stem: catalog_adapter.validate_json(path.read_bytes()) for path in catalog_dir.glob("*.json")}
+    catalogs = {
+        path.stem: _EMAIL_CATALOG_ADAPTER.validate_json(path.read_bytes()) for path in catalog_dir.glob("*.json")
+    }
     english = catalogs.get(_DEFAULT_LOCALE, {})
     missing = [
         email_type.value for email_type in EmailType if not english.get(email_type, {}).get("subject", "").strip()
@@ -303,6 +331,7 @@ def get_default_email_i18n_service() -> EmailI18nService:
         renderer=renderer,
         branding_service=branding_service,
         sender=sender,
+        enabled_locales=dify_config.EMAIL_ENABLED_LOCALE_SET,
     )
 
 

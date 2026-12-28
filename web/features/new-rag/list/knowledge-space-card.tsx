@@ -1,22 +1,22 @@
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import {
-  KnowledgeCard,
-  KnowledgeCardDescription,
-  KnowledgeCardFooter,
-  KnowledgeCardFooterSeparator,
-  KnowledgeCardFooterText,
-  KnowledgeCardHeader,
-  KnowledgeCardHeading,
-  KnowledgeCardLink,
-  KnowledgeCardStat,
-  KnowledgeCardTags,
-  KnowledgeCardTitle,
-} from '@/app/components/base/knowledge-card'
+  ResourceCard,
+  ResourceCardDescription,
+  ResourceCardFooter,
+  ResourceCardFooterSeparator,
+  ResourceCardFooterText,
+  ResourceCardHeader,
+  ResourceCardHeading,
+  ResourceCardLink,
+  ResourceCardStat,
+  ResourceCardTags,
+  ResourceCardTitle,
+} from '@/app/components/base/resource-card'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { KnowledgeSpaceIcon } from '../components/knowledge-space-icon'
 import { newKnowledgeOverviewPath } from '../routes'
@@ -42,8 +42,6 @@ export function KnowledgeSpaceCard({
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeOverview'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const itemRef = useRef<HTMLLIElement>(null)
-  const nameId = useId()
-  const descriptionId = useId()
   const linkedAppsDescriptionId = useId()
   const summary = knowledgeSpace.technical_summary
   const name = summary?.name ?? knowledgeSpace.control_space_id
@@ -66,15 +64,13 @@ export function KnowledgeSpaceCard({
   })
 
   return (
-    <KnowledgeCard ref={itemRef} highlighted={highlighted}>
-      <KnowledgeCardLink
-        render={<Link href={href} />}
-        aria-labelledby={nameId}
-        aria-describedby={`${descriptionId} ${linkedAppsDescriptionId}`}
-        className="touch-manipulation"
+    <ResourceCard ref={itemRef} highlighted={highlighted}>
+      <ResourceCardLink
+        render={<Link to={href} />}
+        aria-describedby={linkedAppsDescriptionId}
         {...intentHandlers}
       >
-        <KnowledgeCardHeader>
+        <ResourceCardHeader>
           <div title={iconName} className="relative shrink-0">
             <KnowledgeSpaceIcon
               background={summary?.icon_background}
@@ -82,39 +78,39 @@ export function KnowledgeSpaceCard({
               size="large"
             />
           </div>
-          <KnowledgeCardHeading>
-            <KnowledgeCardTitle id={nameId}>{name}</KnowledgeCardTitle>
-          </KnowledgeCardHeading>
-        </KnowledgeCardHeader>
-        <KnowledgeCardDescription id={descriptionId}>
+          <ResourceCardHeading>
+            <ResourceCardTitle>{name}</ResourceCardTitle>
+          </ResourceCardHeading>
+        </ResourceCardHeader>
+        <ResourceCardDescription>
           {summary?.description || t(($) => $.noDescription)}
-        </KnowledgeCardDescription>
-      </KnowledgeCardLink>
-      <KnowledgeCardTags>
-        <KnowledgeSpaceCardTags
-          knowledgeSpace={knowledgeSpace}
-          onOpenTagManagement={onOpenTagManagement}
-        />
-      </KnowledgeCardTags>
-      <KnowledgeCardFooter>
-        <KnowledgeCardStat icon="i-ri-file-text-fill">
-          {summary?.document_count ?? 0}
-        </KnowledgeCardStat>
-        <KnowledgeCardStat icon="i-ri-robot-2-fill">
-          <span aria-hidden>{linkedApps}</span>
-          <span id={linkedAppsDescriptionId} className="sr-only">
-            {t(($) => $['overview.linkedApps'], { ns: 'knowledgeOverview' })}: {linkedApps}
-          </span>
-        </KnowledgeCardStat>
-        <KnowledgeCardFooterSeparator />
-        <KnowledgeCardFooterText>
-          {t(($) => $.updated, { date: formattedUpdatedAt })}
-        </KnowledgeCardFooterText>
-      </KnowledgeCardFooter>
+        </ResourceCardDescription>
+      </ResourceCardLink>
       <KnowledgeSpaceActions
         knowledgeSpace={knowledgeSpace}
         onDelete={() => onDelete(itemRef.current)}
       />
-    </KnowledgeCard>
+      <ResourceCardTags>
+        <KnowledgeSpaceCardTags
+          knowledgeSpace={knowledgeSpace}
+          onOpenTagManagement={onOpenTagManagement}
+        />
+      </ResourceCardTags>
+      <ResourceCardFooter className="gap-3">
+        <ResourceCardStat icon="i-ri-file-text-fill">
+          {summary?.document_count ?? 0}
+        </ResourceCardStat>
+        <ResourceCardStat icon="i-ri-robot-2-fill">
+          <span aria-hidden>{linkedApps}</span>
+          <span id={linkedAppsDescriptionId} className="sr-only">
+            {t(($) => $['overview.linkedApps'], { ns: 'knowledgeOverview' })}: {linkedApps}
+          </span>
+        </ResourceCardStat>
+        <ResourceCardFooterSeparator className="text-divider-deep">/</ResourceCardFooterSeparator>
+        <ResourceCardFooterText>
+          {t(($) => $.updated, { date: formattedUpdatedAt })}
+        </ResourceCardFooterText>
+      </ResourceCardFooter>
+    </ResourceCard>
   )
 }

@@ -1,7 +1,7 @@
 import type { Locale } from '@/i18n/locale'
 import { consoleQuery } from '@/service/console'
 
-const HOME_RECENT_APPS_LIMIT = 8
+export const HOME_RECENT_APPS_LIMIT = 8
 
 export function homeExploreAppsQueryOptions(locale: Locale) {
   return consoleQuery.explore.apps.get.queryOptions({

@@ -1,22 +1,17 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import ExtraInfo from '@/app/components/datasets/extra-info'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { ContextSelectorProvider } from '@/context/selector-provider'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { usePathname } from '@/next/navigation'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import DatasetInfo from './dataset-info'
+import DatasetInfo, { DatasetInfoSkeleton } from './dataset-info'
 import NavLink from './nav-link'
 import { NavLinkSkeleton } from './nav-link/skeleton'
 
@@ -31,15 +26,9 @@ type DatasetDetailSectionProps = {
 
 const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
   const { t } = useTranslation(['common', 'navigation', 'evaluation'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const datasetId = getDatasetIdFromPathname(pathname)
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
+  const permissionContext = useAtomValue(permissionContextAtom)
   const {
     data: datasetRes,
     isPending: isDatasetPending,
@@ -54,22 +43,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
       input: datasetId && datasetRes ? { params: { dataset_id: datasetId } } : skipToken,
     }),
   )
-  const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(datasetRes?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: datasetRes?.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      }),
-    [
-      currentUserId,
-      datasetRes?.maintainer,
-      datasetRes?.permission_keys,
-      isRbacEnabled,
-      workspacePermissionKeys,
-    ],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(datasetRes, permissionContext)
 
   const isButtonDisabledWithPipeline = useMemo(() => {
     if (!datasetRes) return true
@@ -168,18 +142,22 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     </div>
   )
 
+  const datasetDetailContextValue = {
+    dataset: datasetRes,
+    mutateDatasetRes,
+  }
+
   if (!datasetRes) {
     if (!isDatasetPending) return null
     return (
-      <div className={sectionClassName}>
+      <div
+        role="status"
+        aria-label={t(($) => $.loading, { ns: 'common' })}
+        className={sectionClassName}
+      >
         {!expand && collapsedDivider}
         <div className="py-2">
-          <div
-            className={cn(
-              'rounded-xl bg-text-quaternary opacity-20',
-              expand ? 'h-13' : 'mx-1 h-11',
-            )}
-          />
+          <DatasetInfoSkeleton expand={expand} />
         </div>
         <div className={navClassName}>
           <NavLinkSkeleton expand={expand} />
@@ -189,14 +167,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
   }
 
   return (
-    <ContextSelectorProvider
-      context={DatasetDetailContext}
-      value={{
-        indexingTechnique: datasetRes.indexing_technique ?? undefined,
-        dataset: datasetRes,
-        mutateDatasetRes,
-      }}
-    >
+    <DatasetDetailContext value={datasetDetailContextValue}>
       <div className={sectionClassName}>
         {!expand && collapsedDivider}
         <div className="py-2">
@@ -226,7 +197,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
           </div>
         )}
       </div>
-    </ContextSelectorProvider>
+    </DatasetDetailContext>
   )
 }
 

@@ -514,6 +514,20 @@ export const startCelery = async ({ queues = 'workflow_based_app_execution' } = 
   })
 }
 
+export const captureMiddlewareLogs = async (logFilePath: string) => {
+  try {
+    const { stdout, stderr } = await runCommandOrThrow({
+      command: 'docker',
+      args: [...composeArgs, 'logs', '--no-color', '--timestamps'],
+      cwd: dockerDir,
+      stdio: 'pipe',
+    })
+    await writeFile(logFilePath, stdout + stderr)
+  } catch (error) {
+    console.warn('Failed to capture middleware logs:', error)
+  }
+}
+
 export const stopMiddleware = async () => {
   await runCommandOrThrow({
     command: 'docker',
@@ -565,6 +579,9 @@ export const startMiddleware = async () => {
       'plugin_daemon',
     ],
     cwd: dockerDir,
+    // Template execution has hit the default sandbox deadline in CI. Keep the
+    // larger budget within the HTTP timeout and workflow result assertions.
+    env: { SANDBOX_WORKER_TIMEOUT: process.env.SANDBOX_WORKER_TIMEOUT || '45' },
   })
 
   const [postgresContainerId, redisContainerId] = await Promise.all([

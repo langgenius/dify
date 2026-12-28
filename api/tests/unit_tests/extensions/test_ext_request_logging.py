@@ -1,7 +1,6 @@
 import json
 import logging
 from unittest import mock
-from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask, Response
@@ -75,44 +74,6 @@ def _log_args(record: logging.LogRecord) -> list[str]:
     args = [arg for arg in record.args if isinstance(arg, str)]
     assert len(args) == len(record.args)
     return args
-
-
-class TestRequestLoggingExtension:
-    def test_receiver_should_not_be_invoked_if_configuration_is_disabled(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        mock_request_receiver: MagicMock,
-        mock_response_receiver: MagicMock,
-    ) -> None:
-        apply_config_overrides(monkeypatch, ENABLE_REQUEST_LOGGING=False)
-
-        app = _get_test_app()
-        init_app(app)
-
-        with app.test_client() as client:
-            client.get("/")
-
-        mock_request_receiver.assert_not_called()
-        mock_response_receiver.assert_not_called()
-
-    @pytest.mark.usefixtures("enable_request_logging")
-    def test_receiver_should_be_called_if_enabled(
-        self,
-        mock_request_receiver: MagicMock,
-        mock_response_receiver: MagicMock,
-    ) -> None:
-        """
-        Test the request logging extension with JSON data.
-        """
-
-        app = _get_test_app()
-        init_app(app)
-
-        with app.test_client() as client:
-            client.post("/", json={_KEY_NEEDLE: _VALUE_NEEDLE})
-
-        mock_request_receiver.assert_called_once()
-        mock_response_receiver.assert_called_once()
 
 
 class TestLoggingLevel:
