@@ -1,16 +1,15 @@
+import type { UploadConfig } from '@dify/contracts/api/console/files/types.gen'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { FileUploadConfigResponse } from '@/models/common'
 import type { VarInInspect } from '@/types/workflow'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import { PreviewMode } from '@/app/components/base/features/types'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
 import ErrorMessage from '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/error-message'
 import SchemaEditor from '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/schema-editor'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { TransferMethod } from '@/types/app'
-import { PreviewMode } from '../../base/features/types'
 import BoolValue from '../panel/chat-variable-panel/components/bool-value'
 import { DisplayContent } from './display-content'
 import LargeDataAlert from './large-data-alert'
@@ -24,6 +23,13 @@ type TextEditorSectionProps = {
   onTextChange: (value: string) => void
 }
 
+function formatUnknownText(value: unknown): string {
+  if (value == null) return ''
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return String(value)
+  return JSON.stringify(value) ?? ''
+}
+
 export const TextEditorSection = ({
   currentVar,
   value,
@@ -31,31 +37,32 @@ export const TextEditorSection = ({
   isTruncated,
   onTextChange,
 }: TextEditorSectionProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
 
   return (
-    <>
-      {isTruncated && <LargeDataAlert className="absolute inset-x-3 top-1" />}
-      {currentVar.value_type === 'string' ? (
-        <DisplayContent
-          previewType={PreviewType.Markdown}
-          varType={currentVar.value_type}
-          mdString={typeof value === 'string' ? value : String(value ?? '')}
-          readonly={textEditorDisabled}
-          handleTextChange={onTextChange}
-          className={cn(isTruncated && 'pt-9')}
-        />
-      ) : (
-        <Textarea
-          aria-label={t(($) => $['errorMsg.fields.variableValue'], { ns: 'workflow' })}
-          readOnly={textEditorDisabled}
-          disabled={textEditorDisabled || isTruncated}
-          className={cn('h-full', isTruncated && 'pt-12')}
-          value={typeof value === 'number' ? value : String(value ?? '')}
-          onValueChange={(value) => onTextChange(value)}
-        />
-      )}
-    </>
+    <div className="flex h-full flex-col">
+      {isTruncated && <LargeDataAlert className="mx-3 mt-1 mb-1 shrink-0" />}
+      <div className="min-h-0 grow">
+        {currentVar.value_type === 'string' ? (
+          <DisplayContent
+            previewType={PreviewType.Markdown}
+            varType={currentVar.value_type}
+            mdString={formatUnknownText(value)}
+            readonly={textEditorDisabled || isTruncated}
+            handleTextChange={onTextChange}
+          />
+        ) : (
+          <Textarea
+            aria-label={t(($) => $['errorMsg.fields.variableValue'], { ns: 'workflow' })}
+            readOnly={textEditorDisabled}
+            disabled={textEditorDisabled || isTruncated}
+            className="h-full"
+            value={typeof value === 'number' ? value : formatUnknownText(value)}
+            onValueChange={(value) => onTextChange(value)}
+          />
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -129,7 +136,7 @@ export const JsonEditorSection = ({
 type FileEditorSectionProps = {
   currentVar: VarInInspect
   fileValue: FileEntity[]
-  fileUploadConfig?: FileUploadConfigResponse
+  fileUploadConfig?: UploadConfig
   textEditorDisabled: boolean
   onChange: (files: FileEntity[]) => void
 }

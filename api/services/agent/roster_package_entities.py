@@ -1,14 +1,15 @@
-"""Strict data contract for portable Roster Agent archives."""
+"""Data contract and integrity validation for portable Roster Agent archives."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import BinaryIO, Final, Literal, Self
+from typing import Any, BinaryIO, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from constants import IMAGE_EXTENSIONS
 from services.agent.dsl_entities import AgentAppDsl, AgentPackage
 
 ROSTER_AGENT_PACKAGE_FORMAT: Final[Literal["dify.roster-agent"]] = "dify.roster-agent"
@@ -24,19 +25,12 @@ class RosterAgentPackageMember:
     sha256: str
 
 
-class RosterAgentPackageAudit(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    ref: str = Field(min_length=1, max_length=255)
-
-
 class _RosterAgentPackageResource(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
 
     path: str = Field(min_length=1, max_length=255)
     size: int = Field(ge=0)
     sha256: str
-    audit: RosterAgentPackageAudit | None = None
 
     @field_validator("sha256")
     @classmethod
@@ -81,10 +75,20 @@ class RosterAgentPackageFile(_RosterAgentPackageResource):
         return self
 
 
+class PackageIcon(_RosterAgentPackageResource):
+    id: str = Field(pattern=r"^i_[0-9]{6}$")
+
+    @model_validator(mode="after")
+    def validate_icon_path(self) -> Self:
+        if self.path not in {f"{self.id}.{extension}" for extension in IMAGE_EXTENSIONS}:
+            raise ValueError("icon path must use its resource id and an image extension")
+        return self
+
+
 class AgentPackageResources(BaseModel):
     """Resources belonging to one portable Agent, independent of its container."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
 
     skills: list[RosterAgentPackageSkill] = Field(default_factory=list)
     files: list[RosterAgentPackageFile] = Field(default_factory=list)
@@ -153,12 +157,12 @@ class RosterAgentPackageManifest(AgentPackageResources):
 
     format: Literal["dify.roster-agent"]
     format_version: Literal[1]
-    audit: RosterAgentPackageAudit | None = None
+    icons: list[PackageIcon] = Field(default_factory=list)
     apps: list[RosterAgentPackageApp] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_app_paths(self) -> Self:
-        paths = [item.path.casefold() for item in [*self.apps, *self.skills, *self.files]]
+        paths = [item.path.casefold() for item in [*self.apps, *self.skills, *self.files, *self.icons]]
         if len(paths) != len(set(paths)):
             raise ValueError("resource paths must be unique")
         return self
@@ -167,6 +171,9 @@ class RosterAgentPackageManifest(AgentPackageResources):
         if set(apps) != {item.path for item in self.apps}:
             raise ValueError("app members must match the package app index")
         self.validate_packages(app.package for app in apps.values())
+        icon_metadata = [item for app in apps.values() for item in (app.app, app.package.metadata.model_dump())]
+        icon_metadata.extend(app.site.model_dump() for app in apps.values() if app.site is not None)
+        validate_icon_references(self.icons, icon_metadata)
 
 
 @dataclass(kw_only=True)
@@ -195,7 +202,7 @@ class PreparedRosterAgentPackage(PreparedPackageArchive):
 
 @dataclass
 class RosterAgentPackageExport:
-    """Download artifact owning its archive until the response closes."""
+    """Export artifact owning its archive until its consumer closes it."""
 
     archive: BinaryIO
     filename: str
@@ -211,18 +218,35 @@ class RosterAgentPackageExport:
         self.close()
 
 
+def validate_icon_references(icons: list[PackageIcon], metadata: list[dict[str, Any]]) -> None:
+    references: set[str] = set()
+    for item in metadata:
+        if item.get("icon_type") == "image":
+            reference = item.get("icon")
+            if reference is not None and not isinstance(reference, str):
+                raise ValueError("Image icon references must be strings")
+            if reference:
+                references.add(reference)
+    ids = {item.id for item in icons}
+    if len(ids) != len(icons):
+        raise ValueError("Packaged icons must have unique ids")
+    if ids - references or any(ref.startswith("i_") and ref not in ids for ref in references):
+        raise ValueError("Packaged icons must match image references")
+
+
 __all__ = [
     "ROSTER_AGENT_PACKAGE_FORMAT",
     "ROSTER_AGENT_PACKAGE_FORMAT_VERSION",
     "ROSTER_AGENT_PACKAGE_MAX_SIGNATURE_BYTES",
     "AgentPackageResources",
+    "PackageIcon",
     "PreparedPackageArchive",
     "PreparedRosterAgentPackage",
     "RosterAgentPackageApp",
-    "RosterAgentPackageAudit",
     "RosterAgentPackageExport",
     "RosterAgentPackageFile",
     "RosterAgentPackageManifest",
     "RosterAgentPackageMember",
     "RosterAgentPackageSkill",
+    "validate_icon_references",
 ]
