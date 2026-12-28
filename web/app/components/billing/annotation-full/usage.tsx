@@ -1,10 +1,8 @@
-'use client'
 import { useQuery } from '@tanstack/react-query'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getCountQuota } from '../quota'
-import UsageInfo from '../usage-info'
+import { UsageInfo } from '../usage-info'
 
 type Props = {
   className?: string
@@ -27,4 +25,4 @@ const Usage = ({ className }: Props) => {
     />
   )
 }
-export default memo(Usage)
+export default Usage

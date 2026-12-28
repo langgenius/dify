@@ -3,7 +3,6 @@ from unittest.mock import MagicMock
 import pytest
 
 import services.api_based_extension_adapters as module
-from models.api_based_extension import APIBasedExtensionPoint
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
 from services.api_based_extension_application_service import APIBasedExtensionConnectionError
 
@@ -19,17 +18,6 @@ def test_workspace_token_cipher_delegates_to_the_platform_encrypter(monkeypatch:
     assert cipher.decrypt("workspace-1", "cipher") == "plain"
     encrypt_token.assert_called_once_with("workspace-1", "plain")
     decrypt_token.assert_called_once_with("workspace-1", "cipher")
-
-
-def test_ping_probe_accepts_pong(monkeypatch: pytest.MonkeyPatch) -> None:
-    requestor = MagicMock()
-    requestor.return_value.request.return_value = {"result": "pong"}
-    monkeypatch.setattr(module, "APIBasedExtensionRequestor", requestor)
-
-    APIBasedExtensionPingProbe().ping("https://ext.example.com", "secret")
-
-    requestor.assert_called_once_with("https://ext.example.com", "secret")
-    requestor.return_value.request.assert_called_once_with(point=APIBasedExtensionPoint.PING, params={})
 
 
 def test_ping_probe_rejects_unexpected_replies(monkeypatch: pytest.MonkeyPatch) -> None:

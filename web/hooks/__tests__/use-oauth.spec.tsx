@@ -1,5 +1,4 @@
 import { renderHook } from '@testing-library/react'
-import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { useOAuthCallback } from '../use-oauth'
 
@@ -38,7 +37,6 @@ describe('useOAuthCallback', () => {
     )
     expect(close).toHaveBeenCalledTimes(1)
     expect(result.current.hasOpener).toBe(true)
-    expect(result.current.finished).toBe(true)
   })
 
   it('posts an error message and closes the popup when window.opener is present and an error is in the query', () => {
@@ -146,7 +144,6 @@ describe('useOAuthCallback', () => {
     expect(close).not.toHaveBeenCalled()
     // The page needs the state to render a meaningful message instead of an empty <div />.
     expect(result.current.hasOpener).toBe(false)
-    expect(result.current.finished).toBe(true)
     expect(result.current.error).toBeNull()
     expect(result.current.errorDescription).toBeNull()
   })
@@ -165,21 +162,7 @@ describe('useOAuthCallback', () => {
 
     expect(close).not.toHaveBeenCalled()
     expect(result.current.hasOpener).toBe(false)
-    expect(result.current.finished).toBe(true)
     expect(result.current.error).toBe('access_denied')
     expect(result.current.errorDescription).toBe('Please re-authorize')
-  })
-
-  it('renders without browser globals on the server and waits for hydration', () => {
-    const ServerCallback = () => {
-      const state = useOAuthCallback()
-      return <div>{state.finished ? 'finished' : 'waiting'}</div>
-    }
-    vi.stubGlobal('window', undefined)
-    try {
-      expect(renderToString(<ServerCallback />)).toContain('waiting')
-    } finally {
-      vi.unstubAllGlobals()
-    }
   })
 })

@@ -1,17 +1,42 @@
+import { v4 as uuid } from 'uuid'
 import { API_PREFIX } from '@/config'
 import { fetchWithRetry } from '@/utils'
 import { isClient } from '@/utils/client'
 import { httpErrorFromResponse, isHttpErrorStatus } from './http-error'
 
 const LOCAL_STORAGE_KEY = 'is_other_tab_refreshing'
+const LOCK_OWNER_KEY = 'token_refresh_lock_owner'
+const PREVIOUS_DOCUMENT_KEY = 'token_refresh_previous_document'
+
+/** Names this document as the owner of the refresh lock. */
+const documentId = uuid()
 
 let isRefreshing = false
+
+/**
+ * A page can be replaced after it takes the lock and before it releases it. It then leaves its name
+ * to the next document of the tab. A duplicated tab copies session storage, but a page that is still
+ * open has not left its name there, so its lock stays.
+ */
+if (isClient) {
+  globalThis.addEventListener('pagehide', () =>
+    sessionStorage.setItem(PREVIOUS_DOCUMENT_KEY, documentId),
+  )
+}
+
+function releaseLockLeftByPreviousDocument() {
+  // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex reads the cross-tab refresh lock synchronously outside React hooks.
+  const owner = globalThis.localStorage.getItem(LOCK_OWNER_KEY)
+  if (!isRefreshing && owner && owner === sessionStorage.getItem(PREVIOUS_DOCUMENT_KEY))
+    releaseRefreshLock()
+}
+
 function waitUntilTokenRefreshed() {
   return new Promise<void>((resolve) => {
     function _check() {
       // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex coordinates cross-tab refresh locks synchronously outside React hooks.
       const isRefreshingSign = globalThis.localStorage.getItem(LOCAL_STORAGE_KEY)
-      if ((isRefreshingSign && isRefreshingSign === '1') || isRefreshing) {
+      if (isRefreshingSign || isRefreshing) {
         setTimeout(() => {
           _check()
         }, 1000)
@@ -33,15 +58,16 @@ const isRefreshingSignAvailable = function (delta: number) {
 // only one request can send
 async function getNewAccessToken(timeout: number): Promise<void> {
   try {
+    releaseLockLeftByPreviousDocument()
     // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex reads the cross-tab refresh lock synchronously outside React hooks.
     const isRefreshingSign = globalThis.localStorage.getItem(LOCAL_STORAGE_KEY)
-    if (
-      (isRefreshingSign && isRefreshingSign === '1' && isRefreshingSignAvailable(timeout)) ||
-      isRefreshing
-    ) {
+    if ((isRefreshingSign && isRefreshingSignAvailable(timeout)) || isRefreshing) {
       await waitUntilTokenRefreshed()
     } else {
       isRefreshing = true
+      // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex sets the cross-tab refresh lock synchronously outside React hooks.
+      globalThis.localStorage.setItem(LOCK_OWNER_KEY, documentId)
+      // Tabs still running an earlier build recognize the lock only by this value.
       // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex sets the cross-tab refresh lock synchronously outside React hooks.
       globalThis.localStorage.setItem(LOCAL_STORAGE_KEY, '1')
       // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex records the cross-tab refresh timestamp synchronously outside React hooks.
@@ -84,6 +110,8 @@ function releaseRefreshLock() {
   isRefreshing = false
   // oxlint-disable-next-line no-restricted-properties -- Unload/finally cleanup clears the cross-tab refresh lock synchronously outside React hooks.
   globalThis.localStorage.removeItem(LOCAL_STORAGE_KEY)
+  // oxlint-disable-next-line no-restricted-properties -- Unload/finally cleanup clears the cross-tab refresh lock synchronously outside React hooks.
+  globalThis.localStorage.removeItem(LOCK_OWNER_KEY)
   // oxlint-disable-next-line no-restricted-properties -- Unload/finally cleanup clears the cross-tab refresh timestamp synchronously outside React hooks.
   globalThis.localStorage.removeItem('last_refresh_time')
   globalThis.removeEventListener('beforeunload', releaseRefreshLock)

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
-from contextlib import AsyncExitStack
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
-from typing import ClassVar, NotRequired, Protocol, TypedDict, override, runtime_checkable
+from typing import ClassVar, NotRequired, Protocol, Self, TypedDict, override, runtime_checkable
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, field_validator, model_validator
 from pydantic_ai import RunContext
@@ -17,7 +18,6 @@ from pydantic_ai.capabilities.abstract import WrapRunHandler
 from pydantic_ai.messages import ToolReturn
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.toolsets import FunctionToolset
-from typing_extensions import Self
 
 from dify_agent.adapters.shell.protocols import (
     CompleteShellCommandResult,
@@ -27,14 +27,14 @@ from dify_agent.adapters.shell.protocols import (
 )
 from dify_agent.agent_stub.protocol import AGENT_STUB_AUTH_JWE_ENV_VAR
 from dify_agent.agent_stub.shell_env import build_shell_agent_stub_env
+from dify_agent.layers.agent_files import file_execution_context
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.runtime.layer import Capability as RuntimeCapability
-from dify_agent.runtime.context import Deps
 from dify_agent.layers.shell.configs import DifyShellLayerConfig
 from dify_agent.layers.shell.output_text import normalized_output_text, utf8_prefix, utf8_suffix
 from dify_agent.runtime.command_runner import execute_complete_with_commands
+from dify_agent.runtime.context import Deps
 from dify_agent.runtime_backend import BindingLostError, RuntimeLease
-
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,6 @@ class _HasErrorCode(Protocol):
 DEFAULT_TIMEOUT_SECONDS = 30.0
 DEFAULT_TERMINATE_GRACE_SECONDS = 10.0
 _SHELL_OUTPUT_PROMPT_EDGE_BYTES = 4 * 1024
-_SHELLCTL_OUTPUT_LIMIT_BYTES = 2 * _SHELL_OUTPUT_PROMPT_EDGE_BYTES
 _REMOTE_COMPLETE_OUTPUT_MAX_BYTES = 1024 * 1024
 _REMOTE_COMMAND_TIMEOUT_SECONDS = 60.0
 _SHELL_LAYER_PREFIX_PROMPT = """You can run commands in an isolated shell workspace.
@@ -160,6 +159,12 @@ _DEFAULT_WORKING_LOCATION_PROMPT = """Working location:
 - Changes in `$HOME` or `cwd` do not update the saved Agent state."""
 _SHELL_LAYER_SUFFIX_PROMPT = """Environment variables may contain API keys, tokens, or credentials.
 You may refer to environment variable names when needed."""
+_DIFYCTL_GUIDANCE_PROMPT = """Dify CLI (difyctl):
+
+- Always invoke via `dify-agent difyctl <args...>` (never run bare `difyctl`). Authentication and the default workspace are injected automatically over the reverse tunnel; do not run `login`, `logout`, or `use server`.
+- Always pass `--json`. Discover available server operations and schemas with `dify-agent difyctl help --json` and `dify-agent difyctl help <words> --json`. Confirm with the user before destructive operations.
+- If an API call returns `403`, this Agent's Personal Access Token does not have permission for that workspace or app. Tell the user to grant access on their account's Personal Access Tokens page; do not attempt to log in again.
+- Full usage guidelines and topic references are available read-only at `/usr/local/share/dify-agent/skills/difyctl/SKILL.md` and sibling `references/` (such as `operations.md`, `build-workflow.md`, `plugins.md`, `workspace-skills.md`). Read them on demand for complex tasks (e.g. authoring Workflow DSL, handling streaming `hints` / human-input pauses, or plugin management), replacing `difyctl` command prefixes with `dify-agent difyctl` (ignore MCP and `setup.md`)."""
 
 
 class ShellToolErrorObservation(TypedDict):
@@ -283,6 +288,7 @@ class Capability(AbstractCapability[Deps]):
                         and services.agent_stub_token_factory is not None
                     )
                     resolved_execution_context = execution_context
+                    resolved_difyctl_token = session.config.difyctl_token
 
                     # Read live ``session.agent_stub_session_id`` on each inbound stream
                     # so KnowledgeFS session rotation takes effect without reconnecting;
@@ -293,6 +299,7 @@ class Capability(AbstractCapability[Deps]):
                             session_id=session.agent_stub_session_id,
                             scope=[AGENT_STUB_TOKEN_SCOPE_CONNECT],
                             token_id="",
+                            difyctl_token=resolved_difyctl_token,
                         )
 
                     session.agent_stub_tunnel_id = await channel_stack.enter_async_context(
@@ -378,13 +385,21 @@ class ShellSession:
         context_name = self.config.execution_context
         if not context_name:
             return None
-        return DifyExecutionContextLayerConfig.model_validate(self.deps.layers[context_name]["config"])
+        context = file_execution_context(self.deps, context_name)
+        if context.temporary_call is not None:
+            context = context.model_copy(
+                update={"temporary_call": context.temporary_call.model_copy(update={"run_id": UUID(self.deps.run_id)})}
+            )
+        return context
 
     def build_prefix_prompt(self) -> str:
         context = self._resolve_execution_context()
         is_build_draft = context is not None and context.agent_config_version_kind == "build_draft"
         working = _BUILD_DRAFT_WORKING_LOCATION_PROMPT if is_build_draft else _DEFAULT_WORKING_LOCATION_PROMPT
-        return f"{_SHELL_LAYER_PREFIX_PROMPT}\n\n{working}"
+        sections = [_SHELL_LAYER_PREFIX_PROMPT, working]
+        if self.config.difyctl_token and self.agent_stub_tunnel_id is not None:
+            sections.append(_DIFYCTL_GUIDANCE_PROMPT)
+        return "\n\n".join(sections)
 
     async def _tool_run(self, script: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> ShellRunToolResult:
         """Start a shell job in the current workspace and return its output and status."""
@@ -666,13 +681,15 @@ class ShellSession:
     ) -> dict[str, str]:
         env = _shell_config_env(self.config)
         env["HOME"] = self._require_resource().layout.home_dir
+        execution_context = self._resolve_execution_context()
+        if execution_context is not None and execution_context.tenant_id:
+            env["DIFY_AGENT_WORKSPACE_ID"] = execution_context.tenant_id
         if not include_agent_stub_env:
             return env
         if self.deps.services.agent_stub_channel_mode == "tunnel":
             if require_agent_stub_env:
                 raise RuntimeError("Agent Stub reverse tunnel is required in tunnel channel mode.")
             return env
-        execution_context = self._resolve_execution_context()
         agent_stub_env = build_shell_agent_stub_env(
             agent_stub_api_base_url=self.deps.services.agent_stub_api_base_url,
             execution_context=execution_context,
@@ -725,7 +742,27 @@ async def render_prompt_observation_from_result(
     *,
     edge_bytes: int,
 ) -> ShellPromptObservation:
-    output_exceeds_edge_budget = len(result.output.encode("utf-8")) > edge_bytes
+    """Format a shell command result into a prompt observation within ``2 * edge_bytes`` UTF-8 bytes.
+
+    Each side (head and tail) is bounded by ``edge_bytes`` UTF-8 bytes. When
+    ``result.truncated`` is false and the UTF-8 output fits within ``2 * edge_bytes``,
+    the output is returned verbatim without appending an ``output_path`` hint to
+    ``text``, while preserving ``result.output_path`` and ``result.offset`` on the
+    returned ``ShellPromptObservation``.
+
+    When ``result.truncated`` is true, the tail is fetched via ``commands.tail``
+    (logging a warning and keeping middle-truncation formatting on ``RuntimeError``).
+    When only the local output exceeds ``2 * edge_bytes``, non-overlapping head and
+    tail slices are taken locally without calling ``commands.tail``.
+    """
+    max_output_size_bytes = 2 * edge_bytes
+    if not result.truncated and len(result.output.encode("utf-8")) <= max_output_size_bytes:
+        return ShellPromptObservation(
+            text=result.output,
+            output_path=result.output_path,
+            offset=result.offset,
+        )
+
     tail: str | None = None
     output_path = result.output_path
     offset = result.offset
@@ -738,14 +775,15 @@ async def render_prompt_observation_from_result(
             tail = utf8_suffix(tail_result.output, edge_bytes)
             output_path = tail_result.output_path or output_path
             offset = tail_result.offset
-    elif output_exceeds_edge_budget:
+    else:
         tail = utf8_suffix(result.output, edge_bytes)
+
     text = normalized_output_text(
         utf8_prefix(result.output, edge_bytes),
         tail=tail,
-        output_path=output_path if (result.truncated or output_exceeds_edge_budget) else None,
-        max_output_size_bytes=_SHELLCTL_OUTPUT_LIMIT_BYTES,
-        truncated_in_middle=result.truncated or output_exceeds_edge_budget,
+        output_path=output_path,
+        max_output_size_bytes=max_output_size_bytes,
+        truncated_in_middle=True,
     )
     return ShellPromptObservation(text=text, output_path=output_path, offset=offset)
 
@@ -805,9 +843,11 @@ def _tool_unexpected_error(
 
 def _workspace_bootstrap_script(config: DifyShellLayerConfig) -> str:
     install_commands = [command for tool in config.cli_tools for command in tool.install_commands]
-    if not install_commands:
+    output_path = config.output_directory
+    if not install_commands and output_path is None:
         return ""
-    lines: list[str] = ["set -eu", *_shell_config_export_lines(config), *install_commands]
+    create_output = [f"mkdir -p -- {_shquote(output_path)}"] if output_path is not None else []
+    lines = ["set -eu", *create_output, *_shell_config_export_lines(config), *install_commands]
     return "\n".join(lines)
 
 
@@ -830,6 +870,8 @@ def _shell_config_env(config: DifyShellLayerConfig) -> dict[str, str]:
     for tool in config.cli_tools:
         for env_var in tool.env:
             env[env_var.name] = env_var.value
+    if config.output_directory is not None:
+        env["DIFY_AGENT_OUTPUT_DIR"] = config.output_directory
     return env
 
 
@@ -861,12 +903,12 @@ def _tagged_shell_observation(metadata: dict[str, object], output: str) -> str:
 
 
 __all__ = [
-    "Config",
-    "State",
-    "Capability",
-    "ShellSession",
-    "CompleteRemoteCommandResult",
     "DEFAULT_TERMINATE_GRACE_SECONDS",
     "DEFAULT_TIMEOUT_SECONDS",
+    "Capability",
+    "CompleteRemoteCommandResult",
+    "Config",
+    "ShellSession",
+    "State",
     "render_prompt_observation_from_result",
 ]

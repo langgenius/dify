@@ -1,17 +1,14 @@
 import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
-import {
-  createPluginInstallPermissionStore,
-  PluginInstallPermissionContext,
-} from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import { ThemeProvider } from '@/features/theme/provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
+import { render } from '@/test/render-with-router'
 import CardWrapper from '../card-wrapper'
+import { PluginListDialogs } from '../plugin-list-dialogs'
 
 // boundary: the remote iframe document stays local; dialog rendering and message handling remain real.
 vi.mock('@/features/marketplace/links', async (importOriginal) => {
@@ -73,21 +70,19 @@ describe('CardWrapper', () => {
   const renderCardWrapper = async (
     props: Partial<ComponentProps<typeof CardWrapper>> = {},
     edition: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE' = 'CLOUD',
-    canInstallPlugin = true,
   ) => {
     const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper({
       systemFeatures: { deployment_edition: edition },
     })
     seedModelProviderQueries(queryClient)
-    const store = createPluginInstallPermissionStore({ canInstallPlugin })
     return render(
       <ConsoleProvider>
         <ThemeProvider defaultPreference="dark">
-          <PluginInstallPermissionContext value={store}>
-            <div style={{ width: 320 }}>
+          <div style={{ width: 320 }}>
+            <PluginListDialogs canInstall={!!props.showInstallButton}>
               <CardWrapper plugin={plugin} {...props} />
-            </div>
-          </PluginInstallPermissionContext>
+            </PluginListDialogs>
+          </div>
         </ThemeProvider>
       </ConsoleProvider>,
     )
@@ -111,6 +106,14 @@ describe('CardWrapper', () => {
       .toHaveFocus()
   })
 
+  it('opens details when the user clicks the plugin icon', async () => {
+    const screen = await renderCardWrapper({ showInstallButton: true })
+    const card = screen.getByRole('button', { name: 'Plugin A', exact: true })
+    const { x, y } = card.element().getBoundingClientRect()
+    await page.elementLocator(document.body).click({ position: { x: x + 36, y: y + 36 } })
+    await expect.element(screen.getByRole('dialog', { name: detailTitle })).toBeVisible()
+  })
+
   it('keeps direct installation separate from details and closes the real installer', async () => {
     const screen = await renderCardWrapper({ showInstallButton: true })
     await screen
@@ -124,12 +127,13 @@ describe('CardWrapper', () => {
   })
 
   it('keeps details available without granting installation to a restricted user', async () => {
-    const screen = await renderCardWrapper({ showInstallButton: true }, 'CLOUD', false)
+    const screen = await renderCardWrapper({ showInstallButton: false })
     await expect
       .element(screen.getByRole('button', { name: 'plugin.detailPanel.operation.install' }))
       .not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Plugin A' }))
     await expect.element(screen.getByRole('dialog', { name: detailTitle })).toBeVisible()
+    await expect.element(screen.getByTitle(detailTitle)).toBeInTheDocument()
     const src = screen.getByTitle(detailTitle).element().getAttribute('src')!
     expect(new URL(src).searchParams.get('canInstall')).toBe('false')
   })

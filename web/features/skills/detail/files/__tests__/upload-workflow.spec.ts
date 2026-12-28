@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { SkillFileResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { describe, expect, it } from 'vite-plus/test'
 import {

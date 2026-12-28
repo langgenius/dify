@@ -1,4 +1,3 @@
-'use client'
 import type { IInputTypeIconProps } from './input-type-icon'
 import type { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import { Badge } from '@langgenius/dify-ui/badge'

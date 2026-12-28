@@ -4,10 +4,11 @@ from datetime import datetime
 import pytest
 
 from machinery.context import RequestContext
+from services.errors.metadata import MetadataInvalidActionError
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccessSnapshot
 from services.knowledge.entities.knowledge_entities import MetadataArgs, MetadataOperationData
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.metadata.application import MetadataInvalidActionError, MetadataService
+from services.knowledge.metadata.application import MetadataService
 from services.knowledge.metadata.contracts import MetadataList, MetadataOperation, MetadataRecord
 
 CONTEXT = RequestContext(
@@ -57,9 +58,8 @@ class MetadataStoreSpy:
         self.call = "rename", ref, metadata_id, name, actor_id
         return self._record(name=name)
 
-    def delete(self, ref: DatasetRef, metadata_id: str) -> MetadataRecord:
+    def delete(self, ref: DatasetRef, metadata_id: str) -> None:
         self.call = "delete", ref, metadata_id
-        return self._record()
 
     def set_built_in(self, ref: DatasetRef, *, enabled: bool) -> None:
         self.call = "set_built_in", ref, enabled

@@ -1,14 +1,13 @@
 import type { ListFilterNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
-import ExtractInput from '@/app/components/workflow/nodes/list-operator/components/extract-input'
 import OptionCard from '../_base/components/option-card'
 import OutputVars, { VarItem } from '../_base/components/output-vars'
 import Split from '../_base/components/split'
 import VarReferencePicker from '../_base/components/variable/var-reference-picker'
+import ExtractInput from './components/extract-input'
 import FilterCondition from './components/filter-condition'
 import LimitConfig from './components/limit-config'
 import SubVariablePicker from './components/sub-variable-picker'
@@ -175,4 +174,4 @@ const Panel = ({ id, data }: NodePanelProps<ListFilterNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

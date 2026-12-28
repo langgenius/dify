@@ -1,4 +1,3 @@
-'use client'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/type'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
@@ -6,14 +5,14 @@ import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useChatContext } from '@/app/components/base/chat/chat/context'
+import { useParams } from 'react-router'
+import { useChatConfigContext } from '@/app/components/base/chat/chat/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Markdown } from '@/app/components/base/markdown'
 import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { useParams } from '@/next/navigation'
-import { fetchTextGenerationMessage } from '@/service/debug'
+import { consoleClient } from '@/service/console'
 import { prepareHumanInputFormSubmission } from '@/service/human-input-submission'
 import {
   AppSourceType,
@@ -102,7 +101,7 @@ const GenerationItem = ({
   const [childFeedback, setChildFeedback] = useState<FeedbackType>({
     rating: null,
   })
-  const { config } = useChatContext()
+  const { config } = useChatConfigContext()
 
   const handleFeedback = async (childFeedback: FeedbackType) => {
     if (!childMessageId) return
@@ -180,11 +179,10 @@ const GenerationItem = ({
 
   const handleOpenLog = async () => {
     if (!onOpenLog) return
-    let data: Awaited<ReturnType<typeof fetchTextGenerationMessage>>
+    let data: Awaited<ReturnType<typeof consoleClient.apps.byAppId.messages.byMessageId.get>>
     try {
-      data = await fetchTextGenerationMessage({
-        appId: params.appId as string,
-        messageId: messageId!,
+      data = await consoleClient.apps.byAppId.messages.byMessageId.get({
+        params: { app_id: params.appId as string, message_id: messageId! },
       })
     } catch (error) {
       reportRequestError(error)
