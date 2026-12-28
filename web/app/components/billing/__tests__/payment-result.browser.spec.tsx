@@ -9,7 +9,7 @@ import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { PaymentResult } from '../payment-result'
 
 const sandbox = createFeaturesFixture({ billing: { subscription: { plan: 'sandbox' } } })

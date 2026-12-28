@@ -1,5 +1,3 @@
-'use client'
-
 import type { SourceEditValues } from './source-list-model'
 import type { SourceFilter } from './source-list-query-state'
 import type { Source } from './source-models'
@@ -33,13 +31,12 @@ import {
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useQueryState } from 'nuqs'
-import { useCallback, useRef, useState } from 'react'
+import { parseAsString, useQueryState } from 'nuqs'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
-import Link from '@/next/link'
-import { useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { KnowledgeModelReadinessBanner } from '../components/knowledge-model-readiness-banner'
@@ -79,11 +76,11 @@ import { SourcesStateBoundary } from './state-boundary'
 import { useSourceMutationRunner } from './use-source-mutation-runner'
 
 export function SourcesPage({ knowledgeSpaceId }: { knowledgeSpaceId: string }) {
-  const searchParams = useSearchParams()
   const [filter, setFilter] = useQueryState('status', sourceFilterParser)
   const [search, setSearch] = useQueryState('query', sourceSearchParser)
   const [sort, setSort] = useQueryState('sort', sourceSortParser)
-  const awaitedOperationId = searchParams.get('awaitInitialSource')?.trim() || null
+  const [awaitInitialSource] = useQueryState('awaitInitialSource', parseAsString)
+  const awaitedOperationId = awaitInitialSource?.trim() || null
 
   return (
     <SourcesStateBoundary
@@ -116,12 +113,9 @@ function SourcesPageContent({
   const knowledgeSpaceId = useAtomValue(sourcesKnowledgeSpaceIdAtom)
   const { configureModelSetup, dialogHandle, ensureModelReady } =
     useKnowledgeModelSetupGuard(knowledgeSpaceId)
-  const ensureSourceSyncReady = useCallback(
-    async () =>
-      (await ensureModelReady({ capability: 'source_sync', intent: 'source-sync' })).status ===
-      'ready',
-    [ensureModelReady],
-  )
+  const ensureSourceSyncReady = async () =>
+    (await ensureModelReady({ capability: 'source_sync', intent: 'source-sync' })).status ===
+    'ready'
   const canManageSources = useKnowledgeSpacePermission('knowledge_space_document_write')
   const filter = useAtomValue(sourcesFilterAtom)
   const search = useAtomValue(sourcesSearchAtom)
@@ -299,7 +293,7 @@ function SourcesPageContent({
             />
             {canManageSources && (
               <Link
-                href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
+                to={newKnowledgeAddSourcePath(knowledgeSpaceId)}
                 className={buttonVariants({
                   className: 'gap-1 @min-[768px]/knowledge-content:ms-auto',
                   variant: 'primary',

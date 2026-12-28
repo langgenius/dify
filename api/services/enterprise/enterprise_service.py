@@ -332,14 +332,14 @@ class EnterpriseService:
             if not app_ids:
                 return {}
             body = {"appIds": app_ids}
-            data: dict[str, str] = EnterpriseRequest.send_request("POST", "/webapp/access-mode/batch/id", json=body)
+            data = EnterpriseRequest.send_request("POST", "/webapp/access-mode/batch/id", json=body)
             if not data:
                 raise ValueError("No data found.")
 
             if not isinstance(data["accessModes"], dict):
                 raise ValueError("Invalid data format.")
 
-            ret = {}
+            ret: dict[str, WebAppSettings] = {}
             for key, value in data["accessModes"].items():
                 curr = WebAppSettings()
                 curr.access_mode = value

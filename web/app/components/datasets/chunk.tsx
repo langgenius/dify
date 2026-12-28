@@ -1,5 +1,6 @@
-import type { PropsWithChildren } from 'react'
+import type { ComponentProps, PropsWithChildren } from 'react'
 import type { QA } from '@/models/datasets'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 
 type ChunkLabelProps = {
   label: string
@@ -28,6 +29,25 @@ export const ChunkContainer = (props: ChunkContainerProps) => {
     <div className="space-y-2">
       <ChunkLabel label={label} characterCount={characterCount} />
       <div className="body-md-regular text-text-secondary">{children}</div>
+    </div>
+  )
+}
+
+type ChunkListSkeletonProps = Omit<ComponentProps<'div'>, 'children' | 'className'>
+
+export const ChunkListSkeleton = (props: ChunkListSkeletonProps) => {
+  return (
+    <div {...props} className="size-full space-y-6 overflow-hidden">
+      {Array.from({ length: 10 }, (_, index) => (
+        <div key={index} className="space-y-2">
+          <SkeletonText className="w-48 text-xs" />
+          <div>
+            <SkeletonText className="w-full body-md-regular" />
+            <SkeletonText className="w-full body-md-regular" />
+            <SkeletonText className="w-3/4 body-md-regular" />
+          </div>
+        </div>
+      ))}
     </div>
   )
 }

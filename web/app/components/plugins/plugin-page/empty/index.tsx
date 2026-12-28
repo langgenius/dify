@@ -1,25 +1,16 @@
-'use client'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ChangeEvent } from 'react'
-import type { PluginPageContentInset } from '../content-inset'
-import type { PluginCategoryEnum } from '@/app/components/plugins/types'
+import type { UpdatePluginPayload } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useQueryClient } from '@tanstack/react-query'
-import { noop } from 'es-toolkit/function'
-import { memo, useMemo, useRef, useState } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
-import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
 import { beginGitHubPluginIntent } from '@/app/components/plugins/update-plugin/check-github-update'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
-import { useInstalledPluginList } from '@/service/use-plugins'
 import Line from '../../marketplace/empty/line'
-import {
-  pluginPageContentFrameClassNames,
-  pluginPageContentInsetClassNames,
-} from '../content-inset'
-import { usePluginPageContext } from '../context'
+import { usePluginAccess } from '../../plugin-access'
 import { usePluginInstallSources } from '../install-sources'
 import { PluginUpgradeBadge } from '../plugin-upgrade-badge'
 
@@ -29,64 +20,31 @@ const sourceIcons = {
 }
 
 type EmptyProps = {
-  canInstall?: boolean
-  contentInset?: PluginPageContentInset
-  installContextCategory?: PluginCategoryEnum
+  /** The installers belong to the page: a successful installation removes this empty state. */
+  githubDialog: DialogHandle<UpdatePluginPayload>
+  isFiltering: boolean
+  localPackageDialog: DialogHandle<File>
 }
 
-const Empty = ({
-  canInstall = true,
-  contentInset = 'default',
-  installContextCategory,
-}: EmptyProps) => {
+const Empty = ({ githubDialog, isFiltering, localPackageDialog }: EmptyProps) => {
   const { t } = useTranslation(['plugin'])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const queryClient = useQueryClient()
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [retainedFile, setRetainedFile] = useState<File | null>(null)
-  if (selectedFile && selectedFile !== retainedFile) setRetainedFile(selectedFile)
+  const { canInstall } = usePluginAccess()
   const { sources, canInstallLocal, openPricing } = usePluginInstallSources()
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    if (!canInstall || !canInstallLocal) {
-      setSelectedFile(null)
-      return
-    }
-
     const file = event.target.files?.[0]
-    if (file) {
-      setSelectedFile(file)
-    }
+    // Otherwise choosing the same file again reports no change.
+    event.target.value = ''
+    if (file && canInstall && canInstallLocal) localPackageDialog.openWithPayload(file)
   }
-  const filters = usePluginPageContext((v) => v.filters)
-  const { data: pluginList } = useInstalledPluginList()
-
-  const text = useMemo(() => {
-    if (pluginList?.plugins.length === 0) return t(($) => $['list.noInstalled'], { ns: 'plugin' })
-    if (filters.categories.length > 0 || filters.tags.length > 0 || filters.searchQuery)
-      return t(($) => $['list.notFound'], { ns: 'plugin' })
-  }, [
-    pluginList?.plugins.length,
-    t,
-    filters.categories.length,
-    filters.tags.length,
-    filters.searchQuery,
-  ])
-
-  const contentPaddingClassName = pluginPageContentInsetClassNames[contentInset]
-  const contentFrameClassName = cn(
-    pluginPageContentFrameClassNames[contentInset],
-    contentPaddingClassName,
-  )
 
   return (
-    <div className="relative z-0 w-full grow bg-components-panel-bg">
+    <div className="relative w-full grow bg-components-panel-bg">
       <div
         aria-hidden
-        className={cn(
-          'pointer-events-none absolute top-0 left-1/2 z-10 grid h-full -translate-x-1/2 grid-cols-2 content-start gap-2 overflow-hidden',
-          contentFrameClassName,
-        )}
+        className="pointer-events-none absolute top-0 left-1/2 mx-auto box-border grid h-full w-full max-w-[1600px] -translate-x-1/2 grid-cols-2 content-start gap-2 overflow-hidden px-6"
       >
         {Array.from({ length: 20 }, (_, i) => (
           <div key={i} className="h-24 rounded-xl bg-components-card-bg" />
@@ -94,13 +52,13 @@ const Empty = ({
       </div>
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 z-20 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg"
+        className="pointer-events-none absolute inset-0 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg"
       />
-      <div className="relative z-30 flex h-full items-center justify-center">
+      <div className="relative flex h-full items-center justify-center">
         <div className="flex h-full w-full items-center justify-center">
           <div className="flex flex-col items-center gap-y-3">
             <div className="flex flex-col items-center gap-y-3">
-              <div className="relative -z-10 flex size-14 items-center justify-center rounded-xl border border-dashed border-divider-deep bg-components-card-bg shadow-xl shadow-shadow-shadow-5 backdrop-blur-md">
+              <div className="relative flex size-14 items-center justify-center rounded-xl border border-dashed border-divider-deep bg-components-card-bg shadow-xl shadow-shadow-shadow-5 backdrop-blur-md">
                 <span
                   aria-hidden
                   className="i-custom-vender-other-group size-5 text-text-tertiary"
@@ -110,7 +68,11 @@ const Empty = ({
                 <Line className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-90" />
                 <Line className="absolute top-full left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-90" />
               </div>
-              <div className="system-md-regular text-text-tertiary">{text}</div>
+              <div className="relative system-md-regular text-text-tertiary">
+                {isFiltering
+                  ? t(($) => $['list.notFound'], { ns: 'plugin' })
+                  : t(($) => $['list.noInstalled'], { ns: 'plugin' })}
+              </div>
             </div>
             <div className="flex w-59 flex-col">
               <input
@@ -152,12 +114,7 @@ const Empty = ({
                       </Button>
                     )
                     return action === 'github' && !requiresUpgrade ? (
-                      <GitHubInstallDialog
-                        key={action}
-                        installContextCategory={installContextCategory}
-                      >
-                        <DialogTrigger render={button} />
-                      </GitHubInstallDialog>
+                      <DialogTrigger key={action} handle={githubDialog} render={button} />
                     ) : (
                       button
                     )
@@ -166,20 +123,9 @@ const Empty = ({
             </div>
           </div>
         </div>
-        {retainedFile && (
-          <InstallFromLocalPackage
-            open={Boolean(selectedFile)}
-            file={retainedFile}
-            installContextCategory={installContextCategory}
-            onClose={() => setSelectedFile(null)}
-            onSuccess={noop}
-          />
-        )}
       </div>
     </div>
   )
 }
 
-Empty.displayName = 'Empty'
-
-export default memo(Empty)
+export default Empty

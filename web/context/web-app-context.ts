@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChatConfig } from '@/app/components/base/chat/types'
 import type { AppData, AppMeta } from '@/models/share'
 import { create } from 'zustand'

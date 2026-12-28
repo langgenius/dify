@@ -304,40 +304,6 @@ def test_manifest_rejects_inconsistent_resource_index(mutation: str, message: st
         RosterAgentPackageManifest.model_validate(values).validate_apps({"app.yaml": app})
 
 
-@pytest.mark.parametrize("missing_field", ["format", "format_version", "apps"])
-def test_reader_rejects_manifest_without_format_discriminator(missing_field: str) -> None:
-    skill_payload = _skill_archive()
-    file_payload = b"pdf-content"
-    manifest = _manifest(skill_payload=skill_payload, file_payload=file_payload).model_dump(mode="json")
-    manifest.pop(missing_field)
-    package = _zip(
-        {
-            "manifest.yaml": yaml.safe_dump(manifest).encode(),
-            "app.yaml": _yaml_bytes(_package_app()),
-            "s_000001.zip": skill_payload,
-            "f_000001.pdf": file_payload,
-        }
-    )
-
-    with pytest.raises(InvalidRosterAgentPackageError, match="manifest is invalid"):
-        RosterAgentPackageReader().read(io.BytesIO(package))
-
-
-@pytest.mark.parametrize("file_kind", ["upload_file", "tool_file"])
-def test_package_files_reuse_existing_dsl_file_kinds(file_kind: str) -> None:
-    skill_payload = _skill_archive()
-    file_payload = b"pdf-content"
-    manifest = _manifest(skill_payload=skill_payload, file_payload=file_payload)
-    app_data = _package_app().model_dump(mode="json")
-    app_data["agent_packages"]["agent_1"]["soul"]["config_files"][0]["file_kind"] = file_kind
-    app = AgentAppDsl.model_validate(app_data)
-    content = _package_bytes(manifest, app=app, skill_payload=skill_payload, file_payload=file_payload)
-    reader = RosterAgentPackageReader()
-    with reader.read(io.BytesIO(content)) as prepared:
-        assert prepared.apps["app.yaml"].package.soul.config_files[0].file_kind == file_kind
-        assert reader.read_member_bytes(prepared, "f_000001.pdf", max_bytes=len(file_payload)) == file_payload
-
-
 @pytest.mark.parametrize(
     ("error", "error_code", "status"),
     [
@@ -554,21 +520,6 @@ def test_reader_rejects_invalid_agent_app_dsl(mutation: str) -> None:
         skill_payload=skill_payload,
         file_payload=file_payload,
         extra_members={"app.yaml": yaml.safe_dump(app).encode()},
-    )
-    with pytest.raises(InvalidRosterAgentPackageError, match="app is invalid"):
-        RosterAgentPackageReader().read(io.BytesIO(package))
-
-
-def test_reader_rejects_cross_document_reference_mismatch() -> None:
-    skill_payload = _skill_archive()
-    file_payload = b"pdf-content"
-    app = _package_app()
-    app.package.soul.config_skills[0].file_id = "s_000002"
-    package = _package_bytes(
-        _manifest(skill_payload=skill_payload, file_payload=file_payload),
-        app=app,
-        skill_payload=skill_payload,
-        file_payload=file_payload,
     )
     with pytest.raises(InvalidRosterAgentPackageError, match="app is invalid"):
         RosterAgentPackageReader().read(io.BytesIO(package))

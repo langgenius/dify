@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateAnnotationPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { SheetActions } from '@langgenius/dify-ui/sheet'
 import type { RefObject } from 'react'
@@ -105,7 +103,7 @@ function AddAnnotationSheetContent({
           </Field>
           <Field name="answer">
             <FieldLabel className="flex items-center gap-2">
-              <img aria-hidden src={robotAvatar.src} alt="" width={24} height={24} />
+              <img aria-hidden src={robotAvatar} alt="" width={24} height={24} />
               {t(($) => $['addModal.answerName'], { ns: 'appAnnotation' })}
             </FieldLabel>
             <Textarea

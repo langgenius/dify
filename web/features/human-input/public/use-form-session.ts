@@ -1,4 +1,3 @@
-'use client'
 import type { HumanInputV2FormTransport } from './types'
 import type { Locale } from '@/i18n/locale'
 import { useCallback, useEffect, useReducer, useRef } from 'react'

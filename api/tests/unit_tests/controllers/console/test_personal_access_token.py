@@ -18,13 +18,13 @@ from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER
 from dify_app import DifyApp
 from enums import DeploymentEdition
-from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import bind_account_loader, bind_account_only_loader, login_manager
 from extensions.ext_redis import RedisClientWrapper
 from libs.passport import PassportService
 from libs.token import generate_csrf_token
 from models import App, AppMode
 from models.account import Tenant, TenantAccountJoin, TenantAccountRole
+from tests.helpers.unit.account_domain import AccountDomain
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 
@@ -41,11 +41,22 @@ def rbac_enabled(request: pytest.FixtureRequest) -> bool:
         return False
 
 
+@pytest.fixture(scope="module")
+def _pat_app() -> DifyApp:
+    app = DifyApp(__name__)
+    app.config["TESTING"] = True
+    login_manager.init_app(app)
+    app.register_blueprint(bp)
+    app.register_blueprint(openapi_bp)
+    return app
+
+
 @pytest.fixture
 def client(
+    _pat_app: DifyApp,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    account_application_services: ApplicationServices,
+    account_domain: AccountDomain,
     rbac_enabled: bool,
     redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> Iterator[FlaskClient]:
@@ -72,27 +83,28 @@ def client(
     account = make_account(account_id=str(uuid4()), tenant=None)
     with sqlite_session_factory.begin() as session:
         session.add(account)
-    app = DifyApp(__name__)
-    app.config["TESTING"] = True
-    app.config["TEST_BROWSER_ACCOUNT"] = account
-    login_manager.init_app(app)
-    bind_account_loader(app, account_application_services.accounts.identity.load_user)
-    bind_account_only_loader(app, account_application_services.accounts.identity.load_account)
+    monkeypatch.setitem(_pat_app.config, "TEST_BROWSER_ACCOUNT", account)
     services = build_application_services(
         database_client=sqlite_session_factory,
         deployment_edition=DeploymentEdition.COMMUNITY,
         initialization_password="",
         redis=redis_transport[0],
     )
-    app.extensions["application_services"] = replace(
+    services = replace(
         services,
-        accounts=account_application_services.accounts,
-        workspaces=account_application_services.workspaces,
+        accounts=replace(services.accounts, lifecycle=account_domain.accounts),
+        workspaces=replace(
+            services.workspaces,
+            members=account_domain.members,
+            provisioning=account_domain.provisioning,
+            invitations=account_domain.invitations,
+        ),
     )
-    app.register_blueprint(bp)
-    app.register_blueprint(openapi_bp)
+    bind_account_loader(_pat_app, services.accounts.identity.load_user)
+    bind_account_only_loader(_pat_app, services.accounts.identity.load_account)
+    monkeypatch.setitem(_pat_app.extensions, "application_services", services)
 
-    with app.test_client() as browser:
+    with _pat_app.test_client() as browser:
         browser.set_cookie("access_token", PassportService().issue({"user_id": account.id}))
         csrf = generate_csrf_token(account.id)
         browser.set_cookie("csrf_token", csrf)
@@ -142,7 +154,11 @@ def test_last_used_records_bearer_authentication_not_creation(client: FlaskClien
     assert client.get("/openapi/v1/workspaces", headers=headers).status_code == 200
     used = client.get(BASE).get_json()["data"][0]["last_used_at"]
     assert used.endswith("Z")
-    assert datetime.fromisoformat(used) >= datetime.fromisoformat(created["created_at"])
+    used_at = datetime.fromisoformat(used)
+    created_at = datetime.fromisoformat(created["created_at"])
+    assert used_at.tzinfo is not None
+    assert created_at.tzinfo is not None
+    assert used_at >= created_at
     assert (
         client.get(
             "/openapi/v1/workspaces", headers={**headers, "Authorization": f"Bearer {secret}invalid"}
@@ -275,9 +291,11 @@ def test_create_pat_with_365_day_expiration(client: FlaskClient) -> None:
     response = client.post(BASE, json={"name": "year-long", "expiration": "365_days"})
     assert response.status_code == 201, response.get_json()
     created = response.get_json()
-    assert datetime.fromisoformat(created["expires_at"]) - datetime.fromisoformat(created["created_at"]) == timedelta(
-        days=365
-    )
+    expires_at = datetime.fromisoformat(created["expires_at"])
+    created_at = datetime.fromisoformat(created["created_at"])
+    assert expires_at.tzinfo is not None
+    assert created_at.tzinfo is not None
+    assert expires_at - created_at == timedelta(days=365)
 
 
 def test_retrying_create_with_the_same_key_returns_the_original_pat(client: FlaskClient) -> None:
@@ -596,16 +614,19 @@ def test_pat_rejects_management_outside_phase_one(
 
 
 @pytest.mark.parametrize("rbac_enabled", [True], indirect=True)
-@pytest.mark.parametrize("allowed", [True, False])
 @pytest.mark.parametrize(
-    ("method", "suffix"),
+    ("allowed", "method", "suffix"),
     [
-        ("POST", "model-providers/openai/credentials"),
-        ("PATCH", "model-providers/openai/credentials/credential"),
-        ("POST", "model-providers/openai/models/credentials"),
-        ("PATCH", "model-providers/openai/models/credentials/credential"),
-        ("POST", "tool-providers/custom/credentials"),
-        ("PATCH", "tool-providers/custom/credentials/credential"),
+        (allowed, method, suffix)
+        for allowed in (True, False)
+        for method, suffix in (
+            ("POST", "model-providers/openai/credentials"),
+            ("PATCH", "model-providers/openai/credentials/credential"),
+            ("POST", "model-providers/openai/models/credentials"),
+            ("PATCH", "model-providers/openai/models/credentials/credential"),
+            ("POST", "tool-providers/custom/credentials"),
+            ("PATCH", "tool-providers/custom/credentials/credential"),
+        )
     ],
 )
 def test_pat_credential_management_still_requires_rbac(
@@ -2079,8 +2100,14 @@ def test_runner_create_uses_validated_catalog_without_a_post_commit_remote_read(
 
 
 @pytest.mark.parametrize("rbac_enabled", [True], indirect=True)
-@pytest.mark.parametrize("resource_type", ["app", "dataset"])
-@pytest.mark.parametrize("visibility", ["preview", "override", "own", "restricted", "run_only"])
+@pytest.mark.parametrize(
+    ("resource_type", "visibility"),
+    [
+        (resource_type, visibility)
+        for resource_type in ("app", "dataset")
+        for visibility in ("preview", "override", "own", "restricted", "run_only")
+    ],
+)
 def test_configuration_reuses_list_visibility_for_candidates_and_save(
     client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],
