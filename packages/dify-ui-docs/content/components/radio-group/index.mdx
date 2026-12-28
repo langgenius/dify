@@ -1,0 +1,89 @@
+---
+title: Radio Group
+description: A set of visible options that holds one persistent field value.
+---
+
+import { RadioGroupDisabledDemo } from './demos/disabled'
+import { RadioGroupHeroDemo } from './demos/hero'
+import { RadioGroupOptionCardsDemo } from './demos/option-cards'
+import { RadioGroupTypedValueDemo } from './demos/typed-value'
+
+<Demo preview={<RadioGroupHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `RadioGroup` for one persistent field value from a small set of options that all stay visible. Use `Select` to choose from a closed, scannable list without text entry, `SegmentedControl` for one mode, view or filter for content that stays in place, and `CheckboxGroup` for several values from a visible set.
+- Every radio belongs to a `RadioGroup`. Do not render a standalone `Radio` or `RadioItem`.
+- Name the group with `Fieldset` and `FieldsetLegend`, and name each option with its own `FieldLabel` inside a `FieldItem`. Use `aria-label` on the group only when no visible legend exists.
+- Use `Radio` for the standard dot in a form row. Use `RadioItem` when custom content is itself the option, such as a card, and put `RadioControl` inside it for the indicator. `RadioControl` is visual only, never a standalone radio.
+- Keep the caller's value type. `RadioGroup<Value>`, `Radio<Value>` and `RadioItem<Value>` accept unions, booleans and numbers; JSX children do not inherit the parent's generic, so type each option when its value is not a string.
+- Pass `disabled`, `readOnly`, `value`, `defaultValue` and `onValueChange` to `RadioGroup`, not to `Fieldset`. `Fieldset` owns the group semantics and the legend relationship only.
+
+## Anatomy
+
+```tsx
+import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+import { Radio, RadioControl, RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
+```
+
+```tsx
+<Field>
+  <Fieldset render={<RadioGroup />}>
+    <FieldsetLegend />
+    <FieldItem>
+      <FieldLabel>
+        <Radio />
+        Label
+      </FieldLabel>
+    </FieldItem>
+    <FieldItem>
+      <RadioItem>
+        <RadioControl />
+      </RadioItem>
+    </FieldItem>
+  </Fieldset>
+</Field>
+```
+
+`Field` gives the group its form `name`. `Fieldset` renders the `RadioGroup` element through `render`, so the legend names the `radiogroup` directly.
+
+## Examples
+
+### Option cards
+
+Make the whole card the radio with `RadioItem` and render it as a native button. `RadioControl` draws the dot; point `aria-labelledby` at the title and `aria-describedby` at the supporting text so the name stays short.
+
+<Demo preview={<RadioGroupOptionCardsDemo />}>
+  <include meta='title="option-cards.tsx"'>./demos/option-cards.tsx</include>
+</Demo>
+
+### Typed controlled value
+
+Control the value with `value` and `onValueChange` when another part of the page reads it. Here the value is a `boolean`, typed on the group and on each `Radio`.
+
+<Demo preview={<RadioGroupTypedValueDemo />}>
+  <include meta='title="typed-value.tsx"'>./demos/typed-value.tsx</include>
+</Demo>
+
+### Disabled option
+
+Set `disabled` on a `FieldItem` to disable one option and its label. A `FieldDescription` in the same item explains why. Arrow keys skip the disabled option.
+
+<Demo preview={<RadioGroupDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                       | Action                                                                           |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| `Tab`                     | Moves focus into the group on the selected radio, then out of the group.         |
+| `ArrowDown`, `ArrowRight` | Moves focus to the next enabled radio and selects it, wrapping at the end.       |
+| `ArrowUp`, `ArrowLeft`    | Moves focus to the previous enabled radio and selects it, wrapping at the start. |
+
+## API reference
+
+<ApiReference module="radio-group" />

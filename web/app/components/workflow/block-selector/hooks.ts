@@ -1,13 +1,19 @@
 import type { ReactNode } from 'react'
+import type { Block } from '../types'
+import type { BlockClassification } from './types'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BLOCKS } from './constants'
 import { TabType, ToolType } from './types'
 
-export const useBlocks = () => {
+type SelectorBlock = Omit<Block, 'classification'> & {
+  classification: BlockClassification
+}
+
+export const useBlocks = (): SelectorBlock[] => {
   const { t } = useTranslation(['workflow'])
 
-  return BLOCKS.map((block) => {
+  return BLOCKS.map((block): SelectorBlock => {
     return {
       ...block,
       title: t(($) => $[`blocks.${block.type}`], { ns: 'workflow' }),

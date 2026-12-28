@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from textwrap import dedent
 
 import logfire
 import pytest
@@ -21,6 +24,8 @@ from pydantic_ai import Agent, Tool
 from pydantic_ai.models.test import TestModel
 
 import dify_agent.server.observability as observability
+from pydantic_ai.toolsets import FunctionToolset
+
 from dify_agent.runtime.agent_factory import create_agent
 from dify_agent.runtime.observability import IsolatedTracerProvider
 from dify_agent.server.observability import configure_agent_observability
@@ -34,6 +39,11 @@ class _OTLPReceiver:
         received: list[tuple[dict[str, str], ExportTraceServiceRequest]] = []
 
         class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self.send_response(200 if self.headers.get("e2b-traffic-access-token") == "synthetic" else 400)
+                self.send_header("X-Example", "synthetic-response")
+                self.end_headers()
+
             def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
                 request = ExportTraceServiceRequest()
@@ -96,7 +106,7 @@ class _OTLPReceiver:
 @pytest.fixture(autouse=True)
 def isolate_environment(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(os, "environ", dict(os.environ))
+    # OpenTelemetry imports os.environ directly, so mutate it in place to keep its identity.
     for key in tuple(os.environ):
         if key.startswith(("OTEL_", "LOGFIRE_")):
             monkeypatch.delenv(key)
@@ -128,6 +138,7 @@ def _platform_client(endpoint: str, headers: dict[str, str]) -> logfire.Logfire:
 
 
 def test_agent_pipeline_is_isolated_from_platform_endpoint_and_credentials(
+    monkeypatch: pytest.MonkeyPatch,
     restore_agent_instrumentation,
 ) -> None:
     platform_receiver = _OTLPReceiver()
@@ -136,14 +147,14 @@ def test_agent_pipeline_is_isolated_from_platform_endpoint_and_credentials(
     agent_observability = None
     try:
         platform_port = platform_receiver.server.server_address[1]
-        os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"] = f"http://127.0.0.1:{platform_port}"
-        os.environ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = platform_receiver.endpoint
-        os.environ["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"http://127.0.0.1:{platform_port}/v1/metrics"
-        os.environ["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"http://127.0.0.1:{platform_port}/v1/logs"
-        os.environ["OTEL_EXPORTER_OTLP_HEADERS"] = "Authorization=platform-test-only"
-        os.environ["OTEL_RESOURCE_ATTRIBUTES"] = "service.name=platform-test"
-        os.environ["LOGFIRE_TOKEN"] = "platform-test-only"
-        os.environ["LOGFIRE_HTTPX_CAPTURE_ALL"] = "true"
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", f"http://127.0.0.1:{platform_port}")
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", platform_receiver.endpoint)
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", f"http://127.0.0.1:{platform_port}/v1/metrics")
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", f"http://127.0.0.1:{platform_port}/v1/logs")
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=platform-test-only")
+        monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "service.name=platform-test")
+        monkeypatch.setenv("LOGFIRE_TOKEN", "platform-test-only")
+        monkeypatch.setenv("LOGFIRE_HTTPX_CAPTURE_ALL", "true")
         environment_snapshot = dict(os.environ)
 
         platform = _platform_client(platform_receiver.endpoint, {"Authorization": "platform-test-only"})
@@ -156,7 +167,11 @@ def test_agent_pipeline_is_isolated_from_platform_endpoint_and_credentials(
         agent_observability = configure_agent_observability(settings)
         assert agent_observability is not None
 
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(_static_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"),
+            toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+            capabilities=[],
+        )
         assert agent.instrument is False
         agent_observability.instrument(agent)
 
@@ -189,12 +204,13 @@ def test_agent_pipeline_is_isolated_from_platform_endpoint_and_credentials(
 
 
 def test_agent_pipeline_empty_headers_send_no_platform_credentials(
+    monkeypatch: pytest.MonkeyPatch,
     restore_agent_instrumentation,
 ) -> None:
     agent_receiver = _OTLPReceiver()
     agent_observability = None
     try:
-        os.environ["OTEL_EXPORTER_OTLP_HEADERS"] = "Authorization=platform-test-only"
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=platform-test-only")
         settings = ServerSettings(
             trajectory_enabled=True,
             trajectory_otlp_traces_endpoint=agent_receiver.endpoint,
@@ -203,7 +219,9 @@ def test_agent_pipeline_empty_headers_send_no_platform_credentials(
         agent_observability = configure_agent_observability(settings)
         assert agent_observability is not None
 
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[])
+        agent = create_agent(
+            TestModel(custom_output_text="done"), toolsets=[FunctionToolset(tools=[])], capabilities=[]
+        )
         agent_observability.instrument(agent)
         _ = agent.run_sync("business-marker-input")
         assert agent_observability.client.force_flush(timeout_millis=10000)
@@ -228,7 +246,9 @@ def test_agent_observability_disabled_creates_no_instance_or_export(
         )
 
         assert configure_agent_observability(settings) is None
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[])
+        agent = create_agent(
+            TestModel(custom_output_text="done"), toolsets=[FunctionToolset(tools=[])], capabilities=[]
+        )
         assert agent.instrument is False
         _ = agent.run_sync("business-marker-input")
 
@@ -283,3 +303,108 @@ def test_platform_fastapi_instrumentation_omits_parsed_argument_payloads() -> No
         assert "fastapi.arguments.errors" not in serialized
     finally:
         client.shutdown(timeout_millis=5000)
+
+
+def test_platform_fastapi_instrumentation_accepts_unsampled_request_bodies() -> None:
+    exporter = InMemorySpanExporter()
+    client = logfire.configure(
+        local=True,
+        send_to_logfire=False,
+        console=False,
+        metrics=False,
+        inspect_arguments=False,
+        additional_span_processors=[SimpleSpanProcessor(exporter)],
+    )
+    app = FastAPI()
+
+    @app.post("/echo")
+    def echo(payload: _SmokePayload) -> dict[str, str]:
+        return {"text": payload.text}
+
+    try:
+        with client.instrument_fastapi(
+            app,
+            request_attributes_mapper=observability._platform_request_attributes,
+            capture_headers=False,
+            tracer_provider=IsolatedTracerProvider(client, preserve_external_parent=True),
+        ):
+            with TestClient(app) as http:
+                headers = {"traceparent": "00-0000000000000000000000000000abcd-0000000000001234-00"}
+                response = http.post("/echo", json={"text": "unsampled-body", "count": 1}, headers=headers)
+                assert response.status_code == 200
+                assert response.json() == {"text": "unsampled-body"}
+                assert http.post("/echo", json={"text": "invalid", "count": "x"}, headers=headers).status_code == 422
+        assert client.force_flush(timeout_millis=10000)
+        assert not exporter.get_finished_spans()
+    finally:
+        client.shutdown(timeout_millis=5000)
+
+
+@pytest.mark.parametrize("mode", ["isolated", "shared"])
+def test_platform_http_clients_omit_headers_under_capture_all(mode: str) -> None:
+    # Global Logfire instrumentation wraps both transport classes once per process.
+    receiver = _OTLPReceiver()
+    try:
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                dedent("""
+                    import asyncio
+                    import sys
+                    import httpx
+                    import httpx2
+                    from fastapi import FastAPI
+                    from dify_agent.server.observability import configure_server_observability
+                    from dify_agent.server.settings import ServerSettings
+
+                    settings = ServerSettings(trajectory_trace_context_mode=sys.argv[1])
+                    platform = configure_server_observability(FastAPI(), settings=settings)
+                    headers = {"e2b-traffic-access-token": "synthetic", "X-Example": "synthetic-request"}
+                    with httpx.Client(trust_env=False) as client:
+                        client.get(sys.argv[2] + "/httpx", headers=headers).raise_for_status()
+
+                    async def run():
+                        async with httpx2.AsyncClient(trust_env=False) as client:
+                            response = await client.get(sys.argv[2] + "/httpx2", headers=headers)
+                            response.raise_for_status()
+
+                    asyncio.run(run())
+                    assert platform.force_flush(timeout_millis=10000)
+                    platform.shutdown(timeout_millis=5000)
+                """),
+                mode,
+                receiver.endpoint,
+            ],
+            env={
+                "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": receiver.endpoint,
+                "OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_REQUEST": ".*",
+                "OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_RESPONSE": ".*",
+                "LOGFIRE_HTTPX_CAPTURE_ALL": "true",
+                "NO_PROXY": "127.0.0.1",
+            },
+            check=True,
+            timeout=30,
+        )
+        spans = [
+            span
+            for _, request in receiver.received
+            for resource in request.resource_spans
+            for scope in resource.scope_spans
+            if scope.scope.name == "opentelemetry.instrumentation.httpx"
+            for span in scope.spans
+        ]
+        assert len(spans) == 2
+        assert {
+            attr.value.string_value
+            for span in spans
+            for attr in span.attributes
+            if attr.key in ("http.url", "url.full")
+        } == {f"{receiver.endpoint}/httpx", f"{receiver.endpoint}/httpx2"}
+        for span in spans:
+            assert not any(
+                attr.key.startswith(("http.request.header.", "http.response.header.")) for attr in span.attributes
+            )
+            assert b"synthetic" not in span.SerializeToString()
+    finally:
+        receiver.close()

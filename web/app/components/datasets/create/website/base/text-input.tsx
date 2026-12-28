@@ -1,36 +1,30 @@
-'use client'
-import type { FC } from 'react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import type { ChangeEvent } from 'react'
 
-type Props = Readonly<{
+type Props = {
   value: string | number
   onChange: (value: string | number) => void
   placeholder?: string
   isNumber?: boolean
-}>
+}
 
 const MIN_VALUE = 0
 
-const Input: FC<Props> = ({ value, onChange, placeholder = '', isNumber = false }) => {
-  const handleChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const value = e.target.value
-      if (isNumber) {
-        let numberValue = Number.parseInt(value, 10) // integer only
-        if (Number.isNaN(numberValue)) {
-          onChange('')
-          return
-        }
-        if (numberValue < MIN_VALUE) numberValue = MIN_VALUE
-
-        onChange(numberValue)
+const Input = ({ value, onChange, placeholder = '', isNumber = false }: Props) => {
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value
+    if (isNumber) {
+      let numberValue = Number.parseInt(value, 10) // integer only
+      if (Number.isNaN(numberValue)) {
+        onChange('')
         return
       }
-      onChange(value)
-    },
-    [isNumber, onChange],
-  )
+      if (numberValue < MIN_VALUE) numberValue = MIN_VALUE
+
+      onChange(numberValue)
+      return
+    }
+    onChange(value)
+  }
 
   const otherOption = (() => {
     if (isNumber) {
@@ -51,4 +45,4 @@ const Input: FC<Props> = ({ value, onChange, placeholder = '', isNumber = false 
     />
   )
 }
-export default React.memo(Input)
+export default Input

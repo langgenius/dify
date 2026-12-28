@@ -11,11 +11,12 @@ from typing import override
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.repositories.factory import WorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowExecution
-from models import Account, CreatorUserRole, EndUser
+from models import Account, EndUser
 from models.enums import WorkflowRunTriggeredFrom
+from services.workflow.persistence import WorkflowExecutionRepository
 from tasks.workflow_execution_tasks import (
     save_workflow_execution_task,
 )
@@ -43,7 +44,7 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
     _triggered_from: WorkflowRunTriggeredFrom | None
     _creator_user_id: str
     _creator_user_role: CreatorUserRole
-    _synchronous_repository: SQLAlchemyWorkflowExecutionRepository
+    _sql_repository: SQLAlchemyWorkflowExecutionRepository
 
     def __init__(
         self,
@@ -87,7 +88,7 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
 
         # Determine user role based on user type
         self._creator_user_role = CreatorUserRole.ACCOUNT if isinstance(user, Account) else CreatorUserRole.END_USER
-        self._synchronous_repository = SQLAlchemyWorkflowExecutionRepository(
+        self._sql_repository = SQLAlchemyWorkflowExecutionRepository(
             session_factory=self._session_factory,
             tenant_id=self._tenant_id,
             user=user,
@@ -101,6 +102,11 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
             self._app_id,
             self._triggered_from,
         )
+
+    @override
+    def save_synchronously(self, execution: WorkflowExecution) -> None:
+        """Persist an execution before dependent synchronous state is written."""
+        self._sql_repository.save_synchronously(execution)
 
     @override
     def save(self, execution: WorkflowExecution):
@@ -134,8 +140,3 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
             # In case of Celery failure, we could implement a fallback to synchronous save
             # For now, we'll re-raise the exception
             raise
-
-    @override
-    def save_synchronously(self, execution: WorkflowExecution) -> None:
-        """Persist an execution before dependent synchronous state is written."""
-        self._synchronous_repository.save_synchronously(execution)
