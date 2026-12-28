@@ -1,8 +1,9 @@
 import type { Features } from './types'
+import { createContext } from 'react'
 import { createStore } from 'zustand'
 import { Resolution, TransferMethod } from '@/types/app'
 
-export type FeaturesModal = {
+type FeaturesModal = {
   showFeaturesModal: boolean
   setShowFeaturesModal: (showFeaturesModal: boolean) => void
 }
@@ -11,7 +12,7 @@ export type FeaturesState = {
   features: Features
 }
 
-export type FeaturesAction = {
+type FeaturesAction = {
   setFeatures: (features: Features) => void
 }
 
@@ -40,6 +41,9 @@ export const createFeaturesStore = (initProps?: Partial<FeaturesState>) => {
       citation: {
         enabled: false,
       },
+      showThoughts: {
+        enabled: false,
+      },
       moderation: {
         enabled: false,
       },
@@ -56,11 +60,13 @@ export const createFeaturesStore = (initProps?: Partial<FeaturesState>) => {
       },
     },
   }
-  return createStore<FeatureStoreState>()(set => ({
+  return createStore<FeatureStoreState>()((set) => ({
     ...DEFAULT_PROPS,
     ...initProps,
-    setFeatures: features => set(() => ({ features })),
+    setFeatures: (features) => set(() => ({ features })),
     showFeaturesModal: false,
-    setShowFeaturesModal: showFeaturesModal => set(() => ({ showFeaturesModal })),
+    setShowFeaturesModal: (showFeaturesModal) => set(() => ({ showFeaturesModal })),
   }))
 }
+
+export const FeaturesContext = createContext<FeaturesStore | null>(null)

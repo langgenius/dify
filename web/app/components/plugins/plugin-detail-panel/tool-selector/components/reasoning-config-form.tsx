@@ -1,51 +1,64 @@
 import type { Node } from 'reactflow'
-import type { CredentialFormSchema } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { AppSelectorValue } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import type { ToolFormSchema } from '@/app/components/tools/utils/to-form-schema'
-import type { SchemaRoot } from '@/app/components/workflow/nodes/llm/types'
-import type { ToolVarInputs } from '@/app/components/workflow/nodes/tool/types'
-import type {
-  NodeOutPutVar,
-  ValueSelector,
-  Var,
-} from '@/app/components/workflow/types'
+import type { NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Input } from '@langgenius/dify-ui/input'
 import {
-  RiArrowRightUpLine,
-  RiBracesLine,
-} from '@remixicon/react'
-import { useBoolean } from 'ahooks'
-import { produce } from 'immer'
-import { useCallback, useState } from 'react'
+  Select,
+  SelectContent,
+  SelectIcon,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { Switch } from '@langgenius/dify-ui/switch'
+import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import Input from '@/app/components/base/input'
-import { SimpleSelect } from '@/app/components/base/select'
-import Switch from '@/app/components/base/switch'
-import Tooltip from '@/app/components/base/tooltip'
+import { TextLink } from '@/app/components/base/text-link'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
-import AppSelector from '@/app/components/plugins/plugin-detail-panel/app-selector'
+import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
+import { ToolDatePicker } from '@/app/components/tools/parameters/tool-date-picker'
+import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date-range-picker'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import FormInputBoolean from '@/app/components/workflow/nodes/_base/components/form-input-boolean'
 import FormInputTypeSwitch from '@/app/components/workflow/nodes/_base/components/form-input-type-switch'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
+import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
-import { VarType as VarKindType } from '@/app/components/workflow/nodes/tool/types'
-import { VarType } from '@/app/components/workflow/types'
-import { cn } from '@/utils/classnames'
-import SchemaModal from './schema-modal'
+import { isReasoningConfigShowOnSatisfied } from '../utils/show-on'
+import {
+  coerceReasoningScalarDefault,
+  createPickerProps,
+  getFieldFlags,
+  getFieldTitle,
+  getVarKindType,
+  mergeReasoningValue,
+  resolveTargetVarType,
+  updateInputAutoState,
+  updateReasoningValue,
+  updateVariableSelectorValue,
+  updateVariableTypeValue,
+} from './reasoning-config-form.helpers'
+import { SchemaDialog } from './schema-dialog'
 
-type ReasoningConfigInputValue = {
-  type?: VarKindType
-  value?: unknown
-} | null
-
-type ReasoningConfigInput = {
-  value: ReasoningConfigInputValue
-  auto?: 0 | 1
-}
-
-export type ReasoningConfigValue = Record<string, ReasoningConfigInput>
+export type ReasoningConfigValue = Record<
+  string,
+  {
+    value: {
+      type?: VarKindType
+      value?: unknown
+      [key: string]: unknown
+    } | null
+    auto?: 0 | 1
+  }
+>
 
 type Props = {
   value: ReasoningConfigValue
@@ -56,101 +69,87 @@ type Props = {
   nodeId: string
 }
 
-const ReasoningConfigForm: React.FC<Props> = ({
+export function ReasoningConfigForm({
   value,
   onChange,
   schemas,
   nodeOutputVars,
   availableNodes,
   nodeId,
-}) => {
-  const { t } = useTranslation()
+}: Props) {
+  const fieldLabelId = useId()
+
+  const { t } = useTranslation(['plugin', 'tools', 'workflowAgent'])
   const language = useLanguage()
-  const getVarKindType = (type: string) => {
-    if (type === FormTypeEnum.file || type === FormTypeEnum.files)
-      return VarKindType.variable
-    if (type === FormTypeEnum.select || type === FormTypeEnum.checkbox || type === FormTypeEnum.textNumber || type === FormTypeEnum.array || type === FormTypeEnum.object)
-      return VarKindType.constant
-    if (type === FormTypeEnum.textInput || type === FormTypeEnum.secretInput)
-      return VarKindType.mixed
-  }
+
+  const visibleSchemas = schemas.filter((s) => isReasoningConfigShowOnSatisfied(s.show_on, value))
+
+  const schemasVarsKey = schemas.map((s) => s.variable).join('\0')
+  const previousVisibilityRef = useRef<{ schemaKey: string; visible: Set<string> } | null>(null)
+
+  useEffect(() => {
+    const currentVisible = new Set(visibleSchemas.map((s) => s.variable))
+    const previous = previousVisibilityRef.current
+    previousVisibilityRef.current = { schemaKey: schemasVarsKey, visible: currentVisible }
+    if (!previous || previous.schemaKey !== schemasVarsKey) return
+    let patch: ReasoningConfigValue | null = null
+    for (const s of schemas) {
+      const variable = s.variable
+      const wasVisible = previous.visible.has(variable)
+      const nowVisible = currentVisible.has(variable)
+      if (wasVisible && !nowVisible) {
+        patch ??= { ...value }
+        const prevEntry = value[variable]
+        patch[variable] = {
+          auto: prevEntry?.auto ?? 0,
+          value:
+            prevEntry?.auto === 1
+              ? null
+              : {
+                  type: getVarKindType(s.type),
+                  value: coerceReasoningScalarDefault(s),
+                },
+        }
+      }
+    }
+    if (patch) onChange(patch)
+  }, [visibleSchemas, schemas, schemasVarsKey, value, onChange])
 
   const handleAutomatic = (key: string, val: boolean, type: string) => {
-    onChange({
-      ...value,
-      [key]: {
-        value: val ? null : { type: getVarKindType(type), value: null },
-        auto: val ? 1 : 0,
-      },
-    })
+    onChange(updateInputAutoState(value, key, val, type))
   }
-  const handleTypeChange = useCallback((variable: string, defaultValue: unknown) => {
+
+  const handleTypeChange = (variable: string, defaultValue: unknown) => {
     return (newType: VarKindType) => {
-      const res = produce(value, (draft: ToolVarInputs) => {
-        draft[variable].value = {
-          type: newType,
-          value: newType === VarKindType.variable ? '' : defaultValue,
-        }
-      })
-      onChange(res)
+      onChange(updateVariableTypeValue(value, variable, newType, defaultValue))
     }
-  }, [onChange, value])
-  const handleValueChange = useCallback((variable: string, varType: string) => {
+  }
+
+  const handleValueChange = (variable: string, varType: string) => {
     return (newValue: unknown) => {
-      const res = produce(value, (draft: ToolVarInputs) => {
-        draft[variable].value = {
-          type: getVarKindType(varType),
-          value: newValue,
-        }
-      })
-      onChange(res)
+      onChange(updateReasoningValue(value, variable, varType, newValue))
     }
-  }, [onChange, value])
-  const handleAppChange = useCallback((variable: string) => {
-    return (app: {
-      app_id: string
-      inputs: Record<string, unknown>
-      files?: unknown[]
-    }) => {
-      const newValue = produce(value, (draft: ToolVarInputs) => {
-        draft[variable].value = app
-      })
-      onChange(newValue)
+  }
+
+  const handleAppChange = (variable: string) => {
+    return (app: { app_id: string; inputs: Record<string, unknown>; files?: unknown[] }) => {
+      onChange(updateReasoningValue(value, variable, FormTypeEnum.appSelector, app))
     }
-  }, [onChange, value])
-  const handleModelChange = useCallback((variable: string) => {
+  }
+
+  const handleModelChange = (variable: string) => {
     return (model: Record<string, unknown>) => {
-      const newValue = produce(value, (draft: ToolVarInputs) => {
-        const currentValue = draft[variable].value as Record<string, unknown> | undefined
-        draft[variable].value = {
-          ...currentValue,
-          ...model,
-        }
-      })
-      onChange(newValue)
+      onChange(mergeReasoningValue(value, variable, model))
     }
-  }, [onChange, value])
-  const handleVariableSelectorChange = useCallback((variable: string) => {
+  }
+
+  const handleVariableSelectorChange = (variable: string) => {
     return (newValue: ValueSelector | string) => {
-      const res = produce(value, (draft: ToolVarInputs) => {
-        draft[variable].value = {
-          type: VarKindType.variable,
-          value: newValue,
-        }
-      })
-      onChange(res)
+      onChange(updateVariableSelectorValue(value, variable, newValue))
     }
-  }, [onChange, value])
+  }
 
-  const [isShowSchema, {
-    setTrue: showSchema,
-    setFalse: hideSchema,
-  }] = useBoolean(false)
-
-  const [schema, setSchema] = useState<SchemaRoot | null>(null)
-  const [schemaRootName, setSchemaRootName] = useState<string>('')
-
-  const renderField = (schema: ToolFormSchema, showSchema: (schema: SchemaRoot, rootName: string) => void) => {
+  const renderField = (schema: ToolFormSchema) => {
     const {
       default: defaultValue,
       variable,
@@ -164,113 +163,88 @@ const ReasoningConfigForm: React.FC<Props> = ({
       placeholder,
       options,
     } = schema
-    const auto = value[variable]?.auto
-    const tooltipContent = (tooltip && (
-      <Tooltip
-        popupContent={(
-          <div className="w-[200px]">
-            {tooltip[language] || tooltip.en_US}
-          </div>
-        )}
-        triggerClassName="ml-0.5 w-4 h-4"
-        asChild={false}
-      />
-    ))
-    const varInput = value[variable].value
-    const isString = type === FormTypeEnum.textInput || type === FormTypeEnum.secretInput
-    const isNumber = type === FormTypeEnum.textNumber
-    const isObject = type === FormTypeEnum.object
-    const isArray = type === FormTypeEnum.array
-    const isShowJSONEditor = isObject || isArray
-    const isFile = type === FormTypeEnum.file || type === FormTypeEnum.files
-    const isBoolean = type === FormTypeEnum.checkbox
-    const isSelect = type === FormTypeEnum.select
-    const isAppSelector = type === FormTypeEnum.appSelector
-    const isModelSelector = type === FormTypeEnum.modelSelector
-    const showTypeSwitch = isNumber || isObject || isArray
-    const isConstant = varInput?.type === VarKindType.constant || !varInput?.type
-    const showVariableSelector = isFile || varInput?.type === VarKindType.variable
-    const targetVarType = () => {
-      if (isString)
-        return VarType.string
-      else if (isNumber)
-        return VarType.number
-      else if (type === FormTypeEnum.files)
-        return VarType.arrayFile
-      else if (type === FormTypeEnum.file)
-        return VarType.file
-      else if (isBoolean)
-        return VarType.boolean
-      else if (isObject)
-        return VarType.object
-      else if (isArray)
-        return VarType.arrayObject
-      else
-        return VarType.string
-    }
-    const getFilterVar = () => {
-      if (isNumber)
-        return (varPayload: Var) => varPayload.type === VarType.number
-      else if (isString)
-        return (varPayload: Var) => [VarType.string, VarType.number, VarType.secret].includes(varPayload.type)
-      else if (isFile)
-        return (varPayload: Var) => [VarType.file, VarType.arrayFile].includes(varPayload.type)
-      else if (isBoolean)
-        return (varPayload: Var) => varPayload.type === VarType.boolean
-      else if (isObject)
-        return (varPayload: Var) => varPayload.type === VarType.object
-      else if (isArray)
-        return (varPayload: Var) => [VarType.array, VarType.arrayString, VarType.arrayNumber, VarType.arrayObject].includes(varPayload.type)
-      return undefined
-    }
+    const entry = value[variable]
+    if (!entry) return null
+    const auto = entry.auto
+    const fieldTitle = getFieldTitle(label, language)
+    const tooltipText = tooltip?.[language] || tooltip?.en_US
+    const tooltipContent = tooltipText && (
+      <Infotip>
+        <InfotipTrigger aria-labelledby={`${fieldLabelId}-${variable}`} className="ms-0.5" />
+        <InfotipContent aria-labelledby={`${fieldLabelId}-${variable}`} className="w-50">
+          {tooltipText}
+        </InfotipContent>
+      </Infotip>
+    )
+    const varInput = entry.value
+    const {
+      isString,
+      isNumber,
+      isShowJSONEditor,
+      isBoolean,
+      isSelect,
+      isAppSelector,
+      isModelSelector,
+      isDate,
+      isDateRange,
+      showTypeSwitch,
+      isConstant,
+      showVariableSelector,
+    } = getFieldFlags(type, varInput)
+    const pickerProps = createPickerProps({
+      type,
+      value,
+      language,
+      schema,
+    })
+    const selectValue = typeof varInput?.value === 'string' ? varInput.value : null
+    const selectedOption =
+      isSelect && options
+        ? (pickerProps.selectItems.find((item) => item.value === selectValue) ?? null)
+        : null
 
     return (
       <div key={variable} className="space-y-0.5">
-        <div className="system-sm-semibold flex items-center justify-between py-2 text-text-secondary">
+        <div className="flex items-center justify-between py-2 system-sm-semibold text-text-secondary">
           <div className="flex items-center">
-            <span className={cn('code-sm-semibold max-w-[140px] truncate text-text-secondary')} title={label[language] || label.en_US}>{label[language] || label.en_US}</span>
-            {required && (
-              <span className="ml-1 text-red-500">*</span>
-            )}
+            <span
+              id={`${fieldLabelId}-${variable}`}
+              className={cn('max-w-35 truncate code-sm-semibold text-text-secondary')}
+            >
+              {fieldTitle}
+            </span>
+            {required && <span className="ms-1 text-red-500">*</span>}
             {tooltipContent}
-            <span className="system-xs-regular mx-1 text-text-quaternary">·</span>
-            <span className="system-xs-regular text-text-tertiary">{targetVarType()}</span>
+            <span className="mx-1 system-xs-regular text-text-quaternary">·</span>
+            <span className="system-xs-regular text-text-tertiary">
+              {resolveTargetVarType(type)}
+            </span>
             {isShowJSONEditor && (
-              <Tooltip
-                popupContent={(
-                  <div className="system-xs-medium text-text-secondary">
-                    {t('nodes.agent.clickToViewParameterSchema', { ns: 'workflow' })}
-                  </div>
-                )}
-                asChild={false}
-              >
-                <div
-                  className="ml-0.5 cursor-pointer rounded-[4px] p-px text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
-                  onClick={() => showSchema(input_schema as SchemaRoot, label[language] || label.en_US)}
-                >
-                  <RiBracesLine className="size-3.5" />
-                </div>
-              </Tooltip>
+              <SchemaDialog schema={input_schema} rootName={fieldTitle || variable} compact />
             )}
-
           </div>
-          <div className="flex cursor-pointer items-center gap-1 rounded-[6px] border border-divider-subtle bg-background-default-lighter px-2 py-1 hover:bg-state-base-hover" onClick={() => handleAutomatic(variable, !auto, type)}>
-            <span className="system-xs-medium text-text-secondary">{t('detailPanel.toolSelector.auto', { ns: 'plugin' })}</span>
+          <label className="flex cursor-pointer items-center gap-1 rounded-md border border-divider-subtle bg-background-default-lighter px-2 py-1 hover:bg-state-base-hover">
+            <span className="system-xs-medium text-text-secondary">
+              {t(($) => $['detailPanel.toolSelector.auto'], { ns: 'plugin' })}
+            </span>
             <Switch
               size="xs"
-              value={!!auto}
-              onChange={val => handleAutomatic(variable, val, type)}
+              checked={!!auto}
+              onCheckedChange={(val) => handleAutomatic(variable, val, type)}
             />
-          </div>
+          </label>
         </div>
         {auto === 0 && (
           <div className={cn('gap-1', !(isShowJSONEditor && isConstant) && 'flex')}>
             {showTypeSwitch && (
-              <FormInputTypeSwitch value={varInput?.type || VarKindType.constant} onChange={handleTypeChange(variable, defaultValue)} />
+              <FormInputTypeSwitch
+                value={varInput?.type || VarKindType.constant}
+                onChange={handleTypeChange(variable, defaultValue)}
+              />
             )}
             {isString && (
               <MixedVariableTextInput
-                value={varInput?.value as string || ''}
+                value={(varInput?.value as string) || ''}
                 onChange={handleValueChange(variable, type)}
                 nodesOutputVars={nodeOutputVars}
                 availableNodes={availableNodes}
@@ -278,12 +252,32 @@ const ReasoningConfigForm: React.FC<Props> = ({
             )}
             {isNumber && isConstant && (
               <Input
-                className="h-8 grow"
+                aria-label={fieldTitle}
+                className="grow"
                 type="number"
                 value={(varInput?.value as string | number) || ''}
-                onChange={e => handleValueChange(variable, type)(e.target.value)}
+                onChange={(e) => handleValueChange(variable, type)(e.target.value)}
                 placeholder={placeholder?.[language] || placeholder?.en_US}
               />
+            )}
+            {isDate && isConstant && (
+              <div className="min-w-0 grow">
+                <ToolDatePicker
+                  aria-label={fieldTitle || variable}
+                  value={varInput?.value}
+                  onChange={handleValueChange(variable, type)}
+                  placeholder={placeholder?.[language] || placeholder?.en_US}
+                />
+              </div>
+            )}
+            {isDateRange && varInput?.type !== VarKindType.variable && (
+              <div className="grow">
+                <ToolDateRangePicker
+                  label={fieldTitle || variable}
+                  value={varInput?.value}
+                  onChange={handleValueChange(variable, type)}
+                />
+              </div>
             )}
             {isBoolean && (
               <FormInputBoolean
@@ -292,18 +286,28 @@ const ReasoningConfigForm: React.FC<Props> = ({
               />
             )}
             {isSelect && options && (
-              <SimpleSelect
-                wrapperClassName="h-8 grow"
-                defaultValue={varInput?.value as string | number | undefined}
-                items={options.filter((option) => {
-                  if (option.show_on.length)
-                    return option.show_on.every(showOnItem => value[showOnItem.variable]?.value?.value === showOnItem.value)
-
-                  return true
-                }).map(option => ({ value: option.value, name: option.label[language] || option.label.en_US }))}
-                onSelect={item => handleValueChange(variable, type)(item.value as string)}
-                placeholder={placeholder?.[language] || placeholder?.en_US}
-              />
+              <Select<string>
+                value={selectedOption?.value ?? null}
+                onValueChange={(value) => {
+                  if (value == null || value === '') return
+                  handleValueChange(variable, type)(value)
+                }}
+              >
+                <SelectTrigger className="grow">
+                  <SelectValue>
+                    {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+                  </SelectValue>
+                  <SelectIcon />
+                </SelectTrigger>
+                <SelectContent>
+                  {pickerProps.selectItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      <SelectItemText>{item.name}</SelectItemText>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
             {isShowJSONEditor && isConstant && (
               <div className="mt-1 w-full">
@@ -316,21 +320,24 @@ const ReasoningConfigForm: React.FC<Props> = ({
                   language={CodeLanguage.json}
                   onChange={handleValueChange(variable, type)}
                   className="w-full"
-                  placeholder={<div className="whitespace-pre">{placeholder?.[language] || placeholder?.en_US}</div>}
+                  placeholder={
+                    <div className="whitespace-pre">
+                      {placeholder?.[language] || placeholder?.en_US}
+                    </div>
+                  }
                 />
               </div>
             )}
             {isAppSelector && (
               <AppSelector
                 disabled={false}
-                scope={scope || 'all'}
-                value={varInput as { app_id: string, inputs: Record<string, unknown>, files?: unknown[] } | undefined}
+                value={(varInput?.value ?? varInput) as AppSelectorValue | undefined}
                 onSelect={handleAppChange(variable)}
               />
             )}
             {isModelSelector && (
               <ModelParameterModal
-                popupClassName="!w-[387px]"
+                popupClassName="w-[387px]!"
                 isAdvancedMode
                 isInWorkflow
                 value={varInput}
@@ -340,51 +347,26 @@ const ReasoningConfigForm: React.FC<Props> = ({
             )}
             {showVariableSelector && (
               <VarReferencePicker
-                zIndex={1001}
                 className="h-8 grow"
                 readonly={false}
                 isShowNodeName
                 nodeId={nodeId}
                 value={(varInput?.value as string | ValueSelector) || []}
                 onChange={handleVariableSelectorChange(variable)}
-                filterVar={getFilterVar()}
-                schema={schema as Partial<CredentialFormSchema>}
-                valueTypePlaceHolder={targetVarType()}
+                filterVar={pickerProps.filterVar}
+                schema={pickerProps.schema}
+                valueTypePlaceHolder={pickerProps.targetVarType}
               />
             )}
           </div>
         )}
         {url && (
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center text-xs text-text-accent"
-          >
-            {t('howToGet', { ns: 'tools' })}
-            <RiArrowRightUpLine className="ml-1 h-3 w-3" />
-          </a>
+          <TextLink href={url} target="_blank" className="body-xs-regular">
+            {t(($) => $.howToGet, { ns: 'tools' })}
+          </TextLink>
         )}
       </div>
     )
   }
-  return (
-    <div className="space-y-3 px-4 py-2">
-      {!isShowSchema && schemas.map(schema => renderField(schema, (s: SchemaRoot, rootName: string) => {
-        setSchema(s)
-        setSchemaRootName(rootName)
-        showSchema()
-      }))}
-      {isShowSchema && (
-        <SchemaModal
-          isShow={isShowSchema}
-          schema={schema!}
-          rootName={schemaRootName}
-          onClose={hideSchema}
-        />
-      )}
-    </div>
-  )
+  return <div className="space-y-3 px-4 py-2">{visibleSchemas.map(renderField)}</div>
 }
-
-export default ReasoningConfigForm

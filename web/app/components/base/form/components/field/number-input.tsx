@@ -1,39 +1,88 @@
-import type { InputNumberProps } from '../../../input-number'
+import type {
+  NumberFieldInputProps,
+  NumberFieldProps,
+  NumberFieldSize,
+} from '@langgenius/dify-ui/number-field'
+import type { ReactNode } from 'react'
 import type { LabelProps } from '../label'
-import * as React from 'react'
-import { cn } from '@/utils/classnames'
-import { useFieldContext } from '../..'
-import { InputNumber } from '../../../input-number'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  NumberField,
+  NumberFieldControls,
+  NumberFieldDecrement,
+  NumberFieldGroup,
+  NumberFieldIncrement,
+  NumberFieldInput,
+  NumberFieldUnit,
+} from '@langgenius/dify-ui/number-field'
+import { useFieldContext } from '../../form-context'
 import Label from '../label'
 
-type TextFieldProps = {
+type NumberInputFieldProps = {
   label: string
   labelOptions?: Omit<LabelProps, 'htmlFor' | 'label'>
   className?: string
-} & Omit<InputNumberProps, 'id' | 'value' | 'onChange' | 'onBlur'>
+  inputClassName?: string
+  unit?: ReactNode
+  size?: NumberFieldSize
+} & Omit<
+  NumberFieldProps,
+  'children' | 'className' | 'id' | 'value' | 'defaultValue' | 'onValueChange'
+> &
+  Omit<NumberFieldInputProps, 'children' | 'onBlur' | 'className' | 'onChange'>
 
 const NumberInputField = ({
   label,
   labelOptions,
   className,
-  ...inputProps
-}: TextFieldProps) => {
+  inputClassName,
+  unit,
+  size = 'md',
+  ...props
+}: NumberInputFieldProps) => {
   const field = useFieldContext<number>()
+  const {
+    value: _value,
+    min,
+    max,
+    step,
+    disabled,
+    readOnly,
+    required,
+    name: _name,
+    id: _id,
+    ...inputProps
+  } = props
+  const emptyValue = min ?? 0
 
   return (
     <div className={cn('flex flex-col gap-y-0.5', className)}>
-      <Label
-        htmlFor={field.name}
-        label={label}
-        {...(labelOptions ?? {})}
-      />
-      <InputNumber
-        id={field.name}
+      <Label htmlFor={field.name} label={label} {...(labelOptions ?? {})} />
+      <NumberField
+        name={field.name}
         value={field.state.value}
-        onChange={value => field.handleChange(value)}
-        onBlur={field.handleBlur}
-        {...inputProps}
-      />
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        readOnly={readOnly}
+        required={required}
+        onValueChange={(value) => field.handleChange(value ?? emptyValue)}
+      >
+        <NumberFieldGroup size={size}>
+          <NumberFieldInput
+            id={field.name}
+            {...inputProps}
+            className={inputClassName}
+            onBlur={field.handleBlur}
+          />
+          {Boolean(unit) && <NumberFieldUnit>{unit}</NumberFieldUnit>}
+          <NumberFieldControls>
+            <NumberFieldIncrement />
+            <NumberFieldDecrement />
+          </NumberFieldControls>
+        </NumberFieldGroup>
+      </NumberField>
     </div>
   )
 }

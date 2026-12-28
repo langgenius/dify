@@ -1,27 +1,13 @@
 import type { ErrorMessageBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import {
-  $insertNodes,
-  COMMAND_PRIORITY_EDITOR,
-  createCommand,
-} from 'lexical'
-import {
-  memo,
-  useEffect,
-} from 'react'
-import {
-  $createErrorMessageBlockNode,
-  ErrorMessageBlockNode,
-} from './node'
+import { COMMAND_PRIORITY_EDITOR } from 'lexical'
+import { memo, useEffect } from 'react'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
+import { DELETE_ERROR_MESSAGE_COMMAND, INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from './commands'
+import { $createErrorMessageBlockNode, ErrorMessageBlockNode } from './node'
 
-export const INSERT_ERROR_MESSAGE_BLOCK_COMMAND = createCommand('INSERT_ERROR_MESSAGE_BLOCK_COMMAND')
-export const DELETE_ERROR_MESSAGE_COMMAND = createCommand('DELETE_ERROR_MESSAGE_COMMAND')
-
-const ErrorMessageBlock = memo(({
-  onInsert,
-  onDelete,
-}: ErrorMessageBlockType) => {
+const ErrorMessageBlock = memo(({ onInsert, onDelete }: ErrorMessageBlockType) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -34,10 +20,9 @@ const ErrorMessageBlock = memo(({
         () => {
           const Node = $createErrorMessageBlockNode()
 
-          $insertNodes([Node])
+          $insertInlineBlockNode(Node)
 
-          if (onInsert)
-            onInsert()
+          if (onInsert) onInsert()
 
           return true
         },
@@ -46,8 +31,7 @@ const ErrorMessageBlock = memo(({
       editor.registerCommand(
         DELETE_ERROR_MESSAGE_COMMAND,
         () => {
-          if (onDelete)
-            onDelete()
+          if (onDelete) onDelete()
 
           return true
         },
@@ -61,5 +45,3 @@ const ErrorMessageBlock = memo(({
 ErrorMessageBlock.displayName = 'ErrorMessageBlock'
 
 export { ErrorMessageBlock }
-export { default as ErrorMessageBlockReplacementBlock } from './error-message-block-replacement-block'
-export { ErrorMessageBlockNode } from './node'

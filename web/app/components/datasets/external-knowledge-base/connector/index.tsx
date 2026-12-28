@@ -1,42 +1,52 @@
-'use client'
-
 import type { CreateKnowledgeBaseReq } from '@/app/components/datasets/external-knowledge-base/create/declarations'
-import { useRouter } from 'next/navigation'
-import * as React from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
-import { useToastContext } from '@/app/components/base/toast'
+import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import ExternalKnowledgeBaseCreate from '@/app/components/datasets/external-knowledge-base/create'
-import { createExternalKnowledgeBase } from '@/service/datasets'
+import { toast } from '@/app/notifications'
+import useDocumentTitle from '@/hooks/use-document-title'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 const ExternalKnowledgeBaseConnector = () => {
-  const { notify } = useToastContext()
   const [loading, setLoading] = useState(false)
-  const router = useRouter()
+  const navigate = useNavigate()
+  const { t } = useTranslation(['dataset', 'onboarding'])
+  useDocumentTitle(
+    t(($) => $['stepByStepTour.guides.knowledge.empty.connect.title'], { ns: 'onboarding' }),
+  )
+
+  // The handler reports the failure itself.
+  const { mutateAsync: createExternalKnowledgeBase } = useMutation(
+    consoleQuery.datasets.external.post.mutationOptions({ meta: { errorToast: false } }),
+  )
 
   const handleConnect = async (formValue: CreateKnowledgeBaseReq) => {
     try {
       setLoading(true)
       const result = await createExternalKnowledgeBase({ body: formValue })
       if (result && result.id) {
-        notify({ type: 'success', message: 'External Knowledge Base Connected Successfully' })
+        toast.success(t(($) => $['externalKnowledgeForm.connectedSuccess'], { ns: 'dataset' }))
         trackEvent('create_external_knowledge_base', {
           provider: formValue.provider,
           name: formValue.name,
         })
-        router.back()
+        void navigate(-1)
+      } else {
+        throw new Error('Failed to create external knowledge base')
       }
-      else { throw new Error('Failed to create external knowledge base') }
-    }
-    catch (error) {
+    } catch (error) {
       console.error('Error creating external knowledge base:', error)
-      notify({ type: 'error', message: 'Failed to connect External Knowledge Base' })
+      toast.error(
+        getErrorMessage(error) ??
+          t(($) => $['externalKnowledgeForm.connectedFailed'], { ns: 'dataset' }),
+      )
     }
     setLoading(false)
   }
-  return (
-    <ExternalKnowledgeBaseCreate onConnect={handleConnect} loading={loading} />
-  )
+  return <ExternalKnowledgeBaseCreate onConnect={handleConnect} loading={loading} />
 }
 
 export default ExternalKnowledgeBaseConnector

@@ -1,124 +1,124 @@
-'use client'
-
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
-  RiArrowDownSLine,
-  RiCloseCircleFill,
-} from '@remixicon/react'
-import { useState } from 'react'
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import Checkbox from '@/app/components/base/checkbox'
-import Input from '@/app/components/base/input'
-import {
-  PortalToFollowElem,
-  PortalToFollowElemContent,
-  PortalToFollowElemTrigger,
-} from '@/app/components/base/portal-to-follow-elem'
-import { cn } from '@/utils/classnames'
 import { useTags } from '../../hooks'
 
 type TagsFilterProps = {
   value: string[]
   onChange: (tags: string[]) => void
 }
-const TagsFilter = ({
-  value,
-  onChange,
-}: TagsFilterProps) => {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const [searchText, setSearchText] = useState('')
-  const { tags: options, getTagLabel } = useTags()
-  const filteredOptions = options.filter(option => option.name.toLowerCase().includes(searchText.toLowerCase()))
-  const handleCheck = (id: string) => {
-    if (value.includes(id))
-      onChange(value.filter(tag => tag !== id))
-    else
-      onChange([...value, id])
-  }
-  const selectedTagsLength = value.length
+const TagsFilter = ({ value, onChange }: TagsFilterProps) => {
+  const { t } = useTranslation(['common', 'pluginTags'])
+  const { tags, getTagLabel } = useTags()
+  const items = tags.map((tag) => ({ value: tag.name, label: tag.label }))
+  const tagsLabel = t(($) => $['tag.tags'], { ns: 'common' })
+  const searchLabel = t(($) => $.searchTags, { ns: 'pluginTags' })
+  const selectedLabels = value.map((tag) => getTagLabel(tag))
+  const selectedCount = value.length
+  const summary = selectedLabels.slice(0, 2).join(', ')
+  const overflow = selectedCount > 2 ? `+${selectedCount - 2}` : ''
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   return (
-    <PortalToFollowElem
-      placement="bottom-start"
-      offset={{
-        mainAxis: 4,
-      }}
-      open={open}
-      onOpenChange={setOpen}
-    >
-      <PortalToFollowElemTrigger onClick={() => setOpen(v => !v)}>
-        <div className={cn(
-          'flex h-8 cursor-pointer select-none items-center rounded-lg bg-components-input-bg-normal px-2 py-1 text-text-tertiary hover:bg-state-base-hover-alt',
-          selectedTagsLength && 'text-text-secondary',
-          open && 'bg-state-base-hover',
-        )}
-        >
-          <div className={cn(
-            'system-sm-medium flex items-center p-1',
-          )}
+    <SelectFilterProvider>
+      <Select<string, true> multiple items={items} value={value} onValueChange={onChange}>
+        <div className="relative inline-flex h-8 items-center">
+          <SelectTrigger
+            ref={triggerRef}
+            aria-label={
+              selectedCount ? [summary, overflow, tagsLabel].filter(Boolean).join(' ') : tagsLabel
+            }
+            className={cn(
+              'w-auto gap-0 px-2 py-1 text-text-tertiary select-none focus-visible:-outline-offset-2 data-placeholder:text-text-tertiary data-popup-open:bg-state-base-hover',
+              !!selectedCount && 'pe-8 text-text-secondary',
+            )}
           >
-            {
-              !selectedTagsLength && t('allTags', { ns: 'pluginTags' })
-            }
-            {
-              !!selectedTagsLength && value.map(val => getTagLabel(val)).slice(0, 2).join(',')
-            }
-            {
-              selectedTagsLength > 2 && (
-                <div className="system-xs-medium ml-1 text-text-tertiary">
-                  +
-                  {selectedTagsLength - 2}
-                </div>
-              )
-            }
-          </div>
-          {
-            !!selectedTagsLength && (
-              <RiCloseCircleFill
-                className="h-4 w-4 cursor-pointer text-text-quaternary"
-                onClick={() => onChange([])}
+            <SelectValue<string, true> className="flex items-center p-1 system-sm-medium">
+              {() =>
+                selectedCount ? (
+                  <>
+                    <span>{summary}</span>
+                    {overflow && (
+                      <span className="ms-1 system-xs-medium text-text-tertiary">{overflow}</span>
+                    )}
+                  </>
+                ) : (
+                  tagsLabel
+                )
+              }
+            </SelectValue>
+            {!selectedCount && <SelectIcon />}
+          </SelectTrigger>
+          {!!selectedCount && (
+            <IconButton
+              variant="ghost"
+              size="md"
+              aria-label={t(($) => $.clearSelectedTags, {
+                ns: 'pluginTags',
+                tags: selectedLabels.join(', '),
+              })}
+              className="absolute inset-e-1 focus-visible:-outline-offset-2"
+              onClick={() => {
+                onChange([])
+                triggerRef.current?.focus()
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="i-ri-close-circle-fill size-4 text-text-quaternary"
               />
-            )
-          }
-          {
-            !selectedTagsLength && (
-              <RiArrowDownSLine className="h-4 w-4" />
-            )
-          }
+            </IconButton>
+          )}
         </div>
-      </PortalToFollowElemTrigger>
-      <PortalToFollowElemContent className="z-10">
-        <div className="w-[240px] rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-sm">
-          <div className="p-2 pb-1">
-            <Input
-              showLeftIcon
-              value={searchText}
-              onChange={e => setSearchText(e.target.value)}
-              placeholder={t('searchTags', { ns: 'pluginTags' })}
-            />
-          </div>
-          <div className="max-h-[448px] overflow-y-auto p-1">
-            {
-              filteredOptions.map(option => (
-                <div
-                  key={option.name}
-                  className="flex h-7 cursor-pointer select-none items-center rounded-lg px-2 py-1.5 hover:bg-state-base-hover"
-                  onClick={() => handleCheck(option.name)}
-                >
-                  <Checkbox
-                    className="mr-1"
-                    checked={value.includes(option.name)}
-                  />
-                  <div className="system-sm-medium px-1 text-text-secondary">
-                    {option.label}
-                  </div>
-                </div>
-              ))
-            }
-          </div>
-        </div>
-      </PortalToFollowElemContent>
-    </PortalToFollowElem>
+        <SelectPortal>
+          <SelectPositioner align="start" sideOffset={4}>
+            <SelectPopup className="min-w-[min(max(var(--anchor-width),15rem),var(--available-width))]">
+              <SelectInputGroup>
+                <span
+                  aria-hidden="true"
+                  className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                />
+                <SelectInput
+                  aria-label={searchLabel}
+                  placeholder={searchLabel}
+                  spellCheck={false}
+                  enterKeyHint="search"
+                />
+                <SelectClear />
+              </SelectInputGroup>
+              <SelectEmpty>{t(($) => $['tag.noTag'], { ns: 'common' })}</SelectEmpty>
+              <SelectList>
+                {tags.map((option) => (
+                  <SelectItem<string> key={option.name} value={option.name}>
+                    <SelectItemText>{option.label}</SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }
 

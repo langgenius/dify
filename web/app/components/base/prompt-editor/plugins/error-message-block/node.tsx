@@ -1,19 +1,18 @@
-import type { LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
+import type { NodeKey, SerializedLexicalNode } from 'lexical'
 import { DecoratorNode } from 'lexical'
+import { ERROR_MESSAGE_BLOCK_NODE_TYPE } from './commands'
 import ErrorMessageBlockComponent from './component'
 
-export type SerializedNode = SerializedLexicalNode
-
 export class ErrorMessageBlockNode extends DecoratorNode<React.JSX.Element> {
-  static getType(): string {
-    return 'error-message-block'
+  static override getType(): string {
+    return ERROR_MESSAGE_BLOCK_NODE_TYPE
   }
 
-  static clone(node: ErrorMessageBlockNode): ErrorMessageBlockNode {
+  static override clone(node: ErrorMessageBlockNode): ErrorMessageBlockNode {
     return new ErrorMessageBlockNode(node.getKey())
   }
 
-  isInline(): boolean {
+  override isInline(): boolean {
     return true
   }
 
@@ -21,47 +20,37 @@ export class ErrorMessageBlockNode extends DecoratorNode<React.JSX.Element> {
     super(key)
   }
 
-  createDOM(): HTMLElement {
-    const div = document.createElement('div')
-    div.classList.add('inline-flex', 'items-center', 'align-middle')
-    return div
+  override createDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.classList.add('inline-flex', 'items-center', 'align-middle')
+    return span
   }
 
-  updateDOM(): false {
+  override updateDOM(): false {
     return false
   }
 
-  decorate(): React.JSX.Element {
-    return (
-      <ErrorMessageBlockComponent
-        nodeKey={this.getKey()}
-      />
-    )
+  override decorate(): React.JSX.Element {
+    return <ErrorMessageBlockComponent nodeKey={this.getKey()} />
   }
 
-  static importJSON(): ErrorMessageBlockNode {
+  static override importJSON(): ErrorMessageBlockNode {
     const node = $createErrorMessageBlockNode()
 
     return node
   }
 
-  exportJSON(): SerializedNode {
+  override exportJSON(): SerializedLexicalNode {
     return {
+      ...super.exportJSON(),
       type: 'error-message-block',
-      version: 1,
     }
   }
 
-  getTextContent(): string {
+  override getTextContent(): string {
     return '{{#error_message#}}'
   }
 }
 export function $createErrorMessageBlockNode(): ErrorMessageBlockNode {
   return new ErrorMessageBlockNode()
-}
-
-export function $isErrorMessageBlockNode(
-  node: ErrorMessageBlockNode | LexicalNode | null | undefined,
-): boolean {
-  return node instanceof ErrorMessageBlockNode
 }

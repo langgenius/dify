@@ -1,37 +1,37 @@
 import type { MouseEvent } from 'react'
-import { useCallback } from 'react'
-import { useWorkflowStore } from '../store'
+import { useQuery } from '@tanstack/react-query'
+import { consoleQuery } from '@/service/console'
+import { useWorkflowStore } from '../store/workflow'
+import { readWorkflowClipboard } from '../utils/clipboard'
 
 export const usePanelInteractions = () => {
   const workflowStore = useWorkflowStore()
+  const { data: appDslVersion = '' } = useQuery(
+    consoleQuery.appDslVersion.get.queryOptions({
+      select: (data) => data.app_dsl_version,
+    }),
+  )
 
-  const handlePaneContextMenu = useCallback((e: MouseEvent) => {
+  const handlePaneContextMenu = (e: MouseEvent) => {
     e.preventDefault()
-    const container = document.querySelector('#workflow-container')
-    const { x, y } = container!.getBoundingClientRect()
-    workflowStore.setState({
-      panelMenu: {
-        top: e.clientY - y,
-        left: e.clientX - x,
-      },
+    // Sync the latest system clipboard into the workflow store before opening
+    // the pane menu because "Paste here" is disabled when no compatible node
+    // copy exists, including cross-app copies written outside this tab.
+    void readWorkflowClipboard(appDslVersion).then(({ nodes, edges }) => {
+      if (nodes.length) workflowStore.getState().setClipboardData({ nodes, edges })
     })
-  }, [workflowStore])
 
-  const handlePaneContextmenuCancel = useCallback(() => {
     workflowStore.setState({
-      panelMenu: undefined,
+      contextMenuTarget: { type: 'panel' },
     })
-  }, [workflowStore])
+  }
 
-  const handleNodeContextmenuCancel = useCallback(() => {
-    workflowStore.setState({
-      nodeMenu: undefined,
-    })
-  }, [workflowStore])
+  const handlePaneContextmenuCancel = () => {
+    workflowStore.setState({ contextMenuTarget: undefined })
+  }
 
   return {
     handlePaneContextMenu,
     handlePaneContextmenuCancel,
-    handleNodeContextmenuCancel,
   }
 }

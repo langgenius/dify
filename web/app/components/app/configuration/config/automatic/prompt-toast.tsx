@@ -1,23 +1,16 @@
-import { RiArrowDownSLine, RiSparklingFill } from '@remixicon/react'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
-import { cn } from '@/utils/classnames'
 import s from './style.module.css'
 
 type Props = {
   message: string
   className?: string
 }
-const PromptToast = ({
-  message,
-  className,
-}: Props) => {
-  const { t } = useTranslation()
-  const [isFold, {
-    toggle: toggleFold,
-  }] = useBoolean(false)
+const PromptToast = ({ message, className }: Props) => {
+  const { t } = useTranslation(['appGeneration'])
+  const [isFold, setIsFold] = useState(false)
   // const message = `
   // list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1
   // # h1
@@ -34,17 +27,38 @@ const PromptToast = ({
   // \`\`\`
   //   `
   return (
-    <div className={cn('rounded-xl border-[0.5px] border-components-panel-border bg-background-section-burn pl-4 shadow-xs', className)}>
-      <div className="my-3 flex h-4 items-center justify-between pr-3">
+    <div
+      className={cn(
+        'rounded-xl border-[0.5px] border-components-panel-border bg-background-section-burn ps-4 shadow-xs',
+        className,
+      )}
+    >
+      <div className="my-3 flex h-4 items-center justify-between pe-3">
         <div className="flex items-center space-x-1">
-          <RiSparklingFill className="size-3.5 text-components-input-border-active-prompt-1" />
-          <span className={cn(s.optimizationNoteText, 'system-xs-semibold-uppercase')}>{t('generate.optimizationNote', { ns: 'appDebug' })}</span>
+          <span
+            aria-hidden="true"
+            className="i-ri-sparkling-fill size-3.5 text-components-input-border-active-prompt-1"
+          />
+          <span className={cn(s.optimizationNoteText, 'system-xs-semibold-uppercase')}>
+            {t(($) => $['generate.optimizationNote'], { ns: 'appGeneration' })}
+          </span>
         </div>
-        <RiArrowDownSLine className={cn('size-4 cursor-pointer text-text-tertiary', isFold && 'rotate-[-90deg]')} onClick={toggleFold} />
+        <button
+          type="button"
+          aria-label={t(($) => $['generate.optimizationNote'], { ns: 'appGeneration' })}
+          aria-expanded={!isFold}
+          className="flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+          onClick={() => setIsFold((prev) => !prev)}
+        >
+          <span
+            aria-hidden="true"
+            className={cn('i-ri-arrow-down-s-line size-4', isFold && '-rotate-90')}
+          />
+        </button>
       </div>
       {!isFold && (
-        <div className="pb-4 pr-4">
-          <Markdown className="!text-sm" content={message} />
+        <div className="pe-4 pb-4">
+          <Markdown className="text-sm!" content={message} />
         </div>
       )}
     </div>

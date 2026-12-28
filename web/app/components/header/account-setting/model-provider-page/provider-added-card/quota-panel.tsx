@@ -1,177 +1,331 @@
-import type { ComponentType, FC } from 'react'
+import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ComponentProps, MouseEvent, ReactNode } from 'react'
 import type { ModelProvider } from '../declarations'
-import type { Plugin } from '@/app/components/plugins/types'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PluginManifestInMarket } from '@/app/components/plugins/types'
+import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AnthropicShortLight, Deepseek, Gemini, Grok, OpenaiSmall, Tongyi } from '@/app/components/base/icons/src/public/llm'
-import Loading from '@/app/components/base/loading'
-import Tooltip from '@/app/components/base/tooltip'
+import { RetryButton } from '@/app/components/base/retry-button'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
-import { useAppContext } from '@/context/app-context'
-import { useGlobalPublicStore } from '@/context/global-public-context'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
+import { reportRequestError } from '@/app/query-error-toast'
+import {
+  fetchMarketplacePluginByIdentifier,
+  fetchMarketplacePluginDetail,
+} from '@/features/marketplace/lookups'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useTimestamp from '@/hooks/use-timestamp'
-import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
-import { cn } from '@/utils/classnames'
+import { consoleQuery } from '@/service/console'
 import { formatNumber } from '@/utils/format'
 import { PreferredProviderTypeEnum } from '../declarations'
-import { useMarketplaceAllPlugins } from '../hooks'
-import { MODEL_PROVIDER_QUOTA_GET_PAID, modelNameMap } from '../utils'
+import { ProviderLogo } from '../provider-logo'
+import { MODEL_PROVIDER_QUOTA_GET_PAID, modelNameMap, providerKeyToPluginId } from '../utils'
+import styles from './quota-panel.module.css'
+import { useTrialCredits } from './use-trial-credits'
 
-// Icon map for each provider - single source of truth for provider icons
-const providerIconMap: Record<ModelProviderQuotaGetPaid, ComponentType<{ className?: string }>> = {
-  [ModelProviderQuotaGetPaid.OPENAI]: OpenaiSmall,
-  [ModelProviderQuotaGetPaid.ANTHROPIC]: AnthropicShortLight,
-  [ModelProviderQuotaGetPaid.GEMINI]: Gemini,
-  [ModelProviderQuotaGetPaid.X]: Grok,
-  [ModelProviderQuotaGetPaid.DEEPSEEK]: Deepseek,
-  [ModelProviderQuotaGetPaid.TONGYI]: Tongyi,
+type QuotaInfotipProps = {
+  tipText: string
 }
 
-// Derive allProviders from the shared constant
-const allProviders = MODEL_PROVIDER_QUOTA_GET_PAID.map(key => ({
-  key,
-  Icon: providerIconMap[key],
-}))
-
-// Map provider key to plugin ID
-// provider key format: langgenius/provider/model, plugin ID format: langgenius/provider
-const providerKeyToPluginId: Record<ModelProviderQuotaGetPaid, string> = {
-  [ModelProviderQuotaGetPaid.OPENAI]: 'langgenius/openai',
-  [ModelProviderQuotaGetPaid.ANTHROPIC]: 'langgenius/anthropic',
-  [ModelProviderQuotaGetPaid.GEMINI]: 'langgenius/gemini',
-  [ModelProviderQuotaGetPaid.X]: 'langgenius/x',
-  [ModelProviderQuotaGetPaid.DEEPSEEK]: 'langgenius/deepseek',
-  [ModelProviderQuotaGetPaid.TONGYI]: 'langgenius/tongyi',
-}
-
-type QuotaPanelProps = {
-  providers: ModelProvider[]
-  isLoading?: boolean
-}
-const QuotaPanel: FC<QuotaPanelProps> = ({
-  providers,
-  isLoading = false,
-}) => {
-  const { t } = useTranslation()
-  const { currentWorkspace } = useAppContext()
-  const { trial_models } = useGlobalPublicStore(s => s.systemFeatures)
-  const credits = Math.max((currentWorkspace.trial_credits - currentWorkspace.trial_credits_used) || 0, 0)
-  const providerMap = useMemo(() => new Map(
-    providers.map(p => [p.provider, p.preferred_provider_type]),
-  ), [providers])
-  const installedProvidersMap = useMemo(() => new Map(
-    providers.map(p => [p.provider, p.custom_configuration.available_credentials]),
-  ), [providers])
-  const { formatTime } = useTimestamp()
-  const {
-    plugins: allPlugins,
-  } = useMarketplaceAllPlugins(providers, '')
-  const [selectedPlugin, setSelectedPlugin] = useState<Plugin | null>(null)
-  const [isShowInstallModal, {
-    setTrue: showInstallFromMarketplace,
-    setFalse: hideInstallFromMarketplace,
-  }] = useBoolean(false)
-  const selectedPluginIdRef = useRef<string | null>(null)
-
-  const handleIconClick = useCallback((key: ModelProviderQuotaGetPaid) => {
-    const isInstalled = providerMap.get(key)
-    if (!isInstalled && allPlugins) {
-      const pluginId = providerKeyToPluginId[key]
-      const plugin = allPlugins.find(p => p.plugin_id === pluginId)
-      if (plugin) {
-        setSelectedPlugin(plugin)
-        selectedPluginIdRef.current = pluginId
-        showInstallFromMarketplace()
-      }
-    }
-  }, [allPlugins, providerMap, showInstallFromMarketplace])
-
-  useEffect(() => {
-    if (isShowInstallModal && selectedPluginIdRef.current) {
-      const isInstalled = providers.some(p => p.provider.startsWith(selectedPluginIdRef.current!))
-      if (isInstalled) {
-        hideInstallFromMarketplace()
-        selectedPluginIdRef.current = null
-      }
-    }
-  }, [providers, isShowInstallModal, hideInstallFromMarketplace])
-
-  if (isLoading) {
-    return (
-      <div className="my-2 flex min-h-[72px] items-center justify-center rounded-xl border-[0.5px] border-components-panel-border bg-third-party-model-bg-default shadow-xs">
-        <Loading />
-      </div>
-    )
+const QuotaInfotip = ({ tipText }: QuotaInfotipProps) => {
+  const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
   }
 
   return (
-    <div className={cn('my-2 min-w-[72px] shrink-0 rounded-xl border-[0.5px] pb-2.5 pl-4 pr-2.5 pt-3 shadow-xs', credits <= 0 ? 'border-state-destructive-border hover:bg-state-destructive-hover' : 'border-components-panel-border bg-third-party-model-bg-default')}>
-      <div className="system-xs-medium-uppercase mb-2 flex h-4 items-center text-text-tertiary">
-        {t('modelProvider.quota', { ns: 'common' })}
-        <Tooltip popupContent={t('modelProvider.card.tip', { ns: 'common', modelNames: trial_models.map(key => modelNameMap[key as keyof typeof modelNameMap]).filter(Boolean).join(', ') })} />
-      </div>
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1 text-xs text-text-tertiary">
-          <span className="system-md-semibold-uppercase mr-0.5 text-text-secondary">{formatNumber(credits)}</span>
-          <span>{t('modelProvider.credits', { ns: 'common' })}</span>
-          {currentWorkspace.next_credit_reset_date
-            ? (
-                <>
-                  <span>·</span>
-                  <span>
-                    {t('modelProvider.resetDate', {
-                      ns: 'common',
-                      date: formatTime(currentWorkspace.next_credit_reset_date, t('dateFormat', { ns: 'appLog' })),
-                      interpolation: { escapeValue: false },
-                    })}
-                  </span>
-                </>
-              )
-            : null}
-        </div>
-        <div className="flex items-center gap-1">
-          {allProviders.filter(({ key }) => trial_models.includes(key)).map(({ key, Icon }) => {
-            const providerType = providerMap.get(key)
-            const isConfigured = (installedProvidersMap.get(key)?.length ?? 0) > 0 // means the provider is configured API key
-            const getTooltipKey = () => {
-              // if provider type is not set, it means the provider is not installed
-              if (!providerType)
-                return 'modelProvider.card.modelNotSupported'
-              if (isConfigured && providerType === PreferredProviderTypeEnum.custom)
-                return 'modelProvider.card.modelAPI'
-              return 'modelProvider.card.modelSupported'
-            }
-            return (
-              <Tooltip
-                key={key}
-                popupContent={t(getTooltipKey(), { modelName: modelNameMap[key], ns: 'common' })}
-              >
-                <div
-                  className={cn('relative h-6 w-6', !providerType && 'cursor-pointer hover:opacity-80')}
-                  onClick={() => handleIconClick(key)}
-                >
-                  <Icon className="h-6 w-6 rounded-lg" />
-                  {!providerType && (
-                    <div className="absolute inset-0 rounded-lg border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge opacity-30" />
-                  )}
-                </div>
-              </Tooltip>
-            )
-          })}
-        </div>
-      </div>
-      {isShowInstallModal && selectedPlugin && (
-        <InstallFromMarketplace
-          manifest={selectedPlugin}
-          uniqueIdentifier={selectedPlugin.latest_package_identifier}
-          onClose={hideInstallFromMarketplace}
-          onSuccess={hideInstallFromMarketplace}
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        aria-label={tipText}
+        onClick={handleClick}
+        className="ms-0.5 inline-flex size-3 shrink-0 items-center justify-center rounded-sm border-0 bg-transparent p-0"
+      >
+        <span
+          aria-hidden
+          className="i-ri-information-2-line size-3 text-text-tertiary hover:text-text-secondary"
         />
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        className="max-w-75 rounded-md px-3 py-2 system-xs-regular text-text-tertiary"
+      >
+        {tipText}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+type QuotaPanelFrameProps = Omit<ComponentProps<'div'>, 'className'> & {
+  exhausted?: boolean
+  tip?: ReactNode
+}
+
+function QuotaPanelFrame({ exhausted = false, tip, children, ...props }: QuotaPanelFrameProps) {
+  const { t } = useTranslation(['modelProvider'])
+
+  return (
+    <div
+      {...props}
+      className={cn(
+        'relative h-16 min-w-18 shrink-0 overflow-hidden rounded-xl border-[0.5px] ps-4 pe-2.5 pt-3 pb-2.5 shadow-xs',
+        exhausted
+          ? 'border-state-destructive-border hover:bg-state-destructive-hover'
+          : 'border-components-panel-border bg-third-party-model-bg-default',
       )}
+    >
+      <div className={cn('pointer-events-none absolute inset-0', styles.gridBg)} />
+      <div className="relative">
+        <div className="mb-0.5 flex h-4 items-center system-xs-medium-uppercase text-text-tertiary">
+          {t(($) => $['modelProvider.quotaLabel'], { ns: 'modelProvider' })}
+          {tip}
+        </div>
+        <div className="flex h-6 items-center justify-between gap-3">{children}</div>
+      </div>
     </div>
   )
 }
 
-export default React.memo(QuotaPanel)
+type QuotaPanelProps = {
+  providers: Array<ModelProviderSummaryResponse | ModelProvider>
+}
+
+type MarketplacePluginToInstall = {
+  manifest: PluginManifestInMarket
+  uniqueIdentifier: string
+}
+
+const QuotaPanel = ({ providers }: QuotaPanelProps) => {
+  const { t } = useTranslation(['common', 'modelProvider'])
+  const { data: deploymentEdition } = useSuspenseQuery({
+    ...systemFeaturesQueryOptions(),
+    select: ({ deployment_edition }) => deployment_edition,
+  })
+  const {
+    usedCredits,
+    totalCredits,
+    isUnlimited,
+    isKnown,
+    isExhausted,
+    isLoading,
+    isFetching,
+    refetch,
+    exhaustedAt,
+    nextCreditResetDate,
+  } = useTrialCredits()
+  const isCloud = deploymentEdition === 'CLOUD'
+  const { data: trialModels = [], isLoading: isTrialModelsLoading } = useQuery(
+    consoleQuery.trialModels.get.queryOptions({
+      enabled: isCloud,
+      select: (data) => data.trial_models,
+    }),
+  )
+  const providerMap = useMemo(
+    () => new Map(providers.map((p) => [p.provider, p.preferred_provider_type])),
+    [providers],
+  )
+  const installedProvidersMap = useMemo(
+    () => new Map(providers.map((p) => [p.provider, p.custom_configuration.available_credentials])),
+    [providers],
+  )
+  const { formatMonthDay } = useTimestamp()
+  const [selectedPlugin, setSelectedPlugin] = useState<MarketplacePluginToInstall | null>(null)
+  const [loadingPluginId, setLoadingPluginId] = useState<string | null>(null)
+  const [installingPluginId, setInstallingPluginId] = useState<string | null>(null)
+  const isShowInstallModal = installingPluginId !== null
+  const hideInstallFromMarketplace = useCallback(() => {
+    setInstallingPluginId(null)
+  }, [])
+  const { canInstall: canInstallPlugin } = usePluginAccess()
+
+  const isInstallingPluginInstalled =
+    installingPluginId !== null && providers.some((p) => p.provider.startsWith(installingPluginId))
+  if (isInstallingPluginInstalled) {
+    setInstallingPluginId(null)
+  }
+
+  const handleIconClick = useCallback(
+    async (key: ModelProviderQuotaGetPaid) => {
+      if (loadingPluginId) return
+
+      const isInstalled = providerMap.get(key)
+      if (!isInstalled && canInstallPlugin) {
+        const pluginId = providerKeyToPluginId[key]
+        const [org, name] = pluginId.split('/')
+        if (!org || !name) return
+
+        setLoadingPluginId(pluginId)
+        try {
+          const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
+          const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
+          if (!uniqueIdentifier) return
+          const manifest = await fetchMarketplacePluginByIdentifier(uniqueIdentifier)
+          setSelectedPlugin({
+            manifest: {
+              ...manifest.data.plugin,
+              org,
+              name,
+              from: 'marketplace',
+              icon: manifest.data.plugin.icon || 'marketplace',
+            },
+            uniqueIdentifier,
+          })
+          setInstallingPluginId(pluginId)
+        } catch (error) {
+          // Keep the provider actionable so the user can retry the marketplace request.
+          reportRequestError(error)
+        } finally {
+          setLoadingPluginId(null)
+        }
+      }
+    },
+    [canInstallPlugin, loadingPluginId, providerMap],
+  )
+
+  const tipText = t(($) => $['modelProvider.card.tip'], {
+    ns: 'modelProvider',
+    modelNames: trialModels
+      .map((key) => modelNameMap[key as keyof typeof modelNameMap])
+      .filter(Boolean)
+      .join(', '),
+  })
+
+  if (isLoading || isTrialModelsLoading) {
+    return (
+      <QuotaPanelFrame role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
+        <SkeletonText className="w-48 system-xl-semibold" />
+      </QuotaPanelFrame>
+    )
+  }
+
+  const creditUsageTextClassName = isExhausted ? 'text-text-destructive' : 'text-text-secondary'
+
+  return (
+    <>
+      <QuotaPanelFrame exhausted={isExhausted} tip={<QuotaInfotip tipText={tipText} />}>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-baseline gap-1">
+            {!isKnown ? (
+              <span className="flex items-center gap-2 system-sm-regular text-text-tertiary">
+                <span role="alert">{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>
+                <RetryButton size="sm" isRetrying={isFetching} onRetry={() => void refetch()} />
+              </span>
+            ) : isUnlimited ? (
+              <span className="system-xl-semibold text-text-secondary">
+                {t(($) => $['license.unlimited'], { ns: 'common' })}
+              </span>
+            ) : (
+              <>
+                <span className={cn('system-xl-semibold', creditUsageTextClassName)}>
+                  {formatNumber(usedCredits)}
+                </span>
+                <span className="text-base leading-6 font-normal text-text-tertiary">/</span>
+                <span className={cn('system-xl-semibold', creditUsageTextClassName)}>
+                  {formatNumber(totalCredits)}
+                </span>
+                <span className={cn('system-md-medium', creditUsageTextClassName)}>
+                  {t(($) => $['modelProvider.used'], { ns: 'modelProvider' })}
+                </span>
+              </>
+            )}
+          </div>
+          {isExhausted && exhaustedAt ? (
+            <>
+              <span aria-hidden className="shrink-0 system-sm-regular text-text-tertiary">
+                ·
+              </span>
+              <span className="min-w-0 truncate system-sm-regular text-text-tertiary">
+                {t(($) => $['modelProvider.ranOutDate'], {
+                  ns: 'modelProvider',
+                  date: formatMonthDay(exhaustedAt),
+                  interpolation: { escapeValue: false },
+                })}
+              </span>
+            </>
+          ) : null}
+          {nextCreditResetDate ? (
+            <>
+              <span aria-hidden className="shrink-0 system-sm-regular text-text-tertiary">
+                ·
+              </span>
+              <span className="min-w-0 truncate system-sm-regular text-text-tertiary">
+                {t(($) => $['modelProvider.resetDate'], {
+                  ns: 'modelProvider',
+                  date: formatMonthDay(nextCreditResetDate),
+                  interpolation: { escapeValue: false },
+                })}
+              </span>
+            </>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {MODEL_PROVIDER_QUOTA_GET_PAID.filter((key) => trialModels.includes(key)).map((key) => {
+            const providerType = providerMap.get(key)
+            const isLoadingPlugin = loadingPluginId === providerKeyToPluginId[key]
+            const isConfigured = (installedProvidersMap.get(key)?.length ?? 0) > 0
+            const tooltipText = !providerType
+              ? t(($) => $['modelProvider.card.modelNotSupported'], {
+                  modelName: modelNameMap[key],
+                  ns: 'modelProvider',
+                })
+              : isConfigured && providerType === PreferredProviderTypeEnum.custom
+                ? t(($) => $['modelProvider.card.modelAPI'], {
+                    modelName: modelNameMap[key],
+                    ns: 'modelProvider',
+                  })
+                : t(($) => $['modelProvider.card.modelSupported'], {
+                    modelName: modelNameMap[key],
+                    ns: 'modelProvider',
+                  })
+            return (
+              <Tooltip key={key}>
+                <TooltipTrigger
+                  aria-label={tooltipText}
+                  render={
+                    <button
+                      type="button"
+                      aria-busy={isLoadingPlugin}
+                      aria-disabled={isLoadingPlugin}
+                      className={cn(
+                        'relative size-6 border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                        !providerType && canInstallPlugin && 'hover:opacity-80',
+                      )}
+                      onClick={() => handleIconClick(key)}
+                    >
+                      <ProviderLogo provider={key} size={24} />
+                      {isLoadingPlugin && (
+                        <span
+                          aria-hidden
+                          className="absolute inset-1 i-ri-loader-2-line animate-spin text-text-accent"
+                        />
+                      )}
+                      {!providerType && (
+                        <div className="absolute inset-0 rounded-md bg-background-default-dodge opacity-30" />
+                      )}
+                    </button>
+                  }
+                />
+                <TooltipContent>{tooltipText}</TooltipContent>
+              </Tooltip>
+            )
+          })}
+        </div>
+      </QuotaPanelFrame>
+      {selectedPlugin && canInstallPlugin && (
+        <InstallFromMarketplace
+          open={isShowInstallModal}
+          manifest={selectedPlugin.manifest}
+          uniqueIdentifier={selectedPlugin.uniqueIdentifier}
+          onClose={hideInstallFromMarketplace}
+          onSuccess={hideInstallFromMarketplace}
+        />
+      )}
+    </>
+  )
+}
+
+export default QuotaPanel

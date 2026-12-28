@@ -1,21 +1,24 @@
-'use client'
-import type { FC } from 'react'
+import type {
+  ChildChunkResponse,
+  SegmentResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
-import type { ChildChunkDetail, ChunkingMode, SegmentDetailModel } from '@/models/datasets'
+import type { ChunkingMode } from '@/models/datasets'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
+import { useState } from 'react'
 import NewSegment from '@/app/components/datasets/documents/detail/new-segment'
 import ChildSegmentDetail from '../child-segment-detail'
-import FullScreenDrawer from '../common/full-screen-drawer'
 import NewChildSegment from '../new-child-segment'
-import SegmentDetail from '../segment-detail'
+import { SegmentDetail } from '../segment-detail'
 
 type DrawerGroupProps = {
-  // Segment detail drawer
   currSegment: {
-    segInfo?: SegmentDetailModel
+    segInfo?: SegmentResponse
     showModal: boolean
     isEditMode?: boolean
   }
   onCloseSegmentDetail: () => void
+  onSegmentDetailOpenChangeComplete: (open: boolean) => void
   onUpdateSegment: (
     segmentId: string,
     question: string,
@@ -25,128 +28,156 @@ type DrawerGroupProps = {
     summary?: string,
     needRegenerate?: boolean,
   ) => Promise<void>
-  isRegenerationModalOpen: boolean
-  setIsRegenerationModalOpen: (open: boolean) => void
-  // New segment drawer
   showNewSegmentModal: boolean
   onCloseNewSegmentModal: () => void
   onSaveNewSegment: () => void
   viewNewlyAddedChunk: () => void
-  // Child segment detail drawer
   currChildChunk: {
-    childChunkInfo?: ChildChunkDetail
+    childChunkInfo?: ChildChunkResponse
     showModal: boolean
   }
   currChunkId: string
   onCloseChildSegmentDetail: () => void
+  onChildSegmentDetailOpenChangeComplete: (open: boolean) => void
   onUpdateChildChunk: (segmentId: string, childChunkId: string, content: string) => Promise<void>
-  // New child segment drawer
   showNewChildSegmentModal: boolean
   onCloseNewChildChunkModal: () => void
-  onSaveNewChildChunk: (newChildChunk?: ChildChunkDetail) => void
+  onSaveNewChildChunk: (newChildChunk?: ChildChunkResponse) => void
   viewNewlyAddedChildChunk: () => void
-  // Common props
-  fullScreen: boolean
   docForm: ChunkingMode
 }
 
-const DrawerGroup: FC<DrawerGroupProps> = ({
-  // Segment detail drawer
+export function DrawerGroup({
   currSegment,
   onCloseSegmentDetail,
+  onSegmentDetailOpenChangeComplete,
   onUpdateSegment,
-  isRegenerationModalOpen,
-  setIsRegenerationModalOpen,
-  // New segment drawer
   showNewSegmentModal,
   onCloseNewSegmentModal,
   onSaveNewSegment,
   viewNewlyAddedChunk,
-  // Child segment detail drawer
   currChildChunk,
   currChunkId,
   onCloseChildSegmentDetail,
+  onChildSegmentDetailOpenChangeComplete,
   onUpdateChildChunk,
-  // New child segment drawer
   showNewChildSegmentModal,
   onCloseNewChildChunkModal,
   onSaveNewChildChunk,
   viewNewlyAddedChildChunk,
-  // Common props
-  fullScreen,
   docForm,
-}) => {
+}: DrawerGroupProps) {
+  const [fullScreen, setFullScreen] = useState(false)
+  const toggleFullScreen = () => {
+    setFullScreen((prev) => !prev)
+  }
+  const isAnyDrawerOpen =
+    currSegment.showModal ||
+    currChildChunk.showModal ||
+    showNewSegmentModal ||
+    showNewChildSegmentModal
+
+  const handleSegmentDetailOpenChangeComplete = (open: boolean) => {
+    onSegmentDetailOpenChangeComplete(open)
+    if (!open && !isAnyDrawerOpen) setFullScreen(false)
+  }
+
+  const handleChildSegmentDetailOpenChangeComplete = (open: boolean) => {
+    onChildSegmentDetailOpenChangeComplete(open)
+    if (!open && !isAnyDrawerOpen) setFullScreen(false)
+  }
+
+  const handleNewChunkOpenChangeComplete = (open: boolean) => {
+    if (!open && !isAnyDrawerOpen) setFullScreen(false)
+  }
+
   return (
     <>
-      {/* Edit or view segment detail */}
-      <FullScreenDrawer
-        isOpen={currSegment.showModal}
-        fullScreen={fullScreen}
-        onClose={onCloseSegmentDetail}
-        showOverlay={false}
-        needCheckChunks
-        modal={isRegenerationModalOpen}
+      <Sheet
+        open={currSegment.showModal}
+        modal={false}
+        disablePointerDismissal
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCloseSegmentDetail()
+        }}
+        onOpenChangeComplete={handleSegmentDetailOpenChangeComplete}
       >
-        <SegmentDetail
-          key={currSegment.segInfo?.id}
-          segInfo={currSegment.segInfo ?? { id: '' }}
-          docForm={docForm}
-          isEditMode={currSegment.isEditMode}
-          onUpdate={onUpdateSegment}
-          onCancel={onCloseSegmentDetail}
-          onModalStateChange={setIsRegenerationModalOpen}
-        />
-      </FullScreenDrawer>
+        <SheetContent className={fullScreen ? 'w-full' : 'w-142'}>
+          <SegmentDetail
+            key={currSegment.segInfo?.id}
+            segInfo={currSegment.segInfo ?? { id: '' }}
+            docForm={docForm}
+            isEditMode={currSegment.isEditMode}
+            fullScreen={fullScreen}
+            onToggleFullScreen={toggleFullScreen}
+            onUpdate={onUpdateSegment}
+            onCancel={onCloseSegmentDetail}
+          />
+        </SheetContent>
+      </Sheet>
 
-      {/* Create New Segment */}
-      <FullScreenDrawer
-        isOpen={showNewSegmentModal}
-        fullScreen={fullScreen}
-        onClose={onCloseNewSegmentModal}
+      <Sheet
+        open={showNewSegmentModal}
         modal
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCloseNewSegmentModal()
+        }}
+        onOpenChangeComplete={handleNewChunkOpenChangeComplete}
       >
-        <NewSegment
-          docForm={docForm}
-          onCancel={onCloseNewSegmentModal}
-          onSave={onSaveNewSegment}
-          viewNewlyAddedChunk={viewNewlyAddedChunk}
-        />
-      </FullScreenDrawer>
+        <SheetContent className={fullScreen ? 'w-full' : 'w-142'}>
+          <NewSegment
+            docForm={docForm}
+            fullScreen={fullScreen}
+            onToggleFullScreen={toggleFullScreen}
+            onCancel={onCloseNewSegmentModal}
+            onSave={onSaveNewSegment}
+            viewNewlyAddedChunk={viewNewlyAddedChunk}
+          />
+        </SheetContent>
+      </Sheet>
 
-      {/* Edit or view child segment detail */}
-      <FullScreenDrawer
-        isOpen={currChildChunk.showModal}
-        fullScreen={fullScreen}
-        onClose={onCloseChildSegmentDetail}
-        showOverlay={false}
-        needCheckChunks
+      <Sheet
+        open={currChildChunk.showModal}
+        modal={false}
+        disablePointerDismissal
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCloseChildSegmentDetail()
+        }}
+        onOpenChangeComplete={handleChildSegmentDetailOpenChangeComplete}
       >
-        <ChildSegmentDetail
-          key={currChildChunk.childChunkInfo?.id}
-          chunkId={currChunkId}
-          childChunkInfo={currChildChunk.childChunkInfo ?? { id: '' }}
-          docForm={docForm}
-          onUpdate={onUpdateChildChunk}
-          onCancel={onCloseChildSegmentDetail}
-        />
-      </FullScreenDrawer>
+        <SheetContent className={fullScreen ? 'w-full' : 'w-142'}>
+          <ChildSegmentDetail
+            key={currChildChunk.childChunkInfo?.id}
+            chunkId={currChunkId}
+            childChunkInfo={currChildChunk.childChunkInfo ?? { id: '' }}
+            docForm={docForm}
+            fullScreen={fullScreen}
+            onToggleFullScreen={toggleFullScreen}
+            onUpdate={onUpdateChildChunk}
+            onCancel={onCloseChildSegmentDetail}
+          />
+        </SheetContent>
+      </Sheet>
 
-      {/* Create New Child Segment */}
-      <FullScreenDrawer
-        isOpen={showNewChildSegmentModal}
-        fullScreen={fullScreen}
-        onClose={onCloseNewChildChunkModal}
+      <Sheet
+        open={showNewChildSegmentModal}
         modal
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCloseNewChildChunkModal()
+        }}
+        onOpenChangeComplete={handleNewChunkOpenChangeComplete}
       >
-        <NewChildSegment
-          chunkId={currChunkId}
-          onCancel={onCloseNewChildChunkModal}
-          onSave={onSaveNewChildChunk}
-          viewNewlyAddedChildChunk={viewNewlyAddedChildChunk}
-        />
-      </FullScreenDrawer>
+        <SheetContent className={fullScreen ? 'w-full' : 'w-142'}>
+          <NewChildSegment
+            chunkId={currChunkId}
+            fullScreen={fullScreen}
+            onToggleFullScreen={toggleFullScreen}
+            onCancel={onCloseNewChildChunkModal}
+            onSave={onSaveNewChildChunk}
+            viewNewlyAddedChildChunk={viewNewlyAddedChildChunk}
+          />
+        </SheetContent>
+      </Sheet>
     </>
   )
 }
-
-export default DrawerGroup

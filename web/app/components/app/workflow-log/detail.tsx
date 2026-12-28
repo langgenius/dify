@@ -1,60 +1,70 @@
-'use client'
-import type { FC } from 'react'
-import { RiCloseLine, RiPlayLargeLine } from '@remixicon/react'
-import { useRouter } from 'next/navigation'
+import type { Ref } from 'react'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dify-ui/sheet'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore } from '@/app/components/app/store'
-import TooltipPlus from '@/app/components/base/tooltip'
+import { useNavigate } from 'react-router'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
 import Run from '@/app/components/workflow/run'
 
 type ILogDetail = {
+  appId: string
   runID: string
-  onClose: () => void
   canReplay?: boolean
+  closeButtonRef?: Ref<HTMLButtonElement>
 }
 
-const DetailPanel: FC<ILogDetail> = ({ runID, onClose, canReplay = false }) => {
-  const { t } = useTranslation()
-  const appDetail = useStore(state => state.appDetail)
-  const router = useRouter()
+const DetailPanel = ({ appId, runID, canReplay = false, closeButtonRef }: ILogDetail) => {
+  const { t } = useTranslation(['appLog', 'common'])
+  const navigate = useNavigate()
 
   const handleReplay = () => {
-    if (!appDetail?.id)
-      return
-    router.push(`/app/${appDetail.id}/workflow?replayRunId=${runID}`)
+    void navigate(`/app/${appId}/workflow?replayRunId=${runID}`)
   }
 
   return (
-    <div className="relative flex grow flex-col pt-3">
-      <span className="absolute right-3 top-4 z-20 cursor-pointer p-1" onClick={onClose}>
-        <RiCloseLine className="h-4 w-4 text-text-tertiary" />
-      </span>
-      <div className="flex items-center bg-components-panel-bg">
-        <h1 className="system-xl-semibold shrink-0 px-4 py-1 text-text-primary">{t('runDetail.workflowTitle', { ns: 'appLog' })}</h1>
-        {canReplay && (
-          <TooltipPlus
-            popupContent={t('runDetail.testWithParams', { ns: 'appLog' })}
-            popupClassName="rounded-xl"
-          >
-            <button
-              type="button"
-              className="mr-1 flex h-6 w-6 items-center justify-center rounded-md hover:bg-state-base-hover"
-              aria-label={t('runDetail.testWithParams', { ns: 'appLog' })}
-              onClick={handleReplay}
-            >
-              <RiPlayLargeLine className="h-4 w-4 text-text-tertiary" />
-            </button>
-          </TooltipPlus>
-        )}
-      </div>
-      <WorkflowContextProvider>
-        <Run
-          runDetailUrl={runID ? `/apps/${appDetail?.id}/workflow-runs/${runID}` : ''}
-          tracingListUrl={runID ? `/apps/${appDetail?.id}/workflow-runs/${runID}/node-executions` : ''}
+    <>
+      <SheetHeader>
+        <div className="flex items-center gap-1">
+          <SheetTitle>{t(($) => $['runDetail.workflowTitle'], { ns: 'appLog' })}</SheetTitle>
+          {canReplay && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <IconButton
+                    size="md"
+                    aria-label={t(($) => $['runDetail.testWithParams'], { ns: 'appLog' })}
+                    onClick={handleReplay}
+                  >
+                    <span aria-hidden="true" className="i-ri-play-large-line size-4" />
+                  </IconButton>
+                }
+              />
+              <TooltipContent>
+                {t(($) => $['runDetail.testWithParams'], { ns: 'appLog' })}
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+        <SheetHeaderCloseButton
+          ref={closeButtonRef}
+          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
         />
-      </WorkflowContextProvider>
-    </div>
+      </SheetHeader>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <Suspense fallback={null}>
+          <WorkflowContextProvider>
+            <Run
+              appId={appId}
+              runOwner={{ kind: 'app', appId }}
+              runId={runID}
+              subagentCalls="published"
+            />
+          </WorkflowContextProvider>
+        </Suspense>
+      </div>
+    </>
   )
 }
 

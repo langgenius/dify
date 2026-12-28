@@ -1,8 +1,5 @@
-import type { FC } from 'react'
-import type { SortField, SortOrder } from '../hooks'
-import { RiArrowDownLine } from '@remixicon/react'
-import * as React from 'react'
-import { cn } from '@/utils/classnames'
+import type { SortField, SortOrder } from '../hooks/use-document-sort'
+import { cn } from '@langgenius/dify-ui/cn'
 
 type SortHeaderProps = {
   field: Exclude<SortField, null>
@@ -12,32 +9,28 @@ type SortHeaderProps = {
   onSort: (field: SortField) => void
 }
 
-const SortHeader: FC<SortHeaderProps> = React.memo(({
-  field,
-  label,
-  currentSortField,
-  sortOrder,
-  onSort,
-}) => {
+const SortHeader = ({ field, label, currentSortField, sortOrder, onSort }: SortHeaderProps) => {
   const isActive = currentSortField === field
   const isDesc = isActive && sortOrder === 'desc'
 
   return (
-    <div
-      className="flex cursor-pointer items-center hover:text-text-secondary"
+    <button
+      type="button"
+      className="flex items-center bg-transparent p-0 text-start hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
       onClick={() => onSort(field)}
     >
       {label}
-      <RiArrowDownLine
+      <span
+        aria-hidden="true"
         className={cn(
-          'ml-0.5 h-3 w-3 transition-all',
+          'ms-0.5 i-ri-arrow-down-line size-3 transition-all',
           isActive ? 'text-text-tertiary' : 'text-text-disabled',
           isActive && !isDesc ? 'rotate-180' : '',
         )}
       />
-    </div>
+    </button>
   )
-})
+}
 
 SortHeader.displayName = 'SortHeader'
 

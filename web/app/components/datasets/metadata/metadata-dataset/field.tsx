@@ -1,23 +1,17 @@
-'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import type { ReactNode } from 'react'
 
 type Props = {
   className?: string
   label: string
-  children: React.ReactNode
+  children: ReactNode
 }
 
-const Field: FC<Props> = ({
-  className,
-  label,
-  children,
-}) => {
+const Field = ({ className, label, children }: Props) => {
   return (
     <div className={className}>
-      <div className="system-sm-semibold py-1 text-text-secondary">{label}</div>
+      <div className="py-1 system-sm-semibold text-text-secondary">{label}</div>
       <div className="mt-1">{children}</div>
     </div>
   )
 }
-export default React.memo(Field)
+export default Field

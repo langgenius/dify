@@ -1,19 +1,16 @@
-import type { IndexingType } from '@/app/components/datasets/create/step-two'
-import type { Model } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { CommonNodeType } from '@/app/components/workflow/types'
-import type { RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
+import type { IndexingType, RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 
-export { IndexingType as IndexMethodEnum } from '@/app/components/datasets/create/step-two'
-export { WeightedScoreEnum } from '@/models/datasets'
-export { RerankingModeEnum as HybridSearchModeEnum } from '@/models/datasets'
-export { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
+export const ChunkStructureEnum = {
+  general: 'text_model',
+  parent_child: 'hierarchical_model',
+  question_answer: 'qa_model',
+} as const
 
-export enum ChunkStructureEnum {
-  general = 'text_model',
-  parent_child = 'hierarchical_model',
-  question_answer = 'qa_model',
-}
+export type ChunkStructureEnum = (typeof ChunkStructureEnum)[keyof typeof ChunkStructureEnum]
 
 export type RerankingModel = {
   reranking_provider_name: string
@@ -32,7 +29,7 @@ export type WeightedScore = {
   }
 }
 
-export type RetrievalSetting = {
+type RetrievalSetting = {
   search_method?: RETRIEVE_METHOD
   reranking_enable?: boolean
   reranking_model?: RerankingModel
@@ -56,7 +53,8 @@ export type KnowledgeBaseNodeType = CommonNodeType & {
   embedding_model_provider?: string
   keyword_number: number
   retrieval_model: RetrievalSetting
-  _embeddingModelList?: Model[]
-  _rerankModelList?: Model[]
+  _embeddingModelList?: ProviderWithModelsResponse[]
+  _embeddingProviderModelList?: ModelItem[]
+  _rerankModelList?: ProviderWithModelsResponse[]
   summary_index_setting?: SummaryIndexSetting
 }

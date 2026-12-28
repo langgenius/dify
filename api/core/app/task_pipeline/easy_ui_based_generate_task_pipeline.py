@@ -1,20 +1,29 @@
+import json
 import logging
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Mapping, Sequence
+from dataclasses import replace
+from pathlib import PurePosixPath
 from threading import Thread
-from typing import Union, cast
+from typing import Any, TypedDict, cast
 
+from dify_agent.protocol.tool_call_limits import agent_tool_activity_from_metadata
+from dify_trace_sdk.events import MessageCompleted
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from constants.tts_auto_play_timeout import TTS_AUTO_PLAY_TIMEOUT, TTS_AUTO_PLAY_YIELD_CPU_TIME
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
+from core.app.apps.exc import AppGenerateError
 from core.app.entities.app_invoke_entities import (
+    AgentAppGenerateEntity,
     AgentChatAppGenerateEntity,
     ChatAppGenerateEntity,
     CompletionAppGenerateEntity,
+    InvokeFrom,
+    get_credit_usage_app_type,
 )
 from core.app.entities.queue_entities import (
+    QueueAgentCallEvent,
     QueueAgentMessageEvent,
     QueueAgentThoughtEvent,
     QueueAnnotationReplyEvent,
@@ -26,8 +35,10 @@ from core.app.entities.queue_entities import (
     QueuePingEvent,
     QueueRetrieverResourcesEvent,
     QueueStopEvent,
+    QueueTextChunkEvent,
 )
 from core.app.entities.task_entities import (
+    AgentCallStreamResponse,
     AgentMessageStreamResponse,
     AgentThoughtStreamResponse,
     ChatbotAppBlockingResponse,
@@ -39,48 +50,65 @@ from core.app.entities.task_entities import (
     MessageAudioEndStreamResponse,
     MessageAudioStreamResponse,
     MessageEndStreamResponse,
+    MessageStreamResponse,
     StreamEvent,
     StreamResponse,
 )
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
-from core.base.tts import AppGeneratorTTSPublisher, AudioTrunk
+from core.app.task_pipeline.message_file_utils import prepare_file_dict
+from core.base.tts import AppGeneratorTTSPublisher
+from core.db.session_factory import session_factory
 from core.model_manager import ModelInstance
-from core.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
-from core.model_runtime.entities.message_entities import (
+from core.prompt.utils.prompt_message_util import PromptMessageUtil
+from core.prompt.utils.prompt_template_parser import PromptTemplateParser
+from events.message_event import message_was_created
+from graphon.file import FileTransferMethod
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMUsage
+from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     TextPromptMessageContent,
 )
-from core.model_runtime.model_providers.__base.large_language_model import LargeLanguageModel
-from core.ops.entities.trace_entity import TraceTaskName
-from core.ops.ops_trace_manager import TraceQueueManager, TraceTask
-from core.prompt.utils.prompt_message_util import PromptMessageUtil
-from core.prompt.utils.prompt_template_parser import PromptTemplateParser
-from core.tools.signature import sign_tool_file
-from core.workflow.file import helpers as file_helpers
-from core.workflow.file.enums import FileTransferMethod
-from events.message_event import message_was_created
-from extensions.ext_database import db
+from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from libs.datetime_utils import naive_utc_now
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
+from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
+from repositories.entities.web_execution import EndUserBusyError
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.entities.message_entities import MessageAccount, MessageEndUser
+from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
 
+type EasyUIAppGenerateEntity = ChatAppGenerateEntity | CompletionAppGenerateEntity | AgentChatAppGenerateEntity
 
-class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline):
+
+class _ReplyFileView(TypedDict):
+    """Assistant file card projected from a verified delivery into message_end."""
+
+    related_id: str
+    upload_file_id: str
+    remote_url: str
+    type: str
+    transfer_method: str
+    filename: str | None
+    mime_type: str | None
+    size: int | None
+    url: str | None
+    belongs_to: str | None
+    extension: str
+
+
+class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerateEntity]):
     """
     EasyUIBasedGenerateTaskPipeline is a class that generate stream output and state management for Application.
     """
 
     _task_state: EasyUITaskState
-    _application_generate_entity: Union[ChatAppGenerateEntity, CompletionAppGenerateEntity, AgentChatAppGenerateEntity]
-    _precomputed_event_type: StreamEvent | None = None
 
     def __init__(
         self,
-        application_generate_entity: Union[
-            ChatAppGenerateEntity, CompletionAppGenerateEntity, AgentChatAppGenerateEntity
-        ],
+        application_generate_entity: EasyUIAppGenerateEntity,
         queue_manager: AppQueueManager,
         conversation: Conversation,
         message: Message,
@@ -118,73 +146,76 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline):
 
     def process(
         self,
-    ) -> Union[
-        ChatbotAppBlockingResponse,
-        CompletionAppBlockingResponse,
-        Generator[Union[ChatbotAppStreamResponse, CompletionAppStreamResponse], None, None],
-    ]:
+    ) -> (
+        ChatbotAppBlockingResponse
+        | CompletionAppBlockingResponse
+        | Generator[ChatbotAppStreamResponse | CompletionAppStreamResponse]
+    ):
         if self._application_generate_entity.app_config.app_mode != AppMode.COMPLETION:
             # start generate conversation name thread
             self._conversation_name_generate_thread = self._message_cycle_manager.generate_conversation_name(
-                conversation_id=self._conversation_id, query=self._application_generate_entity.query
+                conversation_id=self._conversation_id,
+                query=self._application_generate_entity.query,
+                message_id=self._message_id,
             )
 
-        generator = self._wrapper_process_stream_response(trace_manager=self._application_generate_entity.trace_manager)
+        generator = self._wrapper_process_stream_response()
         if self.stream:
             return self._to_stream_response(generator)
         else:
             return self._to_blocking_response(generator)
 
     def _to_blocking_response(
-        self, generator: Generator[StreamResponse, None, None]
-    ) -> Union[ChatbotAppBlockingResponse, CompletionAppBlockingResponse]:
+        self, generator: Generator[StreamResponse]
+    ) -> ChatbotAppBlockingResponse | CompletionAppBlockingResponse:
         """
         Process blocking response.
         :return:
         """
         for stream_response in generator:
-            if isinstance(stream_response, ErrorStreamResponse):
-                raise stream_response.err
-            elif isinstance(stream_response, MessageEndStreamResponse):
-                extras = {"usage": self._task_state.llm_result.usage.model_dump()}
-                if self._task_state.metadata:
-                    extras["metadata"] = self._task_state.metadata.model_dump()
-                response: Union[ChatbotAppBlockingResponse, CompletionAppBlockingResponse]
-                if self._conversation_mode == AppMode.COMPLETION:
-                    response = CompletionAppBlockingResponse(
-                        task_id=self._application_generate_entity.task_id,
-                        data=CompletionAppBlockingResponse.Data(
-                            id=self._message_id,
-                            mode=self._conversation_mode,
-                            message_id=self._message_id,
-                            answer=cast(str, self._task_state.llm_result.message.content),
-                            created_at=self._message_created_at,
-                            **extras,
-                        ),
-                    )
-                else:
-                    response = ChatbotAppBlockingResponse(
-                        task_id=self._application_generate_entity.task_id,
-                        data=ChatbotAppBlockingResponse.Data(
-                            id=self._message_id,
-                            mode=self._conversation_mode,
-                            conversation_id=self._conversation_id,
-                            message_id=self._message_id,
-                            answer=cast(str, self._task_state.llm_result.message.content),
-                            created_at=self._message_created_at,
-                            **extras,
-                        ),
-                    )
+            match stream_response:
+                case ErrorStreamResponse():
+                    raise stream_response.err
+                case MessageEndStreamResponse():
+                    extras = {"usage": self._task_state.llm_result.usage.model_dump()}
+                    if self._task_state.metadata:
+                        extras["metadata"] = self._task_state.metadata.model_dump()
+                    response: ChatbotAppBlockingResponse | CompletionAppBlockingResponse
+                    if self._conversation_mode == AppMode.COMPLETION:
+                        response = CompletionAppBlockingResponse(
+                            task_id=self._application_generate_entity.task_id,
+                            data=CompletionAppBlockingResponse.Data(
+                                id=self._message_id,
+                                mode=self._conversation_mode,
+                                message_id=self._message_id,
+                                answer=self._task_state.llm_result.message.get_text_content(),
+                                created_at=self._message_created_at,
+                                **extras,
+                            ),
+                        )
+                    else:
+                        response = ChatbotAppBlockingResponse(
+                            task_id=self._application_generate_entity.task_id,
+                            data=ChatbotAppBlockingResponse.Data(
+                                id=self._message_id,
+                                mode=self._conversation_mode,
+                                conversation_id=self._conversation_id,
+                                message_id=self._message_id,
+                                answer=self._task_state.llm_result.message.get_text_content(),
+                                created_at=self._message_created_at,
+                                **extras,
+                            ),
+                        )
 
-                return response
-            else:
-                continue
+                    return response
+                case _:
+                    continue
 
         raise RuntimeError("queue listening stopped unexpectedly.")
 
     def _to_stream_response(
-        self, generator: Generator[StreamResponse, None, None]
-    ) -> Generator[Union[ChatbotAppStreamResponse, CompletionAppStreamResponse], None, None]:
+        self, generator: Generator[StreamResponse]
+    ) -> Generator[ChatbotAppStreamResponse | CompletionAppStreamResponse]:
         """
         To stream response.
         :return:
@@ -208,180 +239,283 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline):
         if publisher is None:
             return None
         audio_msg = publisher.check_and_get_audio()
-        if audio_msg and isinstance(audio_msg, AudioTrunk) and audio_msg.status != "finish":
-            # audio_str = audio_msg.audio.decode('utf-8', errors='ignore')
-            return MessageAudioStreamResponse(audio=audio_msg.audio, task_id=task_id)
-        return None
+        if audio_msg is None:
+            return None
+        if audio_msg.status == "responding":
+            return MessageAudioStreamResponse(audio=audio_msg.audio, audio_type=audio_msg.audio_type, task_id=task_id)
+        if audio_msg.status in {"finish", "error"}:
+            return None
+        raise RuntimeError(f"TTS publisher returned an unknown status: {audio_msg.status}")
 
-    def _wrapper_process_stream_response(
-        self, trace_manager: TraceQueueManager | None = None
-    ) -> Generator[StreamResponse, None, None]:
+    def _wrapper_process_stream_response(self) -> Generator[StreamResponse]:
         tenant_id = self._application_generate_entity.app_config.tenant_id
         task_id = self._application_generate_entity.task_id
         publisher = None
-        text_to_speech_dict = self._app_config.app_model_config_dict.get("text_to_speech")
+        text_to_speech_dict = cast(dict[str, Any], self._app_config.app_model_config_dict.get("text_to_speech"))
         if (
-            text_to_speech_dict
+            self.stream
+            and text_to_speech_dict
             and text_to_speech_dict.get("autoPlay") == "enabled"
             and text_to_speech_dict.get("enabled")
         ):
             publisher = AppGeneratorTTSPublisher(
-                tenant_id, text_to_speech_dict.get("voice", None), text_to_speech_dict.get("language", None)
+                tenant_id,
+                text_to_speech_dict.get("voice", ""),
+                text_to_speech_dict.get("language", None),
+                get_credit_usage_app_type(self._app_config.app_mode),
             )
-        for response in self._process_stream_response(publisher=publisher, trace_manager=trace_manager):
-            while True:
-                audio_response = self._listen_audio_msg(publisher, task_id)
-                if audio_response:
+        try:
+            for response in self._process_stream_response(publisher=publisher):
+                while audio_response := self._listen_audio_msg(publisher, task_id):
                     yield audio_response
-                else:
-                    break
-            yield response
+                if publisher and isinstance(response, ErrorStreamResponse):
+                    publisher.cancel()
+                    yield MessageAudioEndStreamResponse(audio="", task_id=task_id)
+                    yield response
+                    return
+                yield response
 
-        start_listener_time = time.time()
-        # timeout
-        while (time.time() - start_listener_time) < TTS_AUTO_PLAY_TIMEOUT:
             if publisher is None:
-                break
-            audio = publisher.check_and_get_audio()
-            if audio is None:
-                # release cpu
-                # sleep 20 ms ( 40ms => 1280 byte audio file,20ms => 640 byte audio file)
-                time.sleep(TTS_AUTO_PLAY_YIELD_CPU_TIME)
-                continue
-            if audio.status == "finish":
-                break
-            else:
-                start_listener_time = time.time()
-                yield MessageAudioStreamResponse(audio=audio.audio, task_id=task_id)
-        if publisher:
-            yield MessageAudioEndStreamResponse(audio="", task_id=task_id)
+                return
 
-    def _process_stream_response(
-        self, publisher: AppGeneratorTTSPublisher | None, trace_manager: TraceQueueManager | None = None
-    ) -> Generator[StreamResponse, None, None]:
+            publisher.publish(None)
+            while True:
+                audio = publisher.check_and_get_audio(block=True)
+                assert audio is not None
+                if audio.status == "responding":
+                    yield MessageAudioStreamResponse(audio=audio.audio, audio_type=audio.audio_type, task_id=task_id)
+                    continue
+                if audio.status not in {"finish", "error"}:
+                    raise RuntimeError(f"TTS publisher returned an unknown status: {audio.status}")
+
+                yield MessageAudioEndStreamResponse(audio="", task_id=task_id)
+                if audio.status == "error":
+                    if audio.error is None:
+                        raise RuntimeError("TTS publisher returned an error terminal without an exception")
+                    yield ErrorStreamResponse(err=audio.error, task_id=task_id)
+                return
+        except (ConversationAccessDeniedError, EndUserBusyError) as error:
+            yield self.error_to_stream_response(error)
+        finally:
+            if publisher:
+                publisher.cancel()
+
+    def _process_stream_response(self, publisher: AppGeneratorTTSPublisher | None) -> Generator[StreamResponse]:
+        """Translate invocation failures into persisted error events for streaming and blocking consumers."""
+        try:
+            yield from self._process_stream_events(publisher)
+        except AppGenerateError as error:
+            yield from self._handle_error_event(QueueErrorEvent(error=error))
+
+    def _handle_error_event(self, event: QueueErrorEvent) -> Generator[ErrorStreamResponse]:
+        """Persist the message error before exposing its existing transport classification."""
+        with session_factory.create_session() as session:
+            err = self.handle_error(event=event, session=session, message_id=self._message_id)
+            session.commit()
+        self._emit_message_trace()
+        yield self.error_to_stream_response(err)
+
+    def _process_stream_events(self, publisher: AppGeneratorTTSPublisher | None) -> Generator[StreamResponse]:
         """
-        Process stream response.
-        :return:
+        Process response events, preserving moderation replies without another provider call.
+
+        A rendered moderation rejection is not a provider stop and does not
+        require token estimation or rebuilding already settled model usage.
         """
         for message in self.queue_manager.listen():
-            if publisher:
+            moderated = self.output_moderation_handler is not None
+            if publisher and not (moderated and isinstance(message.event, QueueLLMChunkEvent)):
                 publisher.publish(message)
             event = message.event
+            moderation_reply = False
 
             if isinstance(event, QueueErrorEvent):
-                with Session(db.engine) as session:
-                    err = self.handle_error(event=event, session=session, message_id=self._message_id)
-                    session.commit()
-                yield self.error_to_stream_response(err)
-                break
-            elif isinstance(event, QueueStopEvent | QueueMessageEndEvent):
-                if isinstance(event, QueueMessageEndEvent):
-                    if event.llm_result:
-                        self._task_state.llm_result = event.llm_result
-                else:
-                    self._handle_stop(event)
-
-                # handle output moderation
-                output_moderation_answer = self.handle_output_moderation_when_task_finished(
-                    cast(str, self._task_state.llm_result.message.content)
-                )
-                if output_moderation_answer:
-                    self._task_state.llm_result.message.content = output_moderation_answer
-                    yield self._message_cycle_manager.message_replace_to_stream_response(
-                        answer=output_moderation_answer
+                replacement = self.moderation_replacement(event.error)
+                if replacement is not None:
+                    moderation_reply = True
+                    answer, phase = replacement
+                    had_answer = bool(self._task_state.llm_result.message.get_text_content())
+                    self._task_state.llm_result.message.content = answer
+                    if had_answer:
+                        yield self._message_cycle_manager.message_replace_to_stream_response(answer=answer)
+                    else:
+                        yield self._message_cycle_manager.message_to_stream_response(
+                            answer=answer, message_id=self._message_id
+                        )
+                    event = QueueStopEvent(
+                        stopped_by=QueueStopEvent.StopBy.INPUT_MODERATION
+                        if phase == "input"
+                        else QueueStopEvent.StopBy.OUTPUT_MODERATION
                     )
 
-                with Session(db.engine) as session:
-                    # Save message
-                    self._save_message(session=session, trace_manager=trace_manager)
-                    session.commit()
-                message_end_resp = self._message_end_to_stream_response()
-                yield message_end_resp
-            elif isinstance(event, QueueRetrieverResourcesEvent):
-                self._message_cycle_manager.handle_retriever_resources(event)
-            elif isinstance(event, QueueAnnotationReplyEvent):
-                annotation = self._message_cycle_manager.handle_annotation_reply(event)
-                if annotation:
-                    self._task_state.llm_result.message.content = annotation.content
-            elif isinstance(event, QueueAgentThoughtEvent):
-                agent_thought_response = self._agent_thought_to_stream_response(event)
-                if agent_thought_response is not None:
-                    yield agent_thought_response
-            elif isinstance(event, QueueMessageFileEvent):
-                response = self._message_cycle_manager.message_file_to_stream_response(event)
-                if response:
-                    yield response
-            elif isinstance(event, QueueLLMChunkEvent | QueueAgentMessageEvent):
-                chunk = event.chunk
-                delta_text = chunk.delta.message.content
-                if delta_text is None:
-                    continue
-                if isinstance(chunk.delta.message.content, list):
-                    delta_text = ""
-                    for content in chunk.delta.message.content:
-                        logger.debug(
-                            "The content type %s in LLM chunk delta message content.: %r", type(content), content
-                        )
-                        if isinstance(content, TextPromptMessageContent):
-                            delta_text += content.data
-                        elif isinstance(content, str):
-                            delta_text += content  # failback to str
-                        else:
-                            logger.warning(
-                                "Unsupported content type %s in LLM chunk delta message content.: %r",
-                                type(content),
-                                content,
+            match event:
+                case QueueErrorEvent():
+                    yield from self._handle_error_event(event)
+                    break
+                case QueueStopEvent() | QueueMessageEndEvent():
+                    delivered_answer = self._task_state.llm_result.message.get_text_content()
+                    if isinstance(event, QueueMessageEndEvent):
+                        if event.llm_result is not None:
+                            self._task_state.llm_result = event.llm_result
+                    elif not moderation_reply:
+                        self._handle_stop(event)
+
+                    # handle output moderation
+                    output_moderation_answer = self.handle_output_moderation_when_task_finished(
+                        self._task_state.llm_result.message.get_text_content()
+                    )
+                    if output_moderation_answer is not None:
+                        self._task_state.llm_result.message.content = output_moderation_answer
+                    final_answer = self._task_state.llm_result.message.get_text_content()
+                    if (moderated or output_moderation_answer is not None) and final_answer != delivered_answer:
+                        if final_answer.startswith(delivered_answer):
+                            tail = final_answer[len(delivered_answer) :]
+                            if publisher:
+                                publisher.publish(replace(message, event=QueueTextChunkEvent(text=tail)))
+                            yield self._message_cycle_manager.message_to_stream_response(
+                                answer=tail, message_id=self._message_id
                             )
-                            continue
+                        else:
+                            yield self._message_cycle_manager.message_replace_to_stream_response(answer=final_answer)
 
-                if not self._task_state.llm_result.prompt_messages:
-                    self._task_state.llm_result.prompt_messages = chunk.prompt_messages
-
-                # handle output moderation chunk
-                should_direct_answer = self._handle_output_moderation_chunk(cast(str, delta_text))
-                if should_direct_answer:
-                    continue
-
-                current_content = cast(str, self._task_state.llm_result.message.content)
-                current_content += cast(str, delta_text)
-                self._task_state.llm_result.message.content = current_content
-
-                if isinstance(event, QueueLLMChunkEvent):
-                    # Determine the event type once, on first LLM chunk, and reuse for subsequent chunks
-                    if not hasattr(self, "_precomputed_event_type") or self._precomputed_event_type is None:
-                        self._precomputed_event_type = self._message_cycle_manager.get_message_event_type(
-                            message_id=self._message_id
+                    stopped_agent_message: Message | None = None
+                    completed_chat_message: Message | None = None
+                    with session_factory.create_session() as session:
+                        # A stopped Agent run may persist provider-reported usage after
+                        # cancellation completes. Do not replace it with local token estimates.
+                        if isinstance(event, QueueStopEvent):
+                            saved_message = self._save_message(session=session, preserve_existing_usage=True)
+                            if self._app_config.app_mode == AppMode.AGENT:
+                                stopped_agent_message = saved_message
+                        else:
+                            saved_message = self._save_message(session=session)
+                        if self._requires_web_chat_ownership_check():
+                            completed_chat_message = saved_message
+                        session.commit()
+                    if completed_chat_message is not None:
+                        message_was_created.send(
+                            completed_chat_message,
+                            application_generate_entity=self._application_generate_entity,
                         )
-                    yield self._message_cycle_manager.message_to_stream_response(
-                        answer=cast(str, delta_text),
-                        message_id=self._message_id,
-                        event_type=self._precomputed_event_type,
-                    )
-                else:
+                    if stopped_agent_message is not None:
+                        # Provider/billing subscribers may perform external I/O.
+                        # Release the stop-save row lock before notifying them.
+                        message_was_created.send(
+                            stopped_agent_message,
+                            application_generate_entity=self._application_generate_entity,
+                        )
+                    else:
+                        # The Agent worker reports a stopped Agent run's terminal itself.
+                        self._emit_message_trace()
+                    message_end_resp = self._message_end_to_stream_response()
+                    yield message_end_resp
+                case QueueRetrieverResourcesEvent():
+                    self._message_cycle_manager.handle_retriever_resources(event)
+                case QueueAnnotationReplyEvent():
+                    annotation_content = None
+                    with session_factory.create_session() as session:
+                        annotation = self._message_cycle_manager.handle_annotation_reply(event, session)
+                        if annotation:
+                            annotation_content = annotation.content
+                    if annotation_content:
+                        self._task_state.llm_result.message.content = annotation_content
+                case QueueAgentCallEvent():
+                    yield AgentCallStreamResponse(task_id=self._application_generate_entity.task_id, data=event.data)
+                case QueueAgentThoughtEvent():
+                    agent_thought_response = self._agent_thought_to_stream_response(event)
+                    if agent_thought_response is not None:
+                        yield agent_thought_response
+                case QueueMessageFileEvent():
+                    response = self._message_cycle_manager.message_file_to_stream_response(event)
+                    if response:
+                        yield response
+                case QueueAgentMessageEvent():
+                    chunk = event.chunk
+                    delta_text = self._chunk_delta_text(chunk)
+                    if delta_text is None:
+                        continue
                     yield self._agent_message_to_stream_response(
-                        answer=cast(str, delta_text),
+                        answer=delta_text,
                         message_id=self._message_id,
                     )
-            elif isinstance(event, QueueMessageReplaceEvent):
-                yield self._message_cycle_manager.message_replace_to_stream_response(answer=event.text)
-            elif isinstance(event, QueuePingEvent):
-                yield self.ping_stream_response()
-            else:
-                continue
-        if publisher:
-            publisher.publish(None)
+                case QueueLLMChunkEvent():
+                    chunk = event.chunk
+                    delta_text = self._chunk_delta_text(chunk)
+                    if delta_text is None:
+                        continue
+
+                    if not self._task_state.llm_result.prompt_messages:
+                        self._task_state.llm_result.prompt_messages = chunk.prompt_messages
+
+                    for response in self._handle_output_moderation_chunk(delta_text):
+                        if publisher and moderated and isinstance(response, MessageStreamResponse):
+                            publisher.publish(replace(message, event=QueueTextChunkEvent(text=response.answer)))
+                        yield response
+                case QueueMessageReplaceEvent():
+                    yield self._message_cycle_manager.message_replace_to_stream_response(answer=event.text)
+                case QueuePingEvent():
+                    yield self.ping_stream_response()
+                case _:
+                    continue
         if self._conversation_name_generate_thread:
             logger.debug("Conversation name generation running as daemon thread")
 
-    def _save_message(self, *, session: Session, trace_manager: TraceQueueManager | None = None):
+    @staticmethod
+    def _chunk_delta_text(chunk: LLMResultChunk) -> str | None:
+        delta_content = chunk.delta.message.content
+        if delta_content is None:
+            return None
+        if not isinstance(delta_content, list):
+            return delta_content
+
+        delta_text = ""
+        # EasyUI streams text only; structured multimodal chunks contribute their text parts.
+        for content in cast(list[object], delta_content):
+            logger.debug("The content type %s in LLM chunk delta message content.: %r", type(content), content)
+            match content:
+                case TextPromptMessageContent():
+                    delta_text += content.data
+                case str():
+                    delta_text += content
+                case _:
+                    logger.warning(
+                        "Unsupported content type %s in LLM chunk delta message content.: %r",
+                        type(content),
+                        content,
+                    )
+                    continue
+        return delta_text
+
+    def _save_message(
+        self,
+        *,
+        session: Session,
+        preserve_existing_usage: bool = False,
+    ) -> Message:
         """
-        Save message.
+        Stage message output only while the original Chatbot actor still owns its history.
+
+        The caller commits or rolls back this short transaction. Ownership loss
+        raises before mutation or completion signals; no replacement actor is inferred.
         :return:
         """
+        entity = self._application_generate_entity
+        check_owner = self._requires_web_chat_ownership_check()
+        if check_owner:
+            require_web_message_owner(
+                session,
+                tenant_id=entity.app_config.tenant_id,
+                app_id=entity.app_config.app_id,
+                end_user_id=entity.user_id,
+                message_id=self._message_id,
+            )
         llm_result = self._task_state.llm_result
         usage = llm_result.usage
 
+        agent_stop_requested = preserve_existing_usage and self._app_config.app_mode == AppMode.AGENT
         message_stmt = select(Message).where(Message.id == self._message_id)
+        if agent_stop_requested:
+            message_stmt = message_stmt.with_for_update().execution_options(populate_existing=True)
         message = session.scalar(message_stmt)
         if not message:
             raise ValueError(f"message {self._message_id} not found")
@@ -390,38 +524,69 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline):
         if not conversation:
             raise ValueError(f"Conversation {self._conversation_id} not found")
 
-        message.message = PromptMessageUtil.prompt_messages_to_prompt_for_saving(
+        saved_prompt = PromptMessageUtil.prompt_messages_to_prompt_for_saving(
             self._model_config.mode, self._task_state.llm_result.prompt_messages
         )
-        message.message_tokens = usage.prompt_tokens
-        message.message_unit_price = usage.prompt_unit_price
-        message.message_price_unit = usage.prompt_price_unit
-        message.answer = (
-            PromptTemplateParser.remove_template_variables(cast(str, llm_result.message.content).strip())
+        object.__setattr__(message, "message", saved_prompt)
+        try:
+            existing_metadata = json.loads(message.message_metadata) if message.message_metadata else {}
+        except (json.JSONDecodeError, TypeError):
+            existing_metadata = {}
+        if not isinstance(existing_metadata, dict):
+            existing_metadata = {}
+        has_persisted_usage = preserve_existing_usage and (
+            int(message.message_tokens or 0) + int(message.answer_tokens or 0) > 0 or bool(message.total_price)
+        )
+        if not has_persisted_usage:
+            message.message_tokens = usage.prompt_tokens
+            message.message_unit_price = usage.prompt_unit_price
+            message.message_price_unit = usage.prompt_price_unit
+        answer = (
+            PromptTemplateParser.remove_template_variables(llm_result.message.get_text_content().strip())
             if llm_result.message.content
             else ""
         )
-        message.updated_at = naive_utc_now()
-        message.answer_tokens = usage.completion_tokens
-        message.answer_unit_price = usage.completion_unit_price
-        message.answer_price_unit = usage.completion_price_unit
-        message.provider_response_latency = time.perf_counter() - self.start_at
-        message.total_price = usage.total_price
-        message.currency = usage.currency
-        self._task_state.llm_result.usage.latency = message.provider_response_latency
-        message.message_metadata = self._task_state.metadata.model_dump_json()
-
-        if trace_manager:
-            trace_manager.add_trace_task(
-                TraceTask(
-                    TraceTaskName.MESSAGE_TRACE, conversation_id=self._conversation_id, message_id=self._message_id
-                )
-            )
-
-        message_was_created.send(
-            message,
-            application_generate_entity=self._application_generate_entity,
+        introduced_file_ids = trusted_upload_file_ids(answer) - trusted_upload_file_ids(message.answer)
+        lock_and_validate_owned_upload_files_in_session(
+            session,
+            tenant_id=self._app_config.tenant_id,
+            upload_file_ids=tuple(sorted(introduced_file_ids)),
         )
+        message.answer = answer
+        message.updated_at = naive_utc_now()
+        if not has_persisted_usage:
+            message.answer_tokens = usage.completion_tokens
+            message.answer_unit_price = usage.completion_unit_price
+            message.answer_price_unit = usage.completion_price_unit
+            message.provider_response_latency = time.perf_counter() - self.start_at
+            message.total_price = usage.total_price
+            message.currency = usage.currency
+            self._task_state.llm_result.usage.latency = message.provider_response_latency
+            self._task_state.metadata.usage = self._task_state.llm_result.usage
+
+        metadata = self._task_state.metadata.model_dump(mode="json")
+        if existing_metadata.get("agent_stop_confirmed") is True:
+            metadata["agent_stop_confirmed"] = True
+        if has_persisted_usage and "usage" in existing_metadata:
+            metadata["usage"] = existing_metadata["usage"]
+        if agent_stop_requested:
+            # Closing the consumer records a request, not a runtime outcome.
+            # The Agent worker owns the terminal after cancellation/cleanup.
+            metadata["agent_stop_requested"] = True
+        message.message_metadata = json.dumps(metadata, ensure_ascii=False)
+
+        if not agent_stop_requested and not check_owner:
+            message_was_created.send(
+                message,
+                application_generate_entity=self._application_generate_entity,
+            )
+        return message
+
+    def _emit_message_trace(self) -> None:
+        """Report the finished message once its records are committed."""
+        trace_scope = self._application_generate_entity.trace_scope
+        if trace_scope is not None:
+            trace_scope.emit(MessageCompleted(message_id=self._message_id, conversation_id=self._conversation_id))
 
     def _handle_stop(self, event: QueueStopEvent):
         """
@@ -453,97 +618,90 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline):
             model, credentials, prompt_tokens, completion_tokens
         )
 
+    def _agent_reply_files(self, entity: AgentAppGenerateEntity) -> list[_ReplyFileView]:
+        """Resolve reply cards for a streamed Agent turn after the message has committed."""
+        from extensions.ext_application_services import application_services
+
+        actor = (
+            MessageAccount(entity.user_id)
+            if entity.invoke_from == InvokeFrom.DEBUGGER
+            else MessageEndUser(entity.user_id, is_web_app=True)
+        )
+        cards = application_services().agent_call_files.reply_files(
+            tenant_id=entity.app_config.tenant_id,
+            app_id=entity.app_config.app_id,
+            conversation_id=self._conversation_id,
+            actor=actor,
+            message_ids=(self._message_id,),
+        )
+        return [
+            {
+                "related_id": card.id,
+                "upload_file_id": "",
+                "remote_url": "",
+                "type": card.type,
+                "transfer_method": card.transfer_method,
+                "filename": card.filename,
+                "mime_type": card.mime_type,
+                "size": card.size,
+                "url": card.url,
+                "belongs_to": card.belongs_to,
+                "extension": PurePosixPath(card.filename or "").suffix,
+            }
+            for card in cards.get(self._message_id, [])
+        ]
+
     def _message_end_to_stream_response(self) -> MessageEndStreamResponse:
         """
         Message end to stream response.
         :return:
         """
         self._task_state.metadata.usage = self._task_state.llm_result.usage
-        metadata_dict = self._task_state.metadata.model_dump()
+        metadata_dict = self._task_state.metadata.model_dump(exclude_none=True)
+
+        # Agent inputs belong on the question, never on the assistant's reply.
+        if isinstance(
+            self._application_generate_entity, AgentAppGenerateEntity
+        ) and self._application_generate_entity.invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP):
+            return MessageEndStreamResponse(
+                task_id=self._application_generate_entity.task_id,
+                id=self._message_id,
+                metadata=metadata_dict,
+                files=self._agent_reply_files(self._application_generate_entity),
+            )
+
+        # Fetch files associated with this message
+        files: Sequence[Mapping[str, Any]] = []
+        with session_factory.create_session() as session:
+            message_files = session.scalars(select(MessageFile).where(MessageFile.message_id == self._message_id)).all()
+
+            if message_files:
+                # Fetch all required UploadFile objects in a single query to avoid N+1 problem
+                upload_file_ids = list(
+                    dict.fromkeys(
+                        mf.upload_file_id
+                        for mf in message_files
+                        if mf.transfer_method == FileTransferMethod.LOCAL_FILE and mf.upload_file_id
+                    )
+                )
+                upload_files_map = {}
+                if upload_file_ids:
+                    upload_files = session.scalars(select(UploadFile).where(UploadFile.id.in_(upload_file_ids))).all()
+                    upload_files_map = {uf.id: uf for uf in upload_files}
+
+                files_list = []
+                for message_file in message_files:
+                    file_dict = prepare_file_dict(message_file, upload_files_map)
+                    files_list.append(file_dict)
+
+                files = cast(Sequence[Mapping[str, Any]], files_list)
+
         return MessageEndStreamResponse(
             task_id=self._application_generate_entity.task_id,
             id=self._message_id,
             metadata=metadata_dict,
+            files=files,
         )
-
-    def _record_files(self):
-        with Session(db.engine, expire_on_commit=False) as session:
-            message_files = session.scalars(select(MessageFile).where(MessageFile.message_id == self._message_id)).all()
-            if not message_files:
-                return None
-
-            files_list = []
-            upload_file_ids = [
-                mf.upload_file_id
-                for mf in message_files
-                if mf.transfer_method == FileTransferMethod.LOCAL_FILE and mf.upload_file_id
-            ]
-            upload_files_map = {}
-            if upload_file_ids:
-                upload_files = session.scalars(select(UploadFile).where(UploadFile.id.in_(upload_file_ids))).all()
-                upload_files_map = {uf.id: uf for uf in upload_files}
-
-            for message_file in message_files:
-                upload_file = None
-                if message_file.transfer_method == FileTransferMethod.LOCAL_FILE and message_file.upload_file_id:
-                    upload_file = upload_files_map.get(message_file.upload_file_id)
-
-                url = None
-                filename = "file"
-                mime_type = "application/octet-stream"
-                size = 0
-                extension = ""
-
-                if message_file.transfer_method == FileTransferMethod.REMOTE_URL:
-                    url = message_file.url
-                    if message_file.url:
-                        filename = message_file.url.split("/")[-1].split("?")[0]  # Remove query params
-                elif message_file.transfer_method == FileTransferMethod.LOCAL_FILE:
-                    if upload_file:
-                        url = file_helpers.get_signed_file_url(upload_file_id=str(upload_file.id))
-                        filename = upload_file.name
-                        mime_type = upload_file.mime_type or "application/octet-stream"
-                        size = upload_file.size or 0
-                        extension = f".{upload_file.extension}" if upload_file.extension else ""
-                    elif message_file.upload_file_id:
-                        # Fallback: generate URL even if upload_file not found
-                        url = file_helpers.get_signed_file_url(upload_file_id=str(message_file.upload_file_id))
-                elif message_file.transfer_method == FileTransferMethod.TOOL_FILE and message_file.url:
-                    # For tool files, use URL directly if it's HTTP, otherwise sign it
-                    if message_file.url.startswith("http"):
-                        url = message_file.url
-                        filename = message_file.url.split("/")[-1].split("?")[0]
-                    else:
-                        # Extract tool file id and extension from URL
-                        url_parts = message_file.url.split("/")
-                        if url_parts:
-                            file_part = url_parts[-1].split("?")[0]  # Remove query params first
-                            # Use rsplit to correctly handle filenames with multiple dots
-                            if "." in file_part:
-                                tool_file_id, ext = file_part.rsplit(".", 1)
-                                extension = f".{ext}"
-                            else:
-                                tool_file_id = file_part
-                                extension = ".bin"
-                            url = sign_tool_file(tool_file_id=tool_file_id, extension=extension)
-                            filename = file_part
-
-                transfer_method_value = message_file.transfer_method
-                remote_url = message_file.url if message_file.transfer_method == FileTransferMethod.REMOTE_URL else ""
-                file_dict = {
-                    "related_id": message_file.id,
-                    "extension": extension,
-                    "filename": filename,
-                    "size": size,
-                    "mime_type": mime_type,
-                    "transfer_method": transfer_method_value,
-                    "type": message_file.type,
-                    "url": url or "",
-                    "upload_file_id": message_file.upload_file_id or message_file.id,
-                    "remote_url": remote_url,
-                }
-                files_list.append(file_dict)
-            return files_list or None
 
     def _agent_message_to_stream_response(self, answer: str, message_id: str) -> AgentMessageStreamResponse:
         """
@@ -557,14 +715,15 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline):
         )
 
     def _agent_thought_to_stream_response(self, event: QueueAgentThoughtEvent) -> AgentThoughtStreamResponse | None:
+        """Serialize a committed thought snapshot and its validated tool sidecar.
+
+        The queue carries the owning thought id. Legacy rows remain unchanged;
+        raw tool metadata is never exposed, and execution is not inferred from
+        its observation. A missing row produces no SSE update.
         """
-        Agent thought to stream response.
-        :param event: agent thought event
-        :return:
-        """
-        with Session(db.engine, expire_on_commit=False) as session:
-            agent_thought: MessageAgentThought | None = (
-                session.query(MessageAgentThought).where(MessageAgentThought.id == event.agent_thought_id).first()
+        with session_factory.create_session() as session:
+            agent_thought: MessageAgentThought | None = session.scalar(
+                select(MessageAgentThought).where(MessageAgentThought.id == event.agent_thought_id).limit(1)
             )
 
         if agent_thought:
@@ -572,45 +731,41 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline):
                 task_id=self._application_generate_entity.task_id,
                 id=agent_thought.id,
                 position=agent_thought.position,
-                thought=agent_thought.thought,
-                observation=agent_thought.observation,
-                tool=agent_thought.tool,
+                thought=agent_thought.thought or "",
+                observation=agent_thought.observation or "",
+                tool=agent_thought.tool or "",
                 tool_labels=agent_thought.tool_labels,
-                tool_input=agent_thought.tool_input,
+                tool_input=agent_thought.tool_input or "",
                 message_files=agent_thought.files,
+                tool_activity=agent_tool_activity_from_metadata(agent_thought.tool_meta),
             )
 
         return None
 
-    def _handle_output_moderation_chunk(self, text: str) -> bool:
-        """
-        Handle output moderation chunk.
-        :param text: text
-        :return: True if output moderation should direct output, otherwise False
-        """
-        if self.output_moderation_handler:
-            if self.output_moderation_handler.should_direct_output():
-                # stop subscribe new token when output moderation should direct output
-                self._task_state.llm_result.message.content = self.output_moderation_handler.get_final_output()
-                self.queue_manager.publish(
-                    QueueLLMChunkEvent(
-                        chunk=LLMResultChunk(
-                            model=self._task_state.llm_result.model,
-                            prompt_messages=self._task_state.llm_result.prompt_messages,
-                            delta=LLMResultChunkDelta(
-                                index=0,
-                                message=AssistantPromptMessage(content=self._task_state.llm_result.message.content),
-                            ),
-                        )
-                    ),
-                    PublishFrom.TASK_PIPELINE,
+    def _handle_output_moderation_chunk(self, text: str) -> Generator[StreamResponse]:
+        """Check new text on this consumer and render replacement before consuming another queued chunk."""
+        handler = self.output_moderation_handler
+        if handler is not None and handler.should_direct_output():
+            return
+        current_content = self._task_state.llm_result.message.get_text_content()
+        text, replacement = (
+            handler.append_new_token(text, prefix=current_content) if handler is not None else (text, None)
+        )
+        if replacement is None:
+            if text:
+                self._task_state.llm_result.message.content = current_content + text
+                yield self._message_cycle_manager.message_to_stream_response(
+                    answer=text, message_id=self._message_id, event_type=StreamEvent.MESSAGE
                 )
-
+        else:
+            self._task_state.llm_result.message.content = replacement
+            if current_content:
+                yield self._message_cycle_manager.message_replace_to_stream_response(answer=replacement)
+            else:
+                yield self._message_cycle_manager.message_to_stream_response(
+                    answer=replacement, message_id=self._message_id
+                )
+            if handler is not None and handler.should_direct_output():
                 self.queue_manager.publish(
                     QueueStopEvent(stopped_by=QueueStopEvent.StopBy.OUTPUT_MODERATION), PublishFrom.TASK_PIPELINE
                 )
-                return True
-            else:
-                self.output_moderation_handler.append_new_token(text)
-
-        return False

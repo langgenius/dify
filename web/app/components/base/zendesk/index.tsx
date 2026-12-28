@@ -1,34 +1,18 @@
-import { headers } from 'next/headers'
-import Script from 'next/script'
-import { memo } from 'react'
-import { IS_CE_EDITION, IS_PROD, ZENDESK_WIDGET_KEY } from '@/config'
+import { useQuery } from '@tanstack/react-query'
+import { IS_PROD, ZENDESK_WIDGET_KEY } from '@/config'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { getRuntimeCspNonce } from '@/utils/csp-nonce'
+import { ZendeskScript } from './script'
 
-const Zendesk = async () => {
-  if (IS_CE_EDITION || !ZENDESK_WIDGET_KEY)
-    return null
+export function Zendesk() {
+  const { data: systemFeatures } = useQuery({
+    ...systemFeaturesQueryOptions(),
+    enabled: Boolean(ZENDESK_WIDGET_KEY),
+  })
 
-  const nonce = IS_PROD ? (await headers()).get('x-nonce') ?? '' : ''
+  if (!ZENDESK_WIDGET_KEY) return null
+  if (!systemFeatures || systemFeatures.deployment_edition !== 'CLOUD') return null
 
-  return (
-    <>
-      <Script
-        nonce={nonce ?? undefined}
-        id="ze-snippet"
-        src={`https://static.zdassets.com/ekr/snippet.js?key=${ZENDESK_WIDGET_KEY}`}
-        data-testid="ze-snippet"
-      />
-      <Script nonce={nonce ?? undefined} id="ze-init" data-testid="ze-init">
-        {`
-        (function () {
-          window.addEventListener('load', function () {
-            if (window.zE)
-              window.zE('messenger', 'hide')
-          })
-        })()
-      `}
-      </Script>
-    </>
-  )
+  const nonce = IS_PROD ? (getRuntimeCspNonce() ?? '') : ''
+  return <ZendeskScript nonce={nonce} widgetKey={ZENDESK_WIDGET_KEY} />
 }
-
-export default memo(Zendesk)

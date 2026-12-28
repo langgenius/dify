@@ -1,88 +1,32 @@
-'use client'
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { QueryKey } from '@tanstack/react-query'
 import type { Dayjs } from 'dayjs'
-import type { EChartsOption } from 'echarts'
-import type { FC } from 'react'
-import type { AppDailyConversationsResponse, AppDailyEndUsersResponse, AppDailyMessagesResponse, AppTokenCostsResponse } from '@/models/app'
-import dayjs from 'dayjs'
-import Decimal from 'decimal.js'
-import ReactECharts from 'echarts-for-react'
-import { get } from 'es-toolkit/compat'
-import * as React from 'react'
+import type { SelectorParam } from 'i18next'
+import type { ReactNode } from 'react'
+import type { ChartRow } from './app-chart-utils'
+import type { BizChartConfig, ChartResponse } from './chart-queries'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import ReactECharts from 'echarts-for-react/lib/core'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Basic from '@/app/components/app-sidebar/basic'
-import Loading from '@/app/components/base/loading'
+import { echarts } from '@/app/components/base/line-chart/echarts'
+import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import {
-  useAppAverageResponseTime,
-  useAppAverageSessionInteractions,
-  useAppDailyConversations,
-  useAppDailyEndUsers,
-  useAppDailyMessages,
-  useAppSatisfactionRate,
-  useAppTokenCosts,
-  useAppTokensPerSecond,
-  useWorkflowAverageInteractions,
-  useWorkflowDailyConversations,
-  useWorkflowDailyTerminals,
-  useWorkflowTokenCosts,
-} from '@/service/use-apps'
-import { formatNumber } from '@/utils/format'
-
-const valueFormatter = (v: string | number) => v
-
-const COLOR_TYPE_MAP = {
-  green: {
-    lineColor: 'rgba(6, 148, 162, 1)',
-    bgColor: ['rgba(6, 148, 162, 0.2)', 'rgba(67, 174, 185, 0.08)'],
-  },
-  orange: {
-    lineColor: 'rgba(255, 138, 76, 1)',
-    bgColor: ['rgba(254, 145, 87, 0.2)', 'rgba(255, 138, 76, 0.1)'],
-  },
-  blue: {
-    lineColor: 'rgba(28, 100, 242, 1)',
-    bgColor: ['rgba(28, 100, 242, 0.3)', 'rgba(28, 100, 242, 0.1)'],
-  },
-}
-
-const COMMON_COLOR_MAP = {
-  label: '#9CA3AF',
-  splitLineLight: '#F3F4F6',
-  splitLineDark: '#E5E7EB',
-}
-
-type IColorType = 'green' | 'orange' | 'blue'
-type IChartType = 'messages' | 'conversations' | 'endUsers' | 'costs' | 'workflowCosts'
-type IChartConfigType = { colorType: IColorType, showTokens?: boolean }
-
-const commonDateFormat = 'MMM D, YYYY'
-
-const CHART_TYPE_CONFIG: Record<string, IChartConfigType> = {
-  messages: {
-    colorType: 'green',
-  },
-  conversations: {
-    colorType: 'green',
-  },
-  endUsers: {
-    colorType: 'orange',
-  },
-  costs: {
-    colorType: 'blue',
-    showTokens: true,
-  },
-  workflowCosts: {
-    colorType: 'blue',
-  },
-}
-
-const sum = (arr: Decimal.Value[]): number => {
-  return Decimal.sum(...arr).toNumber()
-}
-
-const defaultPeriod = {
-  start: dayjs().subtract(7, 'day').format(commonDateFormat),
-  end: dayjs().format(commonDateFormat),
-}
+  buildChartOptions,
+  CHART_TYPE_CONFIG,
+  getChartValueField,
+  getDefaultChartData,
+  getDefaultPeriod,
+  getSummaryValue,
+  getTokenSummary,
+  hasNonZeroChartData,
+} from './app-chart-utils'
+import { CHART_TRANSLATION_SELECTOR_MAP, getOverviewChartConfigs } from './chart-queries'
 
 export type PeriodParams = {
   name: string
@@ -102,24 +46,72 @@ export type PeriodParamsWithTimeRange = {
   query?: TimeRange
 }
 
-export type IBizChartProps = {
+type AppChartsProps = {
+  appMode: AppDetailWithSite['mode']
   period: PeriodParams
   id: string
 }
 
-export type IChartProps = {
+type IChartProps = {
   className?: string
-  basicInfo: { title: string, explanation: string, timePeriod: string }
+  busy?: boolean
+  basicInfo: { title: string; explanation: string; timePeriod: string }
   valueKey?: string
   isAvg?: boolean
   unit?: string
   yMax?: number
-  chartType: IChartType
-  chartData: AppDailyMessagesResponse | AppDailyConversationsResponse | AppDailyEndUsersResponse | AppTokenCostsResponse | { data: Array<{ date: string, count: number }> }
+  chartType: keyof typeof CHART_TYPE_CONFIG
+  chartData: { data: ChartRow[] }
 }
 
-const Chart: React.FC<IChartProps> = ({
-  basicInfo: { title, explanation, timePeriod },
+function ChartFrame({
+  title,
+  explanation,
+  className,
+  busy,
+  children,
+}: {
+  title: string
+  explanation: string
+  className?: string
+  busy?: boolean
+  children: ReactNode
+}) {
+  const titleId = useId()
+  return (
+    <section
+      aria-labelledby={titleId}
+      aria-busy={busy || undefined}
+      className={`flex h-79 w-full min-w-0 flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg xl:min-w-120 ${className ?? ''}`}
+    >
+      <div className="flex h-11 shrink-0 items-center px-6 pt-6 pb-1">
+        <div className="flex min-w-0 items-center">
+          <div
+            id={titleId}
+            className="min-w-0 truncate system-sm-semibold-uppercase text-text-secondary"
+            title={title}
+          >
+            {title}
+          </div>
+          {explanation && (
+            <Infotip>
+              <InfotipTrigger aria-labelledby={titleId} className="ms-1" />
+              <InfotipContent aria-labelledby={titleId} className="w-60">
+                {explanation}
+              </InfotipContent>
+            </Infotip>
+          )}
+        </div>
+      </div>
+      {children}
+    </section>
+  )
+}
+
+const ECHARTS_RENDER_OPTIONS = { renderer: 'svg' as const }
+
+const Chart = ({
+  basicInfo: { title, explanation },
   chartType = 'conversations',
   chartData,
   valueKey,
@@ -127,385 +119,198 @@ const Chart: React.FC<IChartProps> = ({
   unit = '',
   yMax,
   className,
-}) => {
-  const { t } = useTranslation()
+  busy,
+}: IChartProps) => {
+  const { t } = useTranslation(['appOverview'])
   const statistics = chartData.data
-  const statisticsLen = statistics.length
-  const markLineLength = statisticsLen >= 2 ? statisticsLen - 2 : statisticsLen
-  const extraDataForMarkLine = Array.from({ length: markLineLength }, () => '1')
-  extraDataForMarkLine.push('')
-  extraDataForMarkLine.unshift('')
-
-  const xData = statistics.map(({ date }) => date)
-  const yField = valueKey || Object.keys(statistics[0]).find(name => name.includes('count')) || ''
-  const yData = statistics.map((item) => {
-    // @ts-expect-error field is valid
-    return item[yField] || 0
+  const yField = getChartValueField(statistics, valueKey)
+  const options = buildChartOptions({
+    statistics,
+    chartType,
+    yField,
+    yMax,
   })
-
-  const options: EChartsOption = {
-    dataset: {
-      dimensions: ['date', yField],
-      source: statistics,
-    },
-    grid: { top: 8, right: 36, bottom: 10, left: 25, containLabel: true },
-    tooltip: {
-      trigger: 'item',
-      position: 'top',
-      borderWidth: 0,
-    },
-    xAxis: [{
-      type: 'category',
-      boundaryGap: false,
-      axisLabel: {
-        color: COMMON_COLOR_MAP.label,
-        hideOverlap: true,
-        overflow: 'break',
-        formatter(value) {
-          return dayjs(value).format(commonDateFormat)
-        },
-      },
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: {
-        show: true,
-        lineStyle: {
-          color: COMMON_COLOR_MAP.splitLineLight,
-          width: 1,
-          type: [10, 10],
-        },
-        interval(index) {
-          return index === 0 || index === xData.length - 1
-        },
-      },
-    }, {
-      position: 'bottom',
-      boundaryGap: false,
-      data: extraDataForMarkLine,
-      axisLabel: { show: false },
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: {
-        show: true,
-        lineStyle: {
-          color: COMMON_COLOR_MAP.splitLineDark,
-        },
-        interval(_index, value) {
-          return !!value
-        },
-      },
-    }],
-    yAxis: {
-      max: yMax ?? 'dataMax',
-      type: 'value',
-      axisLabel: { color: COMMON_COLOR_MAP.label, hideOverlap: true },
-      splitLine: {
-        lineStyle: {
-          color: COMMON_COLOR_MAP.splitLineLight,
-        },
-      },
-    },
-    series: [
-      {
-        type: 'line',
-        showSymbol: true,
-        // symbol: 'circle',
-        // triggerLineEvent: true,
-        symbolSize: 4,
-        lineStyle: {
-          color: COLOR_TYPE_MAP[CHART_TYPE_CONFIG[chartType].colorType].lineColor,
-          width: 2,
-        },
-        itemStyle: {
-          color: COLOR_TYPE_MAP[CHART_TYPE_CONFIG[chartType].colorType].lineColor,
-        },
-        areaStyle: {
-          color: {
-            type: 'linear',
-            x: 0,
-            y: 0,
-            x2: 0,
-            y2: 1,
-            colorStops: [{
-              offset: 0,
-              color: COLOR_TYPE_MAP[CHART_TYPE_CONFIG[chartType].colorType].bgColor[0],
-            }, {
-              offset: 1,
-              color: COLOR_TYPE_MAP[CHART_TYPE_CONFIG[chartType].colorType].bgColor[1],
-            }],
-            global: false,
-          },
-        },
-        tooltip: {
-          padding: [8, 12, 8, 12],
-          formatter(params) {
-            return `<div style='color:#6B7280;font-size:12px'>${params.name}</div>
-                          <div style='font-size:14px;color:#1F2A37'>${valueFormatter((params.data as any)[yField])}
-                              ${!CHART_TYPE_CONFIG[chartType].showTokens
-                                ? ''
-                                : `<span style='font-size:12px'>
-                                  <span style='margin-left:4px;color:#6B7280'>(</span>
-                                  <span style='color:#FF8A4C'>~$${get(params.data, 'total_price', 0)}</span>
-                                  <span style='color:#6B7280'>)</span>
-                              </span>`}
-                          </div>`
-          },
-        },
-      },
-    ],
-  }
-  const sumData = isAvg ? (sum(yData) / yData.length) : sum(yData)
+  const summaryValue = getSummaryValue({
+    chartType,
+    statistics,
+    yField,
+    isAvg,
+    unit,
+  })
+  const tokenSummary = getTokenSummary(statistics)
+  const showTokenSummary =
+    CHART_TYPE_CONFIG[chartType].showTokens && hasNonZeroChartData(statistics, 'total_price')
+  const isZeroSummary = !hasNonZeroChartData(statistics, yField)
 
   return (
-    <div className={`flex w-full flex-col rounded-xl bg-components-chart-bg px-6 py-4 shadow-xs ${className ?? ''}`}>
-      <div className="mb-3">
-        <Basic name={title} type={timePeriod} hoverTip={explanation} />
+    <ChartFrame title={title} explanation={explanation} className={className} busy={busy}>
+      <div
+        className={cn(
+          'flex h-8 shrink-0 items-baseline gap-1 px-6 py-1',
+          busy && 'opacity-60 transition-opacity',
+        )}
+      >
+        <div
+          className={`shrink-0 title-3xl-semi-bold ${isZeroSummary ? 'text-text-quaternary' : 'text-text-primary'}`}
+        >
+          {summaryValue}
+        </div>
+        {showTokenSummary && (
+          <div className="min-w-0 truncate system-sm-medium text-text-tertiary">
+            {t(($) => $['analysis.tokenUsage.consumed'], { ns: 'appOverview' })} Tokens{' '}
+            <span>(</span>
+            <span className="text-orange-400">~{tokenSummary}</span>
+            <span>)</span>
+          </div>
+        )}
       </div>
-      <div className="mb-4 flex-1">
-        <Basic
-          isExtraInLine={CHART_TYPE_CONFIG[chartType].showTokens}
-          name={chartType !== 'costs' ? (`${sumData.toLocaleString()} ${unit}`) : `${sumData < 1000 ? sumData : (`${formatNumber(Math.round(sumData / 1000))}k`)}`}
-          type={!CHART_TYPE_CONFIG[chartType].showTokens
-            ? ''
-            : (
-                <span>
-                  {t('analysis.tokenUsage.consumed', { ns: 'appOverview' })}
-                  {' '}
-                  Tokens
-                  <span className="text-sm">
-                    <span className="ml-1 text-text-tertiary">(</span>
-                    <span className="text-orange-400">
-                      ~
-                      {sum(statistics.map(item => Number.parseFloat(String(get(item, 'total_price', '0'))))).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 4 })}
-                    </span>
-                    <span className="text-text-tertiary">)</span>
-                  </span>
-                </span>
-              )}
-          textStyle={{ main: `!text-3xl !font-normal ${sumData === 0 ? '!text-text-quaternary' : ''}` }}
+      <div className={cn('h-60 shrink-0 px-6 pb-4', busy && 'opacity-60 transition-opacity')}>
+        <ReactECharts
+          echarts={echarts}
+          option={options}
+          opts={ECHARTS_RENDER_OPTIONS}
+          style={{ height: '100%', width: '100%' }}
         />
       </div>
-      <ReactECharts option={options} style={{ height: 160 }} />
-    </div>
+    </ChartFrame>
   )
 }
 
-const getDefaultChartData = ({ start, end, key = 'count' }: { start: string, end: string, key?: string }) => {
-  const diffDays = dayjs(end).diff(dayjs(start), 'day')
-  return Array.from({ length: diffDays || 1 }, () => ({ date: '', [key]: 0 })).map((item, index) => {
-    item.date = dayjs(start).add(index, 'day').format(commonDateFormat)
-    return item
+function ChartCard({
+  appId,
+  statisticsKey,
+  retry,
+  period,
+  config: {
+    queryOptions,
+    chartType,
+    titleKey,
+    explanationKey,
+    valueKey,
+    emptyValueKey,
+    yMaxWhenEmpty,
+    isAvg,
+    unitKey,
+    className,
+  },
+}: {
+  config: BizChartConfig<ChartResponse>
+  appId: string
+  /** Matches the statistics of this app only. */
+  statisticsKey: QueryKey
+  retry: () => void
+  period: PeriodParams
+}) {
+  const { t } = useTranslation(['appOverview', 'common'])
+  const {
+    data: response,
+    isError,
+    isPending,
+    isPlaceholderData,
+  } = useQuery({
+    ...queryOptions(appId, period.query),
+    placeholderData: keepPreviousDataForKey(statisticsKey),
   })
-}
+  const fallbackKey = emptyValueKey ?? valueKey
+  const titleSelector: SelectorParam<'appOverview'> = CHART_TRANSLATION_SELECTOR_MAP[titleKey]
+  const explanationSelector: SelectorParam<'appOverview'> =
+    CHART_TRANSLATION_SELECTOR_MAP[explanationKey]
+  const unitSelector: SelectorParam<'appOverview'> | undefined = unitKey
+    ? CHART_TRANSLATION_SELECTOR_MAP[unitKey]
+    : undefined
+  const title = t(titleSelector, { ns: 'appOverview', defaultValue: titleKey })
+  const explanation = t(explanationSelector, { ns: 'appOverview', defaultValue: explanationKey })
 
-export const MessagesChart: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-  const { data: response, isLoading } = useAppDailyMessages(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
+  const noDataFlag = !response?.data?.length
+
+  // An empty previous time range would draw zeros for the one that is loading.
+  if (!response || (isPlaceholderData && noDataFlag)) {
+    return (
+      <ChartFrame
+        title={title}
+        explanation={explanation}
+        className={className}
+        busy={isPending || isPlaceholderData}
+      >
+        {isError ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6">
+            <p role="alert" className="system-sm-regular text-text-tertiary">
+              {t(($) => $['api.actionFailed'], { ns: 'common' })}
+            </p>
+            <Button variant="secondary" onClick={retry}>
+              {t(($) => $['errorBoundary.tryAgain'], { ns: 'common' })}
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="flex h-8 shrink-0 items-center px-6 py-1">
+              <SkeletonText className="w-16 title-3xl-semi-bold" />
+            </div>
+            <div className="h-60 shrink-0 px-6 pb-4">
+              <Skeleton className="size-full" />
+            </div>
+          </>
+        )}
+      </ChartFrame>
+    )
+  }
+
+  const fallbackData = {
+    data: getDefaultChartData({
+      ...(period.query ?? getDefaultPeriod()),
+      ...(fallbackKey ? { key: fallbackKey } : {}),
+    }),
+  }
+
   return (
     <Chart
-      basicInfo={{ title: t('analysis.totalMessages.title', { ns: 'appOverview' }), explanation: t('analysis.totalMessages.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData(period.query ?? defaultPeriod) } as any}
-      chartType="messages"
-      {...(noDataFlag && { yMax: 500 })}
+      basicInfo={{
+        title,
+        explanation,
+        timePeriod: period.name,
+      }}
+      chartData={noDataFlag ? fallbackData : response}
+      chartType={chartType}
+      valueKey={valueKey}
+      isAvg={isAvg}
+      unit={
+        unitKey && unitSelector
+          ? t(unitSelector, { ns: 'appOverview', defaultValue: unitKey })
+          : undefined
+      }
+      className={className}
+      busy={isPlaceholderData}
+      {...(noDataFlag && { yMax: yMaxWhenEmpty })}
     />
   )
 }
 
-export const ConversationsChart: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-  const { data: response, isLoading } = useAppDailyConversations(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
+export function AppCharts({ id, period, appMode }: AppChartsProps) {
+  const configs = getOverviewChartConfigs(appMode)
+  const queryClient = useQueryClient()
+  const { statistics } =
+    appMode === 'workflow' ? consoleQuery.apps.byAppId.workflow : consoleQuery.apps.byAppId
+  const statisticsKey = statistics.key({ input: { params: { app_id: id } }, type: 'query' })
+  const retryFailedQueries = () => {
+    void queryClient.refetchQueries({
+      queryKey: statisticsKey,
+      type: 'active',
+      predicate: ({ state }) => state.status === 'error' && state.data === undefined,
+    })
+  }
   return (
-    <Chart
-      basicInfo={{ title: t('analysis.totalConversations.title', { ns: 'appOverview' }), explanation: t('analysis.totalConversations.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData(period.query ?? defaultPeriod) } as any}
-      chartType="conversations"
-      {...(noDataFlag && { yMax: 500 })}
-    />
-  )
-}
-
-export const EndUsersChart: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-
-  const { data: response, isLoading } = useAppDailyEndUsers(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
-  return (
-    <Chart
-      basicInfo={{ title: t('analysis.activeUsers.title', { ns: 'appOverview' }), explanation: t('analysis.activeUsers.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData(period.query ?? defaultPeriod) } as any}
-      chartType="endUsers"
-      {...(noDataFlag && { yMax: 500 })}
-    />
-  )
-}
-
-export const AvgSessionInteractions: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-  const { data: response, isLoading } = useAppAverageSessionInteractions(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
-  return (
-    <Chart
-      basicInfo={{ title: t('analysis.avgSessionInteractions.title', { ns: 'appOverview' }), explanation: t('analysis.avgSessionInteractions.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData({ ...(period.query ?? defaultPeriod), key: 'interactions' }) } as any}
-      chartType="conversations"
-      valueKey="interactions"
-      isAvg
-      {...(noDataFlag && { yMax: 500 })}
-    />
-  )
-}
-
-export const AvgResponseTime: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-  const { data: response, isLoading } = useAppAverageResponseTime(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
-  return (
-    <Chart
-      basicInfo={{ title: t('analysis.avgResponseTime.title', { ns: 'appOverview' }), explanation: t('analysis.avgResponseTime.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData({ ...(period.query ?? defaultPeriod), key: 'latency' }) } as any}
-      valueKey="latency"
-      chartType="conversations"
-      isAvg
-      unit={t('analysis.ms', { ns: 'appOverview' }) as string}
-      {...(noDataFlag && { yMax: 500 })}
-    />
-  )
-}
-
-export const TokenPerSecond: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-  const { data: response, isLoading } = useAppTokensPerSecond(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
-  return (
-    <Chart
-      basicInfo={{ title: t('analysis.tps.title', { ns: 'appOverview' }), explanation: t('analysis.tps.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData({ ...(period.query ?? defaultPeriod), key: 'tps' }) } as any}
-      valueKey="tps"
-      chartType="conversations"
-      isAvg
-      unit={t('analysis.tokenPS', { ns: 'appOverview' }) as string}
-      {...(noDataFlag && { yMax: 100 })}
-      className="min-w-0"
-    />
-  )
-}
-
-export const UserSatisfactionRate: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-  const { data: response, isLoading } = useAppSatisfactionRate(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
-  return (
-    <Chart
-      basicInfo={{ title: t('analysis.userSatisfactionRate.title', { ns: 'appOverview' }), explanation: t('analysis.userSatisfactionRate.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData({ ...(period.query ?? defaultPeriod), key: 'rate' }) } as any}
-      valueKey="rate"
-      chartType="endUsers"
-      isAvg
-      {...(noDataFlag && { yMax: 1000 })}
-      className="h-full"
-    />
-  )
-}
-
-export const CostChart: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-
-  const { data: response, isLoading } = useAppTokenCosts(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
-  return (
-    <Chart
-      basicInfo={{ title: t('analysis.tokenUsage.title', { ns: 'appOverview' }), explanation: t('analysis.tokenUsage.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData(period.query ?? defaultPeriod) } as any}
-      chartType="costs"
-      {...(noDataFlag && { yMax: 100 })}
-    />
-  )
-}
-
-export const WorkflowMessagesChart: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-  const { data: response, isLoading } = useWorkflowDailyConversations(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
-  return (
-    <Chart
-      basicInfo={{ title: t('analysis.totalMessages.title', { ns: 'appOverview' }), explanation: t('analysis.totalMessages.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData({ ...(period.query ?? defaultPeriod), key: 'runs' }) } as any}
-      chartType="conversations"
-      valueKey="runs"
-      {...(noDataFlag && { yMax: 500 })}
-    />
-  )
-}
-
-export const WorkflowDailyTerminalsChart: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-
-  const { data: response, isLoading } = useWorkflowDailyTerminals(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
-  return (
-    <Chart
-      basicInfo={{ title: t('analysis.activeUsers.title', { ns: 'appOverview' }), explanation: t('analysis.activeUsers.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData(period.query ?? defaultPeriod) } as any}
-      chartType="endUsers"
-      {...(noDataFlag && { yMax: 500 })}
-    />
-  )
-}
-
-export const WorkflowCostChart: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-
-  const { data: response, isLoading } = useWorkflowTokenCosts(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
-  return (
-    <Chart
-      basicInfo={{ title: t('analysis.tokenUsage.title', { ns: 'appOverview' }), explanation: t('analysis.tokenUsage.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData(period.query ?? defaultPeriod) } as any}
-      chartType="workflowCosts"
-      {...(noDataFlag && { yMax: 100 })}
-    />
-  )
-}
-
-export const AvgUserInteractions: FC<IBizChartProps> = ({ id, period }) => {
-  const { t } = useTranslation()
-  const { data: response, isLoading } = useWorkflowAverageInteractions(id, period.query)
-  if (isLoading || !response)
-    return <Loading />
-  const noDataFlag = !response.data || response.data.length === 0
-  return (
-    <Chart
-      basicInfo={{ title: t('analysis.avgUserInteractions.title', { ns: 'appOverview' }), explanation: t('analysis.avgUserInteractions.explanation', { ns: 'appOverview' }), timePeriod: period.name }}
-      chartData={!noDataFlag ? response : { data: getDefaultChartData({ ...(period.query ?? defaultPeriod), key: 'interactions' }) } as any}
-      chartType="conversations"
-      valueKey="interactions"
-      isAvg
-      {...(noDataFlag && { yMax: 500 })}
-    />
+    <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
+      {configs.map((config) => (
+        <ChartCard
+          key={config.titleKey}
+          config={config}
+          appId={id}
+          statisticsKey={statisticsKey}
+          retry={retryFailedQueries}
+          period={period}
+        />
+      ))}
+    </div>
   )
 }
 

@@ -1,35 +1,51 @@
+import type { WorkflowChecklistProps } from './checklist'
 import type { ViewHistoryProps } from './view-history'
-import {
-  RiPlayLargeLine,
-} from '@remixicon/react'
-import { memo } from 'react'
+import { Button } from '@langgenius/dify-ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { cn } from '@/utils/classnames'
-import {
-  useNodesReadOnly,
-  useWorkflowStartRun,
-} from '../hooks'
+import { useHooksStore } from '../hooks-store/store'
+import { useNodesReadOnly } from '../hooks/use-workflow'
+import { useWorkflowStartRun } from '../hooks/use-workflow-start-run'
+import { useStore } from '../store/workflow'
 import Checklist from './checklist'
 import RunMode from './run-mode'
 import ViewHistory from './view-history'
 
-const PreviewMode = memo(() => {
-  const { t } = useTranslation()
+const PreviewMode = ({ disabled }: { disabled: boolean }) => {
+  const { t } = useTranslation(['workflow'])
   const { handleWorkflowStartRunInChatflow } = useWorkflowStartRun()
+  const warning = useStore((s) => (s.showDebugAndPreviewPanel ? undefined : s.checklistItems[0]))
+  const validationHintId = useId()
+  const showValidationHint = !disabled && !!warning
+
+  const previewButton = (
+    <Button
+      size="sm"
+      variant="ghost-accent"
+      className="h-7 px-2.5 system-sm-medium select-none"
+      disabled={disabled || showValidationHint}
+      focusableWhenDisabled={showValidationHint}
+      aria-describedby={showValidationHint ? validationHintId : undefined}
+      onClick={handleWorkflowStartRunInChatflow}
+    >
+      <span aria-hidden className="i-ri-play-large-line size-4" />
+      {t(($) => $['common.debugAndPreview'], { ns: 'workflow' })}
+    </Button>
+  )
+
+  if (!showValidationHint) return previewButton
 
   return (
-    <div
-      className={cn(
-        'flex h-7 items-center rounded-md px-2.5 text-[13px] font-medium text-components-button-secondary-accent-text',
-        'cursor-pointer hover:bg-state-accent-hover',
-      )}
-      onClick={() => handleWorkflowStartRunInChatflow()}
-    >
-      <RiPlayLargeLine className="mr-1 h-4 w-4" />
-      {t('common.debugAndPreview', { ns: 'workflow' })}
-    </div>
+    <Tooltip>
+      <TooltipTrigger render={previewButton} />
+      <TooltipContent id={validationHintId} role="tooltip">
+        {warning.title && <div className="system-xs-semibold">{warning.title}</div>}
+        {warning.errorMessages[0] ?? t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
+      </TooltipContent>
+    </Tooltip>
   )
-})
+}
 
 export type RunAndHistoryProps = {
   showRunButton?: boolean
@@ -38,11 +54,11 @@ export type RunAndHistoryProps = {
   showPreviewButton?: boolean
   viewHistoryProps?: ViewHistoryProps
   components?: {
-    RunMode?: React.ComponentType<
-      {
-        text?: string
-      }
-    >
+    Checklist?: React.ComponentType<WorkflowChecklistProps>
+    RunMode?: React.ComponentType<{
+      text?: string
+      disabled?: boolean
+    }>
   }
 }
 const RunAndHistory = ({
@@ -53,21 +69,22 @@ const RunAndHistory = ({
   components,
 }: RunAndHistoryProps) => {
   const { nodesReadOnly } = useNodesReadOnly()
+  const canRun = useHooksStore((s) => s.accessControl.canRun)
   const { RunMode: CustomRunMode } = components || {}
+  const ChecklistComponent = components?.Checklist ?? Checklist
 
   return (
     <div className="flex h-8 items-center rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-0.5 shadow-xs">
-      {
-        showRunButton && (
-          CustomRunMode ? <CustomRunMode text={runButtonText} /> : <RunMode text={runButtonText} />
-        )
-      }
-      {
-        showPreviewButton && <PreviewMode />
-      }
-      <div className="mx-0.5 h-3.5 w-[1px] bg-divider-regular"></div>
+      {showRunButton &&
+        (CustomRunMode ? (
+          <CustomRunMode text={runButtonText} disabled={!canRun} />
+        ) : (
+          <RunMode text={runButtonText} disabled={!canRun} />
+        ))}
+      {showPreviewButton && <PreviewMode disabled={!canRun} />}
+      <div className="mx-0.5 h-3.5 w-px bg-divider-regular"></div>
       <ViewHistory {...viewHistoryProps} />
-      <Checklist disabled={nodesReadOnly} />
+      <ChecklistComponent disabled={nodesReadOnly} />
     </div>
   )
 }

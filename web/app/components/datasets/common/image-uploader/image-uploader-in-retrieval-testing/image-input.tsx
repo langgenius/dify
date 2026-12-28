@@ -1,66 +1,50 @@
-import { RiImageAddLine } from '@remixicon/react'
-import * as React from 'react'
+import { FileDropTrigger } from '@langgenius/dify-ui/file-drop'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
-import Tooltip from '@/app/components/base/tooltip'
-import { ACCEPT_TYPES } from '../constants'
-import { useUpload } from '../hooks/use-upload'
+import { useImageUploadConfig } from '../hooks/use-upload'
 import { useFileStoreWithSelector } from '../store'
 
 const ImageUploader = () => {
-  const { t } = useTranslation()
-  const files = useFileStoreWithSelector(s => s.files)
+  const { t } = useTranslation(['datasetHitTesting'])
+  const files = useFileStoreWithSelector((s) => s.files)
+  const fileUploadConfig = useImageUploadConfig()
 
-  const {
-    fileUploadConfig,
-    uploaderRef,
-    fileChangeHandle,
-    selectHandle,
-  } = useUpload()
+  const tooltipLabel = t(($) => $['imageUploader.tooltip'], {
+    ns: 'datasetHitTesting',
+    size: fileUploadConfig.imageFileSizeLimit,
+    batchCount: fileUploadConfig.imageFileBatchLimit,
+  })
 
   return (
     <div>
-      <input
-        ref={uploaderRef}
-        id="fileUploader"
-        className="hidden"
-        type="file"
-        multiple
-        accept={ACCEPT_TYPES.map(ext => `.${ext}`).join(',')}
-        onChange={fileChangeHandle}
-      />
       <div className="flex flex-wrap gap-1">
-        <Tooltip
-          popupContent={t('imageUploader.tooltip', {
-            ns: 'datasetHitTesting',
-            size: fileUploadConfig.imageFileSizeLimit,
-            batchCount: fileUploadConfig.imageFileBatchLimit,
-          })}
-          popupClassName="system-xs-medium p-1.5 rounded-lg text-text-secondary"
-          position="top"
-          offset={4}
-          disabled={files.length === 0}
-        >
-          <div
-            className="group flex cursor-pointer items-center gap-x-2"
-            onClick={selectHandle}
+        <Tooltip disabled={files.length === 0}>
+          <TooltipTrigger
+            render={
+              <FileDropTrigger
+                aria-label={files.length > 0 ? tooltipLabel : undefined}
+                className="group flex items-center gap-x-2 text-start"
+              />
+            }
           >
-            <div className="flex size-8 items-center justify-center rounded-lg border-[1px] border-dashed border-components-dropzone-border bg-components-button-tertiary-bg group-hover:bg-components-button-tertiary-bg-hover">
-              <RiImageAddLine className="size-4 text-text-tertiary" />
-            </div>
+            <span className="flex size-8 items-center justify-center rounded-lg border border-dashed border-components-dropzone-border bg-components-button-tertiary-bg group-hover:bg-components-button-tertiary-bg-hover">
+              <span aria-hidden="true" className="i-ri-image-add-line size-4 text-text-tertiary" />
+            </span>
             {files.length === 0 && (
               <span className="system-sm-regular text-text-quaternary group-hover:text-text-tertiary">
-                {t('imageUploader.tip', {
+                {t(($) => $['imageUploader.tip'], {
                   ns: 'datasetHitTesting',
                   size: fileUploadConfig.imageFileSizeLimit,
                   batchCount: fileUploadConfig.imageFileBatchLimit,
                 })}
               </span>
             )}
-          </div>
+          </TooltipTrigger>
+          <TooltipContent sideOffset={4}>{tooltipLabel}</TooltipContent>
         </Tooltip>
       </div>
     </div>
   )
 }
 
-export default React.memo(ImageUploader)
+export default ImageUploader

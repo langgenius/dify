@@ -1,56 +1,51 @@
-'use client'
-import type { FC } from 'react'
-import { RiEqualizer2Line } from '@remixicon/react'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useEffect } from 'react'
+import type { ReactNode } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronRight } from '@/app/components/base/icons/src/vender/line/arrows'
-import { cn } from '@/utils/classnames'
 
 const I18N_PREFIX = 'stepOne.website'
 
 type Props = {
   className?: string
-  children: React.ReactNode
+  children: ReactNode
   controlFoldOptions?: number
 }
 
-const OptionsWrap: FC<Props> = ({
-  className = '',
-  children,
-  controlFoldOptions,
-}) => {
-  const { t } = useTranslation()
+const OptionsWrap = ({ className = '', children, controlFoldOptions }: Props) => {
+  const { t } = useTranslation(['datasetCreation'])
 
-  const [fold, {
-    toggle: foldToggle,
-    setTrue: foldHide,
-  }] = useBoolean(false)
-
-  useEffect(() => {
-    if (controlFoldOptions)
-      foldHide()
-  }, [controlFoldOptions])
+  const [fold, setFold] = useState(Boolean(controlFoldOptions))
+  const [prevControlFoldOptions, setPrevControlFoldOptions] = useState(controlFoldOptions)
+  if (prevControlFoldOptions !== controlFoldOptions) {
+    setPrevControlFoldOptions(controlFoldOptions)
+    if (controlFoldOptions) setFold(true)
+  }
   return (
     <div className={cn(className, !fold ? 'mb-0' : 'mb-3')}>
-      <div
-        className="flex h-[26px] cursor-pointer select-none items-center gap-x-1 py-1"
-        onClick={foldToggle}
+      <button
+        type="button"
+        className="flex h-6.5 w-full items-center gap-x-1 py-1 text-start select-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+        onClick={() => setFold((prev) => !prev)}
       >
         <div className="flex grow items-center">
-          <RiEqualizer2Line className="mr-1 h-4 w-4 text-text-secondary" />
-          <span className="text-[13px] font-semibold uppercase leading-[16px] text-text-secondary">{t(`${I18N_PREFIX}.options`, { ns: 'datasetCreation' })}</span>
+          <span
+            aria-hidden="true"
+            className="me-1 i-ri-equalizer-2-line size-4 text-text-secondary"
+          />
+          <span className="text-[13px] leading-4 font-semibold text-text-secondary uppercase">
+            {t(($) => $[`${I18N_PREFIX}.options`], { ns: 'datasetCreation' })}
+          </span>
         </div>
-        <ChevronRight className={cn(!fold && 'rotate-90', 'h-4 w-4 shrink-0 text-text-tertiary')} />
-      </div>
-      {!fold && (
-        <div className="mb-4">
-          {children}
-        </div>
-      )}
-
+        <span
+          aria-hidden
+          className={cn(
+            'i-custom-vender-line-arrows-chevron-right h-3.5 w-3.5',
+            cn(!fold && 'rotate-90', 'size-4 shrink-0 text-text-tertiary'),
+          )}
+        />
+      </button>
+      {!fold && <div className="mb-4">{children}</div>}
     </div>
   )
 }
-export default React.memo(OptionsWrap)
+export default OptionsWrap
