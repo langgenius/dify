@@ -282,7 +282,7 @@ def trusted_upload_file_ids(
             transfer_method_value = transfer_method.value if isinstance(transfer_method, Enum) else transfer_method
             if transfer_method_value == "tool_file":
                 return
-            if transfer_method_value in _UPLOAD_FILE_TRANSFER_METHODS:
+            if isinstance(transfer_method_value, str) and transfer_method_value in _UPLOAD_FILE_TRANSFER_METHODS:
                 id_keys = ["upload_file_id", "real_file_id"]
                 if transfer_method_value == "datasource_file":
                     id_keys.append("datasource_file_id")

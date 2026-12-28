@@ -63,6 +63,16 @@ def test_upload_candidates_exclude_invalid_ids_from_mixed_log_payloads() -> None
     assert extract_upload_ids_from_payloads(payloads) == {str(uploaded), str(compact)}
 
 
+def test_upload_candidates_preserve_nested_files_in_paragraph_json() -> None:
+    upload_id = str(uuid4())
+    details = {
+        "transfer_method": ["bank", "wire"],
+        "receipt": {"transfer_method": "local_file", "upload_file_id": upload_id},
+    }
+
+    assert extract_upload_ids_from_payloads([{"details": json.dumps(details)}]) == {upload_id}
+
+
 @pytest.mark.parametrize(
     ("cause", "expected"),
     [
