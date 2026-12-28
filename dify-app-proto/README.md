@@ -147,26 +147,25 @@ segment-local and does not survive a Celery process change or resume.
 These rules apply when the endpoint supports the operation. They do not
 enable remote resume or state snapshots on the current standalone runner.
 
-- **Pause identity.** The host keeps the `pause_id` returned by `PauseRun`.
-  `ResumeRunRequest.pause_id` identifies the persisted pause, which may
-  cover multiple forms. Remote runners must forward it unchanged to
-  `LoadResumeContext`.
-  Reject a missing ID with `INVALID_ARGUMENT`. The host must atomically
-  verify the authorized run is paused, has no stop request and still owns
-  that unclaimed pause before granting one worker permission to resume.
-  A stale, cancelled or duplicate claim fails with `FAILED_PRECONDITION`.
-  Never select the latest pause on a retry. Celery already performs this
-  claim locally before creating `ClaimedWorkflow`, so local resume requests
-  omit `pause_id`.
-- **Graph restoration.** Resume the graph saved for this run, even if the
-  draft has changed or the worker has been replaced. For inline DSL, the
-  checkpoint must contain the graph or a reference to an immutable snapshot.
-  Fail recovery if the saved graph is unavailable. Never use the live draft.
+- **Pause identity.** The host supplies `PauseRunResponse.pause_id` in
+  `ResumeRunRequest.pause_id`. It identifies a persisted pause that may
+  cover multiple forms. Remote runners must forward this ID unchanged in
+  `LoadResumeRequest.pause_id`. A missing ID fails with `INVALID_ARGUMENT`.
+- **Resume claim.** Before returning the saved context, `LoadResumeContext`
+  must atomically claim the matching pause for one worker. The authorized
+  run must still be paused with no stop request. A stopped run or a stale,
+  cancelled or already claimed pause fails with `FAILED_PRECONDITION`.
+  Never select the latest pause on a retry. Celery claims the pause locally
+  before creating `ClaimedWorkflow`, so local resume requests omit `pause_id`.
+- **Graph restoration.** Restore the original graph from the immutable
+  revision identified by `ResumeContext.revision_id` or from
+  `ResumeContext.checkpoint`. For inline DSL, the checkpoint must contain
+  the graph or a reference to an immutable snapshot. If the original graph is
+  unavailable, fail recovery. Never use the live draft.
 - **Stop.** `StopResponse.accepted` acknowledges a cancellation request.
   The run may still be `STOPPING`. Check run status for completion.
-  Once the host commits `STOPPED`,
-  late `FinishRun` or `PauseRun` callbacks must preserve that state and
-  resume must fail. A stop that wins the race with a claim blocks that claim.
+  Once the host commits `STOPPED`, late `FinishRun` or `PauseRun` callbacks
+  must preserve that state and resume must fail.
 - **Reattachment.** For `include_state_snapshot`, reconstruct current state
   using form status verified by the host. Reject unsupported modes
   explicitly. Historical cursor replay alone cannot supply a snapshot.
