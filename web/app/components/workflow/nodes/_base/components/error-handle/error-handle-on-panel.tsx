@@ -1,9 +1,12 @@
 import type { DefaultValueForm } from './types'
-import type { CommonNodeType, Node } from '@/app/components/workflow/types'
+import type { Node } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
+import { useDocLink } from '@/context/i18n'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import {
   Collapse,
   CollapseActions,
@@ -24,17 +27,19 @@ type ErrorHandleProps = Pick<Node, 'id' | 'data'>
 const ErrorHandle = ({ id, data }: ErrorHandleProps) => {
   const titleId = useId()
 
-  const { t } = useTranslation(['workflow'])
+  const { t } = useTranslation(['workflow', 'common'])
+  const docLink = useDocLink()
+  const isExternalAgent = isExternalAgentWorkflowPreviewData(data)
   const { error_strategy, default_value } = data
   const { collapsed, setCollapsed, handleErrorHandleTypeChange } = useErrorHandle(id, data)
   const { handleFormChange } = useDefaultValue(id)
 
   const handleTypeChange = (value: ErrorHandleTypeEnum) => {
-    handleErrorHandleTypeChange(value, data as CommonNodeType)
+    handleErrorHandleTypeChange(value, data)
   }
 
   const handleDefaultValueChange = (value: DefaultValueForm) => {
-    handleFormChange(value, data as CommonNodeType)
+    handleFormChange(value, data)
   }
 
   return (
@@ -53,10 +58,21 @@ const ErrorHandle = ({ id, data }: ErrorHandleProps) => {
             <InfotipTrigger aria-labelledby={titleId} />
             <InfotipContent aria-labelledby={titleId}>
               {t(($) => $['nodes.common.errorHandle.tip'], { ns: 'workflow' })}
+              {isExternalAgent && (
+                <>
+                  {' '}
+                  <TextLink
+                    href={docLink('/use-dify/build/predefined-error-handling-logic')}
+                    target="_blank"
+                  >
+                    {t(($) => $['operation.learnMore'], { ns: 'common' })}
+                  </TextLink>
+                </>
+              )}
             </InfotipContent>
           </Infotip>
           <CollapseActions>
-            <div className="pr-4">
+            <div className="pe-4">
               <ErrorHandleTypeSelector
                 value={error_strategy || ErrorHandleTypeEnum.none}
                 onSelected={handleTypeChange}
@@ -66,7 +82,9 @@ const ErrorHandle = ({ id, data }: ErrorHandleProps) => {
           </CollapseActions>
         </CollapseHeader>
         <CollapseContent>
-          {error_strategy === ErrorHandleTypeEnum.failBranch && !collapsed && <FailBranchCard />}
+          {error_strategy === ErrorHandleTypeEnum.failBranch && !collapsed && (
+            <FailBranchCard learnMorePlacement={isExternalAgent ? 'hidden' : 'inline'} />
+          )}
           {error_strategy === ErrorHandleTypeEnum.defaultValue &&
             !collapsed &&
             !!default_value?.length && (

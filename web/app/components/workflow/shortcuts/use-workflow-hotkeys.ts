@@ -58,7 +58,6 @@ const toHotkeyDefinitions = (
       ...registrationOptions,
       meta: {
         id,
-        scope: 'workflow-canvas',
         name: shortcut.name,
         description: shortcut.description,
       } satisfies WorkflowCanvasHotkeyMeta,
@@ -83,8 +82,13 @@ export const useWorkflowHotkeys = (
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { handleEdgeDelete } = useEdgesInteractions()
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
-  const { handleModeHand, handleModePointer, handleModeComment, canUseCommentMode } =
-    useWorkflowMoveMode()
+  const {
+    handleModeHand,
+    handleModePointer,
+    handleModeComment,
+    canUseCommentMode,
+    moveModeReadOnly,
+  } = useWorkflowMoveMode()
   const { handleLayout } = useWorkflowOrganize()
   const { nodesReadOnly } = useNodesReadOnly()
 
@@ -180,14 +184,14 @@ export const useWorkflowHotkeys = (
       () => {
         handleModeHand()
       },
-      { enabled: !nodesReadOnly },
+      { enabled: !moveModeReadOnly },
     ),
     ...bind(
       'workflow.pointer-mode',
       () => {
         handleModePointer()
       },
-      { enabled: !nodesReadOnly },
+      { enabled: !moveModeReadOnly },
     ),
     ...bind(
       'workflow.comment-mode',

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { SnippetDetail, SnippetSection } from '@/models/snippet'
 import { useTranslation } from 'react-i18next'
