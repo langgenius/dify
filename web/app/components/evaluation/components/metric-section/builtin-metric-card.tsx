@@ -1,13 +1,13 @@
-'use client'
-
 import type { NodeInfo } from '@dify/contracts/api/console/evaluate-target-type/types.gen'
 import type { EvaluationMetric, EvaluationResourceProps } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
+import { getTranslatedMetricDescription } from '../../default-metric-descriptions'
 import { useEvaluationStore } from '../../store'
 import {
   dedupeNodeInfoList,
@@ -34,6 +34,7 @@ const BuiltinMetricCard = ({
   const [isExpanded, setIsExpanded] = useState(true)
   const metricVisual = getMetricVisual(metric.optionId)
   const metricToneClasses = getToneClasses(metricVisual.tone)
+  const metricDescription = getTranslatedMetricDescription(t, metric.optionId, metric.description)
   const selectedNodeInfoList = metric.nodeInfoList ?? []
   const selectedNodeIdSet = new Set(selectedNodeInfoList.map((nodeInfo) => nodeInfo.node_id))
   const selectableNodeInfoList =
@@ -68,7 +69,7 @@ const BuiltinMetricCard = ({
         >
           <div
             className={cn(
-              'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px]',
+              'flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-[5px]',
               metricToneClasses.soft,
             )}
           >
@@ -86,15 +87,23 @@ const BuiltinMetricCard = ({
           </div>
         </button>
 
-        <Button
-          size="small"
-          variant="ghost"
-          aria-label={t(($) => $['metrics.remove'])}
-          className="h-6 w-6 shrink-0 rounded-md p-0 text-text-quaternary opacity-0 transition-opacity group-hover:opacity-100 hover:text-text-secondary focus-visible:opacity-100 pointer-coarse:opacity-100"
-          onClick={() => removeMetric(resourceType, resourceId, metric.id)}
-        >
-          <span aria-hidden="true" className="i-ri-delete-bin-line h-4 w-4" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={t(($) => $['metrics.remove'])}
+            className="h-6 w-6 shrink-0 rounded-md p-0 text-text-quaternary opacity-0 transition-opacity group-hover:opacity-100 hover:text-text-secondary focus-visible:opacity-100 pointer-coarse:opacity-100"
+            onClick={() => removeMetric(resourceType, resourceId, metric.id)}
+          >
+            <span aria-hidden="true" className="i-ri-delete-bin-line h-4 w-4" />
+          </Button>
+          {metricDescription && (
+            <Infotip>
+              <InfotipTrigger aria-label={metric.label} />
+              <InfotipContent className="max-w-65">{metricDescription}</InfotipContent>
+            </Infotip>
+          )}
+        </div>
       </div>
 
       {isExpanded && (
@@ -104,12 +113,12 @@ const BuiltinMetricCard = ({
               return (
                 <div
                   key={nodeInfo.node_id}
-                  className="inline-flex min-w-[18px] items-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark p-1.5 shadow-xs"
+                  className="inline-flex min-w-4.5 items-center rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark p-1.5 shadow-xs"
                 >
                   <BlockIcon
                     type={getEvaluationNodeBlockType(nodeInfo)}
                     size="xs"
-                    className="h-[18px] w-[18px] shrink-0"
+                    className="h-4.5 w-4.5 shrink-0"
                   />
                   <span className="px-1 system-xs-regular text-text-primary">{nodeInfo.title}</span>
                   <button
@@ -148,7 +157,7 @@ const BuiltinMetricCard = ({
               <MenuContent
                 side="bottom"
                 align="start"
-                className="w-[252px] rounded-md border-[0.5px] border-components-panel-border py-1 shadow-[0px_12px_16px_-4px_rgba(9,9,11,0.08),0px_4px_6px_-2px_rgba(9,9,11,0.03)]"
+                className="w-63 rounded-md border-[0.5px] border-components-panel-border py-1 shadow-[0px_12px_16px_-4px_rgba(9,9,11,0.08),0px_4px_6px_-2px_rgba(9,9,11,0.03)]"
               >
                 {selectableNodeInfoList.map((nodeInfo) => {
                   return (
@@ -168,7 +177,7 @@ const BuiltinMetricCard = ({
                         <BlockIcon
                           type={getEvaluationNodeBlockType(nodeInfo)}
                           size="xs"
-                          className="h-[18px] w-[18px] shrink-0"
+                          className="h-4.5 w-4.5 shrink-0"
                         />
                         <span className="truncate system-sm-medium text-text-secondary">
                           {nodeInfo.title}
