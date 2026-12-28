@@ -2,18 +2,21 @@ import type { BannerResponse } from '@dify/contracts/api/console/explore/types.g
 import type {
   ComponentProps,
   FocusEvent as ReactFocusEvent,
+  ReactNode,
   PointerEvent as ReactPointerEvent,
 } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { trackEvent } from '@/app/components/base/amplitude'
-import { Carousel, useCarousel } from '@/app/components/base/carousel'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { Carousel } from '@/app/components/base/carousel'
+import { useCarousel } from '@/app/components/base/carousel/context'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { BannerItem } from './banner-item'
+import { BannerItem, BannerItemSkeleton } from './banner-item'
 import { IndicatorButton } from './indicator-button'
 
 const AUTOPLAY_DELAY = 5000
@@ -24,6 +27,7 @@ const CAROUSEL_OPTIONS = {
     !(event.target instanceof Element && event.target.closest('[data-carousel-control]')),
 } satisfies NonNullable<ComponentProps<typeof Carousel>['opts']>
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
+const getFalseSnapshot = () => false
 
 type CarouselApi = ReturnType<typeof useCarousel>['api']
 
@@ -114,7 +118,7 @@ function BannerCarouselContent({
     banners.length > 1 ? (
       <div
         data-carousel-control
-        className="pointer-events-auto flex h-7 min-w-0 shrink-0 items-center gap-2 @min-[996px]/banner:max-w-150 @min-[996px]/banner:min-w-60 @min-[996px]/banner:flex-[1_0_0] @min-[996px]/banner:pr-10"
+        className="pointer-events-auto flex h-7 min-w-0 shrink-0 items-center gap-2 @min-[996px]/banner:max-w-150 @min-[996px]/banner:min-w-60 @min-[996px]/banner:flex-[1_0_0] @min-[996px]/banner:pe-10"
       >
         <IconButton
           size="md"
@@ -159,12 +163,12 @@ function BannerCarouselContent({
   return (
     <>
       {hasFooter ? (
-        <div className="pointer-events-none absolute right-4 bottom-6 left-8 z-40 flex min-w-0 items-center justify-between gap-4 @min-[720px]/banner:right-64 @min-[996px]/banner:right-60 @min-[996px]/banner:flex-wrap @min-[996px]/banner:justify-start @min-[996px]/banner:gap-1">
+        <div className="pointer-events-none absolute inset-s-8 inset-e-4 bottom-6 z-40 flex min-w-0 items-center justify-between gap-4 @min-[720px]/banner:inset-e-64 @min-[996px]/banner:inset-e-60 @min-[996px]/banner:flex-wrap @min-[996px]/banner:justify-start @min-[996px]/banner:gap-1">
           {activeBanner?.link ? (
             <div className="flex min-w-0 items-center gap-1.5 py-1 @min-[996px]/banner:max-w-170 @min-[996px]/banner:min-w-120 @min-[996px]/banner:flex-[1_0_0]">
               <span className="flex size-4 items-center justify-center rounded-full bg-text-accent p-0.5">
                 <span
-                  className="i-ri-arrow-right-line size-3 text-text-primary-on-surface"
+                  className="i-ri-arrow-right-line size-3 text-text-primary-on-surface rtl:rotate-180"
                   aria-hidden="true"
                 />
               </span>
@@ -201,6 +205,20 @@ function setAutoplayPlaying(api: CarouselApi, shouldPlay: boolean) {
   else autoplay.stop()
 }
 
+function BannerLayout({ children }: { children: ReactNode }) {
+  return <div className="relative flex w-full flex-col items-start px-8 pb-4">{children}</div>
+}
+
+export function BannerSkeleton() {
+  return (
+    <BannerLayout>
+      <div className="@container/banner w-full">
+        <BannerItemSkeleton />
+      </div>
+    </BannerLayout>
+  )
+}
+
 type BannerProps = {
   banners: BannerResponse[]
 }
@@ -213,12 +231,59 @@ export function Banner({ banners }: BannerProps) {
     select: (data) => data.profile,
   })
   const [api, setApi] = useState<CarouselApi>()
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [isRotationEnabled, setIsRotationEnabled] = useState(false)
-  const isRotationEnabledRef = useRef(false)
+  const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY, {})
+  const [prevPrefersReducedMotion, setPrevPrefersReducedMotion] = useState(prefersReducedMotion)
+  const [explicitRotationEnabled, setExplicitRotationEnabled] = useState<boolean | null>(null)
+  if (prevPrefersReducedMotion !== prefersReducedMotion) {
+    setPrevPrefersReducedMotion(prefersReducedMotion)
+    if (prefersReducedMotion && explicitRotationEnabled !== false) setExplicitRotationEnabled(null)
+  }
+  const isRotationEnabled = explicitRotationEnabled ?? !prefersReducedMotion
+  const isRotationEnabledRef = useRef(isRotationEnabled)
   const isPointerInsideRef = useRef(false)
   const isPointerActivationRef = useRef(false)
-  const hasExplicitRotationPreferenceRef = useRef(false)
+  const autoplayStore = useMemo(() => {
+    if (!api || banners.length <= 1) {
+      return {
+        subscribe: () => () => {},
+        getSnapshot: getFalseSnapshot,
+      }
+    }
+
+    let playing = Boolean(api.plugins().autoplay?.isPlaying())
+    return {
+      subscribe: (onStoreChange: () => void) => {
+        const handlePlay = () => {
+          if (isRotationEnabledRef.current && !isPointerInsideRef.current) playing = true
+          else playing = false
+          onStoreChange()
+        }
+        const handleStop = () => {
+          playing = false
+          onStoreChange()
+        }
+        const handleReInit = () => {
+          playing = Boolean(api.plugins().autoplay?.isPlaying())
+          onStoreChange()
+        }
+        api.on('autoplay:play', handlePlay)
+        api.on('autoplay:stop', handleStop)
+        api.on('reInit', handleReInit)
+        const currentPlaying = Boolean(api.plugins().autoplay?.isPlaying())
+        if (playing !== currentPlaying) {
+          playing = currentPlaying
+          onStoreChange()
+        }
+        return () => {
+          api.off('autoplay:play', handlePlay)
+          api.off('autoplay:stop', handleStop)
+          api.off('reInit', handleReInit)
+        }
+      },
+      getSnapshot: () => playing,
+    }
+  }, [api, banners.length])
+  const isPlaying = useSyncExternalStore(autoplayStore.subscribe, autoplayStore.getSnapshot)
   const [carouselPlugins] = useState(() => [
     Carousel.Plugin.Fade(),
     Carousel.Plugin.Autoplay({
@@ -232,9 +297,8 @@ export function Banner({ banners }: BannerProps) {
 
   const toggleRotation = () => {
     const nextRotationEnabled = !isRotationEnabledRef.current
-    hasExplicitRotationPreferenceRef.current = true
     isRotationEnabledRef.current = nextRotationEnabled
-    setIsRotationEnabled(nextRotationEnabled)
+    setExplicitRotationEnabled(nextRotationEnabled)
     setAutoplayPlaying(api, nextRotationEnabled && !isPointerInsideRef.current)
   }
 
@@ -243,11 +307,13 @@ export function Banner({ banners }: BannerProps) {
       return
     if (isPointerActivationRef.current) return
 
-    hasExplicitRotationPreferenceRef.current = true
-    if (!isRotationEnabledRef.current) return
+    if (!isRotationEnabledRef.current) {
+      setExplicitRotationEnabled(false)
+      return
+    }
 
     isRotationEnabledRef.current = false
-    setIsRotationEnabled(false)
+    setExplicitRotationEnabled(false)
     setAutoplayPlaying(api, false)
   }
 
@@ -277,6 +343,7 @@ export function Banner({ banners }: BannerProps) {
   }
 
   useEffect(() => {
+    isRotationEnabledRef.current = isRotationEnabled
     if (!api || banners.length <= 1) return
 
     const autoplay = api.plugins().autoplay
@@ -286,50 +353,23 @@ export function Banner({ banners }: BannerProps) {
       setAutoplayPlaying(api, isRotationEnabledRef.current && !isPointerInsideRef.current)
     }
     const handleAutoplayPlay = () => {
-      if (!isRotationEnabledRef.current || isPointerInsideRef.current) {
-        autoplay.stop()
-        return
-      }
-      setIsPlaying(true)
-    }
-    const handleAutoplayStop = () => setIsPlaying(false)
-    const handleReInit = () => {
-      syncPlaybackToIntent()
-      setIsPlaying(autoplay.isPlaying())
-    }
-    const reducedMotionQuery = window.matchMedia(REDUCED_MOTION_QUERY)
-    const applyMotionPreference = () => {
-      if (reducedMotionQuery.matches) {
-        isRotationEnabledRef.current = false
-        // oxlint-disable-next-line eslint-react/set-state-in-effect -- The media query is an external browser preference.
-        setIsRotationEnabled(false)
-      } else if (!hasExplicitRotationPreferenceRef.current) {
-        isRotationEnabledRef.current = true
-        setIsRotationEnabled(true)
-      }
-      syncPlaybackToIntent()
+      if (!isRotationEnabledRef.current || isPointerInsideRef.current) autoplay.stop()
     }
 
     api.on('autoplay:play', handleAutoplayPlay)
-    api.on('autoplay:stop', handleAutoplayStop)
-    api.on('reInit', handleReInit)
-    reducedMotionQuery.addEventListener('change', applyMotionPreference)
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- Embla owns this external playback state.
-    setIsPlaying(autoplay.isPlaying())
-    applyMotionPreference()
+    api.on('reInit', syncPlaybackToIntent)
+    syncPlaybackToIntent()
 
     return () => {
       api.off('autoplay:play', handleAutoplayPlay)
-      api.off('autoplay:stop', handleAutoplayStop)
-      api.off('reInit', handleReInit)
-      reducedMotionQuery.removeEventListener('change', applyMotionPreference)
+      api.off('reInit', syncPlaybackToIntent)
     }
-  }, [api, banners.length])
+  }, [api, banners.length, isRotationEnabled])
 
   if (banners.length === 0) return null
 
   return (
-    <div className="relative flex w-full flex-col items-start px-8 pb-4">
+    <BannerLayout>
       <Carousel
         opts={CAROUSEL_OPTIONS}
         plugins={carouselPlugins}
@@ -352,6 +392,6 @@ export function Banner({ banners }: BannerProps) {
           onApiChange={setApi}
         />
       </Carousel>
-    </div>
+    </BannerLayout>
   )
 }

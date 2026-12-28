@@ -29,7 +29,8 @@ from fields.app_fields import AppExportResponse
 from fields.base import ResponseModel
 from libs.helper import dump_response
 from services.entities.app_entities import AppExportOptions
-from services.entities.dsl_entities import AppImportParams, Import, ImportMode, ImportStatus
+from services.entities.dsl_entities import AppImportParams, Import, ImportStatus
+from services.entities.dsl_import_status import ImportMode
 from services.errors.app import AppDiscoveryNotFoundError, IsDraftWorkflowError, WorkflowNotFoundError
 from services.errors.base import NoPermissionError
 

@@ -9,22 +9,16 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from models.model import AppMode, IconType
+from services.entities.app_list_entities import AppListMode, AppListSortBy
 from services.entities.dsl_entities import DslImportWarning
 
 
+# The class docstring is published as the API schema description, so developer notes stay in comments.
+# A subset of AppMode without runtime-only tags (rag-pipeline, channel) or roster-owned agents.
+# Members reference AppMode values, so dropping one from AppMode fails at import.
+# Params, filters and the generated CLI whitelist all derive from this enum.
 class SupportedAppType(StrEnum):
-    """App types the ``app`` usage face (``get app``) lists and filters.
-
-    A curated subset of :class:`AppMode`: the real, user-facing app categories.
-    Excludes runtime-only mode tags that are not standalone apps
-    (``rag-pipeline`` is a knowledge ``Pipeline``; ``channel`` is unused) and the
-    roster-owned ``agent`` type (surfaced through the roster, not this list).
-
-    Members reference ``AppMode.*.value`` so the subset relationship is
-    type-checked: dropping a member from ``AppMode`` breaks this at import.
-    This is the single source for the listable set — params, filters, and the
-    generated CLI whitelist all derive from it.
-    """
+    """App types you can list and filter by."""
 
     COMPLETION = AppMode.COMPLETION.value
     CHAT = AppMode.CHAT.value
@@ -35,7 +29,6 @@ class SupportedAppType(StrEnum):
 
 SUPPORTED_APP_TYPES: Final[tuple[AppMode, ...]] = tuple(AppMode(t.value) for t in SupportedAppType)
 
-AppListSortBy = Literal["last_modified", "recently_created", "earliest_created"]
 RecentAppMode = Literal[
     AppMode.COMPLETION,
     AppMode.WORKFLOW,
@@ -55,17 +48,22 @@ RECENT_APP_MODES: tuple[RecentAppMode, ...] = (
 class AppListBaseParams(BaseModel):
     page: int = Field(default=1, ge=1)
     limit: int = Field(default=20, ge=1, le=100)
-    mode: Literal["completion", "chat", "advanced-chat", "workflow", "agent-chat", "agent", "channel", "all"] = "all"
+    mode: AppListMode = "all"
     sort_by: AppListSortBy = "last_modified"
     name: str | None = None
     tag_ids: list[str] | None = None
     creator_ids: list[str] | None = None
     is_created_by_me: bool | None = None
+    published: bool | None = None
     accessible_app_ids: list[str] | None = None
-    include_own_apps: bool = False
+    # Credential resource bindings are a strict scope; None means no binding restriction.
+    resource_app_ids: list[str] | None = None
 
 
 class AppListParams(AppListBaseParams):
+    # Internal selection projection; Console HTTP list schemas do not expose these fields.
+    for_selection: bool = False
+    resource_ids: list[str] | None = None
     status: str | None = None
     openapi_visible: bool = False
     agent_is_published: bool | None = None
@@ -160,6 +158,8 @@ class AppRecord:
     author_name: str | None = None
     app_model_config: dict[str, Any] | None = None
     workflow: dict[str, Any] | None = None
+    workflow_type: str | None = None
+    workflow_kind: str | None = None
     site: dict[str, Any] | None = None
     tracing: str | None = None
     bound_agent_id: str | None = None

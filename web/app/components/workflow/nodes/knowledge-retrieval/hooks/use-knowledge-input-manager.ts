@@ -1,10 +1,9 @@
-import type { RefObject } from 'react'
 import type { KnowledgeRetrievalNodeType } from '../types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { produce } from 'immer'
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { RETRIEVE_TYPE } from '@/types/app'
-import { normalizeValueSelector } from '../../_base/components/variable/utils'
+import { normalizeValueSelector } from '../../_base/components/variable/node-used-vars'
 
 type Params = {
   inputs: KnowledgeRetrievalNodeType
@@ -27,37 +26,28 @@ const useKnowledgeInputManager = ({ inputs, doSetInputs }: Params) => {
     inputRef.current = inputs
   }, [inputs])
 
-  const setInputs = useCallback(
-    (nextInputs: KnowledgeRetrievalNodeType) => {
-      const normalizedInputs = normalizeInputs(nextInputs)
-      doSetInputs(normalizedInputs)
-      inputRef.current = normalizedInputs
-    },
-    [doSetInputs],
-  )
+  const setInputs = (nextInputs: KnowledgeRetrievalNodeType) => {
+    const normalizedInputs = normalizeInputs(nextInputs)
+    doSetInputs(normalizedInputs)
+    inputRef.current = normalizedInputs
+  }
 
-  const handleQueryVarChange = useCallback(
-    (newVar: ValueSelector | string) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        draft.query_variable_selector = normalizeValueSelector(newVar)
-      })
-      setInputs(nextInputs)
-    },
-    [setInputs],
-  )
+  const handleQueryVarChange = (newVar: ValueSelector | string) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      draft.query_variable_selector = normalizeValueSelector(newVar)
+    })
+    setInputs(nextInputs)
+  }
 
-  const handleQueryAttachmentChange = useCallback(
-    (newVar: ValueSelector | string) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        draft.query_attachment_selector = normalizeValueSelector(newVar)
-      })
-      setInputs(nextInputs)
-    },
-    [setInputs],
-  )
+  const handleQueryAttachmentChange = (newVar: ValueSelector | string) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      draft.query_attachment_selector = normalizeValueSelector(newVar)
+    })
+    setInputs(nextInputs)
+  }
 
   return {
-    inputRef: inputRef as RefObject<KnowledgeRetrievalNodeType>,
+    inputRef,
     setInputs,
     handleQueryVarChange,
     handleQueryAttachmentChange,

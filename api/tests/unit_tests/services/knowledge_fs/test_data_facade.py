@@ -1,0 +1,1015 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Never, override
+from unittest.mock import patch
+
+import pytest
+from pydantic import BaseModel, JsonValue
+from typing_extensions import TypedDict
+
+from services.knowledge_fs import data_facade as data_facade_module
+from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
+from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
+from services.knowledge_fs.product_dto import (
+    KnowledgeFSAdmittedQueryRequest,
+    KnowledgeFSCatQuery,
+    KnowledgeFSDiffQuery,
+    KnowledgeFSFindQuery,
+    KnowledgeFSGrepQuery,
+    KnowledgeFSListQuery,
+    KnowledgeFSProductRerankProfile,
+    KnowledgeFSProductRetrievalProfile,
+    KnowledgeFSProductScoreThreshold,
+    KnowledgeFSProfileModelSelection,
+    KnowledgeFSSettingsPayload,
+    KnowledgeFSSourceUpdatePayload,
+    KnowledgeFSStatQuery,
+    KnowledgeFSTechnicalSummary,
+    KnowledgeFSTreeQuery,
+)
+from services.knowledge_fs.product_remote import (
+    KnowledgeFSProductRequestRejectedError,
+    KnowledgeFSRemoteBinaryRequest,
+    KnowledgeFSRemoteJSONRequest,
+    KnowledgeFSRemoteMultipartRequest,
+    KnowledgeFSRemoteSSERequest,
+    KnowledgeFSRemoteSSEResponse,
+)
+from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
+from tests.helpers.unit.services.knowledge_fs_fakes import UnexpectedCapabilityIssuer
+from tests.helpers.unit.services.knowledge_fs_services_a_fakes import CallRecorder
+
+
+class _FacadeScope(TypedDict, closed=True):
+    tenant_id: str
+    account_id: str
+    control_space_id: str
+
+
+class FailingBroker(UnexpectedCapabilityIssuer):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    @override
+    def issue_interactive(self, **kwargs: object) -> Never:
+        _ = kwargs
+        self.calls += 1
+        raise AssertionError("manifest gaps must fail before capability issuance")
+
+
+class FailingRemote:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def batch_space_summaries(self, **kwargs: object) -> Never:
+        _ = kwargs
+        self.calls += 1
+        raise AssertionError("not used")
+
+    def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> Never:
+        _ = request
+        self.calls += 1
+        raise AssertionError("manifest gaps must fail before external I/O")
+
+    def execute_binary(self, request: KnowledgeFSRemoteBinaryRequest) -> Never:
+        _ = request
+        self.calls += 1
+        raise AssertionError("must not perform binary I/O")
+
+    def execute_multipart(self, request: KnowledgeFSRemoteMultipartRequest) -> Never:
+        _ = request
+        self.calls += 1
+        raise AssertionError("must not perform multipart I/O")
+
+    def execute_sse(self, request: KnowledgeFSRemoteSSERequest) -> Never:
+        _ = request
+        self.calls += 1
+        raise AssertionError("must not perform SSE I/O")
+
+
+class PassThroughPayload:
+    """Opaque payload for facade methods that forward their payload to the remote call untouched."""
+
+
+@dataclass
+class ValidatedResponse:
+    """Stand-in for a patched ``model_validate`` result; the facade only reads its query images."""
+
+    query_images: list[object] = field(default_factory=list)
+    data: list[object] = field(default_factory=list)
+
+
+class ServiceBroker(UnexpectedCapabilityIssuer):
+    def __init__(self) -> None:
+        self.service_calls: list[dict[str, object]] = []
+
+    @override
+    def issue_service(
+        self,
+        *,
+        profile: KnowledgeFSServiceApiProfile,
+        operation_id: str,
+        resource_id: str | None = None,
+        trace_id: str | None = None,
+    ) -> KnowledgeFSIssuedProductCapability:
+        self.service_calls.append(
+            {"profile": profile, "operation_id": operation_id, "resource_id": resource_id, "trace_id": trace_id}
+        )
+        return KnowledgeFSIssuedProductCapability(
+            token="service-capability",
+            expires_at=datetime(2030, 1, 1, tzinfo=UTC),
+            operation_id=operation_id,
+            knowledge_space_id="space-1",
+            knowledge_space_revision=9,
+            trace_id="trace-1",
+        )
+
+
+SERVICE_PROFILE = KnowledgeFSServiceApiProfile(
+    tenant_id="tenant-1",
+    control_space_id="control-1",
+    api_token_id="api-token-1",
+    principal_id="api-token-1",
+    knowledge_space_id="space-1",
+    knowledge_space_revision=9,
+    membership_epoch=1,
+    space_acl_epoch=1,
+    external_access_epoch=1,
+    content_policy_revision=1,
+)
+
+
+def _offline_facade() -> KnowledgeFSDataFacade:
+    """Facade whose broker and remote fail loudly; tests patch the delegation seam instead."""
+    return KnowledgeFSDataFacade(broker=UnexpectedCapabilityIssuer(), remote=FailingRemote())
+
+
+class RecordingBroker(UnexpectedCapabilityIssuer):
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    @override
+    def issue_interactive(self, **kwargs: object) -> KnowledgeFSIssuedProductCapability:
+        self.calls.append(kwargs)
+        operation_id = kwargs["operation_id"]
+        assert isinstance(operation_id, str)
+        return KnowledgeFSIssuedProductCapability(
+            token="capability-token",
+            expires_at=datetime(2030, 1, 1, tzinfo=UTC),
+            operation_id=operation_id,
+            knowledge_space_id="space-1",
+            knowledge_space_revision=9,
+            trace_id="trace-1",
+        )
+
+
+class RecordingRemote:
+    def __init__(self) -> None:
+        self.requests: list[KnowledgeFSRemoteJSONRequest] = []
+        self.sse_requests: list[KnowledgeFSRemoteSSERequest] = []
+
+    def batch_space_summaries(self, **kwargs: object) -> dict[str, KnowledgeFSTechnicalSummary]:
+        _ = kwargs
+        return {}
+
+    def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> dict[str, JsonValue]:
+        self.requests.append(request)
+        if request.operation_id in {"listKnowledgeFs", "findKnowledgeFs"}:
+            return {"items": [], "path": "/knowledge", "truncated": False}
+        if request.operation_id == "treeKnowledgeFs":
+            return {
+                "path": "/knowledge",
+                "root": {
+                    "kind": "directory",
+                    "metadata": {},
+                    "name": "knowledge",
+                    "path": "/knowledge",
+                },
+                "truncated": False,
+            }
+        if request.operation_id == "grepKnowledgeFs":
+            return {"matches": [], "path": "/knowledge", "truncated": False}
+        if request.operation_id == "diffKnowledgeFs":
+            return {
+                "mode": "line",
+                "newPath": "/knowledge/new.md",
+                "oldPath": "/knowledge/old.md",
+                "operations": [],
+                "stats": {"delete": 0, "equal": 0, "insert": 0},
+            }
+        if request.operation_id == "catKnowledgeFs":
+            return {
+                "contentType": "text/markdown",
+                "path": "/knowledge/readme.md",
+                "text": "hello",
+                "truncated": False,
+            }
+        if request.operation_id == "statKnowledgeFs":
+            return {
+                "metadata": {},
+                "path": "/knowledge/readme.md",
+                "resourceType": "document",
+                "targetId": "document-1",
+            }
+        if request.operation_id == "updateSettings":
+            return {
+                "activeProfileAvailable": False,
+                "activeProfileRevisions": {},
+                "capabilities": {
+                    "deep": False,
+                    "index": False,
+                    "ingest": True,
+                    "query": False,
+                    "research": False,
+                    "sourceSync": True,
+                },
+                "configurationState": "pending-validation",
+                "embedding": {
+                    "model": "embed-v1",
+                    "pluginId": "plugin-1",
+                    "provider": "provider-1",
+                },
+                "retrieval": None,
+                "issues": [{"code": "missing", "field": "reasoning", "retryable": False}],
+                "revision": 2,
+            }
+        if request.operation_id == "listSources":
+            return {
+                "items": [
+                    {
+                        "syncWorkflow": {
+                            "canceledAt": None,
+                            "checkpoint": "provider-read",
+                            "completedAt": None,
+                            "createdAt": "2030-01-01T00:00:00Z",
+                            "cursor": None,
+                            "executionAttempts": 1,
+                            "id": "workflow-1",
+                            "knowledgeSpaceId": "space-1",
+                            "kind": "sync",
+                            "lastErrorCode": None,
+                            "maxExecutionAttempts": 3,
+                            "progressCompleted": 2,
+                            "progressFailed": 0,
+                            "progressSkipped": 0,
+                            "progressTotal": 5,
+                            "sourceId": "source-1",
+                            "state": "syncing",
+                            "updatedAt": "2030-01-01T00:01:00Z",
+                        },
+                        "connectionId": None,
+                        "createdAt": "2030-01-01T00:00:00Z",
+                        "id": "source-1",
+                        "knowledgeSpaceId": "space-1",
+                        "lastSyncedAt": "2030-01-01T01:00:00Z",
+                        "metadata": {},
+                        "name": "Docs",
+                        "permissionScope": [],
+                        "status": "active",
+                        "syncPolicy": {
+                            "createdAt": "2030-01-01T00:00:00Z",
+                            "enabled": True,
+                            "expectedSourceVersion": 1,
+                            "id": "policy-1",
+                            "knowledgeSpaceId": "space-1",
+                            "mode": "interval",
+                            "revision": 1,
+                            "sourceId": "source-1",
+                            "updatedAt": "2030-01-01T00:00:00Z",
+                        },
+                        "type": "web",
+                        "updatedAt": "2030-01-01T00:00:00Z",
+                        "uri": "https://example.test/docs",
+                        "version": 1,
+                    }
+                ],
+                "nextCursor": None,
+            }
+        if request.operation_id == "updateSource":
+            return {
+                "connectionId": None,
+                "createdAt": "2030-01-01T00:00:00Z",
+                "id": "source-1",
+                "knowledgeSpaceId": "space-1",
+                "metadata": {},
+                "name": "Docs",
+                "permissionScope": [],
+                "status": "active",
+                "type": "web",
+                "updatedAt": "2030-01-01T00:00:00Z",
+                "uri": "https://example.test/docs",
+                "version": 2,
+            }
+        raise AssertionError(f"unexpected JSON operation: {request.operation_id}")
+
+    def execute_binary(self, request: KnowledgeFSRemoteBinaryRequest) -> Never:
+        raise AssertionError(f"unexpected binary operation: {request.operation_id}")
+
+    def execute_multipart(self, request: KnowledgeFSRemoteMultipartRequest) -> Never:
+        raise AssertionError(f"unexpected multipart operation: {request.operation_id}")
+
+    def execute_sse(self, request: KnowledgeFSRemoteSSERequest) -> KnowledgeFSRemoteSSEResponse:
+        self.sse_requests.append(request)
+        return KnowledgeFSRemoteSSEResponse(
+            status_code=200,
+            headers=(("content-type", "text/event-stream"),),
+            chunks=iter((b"data: ok\n\n",)),
+            close=lambda: None,
+        )
+
+
+class ActiveSettingsRemote(RecordingRemote):
+    def __init__(
+        self,
+        *,
+        active_profile_available: bool = True,
+        configuration_state: str = "active",
+        rerank_enabled: bool = True,
+    ) -> None:
+        super().__init__()
+        self.active_profile_available = active_profile_available
+        self.active_profile_revisions: dict[str, JsonValue] = (
+            {"embedding": 3, "retrieval": 4} if active_profile_available else {}
+        )
+        self.configuration_state = configuration_state
+        self.rerank_enabled = rerank_enabled
+
+    @override
+    def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> dict[str, JsonValue]:
+        if request.operation_id == "getSettings":
+            self.requests.append(request)
+            return {
+                "activeProfileAvailable": self.active_profile_available,
+                "activeProfileRevisions": self.active_profile_revisions,
+                "capabilities": {
+                    "deep": self.active_profile_available,
+                    "index": self.active_profile_available,
+                    "ingest": self.active_profile_available or self.configuration_state == "pending-validation",
+                    "query": self.active_profile_available,
+                    "research": self.active_profile_available,
+                    "sourceSync": self.active_profile_available or self.configuration_state == "pending-validation",
+                },
+                "configurationState": self.configuration_state,
+                "embedding": {
+                    "model": "embed-v1",
+                    "pluginId": "plugin-1",
+                    "provider": "provider-1",
+                    **({"revision": 3} if self.configuration_state == "active" else {}),
+                },
+                "retrieval": {
+                    "defaultMode": "fast",
+                    "reasoningModel": {
+                        "model": "reason-v1",
+                        "pluginId": "plugin-1",
+                        "provider": "provider-1",
+                    },
+                    "rerank": {
+                        "enabled": self.rerank_enabled,
+                        "model": (
+                            {
+                                "model": "rerank-v1",
+                                "pluginId": "plugin-1",
+                                "provider": "provider-1",
+                            }
+                            if self.rerank_enabled
+                            else None
+                        ),
+                    },
+                    **({"revision": 4} if self.configuration_state == "active" else {}),
+                    "scoreThreshold": {
+                        "enabled": False,
+                        "stage": "rerank" if self.rerank_enabled else "mode-final",
+                        "value": 0.5,
+                    },
+                    "topK": 3,
+                },
+                "issues": [],
+                "revision": 9,
+            }
+        if request.operation_id in {"updateEmbeddingProfile", "updateRetrievalProfile"}:
+            self.requests.append(request)
+            return {
+                "changedKind": "embedding" if request.operation_id == "updateEmbeddingProfile" else "retrieval",
+                "checkpoint": "queued",
+                "createdAt": "2026-07-28T00:00:00Z",
+                "id": "migration-1",
+                "knowledgeSpaceId": "space-1",
+                "rebuildScope": "full-vector-space",
+                "runState": "queued",
+                "updatedAt": "2026-07-28T00:00:00Z",
+            }
+        return super().execute_json(request)
+
+
+# spec: knowledge-retrieval/pass-filters-through-admission-and-streaming
+def test_service_query_stream_passes_validated_filters_as_wire_values() -> None:
+    remote = RecordingRemote()
+    facade = KnowledgeFSDataFacade(broker=FailingBroker(), remote=remote)
+    admitted = KnowledgeFSAdmittedQueryRequest.model_validate(
+        {"knowledgeSpaceId": "space-1", "query": "policy", "filters": {"source_ids": [" support "], "tags": ["faq"]}}
+    )
+
+    stream = facade.stream_query(capability_token="token", trace_id="trace-1", payload=admitted)
+    stream.close()
+    assert [request.payload for request in remote.sse_requests] == [
+        {
+            "activeDocumentIds": [],
+            "activeEntityIds": [],
+            "knowledgeSpaceId": "space-1",
+            "query": "policy",
+            "filters": {"sourceIds": ["support"], "tags": ["faq"]},
+        }
+    ]
+
+
+def test_knowledge_fs_commands_use_independent_manifest_operations_and_query_contracts() -> None:
+    remote = RecordingRemote()
+    broker = RecordingBroker()
+    facade = KnowledgeFSDataFacade(broker=broker, remote=remote)  # type: ignore[arg-type]
+    common: _FacadeScope = {
+        "tenant_id": "tenant-1",
+        "account_id": "account-1",
+        "control_space_id": "control-1",
+    }
+
+    facade.list_knowledge_fs(
+        **common,
+        query=KnowledgeFSListQuery(
+            path="/knowledge",
+            limit=25,
+            cursor="cursor-1",
+            consistency_class="path-consistent",
+        ),
+    )
+    facade.tree_knowledge_fs(
+        **common,
+        query=KnowledgeFSTreeQuery(path="/knowledge", limit=20, depth=3),
+    )
+    facade.grep_knowledge_fs(
+        **common,
+        query=KnowledgeFSGrepQuery(path="/knowledge", query="TODO", limit=10, timeout_ms=500),
+    )
+    facade.find_knowledge_fs(
+        **common,
+        query=KnowledgeFSFindQuery(
+            path="/knowledge",
+            limit=15,
+            name_contains="readme",
+            resource_type="document",
+        ),
+    )
+    facade.diff_knowledge_fs(
+        **common,
+        query=KnowledgeFSDiffQuery(
+            old_path="/knowledge/old.md",
+            new_path="/knowledge/new.md",
+            mode="line",
+            semantic=True,
+        ),
+    )
+    cat = facade.cat_knowledge_fs(
+        **common,
+        query=KnowledgeFSCatQuery(path="/knowledge/readme.md"),
+    )
+    facade.stat_knowledge_fs(
+        **common,
+        query=KnowledgeFSStatQuery(path="/knowledge/readme.md"),
+    )
+
+    assert [call["operation_id"] for call in broker.calls] == [
+        "listKnowledgeFs",
+        "treeKnowledgeFs",
+        "grepKnowledgeFs",
+        "findKnowledgeFs",
+        "diffKnowledgeFs",
+        "catKnowledgeFs",
+        "statKnowledgeFs",
+    ]
+    assert [request.operation_id for request in remote.requests] == [
+        "listKnowledgeFs",
+        "treeKnowledgeFs",
+        "grepKnowledgeFs",
+        "findKnowledgeFs",
+        "diffKnowledgeFs",
+        "catKnowledgeFs",
+        "statKnowledgeFs",
+    ]
+    assert remote.requests[0].query == (
+        ("path", "/knowledge"),
+        ("limit", "25"),
+        ("cursor", "cursor-1"),
+        ("consistencyClass", "path-consistent"),
+    )
+    assert ("q", "TODO") in remote.requests[2].query
+    assert ("nameContains", "readme") in remote.requests[3].query
+    assert ("semantic", "true") in remote.requests[4].query
+    assert all(request.method == "GET" and request.payload is None for request in remote.requests)
+    assert cat.text == "hello"
+
+
+def test_list_sources_reads_a_source_with_its_sync_state() -> None:
+    facade = KnowledgeFSDataFacade(  # type: ignore[arg-type]
+        broker=RecordingBroker(),
+        remote=RecordingRemote(),
+    )
+
+    result = facade.list_sources(
+        tenant_id="tenant-1",
+        account_id="account-1",
+        control_space_id="control-1",
+    )
+
+    assert len(result.data) == 1
+
+
+def test_active_settings_revision_conflict_is_actionable_without_remote_mutation() -> None:
+    remote = ActiveSettingsRemote()
+    facade = KnowledgeFSDataFacade(broker=ServiceBroker(), remote=remote)  # type: ignore[arg-type]
+    with pytest.raises(KnowledgeFSProductRequestRejectedError) as error:
+        facade.update_service_settings(
+            profile=SERVICE_PROFILE,
+            payload=KnowledgeFSSettingsPayload(
+                expected_revision=8,
+                embedding=KnowledgeFSProfileModelSelection(
+                    model="embed-v2", plugin_id="plugin-2", provider="provider-2"
+                ),
+            ),
+        )
+    assert error.value.status_code == 409
+    assert error.value.failure is not None
+    assert error.value.failure.code == "KNOWLEDGE_SPACE_SETTINGS_REVISION_CONFLICT"
+    assert "Reload" in error.value.failure.message
+    assert [request.operation_id for request in remote.requests] == ["getSettings"]
+
+
+def test_active_settings_use_durable_profile_migration_routes() -> None:
+    embedding_remote = ActiveSettingsRemote()
+    embedding_facade = KnowledgeFSDataFacade(
+        broker=ServiceBroker(),
+        remote=embedding_remote,
+    )  # type: ignore[arg-type]
+
+    embedding_result = embedding_facade.update_service_settings(
+        profile=SERVICE_PROFILE,
+        payload=KnowledgeFSSettingsPayload(
+            embedding=KnowledgeFSProfileModelSelection(
+                model="embed-v2",
+                plugin_id="plugin-2",
+                provider="provider-2",
+            ),
+            expected_revision=9,
+        ),
+    )
+
+    assert embedding_result.settings.configuration_state == "active"
+    assert embedding_result.migration is not None
+    assert embedding_result.migration.run_state == "queued"
+    assert [request.operation_id for request in embedding_remote.requests] == [
+        "getSettings",
+        "updateEmbeddingProfile",
+    ]
+    assert embedding_remote.requests[1].path == "/knowledge-spaces/space-1/embedding-profile"
+    assert embedding_remote.requests[1].payload == {
+        "model": "embed-v2",
+        "pluginId": "plugin-2",
+        "provider": "provider-2",
+    }
+
+    retrieval_remote = ActiveSettingsRemote()
+    retrieval_facade = KnowledgeFSDataFacade(
+        broker=ServiceBroker(),
+        remote=retrieval_remote,
+    )  # type: ignore[arg-type]
+    retrieval_profile = KnowledgeFSProductRetrievalProfile(
+        default_mode="research",
+        reasoning_model=KnowledgeFSProfileModelSelection(
+            model="reason-v2",
+            plugin_id="plugin-2",
+            provider="provider-2",
+        ),
+        rerank=KnowledgeFSProductRerankProfile(
+            enabled=True,
+            model=KnowledgeFSProfileModelSelection(
+                model="rerank-v2",
+                plugin_id="plugin-2",
+                provider="provider-2",
+            ),
+        ),
+        score_threshold=KnowledgeFSProductScoreThreshold(
+            enabled=True,
+            stage="mode-final",
+            value=0.6,
+        ),
+        top_k=6,
+    )
+
+    retrieval_facade.update_service_settings(
+        profile=SERVICE_PROFILE,
+        payload=KnowledgeFSSettingsPayload(
+            expected_revision=9,
+            retrieval=retrieval_profile,
+        ),
+    )
+
+    assert [request.operation_id for request in retrieval_remote.requests] == [
+        "getSettings",
+        "updateRetrievalProfile",
+    ]
+    assert retrieval_remote.requests[1].path == "/knowledge-spaces/space-1/retrieval-profile"
+    assert retrieval_remote.requests[1].payload == {
+        "expectedRevision": 4,
+        "profile": {
+            "defaultMode": "research",
+            "reasoningModel": {
+                "model": "reason-v2",
+                "pluginId": "plugin-2",
+                "provider": "provider-2",
+            },
+            "rerank": {
+                "enabled": True,
+                "model": {
+                    "model": "rerank-v2",
+                    "pluginId": "plugin-2",
+                    "provider": "provider-2",
+                },
+            },
+            "scoreThreshold": {
+                "enabled": True,
+                "stage": "mode-final",
+                "value": 0.6,
+            },
+            "topK": 6,
+        },
+    }
+
+
+def test_active_settings_accept_direct_unpublished_profile_activation() -> None:
+    class DirectActivationRemote(ActiveSettingsRemote):
+        @override
+        def execute_json(self, request: KnowledgeFSRemoteJSONRequest) -> dict[str, JsonValue]:
+            if request.operation_id == "updateRetrievalProfile":
+                self.requests.append(request)
+                return {
+                    "defaultMode": "fast",
+                    "reasoningModel": {
+                        "model": "reason-v1",
+                        "pluginId": "plugin-1",
+                        "provider": "provider-1",
+                    },
+                    "rerank": {
+                        "enabled": True,
+                        "model": {
+                            "model": "rerank-v1",
+                            "pluginId": "plugin-1",
+                            "provider": "provider-1",
+                        },
+                    },
+                    "revision": 5,
+                    "scoreThreshold": {"enabled": True, "stage": "rerank", "value": 0.51},
+                    "topK": 3,
+                }
+            return super().execute_json(request)
+
+    remote = DirectActivationRemote()
+    facade = KnowledgeFSDataFacade(
+        broker=ServiceBroker(),
+        remote=remote,
+    )  # type: ignore[arg-type]
+
+    result = facade.update_service_settings(
+        profile=SERVICE_PROFILE,
+        payload=KnowledgeFSSettingsPayload(
+            expected_revision=9,
+            retrieval=KnowledgeFSProductRetrievalProfile(
+                default_mode="fast",
+                reasoning_model=KnowledgeFSProfileModelSelection(
+                    model="reason-v1",
+                    plugin_id="plugin-1",
+                    provider="provider-1",
+                ),
+                rerank=KnowledgeFSProductRerankProfile(
+                    enabled=True,
+                    model=KnowledgeFSProfileModelSelection(
+                        model="rerank-v1",
+                        plugin_id="plugin-1",
+                        provider="provider-1",
+                    ),
+                ),
+                score_threshold=KnowledgeFSProductScoreThreshold(
+                    enabled=True,
+                    stage="rerank",
+                    value=0.51,
+                ),
+                top_k=3,
+            ),
+        ),
+    )
+
+    assert result.migration is None
+    assert [request.operation_id for request in remote.requests] == [
+        "getSettings",
+        "updateRetrievalProfile",
+        "getSettings",
+    ]
+
+
+def test_setup_required_settings_without_active_profile_use_product_settings_route() -> None:
+    remote = ActiveSettingsRemote(
+        active_profile_available=False,
+        configuration_state="setup-required",
+        rerank_enabled=False,
+    )
+    facade = KnowledgeFSDataFacade(
+        broker=ServiceBroker(),
+        remote=remote,
+    )  # type: ignore[arg-type]
+
+    result = facade.update_service_settings(
+        profile=SERVICE_PROFILE,
+        payload=KnowledgeFSSettingsPayload(
+            expected_revision=9,
+            retrieval=KnowledgeFSProductRetrievalProfile(
+                default_mode="fast",
+                reasoning_model=KnowledgeFSProfileModelSelection(
+                    model="reason-v1",
+                    plugin_id="plugin-1",
+                    provider="provider-1",
+                ),
+                rerank=KnowledgeFSProductRerankProfile(
+                    enabled=True,
+                    model=KnowledgeFSProfileModelSelection(
+                        model="rerank-v1",
+                        plugin_id="plugin-1",
+                        provider="provider-1",
+                    ),
+                ),
+                score_threshold=KnowledgeFSProductScoreThreshold(
+                    enabled=False,
+                    stage="rerank",
+                    value=0.5,
+                ),
+                top_k=3,
+            ),
+        ),
+    )
+
+    assert result.settings.configuration_state == "pending-validation"
+    assert result.migration is None
+    assert [request.operation_id for request in remote.requests] == [
+        "getSettings",
+        "updateSettings",
+    ]
+    assert remote.requests[1].payload == {
+        "expectedRevision": 9,
+        "retrieval": {
+            "defaultMode": "fast",
+            "reasoningModel": {
+                "model": "reason-v1",
+                "pluginId": "plugin-1",
+                "provider": "provider-1",
+            },
+            "rerank": {
+                "enabled": True,
+                "model": {
+                    "model": "rerank-v1",
+                    "pluginId": "plugin-1",
+                    "provider": "provider-1",
+                },
+            },
+            "scoreThreshold": {"enabled": False, "stage": "rerank", "value": 0.5},
+            "topK": 3,
+        },
+    }
+
+
+def test_active_settings_reject_concurrent_profile_migrations() -> None:
+    remote = ActiveSettingsRemote()
+    facade = KnowledgeFSDataFacade(
+        broker=ServiceBroker(),
+        remote=remote,
+    )  # type: ignore[arg-type]
+
+    with pytest.raises(KnowledgeFSProductRequestRejectedError) as error:
+        facade.update_service_settings(
+            profile=SERVICE_PROFILE,
+            payload=KnowledgeFSSettingsPayload(
+                embedding=KnowledgeFSProfileModelSelection(
+                    model="embed-v2",
+                    plugin_id="plugin-2",
+                    provider="provider-2",
+                ),
+                expected_revision=9,
+                retrieval=KnowledgeFSProductRetrievalProfile(
+                    default_mode="fast",
+                    reasoning_model=KnowledgeFSProfileModelSelection(
+                        model="reason-v2",
+                        plugin_id="plugin-2",
+                        provider="provider-2",
+                    ),
+                    rerank=KnowledgeFSProductRerankProfile(
+                        enabled=True,
+                        model=KnowledgeFSProfileModelSelection(
+                            model="rerank-v2",
+                            plugin_id="plugin-2",
+                            provider="provider-2",
+                        ),
+                    ),
+                    score_threshold=KnowledgeFSProductScoreThreshold(
+                        enabled=False,
+                        stage="rerank",
+                        value=0.5,
+                    ),
+                    top_k=3,
+                ),
+            ),
+        )
+
+    assert error.value.status_code == 422
+    assert [request.operation_id for request in remote.requests] == ["getSettings"]
+
+
+def test_settings_dto_rejects_fast_threshold_without_rerank() -> None:
+    with pytest.raises(ValueError, match="requires rerank"):
+        KnowledgeFSProductRetrievalProfile(
+            default_mode="fast",
+            reasoning_model=KnowledgeFSProfileModelSelection(
+                model="reason-v1",
+                plugin_id="plugin-1",
+                provider="provider-1",
+            ),
+            rerank=KnowledgeFSProductRerankProfile(enabled=False),
+            score_threshold=KnowledgeFSProductScoreThreshold(
+                enabled=True,
+                stage="mode-final",
+                value=0.5,
+            ),
+            top_k=3,
+        )
+
+
+def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() -> None:
+    remote = RecordingRemote()
+    broker = RecordingBroker()
+    facade = KnowledgeFSDataFacade(broker=broker, remote=remote)  # type: ignore[arg-type]
+
+    source = facade.update_source(
+        tenant_id="tenant-1",
+        account_id="account-1",
+        control_space_id="control-1",
+        source_id="source-1",
+        payload=KnowledgeFSSourceUpdatePayload(
+            name="Docs",
+            providerParameters={"limit": 50, "url": "https://docs.example.com"},
+            uri="https://docs.example.com",
+        ),
+    )
+
+    assert source.version == 2
+    assert remote.requests[-1].payload == {
+        "name": "Docs",
+        "providerParameters": {"limit": 50, "url": "https://docs.example.com"},
+        "uri": "https://docs.example.com",
+    }
+    assert remote.requests[-1].path == "/knowledge-spaces/space-1/sources/source-1"
+    assert broker.calls[-1]["resource_id"] == "source-1"
+
+
+@pytest.mark.parametrize(
+    (
+        "method_name",
+        "response_name",
+        "operation_id",
+        "specific_kwargs",
+        "child_resource_id",
+    ),
+    [
+        (
+            KnowledgeFSDataFacade.get_source,
+            data_facade_module.KnowledgeFSSourceResponse,
+            "getSource",
+            {"source_id": "source-1"},
+            "source-1",
+        ),
+        (
+            KnowledgeFSDataFacade.list_source_providers,
+            data_facade_module.KnowledgeFSSourceProviderListResponse,
+            "listSourceProviders",
+            {},
+            None,
+        ),
+        (
+            KnowledgeFSDataFacade.create_source_connection,
+            data_facade_module.KnowledgeFSSourceConnectionResponse,
+            "createSourceConnection",
+            {"payload": PassThroughPayload()},
+            None,
+        ),
+        (
+            KnowledgeFSDataFacade.list_source_connections,
+            data_facade_module.KnowledgeFSSourceConnectionListResponse,
+            "listSourceConnections",
+            {"cursor": "cursor-1", "limit": 25},
+            None,
+        ),
+        (
+            KnowledgeFSDataFacade.import_source_workflow,
+            data_facade_module.KnowledgeFSSourceWorkflowResponse,
+            "importSourceWorkflow",
+            {
+                "source_id": "source-1",
+                "payload": PassThroughPayload(),
+                "idempotency_key": "import-source-once",
+            },
+            "source-1",
+        ),
+        (
+            KnowledgeFSDataFacade.get_source_sync_policy,
+            data_facade_module.KnowledgeFSSourceSyncPolicyResponse,
+            "getSourceSyncPolicy",
+            {"source_id": "source-1"},
+            "source-1",
+        ),
+        (
+            KnowledgeFSDataFacade.update_source_sync_policy,
+            data_facade_module.KnowledgeFSSourceSyncPolicyResponse,
+            "updateSourceSyncPolicy",
+            {"source_id": "source-1", "payload": PassThroughPayload()},
+            "source-1",
+        ),
+        (
+            KnowledgeFSDataFacade.get_source_workflow,
+            data_facade_module.KnowledgeFSSourceWorkflowResponse,
+            "getSourceWorkflow",
+            {"run_id": "run-1"},
+            "run-1",
+        ),
+    ],
+)
+def test_facade_public_methods_preserve_the_registered_operation_and_child_binding(
+    method_name: Callable[..., object],
+    response_name: type[BaseModel],
+    operation_id: str,
+    specific_kwargs: dict[str, object],
+    child_resource_id: str | None,
+) -> None:
+    facade = _offline_facade()
+    interactive = CallRecorder(result={})
+    interactive_child = CallRecorder(result={})
+    response_type = response_name
+    expected_response = ValidatedResponse()
+    common_kwargs = {
+        "tenant_id": "tenant-1",
+        "account_id": "account-1",
+        "control_space_id": "control-1",
+    }
+
+    with (
+        patch.object(facade, "_interactive", interactive),
+        patch.object(facade, "_interactive_child", interactive_child),
+        patch.object(response_type, "model_validate", return_value=expected_response) as validate,
+    ):
+        result = method_name(facade, **common_kwargs, **specific_kwargs)
+
+    assert result is expected_response
+    validate.assert_called_once_with({})
+    delegated = interactive_child if child_resource_id is not None else interactive
+    idle = interactive if child_resource_id is not None else interactive_child
+    assert len(delegated.calls) == 1
+    assert idle.calls == []
+    delegated_kwargs = delegated.last.kwargs
+    assert delegated_kwargs["operation_id"] == operation_id
+    if "payload" in specific_kwargs:
+        assert delegated_kwargs["payload"] is specific_kwargs["payload"]
+    if child_resource_id is not None:
+        assert delegated_kwargs["resource_id"] == child_resource_id
+    if operation_id == "importSourceWorkflow":
+        assert delegated_kwargs["path_parameters"] == (("sourceId", "source-1"),)
+        assert delegated_kwargs["headers"] == (("Idempotency-Key", "import-source-once"),)
+
+
+def test_service_settings_migration_preserves_service_identity_on_every_operation() -> None:
+    profile = SERVICE_PROFILE
+    remote = ActiveSettingsRemote()
+    broker = ServiceBroker()
+    facade = KnowledgeFSDataFacade(broker=broker, remote=remote)
+    result = facade.update_service_settings(
+        profile=profile,
+        payload=KnowledgeFSSettingsPayload(
+            expected_revision=9,
+            embedding=KnowledgeFSProfileModelSelection(model="embed-v2", plugin_id="plugin-2", provider="provider-2"),
+        ),
+    )
+    assert result.migration is not None
+    assert result.migration.run_state == "queued"
+    assert [call["operation_id"] for call in broker.service_calls] == [
+        "getSettings",
+        "updateEmbeddingProfile",
+    ]
+    assert all(call["profile"] is profile for call in broker.service_calls)
+    assert [request.path for request in remote.requests] == [
+        "/knowledge-spaces/space-1/product-settings",
+        "/knowledge-spaces/space-1/embedding-profile",
+    ]

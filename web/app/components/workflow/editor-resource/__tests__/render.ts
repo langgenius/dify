@@ -1,17 +1,18 @@
 import type { RenderHookOptions, RenderOptions } from '@testing-library/react'
 import type { ReactElement, ReactNode } from 'react'
-import type { EditorResource } from '../resource'
+import type { TestEditorResource } from './fixture-resource'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { useQueryClient } from '@tanstack/react-query'
 import { createElement } from 'react'
-import { consoleQuery } from '@/service/console'
+import { consoleQueryKey } from '@/test/console/operation-hooks'
 import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { render, renderHook } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { EditorResourceScope } from '../provider'
+import { editorResourceForTest } from './fixture-resource'
 
-type ResourceOption = { resource?: EditorResource }
+type ResourceOption = { resource?: TestEditorResource }
 
 function createWrapper({
   resource = { kind: 'app', appId: 'app-1', mode: 'workflow' },
@@ -24,18 +25,18 @@ function createWrapper({
     if (
       resource.kind === 'app' &&
       !client.getQueryData(
-        consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: resource.appId } } }),
+        consoleQueryKey('apps.byAppId.get', { params: { app_id: resource.appId } }),
       )
     )
       seedAppDetail(client, createAppDetailFixture({ id: resource.appId, mode: resource.mode }))
     return createElement(
       QueryClientTestProvider,
       { queryClient: client },
-      createElement(EditorResourceScope, { resource, children }),
+      createElement(EditorResourceScope, { resource: editorResourceForTest(resource) }, children),
     )
   }
   function EditorWrapper({ children }: { children: ReactNode }) {
-    const content = createElement(ResourceFixture, { children })
+    const content = createElement(ResourceFixture, undefined, children)
     return createElement(
       ConsoleWrapper,
       undefined,
