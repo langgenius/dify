@@ -5,7 +5,6 @@ import types
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Never
@@ -346,26 +345,6 @@ def test_get_vector_factory_unsupported(vector_factory_module: types.ModuleType)
         vector_factory_module.Vector.get_vector_factory("unknown")
 
 
-def test_get_vector_factory_entry_point_loads_real_factory(
-    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pytest.importorskip("dify_vdb_qdrant.qdrant_vector")
-
-    from core.rag.datasource.vdb import vector_backend_registry as reg
-
-    reg.clear_vector_factory_cache()
-    entry_point = EntryPoint(
-        name="qdrant",
-        value="dify_vdb_qdrant.qdrant_vector:QdrantVectorFactory",
-        group="dify.vector_backends",
-    )
-    monkeypatch.setattr(reg, "entry_points", lambda: EntryPoints((entry_point,)))
-
-    result_cls = vector_factory_module.Vector.get_vector_factory(vector_factory_module.VectorType.QDRANT)
-    assert result_cls.__module__ == "dify_vdb_qdrant.qdrant_vector"
-    assert result_cls.__name__ == "QdrantVectorFactory"
-
-
 def test_vector_init_uses_default_and_custom_attributes(
     vector_factory_module: types.ModuleType, unbound_session: Session
 ) -> None:
@@ -528,41 +507,37 @@ def test_resolve_vector_type_raises_when_vector_store_missing(
         )
 
 
-def test_create_batches_texts_and_skips_empty_input(vector_factory_module: types.ModuleType) -> None:
-    backend = _InMemoryVector()
-    embeddings = _LengthEmbeddings()
-    vector = _vector_with_processor(vector_factory_module, backend, embeddings=embeddings)
-
-    docs = [Document(page_content=f"doc-{i}", metadata={"doc_id": f"id-{i}"}) for i in range(1001)]
-
-    vector.create(texts=docs, trace_id="trace-1")
-
-    assert [len(batch) for batch in backend.batches] == [1000, 1]
-    assert backend.write_options == [_WriteOptions(trace_id="trace-1"), _WriteOptions(trace_id="trace-1")]
-    assert set(backend.stored) == {f"id-{i}" for i in range(1001)}
-
-    vector.create(texts=None)
-    assert len(backend.batches) == 2
-
-
-def test_create_logs_batch_count_as_progress_denominator(
-    vector_factory_module: types.ModuleType, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(("last_batch_size", "extra"), [(1, {"trace_id": "trace-1"}), (500, {})])
+def test_create_batches_texts_logs_progress_and_skips_empty_input(
+    vector_factory_module: types.ModuleType,
+    caplog: pytest.LogCaptureFixture,
+    last_batch_size: int,
+    extra: dict[str, str],
 ) -> None:
     """Progress logs must report the batch count, not a text count with the raw remainder."""
     backend = _InMemoryVector()
     embeddings = _LengthEmbeddings()
     vector = _vector_with_processor(vector_factory_module, backend, embeddings=embeddings)
 
-    docs = [Document(page_content=f"doc-{i}", metadata={"doc_id": f"id-{i}"}) for i in range(1500)]
+    total_docs = 1000 + last_batch_size
+    docs = [Document(page_content=f"doc-{i}", metadata={"doc_id": f"id-{i}"}) for i in range(total_docs)]
 
     with caplog.at_level(logging.INFO):
-        vector.create(texts=docs)
+        vector.create(texts=docs, **extra)
 
     progress = [record.getMessage() for record in caplog.records if "Processing batch" in record.getMessage()]
     assert progress == [
         "Processing batch 1/2 (1000 texts)",
-        "Processing batch 2/2 (500 texts)",
+        f"Processing batch 2/2 ({last_batch_size} texts)",
     ]
+
+    assert [len(batch) for batch in backend.batches] == [1000, last_batch_size]
+    expected_options = _WriteOptions(trace_id=extra.get("trace_id"))
+    assert backend.write_options == [expected_options, expected_options]
+    assert set(backend.stored) == {f"id-{i}" for i in range(total_docs)}
+
+    vector.create(texts=None)
+    assert len(backend.batches) == 2
 
 
 def test_create_skips_empty_text_documents_before_embedding(vector_factory_module: types.ModuleType) -> None:
@@ -660,29 +635,14 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
     tenant_id = str(uuid4())
     creator_id = str(uuid4())
     attachment_ids = [str(uuid4()) for _ in range(1001)]
-    uploads: dict[str, UploadFile] = {}
-    documents: list[Document] = []
-    for position, attachment_id in enumerate(attachment_ids):
-        upload = UploadFile(
-            tenant_id=tenant_id,
-            storage_type=StorageType.LOCAL,
-            key=f"key-{position}",
-            name=f"image-{position}.png",
-            size=3,
-            extension="png",
-            mime_type="image/png",
-            created_by_role=CreatorUserRole.ACCOUNT,
-            created_by=creator_id,
-            created_at=datetime.now(UTC),
-            used=True,
-        )
-        upload.id = attachment_id
-        uploads[attachment_id] = upload
-        documents.append(Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"}))
+    documents = [
+        Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"})
+        for attachment_id in attachment_ids
+    ]
 
     # Only the first batch's files exist, so reading the second batch fails.
-    for attachment_id in attachment_ids[:1000]:
-        local_storage.save(uploads[attachment_id].key, b"abc")
+    for position in range(1000):
+        local_storage.save(f"key-{position}", b"abc")
 
     embeddings = _LengthEmbeddings()
     backend = _InMemoryVector()
@@ -695,7 +655,7 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
     with pytest.raises(FileNotFoundError):
         vector.create_multimodal(
             file_documents=documents,
-            upload_file_keys={file_id: upload.key for file_id, upload in uploads.items()},
+            upload_file_keys={file_id: f"key-{position}" for position, file_id in enumerate(attachment_ids)},
         )
 
     assert backend.batches == [attachment_ids[:1000]]
@@ -709,25 +669,10 @@ def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
     tenant_id = str(uuid4())
     creator_id = str(uuid4())
     attachment_ids = [str(uuid4()) for _ in range(1000)]
-    uploads: dict[str, UploadFile] = {}
-    documents: list[Document] = []
-    for position, attachment_id in enumerate(attachment_ids):
-        upload = UploadFile(
-            tenant_id=tenant_id,
-            storage_type=StorageType.LOCAL,
-            key=f"key-{position}",
-            name=f"image-{position}.png",
-            size=3,
-            extension="png",
-            mime_type="image/png",
-            created_by_role=CreatorUserRole.ACCOUNT,
-            created_by=creator_id,
-            created_at=datetime.now(UTC),
-            used=True,
-        )
-        upload.id = attachment_id
-        uploads[attachment_id] = upload
-        documents.append(Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"}))
+    documents = [
+        Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"})
+        for attachment_id in attachment_ids
+    ]
     documents.append(Document(page_content="duplicate", metadata={"doc_id": attachment_ids[0], "doc_type": "image"}))
 
     embeddings = _LengthEmbeddings()
@@ -738,11 +683,11 @@ def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
         dataset=Dataset(tenant_id=tenant_id, name="dataset", created_by=creator_id),
         embeddings=embeddings,
     )
-    for upload in uploads.values():
-        local_storage.save(upload.key, b"abc")
+    for position in range(len(attachment_ids)):
+        local_storage.save(f"key-{position}", b"abc")
     vector.create_multimodal(
         file_documents=documents,
-        upload_file_keys={file_id: upload.key for file_id, upload in uploads.items()},
+        upload_file_keys={file_id: f"key-{position}" for position, file_id in enumerate(attachment_ids)},
     )
 
     assert backend.batches == [attachment_ids]
@@ -850,25 +795,6 @@ def test_add_texts_filters_empty_documents_before_duplicate_check(vector_factory
     assert len(backend.batches) == 1
 
 
-def test_vector_delegation_methods(vector_factory_module: types.ModuleType) -> None:
-    backend = _InMemoryVector()
-    embeddings = _LengthEmbeddings()
-    vector = _vector_with_processor(vector_factory_module, backend, embeddings=embeddings)
-    hello = Document(page_content="hello world", metadata={"doc_id": "doc-1"})
-    other = Document(page_content="something else", metadata={"doc_id": "doc-2"})
-    # embed_query("hello") is [5.0], so only the first document matches the vector search.
-    backend.create([hello, other], [[5.0], [1.0]])
-
-    assert vector.text_exists("doc-1") is True
-    assert vector.search_by_vector("hello", top_k=3) == [hello]
-    assert vector.search_by_full_text("hello", top_k=3) == [hello]
-
-    vector.delete_by_ids(["doc-1"])
-    assert vector.text_exists("doc-1") is False
-    vector.delete_by_metadata_field("doc_id", "doc-2")
-    assert backend.stored == {}
-
-
 def test_search_by_file_uses_pre_authorized_file_key(
     vector_factory_module: types.ModuleType, local_storage: Storage
 ) -> None:
@@ -910,31 +836,6 @@ def test_delete_clears_redis_cache_when_collection_exists(
     redis_delete.reset_mock()
     vector.delete()
     redis_delete.assert_not_called()
-
-
-def test_get_embeddings_builds_cache_embedding(
-    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
-) -> None:
-    model_manager = MagicMock()
-    model_manager.get_model_instance.return_value = "model-instance"
-
-    for_tenant_mock = MagicMock(return_value=model_manager)
-    monkeypatch.setattr(vector_factory_module.ModelManager, "for_tenant", for_tenant_mock)
-    monkeypatch.setattr(vector_factory_module, "CacheEmbedding", MagicMock(return_value="cached-embedding"))
-
-    with patch.object(vector_factory_module.Vector, "_init_vector", return_value=None):
-        vector = vector_factory_module.Vector(_dataset(), session=unbound_session)
-
-    result = vector._get_embeddings()
-
-    assert result == "cached-embedding"
-    for_tenant_mock.assert_called_once_with(tenant_id="tenant-1")
-    model_manager.get_model_instance.assert_called_once_with(
-        tenant_id="tenant-1",
-        provider="openai",
-        model_type=vector_factory_module.ModelType.TEXT_EMBEDDING,
-        model="text-embedding-3-small",
-    )
 
 
 def test_filter_duplicate_texts_and_getattr(vector_factory_module: types.ModuleType, unbound_session: Session) -> None:

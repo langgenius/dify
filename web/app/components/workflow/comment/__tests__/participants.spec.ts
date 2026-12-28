@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getCommentParticipants, toCommentCollaborator } from '../participants'
 
 const ann = { id: 'ann', name: 'Ann', email: 'ann@example.com', avatar_url: null }

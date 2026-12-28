@@ -1,10 +1,10 @@
 import type { MarketplacePlugin, PublisherPluginsResponse } from '@dify/contracts/marketplace'
 import type { CreatorCreation } from '../model'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi } from '@/test/fake-api'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import CreatorContent from '../creator-content'
 
 const createCreation = (

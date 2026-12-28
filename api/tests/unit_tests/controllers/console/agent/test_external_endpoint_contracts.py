@@ -224,6 +224,7 @@ def test_reference_http_contract_returns_latest_app_icons_and_refreshable_image_
     assert response.status_code == 200
     row = response.get_json()["apps"][0]
     assert row == {
+        "agent_id": None,
         "app_id": app_id,
         "name": "Test App",
         "mode": "workflow",

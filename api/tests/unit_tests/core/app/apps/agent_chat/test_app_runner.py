@@ -54,20 +54,21 @@ def _records(session: Session) -> tuple[Conversation, Message]:
 
 
 class TestAgentChatAppRunnerRun:
-    def test_run_app_not_found(
+    @pytest.mark.parametrize("missing", ["App", "Conversation", "Message"])
+    def test_run_record_not_found(
         self,
         runner: AgentChatAppRunner,
         sqlite_session: Session,
         agent_generate_entity: AgentChatAppGenerateEntity,
         agent_queue_manager: MessageBasedAppQueueManager,
+        missing: str,
     ) -> None:
-        app = sqlite_session.get(App, "app1")
-        assert app is not None
-        sqlite_session.delete(app)
-        sqlite_session.commit()
         conversation, message = _records(sqlite_session)
+        records = {"App": sqlite_session.get(App, "app1"), "Conversation": conversation, "Message": message}
+        sqlite_session.delete(records[missing])
+        sqlite_session.commit()
 
-        with pytest.raises(ValueError, match="App not found"):
+        with pytest.raises(ValueError, match=f"^{missing} not found$"):
             runner.run(agent_generate_entity, agent_queue_manager, conversation, message, sqlite_session)
 
     def test_run_moderation_error_direct_output(
@@ -301,33 +302,6 @@ class TestAgentChatAppRunnerRun:
         ).all()
         assert len(thoughts) == 1
         assert thoughts[0].answer == "answer"
-
-    def test_run_conversation_not_found(
-        self,
-        runner: AgentChatAppRunner,
-        sqlite_session: Session,
-        agent_generate_entity: AgentChatAppGenerateEntity,
-        agent_queue_manager: MessageBasedAppQueueManager,
-    ) -> None:
-        conversation_record, message_record = _records(sqlite_session)
-        sqlite_session.delete(conversation_record)
-        sqlite_session.commit()
-
-        with pytest.raises(ValueError, match="Conversation not found"):
-            runner.run(agent_generate_entity, agent_queue_manager, conversation_record, message_record, sqlite_session)
-
-    def test_run_message_not_found(
-        self,
-        runner: AgentChatAppRunner,
-        sqlite_session: Session,
-        agent_generate_entity: AgentChatAppGenerateEntity,
-        agent_queue_manager: MessageBasedAppQueueManager,
-    ) -> None:
-        conversation, message = _records(sqlite_session)
-        sqlite_session.delete(message)
-        sqlite_session.commit()
-        with pytest.raises(ValueError, match="Message not found"):
-            runner.run(agent_generate_entity, agent_queue_manager, conversation, message, sqlite_session)
 
     def test_run_invalid_agent_strategy_raises(
         self,

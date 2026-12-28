@@ -8,7 +8,6 @@ import type {
   ParameterRule,
   ProviderResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { StaticImageData } from 'next/image'
 import type {
   CredentialFormSchema,
   CredentialFormSchemaSelect,
@@ -18,8 +17,6 @@ import type {
   ModelProvider,
   TypeWithI18N,
 } from './declarations'
-import { skipToken } from '@tanstack/react-query'
-import { consoleQuery } from '@/service/console'
 import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import openaiLogo from './assets/openai-small.svg'
 import tongyiLogo from './assets/tongyi.svg'
@@ -43,16 +40,16 @@ export const MODEL_PROVIDER_QUOTA_GET_PAID = [
 
 export const providerLogoMap: Record<
   ModelProviderQuotaGetPaid,
-  { iconClassName: string } | { image: StaticImageData }
+  { iconClassName: string } | { imageUrl: string }
 > = {
-  [ModelProviderQuotaGetPaid.OPENAI]: { image: openaiLogo },
+  [ModelProviderQuotaGetPaid.OPENAI]: { imageUrl: openaiLogo },
   [ModelProviderQuotaGetPaid.ANTHROPIC]: {
     iconClassName: 'i-custom-public-llm-anthropic-short-light',
   },
   [ModelProviderQuotaGetPaid.GEMINI]: { iconClassName: 'i-custom-public-llm-gemini' },
   [ModelProviderQuotaGetPaid.X]: { iconClassName: 'i-custom-public-llm-grok' },
   [ModelProviderQuotaGetPaid.DEEPSEEK]: { iconClassName: 'i-custom-public-llm-deepseek' },
-  [ModelProviderQuotaGetPaid.TONGYI]: { image: tongyiLogo },
+  [ModelProviderQuotaGetPaid.TONGYI]: { imageUrl: tongyiLogo },
 }
 
 export const providerKeyToPluginId: Record<ModelProviderQuotaGetPaid, string> = {
@@ -225,20 +222,6 @@ export const normalizeModelParameterRule = (rule: ParameterRule): ModelParameter
   options: rule.options,
 })
 
-export const modelParameterRulesQueryOptions = ({
-  provider,
-  model,
-  enabled = true,
-}: {
-  provider?: string
-  model?: string
-  enabled?: boolean
-}) =>
-  consoleQuery.workspaces.current.modelProviders.byProvider.models.parameterRules.get.queryOptions({
-    input: provider && model && enabled ? { params: { provider }, query: { model } } : skipToken,
-    select: (response) => ({ data: response.data.map(normalizeModelParameterRule) }),
-  })
-
 const normalizeCredentialFormSchema = (
   schema: ContractCredentialFormSchema,
 ): CredentialFormSchema => ({
@@ -258,7 +241,7 @@ const normalizeCredentialFormSchema = (
   })),
 })
 
-const normalizeModelProvider = (provider: ProviderResponse): ModelProvider => {
+export const normalizeModelProvider = (provider: ProviderResponse): ModelProvider => {
   const { custom_configuration: customConfiguration } = provider
   const modelCredentialSchema = provider.model_credential_schema
   return {
@@ -324,10 +307,3 @@ const normalizeModelProvider = (provider: ProviderResponse): ModelProvider => {
     },
   }
 }
-
-// ModelProvider is the UI's view of the provider list, with credential schemas as form schemas.
-export const modelProviderDetailsQueryOptions = () =>
-  consoleQuery.workspaces.current.modelProviders.get.queryOptions({
-    input: {},
-    select: (response) => ({ data: response.data.map(normalizeModelProvider) }),
-  })
