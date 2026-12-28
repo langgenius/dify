@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import Protocol
 
 from libs.datetime_utils import naive_utc_now
-from services.app_definition_query_service import AppDefinitionQueryService
 from services.installed_app_access_service import InstalledAppRef
 
 
@@ -51,18 +50,16 @@ class InstalledAppGenerationService:
     def __init__(
         self,
         *,
-        app_definitions: AppDefinitionQueryService,
         usage: InstalledAppUsageRecorder,
         runtime: InstalledAppGenerationRuntime,
     ) -> None:
-        self._app_definitions: AppDefinitionQueryService = app_definitions
         self._usage: InstalledAppUsageRecorder = usage
         self._runtime: InstalledAppGenerationRuntime = runtime
 
     def generate_completion(
         self, *, installed_app: InstalledAppRef, account_id: str, args: Mapping[str, object]
     ) -> GenerationResponse:
-        if self._app_definitions.get_mode(installed_app.app_id) != "completion":
+        if installed_app.app_mode != "completion":
             raise InstalledAppNotCompletionError(f"App {installed_app.app_id} is not a completion app")
 
         return self._generate(
@@ -75,7 +72,7 @@ class InstalledAppGenerationService:
     def generate_chat(
         self, *, installed_app: InstalledAppRef, account_id: str, args: Mapping[str, object]
     ) -> GenerationResponse:
-        if self._app_definitions.get_mode(installed_app.app_id) not in {"chat", "agent-chat", "advanced-chat"}:
+        if installed_app.app_mode not in {"chat", "agent-chat", "advanced-chat"}:
             raise InstalledAppNotChatError(f"App {installed_app.app_id} is not a chat app")
 
         return self._generate(installed_app=installed_app, account_id=account_id, args=args, streaming=True)
@@ -83,16 +80,22 @@ class InstalledAppGenerationService:
     def generate_workflow(
         self, *, installed_app: InstalledAppRef, account_id: str, args: Mapping[str, object]
     ) -> GenerationResponse:
-        if self._app_definitions.get_mode(installed_app.app_id) != "workflow":
+        if installed_app.app_mode != "workflow":
             raise InstalledAppNotWorkflowError(f"App {installed_app.app_id} is not a workflow app")
 
         # Workflow runs do not update installation usage or add chat naming options.
         return self._runtime.generate(
             app_id=installed_app.app_id,
             account_id=account_id,
-            args=args,
+            args=self._connection_args(installed_app, args),
             streaming=True,
         )
+
+    @staticmethod
+    def _connection_args(installed_app: InstalledAppRef, args: Mapping[str, object]) -> Mapping[str, object]:
+        if "connection_revision" not in args and "connections" not in args:
+            return args
+        return {**args, "_installed_app_id": installed_app.id, "_installed_workspace_id": installed_app.tenant_id}
 
     def _generate(
         self,
@@ -111,6 +114,6 @@ class InstalledAppGenerationService:
         return self._runtime.generate(
             app_id=installed_app.app_id,
             account_id=account_id,
-            args=generation_args,
+            args=self._connection_args(installed_app, generation_args),
             streaming=streaming,
         )

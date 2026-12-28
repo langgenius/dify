@@ -8,10 +8,33 @@ import CustomNode from '../index'
 
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  return createReactI18nextMock({ 'workflow.nodes.agent.outputRoutes.route': 'Route {{index}}' })
+  return createReactI18nextMock({
+    'workflow.nodes.agent.outputRoutes.route': 'Route {{index}}',
+  })
 })
 
 describe('workflow preview custom node', () => {
+  it('displays saved tool artwork and keeps the tool placeholder for a missing icon', () => {
+    const props: React.ComponentProps<typeof CustomNode> = {
+      id: 'tool-1',
+      type: 'custom-node',
+      selected: false,
+      zIndex: 1,
+      isConnectable: true,
+      dragging: false,
+      xPos: 0,
+      yPos: 0,
+      data: { type: BlockEnum.Tool, title: 'Search', desc: '', provider_icon: '/search.svg' },
+    }
+    const { container, rerender } = render(<CustomNode {...props} />, {
+      wrapper: ReactFlowProvider,
+    })
+    expect(container.querySelector('img')).toHaveAttribute('src', '/search.svg')
+
+    rerender(<CustomNode {...props} data={{ ...props.data, provider_icon: undefined }} />)
+    expect(container.querySelector('[data-category="tool"]')).toBeVisible()
+  })
+
   it('renders the mapped node component inside the shared base card', () => {
     const props: React.ComponentProps<typeof CustomNode> = {
       id: 'classifier-1',
@@ -28,7 +51,7 @@ describe('workflow preview custom node', () => {
         title: 'Classifier node',
         desc: '',
         classes: [{ id: 'class-a', name: 'Billing' }],
-      } as never,
+      },
     }
 
     const { container, getByText } = render(<CustomNode {...props} />, {
@@ -62,7 +85,7 @@ describe('workflow preview custom node', () => {
         ],
         timeout: 1,
         timeout_unit: 'hour',
-      } as never,
+      },
     }
 
     const { container, getByText } = render(<CustomNode {...props} />, {
@@ -111,7 +134,7 @@ describe('workflow preview custom node', () => {
       const sourceHandles = () =>
         Array.from(container.querySelectorAll('.react-flow__handle.source'), (handle) =>
           handle.getAttribute('data-handleid'),
-        ).sort()
+        ).sort((a, b) => (a ?? '').localeCompare(b ?? ''))
 
       expect(getByText('Accepted')).toBeInTheDocument()
       expect(getByText('Route 2')).toBeInTheDocument()

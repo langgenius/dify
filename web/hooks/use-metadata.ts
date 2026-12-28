@@ -1,10 +1,9 @@
-'use client'
 import type { DocType } from '@/models/datasets'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import { useTranslation } from 'react-i18next'
-import useTimestamp from '@/hooks/use-timestamp'
 import { ChunkingMode } from '@/models/datasets'
 import { formatFileSize, formatNumber, formatTime } from '@/utils/format'
+import useTimestamp from './use-timestamp'
 
 export type inputType = 'input' | 'select' | 'textarea'
 type MetadataType = DocType | 'originInfo' | 'technicalParameters'
@@ -344,7 +343,7 @@ export const useMetadataMap = (): MetadataMap => {
             ns: 'datasetDocuments',
           }),
         },
-        'data_source_info.upload_file.size': {
+        'data_source_detail_dict.upload_file.size': {
           label: t(($) => $[`${fieldPrefix}.originInfo.originalFileSize`], {
             ns: 'datasetDocuments',
           }),
@@ -358,7 +357,7 @@ export const useMetadataMap = (): MetadataMap => {
               t(($) => $['metadata.dateTimeFormat'], { ns: 'datasetDocuments' }) as string,
             ),
         },
-        completed_at: {
+        updated_at: {
           label: t(($) => $[`${fieldPrefix}.originInfo.lastUpdateDate`], {
             ns: 'datasetDocuments',
           }),
