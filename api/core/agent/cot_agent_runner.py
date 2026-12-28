@@ -6,6 +6,7 @@ from collections.abc import Generator, Mapping, Sequence
 from typing import Any, TypedDict
 
 from dify_trace_sdk.emitter import TraceScope
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from core.agent.base_agent_runner import BaseAgentRunner
@@ -32,6 +33,7 @@ from graphon.model_runtime.model_providers.base.large_language_model import LLMR
 from models.model import Message
 
 logger = logging.getLogger(__name__)
+_COT_TOOL_ARGS_ADAPTER: TypeAdapter[dict[str, JsonValue]] = TypeAdapter(dict[str, JsonValue])
 
 
 class ActionDict(TypedDict):
@@ -350,10 +352,8 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             return answer, ToolInvokeMeta.error_instance(answer)
 
         if isinstance(tool_call_args, str):
-            with contextlib.suppress(json.JSONDecodeError, RecursionError):
-                parsed_args = json.loads(tool_call_args)
-                if isinstance(parsed_args, dict):
-                    tool_call_args = parsed_args
+            with contextlib.suppress(ValidationError):
+                tool_call_args = _COT_TOOL_ARGS_ADAPTER.validate_json(tool_call_args)
 
         # invoke tool
         try:

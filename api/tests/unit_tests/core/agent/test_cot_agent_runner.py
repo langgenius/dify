@@ -678,6 +678,7 @@ class TestHandleInvokeActionMalformedArguments:
             "{bad",
             "plain text",
             "[" * 2000,
+            "[" * 300 + "]" * 300,
         ],
     )
     def test_returns_error_observation_for_non_object_or_malformed_string(
