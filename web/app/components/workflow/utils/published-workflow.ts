@@ -48,7 +48,7 @@ const getStrings = (record: Record<string, unknown>, key: string) => {
 }
 
 // Nodes without a position are kept: `initialNodes` lays them out when the canvas loads.
-const isGraphNode = (value: unknown): value is Node =>
+export const isGraphNode = (value: unknown): value is Node =>
   isRecord(value) && typeof value.id === 'string' && isRecord(value.data)
 
 const isPlacedGraphNode = (value: unknown): value is Node =>

@@ -2,7 +2,7 @@ import type {
   AgentLogConversationItemResponse,
   AgentLogMessageListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
-import { Drawer } from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { QueryClient } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -48,6 +48,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 const webappLog: AgentLogConversationItemResponse = {
   conversation_id: 'conversation-1',
   id: 'conversation-1',
+  is_sub_agent: false,
   message_count: 1,
   source: {
     app_id: 'app-1',
@@ -115,9 +116,11 @@ function renderPanel(
 
   render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <Drawer open>
-        <AgentLogDetailPanel agentId="agent-1" log={log} onClose={vi.fn()} />
-      </Drawer>
+      <Sheet open>
+        <SheetContent>
+          <AgentLogDetailPanel agentId="agent-1" log={log} />
+        </SheetContent>
+      </Sheet>
     </QueryClientTestProvider>,
   )
 }
@@ -215,5 +218,12 @@ describe('AgentLogDetailPanel', () => {
       screen.queryByRole('button', { name: /appLog.table.header.(adminRate|userRate)/ }),
     ).not.toBeInTheDocument()
     expect(mocks.feedbackMutationFn).not.toHaveBeenCalled()
+  })
+
+  it('does not render the question edit button in read-only log details', async () => {
+    renderPanel(webappLog, webappMessages)
+
+    expect(await screen.findByText('Question')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
   })
 })

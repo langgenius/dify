@@ -38,7 +38,7 @@ const MetadataTrigger = ({
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant="secondary-accent" size="small">
+          <Button variant="secondary-accent" size="sm">
             <span aria-hidden className="i-ri-filter-3-line size-3.5" />
             {t(($) => $['nodes.knowledgeRetrieval.metadata.panel.conditions'], {
               ns: 'workflowModels',

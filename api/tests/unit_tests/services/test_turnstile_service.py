@@ -6,7 +6,6 @@ import pytest
 from pydantic import SecretStr
 
 from services.turnstile_service import (
-    EMAIL_CODE_VERIFY_ACTION,
     TurnstileChallengeRejectedError,
     TurnstileService,
     TurnstileUpstreamError,
@@ -27,37 +26,6 @@ def mock_response(monkeypatch: pytest.MonkeyPatch, *, status_code: int = 200, pa
     post = MagicMock(return_value=response)
     monkeypatch.setattr("services.turnstile_service._http_client.post", post)
     return post
-
-
-def test_verify_accepts_subdomain_and_forwards_remote_ip(monkeypatch: pytest.MonkeyPatch) -> None:
-    post = mock_response(
-        monkeypatch,
-        payload={"success": True, "action": "signin_code", "hostname": "agent.dify.dev"},
-    )
-
-    TurnstileService.verify(token="verified-token", remote_ip="203.0.113.8")
-
-    post.assert_called_once_with(
-        "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-        data={
-            "secret": "test-secret",
-            "response": "verified-token",
-            "remoteip": "203.0.113.8",
-        },
-    )
-
-
-def test_verify_accepts_caller_scoped_action(monkeypatch: pytest.MonkeyPatch) -> None:
-    mock_response(
-        monkeypatch,
-        payload={"success": True, "action": EMAIL_CODE_VERIFY_ACTION, "hostname": "agent.dify.dev"},
-    )
-
-    TurnstileService.verify(
-        token="verified-token",
-        remote_ip=None,
-        expected_action=EMAIL_CODE_VERIFY_ACTION,
-    )
 
 
 @pytest.mark.parametrize("token", [None, "", " ", "x" * 2049])

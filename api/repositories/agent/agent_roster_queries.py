@@ -18,7 +18,7 @@ from models.agent import (
 from models.enums import AppStatus
 from models.model import App
 from models.workflow import Workflow
-from services.agent.agent_app_contracts import AgentReferencingWorkflow
+from services.agent.agent_app_contracts import AgentAppReference, AgentReferencingWorkflow
 from services.agent.build_session_store import AgentDraftSummary
 
 
@@ -196,8 +196,17 @@ def load_published_workflows_by_agent_id(
     return result
 
 
-def load_reference_counts_by_agent_id(session: Session, *, tenant_id: str, agent_ids: list[str]) -> dict[str, int]:
-    """Count distinct current draft or published workflow Apps referencing each Agent."""
+def load_reference_counts_by_agent_id(
+    session: Session,
+    *,
+    tenant_id: str,
+    agent_ids: list[str],
+    calling_apps: dict[str, list[AgentAppReference]],
+) -> dict[str, int]:
+    """Count the union by public App ID, even if multiple paths point to the same App."""
+    referenced_app_ids_by_agent_id = {
+        target: {item["app_id"] for item in parents} for target, parents in calling_apps.items()
+    }
     if not agent_ids:
         return {}
 
@@ -211,7 +220,7 @@ def load_reference_counts_by_agent_id(session: Session, *, tenant_id: str, agent
         ).all()
     )
     if not bindings:
-        return {}
+        return {target: len(ids) for target, ids in referenced_app_ids_by_agent_id.items()}
 
     app_ids = {binding.app_id for binding in bindings}
     apps = {
@@ -235,7 +244,6 @@ def load_reference_counts_by_agent_id(session: Session, *, tenant_id: str, agent
         ).all()
     }
 
-    referenced_app_ids_by_agent_id: dict[str, set[str]] = {}
     for binding in bindings:
         app = apps.get(binding.app_id)
         workflow = workflows.get(binding.workflow_id)
