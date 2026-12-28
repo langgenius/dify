@@ -224,16 +224,20 @@ function readLocaleFile(language, fileName) {
   }
 }
 
-function listSourceFileNames() {
+function listLanguageFileNames(language) {
   const names = new Set()
   for (const localesDir of allLocalesDirs) {
-    const folderPath = path.join(localesDir, targetLanguage)
+    const folderPath = path.join(localesDir, language)
     if (!fs.existsSync(folderPath)) continue
     for (const file of fs.readdirSync(folderPath)) {
       if (file.endsWith('.json')) names.add(file.replace(/\.json$/, ''))
     }
   }
   return Array.from(names)
+}
+
+function listSourceFileNames() {
+  return listLanguageFileNames(targetLanguage)
 }
 
 // Add command line argument support
@@ -300,18 +304,32 @@ async function main() {
         if (autoRemove) {
           console.log(`\n🤖 Auto-removing extra keys from ${language}...`)
 
-          // Get all translation files
-          const i18nFolder = path.resolve(__dirname, '../i18n/locales', language)
-          const files = fs
-            .readdirSync(i18nFolder)
-            .filter((file) => file.endsWith('.json'))
-            .map((file) => file.replace(/\.json$/, ''))
-            .filter((f) => targetFiles.length === 0 || targetFiles.includes(f))
+          // Get all translation files across core and enabled extension locale directories
+          const files = listLanguageFileNames(language).filter(
+            (f) => targetFiles.length === 0 || targetFiles.includes(f),
+          )
 
           let totalRemoved = 0
           for (const fileName of files) {
             const removed = await removeExtraKeysFromFile(language, fileName, extraKeys)
             if (removed) totalRemoved++
+          }
+
+          const updatedKeys = await getKeysFromLanguage(language)
+          const scopedUpdatedKeys = targetFiles.length
+            ? updatedKeys.filter((key) =>
+                camelTargetFiles.some((file) => key.startsWith(`${file}.`)),
+              )
+            : updatedKeys
+          const remainingExtraKeys = scopedUpdatedKeys.filter(
+            (key) => !getTranslationSourceKey(sourceKeys, key, language),
+          )
+          if (remainingExtraKeys.length > 0) {
+            console.error(
+              `Remaining extra keys in ${language} after auto-removal:`,
+              remainingExtraKeys,
+            )
+            hasDiff = true
           }
 
           console.log(`✅ Auto-removal completed for ${language}. Modified ${totalRemoved} files.`)

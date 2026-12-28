@@ -117,6 +117,62 @@ describe('route namespace analysis', () => {
       groups: { page: [], lazy: [] },
     })
   })
+
+  it('indexes extension route entrypoints resolved under ../packages/extensions/', () => {
+    const manifest: RouteManifestNode[] = [
+      {
+        preloadModules: ['app/routes/console/console-layout.tsx'],
+        children: [
+          {
+            path: 'education',
+            preloadModules: ['../packages/extensions/education/src/education-layout.tsx'],
+            children: [
+              {
+                path: 'apply',
+                preloadModules: ['../packages/extensions/education/src/apply/apply.route.tsx'],
+              },
+            ],
+          },
+        ],
+      },
+    ]
+
+    const routes = routesFromManifest(manifest, ['app/routes/root.tsx'])
+    const usage = new Map(
+      Object.entries({
+        '/repo/web/app/routes/root.tsx': ['common'],
+        '/repo/web/app/routes/console/console-layout.tsx': ['console'],
+        '/repo/packages/extensions/education/src/education-layout.tsx': ['education'],
+        '/repo/packages/extensions/education/src/apply/apply.route.tsx': ['education'],
+      }).map(([id, namespaces]) => [id, new Set(namespaces)]),
+    )
+
+    const report = analyzeRouteNamespaces('/repo/web', new Map(), usage, { routes })
+    expect(report).toEqual([
+      {
+        route: '/education/apply',
+        page: '../packages/extensions/education/src/apply/apply.route.tsx',
+        namespaces: ['common', 'console', 'education'],
+        groups: {
+          page: [
+            {
+              namespace: 'education',
+              sources: ['../packages/extensions/education/src/apply/apply.route.tsx'],
+            },
+          ],
+          shared: [
+            { namespace: 'common', sources: ['app/routes/root.tsx'] },
+            { namespace: 'console', sources: ['app/routes/console/console-layout.tsx'] },
+            {
+              namespace: 'education',
+              sources: ['../packages/extensions/education/src/education-layout.tsx'],
+            },
+          ],
+          lazy: [],
+        },
+      },
+    ])
+  })
 })
 
 describe('environment route boundaries', () => {
