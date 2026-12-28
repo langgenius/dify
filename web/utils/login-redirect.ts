@@ -178,8 +178,3 @@ export function resolveLoginRedirectTarget(
 export function getClientLoginFallback(): LoginRedirectTarget {
   return { kind: 'internal', href: '/' }
 }
-
-export function getServerLoginFallback(basePath: string): LoginRedirectTarget {
-  const normalizedBasePath = normalizeBasePath(basePath)
-  return { kind: 'internal', href: normalizedBasePath ? `${normalizedBasePath}/` : '/' }
-}

@@ -1,4 +1,3 @@
-'use client'
 import type { RadioItemProps } from '@langgenius/dify-ui/radio-group'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'

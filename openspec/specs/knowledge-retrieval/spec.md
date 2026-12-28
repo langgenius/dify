@@ -22,6 +22,21 @@ The Retrieval Test page SHALL let a user with query permission compose a query o
 - **WHEN** the user looks at the composer or presses Ctrl/Cmd+Enter
 - **THEN** **Run** is disabled and no query is sent
 
+### Requirement: Open admitted streams behind a console access gateway
+
+The console SHALL preserve same-origin browser access to the gateway when opening an admitted query or research stream. It SHALL NOT send browser credentials to another origin. The short-lived capability bound to the request remains mandatory, even for a signed-in member.
+
+#### Scenario: Open a stream through the console gateway
+
+- **GIVEN** a member has passed the console access gateway and received a stream capability
+- **WHEN** the member runs a query or resumes research on the same origin
+- **THEN** the stream uses the existing gateway session and the issued capability together
+
+#### Scenario: Open a stream on a different origin
+
+- **WHEN** an admitted stream is hosted on a different origin
+- **THEN** the console presents the stream capability without sending browser credentials
+
 ### Requirement: Filter an Interactive Query by Metadata
 
 The console and service APIs SHALL accept optional metadata filters on interactive text and image queries, scoped to the authorised knowledge base and current request. Filters MAY constrain creation dates, document types, entities, freshness, languages, node kinds, sources, tags and custom metadata. Each list SHALL contain at most 100 values and a custom metadata group SHALL contain at most 50 typed conditions combined by AND or OR.
@@ -353,6 +368,12 @@ The page SHALL list past runs under **Records**, newest first, combining single-
 
 - **WHEN** the user looks at a record in the list
 - **THEN** it shows its query, or "Query images" for an image-only query, the number of attached images, and either "N chunks in {duration}", the active research stage, or its failure
+
+#### Scenario: Read a workflow record without timing data
+
+- **GIVEN** a completed workflow record has a known chunk count but no reliable elapsed time
+- **WHEN** the member opens Records
+- **THEN** the row shows the count, including zero, and omits the duration
 
 #### Scenario: Open the page with existing records
 

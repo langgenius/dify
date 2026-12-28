@@ -1,9 +1,6 @@
-'use client'
-
+import type { NavigateFunction } from 'react-router'
 import type { LoginRedirectTarget } from './login-redirect'
 import { normalizeBasePath, resolveLoginRedirectTarget } from './login-redirect'
-
-type RouterReplace = (href: string) => void
 
 function removeBasePathOnce(href: string, basePath: string) {
   const normalizedBasePath = normalizeBasePath(basePath)
@@ -20,7 +17,7 @@ function removeBasePathOnce(href: string, basePath: string) {
 
 export function replaceLoginRedirect(
   target: LoginRedirectTarget,
-  routerReplace: RouterReplace,
+  navigate: NavigateFunction,
   basePath: string,
 ) {
   if (target.kind === 'absolute') {
@@ -30,10 +27,5 @@ export function replaceLoginRedirect(
 
   const hrefWithoutBasePath = removeBasePathOnce(target.href, basePath)
   const safeTarget = resolveLoginRedirectTarget(hrefWithoutBasePath)
-  if (safeTarget?.kind === 'internal' && safeTarget.href.startsWith('/log-exports/')) {
-    // Attachments require a document navigation so the browser can save the file.
-    globalThis.location.replace(`${normalizeBasePath(basePath)}${safeTarget.href}`)
-    return
-  }
-  routerReplace(safeTarget?.kind === 'internal' ? safeTarget.href : '/')
+  void navigate(safeTarget?.kind === 'internal' ? safeTarget.href : '/', { replace: true })
 }

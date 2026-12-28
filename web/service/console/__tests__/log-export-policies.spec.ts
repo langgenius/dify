@@ -181,6 +181,26 @@ it('reconciles only the Agent export status after a lost email preference respon
   expect(client.getQueryState(otherStatus)?.isInvalidated).toBe(false)
 })
 
+it('does not invalidate log export caches when issuing a download URL', async () => {
+  const client = createClient()
+  client.setQueryData(workflowLatest, { task: null })
+  client.setQueryData(workflowStatus, pending)
+  request.mockResolvedValue(
+    Response.json({
+      download_url: 'https://storage.example.test/workflow.csv?signature=signed',
+      expires_at: '2026-12-25T06:00:00Z',
+    }),
+  )
+
+  await new MutationObserver(client, workflow.byTaskId.downloadUrl.post.mutationOptions()).mutate({
+    params: taskParams,
+    query: { workspace_id: 'ws-1' },
+  })
+
+  expect(client.getQueryState(workflowLatest)?.isInvalidated).toBe(false)
+  expect(client.getQueryState(workflowStatus)?.isInvalidated).toBe(false)
+})
+
 const resultsApi = consoleQuery.workspaces.current.logExports.results
 const resultActionsApi = resultsApi.byExportKind.byTargetId.byTaskId
 const resultScope = { workspace_id: 'ws-1', account_id: 'acc-1' }

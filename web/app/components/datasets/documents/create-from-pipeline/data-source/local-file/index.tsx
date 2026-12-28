@@ -1,4 +1,3 @@
-'use client'
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { produce } from 'immer'
 import UploadDropzone from '@/app/components/datasets/create/file-uploader/components/upload-dropzone'

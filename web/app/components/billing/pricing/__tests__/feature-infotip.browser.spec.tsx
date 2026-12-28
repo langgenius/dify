@@ -39,7 +39,7 @@ async function outlastHoverCloseDelay() {
   await vi.advanceTimersByTimeAsync(300)
 }
 
-// Base UI keeps a hover-opened popup open on clicks within 500 ms, so pin and unpin after that window.
+// Base UI keeps a hover-opened popup open on clicks within 500 ms; a later click toggles it.
 async function outlastPatientClickThreshold() {
   await vi.advanceTimersByTimeAsync(500)
 }
@@ -92,6 +92,8 @@ it('reanchors a pinned explanation to a hovered feature in the same or another p
     await next.hover()
     await expect.element(popup).toBeVisible()
     await outlastPatientClickThreshold()
+    await next.click()
+    await expect.element(popup).not.toBeInTheDocument()
     await next.click()
     await title.hover()
     await outlastHoverCloseDelay()

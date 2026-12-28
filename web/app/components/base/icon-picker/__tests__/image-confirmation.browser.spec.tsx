@@ -100,14 +100,12 @@ it('keeps the image draft after an upload failure and saves the retried bytes', 
   await expectSavedImage(fileId('retried-image'), file)
 })
 
-it('falls back to the localized upload error when the server sends no message', async () => {
+it('explains a failed connection', async () => {
   await page.viewport(640, 600)
   fake.console.files.upload.post.mockRejectedValueOnce(networkError())
   await selectImage()
   await save().click()
-  await expect
-    .element(page.getByRole('alert'))
-    .toHaveTextContent('common.imageUploader.uploadFromComputerUploadError')
+  await expect.element(page.getByRole('alert')).toHaveTextContent('requestErrors.generic.network')
 })
 
 it('ignores an upload that finishes after Cancel and preserves a newly opened draft', async () => {

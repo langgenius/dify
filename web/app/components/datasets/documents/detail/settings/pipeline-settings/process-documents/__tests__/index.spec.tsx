@@ -3,18 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { PipelineInputVarType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as render,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import ProcessDocuments from '../index'
 
 // Mock dataset detail context - required for useInputVariables hook
 const mockPipelineId = 'pipeline-123'
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset: { pipeline_id: string } }) => string,
-  ) => selector({ dataset: { pipeline_id: mockPipelineId } }),
+  useDatasetDetailContext: () => ({ dataset: { pipeline_id: mockPipelineId } }),
 }))
 
 const variables = [

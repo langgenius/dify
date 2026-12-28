@@ -3,7 +3,7 @@ import type {
   AgentStatisticSummaryEnvelopeResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createDeferred } from '@/test/deferred'
 import { AgentMonitoringPage } from '../page'
@@ -150,6 +150,9 @@ describe('AgentMonitoringPage', () => {
 
   it('should send the selected backend source id through the source query param', async () => {
     const user = userEvent.setup()
+    mocks.statisticsQueryFn.mockImplementation(({ query }) =>
+      query.source ? emptyStatisticsResponse : statisticsResponse,
+    )
 
     renderPage()
 
@@ -162,16 +165,12 @@ describe('AgentMonitoringPage', () => {
         query: expect.objectContaining({ source: 'webapp:webapp-app-id' }),
       })
     })
+    expect(await screen.findByText('0%')).toBeInTheDocument()
 
     const clearButton = screen.getByRole('button', { name: /operation.clear.*Book Translation/ })
     await user.click(clearButton)
 
-    await waitFor(() => {
-      expect(mocks.statisticsQueryFn).toHaveBeenLastCalledWith({
-        params: { agent_id: 'agent-1' },
-        query: { start: expect.any(String), end: expect.any(String) },
-      })
-    })
+    expect(await screen.findByText('1.3k')).toBeInTheDocument()
     expect(
       screen.getByRole('combobox', { name: /metadata.sourceLabel.*sources.all/ }),
     ).toBeInTheDocument()
@@ -210,6 +209,27 @@ describe('AgentMonitoringPage', () => {
     expect(screen.queryByText('1.3k')).not.toBeInTheDocument()
   })
 
+  it('keeps the previous time range on its own dates until the next one loads', async () => {
+    const user = userEvent.setup()
+    const nextStatistics = createDeferred<AgentStatisticSummaryEnvelopeResponse>()
+    mocks.statisticsQueryFn
+      .mockResolvedValueOnce(statisticsResponse)
+      .mockReturnValueOnce(nextStatistics.promise)
+    renderPage()
+    expect(await screen.findByText('1.3k')).toBeInTheDocument()
+    const datesPerChart = () => within(screen.getAllByRole('table')[0]!).getAllByRole('time').length
+    expect(datesPerChart()).toBe(1)
+
+    await user.click(screen.getByRole('combobox', { name: /timeRangeLabel/ }))
+    await user.click(await screen.findByRole('option', { name: /last7days/i }))
+    await waitFor(() => expect(mocks.statisticsQueryFn).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('1.3k')).toBeInTheDocument()
+    expect(datesPerChart()).toBe(1)
+
+    await act(async () => nextStatistics.resolve(statisticsResponse))
+    await waitFor(() => expect(datesPerChart()).toBeGreaterThan(1))
+  })
+
   it('should drop the previous agent statistics while another agent loads', async () => {
     const otherAgentStatistics = createDeferred<AgentStatisticSummaryEnvelopeResponse>()
     mocks.statisticsQueryFn.mockImplementation(({ params }) =>
@@ -217,8 +237,11 @@ describe('AgentMonitoringPage', () => {
     )
 
     const { switchAgent } = renderPage()
+    const dataButtons = () =>
+      screen.getAllByRole('button', { name: 'agentV2.agentDetail.monitoring.table.viewData' })
 
     expect(await screen.findByText('1.3k')).toBeInTheDocument()
+    expect(dataButtons()[0]).toBeEnabled()
 
     switchAgent('agent-2')
 
@@ -229,9 +252,42 @@ describe('AgentMonitoringPage', () => {
       })
     })
     expect(screen.queryByText('1.3k')).not.toBeInTheDocument()
+    expect(dataButtons()[0]).toBeDisabled()
 
     otherAgentStatistics.resolve(emptyStatisticsResponse)
     expect(await screen.findByText('0%')).toBeInTheDocument()
+    expect(dataButtons()[0]).toBeEnabled()
+  })
+
+  it.each([
+    { left: 'after', when: 'the failure is shown' },
+    { left: 'before', when: 'it arrives' },
+  ])('asks again for a time range left $left $when', async ({ left }) => {
+    const user = userEvent.setup()
+    const failing = createDeferred<AgentStatisticSummaryEnvelopeResponse>()
+    mocks.statisticsQueryFn
+      .mockResolvedValueOnce(statisticsResponse)
+      .mockReturnValueOnce(failing.promise)
+    renderPage()
+    expect(await screen.findByText('1.3k')).toBeInTheDocument()
+    const selectRange = async (name: RegExp) => {
+      await user.click(screen.getByRole('combobox', { name: /timeRangeLabel/ }))
+      await user.click(await screen.findByRole('option', { name }))
+    }
+
+    await selectRange(/last7days/i)
+    await waitFor(() => expect(mocks.statisticsQueryFn).toHaveBeenCalledTimes(2))
+    const fail = () => act(async () => failing.reject(new Error('Statistics unavailable')))
+    if (left === 'after') {
+      await fail()
+      await screen.findByRole('alert')
+    }
+    await selectRange(/today/i)
+    if (left === 'before') await fail()
+    expect(await screen.findByText('1.3k')).toBeInTheDocument()
+    await selectRange(/last7days/i)
+    await waitFor(() => expect(mocks.statisticsQueryFn).toHaveBeenCalledTimes(3))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('announces a loading failure and recovers after retry', async () => {
