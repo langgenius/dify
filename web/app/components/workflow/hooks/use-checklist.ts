@@ -916,7 +916,10 @@ export const useChecklist = (
     workflowStore.setState({ checklistItems: needWarningNodes })
   }, [needWarningNodes, workflowStore])
 
-  return { needWarningNodes, displayItems, testConnections, maxDepth }
+  const isValidationPending =
+    isModelProvidersPending || isKnowledgeBaseEmbeddingPending || isKnowledgeBaseRerankPending
+
+  return { needWarningNodes, displayItems, testConnections, maxDepth, isValidationPending }
 }
 
 type PublishChecklistOptions = {
@@ -948,6 +951,9 @@ export const useChecklistBeforePublish = ({
     consoleQuery.workspaces.current.agentProviders.get.queryOptions({
       enabled: publishQueryNeeds.hasLegacyAgent,
     }),
+  )
+  const { data: triggerPlugins } = useQuery(
+    allTriggerPluginsQueryOptions(publishQueryNeeds.hasTriggerPlugin),
   )
   const { data: modelProviders = EMPTY_MODEL_PROVIDERS } = useQuery(
     consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions({
@@ -1258,6 +1264,19 @@ export const useChecklistBeforePublish = ({
       }
     }
 
+    const fetchLatestTriggerPlugins = async () => {
+      if (!filteredNeeds.hasTriggerPlugin) return triggerPlugins
+      try {
+        return await queryClient.query({
+          ...allTriggerPluginsQueryOptions(true),
+          staleTime: 'static',
+        })
+      } catch (error) {
+        reportRequestError(error)
+        return null
+      }
+    }
+
     const [
       embeddingProviderModelMap,
       datasets,
@@ -1270,6 +1289,7 @@ export const useChecklistBeforePublish = ({
       resolvedWorkflowTools,
       resolvedMcpTools,
       resolvedStrategyProviders,
+      resolvedTriggerPlugins,
     ] = await Promise.all([
       fetchKnowledgeBaseProviderModelMap(),
       fetchLatestDatasets(),
@@ -1282,6 +1302,7 @@ export const useChecklistBeforePublish = ({
       fetchLatestWorkflowTools(),
       fetchLatestMcpTools(),
       fetchLatestStrategyProviders(),
+      fetchLatestTriggerPlugins(),
     ])
 
     if (
@@ -1293,7 +1314,8 @@ export const useChecklistBeforePublish = ({
       resolvedCustomTools === null ||
       resolvedWorkflowTools === null ||
       resolvedMcpTools === null ||
-      resolvedStrategyProviders === null
+      resolvedStrategyProviders === null ||
+      resolvedTriggerPlugins === null
     )
       return false
 
@@ -1391,10 +1413,33 @@ export const useChecklistBeforePublish = ({
           moreDataForCheckValid = { ...moreDataForCheckValid, notAuthed: false }
       }
 
+      if (
+        isNodePluginMissing(node!.data, {
+          builtInTools: resolvedBuiltInTools,
+          customTools: resolvedCustomTools,
+          workflowTools: resolvedWorkflowTools,
+          mcpTools: resolvedMcpTools,
+          triggerPlugins: resolvedTriggerPlugins,
+          dataSourceList,
+        })
+      ) {
+        toast.error(
+          `[${node!.data.title}] ${t(($) => $['nodes.common.pluginNotInstalled'], { ns: 'workflow' })}`,
+        )
+        return false
+      }
+
       if (node!.data.type === BlockEnum.DataSource)
         moreDataForCheckValid = getDataSourceCheckParams(
           node!.data as DataSourceNodeType,
           dataSourceList || [],
+          language,
+        )
+
+      if (node!.data.type === BlockEnum.TriggerPlugin)
+        moreDataForCheckValid = getTriggerCheckParams(
+          node!.data as PluginTriggerNodeType,
+          resolvedTriggerPlugins,
           language,
         )
 
@@ -1558,6 +1603,7 @@ export const useChecklistBeforePublish = ({
     getCheckData,
     queryClient,
     strategyProviders,
+    triggerPlugins,
     modelProviders,
     resourceKind,
     workspaceId,
@@ -1577,9 +1623,10 @@ export const useWorkflowRunValidation = () => {
   const { t } = useTranslation(['workflow'] as const)
   const nodes = useNodes()
   const connections = useWorkflowConnections()
-  const { needWarningNodes } = useChecklist(nodes, connections)
+  const { needWarningNodes, isValidationPending } = useChecklist(nodes, connections)
 
   const validateBeforeRun = () => {
+    if (isValidationPending) return false
     if (needWarningNodes.length > 0) {
       toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
       return false
@@ -1589,7 +1636,8 @@ export const useWorkflowRunValidation = () => {
 
   return {
     validateBeforeRun,
-    hasValidationErrors: needWarningNodes.length > 0,
+    hasValidationErrors: needWarningNodes.length > 0 || isValidationPending,
+    isValidationPending,
     warningNodes: needWarningNodes,
   }
 }
