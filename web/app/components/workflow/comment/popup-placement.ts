@@ -1,7 +1,7 @@
 import type { PopoverPositionerProps } from '@langgenius/dify-ui/popover'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { useStore as useReactFlowStore } from 'reactflow'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 
 type Placement = Pick<PopoverPositionerProps, 'side' | 'align' | 'sideOffset' | 'alignOffset'>
 

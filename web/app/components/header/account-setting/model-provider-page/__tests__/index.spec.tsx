@@ -19,10 +19,8 @@ import {
   createModelCatalogFixture,
   createModelCreditsFixture,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlState,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlState } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import {
@@ -31,6 +29,7 @@ import {
   QuotaUnitEnum,
 } from '../declarations'
 import ModelProviderPage from '../index'
+import { SystemModelDialog } from '../system-model-selector/dialog'
 
 const providerSummaryFixture = {
   provider: 'openai',
@@ -58,9 +57,16 @@ const { mockSaveAutoUpgrade } = vi.hoisted(() => ({
   mockSaveAutoUpgrade: vi.fn(),
 }))
 
-const { mockDefaultModelQuery, mockPluginSettingsAccess } = vi.hoisted(() => ({
+const {
+  mockDefaultModelQuery,
+  mockSummaryQuery,
+  mockPluginPreferencesAccess,
+  mockModelConfigAccess,
+} = vi.hoisted(() => ({
   mockDefaultModelQuery: vi.fn(),
-  mockPluginSettingsAccess: { canSetPluginPreferences: true },
+  mockSummaryQuery: vi.fn(),
+  mockPluginPreferencesAccess: { granted: true },
+  mockModelConfigAccess: { granted: true },
 }))
 
 const { mockReferenceSetting, mockAutoUpgradeError } = vi.hoisted(() => ({
@@ -82,17 +88,8 @@ const { mockReferenceSetting, mockAutoUpgradeError } = vi.hoisted(() => ({
 const { mockSummaryState } = vi.hoisted(() => ({
   mockSummaryState: {
     isLoading: false,
-    plugins: {} as Record<
-      string,
-      {
-        installation_id: string
-        plugin_id: string
-        plugin_unique_identifier: string
-        runtime_type: string
-        source: 'github' | 'marketplace' | 'package' | 'remote'
-        version: string
-      }
-    >,
+    isFailing: false,
+    plugins: {},
   },
 }))
 
@@ -177,10 +174,9 @@ const renderModelProviderPage = (
   props: {
     enableMarketplace?: boolean
     searchText?: string
-    stickyToolbar?: boolean
   } = {},
 ) => {
-  const { searchText = '', enableMarketplace = true, stickyToolbar = true } = props
+  const { searchText = '', enableMarketplace = true } = props
   const queryClient = createConsoleQueryClient()
   // Seed the auto-upgrade query synchronously; these specs run with fake timers.
   const autoUpgradeKey = consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryKey({
@@ -197,7 +193,7 @@ const renderModelProviderPage = (
     }),
     { data: [] },
   )
-  if (mockPluginSettingsAccess.canSetPluginPreferences) {
+  if (mockModelConfigAccess.granted) {
     for (const [type, state] of Object.entries(mockDefaultModels)) {
       if (!state.isLoading)
         queryClient.setQueryData(
@@ -225,7 +221,7 @@ const renderModelProviderPage = (
       consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
       { queryFn: () => new Promise(() => {}) },
     )
-  } else {
+  } else if (!mockSummaryState.isFailing) {
     queryClient.setQueryData(
       consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
       {
@@ -233,12 +229,10 @@ const renderModelProviderPage = (
           (provider) =>
             ({
               ...providerSummaryFixture,
-              ...{
-                ...provider,
-                is_configured:
-                  provider.custom_configuration.status === CustomConfigurationStatusEnum.active ||
-                  provider.system_configuration.enabled,
-              },
+              ...provider,
+              is_configured:
+                provider.custom_configuration.status === CustomConfigurationStatusEnum.active ||
+                provider.system_configuration.enabled,
               custom_configuration: {
                 ...providerSummaryFixture.custom_configuration,
                 ...provider.custom_configuration,
@@ -250,10 +244,26 @@ const renderModelProviderPage = (
     )
   }
   return renderWithConsoleQuery(
-    <ModelProviderPage searchText={searchText} stickyToolbar={stickyToolbar} />,
+    <>
+      <ModelProviderPage
+        searchText={searchText}
+        onSearchTextChange={vi.fn()}
+        layout={({ body, toolbar }) => (
+          <>
+            {toolbar}
+            {body}
+          </>
+        )}
+      />
+      <SystemModelDialog />
+    </>,
     {
       queryClient,
       systemFeatures: { enable_marketplace: enableMarketplace },
+      workspacePermissionKeys: [
+        ...(mockModelConfigAccess.granted ? ['plugin.model_config'] : []),
+        ...(mockPluginPreferencesAccess.granted ? ['plugin.plugin_preferences'] : []),
+      ],
     },
   )
 }
@@ -287,28 +297,8 @@ vi.mock('../provider-added-card/quota-panel', () => ({
   default: () => <div data-testid="quota-panel" />,
 }))
 
-vi.mock('@/app/components/plugins/plugin-page/use-reference-setting', () => ({
-  useCanSetPluginSettings: () => ({
-    canSetPermissions: true,
-    canSetPluginPreferences: true,
-  }),
-  usePluginSettingsAccess: () => ({
-    canSetPermissions: true,
-    canSetPluginPreferences: mockPluginSettingsAccess.canSetPluginPreferences,
-  }),
-  default: () => ({
-    referenceSetting: mockReferenceSetting,
-    canSetPermissions: true,
-    canSetPluginPreferences: true,
-  }),
-}))
-
 vi.mock('@/service/use-plugins', () => ({
   useInstalledPluginList: () => ({ data: { plugins: [] }, isLoading: false }),
-  useMutationPluginAutoUpgradeSettings: () => ({
-    mutate: mockSaveAutoUpgrade,
-    isPending: false,
-  }),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -317,11 +307,12 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.modelProviders.summary.get': () => new Promise(() => {}),
+      'workspaces.current.modelProviders.summary.get': mockSummaryQuery,
       'workspaces.current.modelProviders.credits.get': () => new Promise(() => {}),
       'workspaces.current.defaultModel.get': mockDefaultModelQuery,
       'workspaces.current.models.modelTypes.byModelType.get': () => ({ data: [] }),
       'workspaces.current.plugin.list.latestVersions.post': () => new Promise(() => {}),
+      'workspaces.current.plugin.autoUpgrade.change.post': mockSaveAutoUpgrade,
       'workspaces.current.plugin.autoUpgrade.fetch.get': async () => {
         if (mockAutoUpgradeError.value) throw mockAutoUpgradeError.value
         if (!mockReferenceSetting.auto_upgrade) return new Promise(() => {})
@@ -337,8 +328,10 @@ describe('ModelProviderPage', () => {
     vi.clearAllMocks()
     mockDefaultModelQuery.mockImplementation(() => new Promise(() => {}))
     mockSummaryState.isLoading = false
+    mockSummaryState.isFailing = false
     mockSummaryState.plugins = {}
-    mockPluginSettingsAccess.canSetPluginPreferences = true
+    mockPluginPreferencesAccess.granted = true
+    mockModelConfigAccess.granted = true
     mockAutoUpgradeError.value = undefined
     mockReferenceSetting.auto_upgrade = {
       strategy_setting: 'latest',
@@ -396,8 +389,8 @@ describe('ModelProviderPage', () => {
     expect(screen.getByTestId('install-from-marketplace')).toBeInTheDocument()
   })
 
-  it('should skip system model settings without plugin preference access', () => {
-    mockPluginSettingsAccess.canSetPluginPreferences = false
+  it('should skip system model settings without configure-models access', () => {
+    mockModelConfigAccess.granted = false
 
     renderModelProviderPage()
 
@@ -405,6 +398,16 @@ describe('ModelProviderPage', () => {
     expect(
       screen.queryByRole('button', { name: /modelProvider.systemModelSettings/ }),
     ).not.toBeInTheDocument()
+  })
+
+  it('should skip auto-update settings without plugin preference access', () => {
+    mockPluginPreferencesAccess.granted = false
+
+    renderModelProviderPage()
+
+    expect(
+      screen.getByRole('button', { name: /modelProvider.systemModelSettings/ }),
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /plugin\.autoUpdate\.autoUpdate/ }),
     ).not.toBeInTheDocument()
@@ -459,23 +462,30 @@ describe('ModelProviderPage', () => {
     expect(mockSaveAutoUpgrade).not.toHaveBeenCalled()
   })
 
-  it('should update scope from the dialog while keeping the backend returned strategy', () => {
+  it('should update scope from the dialog while keeping the backend returned strategy', async () => {
     renderModelProviderPage()
 
     openUpdateSettings()
     fireEvent.click(screen.getByRole('radio', { name: 'plugin.autoUpdate.upgradeMode.partial' }))
     saveUpdateSettings()
+    // The save is a real mutation; let it reach the transport.
+    await act(() => vi.advanceTimersByTimeAsync(0))
 
     expect(mockSaveAutoUpgrade).toHaveBeenCalledWith({
-      strategy_setting: 'latest',
-      upgrade_time_of_day: 0,
-      upgrade_mode: 'partial',
-      exclude_plugins: [],
-      include_plugins: [],
+      body: {
+        category: 'model',
+        auto_upgrade: {
+          strategy_setting: 'latest',
+          upgrade_time_of_day: 0,
+          upgrade_mode: 'partial',
+          exclude_plugins: [],
+          include_plugins: [],
+        },
+      },
     })
   })
 
-  it('should update time from the popover while keeping the model provider default strategy as latest', () => {
+  it('should update time from the popover while keeping the model provider default strategy as latest', async () => {
     renderModelProviderPage()
 
     openUpdateSettings()
@@ -495,13 +505,20 @@ describe('ModelProviderPage', () => {
     expect(screen.getByRole('button', { name: /1:15 AM/ })).toBeInTheDocument()
 
     saveUpdateSettings()
+    // The save is a real mutation; let it reach the transport.
+    await act(() => vi.advanceTimersByTimeAsync(0))
 
     expect(mockSaveAutoUpgrade).toHaveBeenCalledWith({
-      strategy_setting: 'latest',
-      upgrade_time_of_day: 4500,
-      upgrade_mode: 'all',
-      exclude_plugins: [],
-      include_plugins: [],
+      body: {
+        category: 'model',
+        auto_upgrade: {
+          strategy_setting: 'latest',
+          upgrade_time_of_day: 4500,
+          upgrade_mode: 'all',
+          exclude_plugins: [],
+          include_plugins: [],
+        },
+      },
     })
   })
 
@@ -600,7 +617,28 @@ describe('ModelProviderPage', () => {
     expect(
       screen.queryByText('modelProvider.modelProvider.emptyProviderTitle'),
     ).not.toBeInTheDocument()
-    expect(screen.queryByText('modelProvider.modelProvider.noneConfigured')).not.toBeInTheDocument()
+  })
+
+  it('offers a retry instead of the empty state when the providers fail to load', async () => {
+    vi.useRealTimers()
+    const user = userEvent.setup()
+    mockSummaryState.isFailing = true
+    mockSummaryQuery.mockRejectedValueOnce(new Error('Unavailable'))
+    renderModelProviderPage()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+    expect(
+      screen.queryByText('modelProvider.modelProvider.emptyProviderTitle'),
+    ).not.toBeInTheDocument()
+
+    mockSummaryQuery.mockResolvedValue({
+      data: [{ ...providerSummaryFixture, label: { en_US: 'OpenAI' } }],
+      plugins: {},
+    })
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+    expect(await screen.findByTestId('provider-card')).toHaveTextContent('openai')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('should filter providers based on search text', () => {
@@ -752,6 +790,30 @@ describe('ModelProviderPage', () => {
       expect(
         screen.queryByText('modelProvider.modelProvider.notConfigured'),
       ).not.toBeInTheDocument()
+    })
+
+    it('should not show the warning when a default model fails to load', async () => {
+      vi.useRealTimers()
+      mockDefaultModels.llm = { data: null, isLoading: true }
+      mockDefaultModelQuery.mockRejectedValue(new Error('Unavailable'))
+
+      const { queryClient } = renderModelProviderPage()
+
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryState(
+            consoleQuery.workspaces.current.defaultModel.get.queryKey({
+              input: { query: { model_type: 'llm' } },
+            }),
+          )?.status,
+        ).toBe('error'),
+      )
+      expect(
+        screen.queryByText('modelProvider.modelProvider.noneConfigured'),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /modelProvider.systemModelSettings/ }),
+      ).toBeEnabled()
     })
 
     it('should not show warning while loading', () => {

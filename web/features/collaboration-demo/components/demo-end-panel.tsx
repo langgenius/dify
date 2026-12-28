@@ -1,16 +1,16 @@
-'use client'
-
 import type { DemoEndState } from '../end-state'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
+import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
 import {
   pricingQueryParamName,
   pricingQueryParser,
 } from '@/app/components/billing/pricing/query-params'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
+import { trackCollabUpgradePrompt } from '@/app/components/workflow/collaboration/analytics'
+import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 
 type DemoEndPanelProps = {
   state: DemoEndState
@@ -20,12 +20,14 @@ type DemoEndPanelProps = {
 
 export function DemoEndPanel({ state, onReplay, onExit }: DemoEndPanelProps) {
   const { t } = useTranslation(['collaborationDemo'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const upgradeRef = useRef<HTMLButtonElement>(null)
   const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const pricingWasOpenRef = useRef(false)
-  const primaryLink = buttonVariants({ variant: 'primary', size: 'medium' })
+  const primaryLink = buttonVariants({ variant: 'primary', size: 'md' })
+  const workspaceId = useAtomValue(currentWorkspaceIdAtom)
+  const upgradeShownRef = useRef(false)
 
   useEffect(() => {
     headingRef.current?.focus()
@@ -40,6 +42,16 @@ export function DemoEndPanel({ state, onReplay, onExit }: DemoEndPanelProps) {
   }, [pricing])
 
   const { kind } = state
+
+  useEffect(() => {
+    if (kind !== 'upgrade' || upgradeShownRef.current) return
+    upgradeShownRef.current = true
+    trackCollabUpgradePrompt({
+      action: 'shown',
+      entry_point: 'tour_end',
+      workspace_id: workspaceId,
+    })
+  }, [kind, workspaceId])
   const title =
     kind === 'upgrade' || kind === 'upgradeContactAdmin'
       ? t(($) => $['end.upgrade.title'])
@@ -86,18 +98,29 @@ export function DemoEndPanel({ state, onReplay, onExit }: DemoEndPanelProps) {
       </span>
       <div className="mt-5 flex flex-wrap items-center gap-2">
         {kind === 'enabled' && (
-          <Link href="/apps" className={primaryLink}>
+          <Link to="/apps" className={primaryLink}>
             {studioLabel}
           </Link>
         )}
         {kind === 'upgrade' && (
-          <Button ref={upgradeRef} variant="primary" onClick={() => setPricing('open')}>
+          <Button
+            ref={upgradeRef}
+            variant="primary"
+            onClick={() => {
+              trackCollabUpgradePrompt({
+                action: 'upgrade_clicked',
+                entry_point: 'tour_end',
+                workspace_id: workspaceId,
+              })
+              void setPricing('open')
+            }}
+          >
             {upgradeLabel}
           </Button>
         )}
         <Button
           variant={unavailable ? 'primary' : undefined}
-          onClick={unavailable ? () => router.replace('/apps') : onExit}
+          onClick={unavailable ? () => void navigate('/apps', { replace: true }) : onExit}
         >
           {unavailable ? t(($) => $['end.backToWorkspace']) : t(($) => $['end.close'])}
         </Button>

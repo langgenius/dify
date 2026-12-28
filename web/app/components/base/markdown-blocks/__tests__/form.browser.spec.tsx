@@ -8,8 +8,7 @@ it('blocks chat submission for a cleared required picker and sends the confirmed
   const onSend = vi.fn()
   try {
     const screen = await render(
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its custom Provider.
-      <ChatContext.Provider value={{ chatList: [], onSend }}>
+      <ChatContext value={{ onSend }}>
         <MarkdownForm
           node={{
             type: 'element',
@@ -42,7 +41,7 @@ it('blocks chat submission for a cleared required picker and sends the confirmed
             ],
           }}
         />
-      </ChatContext.Provider>,
+      </ChatContext>,
     )
     await screen.getByRole('button', { name: 'common.operation.clear' }).click()
     await screen.getByRole('button', { name: 'Submit booking' }).click()

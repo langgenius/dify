@@ -1,0 +1,28 @@
+name: OpenSpec Coverage
+
+on:
+  pull_request:
+    branches: ['main']
+  merge_group:
+    branches: ['main']
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openspec-coverage-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Scenarios and tests agree
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check OpenSpec scenario coverage
+        run: python3 scripts/check_openspec_coverage.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash -o pipefail {0}

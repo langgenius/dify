@@ -3,7 +3,7 @@ import type { NodeDefault } from '../../types'
 import type { IfElseNodeType } from './types'
 import { BlockClassification } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { VarType } from '../../types'
 import { LogicalOperator } from './types'
 import { isEmptyRelatedOperator } from './utils'
@@ -83,7 +83,7 @@ const nodeDefault: NodeDefault<IfElseNodeType> = {
             const isSet = condition.sub_variable_condition.conditions.every((c) => {
               if (!c.comparison_operator) return false
 
-              if (isEmptyRelatedOperator(c.comparison_operator!)) return true
+              if (isEmptyRelatedOperator(c.comparison_operator)) return true
 
               return c.varType === VarType.boolean || c.varType === VarType.arrayBoolean
                 ? c.value === undefined

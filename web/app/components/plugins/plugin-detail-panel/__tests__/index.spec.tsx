@@ -11,7 +11,8 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { PluginCategoryEnum, PluginSource } from '@/app/components/plugins/types'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
@@ -50,6 +51,8 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.upgrade.marketplace.post': api.upgrade,
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.toolProvider.builtin.byProvider.credential.info.get': api.credentials,
       'workspaces.current.triggerProvider.byProvider.info.get': api.trigger,
       'workspaces.current.triggerProvider.byProvider.subscriptions.list.get': api.subscriptions,
@@ -162,15 +165,17 @@ function triggerProvider(name: string) {
     ],
   })
 }
-const render = createNuqsTestRenderer((ui: ReactElement) => {
-  const queryClient = createConsoleQueryClient()
-  seedModelProviderQueries(queryClient)
-  return renderWithConsoleQuery(ui, {
-    queryClient,
-    workspacePermissionKeys: ['credential.use', 'credential.manage'],
-    systemFeatures: { enable_marketplace: true },
-  })
-})
+const render = createNuqsTestRenderer(
+  (ui: ReactElement, pluginPermissionKeys: string[] = ['plugin.model_config', 'plugin.delete']) => {
+    const queryClient = createConsoleQueryClient()
+    seedModelProviderQueries(queryClient)
+    return renderWithConsoleQuery(ui, {
+      queryClient,
+      workspacePermissionKeys: ['credential.use', 'credential.manage', ...pluginPermissionKeys],
+      systemFeatures: { enable_marketplace: true, rbac_enabled: true },
+    })
+  },
+)
 const onUpdate = vi.fn()
 function Panel({
   detail: initial = createPluginDetail(),
@@ -321,22 +326,33 @@ it('keeps the uninstall confirmation available when the service declines removal
   expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
 })
 
-it.each([
-  { canUpdatePlugin: false, canDeletePlugin: true },
-  { canUpdatePlugin: true, canDeletePlugin: false },
-])('respects independent update and deletion capabilities: %j', async (permissions) => {
-  const user = userEvent.setup()
-  render(<Panel {...permissions} />)
-  const update = screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' })
-  if (permissions.canUpdatePlugin) expect(update).toBeInTheDocument()
-  else expect(update).not.toBeInTheDocument()
+const openPanelMenu = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole('button', { name: 'plugin.detailPanel.operation.moreActions' }))
-  const menu = await screen.findByRole('menu')
-  const remove = within(menu).queryByRole('menuitem', {
-    name: 'plugin.detailPanel.operation.remove',
-  })
-  if (permissions.canDeletePlugin) expect(remove).toBeInTheDocument()
-  else expect(remove).not.toBeInTheDocument()
+  return screen.findByRole('menu')
+}
+
+it('hides update while allowing removal when only delete permission is granted', async () => {
+  const user = userEvent.setup()
+  render(<Panel />, ['plugin.delete'])
+  expect(
+    screen.queryByRole('button', { name: 'plugin.detailPanel.operation.update' }),
+  ).not.toBeInTheDocument()
+  const menu = await openPanelMenu(user)
+  expect(
+    within(menu).getByRole('menuitem', { name: 'plugin.detailPanel.operation.remove' }),
+  ).toBeInTheDocument()
+})
+
+it('allows update while hiding removal when only update permission is granted', async () => {
+  const user = userEvent.setup()
+  render(<Panel />, ['plugin.model_config'])
+  expect(
+    screen.getByRole('button', { name: 'plugin.detailPanel.operation.update' }),
+  ).toBeInTheDocument()
+  const menu = await openPanelMenu(user)
+  expect(
+    within(menu).queryByRole('menuitem', { name: 'plugin.detailPanel.operation.remove' }),
+  ).not.toBeInTheDocument()
 })
 
 it('switches the trigger provider with the selected plugin and opens the matching event details', async () => {

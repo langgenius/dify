@@ -1,5 +1,4 @@
-'use client'
-
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { RefObject } from 'react'
 import type { StepByStepTourGuide } from './target-registry'
 import type {
@@ -18,34 +17,27 @@ import {
   PopoverPortal,
   PopoverPositioner,
   PopoverTitle,
-  PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { useQueryState } from 'nuqs'
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Translation } from 'react-i18next'
-import { waitForAccessibleElement } from '@/app/components/base/coachmark/wait-for-accessible-element'
-import {
-  pricingQueryParamName,
-  pricingQueryParser,
-} from '@/app/components/billing/pricing/query-params'
-import {
-  settingsQueryParamName,
-  settingsQueryParser,
-} from '@/app/components/header/account-setting/query-params'
+import { useLocation, useNavigate } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
-import { useEducationExpireNotice } from '@/app/education/expire-notice/use-expire-notice'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { usePathname, useRouter } from '@/next/navigation'
 import { hasPermission } from '@/utils/permission'
-import { basePath } from '@/utils/var'
 import { getStepByStepTourPermissionVariant, trackStepByStepTourEvent } from './analytics'
+import {
+  TourChecklist,
+  TourChecklistBody,
+  TourChecklistContent,
+  TourChecklistPill,
+  TourChecklistTrigger,
+} from './checklist'
 import { StepByStepTourCoachmark } from './coachmark'
-import { FloatingChecklist, MinimizedTourPill } from './floating-widget'
 import {
   activeStepByStepTourGuideGroupAtom,
   activeStepByStepTourGuideIndexAtom,
@@ -71,7 +63,7 @@ import {
   STEP_BY_STEP_TOUR_TARGETS,
 } from './target-registry'
 import { STEP_BY_STEP_TOUR_TASKS } from './tasks'
-import { useStepByStepTourTarget } from './use-tour-target'
+import { waitForAccessibleElement } from './wait-for-accessible-element'
 
 type StepByStepTourTask = (typeof STEP_BY_STEP_TOUR_TASKS)[number]
 
@@ -103,25 +95,7 @@ const isOptionalGuideTargetAvailable = (guide: StepByStepTourGuide, pathname: st
   if (guide.integrationSection && pathname !== buildIntegrationPath(guide.integrationSection))
     return true
 
-  if (typeof document === 'undefined') return true
-
   return Boolean(document.querySelector(getStepByStepTourTargetSelector(guide.target)))
-}
-
-const isElementVerticallyVisible = (element: HTMLElement) => {
-  const rect = element.getBoundingClientRect()
-  const viewportHeight = window.innerHeight || document.documentElement.clientHeight
-
-  return rect.top >= 0 && rect.bottom <= viewportHeight
-}
-
-const scrollTourTargetIntoView = (element: HTMLElement) => {
-  if (isElementVerticallyVisible(element)) return
-
-  element.scrollIntoView({
-    block: 'nearest',
-    behavior: 'auto',
-  })
 }
 
 const createGuideIndexes = (guides: StepByStepTourGuide[]) => guides.map((_, index) => index)
@@ -147,15 +121,12 @@ export default function StepByStepTourMount({
   className,
   recoveryAnchorRef,
 }: StepByStepTourMountProps) {
-  const [pricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
-  const router = useRouter()
-  const pathname = usePathname()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const docLink = useDocLink()
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const [educationExpireNotice] = useEducationExpireNotice()
-  const [settingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const completedTaskIds = useAtomValue(completedStepByStepTourTaskIdsAtom)
   const skipped = useAtomValue(stepByStepTourSkippedAtom)
@@ -175,8 +146,7 @@ export default function StepByStepTourMount({
   const uncompleteTask = useSetAtom(uncompleteStepByStepTourTaskAtom)
   const [checklistMinimized, setChecklistMinimized] = useAtom(stepByStepTourChecklistMinimizedAtom)
   const checklistCloseButtonRef = useRef<HTMLButtonElement>(null)
-  const restoreTriggerRef = useRef<HTMLButtonElement>(null)
-  const checklistPopupRef = useRef<HTMLDivElement>(null)
+  const tourActionFocusRef = useRef(false)
   const lastRequestedIntegrationRouteRef = useRef<string | undefined>(undefined)
   const previousSkippedRef = useRef(skipped)
   const permissionFallbackAnalyticsKeyRef = useRef<string | undefined>(undefined)
@@ -251,14 +221,8 @@ export default function StepByStepTourMount({
     enabledForCurrentWorkspace &&
     (hasActiveGuide || !shouldHideOnPathname(pathname))
   const [tourHost, setTourHost] = useState<HTMLDivElement | null>(null)
-  const overlayVisible =
-    visible &&
-    pricing !== 'open' &&
-    !settingsDestination &&
-    !(pathname === '/apps' && educationExpireNotice)
   const completionPromptVisible = visible && allTasksCompleted && !activeTask
   const expanded = completionPromptVisible || !minimized
-  const activeTargetElement = useStepByStepTourTarget(activeGuide?.target)
   const activeGuidePlacement =
     activeGuide?.target === STEP_BY_STEP_TOUR_TARGETS.studioEmptyLearnDify
       ? 'top'
@@ -319,14 +283,8 @@ export default function StepByStepTourMount({
     if (lastRequestedIntegrationRouteRef.current === activeGuideRoute) return
 
     lastRequestedIntegrationRouteRef.current = activeGuideRoute
-    router.replace(activeGuideRoute)
-  }, [activeGuide?.integrationSection, activeTask?.id, pathname, router])
-
-  useEffect(() => {
-    if (!activeTargetElement) return
-
-    scrollTourTargetIntoView(activeTargetElement)
-  }, [activeGuide?.target, activeTargetElement])
+    void navigate(activeGuideRoute, { replace: true })
+  }, [activeGuide?.integrationSection, activeTask?.id, pathname, navigate])
 
   useEffect(() => {
     if (!visible) return
@@ -354,34 +312,17 @@ export default function StepByStepTourMount({
     visible,
   ])
 
-  useEffect(() => {
-    if (!visible || !activeTask || !activeGuide || !activeTargetElement) return
-
-    const guideAnalyticsProperties = { task_id: activeTask.id, guide_id: activeGuide.id }
-
-    const stepShownAnalyticsKey = [
-      currentWorkspaceId,
-      guideAnalyticsProperties.task_id,
-      guideAnalyticsProperties.guide_id,
-    ].join(':')
+  const trackGuideShown = (guide: Pick<StepByStepTourGuide, 'id' | 'taskId'>) => {
+    const stepShownAnalyticsKey = [currentWorkspaceId, guide.taskId, guide.id].join(':')
     if (stepShownAnalyticsKeyRef.current === stepShownAnalyticsKey) return
 
     stepShownAnalyticsKeyRef.current = stepShownAnalyticsKey
     trackStepByStepTourEvent({
       action: 'guide_shown',
-      task_id: guideAnalyticsProperties.task_id,
-      guide_id: guideAnalyticsProperties.guide_id,
+      task_id: guide.taskId,
+      guide_id: guide.id,
     })
-  }, [
-    activeGuide,
-    activeGuideGroup,
-    activeStepIndex,
-    activeStepTotal,
-    activeTargetElement,
-    activeTask,
-    currentWorkspaceId,
-    visible,
-  ])
+  }
 
   useEffect(() => {
     if (!visible) return
@@ -428,7 +369,7 @@ export default function StepByStepTourMount({
 
   const recoveryVisible = Boolean(recoveryAnchorRef) && skipRecoveryVisible
 
-  const checklistOpen = useTourPopupOpen(tourHost, overlayVisible && expanded)
+  const checklistOpen = useTourPopupOpen(tourHost, visible && expanded)
   const recoveryOpen = useTourPopupOpen(tourHost, recoveryVisible)
 
   if (!visible && !recoveryVisible) return null
@@ -536,6 +477,7 @@ export default function StepByStepTourMount({
               })
             }
 
+            tourActionFocusRef.current = true
             resetSession()
             setChecklistMinimized(false)
           }
@@ -595,21 +537,12 @@ export default function StepByStepTourMount({
                   onSuccess: (completedTaskIds) =>
                     trackTaskCompleted(completedTaskIds, activeTask.id),
                 })
+                tourActionFocusRef.current = true
                 resetSession()
                 setChecklistMinimized(false)
                 return
               }
 
-              const nextGuideSection =
-                activeTask.id === 'integration'
-                  ? activeGuides[nextActiveGuide.activeGuideIndex]?.integrationSection
-                  : undefined
-              const nextGuideRoute = nextGuideSection && buildIntegrationPath(nextGuideSection)
-              // The Integrations page stays mounted across sections, so the step only needs the URL.
-              if (nextGuideRoute && nextGuideRoute !== pathname) {
-                lastRequestedIntegrationRouteRef.current = nextGuideRoute
-                window.history.replaceState(null, '', `${basePath}${nextGuideRoute}`)
-              }
               advanceGuide({
                 guideIndex: nextActiveGuide.activeGuideIndex,
                 guideIndexes: nextActiveGuide.activeGuideIndexes,
@@ -621,6 +554,7 @@ export default function StepByStepTourMount({
               taskId: activeTask.id,
               onSuccess: (completedTaskIds) => trackTaskCompleted(completedTaskIds, activeTask.id),
             })
+            tourActionFocusRef.current = true
             resetSession()
             setChecklistMinimized(false)
           }
@@ -642,8 +576,8 @@ export default function StepByStepTourMount({
             completed: completedAvailableTaskIds.length,
             total: availableTasks.length,
           }
-          const floatingChecklist = (
-            <FloatingChecklist
+          const checklistBody = (
+            <TourChecklistBody
               title={title}
               duration={t(($) => $['stepByStepTour.duration'], { ns: 'onboarding' })}
               progress={progress}
@@ -710,7 +644,7 @@ export default function StepByStepTourMount({
                 }
 
                 startTask({ taskId, guideGroup })
-                router.push(task.route)
+                void navigate(task.route)
               }}
               onUncompleteTask={(taskId) => {
                 uncompleteTask({
@@ -731,7 +665,7 @@ export default function StepByStepTourMount({
 
           return (
             <div ref={setTourHost} className={cn('relative', className)}>
-              {overlayVisible && !allTasksCompleted && activeTask && activeGuide && (
+              {visible && !allTasksCompleted && activeTask && activeGuide && (
                 <StepByStepTourCoachmark
                   guide={{
                     ...activeGuide,
@@ -743,7 +677,6 @@ export default function StepByStepTourMount({
                     primaryActionLabel: t(($) => $[activeGuide.primaryActionLabel]),
                     title: t(($) => $[activeGuide.title]),
                   }}
-                  targetElement={activeTargetElement}
                   placement={activeGuidePlacement}
                   stepLabel={t(($) => $['stepByStepTour.stepLabel'], {
                     ns: 'onboarding',
@@ -755,40 +688,23 @@ export default function StepByStepTourMount({
                     activeGuide,
                     activeTask.canClickThrough,
                   )}
+                  onStepShown={trackGuideShown}
                   onSkip={skipActiveGuide}
                   onComplete={completeActiveGuide}
                 />
               )}
               {visible && (!allTasksCompleted || completionPromptVisible) && (
-                <Popover
+                <TourChecklist
                   open={checklistOpen}
-                  onOpenChange={(open, { event, reason }) => {
-                    if (open) {
-                      setChecklistMinimized(false)
-                      return
-                    }
-                    // Only the checklist's own keyboard exits minimize it: Escape from inside it or
-                    // its trigger, and Tab past it through a focus guard. Outside presses keep it.
-                    const target = event.target instanceof Element ? event.target : null
-                    const escapedFromChecklist =
-                      reason === 'escape-key' &&
-                      Boolean(
-                        target &&
-                        (checklistPopupRef.current?.contains(target) ||
-                          restoreTriggerRef.current?.contains(target)),
-                      )
-                    const tabbedOut =
-                      reason === 'focus-out' &&
-                      Boolean(target?.hasAttribute('data-base-ui-focus-guard'))
-                    if (reason === 'trigger-press' || escapedFromChecklist || tabbedOut)
-                      setChecklistMinimized(true)
+                  onOpenChange={(open) => {
+                    if (open) tourActionFocusRef.current = true
+                    setChecklistMinimized(!open)
                   }}
                 >
                   {/* Preserve the clicked anchor while the checklist waits for its host. */}
-                  <PopoverTrigger
-                    ref={restoreTriggerRef}
+                  <TourChecklistTrigger
                     render={(props) => (
-                      <MinimizedTourPill
+                      <TourChecklistPill
                         {...props}
                         className={cn(
                           props.className,
@@ -800,35 +716,20 @@ export default function StepByStepTourMount({
                       />
                     )}
                   />
-                  {overlayVisible && (
-                    <PopoverPortal className="aria-hidden:invisible">
-                      <PopoverPositioner
-                        side="top"
-                        align="start"
-                        // The expanded checklist covers its pill.
-                        sideOffset={({ anchor }) => -anchor.height}
-                        collisionPadding={8}
-                        collisionAvoidance={{
-                          side: 'shift',
-                          align: 'shift',
-                          fallbackAxisSide: 'none',
-                        }}
-                      >
-                        <PopoverPopup
-                          ref={checklistPopupRef}
-                          initialFocus={checklistCloseButtonRef}
-                          finalFocus={() =>
-                            hasActiveGuide && activeTargetElement
-                              ? false
-                              : restoreTriggerRef.current
-                          }
-                        >
-                          {floatingChecklist}
-                        </PopoverPopup>
-                      </PopoverPositioner>
-                    </PopoverPortal>
-                  )}
-                </Popover>
+                  <TourChecklistContent
+                    initialFocus={() => {
+                      const focusChecklist = tourActionFocusRef.current
+                      tourActionFocusRef.current = false
+                      return focusChecklist && checklistCloseButtonRef.current
+                    }}
+                    restoreFocus={() =>
+                      !activeGuide ||
+                      !document.querySelector(getStepByStepTourTargetSelector(activeGuide.target))
+                    }
+                  >
+                    {checklistBody}
+                  </TourChecklistContent>
+                </TourChecklist>
               )}
               {recoveryAnchorRef && (
                 <SkipRecoveryPrompt
@@ -870,13 +771,11 @@ function SkipRecoveryPrompt({
   message,
   onOpenChange,
   open,
-}: {
+}: Required<Pick<PopoverProps, 'open' | 'onOpenChange'>> & {
   anchorRef: RefObject<HTMLButtonElement | null>
   dismissLabel: string
   label: string
   message: string
-  onOpenChange: (open: boolean) => void
-  open: boolean
 }) {
   const dismissRef = useRef<HTMLButtonElement>(null)
   const shouldRestoreFocusRef = useRef(false)
@@ -888,7 +787,7 @@ function SkipRecoveryPrompt({
         shouldRestoreFocusRef.current =
           !nextOpen &&
           (eventDetails.reason === 'close-press' || eventDetails.reason === 'escape-key')
-        onOpenChange(nextOpen)
+        onOpenChange(nextOpen, eventDetails)
       }}
     >
       <PopoverPortal className="aria-hidden:invisible">
@@ -922,7 +821,7 @@ function SkipRecoveryPrompt({
               <div className="flex h-12 items-end justify-end pt-4">
                 <PopoverClose
                   ref={dismissRef}
-                  render={<Button variant="primary" size="medium" className="w-20" />}
+                  render={<Button variant="primary" size="md" className="w-20" />}
                 >
                   {dismissLabel}
                 </PopoverClose>

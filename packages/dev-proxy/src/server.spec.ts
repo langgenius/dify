@@ -14,6 +14,9 @@ import {
   isAllowedDevOrigin,
 } from './server'
 
+const requestUrl = (input: string | URL | Request) =>
+  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+
 const listen = (server: http.Server) =>
   new Promise<number>((resolve, reject) => {
     server.once('error', reject)
@@ -333,7 +336,7 @@ describe('dev proxy server', () => {
     await app.request('http://127.0.0.1:5001/files/logo.png?size=small')
 
     // Assert
-    expect(fetchImpl.mock.calls.map(([url]) => url.toString())).toEqual([
+    expect(fetchImpl.mock.calls.map(([url]) => requestUrl(url))).toEqual([
       'https://api.example.com/api/messages',
       'https://files.example.com/assets/files/logo.png?size=small',
     ])
@@ -451,7 +454,7 @@ describe('dev proxy server', () => {
           )
         })
         client.on('data', (chunk) => {
-          value += chunk
+          value += chunk.toString('utf8')
           if (!value.includes('proxied websocket')) return
 
           clearTimeout(timeout)
@@ -580,7 +583,7 @@ describe('dev proxy server', () => {
           )
         })
         client.on('data', (chunk) => {
-          value += chunk
+          value += chunk.toString('utf8')
         })
         client.on('end', () => {
           clearTimeout(timeout)
@@ -625,7 +628,7 @@ describe('dev proxy server', () => {
     await app.request('http://127.0.0.1:5001/api/enterprise/sso/login')
 
     // Assert
-    expect(fetchImpl.mock.calls.map(([url]) => url.toString())).toEqual([
+    expect(fetchImpl.mock.calls.map(([url]) => requestUrl(url))).toEqual([
       'https://enterprise.example.com/api/enterprise/sso/login',
     ])
   })

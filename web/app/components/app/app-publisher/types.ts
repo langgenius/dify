@@ -1,4 +1,5 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
+import type { ReactNode } from 'react'
 import type { ModelAndParameter } from '../configuration/debug/types'
 import type { WorkflowToolOutputVariable } from '@/app/components/tools/types'
 import type { InputVar } from '@/app/components/workflow/types'
@@ -11,22 +12,18 @@ export type AppPublisherPublishOptions = {
 }
 
 type AppPublisherPublishHandler =
-  | ((
-      params?: AppPublisherPublishParams,
-      options?: AppPublisherPublishOptions,
-    ) => Promise<unknown> | unknown)
-  | ((params?: unknown, options?: AppPublisherPublishOptions) => Promise<unknown> | unknown)
+  | ((params?: AppPublisherPublishParams, options?: AppPublisherPublishOptions) => unknown)
+  | ((params?: unknown, options?: AppPublisherPublishOptions) => unknown)
 
-type AppPublisherRestoreHandler = () => Promise<unknown> | unknown
+type AppPublisherRestoreHandler = () => unknown
 
-type AppPublisherWorkflowKindChangeHandler = (
-  targetKind: WorkflowKind,
-) => Promise<unknown> | unknown
+type AppPublisherWorkflowKindChangeHandler = (targetKind: WorkflowKind) => unknown
 
 export type AppPublisherProps = Pick<PopoverContentProps, 'alignOffset'> & {
   appId: string
   disabled?: boolean
   publishDisabled?: boolean
+  publishNotice?: ReactNode
   publishedAt?: number
   /** only needed in workflow / chatflow mode */
   draftUpdatedAt?: number
@@ -44,6 +41,7 @@ export type AppPublisherProps = Pick<PopoverContentProps, 'alignOffset'> & {
   outputs?: WorkflowToolOutputVariable[]
   onRefreshData?: () => void
   workflowToolAvailable?: boolean
+  hasEndUserAuthTools?: boolean
   missingStartNode?: boolean
   hasTriggerNode?: boolean
   startNodeLimitExceeded?: boolean

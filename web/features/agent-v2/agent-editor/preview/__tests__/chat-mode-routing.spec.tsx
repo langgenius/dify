@@ -51,19 +51,21 @@ describe('Agent chat empty state', () => {
     {
       mode: 'Build',
       Component: AgentBuildChat,
+      title: 'agentV2.agentDetail.configure.build.empty.title',
       description: 'agentV2.agentDetail.configure.build.empty.description',
     },
     {
       mode: 'Preview',
       Component: AgentPreviewChat,
+      title: 'Research Agent',
       description: 'agentV2.agentDetail.configure.preview.empty.description',
     },
   ])(
     'shows $mode guidance only while its runtime reports an unconfigured draft',
-    ({ mode, Component, description }) => {
+    ({ Component, title, description }) => {
       const { rerender } = render(<Component {...commonProps} />)
+      expect(screen.getByText(title)).toBeInTheDocument()
       expect(screen.getByText(description)).toBeVisible()
-      if (mode === 'Preview') expect(screen.getByText('Research Agent')).toBeInTheDocument()
       const notice = 'agentV2.agentDetail.configure.preview.unconfiguredNotice'
       expect(screen.getByText(notice)).toBeVisible()
       runtimeState.showUnconfiguredNotice = false

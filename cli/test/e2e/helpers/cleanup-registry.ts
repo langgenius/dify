@@ -62,7 +62,7 @@ export async function cleanupRegisteredConversations(): Promise<void> {
   if (failed.length > 0) {
     console.warn(
       `[E2E teardown] ${failed.length} conversation deletion(s) failed (non-blocking):`,
-      failed.map((r) => (r as PromiseRejectedResult).reason).join(', '),
+      failed.map((r) => r.reason).join(', '),
     )
   } else {
     console.warn(`[E2E teardown] All conversations cleaned up.`)
