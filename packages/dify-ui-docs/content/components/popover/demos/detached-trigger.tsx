@@ -11,7 +11,7 @@ import {
 import * as React from 'react'
 
 const variables = [
-  { name: 'OPENAI_API_BASE', value: 'https://api.openai.com/v1' },
+  { name: 'API_BASE_URL', value: 'https://api.example.com/v1' },
   { name: 'SUPPORT_EMAIL', value: 'support@example.com' },
 ]
 

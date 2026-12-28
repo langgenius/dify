@@ -40,6 +40,23 @@ class EnterpriseFeatureConfig(BaseSettings):
         default=False,
     )
 
+    RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS: bool = Field(
+        description="Whether newly created apps automatically include all workspace members in RBAC resource access.",
+        default=True,
+    )
+
+    RBAC_DATASET_AUTO_INCLUDE_WORKSPACE_MEMBERS: bool = Field(
+        description=(
+            "Whether newly created datasets automatically include all workspace members in RBAC resource access."
+        ),
+        default=False,
+    )
+
+    RBAC_AGENT_AUTO_INCLUDE_WORKSPACE_MEMBERS: bool = Field(
+        description="Whether newly created agents automatically include all workspace members in RBAC resource access.",
+        default=True,
+    )
+
     RBAC_AUTO_INCLUDE_APP_ACCESS_POLICY_KEY: str = Field(
         description="Access policy key for workspace members automatically included in apps.",
         default="default",

@@ -371,6 +371,10 @@ export const zPostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadP
   evaluate_target_type: z.string(),
 })
 
+export const zPostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadQuery = z.object({
+  locale: z.string().optional(),
+})
+
 /**
  * Evaluation dataset template
  */

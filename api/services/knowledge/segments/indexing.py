@@ -200,7 +200,7 @@ class SegmentIndexingGateway:
         if replace_existing and previous:
             vector.delete_by_ids([child.index_node_id for child in previous if child.index_node_id])
         if children:
-            vector.create([Document.model_validate(child.model_dump()) for child in children])
+            vector.create([child.to_document() for child in children])
         now = naive_utc_now()
         added = tuple(
             ChildChunkState(

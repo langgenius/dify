@@ -1,4 +1,3 @@
-'use client'
 import type { Ref } from 'react'
 import type { Role } from '@/models/access-control'
 import { Button } from '@langgenius/dify-ui/button'

@@ -81,9 +81,7 @@ const createWrapper = (
   const queryClient = createConsoleQueryClient()
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <>
-        <DocumentContext.Provider value={contextValue}>{children}</DocumentContext.Provider>
-      </>
+      <DocumentContext value={contextValue}>{children}</DocumentContext>
     </QueryClientProvider>
   )
 }
@@ -144,6 +142,23 @@ describe('EmbeddingDetail', () => {
       })
     })
   })
+
+  it.each([
+    { indexing_status: 'indexing', isLoading: true },
+    { indexing_status: 'paused', isLoading: false },
+    { indexing_status: 'error', isLoading: false },
+  ] as const)(
+    'shows placeholders for the coming chunks only while they are on their way when $indexing_status',
+    async ({ indexing_status, isLoading }) => {
+      mockFetchIndexingStatus.mockResolvedValue(mockIndexingStatus({ indexing_status }))
+      const { container } = render(<EmbeddingDetail {...defaultProps} />, {
+        wrapper: createWrapper(),
+      })
+
+      await screen.findByText(/50\s*\/\s*100/)
+      expect(container.querySelector('[data-dify-skeleton]') !== null).toBe(isLoading)
+    },
+  )
 
   describe('Pause/Resume Actions', () => {
     it('should call pause API when pause button is clicked', async () => {

@@ -1,5 +1,5 @@
 import { page, userEvent } from 'vite-plus/test/browser'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { TtsAutoPlay } from '@/types/app'
 import { renderFeature } from '../../__tests__/feature-browser-test-env'

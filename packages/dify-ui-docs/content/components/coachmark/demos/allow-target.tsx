@@ -29,7 +29,7 @@ export function CoachmarkAllowTargetDemo() {
         <div className="flex min-w-0 items-center gap-2.5">
           <p className="truncate system-md-semibold text-text-primary">Customer support bot</p>
           <span className="inline-flex shrink-0 items-center gap-1.5 system-xs-medium text-text-secondary">
-            <StatusDot status={published ? 'success' : 'disabled'} size="small" />
+            <StatusDot status={published ? 'success' : 'disabled'} size="sm" />
             {published ? 'Published' : 'Draft'}
           </span>
         </div>

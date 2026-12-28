@@ -1,4 +1,3 @@
-'use client'
 import type { PluginCategoryEnum, PluginDeclaration, UpdateFromGitHubPayload } from '../../types'
 import type { InstallState } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -13,11 +12,11 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import { toast } from '@/app/notifications'
+import { getErrorMessage } from '@/utils/error-message'
 import { InstallStepFromGitHub } from '../../types'
 import Installed from '../base/installed'
 import { fetchReleases } from '../hooks'
@@ -42,14 +41,14 @@ type InstallFromGitHubProps = {
   onFinishInstalling: () => void
 }
 
-const InstallFromGitHub: React.FC<InstallFromGitHubProps> = ({
+const InstallFromGitHub = ({
   updatePayload,
   installContextCategory,
   onClose,
   onSuccess,
   onStartInstalling,
   onFinishInstalling,
-}) => {
+}: InstallFromGitHubProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const { getIconUrl } = useGetIcon()
   const { refreshPluginList } = useRefreshPluginList()
@@ -81,7 +80,7 @@ const InstallFromGitHub: React.FC<InstallFromGitHubProps> = ({
         })) || []
     : []
 
-  const getTitle = useCallback(() => {
+  const getTitle = () => {
     if (state.step === InstallStepFromGitHub.installed)
       return t(($) => $[`${i18nPrefix}.installedSuccessfully`], { ns: 'plugin' })
     if (state.step === InstallStepFromGitHub.installFailed)
@@ -90,7 +89,7 @@ const InstallFromGitHub: React.FC<InstallFromGitHubProps> = ({
     return updatePayload
       ? t(($) => $[`${i18nPrefix}.updatePlugin`], { ns: 'plugin' })
       : t(($) => $[`${i18nPrefix}.installPlugin`], { ns: 'plugin' })
-  }, [state.step, t, updatePayload])
+  }
 
   const handleUrlSubmit = async () => {
     const { isValid, owner, repo } = parseGitHubUrl(state.repoUrl)
@@ -116,8 +115,7 @@ const InstallFromGitHub: React.FC<InstallFromGitHubProps> = ({
 
   const handleError = (e: any, isInstall: boolean) => {
     const message =
-      (e instanceof Error ? e.message : undefined) ||
-      t(($) => $['installModal.installFailedDesc'], { ns: 'plugin' })
+      getErrorMessage(e) ?? t(($) => $['installModal.installFailedDesc'], { ns: 'plugin' })
     setErrorMsg(message)
     setState((prevState) => ({
       ...prevState,
@@ -139,29 +137,23 @@ const InstallFromGitHub: React.FC<InstallFromGitHubProps> = ({
     }
   }
 
-  const handleUploadFail = useCallback((errorMsg: string) => {
+  const handleUploadFail = (errorMsg: string) => {
     setErrorMsg(errorMsg)
     setState((prevState) => ({ ...prevState, step: InstallStepFromGitHub.uploadFailed }))
-  }, [])
+  }
 
-  const handleInstalled = useCallback(
-    async (notRefresh?: boolean) => {
-      if (!notRefresh) refreshPluginList(manifest)
-      onFinishInstalling()
-      await onSuccess?.()
-      setState((prevState) => ({ ...prevState, step: InstallStepFromGitHub.installed }))
-    },
-    [manifest, onSuccess, refreshPluginList, onFinishInstalling],
-  )
+  const handleInstalled = async (notRefresh?: boolean) => {
+    if (!notRefresh) refreshPluginList(manifest)
+    onFinishInstalling()
+    await onSuccess?.()
+    setState((prevState) => ({ ...prevState, step: InstallStepFromGitHub.installed }))
+  }
 
-  const handleFailed = useCallback(
-    (errorMsg?: string) => {
-      setState((prevState) => ({ ...prevState, step: InstallStepFromGitHub.installFailed }))
-      onFinishInstalling()
-      if (errorMsg) setErrorMsg(errorMsg)
-    },
-    [onFinishInstalling],
-  )
+  const handleFailed = (errorMsg?: string) => {
+    setState((prevState) => ({ ...prevState, step: InstallStepFromGitHub.installFailed }))
+    onFinishInstalling()
+    if (errorMsg) setErrorMsg(errorMsg)
+  }
 
   const handleBack = () => {
     setState((prevState) => {
@@ -223,7 +215,7 @@ const InstallFromGitHub: React.FC<InstallFromGitHubProps> = ({
                 onValueChange={(value) =>
                   setState((prevState) => ({ ...prevState, repoUrl: value }))
                 }
-                className="flex grow items-center gap-0.5 self-stretch overflow-hidden rounded-lg border-components-input-border-active bg-components-input-bg-active p-2 text-ellipsis"
+                className="text-ellipsis"
                 placeholder="Please enter GitHub repo URL"
               />
             </Field>

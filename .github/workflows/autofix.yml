@@ -46,7 +46,6 @@ jobs:
               - api/**
               - packages/contracts/openapi-ts.api.config.ts
               - packages/contracts/package.json
-              - packages/contracts/openapi/**
               - pnpm-lock.yaml
               - pnpm-workspace.yaml
               - .github/workflows/autofix.yml
@@ -89,11 +88,11 @@ jobs:
           cd api
           uv sync --dev
           # fmt first to avoid line too long
-          uv run ruff format ..
+          uv run ruff format .
           # Fix lint errors
           uv run ruff check --fix .
           # Format code
-          uv run ruff format ..
+          uv run ruff format .
 
       - if: github.event_name != 'merge_group' && steps.changes.outputs.dify-agent == 'true'
         run: |
@@ -108,6 +107,7 @@ jobs:
 
       - name: ast-grep
         if: github.event_name != 'merge_group' && steps.changes.outputs.api == 'true'
+        working-directory: api
         run: |
           # ast-grep exits 1 if no matches are found; allow idempotent runs.
           uvx --from ast-grep-cli ast-grep --pattern 'db.session.query($WHATEVER).filter($HERE)' --rewrite 'db.session.query($WHATEVER).where($HERE)' -l py --update-all || true

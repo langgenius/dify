@@ -14,7 +14,6 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -23,8 +22,15 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { renderWorkflowEditor } from '@/test/workflow-editor'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWorkflowEditor as renderWorkflowEditorWithoutRouter } from '@/test/workflow-editor'
 import RagPipelinePanel from '../index'
+
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWorkflowEditor = createRouterTestRenderer(renderWorkflowEditorWithoutRouter, navigation)
 
 const api = vi.hoisted(() => ({
   history:
@@ -39,10 +45,6 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.rag.pipelines.byPipelineId.workflows.byWorkflowId.delete
     >(),
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -139,8 +141,7 @@ function setup(initialStoreState: Partial<Shape> = {}) {
     <NuqsTestingAdapter>
       <FeaturesProvider>
         <EventEmitterContextProvider>
-          <ContextSelectorProvider
-            context={DatasetDetailContext}
+          <DatasetDetailContext
             value={{
               dataset: createDatasetFixture({ id: 'dataset-1', pipeline_id: 'pipeline-1' }),
             }}
@@ -150,7 +151,7 @@ function setup(initialStoreState: Partial<Shape> = {}) {
               <RagPipelinePanel />
               <AppToaster timeout={0} />
             </DatasetsDetailProvider>
-          </ContextSelectorProvider>
+          </DatasetDetailContext>
         </EventEmitterContextProvider>
       </FeaturesProvider>
     </NuqsTestingAdapter>,
@@ -243,7 +244,8 @@ it('closes input preview with its owner and reopens the editable input panel', a
   expect(
     await screen.findByText('datasetPipeline.inputFieldPanel.preview.stepOneTitle'),
   ).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+  const inputPanel = screen.getByRole('region', { name: 'datasetPipeline.inputFieldPanel.title' })
+  await user.click(within(inputPanel).getByRole('button', { name: 'common.operation.close' }))
   await waitFor(() =>
     expect(screen.queryByText('datasetPipeline.inputFieldPanel.title')).not.toBeInTheDocument(),
   )

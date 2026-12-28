@@ -1,11 +1,13 @@
-'use client'
-
 import type { SkillVersionResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
-import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
+import {
+  AlertDialog,
+  AlertDialogTrigger,
+  createAlertDialogHandle,
+} from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
@@ -21,11 +23,11 @@ export function SkillVersionActionBar({
   onRestored: () => void
   version: SkillVersionResponse
 }) {
-  const actionsRef = useRef<AlertDialogActions>(null)
+  const [dialogHandle] = useState(createAlertDialogHandle)
   const restoreMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.restore.post.mutationOptions({
       onSuccess: () => {
-        actionsRef.current?.close()
+        dialogHandle.close()
         onRestored()
       },
     }),
@@ -46,9 +48,7 @@ export function SkillVersionActionBar({
             <span className="truncate system-sm-semibold text-text-primary">
               {getSkillVersionTitle(version)}
             </span>
-            <span className="border-state-accent-border shrink-0 rounded-[5px] border bg-state-accent-hover px-1.5 py-0.5 system-2xs-semibold-uppercase text-text-accent">
-              {t(($) => $['skillManagement.detail.viewOnly'])}
-            </span>
+            <Badge tone="accent">{t(($) => $['skillManagement.detail.viewOnly'])}</Badge>
           </div>
           <div className="mt-0.5 truncate system-xs-regular text-text-tertiary">
             {t(($) => $['skillManagement.detail.versionPublishedMeta'], {
@@ -58,7 +58,7 @@ export function SkillVersionActionBar({
           </div>
         </div>
         <AlertDialog
-          actionsRef={actionsRef}
+          handle={dialogHandle}
           onOpenChange={(_open, details) => {
             if (restoreMutation.isPending && details.reason !== 'imperative-action')
               details.cancel()

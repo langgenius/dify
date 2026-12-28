@@ -41,7 +41,7 @@ const OptionRow = ({
         <div className="flex size-6 shrink-0 items-center justify-center">{option.icon}</div>
         <span className="truncate">{option.name}</span>
       </div>
-      {shortcutKey && <ShortcutKbd displayKey={shortcutKey} textColor="secondary" />}
+      {shortcutKey && <ShortcutKbd displayKey={shortcutKey} />}
     </MenuItem>
   )
 }
@@ -86,7 +86,7 @@ const buildShortcutMappings = (options: TestRunOptions): ShortcutMapping[] => {
 const TestRunMenu = ({ options, onSelect, children, ref }: TestRunMenuProps) => {
   const { t } = useTranslation(['workflow'])
   const [open, setOpen] = useState(false)
-  const shortcutMappings = useMemo(() => buildShortcutMappings(options), [options])
+  const shortcutMappings = buildShortcutMappings(options)
   const shortcutKeyById = useMemo(() => {
     const map = new Map<string, string>()
     shortcutMappings.forEach(({ option, shortcutKey }) => {
@@ -103,7 +103,7 @@ const TestRunMenu = ({ options, onSelect, children, ref }: TestRunMenuProps) => 
     [onSelect],
   )
 
-  const enabledOptions = useMemo(() => getEnabledOptions(options), [options])
+  const enabledOptions = getEnabledOptions(options)
 
   const hasSingleEnabledOption = enabledOptions.length === 1
   const soleEnabledOption = hasSingleEnabledOption ? enabledOptions[0] : undefined

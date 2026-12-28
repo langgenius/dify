@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { workflowRunEventsRequest } from '../workflow-events'
+import { workflowRunEventsRequest } from '@/service/workflow-events'
 
 vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
 

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useEffect } from 'react'
@@ -12,9 +11,13 @@ type CurrentBlockComponentProps = {
   generatorType: GeneratorType
 }
 
-const CurrentBlockComponent: FC<CurrentBlockComponentProps> = ({ nodeKey, generatorType }) => {
+const CurrentBlockComponent = ({ nodeKey, generatorType }: CurrentBlockComponentProps) => {
   const [editor] = useLexicalComposerContext()
-  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_CURRENT_BLOCK_COMMAND)
+  const [ref, isSelected] = useSelectOrDelete<HTMLSpanElement>(
+    nodeKey,
+    DELETE_CURRENT_BLOCK_COMMAND,
+    { stopClickPropagation: true },
+  )
 
   const iconClassName =
     generatorType === GeneratorType.prompt
@@ -26,24 +29,20 @@ const CurrentBlockComponent: FC<CurrentBlockComponentProps> = ({ nodeKey, genera
   }, [editor])
 
   return (
-    <div
-      role="presentation"
+    <span
       className={cn(
-        'group/wrap relative mx-0.5 flex h-4.5 items-center rounded-[5px] border ps-0.5 pe-0.75 text-util-colors-violet-violet-600 select-none hover:border-state-accent-solid hover:bg-state-accent-hover',
+        'group/wrap relative mx-0.5 inline-flex h-5 items-center rounded-[5px] border ps-0.5 pe-0.75 text-util-colors-violet-violet-600 select-none hover:border-state-accent-solid hover:bg-state-accent-hover',
         isSelected
           ? 'border-state-accent-solid bg-state-accent-hover'
           : 'border-components-panel-border-subtle bg-components-badge-white-to-dark',
       )}
-      onClick={(e) => {
-        e.stopPropagation()
-      }}
       ref={ref}
     >
       <span aria-hidden className={cn(iconClassName, 'me-0.5 size-3.5')} />
-      <div className="text-xs font-medium">
+      <span className="text-xs font-medium">
         {generatorType === GeneratorType.prompt ? 'current_prompt' : 'current_code'}
-      </div>
-    </div>
+      </span>
+    </span>
   )
 }
 

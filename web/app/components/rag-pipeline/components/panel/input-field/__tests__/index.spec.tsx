@@ -9,17 +9,30 @@ import { useNodes } from 'reactflow'
 import { createRagPipelineSliceSlice } from '@/app/components/rag-pipeline/store'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { fullWorkflowAccessControl } from '@/app/components/workflow/hooks-store/store'
-import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createPipelineVariable } from '@/test/pipeline-variables'
-import InputFieldEditorPanel from '../editor'
 import InputFieldPanel from '../index'
 
-// Catalog icon lookup is independent of field editing and graph reference updates.
+// boundary: catalog icon lookup and preview parameter APIs are outside the field-list CRUD contract.
 vi.mock('@/app/components/workflow/hooks/use-tool-icon', () => ({ useToolIcon: () => '' }))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'rag.pipelines.byPipelineId.workflows.draft.preProcessing.parameters.get': async () => ({
+        variables: [],
+      }),
+      'rag.pipelines.byPipelineId.workflows.draft.processing.parameters.get': async () => ({
+        variables: [],
+      }),
+    }),
+  }
+})
 
 const source: Node<DataSourceNodeType> = {
   id: 'source-node',
@@ -51,14 +64,12 @@ const consumer = (id: string, variable: string, nodeId = 'source-node'): Node<Co
   },
 })
 
-// Connect the actual editor to the public panel state and expose the resulting graph.
+// Render the input field panel and expose the resulting graph.
 const PanelHarness = () => {
-  const editor = useStore((s) => s.inputFieldEditPanelProps)
   const nodes = useNodes<Partial<CodeNodeType>>()
   return (
     <>
       <InputFieldPanel />
-      {editor && <InputFieldEditorPanel {...editor} />}
       <output aria-label="Graph">
         {JSON.stringify(nodes.map((node) => ({ id: node.id, variables: node.data.variables })))}
       </output>
@@ -99,6 +110,7 @@ const renderPanel = (
 }
 
 const submit = () => screen.getByRole('button', { name: /operation.submit/ })
+const findVariableInput = () => screen.findByRole('textbox', { name: /variableConfig.varName/ })
 const variableInput = () => screen.getByRole('textbox', { name: /variableConfig.varName/ })
 
 it('adds a datasource field through the editor, retains global fields and synchronizes the draft', async () => {
@@ -111,7 +123,7 @@ it('adds a datasource field through the editor, retains global fields and synchr
   expect(screen.getByText('Knowledge source')).toBeInTheDocument()
   await user.click(screen.getAllByRole('button', { name: 'common.operation.add' })[0]!)
   expect(screen.getByRole('button', { name: /operations.preview/ })).toBeDisabled()
-  await user.type(variableInput(), 'source_url')
+  await user.type(await findVariableInput(), 'source_url')
   await user.tab()
   await user.type(screen.getByRole('textbox', { name: /variableConfig.maxLength/ }), '100')
   await user.click(submit())
@@ -143,8 +155,9 @@ it('rejects a name used by another entrance and allows correction in the same ed
   await user.click(
     screen.getByRole('button', { name: 'common.operation.edit', description: 'original' }),
   )
-  await user.clear(variableInput())
-  await user.type(variableInput(), 'taken')
+  const varInput = await findVariableInput()
+  await user.clear(varInput)
+  await user.type(varInput, 'taken')
   await user.click(submit())
   await waitFor(() =>
     expect(toastError).toHaveBeenCalledWith(
@@ -169,8 +182,9 @@ it('renames real downstream references while leaving another branch untouched', 
   await user.click(
     screen.getByRole('button', { name: 'common.operation.edit', description: 'source' }),
   )
-  await user.clear(variableInput())
-  await user.type(variableInput(), 'renamed')
+  const varInput = await findVariableInput()
+  await user.clear(varInput)
+  await user.type(varInput, 'renamed')
   await user.click(submit())
   await waitFor(() => expect(store.getState().inputFieldEditPanelProps).toBeNull())
   const graph = JSON.parse(screen.getByRole('status', { name: 'Graph' }).textContent)
@@ -267,13 +281,34 @@ it('cancels editing without changing the stored field', async () => {
   const variable = createPipelineVariable()
   const { user, store, syncDraft } = renderPanel({ variables: [variable] })
   await user.click(screen.getByRole('button', { name: 'common.operation.edit' }))
-  await user.clear(variableInput())
-  await user.type(variableInput(), 'discarded')
+  const varInput = await findVariableInput()
+  await user.clear(varInput)
+  await user.type(varInput, 'discarded')
   await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
-  expect(screen.queryByRole('textbox', { name: /variableConfig.varName/ })).not.toBeInTheDocument()
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('textbox', { name: /variableConfig.varName/ }),
+    ).not.toBeInTheDocument(),
+  )
   expect(store.getState().ragPipelineVariables).toEqual([variable])
   act(() => store.getState().flushPendingSync())
   expect(syncDraft).not.toHaveBeenCalled()
+})
+
+it('dismisses the editor overlay via its close button and Escape without saving', async () => {
+  const variable = createPipelineVariable()
+  const { user, store } = renderPanel({ variables: [variable] })
+  await user.click(screen.getByRole('button', { name: 'common.operation.edit' }))
+  await findVariableInput()
+  const editorDialog = screen.getByRole('dialog', {
+    name: 'datasetPipeline.inputFieldPanel.editInputField',
+  })
+  await user.click(within(editorDialog).getByRole('button', { name: 'common.operation.close' }))
+  await waitFor(() => expect(store.getState().inputFieldEditPanelProps).toBeNull())
+  await user.click(screen.getByRole('button', { name: 'common.operation.edit' }))
+  await findVariableInput()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(store.getState().inputFieldEditPanelProps).toBeNull())
 })
 
 it('rejects a name added during an earlier editing session', async () => {
@@ -284,12 +319,13 @@ it('rejects a name added during an earlier editing session', async () => {
   await user.click(
     screen.getByRole('button', { name: 'common.operation.edit', description: 'original' }),
   )
-  await user.clear(variableInput())
-  await user.type(variableInput(), 'taken_later')
+  const firstInput = await findVariableInput()
+  await user.clear(firstInput)
+  await user.type(firstInput, 'taken_later')
   await user.click(submit())
   await waitFor(() => expect(store.getState().inputFieldEditPanelProps).toBeNull())
   await user.click(screen.getAllByRole('button', { name: 'common.operation.add' })[1]!)
-  await user.type(variableInput(), 'taken_later')
+  await user.type(await findVariableInput(), 'taken_later')
   await user.tab()
   await user.type(screen.getByRole('textbox', { name: /variableConfig.maxLength/ }), '100')
   await user.click(submit())

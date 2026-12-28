@@ -1,5 +1,6 @@
 import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Switch } from '@langgenius/dify-ui/switch'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
 
 export function SwitchLoadingDemo() {
@@ -7,11 +8,7 @@ export function SwitchLoadingDemo() {
   const [pending, setPending] = React.useState(false)
   const [saveFailed, setSaveFailed] = React.useState(false)
   const attemptsRef = React.useRef(0)
-  const timerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-
-  React.useEffect(() => {
-    return () => clearTimeout(timerRef.current)
-  }, [])
+  const saveTimeout = useTimeout()
 
   function handleCheckedChange(nextEnabled: boolean) {
     if (pending) return
@@ -20,15 +17,14 @@ export function SwitchLoadingDemo() {
     setSaveFailed(false)
     setPending(true)
 
-    clearTimeout(timerRef.current)
-    timerRef.current = setTimeout(() => {
+    saveTimeout.start(1200, () => {
       setPending(false)
       if (shouldFail) {
         setSaveFailed(true)
       } else {
         setEnabled(nextEnabled)
       }
-    }, 1200)
+    })
   }
 
   return (

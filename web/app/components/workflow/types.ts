@@ -2,22 +2,22 @@ import type { RagPipelineDatasourceProviderResponse } from '@dify/contracts/api/
 import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
 import type { MarketplacePlugin } from '@dify/contracts/marketplace'
 import type { Edge as ReactFlowEdge, Node as ReactFlowNode, Viewport, XYPosition } from 'reactflow'
-import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import type { PluginMeta } from '@/app/components/plugins/types'
-import type { Collection, Tool } from '@/app/components/tools/types'
 import type {
   BlockClassification,
   BlockDefaultValue,
   PluginDefaultValue,
-} from '@/app/components/workflow/block-selector/types'
+} from './block-selector/types'
 import type {
   DefaultValueForm,
   ErrorHandleTypeEnum,
-} from '@/app/components/workflow/nodes/_base/components/error-handle/types'
-import type { WorkflowRetryConfig } from '@/app/components/workflow/nodes/_base/components/retry/types'
-import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
-import type { StructuredOutput } from '@/app/components/workflow/nodes/llm/types'
-import type { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
+} from './nodes/_base/components/error-handle/types'
+import type { WorkflowRetryConfig } from './nodes/_base/components/retry/types'
+import type { VarKindType } from './nodes/_base/types'
+import type { StructuredOutput } from './nodes/llm/types'
+import type { ChatVarType } from './panel/chat-variable-panel/type'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { PluginMeta } from '@/app/components/plugins/types'
+import type { Collection, Tool } from '@/app/components/tools/types'
 import type { Resolution, TransferMethod } from '@/types/app'
 import type {
   FileResponse,
@@ -411,6 +411,7 @@ export const WorkflowRunningStatus = {
   Succeeded: 'succeeded',
   Failed: 'failed',
   Stopped: 'stopped',
+  StopUnconfirmed: 'stop_unconfirmed',
   Paused: 'paused',
 } as const
 
@@ -432,6 +433,7 @@ export const NodeRunningStatus = {
   Exception: 'exception',
   Retry: 'retry',
   Stopped: 'stopped',
+  StopUnconfirmed: 'stop_unconfirmed',
   Paused: 'paused',
 } as const
 

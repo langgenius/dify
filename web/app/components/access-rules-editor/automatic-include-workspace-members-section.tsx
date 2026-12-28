@@ -1,5 +1,3 @@
-'use client'
-
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -11,7 +9,7 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type AutomaticIncludeWorkspaceMembersSectionProps = {
@@ -103,4 +101,4 @@ function AutomaticIncludeWorkspaceMembersSection({
   )
 }
 
-export default memo(AutomaticIncludeWorkspaceMembersSection)
+export default AutomaticIncludeWorkspaceMembersSection

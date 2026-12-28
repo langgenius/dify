@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Checkbox, CheckboxSkeleton } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 const INTERACTION_STATES = [
   { key: 'default', label: 'default', readOnly: false, disabled: false },
@@ -45,7 +45,7 @@ describeVisual('checkbox', {
 
         <div className="system-xs-medium text-text-secondary">skeleton</div>
         <div className="flex justify-center">
-          <CheckboxSkeleton aria-hidden="true" />
+          <CheckboxSkeleton />
         </div>
       </div>
     ),
