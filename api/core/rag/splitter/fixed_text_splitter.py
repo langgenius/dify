@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Set as AbstractSet
 from typing import Any, Literal, override
 
@@ -53,7 +52,11 @@ class FixedRecursiveCharacterTextSplitter(EnhanceRecursiveCharacterTextSplitter)
         return final_chunks
 
     def recursive_split_text(self, text: str) -> list[str]:
-        """Split incoming text and return chunks."""
+        """Split a block of text using the configured separators and length function.
+
+        When keeping separators, preserve every space inside merged chunks.
+        Merging still trims whitespace at chunk boundaries.
+        """
 
         final_chunks = []
         separator = self._separators[-1]
@@ -68,9 +71,8 @@ class FixedRecursiveCharacterTextSplitter(EnhanceRecursiveCharacterTextSplitter)
                 new_separators = self._separators[i + 1 :]
                 break
 
-        # Now that we have the separator, split the text
         if separator:
-            splits = re.split(r" +", text) if separator == " " else text.split(separator)
+            splits = text.split(separator)
             if self._keep_separator:
                 splits = [s + separator for s in splits[:-1]] + splits[-1:]
         else:
