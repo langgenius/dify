@@ -1,5 +1,4 @@
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBackdrop,
@@ -7,8 +6,7 @@ import {
   DialogPortal,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useClickAway } from 'ahooks'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AgentLogDetail from './detail'
 
@@ -29,37 +27,19 @@ const AgentLogModal = ({
   onCancel,
 }: AgentLogModalProps) => {
   const { t } = useTranslation(['appLog', 'common'])
-  const ref = useRef(null)
-  const mountedRef = useRef(false)
   const hasLog = Boolean(currentLogItem?.conversationId)
-  const isDialogOpen = Boolean(floating) && (open ?? hasLog)
+  const isDialogOpen = (open ?? true) && hasLog
   const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
-    isDialogOpen && hasLog ? currentLogItem : undefined,
+    isDialogOpen ? currentLogItem : undefined,
   )
 
-  if (
-    isDialogOpen &&
-    hasLog &&
-    currentLogItem &&
-    (currentLogItem.id !== retainedLogItem?.id ||
-      currentLogItem.conversationId !== retainedLogItem?.conversationId)
-  ) {
+  if (isDialogOpen && currentLogItem && currentLogItem !== retainedLogItem) {
     setRetainedLogItem(currentLogItem)
   }
 
-  useClickAway(() => {
-    if (mountedRef.current && !floating) onCancel()
-  }, ref)
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
+  const activeLogItem = retainedLogItem?.conversationId ? retainedLogItem : undefined
 
   if (floating) {
-    const activeLogItem = retainedLogItem?.conversationId ? retainedLogItem : undefined
     return (
       <Dialog
         open={isDialogOpen && Boolean(activeLogItem)}
@@ -71,7 +51,7 @@ const AgentLogModal = ({
         }}
       >
         <DialogPortal>
-          <DialogBackdrop className="bg-transparent!" />
+          <DialogBackdrop className="bg-transparent" />
           <DialogPopup className="fixed inset-s-[max(8px,calc(100vw-1136px))] top-16 bottom-4 flex w-120 max-w-[calc(100vw-16px)] flex-col overflow-hidden overscroll-contain rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl">
             <div className="shrink-0 px-4 py-1">
               <DialogTitle>{t(($) => $['runDetail.workflowTitle'], { ns: 'appLog' })}</DialogTitle>
@@ -98,46 +78,47 @@ const AgentLogModal = ({
     )
   }
 
-  if (!currentLogItem || !currentLogItem.conversationId) return null
-
-  const detailContent = (
-    <>
-      <AgentLogDetail
-        appId={appId}
-        conversationID={currentLogItem.conversationId}
-        messageID={currentLogItem.id}
-        log={currentLogItem}
-      />
-    </>
-  )
-
   return (
-    <div
-      className={cn(
-        'relative z-10 flex flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl',
-      )}
-      style={{
-        width: 480,
-        position: 'fixed',
-        top: 56 + 8,
-        left: 8 + (width - 480),
-        bottom: 16,
+    <Dialog
+      open={isDialogOpen && Boolean(activeLogItem)}
+      modal={false}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onCancel()
       }}
-      ref={ref}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetainedLogItem(undefined)
+      }}
     >
-      <h1 className="text-md shrink-0 px-4 py-1 font-semibold text-text-primary">
-        {t(($) => $['runDetail.workflowTitle'], { ns: 'appLog' })}
-      </h1>
-      <button
-        type="button"
-        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-        onClick={onCancel}
-      >
-        <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
-      </button>
-      {detailContent}
-    </div>
+      <DialogPortal>
+        <DialogPopup
+          initialFocus={false}
+          className="fixed top-16 bottom-4 flex w-120 flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl"
+          style={{
+            left: 8 + (width - 480),
+          }}
+        >
+          <div className="shrink-0 px-4 py-1">
+            <DialogTitle>{t(($) => $['runDetail.workflowTitle'], { ns: 'appLog' })}</DialogTitle>
+          </div>
+          <button
+            type="button"
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+            onClick={onCancel}
+          >
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
+          </button>
+          {activeLogItem?.conversationId && (
+            <AgentLogDetail
+              appId={appId}
+              conversationID={activeLogItem.conversationId}
+              messageID={activeLogItem.id}
+              log={activeLogItem}
+            />
+          )}
+        </DialogPopup>
+      </DialogPortal>
+    </Dialog>
   )
 }
 

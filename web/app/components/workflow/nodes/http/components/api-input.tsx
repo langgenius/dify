@@ -1,7 +1,6 @@
-'use client'
 import type { Var } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import { VarType } from '../../../types'
@@ -46,24 +45,24 @@ const ApiInput = ({ nodeId, readonly, method, onMethodChange, url, onUrlChange }
         onChange={onMethodChange}
         options={MethodOptions}
         trigger={
-          <div
+          <span
             className={cn(
               readonly && 'cursor-pointer',
               'flex h-8 shrink-0 items-center rounded-lg border border-components-button-secondary-border bg-components-button-secondary-bg px-2.5',
             )}
           >
-            <div className="w-12 ps-0.5 text-xs leading-4.5 font-medium text-text-primary uppercase">
+            <span className="w-12 ps-0.5 text-xs leading-4.5 font-medium text-text-primary uppercase">
               {method}
-            </div>
+            </span>
             {!readonly && (
               <span
                 aria-hidden="true"
                 className="ms-1 i-ri-arrow-down-s-line size-3.5 text-text-secondary"
               />
             )}
-          </div>
+          </span>
         }
-        popupClassName="top-[34px] w-[108px]"
+        popupClassName="w-27"
         showChecked
         readonly={readonly}
       />
@@ -90,4 +89,4 @@ const ApiInput = ({ nodeId, readonly, method, onMethodChange, url, onUrlChange }
     </div>
   )
 }
-export default memo(ApiInput)
+export default ApiInput

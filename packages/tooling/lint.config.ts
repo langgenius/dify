@@ -13,7 +13,7 @@ import {
 } from './lint/governance.ts'
 import {
   difyUiComponentReactOverride,
-  disabledReactCompilerRules,
+  reactCompilerRules,
   webReactOverrides,
 } from './lint/react.ts'
 import {
@@ -92,6 +92,24 @@ export const lintConfig = {
       cwd: path.resolve(repositoryRoot, 'web'),
       entryPoint: 'app/styles/globals.css',
       rootFontSize: 16,
+      // The defaults only match exact names such as `className`; also check prefixed ones
+      // such as `triggerClassName`. `handleClassName` stays physical because React Flow
+      // places node handles by physical side in both directions.
+      selectors: {
+        extends: [
+          {
+            kind: 'variable',
+            name: '^\\w+ClassNames?$',
+            match: [{ type: 'strings' }, { type: 'objectValues' }],
+          },
+          { kind: 'attribute', name: '^(?!handleClassName$)\\w+ClassNames?$' },
+          {
+            kind: 'attribute',
+            name: '^(?!handleClassName$)\\w+ClassNames?$',
+            match: [{ type: 'strings' }],
+          },
+        ],
+      },
     },
     'react-x': {
       additionalStateHooks: '/^use\\w*State(?:s)?|useAtom$/u',
@@ -112,7 +130,7 @@ export const lintConfig = {
       },
     ],
     'dify/require-disable-directive-description': 'error',
-    ...disabledReactCompilerRules,
+    ...reactCompilerRules,
     ...coreTypeAwareTypeScriptRules,
     ...jsxA11yRules,
   },
@@ -136,6 +154,8 @@ export const lintConfig = {
           nextThemesRestrictedImport,
         ),
         'typescript/switch-exhaustiveness-check': webSwitchExhaustivenessRule,
+        'dify/no-cross-domain-parent-imports': 'error',
+        'dify/prefer-relative-child-imports': 'error',
       },
     },
     ...webServiceAndStorageOverrides,
@@ -150,6 +170,19 @@ export const lintConfig = {
       excludeFiles: [...handwrittenApiScope.excludeFiles, ...marketplaceBoundaryFiles],
       rules: {
         'dify/marketplace-boundary': 'error',
+      },
+    },
+    {
+      ...handwrittenApiScope,
+      rules: {
+        'dify/no-test-imports-in-prod': 'error',
+      },
+    },
+    {
+      // Barrel-free vertical module boundaries; App Router route files are exempted inside the rule.
+      ...handwrittenApiScope,
+      rules: {
+        'dify/feature-boundary': 'error',
       },
     },
     {

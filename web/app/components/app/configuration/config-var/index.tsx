@@ -1,5 +1,3 @@
-'use client'
-
 import type { InputVar } from '@/app/components/workflow/types'
 import type { ExternalDataTool } from '@/models/common'
 import type { PromptVariable } from '@/models/debug'
@@ -16,18 +14,17 @@ import {
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { useBoolean } from 'ahooks'
 import { produce } from 'immer'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
-import { toast } from '@/app/components/app/configuration/toast'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import { InputVarType } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { getNewVar, hasDuplicateStr } from '@/utils/var'
 import Panel from '../base/feature-panel'
+import { useDebugEventSubscription } from '../debug/hooks'
 import { ExternalDataToolDialogContent } from '../tools/external-data-tool-dialog-content'
 import EditModal from './config-modal'
 import SelectVarType from './select-var-type'
@@ -87,7 +84,6 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
 
   const { t } = useTranslation(['appDebug', 'common'])
   const { mode, dataSets } = useDebugConfigurationContext()
-  const { eventEmitter } = useEventEmitterContextContext()
 
   const hasVar = promptVariables.length > 0
   const [currIndex, setCurrIndex] = useState<number>(-1)
@@ -131,7 +127,7 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
     [toolDialog, onPromptVariablesChange, promptVariables],
   )
 
-  eventEmitter?.useSubscription((v) => {
+  useDebugEventSubscription((v) => {
     if (typeof v === 'object' && v !== null && v.type === ADD_EXTERNAL_DATA_TOOL) {
       const payload = v.payload as ExternalDataTool | undefined
       if (!payload) return
@@ -151,10 +147,7 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
     }
   })
 
-  const [
-    isShowDeleteContextVarModal,
-    { setTrue: showDeleteContextVarModal, setFalse: hideDeleteContextVarModal },
-  ] = useBoolean(false)
+  const [isShowDeleteContextVarModal, setIsShowDeleteContextVarModal] = useState(false)
   const [removeIndex, setRemoveIndex] = useState<number | null>(null)
   const didRemoveVar = useCallback(
     (index: number) => {
@@ -168,16 +161,16 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
       const removeVar = promptVariables[index]
 
       if (mode === 'completion' && dataSets.length > 0 && removeVar!.is_context_var) {
-        showDeleteContextVarModal()
+        setIsShowDeleteContextVarModal(true)
         setRemoveIndex(index)
         return
       }
       didRemoveVar(index)
     },
-    [dataSets.length, didRemoveVar, mode, promptVariables, showDeleteContextVarModal],
+    [dataSets.length, didRemoveVar, mode, promptVariables],
   )
 
-  const [isShowEditModal, { setTrue: showEditModal, setFalse: hideEditModal }] = useBoolean(false)
+  const [isShowEditModal, setIsShowEditModal] = useState(false)
 
   const handleConfig = useCallback(
     (item: PromptVariable, index: number) => {
@@ -187,9 +180,9 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
       }
 
       setCurrIndex(index)
-      showEditModal()
+      setIsShowEditModal(true)
     },
-    [toolDialog, showEditModal],
+    [toolDialog],
   )
 
   const {
@@ -295,11 +288,11 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
           <EditModal
             payload={currItemToEdit!}
             isShow={isShowEditModal}
-            onClose={hideEditModal}
+            onClose={() => setIsShowEditModal(false)}
             onConfirm={(item) => {
               const isValid = updatePromptVariableItem(item)
               if (!isValid) return
-              hideEditModal()
+              setIsShowEditModal(false)
             }}
             varKeys={promptVariables.map((v) => v.key)}
           />
@@ -307,7 +300,7 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
 
         <AlertDialog
           open={isShowDeleteContextVarModal}
-          onOpenChange={(open) => !open && hideDeleteContextVarModal()}
+          onOpenChange={(open) => !open && setIsShowDeleteContextVarModal(false)}
         >
           <AlertDialogContent>
             <AlertDialogHeader>
@@ -330,7 +323,7 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
               <AlertDialogConfirmButton
                 onClick={() => {
                   didRemoveVar(removeIndex as number)
-                  hideDeleteContextVarModal()
+                  setIsShowDeleteContextVarModal(false)
                 }}
               >
                 {t(($) => $['operation.confirm'], { ns: 'common' })}
@@ -383,4 +376,4 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
     </>
   )
 }
-export default memo(ConfigVar)
+export default ConfigVar

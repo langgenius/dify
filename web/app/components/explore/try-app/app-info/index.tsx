@@ -1,12 +1,12 @@
-'use client'
 import type {
   AgentAppComposerResponse,
   TrialAppDetailResponse,
 } from '@dify/contracts/api/console/trial-apps/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
@@ -51,7 +51,7 @@ const AppInfo = ({
         <div className="relative shrink-0">
           <AppIcon size="large" icon={appDetail.site} />
           <AppTypeIcon
-            wrapperClassName="absolute -bottom-0.5 -right-0.5 w-4 h-4 shadow-sm"
+            wrapperClassName="absolute -bottom-0.5 -inset-e-0.5 w-4 h-4 shadow-sm"
             className="size-3"
             type={mode}
           />
@@ -99,13 +99,10 @@ const AppInfo = ({
       {!!appDetail.tags?.length && (
         <ul className="mt-3 flex flex-wrap gap-1">
           {appDetail.tags.map((tag) => (
-            <li
-              key={tag.id}
-              className="flex items-center gap-0.5 rounded border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary"
-            >
+            <Badge key={tag.id} size="xs" render={<li />}>
               <span aria-hidden className="i-ri-price-tag-3-line size-3" />
               {tag.name}
-            </li>
+            </Badge>
           ))}
         </ul>
       )}
@@ -187,4 +184,4 @@ const AppInfo = ({
     </div>
   )
 }
-export default memo(AppInfo)
+export default AppInfo

@@ -3,8 +3,7 @@ import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig, OnSend } from '@/app/components/base/chat/types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo } from 'react'
-import { toast } from '@/app/components/app/configuration/toast'
+import { useCallback, useMemo } from 'react'
 import Chat from '@/app/components/base/chat/chat'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
 import { getLastAnswer } from '@/app/components/base/chat/utils'
@@ -14,18 +13,17 @@ import {
   ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { appChatMessagesSender } from '@/service/console-chat-messages'
-import {
-  fetchConversationMessages,
-  fetchSuggestedQuestions,
-  stopChatMessageResponding,
-} from '@/service/debug'
+import { fetchConversationMessages, fetchSuggestedQuestions } from '@/service/debug'
 import { getAvatarInitial } from '@/utils/avatar'
 import { matchesProviderReference } from '@/utils/provider-reference'
-import { useConfigFromDebugContext, useFormattingChangedSubscription } from '../hooks'
+import {
+  useConfigFromDebugContext,
+  useDebugEventSubscription,
+  useFormattingChangedSubscription,
+} from '../hooks'
 import { APP_CHAT_WITH_MULTIPLE_MODEL, APP_CHAT_WITH_MULTIPLE_MODEL_RESTART } from '../types'
 import { useDebugWithMultipleModelContext } from './context'
 
@@ -70,11 +68,9 @@ const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
       annotation_reply: features.annotationReply,
     } as ChatConfig
   }, [configTemplate, features])
-  const inputsForm = useMemo(() => {
-    return modelConfig.configs.prompt_variables
-      .filter((item) => item.type !== 'api')
-      .map((item) => ({ ...item, label: item.name, variable: item.key })) as InputForm[]
-  }, [modelConfig.configs.prompt_variables])
+  const inputsForm = modelConfig.configs.prompt_variables
+    .filter((item) => item.type !== 'api')
+    .map((item) => ({ ...item, label: item.name, variable: item.key })) as InputForm[]
   const { chatList, isResponding, handleSend, suggestedQuestions, handleRestart } = useChat(
     config,
     {
@@ -82,7 +78,10 @@ const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
       inputsForm,
     },
     [],
-    (taskId) => stopChatMessageResponding(appId, taskId),
+    (taskId) =>
+      consoleClient.apps.byAppId.chatMessages.byTaskId.stop.post({
+        params: { app_id: appId, task_id: taskId },
+      }),
   )
   useFormattingChangedSubscription(chatList)
 
@@ -117,7 +116,6 @@ const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
       if ((config.file_upload as any).enabled && files?.length && supportVision) data.files = files
 
       handleSend(appChatMessagesSender(appId), data, {
-        onNotifyError: (message) => toast.error(message),
         onGetConversationMessages: (conversationId, getAbortController) =>
           fetchConversationMessages(appId, conversationId, getAbortController),
         onGetSuggestedQuestions: (responseItemId, getAbortController) =>
@@ -138,9 +136,12 @@ const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
     ],
   )
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) void doSend(v.payload.message, v.payload.files)
+  useDebugEventSubscription((v) => {
+    if (typeof v === 'string') return
+    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) {
+      const { message, files } = v.payload as { message: string; files?: Parameters<OnSend>[1] }
+      void doSend(message, files)
+    }
     if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL_RESTART) handleRestart()
   })
 
@@ -180,4 +181,4 @@ const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
   )
 }
 
-export default memo(ChatItem)
+export default ChatItem

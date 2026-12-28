@@ -21,7 +21,7 @@ from repositories.sqlalchemy_knowledge_fs_control_space_repository import resolv
 from services.agent.knowledge_store import AgentKnowledgeAuthoringFacts, AgentKnowledgeContextError
 
 
-def read_agent_knowledge_space_roles(
+def _read_agent_knowledge_space_roles(
     session: Session, *, tenant_id: str, account_id: str, ids: list[str]
 ) -> dict[str, KnowledgeFSControlSpacePermissionRole | None]:
     """Read local roles for active spaces within the tenant, returning no ORM rows."""
@@ -122,7 +122,7 @@ class AgentKnowledgeRepository:
             datasets = read_composer_dataset_labels(session, tenant_id=tenant_id, dataset_ids=dataset_ids)
             missing_dataset_ids = tuple(dataset_id for dataset_id in dataset_ids if dataset_id not in datasets)
             roles = (
-                read_agent_knowledge_space_roles(session, tenant_id=tenant_id, account_id=account_id, ids=space_ids)
+                _read_agent_knowledge_space_roles(session, tenant_id=tenant_id, account_id=account_id, ids=space_ids)
                 if not missing_dataset_ids and space_ids
                 else {}
             )

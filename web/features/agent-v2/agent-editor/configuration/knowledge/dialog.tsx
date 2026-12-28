@@ -1,12 +1,10 @@
-'use client'
-
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { RefObject } from 'react'
 import type { AgentKnowledgeRetrievalItem } from '@/features/agent-v2/agent-composer/form-state'
 import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   createDialogHandle,
@@ -21,9 +19,10 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { startTransition, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
@@ -144,16 +143,30 @@ function KnowledgePickerRow({
           <Button
             type="button"
             variant="secondary"
-            size="small"
+            size="sm"
             className="shrink-0"
             aria-labelledby={`${settingsId} ${nameId}`}
             onClick={onOpenSettings}
           >
             <span id={settingsId}>{tc(($) => $['operation.settings'])}</span>
-            {option.hasError && <StatusDot status="error" size="small" />}
+            {option.hasError && <StatusDot status="error" size="sm" />}
           </Button>
         )
       )}
+    </div>
+  )
+}
+
+function KnowledgePickerRowSkeleton() {
+  return (
+    <div className="-mx-2 flex min-h-13 items-center px-2 py-1.5">
+      <div className="flex min-w-0 flex-1 items-start gap-2.5 py-0.5">
+        <CheckboxSkeleton className="mt-0.5" />
+        <div className="min-w-0 flex-1">
+          <SkeletonText className="w-1/2 system-sm-medium" />
+          <SkeletonText className="w-3/4 system-xs-regular" />
+        </div>
+      </div>
     </div>
   )
 }
@@ -183,27 +196,16 @@ function CatalogState({
   return (
     <>
       {query.isPending && (
-        <div className="space-y-1">
-          <span className="sr-only">{loadingLabel}</span>
-          {Array.from({ length: 3 }, (_, index) => (
-            <div
-              key={index}
-              aria-hidden
-              className="flex h-13 items-center gap-2.5 motion-safe:animate-pulse"
-            >
-              <span className="size-4 rounded-sm bg-background-section" />
-              <div className="flex-1 space-y-1.5">
-                <span className="block h-3.5 w-1/2 rounded bg-background-section" />
-                <span className="block h-2.5 w-3/4 rounded bg-background-section" />
-              </div>
-            </div>
-          ))}
+        <div role="status" aria-label={loadingLabel} className="space-y-0.5">
+          <KnowledgePickerRowSkeleton />
+          <KnowledgePickerRowSkeleton />
+          <KnowledgePickerRowSkeleton />
         </div>
       )}
       {query.isError && (
         <div role="alert" className="space-y-2 py-3 system-xs-regular text-text-destructive">
           <p>{errorLabel}</p>
-          <Button size="small" onClick={() => void query.refetch()} loading={query.isFetching}>
+          <Button size="sm" onClick={() => void query.refetch()} loading={query.isFetching}>
             {retryLabel}
           </Button>
         </div>
@@ -211,7 +213,7 @@ function CatalogState({
       {query.hasNextPage && !query.isPlaceholderData && (
         <div className="pt-2">
           <Button
-            size="small"
+            size="sm"
             className="w-full"
             onClick={() => void query.fetchNextPage()}
             loading={query.isFetchingNextPage}
@@ -236,7 +238,7 @@ function AgentKnowledgeRetrievalForm({
   const spacesHeadingId = useId()
   const classicHeadingId = useId()
   const [searchQuery, setSearchQuery] = useState('')
-  const debouncedKeyword = useDebounce(searchQuery.trim(), { wait: 300 })
+  const debouncedKeyword = useDebouncedValue(searchQuery.trim(), 300)
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [selectedSpaces, setSelectedSpaces] = useState<SelectedSpaceEntry[]>([])
   const [reboundMissing, setReboundMissing] = useState<Record<string, AgentKnowledgeRetrievalItem>>(

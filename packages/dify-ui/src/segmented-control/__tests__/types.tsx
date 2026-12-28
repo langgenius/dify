@@ -116,7 +116,7 @@ export function segmentedControlDiscriminatedAndInvalidTypeContract(viewMode: Vi
       aria-label="Narrowed callback"
       value={viewMode}
       // @ts-expect-error Callback parameter cannot narrow ViewMode to a single member.
-      onValueChange={(next: 'list') => void next}
+      onValueChange={(_next: 'list') => {}}
     />
   )
 

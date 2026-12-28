@@ -1,4 +1,3 @@
-'use client'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { BuiltInMetadataItem, MetadataItemWithValueLength } from '../types'
 import {
@@ -22,26 +21,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useHover } from 'ahooks'
-import { memo, useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CreateMetadataModal } from '@/app/components/datasets/metadata/metadata-dataset/create-metadata-modal'
 import { toast } from '@/app/notifications'
 import { getIconClassName } from '../utils/get-icon'
+import { CreateMetadataModal } from './create-metadata-modal'
 import Field from './field'
 
 const i18nPrefix = 'metadata.datasetMetadata'
@@ -73,8 +70,6 @@ const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) =>
     onRename?.()
   }, [onRename])
 
-  const deleteBtnRef = useRef<HTMLButtonElement>(null)
-  const isDeleteHovering = useHover(deleteBtnRef)
   const deleteActionsRef = useRef<AlertDialogActions>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const handleDelete = useCallback(async () => {
@@ -94,9 +89,10 @@ const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) =>
     <div
       key={payload.name}
       className={cn(
-        !readonly && !disabled && 'group/item cursor-pointer hover:shadow-xs',
+        !readonly &&
+          !disabled &&
+          'group/item cursor-pointer hover:shadow-xs has-[[data-delete-trigger]:focus-visible]:border-state-destructive-border has-[[data-delete-trigger]:focus-visible]:bg-state-destructive-hover has-[[data-delete-trigger]:hover]:border-state-destructive-border has-[[data-delete-trigger]:hover]:bg-state-destructive-hover',
         'rounded-md border border-components-panel-border-subtle bg-components-panel-on-panel-item-bg',
-        isDeleteHovering && 'border border-state-destructive-border bg-state-destructive-hover',
       )}
     >
       <div
@@ -135,9 +131,9 @@ const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) =>
               }}
             >
               <AlertDialogTrigger
-                ref={deleteBtnRef}
                 render={
                   <IconButton
+                    data-delete-trigger=""
                     aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
                     size="sm"
                     tone="destructive"
@@ -225,25 +221,16 @@ const RenameMetadataDialogContent = ({
 
 const DatasetMetadataDrawer = ({ open = true, onClose, ...rest }: Props) => {
   return (
-    <Drawer
+    <Sheet
       open={open}
-      modal
-      swipeDirection="right"
       onOpenChange={(nextOpen) => {
         if (!nextOpen) onClose()
       }}
     >
-      <DrawerPortal>
-        <DrawerBackdrop />
-        <DrawerViewport>
-          <DrawerPopup className="data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-full data-[swipe-direction=right]:max-w-105">
-            <DrawerContent>
-              <DatasetMetadataDrawerContent {...rest} />
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+      <SheetContent className="w-105">
+        <DatasetMetadataDrawerContent {...rest} />
+      </SheetContent>
+    </Sheet>
   )
 }
 
@@ -261,69 +248,52 @@ function DatasetMetadataDrawerContent({
   const { t } = useTranslation(['common', 'dataset'])
   const [isShowRenameModal, setIsShowRenameModal] = useState(false)
   const [currPayload, setCurrPayload] = useState<MetadataItemWithValueLength | null>(null)
-  const handleRename = useCallback((payload: MetadataItemWithValueLength) => {
+  const handleRename = (payload: MetadataItemWithValueLength) => {
     return () => {
       setCurrPayload(payload)
       setIsShowRenameModal(true)
     }
-  }, [])
+  }
 
   const [open, setOpen] = useState(false)
-  const handleAdd = useCallback(
-    async (data: BuiltInMetadataItem) => {
-      await onAdd(data)
-      setOpen(false)
-    },
-    [onAdd],
-  )
+  const handleAdd = async (data: BuiltInMetadataItem) => {
+    await onAdd(data)
+    setOpen(false)
+  }
 
-  const handleRenamed = useCallback(
-    async (name: string) => {
-      const item = userMetadata.find((p) => p.id === currPayload?.id)
-      if (item) {
-        await onRename({
-          ...item,
-          name,
-        })
-      }
-      setIsShowRenameModal(false)
-    },
-    [userMetadata, currPayload?.id, onRename],
-  )
+  const handleRenamed = async (name: string) => {
+    const item = userMetadata.find((p) => p.id === currPayload?.id)
+    if (item) {
+      await onRename({
+        ...item,
+        name,
+      })
+    }
+    setIsShowRenameModal(false)
+  }
 
-  const handleDelete = useCallback(
-    (payload: MetadataItemWithValueLength) => {
-      return async () => {
-        await onRemove(payload.id)
-        toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-      }
-    },
-    [onRemove, t],
-  )
+  const handleDelete = (payload: MetadataItemWithValueLength) => {
+    return async () => {
+      await onRemove(payload.id)
+      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+    }
+  }
 
   return (
     <>
-      <div className="flex shrink-0 justify-between px-4 pt-6 pb-4">
-        <DrawerTitle className="text-lg/6 font-medium text-text-primary">
-          {t(($) => $['metadata.metadata'], { ns: 'dataset' })}
-        </DrawerTitle>
-        <DrawerClose
-          render={
-            <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} size="md">
-              <span aria-hidden="true" className="i-ri-close-line size-4" />
-            </IconButton>
-          }
-        />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
-        <div className="system-sm-regular text-text-tertiary">
+      <SheetHeader>
+        <SheetTitle>{t(($) => $['metadata.metadata'], { ns: 'dataset' })}</SheetTitle>
+        <SheetDescription>
           {t(($) => $[`${i18nPrefix}.description`], { ns: 'dataset' })}
-        </div>
+        </SheetDescription>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
+      <SheetBody>
         <CreateMetadataModal
           open={open}
           setOpen={setOpen}
           trigger={
-            <Button variant="primary" className="mt-3">
+            <Button variant="primary">
               <span aria-hidden="true" className="i-ri-add-line size-4" />
               {t(($) => $[`${i18nPrefix}.addMetaData`], { ns: 'dataset' })}
             </Button>
@@ -370,25 +340,25 @@ function DatasetMetadataDrawerContent({
             />
           ))}
         </div>
+      </SheetBody>
 
-        <Dialog
-          open={isShowRenameModal}
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) setIsShowRenameModal(false)
-          }}
-        >
-          <DialogContent>
-            {currPayload && (
-              <RenameMetadataDialogContent
-                initialName={currPayload.name}
-                onCancel={() => setIsShowRenameModal(false)}
-                onConfirm={handleRenamed}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
-      </div>
+      <Dialog
+        open={isShowRenameModal}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setIsShowRenameModal(false)
+        }}
+      >
+        <DialogContent>
+          {currPayload && (
+            <RenameMetadataDialogContent
+              initialName={currPayload.name}
+              onCancel={() => setIsShowRenameModal(false)}
+              onConfirm={handleRenamed}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   )
 }
-export default memo(DatasetMetadataDrawer)
+export default DatasetMetadataDrawer

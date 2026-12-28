@@ -128,4 +128,4 @@ export async function createReactFlowModuleMock() {
   }
 }
 
-export type { MockEdge, MockNode, ReactFlowMockState }
+export type { ReactFlowMockState }

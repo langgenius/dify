@@ -1,5 +1,6 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -11,12 +12,13 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
@@ -24,13 +26,11 @@ import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-
 import FeatureIcon from '@/app/components/header/account-setting/model-provider-page/model-selector/feature-icon'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useKnowledge } from '@/hooks/use-knowledge'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 
-type ISelectDataSetProps = {
+type ISelectDataSetProps = Pick<DialogProps, 'modal'> & {
   isShow: boolean
-  modal?: boolean
   onClose: () => void
   selectedIds: string[]
   onSelect: (dataSet: DatasetDetailWithPartialMembersResponse[]) => void
@@ -68,11 +68,9 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
     )
   }, [data])
   const datasetMap = useMemo(() => new Map(datasets.map((item) => [item.id, item])), [datasets])
-  const selected = useMemo(() => {
-    return selectedIdsInModal.map(
-      (id) => datasetMap.get(id) || ({ id } as DatasetDetailWithPartialMembersResponse),
-    )
-  }, [datasetMap, selectedIdsInModal])
+  const selected = selectedIdsInModal.map(
+    (id) => datasetMap.get(id) || ({ id } as DatasetDetailWithPartialMembersResponse),
+  )
   const hasLoadableNextPage = hasNextPage && !isFetchNextPageError
   const hasNoData = !isLoading && datasets.length === 0 && !hasLoadableNextPage
 
@@ -91,21 +89,18 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
     onSelect(selected)
   }
 
-  const handleClose = useCallback(() => {
+  const handleClose = () => {
     setSelectedIdsInModal(selectedIds)
     onClose()
-  }, [onClose, selectedIds])
+  }
 
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      if (!open) handleClose()
-    },
-    [handleClose],
-  )
+  const handleOpenChange = (open: boolean) => {
+    if (!open) handleClose()
+  }
 
   return (
     <Dialog modal={modal} open={isShow} onOpenChange={handleOpenChange}>
-      <DialogContent backdropProps={{ forceRender: true }} className="w-100">
+      <DialogContent className="w-100">
         <DialogHeader>
           <DialogTitle>
             {t(($) => $['feature.dataSet.selectTitle'], { ns: 'appDebug' })}
@@ -125,7 +120,7 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
                 {t(($) => $['feature.dataSet.noDataSet'], { ns: 'appDebug' })}
               </span>
               {canCreateDataset && (
-                <TextLink render={<Link href="/datasets/create" />} className="font-normal">
+                <TextLink render={<Link to="/datasets/create" />} className="font-normal">
                   {t(($) => $['feature.dataSet.toCreate'], { ns: 'appDebug' })}
                 </TextLink>
               )}
@@ -162,9 +157,9 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
                         {item.name}
                       </div>
                       {!item.embedding_available && (
-                        <span className="ms-1 shrink-0 rounded-md border border-divider-deep px-1 text-xs leading-4.5 font-normal text-text-tertiary">
+                        <Badge size="md" className="ms-1">
                           {t(($) => $.unavailable, { ns: 'dataset' })}
-                        </span>
+                        </Badge>
                       )}
                     </div>
                     {item.is_multimodal && (
@@ -173,23 +168,23 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
                       </div>
                     )}
                     {!!item.indexing_technique && (
-                      <Badge
-                        className="shrink-0"
-                        text={formatIndexingTechniqueAndMethod(
+                      <Badge>
+                        {formatIndexingTechniqueAndMethod(
                           item.indexing_technique,
                           item.retrieval_model_dict?.search_method,
                         )}
-                      />
+                      </Badge>
                     )}
                     {item.provider === 'external' && (
-                      <Badge
-                        className="shrink-0"
-                        text={t(($) => $.externalTag, { ns: 'dataset' })}
-                      />
+                      <Badge>{t(($) => $.externalTag, { ns: 'dataset' })}</Badge>
                     )}
                   </button>
                 ))}
-                {isFetchingNextPage && <LoadingPlaceholder />}
+                {isFetchingNextPage && (
+                  <div className="flex w-full items-center justify-center">
+                    <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+                  </div>
+                )}
                 {hasLoadableNextPage && (
                   <InfiniteScrollSentinel
                     canLoadMore={!isFetching}
@@ -222,4 +217,4 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
     </Dialog>
   )
 }
-export default memo(SelectDataSet)
+export default SelectDataSet

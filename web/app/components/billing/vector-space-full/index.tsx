@@ -1,4 +1,3 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { memo } from 'react'
@@ -6,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import GridMask from '@/app/components/base/grid-mask'
 import { consoleQuery } from '@/service/console'
 import UpgradeBtn from '../upgrade-btn'
-import VectorSpaceInfo from '../usage-info/vector-space-info'
+import { VectorSpaceInfo } from '../usage-info/vector-space-info'
 import s from './style.module.css'
 
 const VectorSpaceFull = () => {
@@ -15,9 +14,6 @@ const VectorSpaceFull = () => {
     consoleQuery.features.get.queryOptions({
       select: (features) => features.billing.subscription.plan,
     }),
-  )
-  const { data: vectorSpace, isPending: isVectorSpacePending } = useQuery(
-    consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }),
   )
 
   return (
@@ -34,13 +30,7 @@ const VectorSpaceFull = () => {
           </div>
           <UpgradeBtn loc="knowledge-add-file" />
         </div>
-        {plan && !isVectorSpacePending && (
-          <VectorSpaceInfo
-            className="pt-4"
-            isSandboxPlan={plan === 'sandbox'}
-            vectorSpace={vectorSpace}
-          />
-        )}
+        {plan && <VectorSpaceInfo className="pt-4" isSandboxPlan={plan === 'sandbox'} />}
       </div>
     </GridMask>
   )

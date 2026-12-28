@@ -6,14 +6,7 @@ import { useCallback } from 'react'
 import { useLocale } from '#i18n'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { getDocLanguage } from '@/i18n/language'
-import { getPluginLanguage } from '@/i18n/metadata'
 import { docPathProductAvailability, isProductlessDocPath } from '@/types/doc-paths'
-
-export const useGetLanguage = () => {
-  const locale = useLocale()
-
-  return getPluginLanguage(locale)
-}
 
 export const defaultDocBaseUrl = 'https://docs.dify.ai'
 export const enterpriseDocBaseUrl = 'https://enterprise-docs.dify.ai'
@@ -41,13 +34,12 @@ const splitPathHash = (path: string) => {
   }
 }
 
-const getProductAwarePath = (path: string, deploymentEdition: DeploymentEdition): string => {
+const getProductAwarePath = (path: string, currentProduct: DocsProduct): string => {
   const { pathname, hash } = splitPathHash(path)
   if (!isProductlessDocPath(pathname)) return path
 
   const availableProducts: readonly DocsProduct[] = docPathProductAvailability[pathname]
 
-  const currentProduct = getCurrentDocsProduct(deploymentEdition)
   const targetProduct = availableProducts.includes(currentProduct)
     ? currentProduct
     : availableProducts[0]
@@ -106,6 +98,7 @@ export const useDocLink = (
 ): ((path?: DocPathWithoutLang, pathMap?: DocPathMap) => string) => {
   const locale = useLocale()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
+  const docsProduct = getCurrentDocsProduct(deploymentEdition)
   const useEnterpriseDocs = deploymentEdition === 'ENTERPRISE' && !baseUrl
   let baseDocUrl = baseUrl || (useEnterpriseDocs ? enterpriseDocBaseUrl : defaultDocBaseUrl)
   baseDocUrl = baseDocUrl.endsWith('/') ? baseDocUrl.slice(0, -1) : baseDocUrl
@@ -122,11 +115,11 @@ export const useDocLink = (
       if (!targetPath) {
         targetPath = getDocHomePath()
       } else {
-        targetPath = getProductAwarePath(targetPath, deploymentEdition)
+        targetPath = getProductAwarePath(targetPath, docsProduct)
       }
 
       return `${baseDocUrl}${languagePrefix}${targetPath}`
     },
-    [baseDocUrl, deploymentEdition, locale, useEnterpriseDocs],
+    [baseDocUrl, docsProduct, locale, useEnterpriseDocs],
   )
 }

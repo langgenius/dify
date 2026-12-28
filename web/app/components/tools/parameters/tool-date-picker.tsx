@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DatePickerProps,
   DatePickerTriggerProps,
@@ -48,7 +46,7 @@ export function ToolDatePicker({
       {!ariaLabelledBy && <DatePickerLabel className="sr-only">{ariaLabel}</DatePickerLabel>}
       <DatePickerGroup className="w-full min-w-0">
         <DatePickerTrigger aria-labelledby={ariaLabelledBy}>
-          <DatePickerValue className="min-w-0 flex-1 truncate" />
+          <DatePickerValue />
           <DatePickerIcon />
         </DatePickerTrigger>
         <DatePickerClear

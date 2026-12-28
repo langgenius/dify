@@ -67,26 +67,6 @@ def create_mock_document(
     provider: str = "dify",
     additional_metadata: dict[str, Any] | None = None,
 ) -> Document:
-    """
-    Create a mock Document object for testing.
-
-    This helper function standardizes document creation across tests,
-    ensuring consistent structure and reducing code duplication.
-
-    Args:
-        content: The text content of the document
-        doc_id: Unique identifier for the document chunk
-        score: Relevance score (0.0 to 1.0)
-        provider: Document provider ("dify" or "external")
-        additional_metadata: Optional extra metadata fields
-
-    Returns:
-        Document: A properly structured Document object
-
-    Example:
-        >>> doc = create_mock_document("Python is great", "doc1", score=0.95)
-        >>> assert doc.metadata["score"] == 0.95
-    """
     metadata = {
         "doc_id": doc_id,
         "document_id": str(uuid4()),
@@ -206,30 +186,6 @@ def _upload_file(
     )
     upload.id = file_id
     return upload
-
-
-@dataclass(eq=False, repr=False)
-class _SimpleRetrievalChildChunk:
-    id: str
-    content: str
-    score: float
-    position: int
-
-
-class _SimpleRetrievalSegment:
-    def __init__(
-        self,
-        segment,
-        child_chunks: list[_SimpleRetrievalChildChunk] | None = None,
-        score: float | None = None,
-        files: list[dict[str, str | int]] | None = None,
-        summary: str | None = None,
-    ) -> None:
-        self.segment = segment
-        self.child_chunks = child_chunks
-        self.score = score
-        self.files = files
-        self.summary = summary
 
 
 class TestRetrievalServiceInternals:
@@ -1109,9 +1065,6 @@ class TestRetrievalServiceInternals:
             document_id="doc-parent-summary", doc_form=IndexStructureType.PARENT_CHILD_INDEX
         )
 
-        monkeypatch.setattr(retrieval_service_module, "RetrievalChildChunk", _SimpleRetrievalChildChunk)
-        monkeypatch.setattr(retrieval_service_module, "RetrievalSegments", _SimpleRetrievalSegment)
-
         input_documents = [
             Document(
                 page_content="child node content",
@@ -1548,19 +1501,23 @@ class TestRetrievalServiceInternals:
         assert len(processor_instance.calls) == 1
         assert processor_instance.calls[0][3] == 3
 
-    def test_get_segment_attachment_infos_returns_empty_when_upload_files_missing(self, sqlite_session: Session):
-        result = RetrievalService.get_segment_attachment_infos(
-            ["upload-1"], dataset_refs=(("tenant-id", "dataset-id"),), session=sqlite_session
+    def test_get_segment_attachment_infos_requires_both_the_upload_and_its_binding(self, sqlite_session: Session):
+        sqlite_session.add_all(
+            [
+                _upload_file(file_id="unbound-upload"),
+                SegmentAttachmentBinding(
+                    tenant_id="tenant-id",
+                    dataset_id="dataset-id",
+                    document_id="document-1",
+                    segment_id="segment-1",
+                    attachment_id="missing-upload",
+                ),
+            ]
         )
-
-        assert result == []
-
-    def test_get_segment_attachment_infos_returns_empty_when_bindings_missing(self, sqlite_session: Session):
-        sqlite_session.add(_upload_file(file_id="upload-1", name="file-name"))
         sqlite_session.commit()
 
         result = RetrievalService.get_segment_attachment_infos(
-            ["upload-1"], dataset_refs=(("tenant-id", "dataset-id"),), session=sqlite_session
+            ["unbound-upload", "missing-upload"], dataset_refs=(("tenant-id", "dataset-id"),), session=sqlite_session
         )
 
         assert result == []

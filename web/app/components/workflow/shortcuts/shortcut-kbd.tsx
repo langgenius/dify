@@ -13,7 +13,6 @@ type ShortcutKbdSource =
 
 type ShortcutKbdProps = ShortcutKbdSource & {
   className?: string
-  textColor?: 'default' | 'secondary'
   bgColor?: KbdColor
   platform?: FormatDisplayOptions['platform']
 }
@@ -23,7 +22,6 @@ export const ShortcutKbd = ({
   hotkey,
   displayKey,
   className,
-  textColor = 'default',
   bgColor = 'gray',
   platform,
 }: ShortcutKbdProps) => {
@@ -42,11 +40,7 @@ export const ShortcutKbd = ({
   return (
     <KbdGroup className={cn(className)}>
       {displayKeys.map((key) => (
-        <Kbd
-          key={key}
-          color={bgColor}
-          className={cn(textColor === 'secondary' && 'text-text-tertiary')}
-        >
+        <Kbd key={key} color={bgColor}>
           {key}
         </Kbd>
       ))}

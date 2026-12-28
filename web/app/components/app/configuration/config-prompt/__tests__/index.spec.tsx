@@ -7,7 +7,6 @@ import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plu
 import { MAX_PROMPT_MESSAGE_LENGTH } from '@/config'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptRole } from '@/models/debug'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
@@ -51,8 +50,7 @@ const renderComponent = (
     const [prompt, setPrompt] = useState(contextValue.currentAdvancedPrompt)
     return (
       <EventEmitterContextProvider>
-        <ContextSelectorProvider
-          context={ConfigContext}
+        <ConfigContext
           value={{
             ...contextValue,
             currentAdvancedPrompt: prompt,
@@ -61,7 +59,7 @@ const renderComponent = (
         >
           <Prompt {...mergedProps} />
           <output aria-label="Configured prompt">{JSON.stringify(prompt)}</output>
-        </ContextSelectorProvider>
+        </ConfigContext>
       </EventEmitterContextProvider>
     )
   }
@@ -134,10 +132,10 @@ describe('Prompt config component', () => {
       },
     )
 
-    await user.click(screen.getAllByText('user')[1]!)
-    await user.click(screen.getByText('assistant'))
-    expect(screen.getByText('assistant')).toBeInTheDocument()
-    expect(screen.getByText('user')).toBeInTheDocument()
+    await user.click(screen.getAllByRole('combobox', { name: 'user' })[1]!)
+    await user.click(screen.getByRole('option', { name: 'assistant' }))
+    expect(screen.getByRole('combobox', { name: 'assistant' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'user' })).toBeInTheDocument()
     expect(configuredPrompt()).toEqual([
       { role: PromptRole.user, text: 'first' },
       { role: PromptRole.assistant, text: 'second' },

@@ -28,7 +28,21 @@ The system SHALL select the shallowest `SKILL.md` as the Skill entry point and s
 
 ### Requirement: Publish Workspace Skill Membership Separately From Skill Content
 
-For the active published Agent, workspace Skill membership SHALL come from its published bindings, not pending draft binding edits. Bound workspace Skills SHALL resolve to their latest published versions; the Agent publication does not pin the Skill package version. Unpublished edits to a Skill SHALL NOT replace its published content at runtime.
+Runs, configuration manifests, Skill inspection and downloads SHALL use the workspace Skill bindings of the selected Agent configuration. A published snapshot SHALL use its own bindings, including when a newer snapshot is active. Shared Draft and personal Build Draft runs SHALL use the Agent's draft bindings. Each bound Skill SHALL resolve to its latest published version. Unpublished edits to a Skill SHALL NOT replace its published content at runtime.
+
+#### Scenario: Use an earlier snapshot after publishing different bindings
+
+- **GIVEN** snapshot A binds a workspace Skill and the active snapshot B replaces it with a different Skill
+- **WHEN** an Agent conversation or Workflow node runs with A
+- **THEN** its configuration offers the Skill bound to A
+- **AND** the manifest, inspection and downloads for A exclude the Skill bound only to B
+
+#### Scenario: Use draft bindings before publishing
+
+- **GIVEN** the Agent's draft bindings differ from its published bindings
+- **WHEN** an editor runs the Shared Draft or their personal Build Draft
+- **THEN** the run and its configuration assets use the draft bindings
+- **AND** the published Agent keeps its published bindings
 
 #### Scenario: Publish a new version of an already bound Skill
 

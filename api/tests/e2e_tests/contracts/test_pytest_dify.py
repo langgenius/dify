@@ -1,5 +1,6 @@
 import os
 import subprocess
+import time
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -72,7 +73,7 @@ def test_stack_up_uses_waiting_compose_command(monkeypatch: pytest.MonkeyPatch, 
         return subprocess.CompletedProcess(args=args, returncode=0)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    monkeypatch.setattr("time.sleep", lambda _: None)
+    monkeypatch.setattr("tests.pytest_dify.sleep", lambda _: None)
 
     stack = DockerComposeStack(
         name="middleware",
@@ -162,13 +163,15 @@ def test_healthy_middleware_still_checks_http_readiness_without_fixed_sleep(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(subprocess, "run", lambda args, **_kwargs: subprocess.CompletedProcess(args=args, returncode=0))
-    sleep = MagicMock()
-    monkeypatch.setattr("time.sleep", sleep)
+    sleep_calls: list[float] = []
+    monkeypatch.setattr("tests.pytest_dify.sleep", sleep_calls.append)
     urlopen = MagicMock()
     urlopen.return_value.__enter__.return_value.status = 200
     monkeypatch.setattr("urllib.request.urlopen", urlopen)
 
+    # An unrelated sleep must not be recorded by the middleware readiness test.
+    time.sleep(0)
     build_middleware_stack(tmp_path, ["redis", "sandbox"]).up()
 
     urlopen.assert_called_once_with("http://127.0.0.1:8194/health", timeout=5)
-    sleep.assert_not_called()
+    assert sleep_calls == []

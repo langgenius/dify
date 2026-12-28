@@ -1,9 +1,8 @@
 import type { Dispatch, SetStateAction } from 'react'
-import type { ConfigurationPublishConfig } from './types'
-import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
+import type { ConfigurationAppMode, ConfigurationPublishConfig } from './types'
 import type { Collection } from '@/app/components/tools/types'
 import type { AnnotationReplyConfig } from '@/models/debug'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { reportRequestError } from '@/app/query-error-toast'
 import { basePath } from '@/utils/var'
 import { loadConfigurationState } from './load'
@@ -24,11 +23,10 @@ export function useConfigurationLoader({
   ...operations
 }: ConfigurationLoaderOperations & { appId: string }) {
   const [loadFailure, setLoadFailure] = useState<{ error: unknown } | null>(null)
-  const operationsRef = useRef(operations)
-  operationsRef.current = operations
+  const getOperations = useEffectEvent(() => operations)
 
   useEffect(() => {
-    const current = operationsRef.current
+    const current = getOperations()
     let cancelled = false
     void (async () => {
       const configurationState = await loadConfigurationState({
