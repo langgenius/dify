@@ -199,7 +199,7 @@ class HttpNode(Node[HttpRequestNodeData]):
         )
         if not 100 <= response.status_code <= 599:
             raise NodeInputError("Invalid HTTP status code")
-        if not response.is_success:
+        if not response.is_success and (self.error_strategy or self.retry):
             raise NodeInputError(f"HTTP request failed with status {response.status_code}")
         if len(result.body) > config.max_text_size:
             raise NodeInputError("HTTP response exceeds the text size limit")

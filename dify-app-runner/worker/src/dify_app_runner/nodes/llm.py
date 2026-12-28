@@ -108,11 +108,13 @@ class LLMNode(Node[LLMNodeData]):
             node_id=self.id,
             run_id=self._host.run_id,
             identity=self._host.identity,
+            workflow_tool_path=self._host.workflow_tool_path,
             model=rt.ModelRef(provider=model.provider, model=model.name, model_type="llm"),
             input_json=json.dumps(messages).encode(),
         )
         splitter = ThinkStreamFilter()
-        for chunk in self._host.client.model.InvokeModelStream(request, timeout=HOST_EXECUTION_TIMEOUT_SECONDS):
+        stream = self._host.client.model.InvokeModelStream(request, timeout=HOST_EXECUTION_TIMEOUT_SECONDS)
+        for chunk in self._host.track_stream(stream):
             if chunk.usage_json:
                 stats = json.loads(chunk.usage_json)
                 total = stats.get("total_tokens") if isinstance(stats, dict) else None

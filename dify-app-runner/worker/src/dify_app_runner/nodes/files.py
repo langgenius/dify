@@ -26,7 +26,13 @@ class Upload(BaseModel):
 
 
 def authorize_files(host: Host, ids: list[str], node_id: str = "") -> dict[str, int]:
-    request = rt.AuthorizeFilesRequest(run_id=host.run_id, identity=host.identity, file_ids=ids, node_id=node_id)
+    request = rt.AuthorizeFilesRequest(
+        run_id=host.run_id,
+        identity=host.identity,
+        file_ids=ids,
+        node_id=node_id,
+        workflow_tool_path=host.workflow_tool_path,
+    )
     try:
         result = host.client.compute.AuthorizeFiles(request, timeout=HOST_RPC_TIMEOUT_SECONDS)
     except grpc.RpcError as error:
@@ -37,12 +43,14 @@ def authorize_files(host: Host, ids: list[str], node_id: str = "") -> dict[str, 
     return sizes
 
 
-def resolve_files(host: Host, request: app.InvokeRequest, start: StartNodeData, inputs: dict[str, Any]) -> list[File]:
+def resolve_files(
+    host: Host, request: app.InvokeRequest, start: StartNodeData | None, inputs: dict[str, Any]
+) -> list[File]:
     # StartRun grants cover named upload inputs. Separate sys.files need their own authorization.
     uploads_by_id = {grant.file_id: grant.size_bytes for grant in host.start.files.grants}
     file_ids = [ref.file_id for ref in request.files]
     sizes = authorize_files(host, file_ids) if file_ids else {}
-    for variable in start.variables:
+    for variable in start.variables if start else ():
         if variable.type not in ("file", "file-list") or inputs.get(variable.variable) is None:
             continue
         value = inputs[variable.variable]
@@ -110,11 +118,16 @@ class DocumentNode(Node[DocumentExtractorNodeData]):
         if size != file.size or size > MAX_TEXT_BYTES:
             raise ValueError("Invalid document size")
         request = rt.ReadFileRequest(
-            run_id=self.host.run_id, identity=self.host.identity, node_id=self.id, file_id=file_id
+            run_id=self.host.run_id,
+            identity=self.host.identity,
+            node_id=self.id,
+            file_id=file_id,
+            workflow_tool_path=self.host.workflow_tool_path,
         )
         content = bytearray()
         try:
-            for chunk in self.host.client.compute.ReadFileStream(request, timeout=HOST_EXECUTION_TIMEOUT_SECONDS):
+            stream = self.host.client.compute.ReadFileStream(request, timeout=HOST_EXECUTION_TIMEOUT_SECONDS)
+            for chunk in self.host.track_stream(stream):
                 if len(content) + len(chunk.data) > size:
                     raise ValueError("Document exceeds authorized size")
                 content.extend(chunk.data)

@@ -3,7 +3,6 @@ package endpoint
 import (
 	"context"
 	"encoding/json"
-	"strings"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
 	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
@@ -44,6 +43,7 @@ func (s *service) Describe(_ context.Context, req *app.DescribeRequest) (*app.Ap
 		Graph struct {
 			Nodes []struct {
 				ID   string
+				Type string
 				Data struct {
 					Type               string
 					Variables, Outputs json.RawMessage
@@ -63,6 +63,7 @@ func (s *service) Describe(_ context.Context, req *app.DescribeRequest) (*app.Ap
 		Capabilities: []string{
 			"start", "invoke", "invoke_stream", "attach_event_stream", "get_run_status", "stop", "warmup",
 			"detail_view", "hosted_files", "hosted_model", "hosted_knowledge", "hosted_compute",
+			"hosted_tool", "workflow_tools", "triggers",
 		},
 		SupportedEvents: []string{
 			"workflow_started", "workflow_finished", "node_started", "node_finished", "node_retry",
@@ -71,15 +72,16 @@ func (s *service) Describe(_ context.Context, req *app.DescribeRequest) (*app.Ap
 		},
 	}
 	for _, node := range doc.Graph.Nodes {
+		if node.Type == "custom-note" {
+			continue
+		}
 		switch node.Data.Type {
 		case "start":
 			desc.InputSchemaJson = node.Data.Variables
 		case "end":
 			desc.OutputSchemaJson = node.Data.Outputs
-		default:
-			if strings.HasPrefix(node.Data.Type, "trigger-") {
-				desc.Triggers = append(desc.Triggers, &app.TriggerDescriptor{NodeId: node.ID, TriggerType: node.Data.Type, ContractJson: node.Data.Contract})
-			}
+		case "trigger-webhook", "trigger-schedule", "trigger-plugin":
+			desc.Triggers = append(desc.Triggers, &app.TriggerDescriptor{NodeId: node.ID, TriggerType: node.Data.Type, ContractJson: node.Data.Contract})
 		}
 	}
 	return desc, nil

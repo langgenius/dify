@@ -5,6 +5,7 @@ from dify_app_proto.application.v1 import application_pb2 as app
 from graphon.engine.command import InMemoryChannel
 
 from dify_app_runner import ipc
+from dify_app_runner.control import AbortBroadcaster
 from dify_app_runner.execution import execute
 from dify_app_runner.worker import listen_for_control
 
@@ -55,7 +56,8 @@ graph:
   edges: [{source: entry, target: exit}]
 """,
     )
-    commands = InMemoryChannel()
+    commands = AbortBroadcaster()
+    child = commands.channel()
     events: list[app.ApplicationEvent] = []
     reader, writer = socket.socketpair()
     with reader, writer:
@@ -66,7 +68,10 @@ graph:
                 writer.sendall(bytes([1, kind, 0, 0, 0, 0]))
                 listen_for_control(reader, commands)
 
-        result = execute(request, observe, commands)
+        result = execute(request, observe, commands.channel())
+    for channel in (child, commands.channel()):
+        (command,) = channel.fetch_commands()
+        assert command.command_type == "abort" and command.reason == reason
     assert result.state == app.RUN_STATE_STOPPED and result.status == "STOPPED"
     assert reason in result.error
     assert events[-1].workflow_finished.status == "stopped"

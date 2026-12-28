@@ -68,25 +68,31 @@ class Unsupported(grpc.RpcError):
 
 
 @pytest.mark.parametrize(
-    ("response", "expected"),
+    ("response", "strategy", "expected"),
     [
-        (Unsupported("private host details"), "Host compute RPC failed: UNIMPLEMENTED"),
-        (rt.HttpProxyResp(status_code=503, body=b"private host details"), "HTTP request failed with status 503"),
+        (Unsupported("private host details"), None, "Host compute RPC failed: UNIMPLEMENTED"),
+        (
+            rt.HttpProxyResp(status_code=503, body=b"private host details"),
+            "fail-branch",
+            "HTTP request failed with status 503",
+        ),
+        (rt.HttpProxyResp(status_code=503, body=b"unavailable"), None, ""),
     ],
 )
-def test_http_failure_does_not_expose_host_details(response: grpc.RpcError | rt.HttpProxyResp, expected: str) -> None:
+def test_http_error_strategy(response: grpc.RpcError | rt.HttpProxyResp, strategy: str | None, expected: str) -> None:
     client = Mock()
     client.compute.HttpProxyRequest.side_effect = [response]
     raw = workflow(
         {
             "type": "http-request",
+            "error_strategy": strategy,
             "method": "get",
             "authorization": {"type": "no-auth"},
             "url": "https://example.invalid/",
             "params": "",
             "headers": "",
         },
-        ["work", "body"],
+        ["work", "status_code"],
     )
     host = Host(client, "run", rt.RunIdentity(), rt.StartRunContext())
     events: list[app.ApplicationEvent] = []
@@ -97,9 +103,110 @@ def test_http_failure_does_not_expose_host_details(response: grpc.RpcError | rt.
         published_dsl=raw,
         host=host,
     )
-    assert result.status == "FAILED" and not result.outputs_json
-    assert any(e.node_finished.error == expected for e in events)
+    if expected:
+        assert result.status == ("PARTIAL_SUCCEEDED" if strategy else "FAILED")
+        assert any(e.node_finished.error == expected for e in events)
+    else:
+        assert result.status == "SUCCEEDED" and json.loads(result.outputs_json) == {"result": 503}
     assert all(b"private host details" not in e.SerializeToString() for e in events)
+
+
+def test_webhook_entry_and_invalid_root() -> None:
+    graph = {
+        "nodes": [
+            {"id": "note", "type": "custom-note"},
+            {
+                "id": "hook",
+                "data": {
+                    "type": "trigger-webhook",
+                    "title": "hook",
+                    "headers": [{"name": "X-Token"}],
+                    "body": [{"name": "name"}],
+                },
+            },
+            {
+                "id": "end",
+                "data": {
+                    "type": "end",
+                    "title": "end",
+                    "outputs": [{"variable": name, "value_selector": ["hook", name]} for name in ("X_Token", "name")],
+                },
+            },
+        ],
+        "edges": [{"source": "hook", "target": "end"}],
+    }
+    request = app.InvokeRequest(
+        inline_dsl=json.dumps({"kind": "graph", "graph": graph}).encode(),
+        inputs_json=b'{"webhook_data":{"headers":{"x-token":"value"},"body":{"name":"Ada"}}}',
+    )
+    events: list[app.ApplicationEvent] = []
+    result = execute(request, events.append, InMemoryChannel())
+    assert json.loads(result.outputs_json) == {"X_Token": "value", "name": "Ada"}
+    request.root_node_id = "end"
+    assert execute(request, events.append, InMemoryChannel()).status == "FAILED"
+
+
+def tool_graph(provider_type: str) -> bytes:
+    return workflow(
+        {
+            "type": "tool",
+            "provider_type": provider_type,
+            "provider_id": "p",
+            "provider_name": "p",
+            "tool_name": "run",
+            "tool_label": "run",
+            "tool_parameters": {},
+            "tool_configurations": {},
+        },
+        ["work", "text"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("stream", "message"),
+    [
+        (Unsupported("private"), "Tool invocation failed: UNIMPLEMENTED"),
+        ([rt.ToolEvent(event_type="text", payload_json=b"private", text="private")], "Unexpected tool event"),
+        ([rt.ToolEvent(event_type="error", text="private")], "Unexpected tool event"),
+    ],
+)
+def test_tool_rejects_unsafe_events(stream: grpc.RpcError | list[rt.ToolEvent], message: str) -> None:
+    client = Mock()
+    client.compute.InvokeTool.side_effect = [stream]
+    host = Host(client, "run", rt.RunIdentity(), rt.StartRunContext())
+    events: list[app.ApplicationEvent] = []
+    result = execute(
+        app.InvokeRequest(run_id="run", detail_view=True),
+        events.append,
+        InMemoryChannel(),
+        published_dsl=tool_graph("builtin"),
+        host=host,
+    )
+    assert result.status == "FAILED" and result.error == message
+    assert all(b"private" not in event.SerializeToString() for event in events)
+
+
+@pytest.mark.parametrize(
+    ("pin", "depth", "error"),
+    [
+        ("", 0, "Missing pinned workflow template"),
+        ("child", 1, "Workflow tool depth exceeded"),
+        ("root", 0, "Recursive workflow tool"),
+    ],
+)
+def test_workflow_tool_boundaries(pin: str, depth: int, error: str) -> None:
+    raw = tool_graph("workflow")
+    templates = {"p": rt.WorkflowTemplate(app_id="app", workflow_id=pin, version="1", dsl=raw)} if pin else {}
+    host = Host(Mock(), "run", rt.RunIdentity(), rt.StartRunContext(workflow_call_max_depth=1), templates)
+    events: list[app.ApplicationEvent] = []
+    result = execute(
+        app.InvokeRequest(run_id="run", revision_id="root", call_depth=depth, detail_view=True),
+        events.append,
+        InMemoryChannel(),
+        published_dsl=raw,
+        host=host,
+    )
+    assert result.status == "FAILED" and result.error == error
 
 
 def test_conversation_update_requires_host_acknowledgement() -> None:

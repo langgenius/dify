@@ -23,6 +23,15 @@ def test_authorization_binds_scope_and_original_wire_bytes() -> None:
         authorize(start, scope, raw)
 
 
+def test_workflow_tools_require_a_digest() -> None:
+    scope = rt.RuntimeScope(revision_id="rev")
+    raw = rt.RevisionBundle(
+        revision_id="rev", dsl=b"graph", workflow_tools={"p": rt.WorkflowTemplate()}
+    ).SerializeToString()
+    with pytest.raises(PermissionError, match="digest"):
+        authorize(rt.StartRunContext(authorized_scope=scope), scope, raw)
+
+
 @pytest.mark.parametrize("kind", [ipc.FRAME_COMMIT, ipc.FRAME_STOP, ipc.FRAME_TIMEOUT])
 def test_prepare_respects_early_decision(kind: int) -> None:
     worker, runner = socket.socketpair()

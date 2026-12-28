@@ -124,14 +124,17 @@ def test_settlement(hosted: Hosted, run_id: str, expected: str) -> None:
         assert stub.Invoke(workflow("replacement"), metadata=AUTH, timeout=5).status == "SUCCEEDED"
 
 
-def publish_graph(host: FakeRuntimeServer, steps: dict[str, dict[str, Any]]) -> None:
+def linear_graph(steps: dict[str, dict[str, Any]]) -> bytes:
     nodes = [{"id": name, "data": {"title": name, **data}} for name, data in steps.items()]
     edges = [
         {"source": source, "target": target, "sourceHandle": "true" if steps[source]["type"] == "if-else" else "source"}
         for source, target in zip(steps, list(steps)[1:])
     ]
-    dsl = json.dumps({"kind": "graph", "graph": {"nodes": nodes, "edges": edges}}).encode()
-    host.bundle = rt.RevisionBundle(revision_id="rev", dsl=dsl).SerializeToString()
+    return json.dumps({"kind": "graph", "graph": {"nodes": nodes, "edges": edges}}).encode()
+
+
+def publish_graph(host: FakeRuntimeServer, steps: dict[str, dict[str, Any]]) -> None:
+    host.bundle = rt.RevisionBundle(revision_id="rev", dsl=linear_graph(steps)).SerializeToString()
     host.message_id = ""
 
 
@@ -286,3 +289,172 @@ def test_authorized_document(hosted: Hosted) -> None:
     request.files[0].file_id = "upload"
     assert stub.Invoke(request, metadata=AUTH, timeout=10).status == "FAILED"
     assert not host.authorizations[-1].node_id and len(host.reads) == 2
+
+
+def test_trigger_selection(hosted: Hosted) -> None:
+    host, _, stub = hosted
+    nodes: list[dict[str, Any]] = [{"id": "note", "type": "custom-note", "data": {"type": "trigger-webhook"}}]
+    edges = []
+    for name in ("schedule", "plugin"):
+        nodes.extend(
+            [
+                {
+                    "id": name,
+                    "data": {
+                        "type": f"trigger-{name}",
+                        "title": name,
+                        "contract": {"name": name},
+                        "variables": {"event": "string"},
+                    },
+                },
+                {
+                    "id": f"end-{name}",
+                    "data": {
+                        "type": "end",
+                        "title": "end",
+                        "outputs": [{"variable": name, "value_selector": [name, "name"]}],
+                    },
+                },
+            ]
+        )
+        edges.append({"source": name, "target": f"end-{name}"})
+    dsl = json.dumps({"kind": "graph", "graph": {"nodes": nodes, "edges": edges}}).encode()
+    host.bundle = rt.RevisionBundle(revision_id="rev", dsl=dsl).SerializeToString()
+    for root in ("", "plugin"):
+        request = published(root or "default")
+        request.root_node_id = root
+        request.files.add(file_id="upload")
+        result = stub.Invoke(request, metadata=AUTH, timeout=10)
+        assert result.status == "SUCCEEDED", result
+        assert host.authorizations[-1].file_ids == ["upload"]
+        assert json.loads(result.outputs_json) == {root or "schedule": "Ada"}
+        assert host.starts[-1].root_node_id == root
+    desc = stub.Describe(
+        app.DescribeRequest(environment_id="default", app_id="demo", revision_id="rev"), metadata=AUTH, timeout=5
+    )
+    assert [(t.node_id, t.trigger_type, json.loads(t.contract_json)) for t in desc.triggers] == [
+        (name, f"trigger-{name}", {"name": name}) for name in ("schedule", "plugin")
+    ]
+
+
+@pytest.fixture
+def nested(hosted: Hosted) -> Hosted:
+    host, _, _ = hosted
+    host.message_id = ""
+    host.tool_path = ("outer", "inner")
+    start = {
+        "type": "start",
+        "variables": [{"type": "text-input", "variable": "value", "label": "value", "required": True}],
+    }
+
+    def tool(provider: str, selector: list[str]) -> dict[str, Any]:
+        return {
+            "type": "tool",
+            "provider_type": "plugin" if provider == "echo" else "workflow",
+            "provider_id": provider,
+            "provider_name": provider,
+            "tool_name": "run",
+            "tool_label": "run",
+            "tool_configurations": {},
+            "tool_parameters": {"value": {"type": "variable", "value": selector}},
+        }
+
+    def end(node: str, output: str) -> dict[str, Any]:
+        return {"type": "end", "outputs": [{"variable": "result", "value_selector": [node, output]}]}
+
+    leaf = linear_graph(
+        {
+            "input": start,
+            "model": {
+                "type": "llm",
+                "model": {"provider": "vendor/test", "name": "demo", "mode": "chat"},
+                "prompt_template": [{"role": "user", "text": "{{#input.value#}}"}],
+            },
+            "echo": tool("echo", ["model", "text"]),
+            "end": end("echo", "text"),
+        }
+    )
+    middle = linear_graph({"input": start, "inner": tool("leaf", ["input", "value"]), "end": end("inner", "result")})
+    root = linear_graph(
+        {"input": {"type": "start"}, "outer": tool("middle", ["input", "name"]), "end": end("outer", "result")}
+    )
+    host.bundle = rt.RevisionBundle(
+        revision_id="rev",
+        dsl=root,
+        workflow_tools={
+            name: rt.WorkflowTemplate(app_id=f"app-{name}", workflow_id=f"wf-{name}", version="1", dsl=graph)
+            for name, graph in [("middle", middle), ("leaf", leaf)]
+        },
+    ).SerializeToString()
+    return hosted
+
+
+def test_stop_nested_workflow(nested: Hosted) -> None:
+    host, _, stub = nested
+    request = published("stop-nested")
+    assert stub.Start(request, metadata=AUTH, timeout=10).accepted
+    assert host.blocked.wait(5)
+    stop = app.StopRequest(app_id=request.app_id, run_id=request.run_id)
+    assert stub.Stop(stop, metadata=AUTH, timeout=5).accepted
+    events = list(
+        stub.AttachEventStream(
+            app.AttachStreamRequest(app_id=request.app_id, run_id=request.run_id), metadata=AUTH, timeout=10
+        )
+    )
+    assert events[-1].workflow_finished.status == "stopped"
+    assert host.release.wait(1)
+    (finish,) = host.finishes
+    assert finish.status == "STOPPED" and not finish.outputs_json
+
+
+def test_nested_workflow_tools(nested: Hosted) -> None:
+    host, _, stub = nested
+    request = published("nested")
+    request.detail_view = True
+    events = list(stub.InvokeStream(request, metadata=AUTH, timeout=10))
+    finished = events[-1].workflow_finished
+    assert finished.status == "succeeded", events
+    assert json.loads(finished.outputs_json) == {"result": "echo: hello"}
+    assert (finished.total_steps, finished.total_tokens) == (10, 17)
+    (outer,) = [e.node_finished for e in events if e.node_finished.node_id == "outer"]
+    metadata = json.loads(outer.execution_metadata_json)
+    assert metadata["total_tokens"] == 17 and metadata["tool_info"]["provider_id"] == "middle"
+    assert [e.node_started.node_id for e in events if e.HasField("node_started")] == ["input", "outer", "end"]
+    assert "".join(e.text_chunk.text for e in events) == "echo: hello"
+    assert len(host.fetches) == len(host.starts) == len(host.finishes) == 1
+    (model,), (call,) = host.models, host.tools
+    assert tuple(model.workflow_tool_path) == tuple(call.workflow_tool_path) == host.tool_path
+    assert json.loads(model.input_json) == [{"role": "user", "content": "Ada"}]
+    assert call.identity == model.identity == host.starts[0].identity and call.run_id == "nested"
+    assert (call.node_id, call.provider_type, call.provider, call.tool_name) == ("echo", "plugin", "echo", "run")
+    (batch,) = host.batches
+    rows = batch.executions
+    assert [row.node_id for row in rows] == [
+        "input",
+        "outer",
+        "input",
+        "inner",
+        "input",
+        "model",
+        "echo",
+        "end",
+        "end",
+        "end",
+    ]
+    assert [row.index for row in rows] == list(range(1, 11))
+    assert all(row.status == "succeeded" for row in rows)
+    for row in [rows[0], rows[1], rows[-1]]:
+        assert not (row.parent_execution_id or row.workflow_tool_invocation_id or row.source_workflow_id)
+    for parent, children, source in [
+        (rows[1], [rows[2], rows[3], rows[8]], "wf-middle"),
+        (rows[3], rows[4:8], "wf-leaf"),
+    ]:
+        assert all(
+            row.parent_execution_id == parent.execution_id and row.source_workflow_id == source for row in children
+        )
+        (invocation,) = {row.workflow_tool_invocation_id for row in children}
+        assert invocation and invocation != parent.workflow_tool_invocation_id
+    host.max_depth = 1
+    assert stub.Invoke(published("deep"), metadata=AUTH, timeout=10).status == "FAILED"
+    assert host.finishes[-1].status == "FAILED" and not host.finishes[-1].outputs_json
+    assert len(host.fetches) == len(host.models) == len(host.tools) == 1

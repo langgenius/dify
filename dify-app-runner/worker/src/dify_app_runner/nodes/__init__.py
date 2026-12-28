@@ -21,13 +21,16 @@ from graphon.nodes.variable_assigner.v2.node import VariableAssignerNode as Assi
 from graphon.runtime import RuntimeState
 from graphon.runtime.init_params import InitParams
 
+from .trigger import TRIGGERS
+
 if TYPE_CHECKING:
-    from .host import Host
+    from .host import EngineBuilder, Host
 
 MEMORY_NODES: dict[str, type[Node]] = {
     cls.node_type: cls
     for cls in (
         StartNode,
+        *TRIGGERS,
         EndNode,
         AnswerNode,
         IfElseNode,
@@ -48,6 +51,7 @@ class NodeFactory:
     init_params: InitParams
     runtime_state: RuntimeState
     host: "Host | None"
+    build_engine: "EngineBuilder"
 
     def with_runtime_state(self, runtime_state: RuntimeState) -> "NodeFactory":
         return replace(self, runtime_state=runtime_state)
@@ -66,8 +70,9 @@ class NodeFactory:
             from .files import DocumentNode
             from .knowledge import KnowledgeNode
             from .llm import LLMNode
+            from .tool import ToolNode
 
-            for cls in (CodeNode, HttpNode, TemplateNode, DocumentNode, KnowledgeNode, LLMNode):
+            for cls in (CodeNode, HttpNode, TemplateNode, DocumentNode, KnowledgeNode, LLMNode, ToolNode):
                 if data.type == cls.node_type:
                     return cls
         raise ValueError("Unsupported workflow node")
@@ -81,7 +86,11 @@ class NodeFactory:
     def create_node(self, node_config: NodeConfigDict) -> Node:
         data = node_config["data"]
         cls = self._resolve(data)
-        dependencies = {} if data.type in MEMORY_NODES or data.type == AssignerV1.node_type else {"host": self.host}
+        dependencies: dict[str, object] = {}
+        if data.type not in MEMORY_NODES and data.type != AssignerV1.node_type:
+            dependencies["host"] = self.host
+        if data.type == BuiltinNodeTypes.TOOL:
+            dependencies["build_engine"] = self.build_engine
         return cls(
             node_id=node_config["id"],
             data=cls.validate_node_data(data),

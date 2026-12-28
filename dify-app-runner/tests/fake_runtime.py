@@ -37,6 +37,9 @@ class FakeRuntimeServer(
         self.reads: list[rt.ReadFileRequest] = []
         self.queries: list[rt.KnowledgeQuery] = []
         self.models: list[rt.InvokeModelRequest] = []
+        self.tools: list[rt.InvokeToolRequest] = []
+        self.tool_path: tuple[str, ...] = ()
+        self.max_depth = 2
         self.blocked = Event()
         self.release = Event()
 
@@ -67,6 +70,8 @@ class FakeRuntimeServer(
             files=self.files,
             bundle_sha256=b"wrong" if request.run_id == "tampered" else hashlib.sha256(self.bundle).digest(),
             persist_node_executions=request.run_id != "no-save",
+            workflow_call_max_depth=self.max_depth,
+            persist_workflow_tool_nodes=True,
         )
 
     def BatchSaveNodeExecutions(
@@ -100,6 +105,19 @@ class FakeRuntimeServer(
         for text in ("<thi", "nk>plan</think>he", "llo"):
             yield rt.ModelChunk(delta_json=json.dumps({"text": text}).encode())
         yield rt.ModelChunk(usage_json=b'{"total_tokens":17}')
+
+    def InvokeTool(self, request: rt.InvokeToolRequest, context: grpc.ServicerContext) -> Iterator[rt.ToolEvent]:
+        authenticate(context)
+        if tuple(request.workflow_tool_path) != self.tool_path:
+            context.abort(grpc.StatusCode.PERMISSION_DENIED, "unexpected workflow tool path")
+        self.tools.append(request)
+        if request.run_id == "stop-nested":
+            context.add_callback(self.release.set)
+            self.blocked.set()
+            self.release.wait(8)
+            return
+        yield rt.ToolEvent(event_type="text", text="echo: ")
+        yield rt.ToolEvent(event_type="text", text=json.loads(request.parameters_json)["value"])
 
     def ExecuteSandboxCode(
         self, request: rt.ExecuteCodeRequest, context: grpc.ServicerContext

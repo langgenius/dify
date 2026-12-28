@@ -7,9 +7,9 @@ import grpc
 from dify_app_proto.application.v1 import application_pb2 as app
 from dify_app_proto.runtime.client import GrpcRuntimeClient
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
-from graphon.engine.command import InMemoryChannel
 
 from . import ipc
+from .control import AbortBroadcaster
 from .execution import execute
 from .nodes.host import HOST_RPC_TIMEOUT_SECONDS, Host
 
@@ -20,6 +20,8 @@ def authorize(start: rt.StartRunContext, scope: rt.RuntimeScope, raw: bytes) -> 
     if start.bundle_sha256 and start.bundle_sha256 != hashlib.sha256(raw).digest():
         raise PermissionError("Revision bundle digest mismatch")
     bundle = rt.RevisionBundle.FromString(raw)
+    if bundle.workflow_tools and not start.bundle_sha256:
+        raise PermissionError("Missing workflow tool bundle digest")
     if bundle.revision_id != scope.revision_id or not bundle.dsl:
         raise PermissionError("Invalid revision bundle")
     return bundle
@@ -40,7 +42,7 @@ def run_published(
     conn: socket,
     request: app.InvokeRequest,
     raw: bytes,
-    commands: InMemoryChannel,
+    commands: AbortBroadcaster,
     decision: Future[int],
 ) -> app.InvokeResponse | None:
     scope = rt.RuntimeScope(
@@ -93,19 +95,24 @@ def run_published(
             status="RUNNING",
         )
         ipc.send(conn, ipc.FRAME_ACCEPTED, accepted)
-        executions: list[rt.NodeExecution] = []
+        host = Host(client, request.run_id, identity, start, bundle.workflow_tools, commands=commands)
 
         def emit(event: app.ApplicationEvent) -> None:
-            if start.persist_node_executions and event.HasField("node_finished"):
-                node = event.node_finished
-                executions.append(
-                    rt.NodeExecution(execution_id=node.id, node_id=node.node_id, status=node.status, index=node.index)
-                )
             ipc.send(conn, ipc.FRAME_EVENT, event)
 
         def settle(result: app.InvokeResponse) -> None:
             try:
-                for batch in batched(executions, 128):
+                completed: dict[str, rt.NodeExecution] = {}
+                if start.persist_node_executions:
+                    with host.execution_lock:
+                        for record in host.executions.values():
+                            # A stopped parent may never finish. Never persist an orphaned subtree.
+                            parent = record.parent_execution_id
+                            if parent and (not start.persist_workflow_tool_nodes or parent not in completed):
+                                continue
+                            if record.status:
+                                completed[record.execution_id] = record
+                for batch in batched(completed.values(), 128):
                     client.state.BatchSaveNodeExecutions(
                         rt.BatchSaveNodeExecutionsRequest(run_id=request.run_id, identity=identity, executions=batch),
                         timeout=HOST_RPC_TIMEOUT_SECONDS,
@@ -128,7 +135,6 @@ def run_published(
                 timeout=HOST_RPC_TIMEOUT_SECONDS,
             )
 
-        host = Host(client, request.run_id, identity, start)
-        return execute(request, emit, commands, published_dsl=bundle.dsl, host=host, settle=settle)
+        return execute(request, emit, commands.channel(), published_dsl=bundle.dsl, host=host, settle=settle)
     finally:
         client.close()
