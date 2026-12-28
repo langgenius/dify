@@ -4,24 +4,16 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from configs import dify_config
-from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
+from libs.datetime_utils import utc_now
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs.staged_upload_repository import SQLAlchemyStagedUploadRepository
 from repositories.sqlalchemy_knowledge_fs_capability_issuance_auditor import (
     SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor,
 )
-from services.authorization_server.contracts import utcnow
 from services.feature_service import FeatureService
 from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
-from services.knowledge_agent import fetch_client_metadata
-from services.knowledge_agent.components import KnowledgeAgentComponents, build_knowledge_agent_components
-from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
-from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
-from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
-from services.knowledge_fs.agent_access.contracts import AgentConnections, AgentConsent
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
 from services.knowledge_fs.app_bindings.contracts import AppBindingRecords
 from services.knowledge_fs.buffered_upload_admission import DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION
@@ -88,8 +80,6 @@ from services.knowledge_fs_capability import create_configured_knowledge_fs_capa
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeFSServices:
-    agent_connections: AgentConnections
-    agent_consent: AgentConsent
     app_bindings: AppBindingRecords
     capability_keys: PublicKeySource
     document_detail: DocumentDetailService
@@ -131,17 +121,7 @@ def build_knowledge_fs_services(
         policy_revisions=policy_revisions,
         finisher=CeleryImportFinisher(),
     )
-    agent_components = _knowledge_agent_components(database_client=database_client)
     return KnowledgeFSServices(
-        agent_connections=KnowledgeAgentConnections(
-            grants=KnowledgeAgentGrantConsole(
-                session_maker=database_client,
-                tokens=agent_components.tokens,
-                policy=agent_components.policy,
-                clock=utcnow,
-            )
-        ),
-        agent_consent=KnowledgeAgentConsent(server=agent_components.authorization),
         capability_keys=ConfiguredPublicKeySource(
             load_issuer=lambda: create_configured_knowledge_fs_capability_issuer(
                 audit=SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor(database_client)
@@ -220,18 +200,6 @@ def build_knowledge_fs_services(
                 knowledge_file_size_limit=FeatureService.get_knowledge_file_size_limit
             ),
             readiness=RuntimeKnowledgeFSReadiness(load_runtime=load_runtime),
-            clock=utcnow,
+            clock=utc_now,
         ),
-    )
-
-
-def _knowledge_agent_components(*, database_client: sessionmaker[Session]) -> KnowledgeAgentComponents:
-    """The knowledge-agent records and Redis state behind the console's connection and consent ports."""
-    return build_knowledge_agent_components(
-        session_maker=database_client,
-        redis_client=redis_client,
-        spaces=SQLKnowledgeAgentSpacePort(database_client),
-        fetch_client_metadata=fetch_client_metadata,
-        enabled=lambda: bool(dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED),
-        clock=utcnow,
     )

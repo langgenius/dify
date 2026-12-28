@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { createDatasetsDetailStore } from '../../datasets-detail-store/store'
 

@@ -46,8 +46,8 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.get': mocks.getAppDetail,
       'apps.byAppId.siteEnable.post': mocks.siteEnable,
       'apps.byAppId.site.accessTokenReset.post': mocks.resetSiteAccessToken,
-      'enterprise.webAppAuth.getWebAppWhitelistSubjects': mocks.accessSubjects,
-      'enterprise.webAppAuth.updateWebAppWhitelistSubjects': mocks.updateAccess,
+      'apps.byAppId.webappAccess.subjects.get': mocks.accessSubjects,
+      'apps.byAppId.webappAccess.put': mocks.updateAccess,
       'enterprise.webAppAuth.isUserAllowedToAccessWebApp': mocks.isUserAllowedToAccessWebApp,
     }),
   }
@@ -276,8 +276,7 @@ describe('WebAppAccessPointCard', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('marks specific access as not set when no listed member is usable', async () => {
-    mocks.accessSubjects.mockResolvedValue({ groups: [], members: [{ id: 'm', name: 'No Email' }] })
+  it('marks specific access as not set when nobody is listed', async () => {
     renderCard('chat', 'available', undefined, {
       accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
     })
@@ -285,10 +284,10 @@ describe('WebAppAccessPointCard', () => {
     expect(await screen.findByText('app.publishApp.notSet')).toBeInTheDocument()
   })
 
-  it('does not mark specific access as not set once a usable member is listed', async () => {
+  it('does not mark specific access as not set once a member is listed', async () => {
     mocks.accessSubjects.mockResolvedValue({
       groups: [],
-      members: [{ id: 'm', name: 'Mia', email: 'mia@example.com' }],
+      members: [{ id: 'm', name: 'Mia', email: 'mia@example.com', avatar: '' }],
     })
     renderCard('chat', 'available', undefined, {
       accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
@@ -364,7 +363,8 @@ describe('WebAppAccessPointCard', () => {
 
     await waitFor(() =>
       expect(mocks.updateAccess).toHaveBeenCalledExactlyOnceWith({
-        body: { appId: 'app-1', accessMode: AccessMode.ORGANIZATION },
+        params: { app_id: 'app-1' },
+        body: { access_mode: AccessMode.ORGANIZATION },
       }),
     )
     expect(await screen.findByRole('link', { name: /studio\.accessPoint\.open/ })).toHaveAttribute(

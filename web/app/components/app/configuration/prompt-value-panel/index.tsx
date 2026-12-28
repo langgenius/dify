@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { Inputs } from '@/models/debug'
 import type { VisionFile, VisionSettings } from '@/types/app'
@@ -9,6 +7,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -17,7 +16,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
@@ -96,7 +95,7 @@ const PromptValuePanel = ({
     if (hasChanges) setInputs(newInputs)
   }, [promptVariables, inputs, setInputs])
 
-  const canNotRun = useMemo(() => {
+  const canNotRun = (() => {
     if (mode !== 'completion') return true
 
     if (isAdvancedMode) {
@@ -106,14 +105,7 @@ const PromptValuePanel = ({
     } else {
       return !modelConfig.configs.prompt_template
     }
-  }, [
-    chatPromptConfig?.prompt,
-    completionPromptConfig.prompt?.text,
-    isAdvancedMode,
-    mode,
-    modelConfig.configs.prompt_template,
-    modelModeType,
-  ])
+  })()
 
   const handleInputValueChange = (key: string, value: string | boolean) => {
     if (debugInputReadonly) return
@@ -217,13 +209,11 @@ const PromptValuePanel = ({
                           handleInputValueChange(key, nextValue)
                         }}
                       >
-                        <SelectTrigger
-                          aria-labelledby={`${baseId}-${key}-label`}
-                          className="w-full"
-                        >
+                        <SelectTrigger aria-labelledby={`${baseId}-${key}-label`}>
                           <SelectValue
                             placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
                           />
+                          <SelectIcon />
                         </SelectTrigger>
                         <SelectContent>
                           {(options || []).map((option) => (
@@ -344,4 +334,4 @@ const PromptValuePanel = ({
   )
 }
 
-export default memo(PromptValuePanel)
+export default PromptValuePanel

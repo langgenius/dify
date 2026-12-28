@@ -1,6 +1,5 @@
 import type { ToolNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
@@ -51,7 +50,7 @@ const Node = ({ id, data }: NodeProps<ToolNodeType>) => {
       {showInstallButton && (
         <div className="pointer-events-auto absolute inset-e-3 -top-8 z-40">
           <InstallPluginButton
-            size="small"
+            size="sm"
             className="font-medium! text-text-accent!"
             extraIdentifiers={
               [data.plugin_id, data.provider_id, data.provider_name].filter(Boolean) as string[]
@@ -133,4 +132,4 @@ const Node = ({ id, data }: NodeProps<ToolNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

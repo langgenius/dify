@@ -1,5 +1,3 @@
-'use client'
-
 import { Badge } from '@langgenius/dify-ui/badge'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import {

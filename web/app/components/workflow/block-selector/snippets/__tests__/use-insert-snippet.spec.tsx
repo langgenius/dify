@@ -1,5 +1,6 @@
 import type { SnippetWorkflowResponse } from '@dify/contracts/api/console/snippets/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
+import type { TestEditorResource } from '../../../editor-resource/__tests__/fixture-resource'
 import type { Edge, Node } from '../../../types'
 import { act } from '@testing-library/react'
 import { useStoreApi } from 'reactflow'
@@ -87,9 +88,11 @@ describe('useInsertSnippet', () => {
   const renderUseInsertSnippet = ({
     nodes = [createNode({ id: 'existing-node', selected: true, data: { selected: true } })],
     edges = [],
-  }: { nodes?: Node[]; edges?: Edge[] } = {}) =>
+    resource,
+  }: { nodes?: Node[]; edges?: Edge[]; resource?: TestEditorResource } = {}) =>
     renderWorkflowCanvasHook(() => ({ ...useInsertSnippet(), reactFlowStore: useStoreApi() }), {
       queryClient,
+      resource,
       nodes,
       edges,
       hooksStoreProps: { doSyncWorkflowDraft: mockHandleSyncWorkflowDraft },
@@ -116,6 +119,59 @@ describe('useInsertSnippet', () => {
   })
 
   describe('Insert Flow', () => {
+    // spec: credential-management/transfer-tools-through-a-snippet
+    it.each([
+      { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
+      { kind: 'app', appId: 'app-1', mode: 'workflow' },
+    ] as const)(
+      'transfers tool authorization and remaps reused tools in the $kind editor',
+      async (resource) => {
+        const tool = { type: 'tool', provider_id: 'provider', tool_parameters: {} }
+        const source = {
+          ...tool,
+          credential_source: 'end_user',
+          end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Read files' },
+          test_credential_id: 'test-key',
+        }
+        seedPublishedWorkflow(queryClient, {
+          graph: {
+            nodes: [
+              { id: 'source', position: { x: 0, y: 0 }, data: source },
+              {
+                id: 'reuse',
+                position: { x: 300, y: 0 },
+                data: { ...tool, credential_source: 'reuse_node', reuse_node_id: 'source' },
+              },
+            ],
+            edges: [],
+          },
+        })
+        const { result } = renderUseInsertSnippet({ resource })
+
+        await act(async () => {
+          await result.current.handleInsertSnippet('snippet-1')
+        })
+
+        const { nodes } = getCanvas(result.current.reactFlowStore)
+        const [, inserted, reuse] = nodes
+        const expected =
+          resource.kind === 'app'
+            ? source
+            : {
+                credential_source: 'workspace',
+                credential_id: undefined,
+                end_user_auth: undefined,
+                test_credential_id: undefined,
+              }
+        expect(inserted!.data).toMatchObject(expected)
+        expect(reuse!.data).toMatchObject({
+          credential_source: 'reuse_node',
+          reuse_node_id: inserted!.id,
+        })
+        expect(source.credential_source).toBe('end_user')
+      },
+    )
+
     it('should keep prompt references parseable across insertions at the same timestamp', async () => {
       const timestamp = vi.spyOn(Date, 'now').mockReturnValue(1791619342702)
       try {

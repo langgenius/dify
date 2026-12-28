@@ -81,6 +81,22 @@ describe('Build draft actions', () => {
   )
 
   it.each(['apply', 'discard'] as const)(
+    'does not read the build draft again after %s removes it',
+    async (action) => {
+      const user = userEvent.setup()
+      createEnvironment({ buildDraft: createBuildDraft(), refreshAfterWrites: true }).render()
+      await user.click(action === 'apply' ? applyButton() : discardButton())
+      if (action === 'discard') await confirm(user)
+      await waitFor(() => expect(api.success).toHaveBeenCalledWith('common.api.actionSuccess'))
+      // Resetting the conversation refreshes the agent's other queries.
+      await waitFor(() => expect(api.getAgent).toHaveBeenCalled())
+
+      expect(api.getBuildDraft).not.toHaveBeenCalled()
+      expect(api.error).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['apply', 'discard'] as const)(
     'finishes %s even if refreshing the debug conversation fails',
     async (action) => {
       const user = userEvent.setup()

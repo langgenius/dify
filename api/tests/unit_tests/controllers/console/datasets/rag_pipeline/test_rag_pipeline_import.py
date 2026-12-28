@@ -22,6 +22,21 @@ from .conftest import ACTOR, BASE, DATASET, PIPELINE, TENANT, dsl_payload
 IMPORTS = "/console/api/rag/pipelines/imports"
 
 
+@pytest.mark.parametrize("path", ["/imports/{pipeline_id}/check-dependencies", "/{pipeline_id}/exports"])
+@pytest.mark.parametrize(
+    "pipeline_id",
+    ["not-a-uuid", PIPELINE.replace("-", ""), "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"],
+    ids=["malformed", "existing-without-hyphens", "missing"],
+)
+def test_invalid_pipeline_id_returns_json_not_found(client: FlaskClient, path: str, pipeline_id: str) -> None:
+    """Both DSL reads report a missing pipeline to an admitted editor for invalid or unknown identifiers."""
+    client.application.config["RESTX_ERROR_404_HELP"] = False
+    response = client.get("/console/api/rag/pipelines" + path.format(pipeline_id=pipeline_id))
+    assert response.status_code == 404
+    assert response.mimetype == "application/json"
+    assert response.get_json() == {"code": "pipeline_not_found", "message": "Pipeline not found.", "status": 404}
+
+
 def test_private_dsl_is_checked_again_on_confirmation(
     client: FlaskClient, sqlite_session_factory: sessionmaker[Session], pending_cache: dict[str, str]
 ) -> None:

@@ -8,7 +8,8 @@ import type { ChunkingMode, ParentMode } from '@/models/datasets'
 import { act, waitFor } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { useChildSegmentData } from '../use-child-segment-data'
 
@@ -38,15 +39,12 @@ const {
 })
 
 vi.mock('../../../context', () => ({
-  useDocumentContext: (selector: (value: DocumentContextValue) => unknown) => {
-    const value: DocumentContextValue = {
-      datasetId: mockDatasetId.current,
-      documentId: mockDocumentId.current,
-      docForm: 'text' as ChunkingMode,
-      parentMode: mockParentMode.current,
-    }
-    return selector(value)
-  },
+  useDocumentContext: (): DocumentContextValue => ({
+    datasetId: mockDatasetId.current,
+    documentId: mockDocumentId.current,
+    docForm: 'text' as ChunkingMode,
+    parentMode: mockParentMode.current,
+  }),
 }))
 
 vi.mock('@/app/notifications', () => ({

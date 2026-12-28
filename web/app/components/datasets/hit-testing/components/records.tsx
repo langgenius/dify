@@ -4,7 +4,7 @@ import type {
 } from '@dify/contracts/api/console/datasets/types.gen'
 import type { Attachment } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import ImageList from '../../common/image-list'
@@ -21,9 +21,9 @@ const Records = ({ records, isPlaceholderData, onClickRecord }: RecordsProps) =>
 
   const [sortTimeOrder, setTimeOrder] = useState<'asc' | 'desc'>('desc')
 
-  const handleSortTime = useCallback(() => {
+  const handleSortTime = () => {
     setTimeOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-  }, [])
+  }
 
   const sortedRecords = useMemo(() => {
     return [...records].sort((a, b) => {
