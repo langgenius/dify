@@ -91,13 +91,17 @@ function getChecklistQueryNeeds(nodes: readonly Node<CommonNodeType>[]) {
   let hasLegacyAgent = false
   let hasTriggerPlugin = false
   let hasLLM = false
-  let hasKnowledgeBase = false
+  let hasKnowledgeBaseEmbedding = false
+  let hasKnowledgeBaseRerank = false
   for (const node of nodes) {
     const type = node.data?.type
     if (type === BlockEnum.TriggerPlugin) hasTriggerPlugin = true
     else if (type === BlockEnum.LLM) hasLLM = true
-    else if (type === BlockEnum.KnowledgeBase) hasKnowledgeBase = true
-    else if (
+    else if (type === BlockEnum.KnowledgeBase) {
+      const kbData = node.data as CommonNodeType<KnowledgeBaseNodeType>
+      if (kbData.indexing_technique === IndexMethodEnum.QUALIFIED) hasKnowledgeBaseEmbedding = true
+      if (kbData.retrieval_model?.reranking_enable) hasKnowledgeBaseRerank = true
+    } else if (
       node.type === CUSTOM_NODE &&
       isAgentV2NodeData(node.data) &&
       hasValidInlineAgentBinding(node.data)
@@ -115,7 +119,8 @@ function getChecklistQueryNeeds(nodes: readonly Node<CommonNodeType>[]) {
     hasLegacyAgent,
     hasTriggerPlugin,
     hasLLM,
-    hasKnowledgeBase,
+    hasKnowledgeBaseEmbedding,
+    hasKnowledgeBaseRerank,
   }
 }
 
@@ -358,7 +363,7 @@ export const useChecklist = (
     }),
   )
   const modelProviders = modelProvidersQuery.data ?? EMPTY_MODEL_PROVIDERS
-  const isModelProvidersReady = modelProvidersQuery.isSuccess
+  const hasModelProviders = modelProvidersQuery.data !== undefined
   const workflowStore = useWorkflowStore()
   const resource = useAtomValue(editorResourceAtom)
 
@@ -484,22 +489,28 @@ export const useChecklist = (
   )
   const embeddingModelQuery = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-      enabled: nodeQueryNeeds.hasKnowledgeBase,
+      enabled: nodeQueryNeeds.hasKnowledgeBaseEmbedding,
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },
       select: (response) => response.data,
     }),
   )
   const rerankModelQuery = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-      enabled: nodeQueryNeeds.hasKnowledgeBase,
+      enabled: nodeQueryNeeds.hasKnowledgeBaseRerank,
       input: { params: { model_type: ModelTypeEnum.rerank } },
       select: (response) => response.data,
     }),
   )
   const embeddingModelList = embeddingModelQuery.data ?? EMPTY_MODELS
   const rerankModelList = rerankModelQuery.data ?? EMPTY_MODELS
-  const isKnowledgeBaseModelsPending =
-    nodeQueryNeeds.hasKnowledgeBase && (embeddingModelQuery.isPending || rerankModelQuery.isPending)
+  const isKnowledgeBaseEmbeddingPending =
+    nodeQueryNeeds.hasKnowledgeBaseEmbedding &&
+    embeddingModelQuery.data === undefined &&
+    embeddingModelQuery.isPending
+  const isKnowledgeBaseRerankPending =
+    nodeQueryNeeds.hasKnowledgeBaseRerank &&
+    rerankModelQuery.data === undefined &&
+    rerankModelQuery.isPending
   const knowledgeBaseEmbeddingProviders = useMemo(() => {
     const providers = new Set<string>()
 
@@ -698,7 +709,7 @@ export const useChecklist = (
         if (isPluginMissing) {
           errorMessages.push(t(($) => $['nodes.common.pluginNotInstalled'], { ns: 'workflow' }))
         } else {
-          if (node!.data.type === BlockEnum.LLM && isModelProvidersReady) {
+          if (node!.data.type === BlockEnum.LLM && hasModelProviders) {
             const llmNodeData = node!.data as LLMNodeType
             const modelProvider = resolveLLMNodeModel(
               llmNodeData.model,
@@ -716,8 +727,16 @@ export const useChecklist = (
               errorMessages.push(t(($) => $['errorMsg.configureModel'], { ns: 'workflow' }))
           }
 
+          const kbNodeData =
+            node!.data.type === BlockEnum.KnowledgeBase
+              ? (node!.data as CommonNodeType<KnowledgeBaseNodeType>)
+              : undefined
           const skipKnowledgeBaseValidation =
-            node!.data.type === BlockEnum.KnowledgeBase && isKnowledgeBaseModelsPending
+            !!kbNodeData &&
+            ((kbNodeData.indexing_technique === IndexMethodEnum.QUALIFIED &&
+              isKnowledgeBaseEmbeddingPending) ||
+              (kbNodeData.retrieval_model?.reranking_enable === true &&
+                isKnowledgeBaseRerankPending))
           if (validator && !skipKnowledgeBaseValidation) {
             const validationError = validator(
               checkData,
@@ -883,8 +902,9 @@ export const useChecklist = (
     getToolMessage,
     resourceKind,
     contactLookup,
-    isModelProvidersReady,
-    isKnowledgeBaseModelsPending,
+    hasModelProviders,
+    isKnowledgeBaseEmbeddingPending,
+    isKnowledgeBaseRerankPending,
   ])
 
   // Test connections belong to Studio. Only workflow errors should block publishing or preview.
@@ -940,16 +960,16 @@ export const useChecklistBeforePublish = ({
   const updateTimeRef = useRef(0)
   const workflowStore = useWorkflowStore()
   const { getNodesAvailableVarList } = useGetNodesAvailableVarList()
-  const { data: embeddingModelList = [] } = useQuery(
+  const { data: embeddingModelList = EMPTY_MODELS } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-      enabled: publishQueryNeeds.hasKnowledgeBase,
+      enabled: publishQueryNeeds.hasKnowledgeBaseEmbedding,
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },
       select: (response) => response.data,
     }),
   )
-  const { data: rerankModelList = [] } = useQuery(
+  const { data: rerankModelList = EMPTY_MODELS } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-      enabled: publishQueryNeeds.hasKnowledgeBase,
+      enabled: publishQueryNeeds.hasKnowledgeBaseRerank,
       input: { params: { model_type: ModelTypeEnum.rerank } },
       select: (response) => response.data,
     }),
@@ -1134,7 +1154,7 @@ export const useChecklistBeforePublish = ({
     }
 
     const fetchLatestEmbeddingModels = async () => {
-      if (!filteredNeeds.hasKnowledgeBase) return embeddingModelList
+      if (!filteredNeeds.hasKnowledgeBaseEmbedding) return embeddingModelList
       try {
         const response = await queryClient.query(
           consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
@@ -1149,7 +1169,7 @@ export const useChecklistBeforePublish = ({
     }
 
     const fetchLatestRerankModels = async () => {
-      if (!filteredNeeds.hasKnowledgeBase) return rerankModelList
+      if (!filteredNeeds.hasKnowledgeBaseRerank) return rerankModelList
       try {
         const response = await queryClient.query(
           consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
