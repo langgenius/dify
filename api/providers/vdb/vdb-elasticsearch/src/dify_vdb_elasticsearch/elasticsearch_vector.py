@@ -32,6 +32,15 @@ _KEYWORD_METADATA_FIELDS = frozenset({"doc_id", "document_id"})
 _MAX_SEARCH_HITS = 10_000
 
 
+class _TermQuery(BaseModel):
+    term: dict[str, str]
+
+
+class _MetadataSearchBody(BaseModel):
+    size: int
+    query: _TermQuery
+
+
 class ElasticSearchConfig(BaseModel):
     # Regular Elasticsearch config
     host: str | None = None
@@ -206,8 +215,8 @@ class ElasticSearchVector(BaseVector):
         field = f"{Field.METADATA_KEY}.{key}"
         if key not in _KEYWORD_METADATA_FIELDS:
             field = f"{field}.keyword"
-        query_str = {"size": _MAX_SEARCH_HITS, "query": {"term": {field: value}}}
-        results = self._client.search(index=self._collection_name, body=query_str)
+        body = _MetadataSearchBody(size=_MAX_SEARCH_HITS, query=_TermQuery(term={field: value})).model_dump()
+        results = self._client.search(index=self._collection_name, body=body)
         ids = [hit["_id"] for hit in results["hits"]["hits"]]
         if ids:
             self.delete_by_ids(ids)
