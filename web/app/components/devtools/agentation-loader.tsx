@@ -1,16 +1,17 @@
-'use client'
-
+import { lazy, Suspense } from 'react'
 import { IS_DEV } from '@/config'
-import dynamic from '@/next/dynamic'
+import { env } from '@/env'
 
-const Agentation = dynamic(() => import('agentation').then((module) => module.Agentation), {
-  ssr: false,
-})
-
-const IS_AGENTATION_ENABLED = process.env.NEXT_PUBLIC_ENABLE_AGENTATION !== 'false'
+const Agentation = IS_DEV
+  ? lazy(() => import('agentation').then((module) => ({ default: module.Agentation })))
+  : null
 
 export function AgentationLoader() {
-  if (!IS_DEV || !IS_AGENTATION_ENABLED) return null
+  if (!Agentation || !env.NEXT_PUBLIC_ENABLE_AGENTATION) return null
 
-  return <Agentation />
+  return (
+    <Suspense fallback={null}>
+      <Agentation />
+    </Suspense>
+  )
 }
