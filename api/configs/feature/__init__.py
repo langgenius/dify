@@ -25,7 +25,7 @@ from .hosted_service import HostedServiceConfig
 
 logger = logging.getLogger(__name__)
 
-_COOKIE_NAME_TOKEN_PATTERN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]*$")
+_COOKIE_NAME_TOKEN_PATTERN = re.compile(r"^[!#$&'*+\-.^_`|~0-9A-Za-z]*$")
 
 DEFAULT_OAUTH_TTL_DAYS: Final = 14
 MIN_OAUTH_TTL_DAYS: Final = 1
@@ -685,7 +685,7 @@ class HttpConfig(BaseSettings):
     @classmethod
     def validate_cookie_name_prefix(cls, value: str) -> str:
         if not _COOKIE_NAME_TOKEN_PATTERN.fullmatch(value):
-            raise ValueError("COOKIE_NAME_PREFIX must contain only RFC 6265 token characters")
+            raise ValueError("COOKIE_NAME_PREFIX must contain only RFC 6265 token characters excluding '%'")
         return value
 
     API_COMPRESSION_ENABLED: bool = Field(

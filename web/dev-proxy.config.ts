@@ -24,17 +24,21 @@ const cloudflareAccessHeaders =
       }
     : undefined
 
+const DEV_PROXY_COOKIE_NAME_PREFIX = (process.env.NEXT_PUBLIC_COOKIE_NAME_PREFIX || '').trim()
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const prefixCookieName = (name: string) => `${DEV_PROXY_COOKIE_NAME_PREFIX}${name}`
+
 const difyCookieRewrite: CookieRewriteOptions = {
   hostPrefixCookies: [
-    'access_token',
-    'csrf_token',
-    'refresh_token',
-    'webapp_access_token',
-    /^passport-/,
+    prefixCookieName('access_token'),
+    prefixCookieName('csrf_token'),
+    prefixCookieName('refresh_token'),
+    prefixCookieName('webapp_access_token'),
+    new RegExp(`^${escapeRegExp(DEV_PROXY_COOKIE_NAME_PREFIX)}passport-`),
   ],
   localCookieScope: 'target-origin',
   csrfHeader: {
-    cookieName: 'csrf_token',
+    cookieName: prefixCookieName('csrf_token'),
     headerName: 'X-CSRF-Token',
   },
 }
@@ -77,7 +81,7 @@ export default {
   ],
   sessionImport: {
     refreshPath: '/console/api/refresh-token',
-    cookieName: 'refresh_token',
+    cookieName: prefixCookieName('refresh_token'),
     redirectTo: 'http://localhost:3000',
   },
 } satisfies DevProxyConfig

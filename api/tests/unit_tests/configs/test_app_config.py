@@ -214,12 +214,12 @@ def test_end_user_auth_defaults_and_explicit_overrides(
     assert overrides.WEBAPP_ACCOUNT_PASSPORT_ENABLED is not passport_enabled
 
 
-@pytest.mark.parametrize("prefix", ["", "dify-", "app1_", "!#$%&'*+-.^_`|~"])
+@pytest.mark.parametrize("prefix", ["", "dify-", "app1_", "!#$&'*+-.^_`|~"])
 def test_cookie_name_prefix_accepts_rfc6265_tokens(prefix: str) -> None:
     assert prefix == _make_config(COOKIE_NAME_PREFIX=prefix).COOKIE_NAME_PREFIX
 
 
-@pytest.mark.parametrize("prefix", ["dify app", "dify;", "dify=", "dify/", "dify-✓"])
+@pytest.mark.parametrize("prefix", ["dify app", "dify;", "dify=", "dify/", "dify-✓", "team%_"])
 def test_cookie_name_prefix_rejects_invalid_tokens(prefix: str) -> None:
     with pytest.raises(ValidationError, match="COOKIE_NAME_PREFIX"):
         _make_config(COOKIE_NAME_PREFIX=prefix)

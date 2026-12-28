@@ -68,7 +68,7 @@ const clientSchema = {
    */
   NEXT_PUBLIC_COOKIE_NAME_PREFIX: z
     .string()
-    .regex(/^[!#$%&'*+\-.^`|~\w]*$/)
+    .regex(/^[!#$&'*+\-.^`|~\w]*$/)
     .optional(),
   /**
    * CookieYes site keys for the Dify Cloud Console and Web App domains.
