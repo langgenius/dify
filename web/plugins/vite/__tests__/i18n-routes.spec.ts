@@ -124,12 +124,12 @@ describe('route namespace analysis', () => {
         preloadModules: ['app/routes/console/console-layout.tsx'],
         children: [
           {
-            path: 'datasets/new',
-            preloadModules: ['../packages/extensions/new-rag/src/route-pages/gate-layout.tsx'],
+            path: 'education',
+            preloadModules: ['../packages/extensions/education/src/education-layout.tsx'],
             children: [
               {
-                path: 'create',
-                preloadModules: ['../packages/extensions/new-rag/src/route-pages/create.route.tsx'],
+                path: 'apply',
+                preloadModules: ['../packages/extensions/education/src/apply/apply.route.tsx'],
               },
             ],
           },
@@ -142,30 +142,30 @@ describe('route namespace analysis', () => {
       Object.entries({
         '/repo/web/app/routes/root.tsx': ['common'],
         '/repo/web/app/routes/console/console-layout.tsx': ['console'],
-        '/repo/packages/extensions/new-rag/src/route-pages/gate-layout.tsx': ['knowledgeSpace'],
-        '/repo/packages/extensions/new-rag/src/route-pages/create.route.tsx': ['knowledgeCreate'],
+        '/repo/packages/extensions/education/src/education-layout.tsx': ['education'],
+        '/repo/packages/extensions/education/src/apply/apply.route.tsx': ['education'],
       }).map(([id, namespaces]) => [id, new Set(namespaces)]),
     )
 
     const report = analyzeRouteNamespaces('/repo/web', new Map(), usage, { routes })
     expect(report).toEqual([
       {
-        route: '/datasets/new/create',
-        page: '../packages/extensions/new-rag/src/route-pages/create.route.tsx',
-        namespaces: ['common', 'console', 'knowledgeCreate', 'knowledgeSpace'],
+        route: '/education/apply',
+        page: '../packages/extensions/education/src/apply/apply.route.tsx',
+        namespaces: ['common', 'console', 'education'],
         groups: {
           page: [
             {
-              namespace: 'knowledgeCreate',
-              sources: ['../packages/extensions/new-rag/src/route-pages/create.route.tsx'],
+              namespace: 'education',
+              sources: ['../packages/extensions/education/src/apply/apply.route.tsx'],
             },
           ],
           shared: [
             { namespace: 'common', sources: ['app/routes/root.tsx'] },
             { namespace: 'console', sources: ['app/routes/console/console-layout.tsx'] },
             {
-              namespace: 'knowledgeSpace',
-              sources: ['../packages/extensions/new-rag/src/route-pages/gate-layout.tsx'],
+              namespace: 'education',
+              sources: ['../packages/extensions/education/src/education-layout.tsx'],
             },
           ],
           lazy: [],
