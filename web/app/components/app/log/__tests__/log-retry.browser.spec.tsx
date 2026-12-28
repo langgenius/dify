@@ -4,7 +4,7 @@ import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-d
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import LogAnnotation from '../index'
+import { AppLogs } from '../page'
 
 const emptyPage = () => ({ page: 1, limit: 10, total: 0, has_more: false, data: [] })
 const fake = setupFakeApi({
@@ -42,7 +42,7 @@ it.each([
       <Providers>
         <UrlState>
           <div className="h-dvh">
-            <LogAnnotation appId={TEST_APP_ID} pageType="log" />
+            <AppLogs appId={TEST_APP_ID} />
           </div>
         </UrlState>
       </Providers>,
