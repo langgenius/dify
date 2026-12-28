@@ -98,30 +98,6 @@ export function extensionsPlugin(
           return `import { extension as ext_${index} } from '${entry}'`
         })
         const names = enabledExtensionIds.map((_, index) => `ext_${index}`)
-        const enabledCalls = names.map(
-          (name, index) =>
-            `  const enabled_${index} = ${name}.integrationSections?.[0]?.useEnabled()`,
-        )
-        const enabledEntries = names.map(
-          (name, index) =>
-            `  if (${name}.integrationSections?.[0]) result[${name}.integrationSections[0].id] = Boolean(enabled_${index})`,
-        )
-        const navCalls = names.map(
-          (name, index) =>
-            `  const nav_${index} = ${name}.integrationSections?.[0]?.useNavEntry() ?? null`,
-        )
-        const navEntries = names.map(
-          (name, index) =>
-            `  if (${name}.integrationSections?.[0] && nav_${index}) result.push({ id: ${name}.integrationSections[0].id, entry: nav_${index} })`,
-        )
-        const datasetCalls = names.map(
-          (name, index) =>
-            `  const ds_${index} = ${name}.datasetSettingsSections?.[0]?.useController(params) ?? null`,
-        )
-        const datasetEntries = names.map(
-          (name, index) =>
-            `  if (${name}.datasetSettingsSections?.[0] && ds_${index}) result.push({ ext: ${name}.datasetSettingsSections[0], controller: ds_${index} })`,
-        )
         const offerEligibilityCalls = names.map(
           (name, index) =>
             `  const elig_${index} = ${name}.billingPricingOffer?.useEligibility(params) ?? null`,
@@ -150,22 +126,29 @@ export function extensionsPlugin(
           ...imports,
           'const NOOP_OFFER_ELIGIBILITY = { eligible: false, isError: false, refetch: () => {} }',
           `export const activeExtensions = [${names.join(', ')}]`,
+          'const allIntegrationSections = activeExtensions.flatMap((ext) => ext.integrationSections ?? [])',
+          'const allDatasetSettingsSections = activeExtensions.flatMap((ext) => ext.datasetSettingsSections ?? [])',
           'export function useIntegrationSectionEnabledMap() {',
-          ...enabledCalls,
           '  const result = {}',
-          ...enabledEntries,
+          '  for (const section of allIntegrationSections) {',
+          '    result[section.id] = Boolean(section.useEnabled())',
+          '  }',
           '  return result',
           '}',
           'export function useIntegrationSectionNavEntries() {',
-          ...navCalls,
           '  const result = []',
-          ...navEntries,
+          '  for (const section of allIntegrationSections) {',
+          '    const entry = section.useNavEntry()',
+          '    if (entry) result.push({ id: section.id, entry })',
+          '  }',
           '  return result',
           '}',
           'export function useDatasetSettingsSectionControllers(params) {',
-          ...datasetCalls,
           '  const result = []',
-          ...datasetEntries,
+          '  for (const ext of allDatasetSettingsSections) {',
+          '    const controller = ext.useController(params)',
+          '    if (controller) result.push({ ext, controller })',
+          '  }',
           '  return result',
           '}',
           'export function useBillingPricingOfferEligibility(params) {',
