@@ -1,28 +1,40 @@
 import type { ComponentProps } from 'react'
-import type ImageUploader from '@/app/components/datasets/common/image-uploader/image-uploader-in-chunk'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ChunkingMode } from '@/models/datasets'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
+import { consoleQuery } from '@/service/console'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
+import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { SegmentDetail } from '../segment-detail'
+
+const upload = vi.hoisted(() =>
+  vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
+)
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': upload,
+    }),
+  }
+})
 
 // Mock dataset detail context
 let mockIndexingTechnique: IndexingType = IndexingType.QUALIFIED
 let mockRuntimeMode = 'general'
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset: { indexing_technique: string; runtime_mode: string } }) => unknown,
-  ) => {
-    return selector({
-      dataset: {
-        indexing_technique: mockIndexingTechnique,
-        runtime_mode: mockRuntimeMode,
-      },
-    })
-  },
+  useDatasetDetailContext: () => ({
+    dataset: {
+      indexing_technique: mockIndexingTechnique,
+      runtime_mode: mockRuntimeMode,
+    },
+  }),
 }))
 
 // Mock document context
@@ -30,36 +42,13 @@ let mockParentMode = 'paragraph'
 let mockDocForm: ChunkingMode = ChunkingMode.text
 let mockCanEdit = true
 vi.mock('../../context', () => ({
-  useDocumentContext: (
-    selector: (state: { parentMode: string; canEdit: boolean; docForm: ChunkingMode }) => unknown,
-  ) => {
-    return selector({ parentMode: mockParentMode, canEdit: mockCanEdit, docForm: mockDocForm })
-  },
+  useDocumentContext: () => ({
+    parentMode: mockParentMode,
+    canEdit: mockCanEdit,
+    docForm: mockDocForm,
+  }),
 }))
 
-// Mock segment list context
-let mockFullScreen = false
-const mockToggleFullScreen = vi.fn()
-vi.mock('../index', () => ({
-  useSegmentListContext: (
-    selector: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
-  ) => {
-    const state = {
-      fullScreen: mockFullScreen,
-      toggleFullScreen: mockToggleFullScreen,
-    }
-    return selector(state)
-  },
-}))
-
-// Upload transport is covered by the uploader suite. Keep its public value contract here.
-let uploaderProps: ComponentProps<typeof ImageUploader>
-vi.mock('@/app/components/datasets/common/image-uploader/image-uploader-in-chunk', () => ({
-  default: (props: ComponentProps<typeof ImageUploader>) => {
-    uploaderProps = props
-    return null
-  },
-}))
 const segment = {
   id: 'segment-1',
   content: 'Original content',
@@ -83,21 +72,39 @@ function setup(overrides: Partial<ComponentProps<typeof SegmentDetail>> = {}) {
     emit = (event) => eventEmitter!.emit(event)
     return null
   }
-  render(
+  const queryClient = createConsoleQueryClient()
+  queryClient.setQueryData(
+    consoleQuery.files.upload.get.queryKey(),
+    createFileUploadConfigFixture(),
+  )
+  const rendered = render(
     <EventEmitterContextProvider>
       <CaptureEmitter />
-      <SegmentDetail {...props} {...overrides} />
+      <Sheet open>
+        <SheetContent>
+          <SegmentDetail {...props} {...overrides} />
+        </SheetContent>
+      </Sheet>
     </EventEmitterContextProvider>,
+    { queryClient },
   )
-  return { emit: (event: string) => act(() => emit(event)) }
+  return { ...rendered, emit: (event: string) => act(() => emit(event)) }
 }
 beforeEach(() => {
-  mockFullScreen = false
   mockIndexingTechnique = IndexingType.QUALIFIED
   mockRuntimeMode = 'general'
   mockParentMode = 'paragraph'
   mockDocForm = ChunkingMode.text
   mockCanEdit = true
+  upload.mockReset()
+})
+
+it.each([
+  { isEditMode: true, title: 'datasetDocuments.segment.editChunk' },
+  { isEditMode: false, title: 'datasetDocuments.segment.chunkDetail' },
+])('names the drawer $title', ({ isEditMode, title }) => {
+  setup({ isEditMode })
+  expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument()
 })
 
 it('saves edited content with its segment identity and blocks duplicate saves during updates', async () => {
@@ -150,7 +157,21 @@ it('saves QA edits and updated economy keywords together', async () => {
 
 it('preserves loaded attachments and forwards uploaded attachment changes on save', async () => {
   const user = userEvent.setup()
-  setup({
+  upload.mockImplementation(({ body }) => {
+    const file = body.file as File
+    return Promise.resolve({
+      id: 'att-2',
+      name: file.name,
+      size: file.size,
+      extension: 'png',
+      mime_type: file.type,
+      preview_url: null,
+      source_url: '/new.png',
+      created_at: 1,
+      created_by: 'test-user',
+    })
+  })
+  const { baseElement } = setup({
     segInfo: {
       ...segment,
       attachments: [
@@ -165,36 +186,40 @@ it('preserves loaded attachments and forwards uploaded attachment changes on sav
       ],
     },
   })
-  expect(uploaderProps.value).toEqual([
-    expect.objectContaining({ uploadedId: 'att-1', sourceUrl: '/photo.jpg', progress: 100 }),
-  ])
-  const added = {
-    id: 'local-2',
-    uploadedId: 'att-2',
-    name: 'new.jpg',
-    size: 20,
-    mimeType: 'image/jpeg',
-    extension: 'jpg',
-    progress: 100,
-  }
-  act(() => uploaderProps.onChange([...uploaderProps.value!, added]))
+  const loadedImage = screen.getByRole('img', { name: 'Preview' })
+  expect(loadedImage).toHaveAttribute('src', '/photo.jpg')
+
+  const file = new File(['new image'], 'new.png', { type: 'image/png' })
+  await user.upload(baseElement.querySelector('input[type="file"]') as HTMLInputElement, file)
+  await waitFor(() => expect(upload).toHaveBeenCalledOnce())
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Preview' })).toHaveLength(2))
+  await waitFor(() =>
+    expect(screen.queryByRole('progressbar', { name: 'custom.uploading' })).not.toBeInTheDocument(),
+  )
   await user.click(screen.getByRole('button', { name: /common.operation.save/ }))
   expect(props.onUpdate).toHaveBeenCalledWith(
     'segment-1',
     'Original content',
     'Original answer',
     segment.keywords,
-    [expect.objectContaining({ uploadedId: 'att-1' }), added],
+    [
+      expect.objectContaining({ uploadedId: 'att-1', sourceUrl: '/photo.jpg', progress: 100 }),
+      expect.objectContaining({ uploadedId: 'att-2', originalFile: file, progress: 100 }),
+    ],
     '',
     false,
   )
 })
 
-it.each([false, true])('withholds editing for view mode or readonly access (%s)', (readonly) => {
-  mockCanEdit = !readonly
-  setup({ isEditMode: readonly })
+it.each([
+  ['view mode', false, true],
+  ['readonly access', true, false],
+])('withholds editing for %s', (_label, isEditMode, canEdit) => {
+  mockCanEdit = canEdit
+  const { baseElement } = setup({ isEditMode })
   expect(screen.queryByRole('button', { name: /common.operation.save/ })).not.toBeInTheDocument()
-  expect(uploaderProps.disabled).toBe(true)
+  expect(baseElement.querySelector('input[type="file"]')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'common.operation.remove' })).not.toBeInTheDocument()
 })
 
 it('cancels a draft without saving', async () => {

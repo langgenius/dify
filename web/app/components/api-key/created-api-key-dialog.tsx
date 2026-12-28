@@ -1,4 +1,3 @@
-'use client'
 import type { DialogContentProps, DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -11,7 +10,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -34,11 +38,7 @@ export function CreatedApiKeyDialog({
 
   return (
     <Dialog open={open} disablePointerDismissal onOpenChange={onOpenChange}>
-      <DialogContent
-        initialFocus={copyButtonRef}
-        finalFocus={finalFocus}
-        backdropProps={{ forceRender: true }}
-      >
+      <DialogContent initialFocus={copyButtonRef} finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle>{t(($) => $['apiKeyModal.createdTitle'], { ns: 'appApi' })}</DialogTitle>
           <DialogDescription>
@@ -57,8 +57,12 @@ export function CreatedApiKeyDialog({
               spellCheck={false}
               value={value ?? ''}
             />
-            <InputGroupAddon align="inline-end" className="pe-1">
-              <CopyFeedback ref={copyButtonRef} content={value ?? ''} />
+            <InputGroupAddon align="inline-end">
+              <CopyFeedback
+                ref={copyButtonRef}
+                content={value ?? ''}
+                render={(props) => <InputGroupButton {...props} />}
+              />
             </InputGroupAddon>
           </InputGroup>
         </DialogBody>

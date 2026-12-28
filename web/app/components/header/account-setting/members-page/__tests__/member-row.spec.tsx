@@ -2,8 +2,9 @@ import type { AccountWithRoleResponse } from '@dify/contracts/api/console/worksp
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
-import MemberRow from '../member-row'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { renderWithConsoleQuery } from '@/test/console/render'
+import { MemberRow } from '../member-row'
 
 const member: AccountWithRoleResponse = {
   id: 'member-1',
@@ -12,37 +13,39 @@ const member: AccountWithRoleResponse = {
   avatar: '',
   avatar_url: '',
   role: 'normal',
-  roles: [],
+  roles: [{ id: 'role-1', name: 'Editor' }],
   last_active_at: 1731000000,
   last_login_at: 1731000000,
   created_at: 1731000000,
   status: 'active',
 }
 
-const renderMemberRow = () => {
+const renderMemberRow = (onRemove = vi.fn()) => {
   renderWithConsoleQuery(
-    <Dialog<AccountWithRoleResponse>>
-      {({ payload }) => (
-        <>
-          <table>
-            <tbody>
-              <MemberRow
-                member={member}
-                roles={[{ id: 'role-1', name: 'Editor' }]}
-                isCurrentUser={false}
-                canManage
-                canTransferOwnership={false}
-                allowMultipleRoles={false}
-              />
-            </tbody>
-          </table>
-          <DialogContent>
-            <DialogTitle>{payload?.name}</DialogTitle>
-            <DialogClose>Close details</DialogClose>
-          </DialogContent>
-        </>
-      )}
-    </Dialog>,
+    <NuqsTestingAdapter>
+      <Dialog<AccountWithRoleResponse>>
+        {({ payload }) => (
+          <>
+            <table>
+              <tbody>
+                <MemberRow
+                  onRemove={onRemove}
+                  member={member}
+                  isCurrentUser={false}
+                  canManage
+                  canTransferOwnership={false}
+                  roleAssignment="single"
+                />
+              </tbody>
+            </table>
+            <DialogContent>
+              <DialogTitle>{payload?.name}</DialogTitle>
+              <DialogClose>Close details</DialogClose>
+            </DialogContent>
+          </>
+        )}
+      </Dialog>
+    </NuqsTestingAdapter>,
   )
 }
 
@@ -82,24 +85,16 @@ describe('MemberRow details entry points', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('keeps member menu and its portaled confirmation separate from details', async () => {
+  it('requests removal without opening member details', async () => {
     const user = userEvent.setup()
-    renderMemberRow()
-    await user.click(
-      screen.getByRole('button', { name: /workspaceMembers\.members\.memberActions/ }),
-    )
-    expect(screen.getByRole('menu')).toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const onRemove = vi.fn()
+    renderMemberRow(onRemove)
+    const trigger = screen.getByRole('button', { name: /workspaceMembers\.members\.memberActions/ })
+    await user.click(trigger)
     await user.click(
       screen.getByRole('menuitem', { name: 'workspaceMembers.members.removeFromTeam' }),
     )
-    const confirmation = screen.getByRole('alertdialog')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    await user.click(
-      within(confirmation).getByText('workspaceMembers.members.removeFromTeamConfirmDescription'),
-    )
-    await user.click(within(confirmation).getByRole('button', { name: 'common.operation.cancel' }))
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(onRemove).toHaveBeenCalledExactlyOnceWith(screen.getByRole('row'))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

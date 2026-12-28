@@ -4,6 +4,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -35,8 +36,9 @@ const WorkflowHiddenInputFields = ({
           value={typeof fieldValue === 'string' ? fieldValue : ''}
           onValueChange={(value) => onValueChange(variable.variable, value ?? '')}
         >
-          <SelectTrigger className="w-full" aria-label={label}>
+          <SelectTrigger aria-label={label}>
             <SelectValue placeholder={label} />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {(variable.options ?? []).map((option) => (

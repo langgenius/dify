@@ -19,29 +19,29 @@ import {
 } from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a context menu opened by right-clicking or long-pressing a trigger area.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Context Menu](https://base-ui.com/react/components/context-menu)
+ */
 const ContextMenu = BaseContextMenu.Root
+const ContextMenuPortal = BaseContextMenu.Portal
 const ContextMenuTrigger = BaseContextMenu.Trigger
-const ContextMenuSub = BaseContextMenu.SubmenuRoot
+const ContextMenuSubmenu = BaseContextMenu.SubmenuRoot
 const ContextMenuGroup = BaseContextMenu.Group
 type ContextMenuProps = BaseContextMenu.Root.Props
 type ContextMenuActions = BaseContextMenu.Root.Actions
 type ContextMenuChangeEventReason = BaseContextMenu.Root.ChangeEventReason
 type ContextMenuChangeEventDetails = BaseContextMenu.Root.ChangeEventDetails
 type ContextMenuTriggerProps = BaseContextMenu.Trigger.Props
-type ContextMenuSubProps = BaseContextMenu.SubmenuRoot.Props
-type ContextMenuSubChangeEventReason = BaseContextMenu.SubmenuRoot.ChangeEventReason
-type ContextMenuSubChangeEventDetails = BaseContextMenu.SubmenuRoot.ChangeEventDetails
+type ContextMenuSubmenuProps = BaseContextMenu.SubmenuRoot.Props
+type ContextMenuSubmenuChangeEventReason = BaseContextMenu.SubmenuRoot.ChangeEventReason
+type ContextMenuSubmenuChangeEventDetails = BaseContextMenu.SubmenuRoot.ChangeEventDetails
 type ContextMenuGroupProps = BaseContextMenu.Group.Props
 type ContextMenuRadioGroupChangeEventReason = BaseContextMenu.RadioGroup.ChangeEventReason
 type ContextMenuRadioGroupChangeEventDetails = BaseContextMenu.RadioGroup.ChangeEventDetails
-type ContextMenuRadioGroupProps<Value = unknown> = Omit<
-  BaseContextMenu.RadioGroup.Props,
-  'defaultValue' | 'onValueChange' | 'value'
-> & {
-  defaultValue?: Value
-  onValueChange?: (value: Value, eventDetails: ContextMenuRadioGroupChangeEventDetails) => void
-  value?: Value
-}
+type ContextMenuRadioGroupProps<Value = unknown> = BaseContextMenu.RadioGroup.Props<Value>
 type ContextMenuItemVariant = MenuItemVariant
 // Intentionally no public Backdrop export; Base UI handles context-menu modal dismissal internally.
 
@@ -51,48 +51,79 @@ function ContextMenuRadioGroup<Value = unknown>(
   return <BaseContextMenu.RadioGroup {...props} />
 }
 
-type ContextMenuContentProps = Omit<BaseContextMenu.Popup.Props, 'children'> &
-  Pick<BaseContextMenu.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'alignOffset'> & {
+type ContextMenuPortalProps = BaseContextMenu.Portal.Props
+type ContextMenuPositionerProps = BaseContextMenu.Positioner.Props
+type ContextMenuPopupProps = BaseContextMenu.Popup.Props
+
+function ContextMenuPositioner({ className, ...props }: ContextMenuPositionerProps) {
+  return (
+    <BaseContextMenu.Positioner
+      className={(state) => cn(positionerClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+function ContextMenuPopup({ className, ...props }: ContextMenuPopupProps) {
+  return (
+    <BaseContextMenu.Popup
+      className={(state) =>
+        cn(
+          menuPopupBaseClassName,
+          floatingPopupAnimationClassName,
+          resolveClassName(className, state),
+        )
+      }
+      {...props}
+    />
+  )
+}
+
+type ContextMenuContentProps = Omit<ContextMenuPopupProps, 'children'> &
+  Pick<ContextMenuPositionerProps, 'side' | 'align' | 'sideOffset' | 'alignOffset'> & {
+    /**
+     * The menu items, rendered inside the popup.
+     */
     children: React.ReactNode
   }
 
+/**
+ * A styled context menu popup bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
 function ContextMenuContent({
   children,
   side,
   align,
-  sideOffset = 0,
-  alignOffset = 0,
+  sideOffset,
+  alignOffset,
   className,
   ...props
 }: ContextMenuContentProps) {
   return (
-    <BaseContextMenu.Portal>
-      <BaseContextMenu.Positioner
+    <ContextMenuPortal>
+      <ContextMenuPositioner
         side={side}
         align={align}
         sideOffset={sideOffset}
         alignOffset={alignOffset}
-        className={positionerClassName}
       >
-        <BaseContextMenu.Popup
-          className={(state) =>
-            cn(
-              menuPopupBaseClassName,
-              menuPopupSurfaceClassName,
-              floatingPopupAnimationClassName,
-              resolveClassName(className, state),
-            )
-          }
+        <ContextMenuPopup
+          className={(state) => cn(menuPopupSurfaceClassName, resolveClassName(className, state))}
           {...props}
         >
           {children}
-        </BaseContextMenu.Popup>
-      </BaseContextMenu.Positioner>
-    </BaseContextMenu.Portal>
+        </ContextMenuPopup>
+      </ContextMenuPositioner>
+    </ContextMenuPortal>
   )
 }
 
 type ContextMenuItemProps = BaseContextMenu.Item.Props & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: ContextMenuItemVariant
 }
 
@@ -108,8 +139,17 @@ function ContextMenuItem({ className, variant = 'default', ...props }: ContextMe
   )
 }
 
-type ContextMenuLinkItemProps = BaseContextMenu.LinkItem.Props & {
+type ContextMenuLinkItemProps = Omit<BaseContextMenu.LinkItem.Props, 'closeOnClick'> & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: ContextMenuItemVariant
+  /**
+   * Whether to close the menu when the item is clicked.
+   * @default true
+   */
+  closeOnClick?: BaseContextMenu.LinkItem.Props['closeOnClick']
 }
 
 function ContextMenuLinkItem({
@@ -131,6 +171,9 @@ function ContextMenuLinkItem({
 }
 
 type ContextMenuRadioItemProps<Value = unknown> = Omit<BaseContextMenu.RadioItem.Props, 'value'> & {
+  /**
+   * The value set on the surrounding radio group when this item is selected.
+   */
   value: Value
 }
 
@@ -168,7 +211,7 @@ function ContextMenuCheckboxItemIndicator({
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      <span aria-hidden className="i-ri-check-line h-4 w-4" />
+      <span aria-hidden className="i-dify-ui-ri-check-line h-4 w-4" />
     </BaseContextMenu.CheckboxItemIndicator>
   )
 }
@@ -187,23 +230,27 @@ function ContextMenuRadioItemIndicator({
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      <span aria-hidden className="i-ri-check-line h-4 w-4" />
+      <span aria-hidden className="i-dify-ui-ri-check-line h-4 w-4" />
     </BaseContextMenu.RadioItemIndicator>
   )
 }
 
 type ContextMenuRadioItemIndicatorProps = Omit<BaseContextMenu.RadioItemIndicator.Props, 'children'>
 
-type ContextMenuSubTriggerProps = BaseContextMenu.SubmenuTrigger.Props & {
+type ContextMenuSubmenuTriggerProps = BaseContextMenu.SubmenuTrigger.Props & {
+  /**
+   * Whether the item represents a destructive action.
+   * @default 'default'
+   */
   variant?: ContextMenuItemVariant
 }
 
-function ContextMenuSubTrigger({
+function ContextMenuSubmenuTrigger({
   className,
   variant = 'default',
   children,
   ...props
-}: ContextMenuSubTriggerProps) {
+}: ContextMenuSubmenuTriggerProps) {
   return (
     <BaseContextMenu.SubmenuTrigger
       data-variant={variant}
@@ -215,47 +262,9 @@ function ContextMenuSubTrigger({
       {children}
       <span
         aria-hidden
-        className="ms-auto i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary [&:dir(rtl)]:-scale-x-100"
+        className="ms-auto i-dify-ui-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary [&:dir(rtl)]:-scale-x-100"
       />
     </BaseContextMenu.SubmenuTrigger>
-  )
-}
-
-type ContextMenuSubContentProps = ContextMenuContentProps
-
-function ContextMenuSubContent({
-  children,
-  side,
-  align,
-  sideOffset = 4,
-  alignOffset,
-  className,
-  ...props
-}: ContextMenuSubContentProps) {
-  return (
-    <BaseContextMenu.Portal>
-      <BaseContextMenu.Positioner
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        alignOffset={alignOffset}
-        className={positionerClassName}
-      >
-        <BaseContextMenu.Popup
-          className={(state) =>
-            cn(
-              menuPopupBaseClassName,
-              menuPopupSurfaceClassName,
-              floatingPopupAnimationClassName,
-              resolveClassName(className, state),
-            )
-          }
-          {...props}
-        >
-          {children}
-        </BaseContextMenu.Popup>
-      </BaseContextMenu.Positioner>
-    </BaseContextMenu.Portal>
   )
 }
 
@@ -292,13 +301,15 @@ export {
   ContextMenuGroupLabel,
   ContextMenuItem,
   ContextMenuLinkItem,
+  ContextMenuPopup,
+  ContextMenuPortal,
+  ContextMenuPositioner,
   ContextMenuRadioGroup,
   ContextMenuRadioItem,
   ContextMenuRadioItemIndicator,
   ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
+  ContextMenuSubmenu,
+  ContextMenuSubmenuTrigger,
   ContextMenuTrigger,
 }
 
@@ -315,6 +326,9 @@ export type {
   ContextMenuGroupProps,
   ContextMenuItemProps,
   ContextMenuLinkItemProps,
+  ContextMenuPopupProps,
+  ContextMenuPortalProps,
+  ContextMenuPositionerProps,
   ContextMenuProps,
   ContextMenuRadioGroupChangeEventDetails,
   ContextMenuRadioGroupChangeEventReason,
@@ -322,10 +336,9 @@ export type {
   ContextMenuRadioItemIndicatorProps,
   ContextMenuRadioItemProps,
   ContextMenuSeparatorProps,
-  ContextMenuSubChangeEventDetails,
-  ContextMenuSubChangeEventReason,
-  ContextMenuSubContentProps,
-  ContextMenuSubProps,
-  ContextMenuSubTriggerProps,
+  ContextMenuSubmenuChangeEventDetails,
+  ContextMenuSubmenuChangeEventReason,
+  ContextMenuSubmenuProps,
+  ContextMenuSubmenuTriggerProps,
   ContextMenuTriggerProps,
 }

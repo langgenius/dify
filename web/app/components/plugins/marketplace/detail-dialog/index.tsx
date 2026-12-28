@@ -1,25 +1,18 @@
-'use client'
-
 import type { Plugin } from '@/app/components/plugins/types'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
-import { useTheme } from 'next-themes'
-import { useCallback, useEffect, useRef } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { use, useEffect, useState } from 'react'
 import { useLocale, useTranslation } from '#i18n'
-import { useOptionalPluginInstallPermission } from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
-import { getPluginLinkInMarketplace } from '../utils'
-import MarketplaceDetailDialogFrame from './frame'
+import { marketplaceLinks } from '@/features/marketplace/links'
+import { useResolvedTheme } from '@/features/theme/hooks'
+import { installedPluginsByIdsQueryOptions } from '@/service/plugin-list-queries'
+import { MarketplaceInstallPermissionContext } from '../install-permission'
+import { MarketplaceDetailDialogSurface, MarketplaceDetailFrame } from './frame'
 import { useSilentMarketplaceInstall } from './use-silent-install'
 
 const MARKETPLACE_INSTALL_MESSAGE_TYPE = 'dify-marketplace:install-plugin'
 const MARKETPLACE_INSTALL_STATUS_MESSAGE_TYPE = 'dify-marketplace:install-plugin-status'
 const SILENT_INSTALL_TIMEOUT_MS = 5 * 60 * 1000
-
-type MarketplaceDetailDialogProps = {
-  isInstalled: boolean
-  open: boolean
-  plugin: Plugin
-  onOpenChange: (open: boolean) => void
-}
 
 const isInstallRequest = (data: unknown, pluginUniqueIdentifier: string) => {
   return (
@@ -32,19 +25,38 @@ const isInstallRequest = (data: unknown, pluginUniqueIdentifier: string) => {
   )
 }
 
-function OpenMarketplaceDetailDialog({
-  canInstallPlugin,
-  onOpenChange,
-  plugin,
-  src,
-  title,
-}: {
-  canInstallPlugin: boolean
-  onOpenChange: (open: boolean) => void
+type PluginDetailProps = {
+  /** Looked up when the dialog opens if the caller does not know it. */
+  isInstalled?: boolean
   plugin: Plugin
-  src: string
-  title: string
-}) {
+}
+
+function PluginDetail({ isInstalled, plugin }: PluginDetailProps) {
+  const { t } = useTranslation(['plugin'])
+  const locale = useLocale()
+  const canInstallPlugin = use(MarketplaceInstallPermissionContext)
+  const theme = useResolvedTheme()
+  const {
+    data: installations,
+    failureReason,
+    isFetchedAfterMount,
+  } = useQuery(
+    installedPluginsByIdsQueryOptions({
+      pluginIds: [plugin.plugin_id],
+      enabled: isInstalled === undefined,
+    }),
+  )
+  const isLookedUp = isFetchedAfterMount || failureReason !== null
+  const currentlyInstalled =
+    isInstalled ??
+    (isLookedUp
+      ? Boolean(installations?.plugins.some(({ plugin_id }) => plugin_id === plugin.plugin_id))
+      : undefined)
+  // Kept from the moment it is known: a later change, such as installing from this dialog, must not
+  // reload the document that reports the result.
+  const [isInstalledAtOpen, setIsInstalledAtOpen] = useState(isInstalled)
+  if (isInstalledAtOpen === undefined && currentlyInstalled !== undefined)
+    setIsInstalledAtOpen(currentlyInstalled)
   const { install } = useSilentMarketplaceInstall()
   const timeoutIdsRef = useRefWithInit(() => new Set<number>())
 
@@ -56,107 +68,74 @@ function OpenMarketplaceDetailDialog({
     [timeoutIdsRef],
   )
 
-  const handleMessage = useCallback(
-    (data: unknown, reply: (payload: unknown) => void) => {
-      if (!isInstallRequest(data, plugin.latest_package_identifier)) return
+  const handleMessage = (data: unknown, reply: (payload: unknown) => void) => {
+    if (!isInstallRequest(data, plugin.latest_package_identifier)) return
 
-      const uniqueIdentifier = plugin.latest_package_identifier
-      if (!canInstallPlugin) {
-        reply({
-          type: MARKETPLACE_INSTALL_STATUS_MESSAGE_TYPE,
-          pluginUniqueIdentifier: uniqueIdentifier,
-          status: 'failed',
-        })
-        return
-      }
-
-      let settled = false
-      const settle = (payload: Record<string, unknown>) => {
-        if (settled) return
-        settled = true
-        reply(payload)
-      }
-
-      const timeoutId = window.setTimeout(() => {
-        timeoutIdsRef.current.delete(timeoutId)
-        settle({
-          type: MARKETPLACE_INSTALL_STATUS_MESSAGE_TYPE,
-          pluginUniqueIdentifier: uniqueIdentifier,
-          status: 'timeout',
-        })
-      }, SILENT_INSTALL_TIMEOUT_MS)
-      timeoutIdsRef.current.add(timeoutId)
-
-      void install(plugin).then((result) => {
-        window.clearTimeout(timeoutId)
-        timeoutIdsRef.current.delete(timeoutId)
-        settle({
-          type: MARKETPLACE_INSTALL_STATUS_MESSAGE_TYPE,
-          pluginUniqueIdentifier: uniqueIdentifier,
-          ...result,
-        })
+    const uniqueIdentifier = plugin.latest_package_identifier
+    if (!canInstallPlugin) {
+      reply({
+        type: MARKETPLACE_INSTALL_STATUS_MESSAGE_TYPE,
+        pluginUniqueIdentifier: uniqueIdentifier,
+        status: 'failed',
       })
-    },
-    [canInstallPlugin, install, plugin, timeoutIdsRef],
-  )
+      return
+    }
 
-  return (
-    <MarketplaceDetailDialogFrame
-      open
-      src={src}
-      title={title}
-      onMessage={handleMessage}
-      onOpenChange={onOpenChange}
-    />
-  )
-}
+    let settled = false
+    const settle = (payload: Record<string, unknown>) => {
+      if (settled) return
+      settled = true
+      reply(payload)
+    }
 
-function MarketplaceDetailDialog({
-  isInstalled,
-  open,
-  plugin,
-  onOpenChange,
-}: MarketplaceDetailDialogProps) {
-  const { t } = useTranslation(['plugin'])
-  const locale = useLocale()
-  const { canInstallPlugin } = useOptionalPluginInstallPermission()
-  // resolvedTheme maps the "system" preference to the concrete light/dark
-  // value the marketplace page expects.
-  const { resolvedTheme } = useTheme()
-  const pluginLabel = plugin.label[locale] ?? plugin.label['en-US'] ?? plugin.name
-  const detailLabel = t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })
-  const installedForSrcRef = useRef(isInstalled)
-  if (!open) installedForSrcRef.current = isInstalled
-  const detailURL = getPluginLinkInMarketplace(plugin, {
-    canInstall: String(canInstallPlugin),
-    installed: String(installedForSrcRef.current),
-    language: locale,
-    source: globalThis.location?.origin,
-    theme: resolvedTheme,
-    view: 'modal',
-  })
-  const title = `${pluginLabel} · ${detailLabel}`
+    const timeoutId = window.setTimeout(() => {
+      timeoutIdsRef.current.delete(timeoutId)
+      settle({
+        type: MARKETPLACE_INSTALL_STATUS_MESSAGE_TYPE,
+        pluginUniqueIdentifier: uniqueIdentifier,
+        status: 'timeout',
+      })
+    }, SILENT_INSTALL_TIMEOUT_MS)
+    timeoutIdsRef.current.add(timeoutId)
 
-  if (!open) {
-    return (
-      <MarketplaceDetailDialogFrame
-        open={false}
-        src={detailURL}
-        title={title}
-        onOpenChange={onOpenChange}
-      />
-    )
+    void install(plugin).then((result) => {
+      window.clearTimeout(timeoutId)
+      timeoutIdsRef.current.delete(timeoutId)
+      settle({
+        type: MARKETPLACE_INSTALL_STATUS_MESSAGE_TYPE,
+        pluginUniqueIdentifier: uniqueIdentifier,
+        ...result,
+      })
+    })
   }
 
+  const pluginLabel = plugin.label[locale] ?? plugin.label['en-US'] ?? plugin.name
+  const detailLabel = t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })
+
   return (
-    <OpenMarketplaceDetailDialog
-      canInstallPlugin={canInstallPlugin}
-      plugin={plugin}
-      src={detailURL}
-      title={title}
-      onOpenChange={onOpenChange}
+    <MarketplaceDetailFrame
+      src={
+        isInstalledAtOpen === undefined
+          ? undefined
+          : marketplaceLinks.plugin(plugin, {
+              canInstall: String(canInstallPlugin),
+              installed: String(isInstalledAtOpen),
+              language: locale,
+              source: globalThis.location?.origin,
+              theme,
+              view: 'modal',
+            })
+      }
+      title={`${pluginLabel} · ${detailLabel}`}
+      onMessage={handleMessage}
     />
   )
 }
 
-export default MarketplaceDetailDialog
+export function PluginDetailDialogContent({ isInstalled, plugin }: PluginDetailProps) {
+  return (
+    <MarketplaceDetailDialogSurface>
+      <PluginDetail key={plugin.plugin_id} isInstalled={isInstalled} plugin={plugin} />
+    </MarketplaceDetailDialogSurface>
+  )
+}
