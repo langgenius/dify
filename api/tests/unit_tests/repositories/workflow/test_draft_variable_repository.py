@@ -608,9 +608,7 @@ def test_delete_node_and_delete_all_clean_only_matching_offloaded_variables(data
     other_node_id = database.add_node_variable(
         StringSegment(value="tr..."), node_id="code", name="result", file_id=other_node_file_id
     )
-    foreign_id = database.add_node_variable(
-        StringSegment(value="tr..."), user_id="account-2", file_id=foreign_file_id
-    )
+    foreign_id = database.add_node_variable(StringSegment(value="tr..."), user_id="account-2", file_id=foreign_file_id)
 
     database.store.delete_node(SCOPE, "llm")
 
