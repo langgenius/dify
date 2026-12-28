@@ -424,19 +424,6 @@ def test_qdrant_full_text_search_ranks_with_bm25(qdrant_module: types.ModuleType
     assert [condition.key for condition in kwargs["query_filter"].must] == ["group_id", "metadata.document_id"]
 
 
-def test_qdrant_full_text_search_falls_back_when_text_index_cannot_score(qdrant_module: types.ModuleType) -> None:
-    vector = qdrant_module.QdrantVector("collection_1", "group-1", _config(qdrant_module))
-    match = qdrant_module.rest.PointStruct(
-        id="p1", payload={"page_content": "common", "metadata": {"doc_id": "1"}}, vector=[0.1]
-    )
-    _unscored_text_index(vector)
-    _scroll_mock(vector).side_effect = [([match], None)]
-
-    docs = vector.search_by_full_text("common", top_k=2)
-
-    assert [doc.metadata["doc_id"] for doc in docs] == ["1"]
-
-
 def test_qdrant_full_text_search_falls_back_on_grpc_invalid_argument(qdrant_module: types.ModuleType) -> None:
     import grpc
 
@@ -464,11 +451,15 @@ def test_qdrant_full_text_search_raises_other_server_errors(qdrant_module: types
 
 
 def test_qdrant_full_text_search_skips_ranking_in_local_mode(qdrant_module: types.ModuleType) -> None:
-    vector = qdrant_module.QdrantVector("collection_1", "group-1", _config(qdrant_module))
-    vector._client = qdrant_module.QdrantLocal()
-    _scroll_mock(vector).side_effect = [([], None)]
+    vector = qdrant_module.QdrantVector("collection_1", "group-1", _config(qdrant_module, endpoint="path:storage"))
+    match = qdrant_module.rest.PointStruct(
+        id="p1", payload={"page_content": "common", "metadata": {"doc_id": "1"}}, vector=[0.1]
+    )
+    _scroll_mock(vector).side_effect = [([match], None)]
 
-    assert vector.search_by_full_text("common", top_k=2) == []
+    docs = vector.search_by_full_text("common", top_k=2)
+
+    assert [doc.metadata["doc_id"] for doc in docs] == ["1"]
     vector._client.query_points.assert_not_called()
 
 

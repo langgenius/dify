@@ -525,7 +525,7 @@ class QdrantVector(BaseVector):
         from qdrant_client.http import models
         from qdrant_client.http.exceptions import UnexpectedResponse
 
-        if isinstance(self._client, QdrantLocal):
+        if (self._client_config.endpoint or "").startswith("path:"):
             # Local mode only scores text indexes that use the default tokenizer.
             return None
         try:
