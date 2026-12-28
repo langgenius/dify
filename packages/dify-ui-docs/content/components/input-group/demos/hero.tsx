@@ -14,7 +14,7 @@ export function InputGroupHeroDemo() {
           autoCorrect="off"
           spellCheck={false}
         />
-        <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+        <InputGroupAddon>https://</InputGroupAddon>
       </InputGroup>
       <FieldDescription>The https:// prefix is not part of the value.</FieldDescription>
     </Field>

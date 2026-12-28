@@ -4,12 +4,11 @@ import type { InputVar } from '@/app/components/workflow/types'
 import type { PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { lazy, Suspense, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
-
-const OpeningSettingModal = lazy(() => import('./modal'))
+import OpeningSettingModal from './modal'
 
 type Props = {
   disabled?: boolean
@@ -79,22 +78,20 @@ const ConversationOpener = ({
           )}
         </>
       </FeatureCard>
-      <Suspense fallback={null}>
-        <DialogContent className="w-160">
-          <OpeningSettingModal
-            data={opening ?? {}}
-            promptVariables={promptVariables}
-            workflowVariables={workflowVariables}
-            onAutoAddPromptVariable={onAutoAddPromptVariable}
-            onSave={(value) => {
-              const { features, setFeatures } = featuresStore!.getState()
-              setFeatures({ ...features, opening: value })
-              onChange?.()
-              actionsRef.current?.close()
-            }}
-          />
-        </DialogContent>
-      </Suspense>
+      <DialogContent className="w-160">
+        <OpeningSettingModal
+          data={opening ?? {}}
+          promptVariables={promptVariables}
+          workflowVariables={workflowVariables}
+          onAutoAddPromptVariable={onAutoAddPromptVariable}
+          onSave={(value) => {
+            const { features, setFeatures } = featuresStore!.getState()
+            setFeatures({ ...features, opening: value })
+            onChange?.()
+            actionsRef.current?.close()
+          }}
+        />
+      </DialogContent>
     </Dialog>
   )
 }

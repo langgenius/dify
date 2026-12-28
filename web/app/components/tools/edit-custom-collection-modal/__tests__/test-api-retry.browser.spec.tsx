@@ -1,10 +1,11 @@
 import type { CustomCollectionBackend, CustomParamSchema } from '@/app/components/tools/types'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { AuthType } from '@/app/components/tools/types'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
-import TestApi from '../test-api'
+import { TestApiContent } from '../test-api'
 
 const collection: CustomCollectionBackend = {
   provider: 'custom',
@@ -50,7 +51,11 @@ it('releases loading after a rejected preview and retries with the preserved for
   const { wrapper: Wrapper } = createConsoleQueryWrapper()
   await render(
     <Wrapper>
-      <TestApi customCollection={collection} tool={tool} onHide={vi.fn()} />
+      <Sheet open>
+        <SheetContent className="w-150">
+          <TestApiContent customCollection={collection} tool={tool} />
+        </SheetContent>
+      </Sheet>
     </Wrapper>,
   )
   const parameter = page.getByRole('textbox', { name: 'Limit' })

@@ -1,4 +1,4 @@
-import type { LogIdentity } from '../log-identity'
+import type { LogExportIdentityLabel } from '@dify/contracts/api/console/apps/types.gen'
 import { zAgentLogExportCreatePayload } from '@dify/contracts/api/console/agent/zod.gen'
 import {
   zConversationLogExportCreatePayload,
@@ -7,9 +7,9 @@ import {
 import { act, renderHook } from '@testing-library/react'
 import { MAX_LOG_IDENTITIES_PER_SOURCE, useLogIdentityOptions } from '../log-identity'
 
-const endUserA: LogIdentity = { id: 'eu-1', label: 'user-1', source: 'end-user' }
-const endUserB: LogIdentity = { id: 'eu-2', label: 'user-2', source: 'end-user' }
-const endUserC: LogIdentity = { id: 'eu-3', label: 'user-3', source: 'end-user' }
+const endUserA: LogExportIdentityLabel = { id: 'eu-1', label: 'user-1', source: 'end-user' }
+const endUserB: LogExportIdentityLabel = { id: 'eu-2', label: 'user-2', source: 'end-user' }
+const endUserC: LogExportIdentityLabel = { id: 'eu-3', label: 'user-3', source: 'end-user' }
 
 describe('MAX_LOG_IDENTITIES_PER_SOURCE', () => {
   it('stays aligned with the generated log export contract max length', () => {
@@ -35,7 +35,7 @@ describe('useLogIdentityOptions', () => {
   it('does not leak an older filter snapshot into unfiltered views during placeholder data', () => {
     const { result, rerender } = renderHook(
       (props: {
-        listedIdentities: LogIdentity[]
+        listedIdentities: LogExportIdentityLabel[]
         hasSelectedIdentities: boolean
         isPlaceholderData: boolean
       }) => useLogIdentityOptions(props),

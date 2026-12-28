@@ -1,4 +1,3 @@
-'use client'
 import type { ExternalTraceRun } from './external-trace-row'
 import type {
   AgentLogItemWithChildren,
@@ -28,6 +27,7 @@ import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/externa
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
+import { AgentInputTruncationWarnings } from './agent-input-truncation-warnings'
 import { AgentLogTrigger } from './agent-log/agent-log-trigger'
 import { ExternalTraceRow } from './external-trace-row'
 import IterationLogTrigger from './iteration-log/iteration-log-trigger'
@@ -35,6 +35,17 @@ import LoopLogTrigger from './loop-log/loop-log-trigger'
 import { WorkflowPauseReasonsContext } from './pause-reasons-context'
 import RetryLogTrigger from './retry-log/retry-log-trigger'
 import StatusContainer from './status-container'
+import { WorkflowSubagentCallsContext } from './subagent-calls/context'
+import { SubagentCallsSection } from './subagent-calls/section'
+import { getToolCalls, isToolCallHistoryPartial } from './tool-calls/tool-calls'
+import { ToolCallsTrigger } from './tool-calls/tool-calls-trigger'
+import {
+  tracingItemClassName,
+  tracingItemHeaderClassName,
+  TracingItemStatus,
+  tracingItemTitleClassName,
+} from './tracing-item'
+import { useAgentInputTruncationWarnings } from './use-agent-input-truncation-warnings'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
 type Props = {
@@ -54,6 +65,7 @@ type Props = {
     loopVariableMap: LoopVariableMap,
   ) => void
   readonly onShowRetryDetail?: (detail: NodeTracing[]) => void
+  readonly onShowToolCalls?: () => void
   readonly onShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
   readonly notShowIterationNav?: boolean
   readonly notShowLoopNav?: boolean
@@ -70,13 +82,16 @@ const NodePanel = ({
   onShowIterationDetail,
   onShowLoopDetail,
   onShowRetryDetail,
+  onShowToolCalls,
   onShowAgentOrToolLog,
   notShowIterationNav,
   notShowLoopNav,
   externalTraceRun,
 }: Props) => {
   const workflowToolTracing = use(WorkflowToolTracingContext)
+  const subagentCalls = use(WorkflowSubagentCallsContext)
   const externalInvocationId = getExternalAgentInvocationId(nodeInfo)
+  const inputTruncationWarnings = useAgentInputTruncationWarnings(nodeInfo, externalInvocationId)
   const externalCancellation = getExternalAgentCancellationDetails(nodeInfo)
   const pauseReasons = use(WorkflowPauseReasonsContext)
   const externalWaiting =
@@ -109,11 +124,13 @@ const NodePanel = ({
     'workflowHumanInput',
     'runLog',
     'agentRoster',
+    'agentV2',
   ])
   const docLink = useDocLink()
   const detailsId = useId()
   const Header = hideProcessDetail ? 'div' : 'button'
   const statusLabels: Record<string, string> = {
+    stop_unconfirmed: t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' }),
     succeeded: t(($) => $['tracing.status.succeeded'], { ns: 'workflow' }),
     failed: t(($) => $['tracing.status.failed'], { ns: 'workflow' }),
     stopped: t(($) => $['tracing.status.stopped'], { ns: 'workflow' }),
@@ -141,6 +158,45 @@ const NodePanel = ({
   const isRetryNode = hasRetryNode(nodeInfo.node_type) && !!nodeInfo.retryDetail?.length
   const isAgentNode = nodeInfo.node_type === BlockEnum.Agent && !!nodeInfo.agentLog?.length
   const isToolNode = nodeInfo.node_type === BlockEnum.Tool && !!nodeInfo.agentLog?.length
+  const toolCalls = getToolCalls(nodeInfo)
+  const previewNode =
+    subagentCalls?.kind === 'preview'
+      ? subagentCalls.executions.get(nodeInfo.node_execution_id ?? nodeInfo.id)
+      : undefined
+  const liveSubagentCalls =
+    subagentCalls?.kind === 'draft'
+      ? nodeInfo.subagentCalls
+      : previewNode?.node_id === nodeInfo.node_id
+        ? previewNode?.subagentCalls
+        : undefined
+  const stopRequested = displayStatus === 'stopped' || displayStatus === 'stop_unconfirmed'
+  // Aborted executions can lack the binding in process_data.
+  const stoppedAgent =
+    stopRequested &&
+    (nodeInfo.node_type === BlockEnum.Agent || nodeInfo.node_type === BlockEnum.AgentV2)
+  const subagentCallSource =
+    subagentCalls?.kind === 'workflow' && subagentCalls.nodeExecutionIds.has(nodeInfo.id)
+      ? {
+          kind: 'workflow' as const,
+          params: {
+            app_id: subagentCalls.appId,
+            workflow_run_id: subagentCalls.workflowRunId,
+            node_execution_id: nodeInfo.id,
+          },
+        }
+      : subagentCalls?.kind === 'draft' &&
+          nodeInfo.status !== 'running' &&
+          nodeInfo.status !== 'paused' &&
+          (liveSubagentCalls?.length || stoppedAgent || isBoundAgentV2Execution(nodeInfo))
+        ? {
+            kind: 'draft' as const,
+            params: {
+              app_id: subagentCalls.appId,
+              node_id: nodeInfo.node_id,
+              node_execution_id: nodeInfo.id,
+            },
+          }
+        : undefined
 
   const localizedError = localizeKnowledgeRetrievalV2Error(nodeInfo.error, (key) =>
     t(($) => $[key], { ns: 'workflow' }),
@@ -162,17 +218,18 @@ const NodePanel = ({
 
   return (
     <div className={cn('px-2 py-1', className)}>
-      <div className="group rounded-[10px] border border-components-panel-border bg-background-default shadow-xs transition-all hover:shadow-md">
+      <div className={tracingItemClassName} data-open={collapseState ? undefined : ''}>
         <Header
           type={hideProcessDetail ? undefined : 'button'}
           aria-expanded={hideProcessDetail ? undefined : !collapseState}
           aria-controls={hideProcessDetail ? undefined : detailsId}
           className={cn(
-            'flex w-full items-center rounded-[10px] ps-1 pe-3 text-start',
+            tracingItemHeaderClassName,
+            'rounded-[10px]',
             !hideProcessDetail &&
               'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-            hideInfo ? 'py-2 ps-2' : 'py-1.5',
-            !collapseState && (hideInfo ? 'pb-1!' : 'pb-1.5!'),
+            hideInfo && 'ps-2',
+            'aria-expanded:pb-1',
           )}
           onClick={hideProcessDetail ? undefined : () => setCollapseState(!collapseState)}
         >
@@ -191,16 +248,11 @@ const NodePanel = ({
             type={nodeInfo.node_type}
             toolIcon={nodeInfo.extras?.icon || nodeInfo.extras}
           />
-          <span
-            className={cn(
-              'min-w-0 grow truncate system-xs-semibold-uppercase text-text-secondary',
-              hideInfo && 'text-xs!',
-            )}
-          >
+          <span className={cn(tracingItemTitleClassName, hideInfo && 'text-xs!')}>
             {nodeInfo.title}
           </span>
           {!['running', 'paused'].includes(displayStatus) && !hideInfo && (
-            <div className="shrink-0 system-xs-regular text-text-tertiary">
+            <div className="ms-2 shrink-0 system-xs-regular text-text-tertiary">
               {nodeInfo.execution_metadata?.total_tokens
                 ? `${getTokenCount(nodeInfo.execution_metadata?.total_tokens || 0)} tokens · `
                 : ''}
@@ -209,119 +261,20 @@ const NodePanel = ({
                 : getTime(nodeInfo.elapsed_time ?? 0)}
             </div>
           )}
-          {displayStatus !== 'running' && statusLabels[displayStatus] && (
-            <span className="sr-only">{statusLabels[displayStatus]}</span>
-          )}
-          {displayStatus === 'succeeded' && (
-            <span
-              aria-hidden="true"
-              className="ms-2 i-ri-checkbox-circle-fill size-3.5 shrink-0 text-text-success"
-            />
-          )}
-          {displayStatus === 'failed' && (
-            <span
-              aria-hidden="true"
-              className="ms-2 i-ri-error-warning-fill size-3.5 shrink-0 text-text-destructive"
-            />
-          )}
-          {displayStatus === 'stopped' && (
-            <span
-              aria-hidden="true"
-              className={cn(
-                'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
-                inMessage && 'size-3.5',
-              )}
-            />
-          )}
-          {displayStatus === 'paused' && (
-            <span
-              aria-hidden="true"
-              className={cn(
-                'ms-2 i-ri-pause-circle-fill size-4 shrink-0 text-text-warning-secondary',
-                inMessage && 'size-3.5',
-              )}
-            />
-          )}
-          {displayStatus === 'exception' && (
-            <span
-              aria-hidden="true"
-              className={cn(
-                'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
-                inMessage && 'size-3.5',
-              )}
-            />
-          )}
-          {displayStatus === 'running' && (
-            <div className="flex shrink-0 items-center text-[13px] leading-4 font-medium text-text-accent">
-              <span className="me-2 text-xs font-normal">{statusLabels.running}</span>
-              <span aria-hidden="true" className="i-ri-loader-2-line size-3.5 animate-spin" />
-            </div>
-          )}
+          <TracingItemStatus
+            status={displayStatus}
+            label={statusLabels[displayStatus]}
+            className="ms-2"
+          />
         </Header>
         {!hideProcessDetail && (
           <div id={detailsId} hidden={collapseState} className="px-1 pb-1">
             {!collapseState && (
-              <>
-                {/* The nav to the iteration detail */}
-                {isIterationNode && !notShowIterationNav && onShowIterationDetail && (
-                  <IterationLogTrigger
-                    nodeInfo={nodeInfo}
-                    allExecutions={allExecutions}
-                    onShowIterationResultList={onShowIterationDetail}
-                  />
-                )}
-                {/* The nav to the Loop detail */}
-                {isLoopNode && !notShowLoopNav && onShowLoopDetail && (
-                  <LoopLogTrigger nodeInfo={nodeInfo} onShowLoopResultList={onShowLoopDetail} />
-                )}
-                {isRetryNode && onShowRetryDetail && (
-                  <RetryLogTrigger nodeInfo={nodeInfo} onShowRetryResultList={onShowRetryDetail} />
-                )}
-                {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (
-                  <AgentLogTrigger
-                    nodeInfo={nodeInfo}
-                    onShowAgentOrToolLog={onShowAgentOrToolLog}
-                  />
-                )}
-                {/* ponytail: enable retry drilldown when traces carry invocation identity. */}
-                {nodeInfo.node_type === BlockEnum.Tool &&
-                  nodeInfo.status !== 'retry' &&
-                  nodeInfo.extras?.workflow_tool === true &&
-                  workflowToolTracing && (
-                    <Button
-                      variant="ghost"
-                      className="mb-1 w-full justify-between"
-                      onClick={() => workflowToolTracing.onShowWorkflowTool(nodeInfo)}
-                    >
-                      {t(($) => $.tracing, { ns: 'runLog' })}
-                      <span aria-hidden className="i-ri-arrow-right-line size-4" />
-                    </Button>
-                  )}
-                {isBoundAgentV2Execution(nodeInfo) && externalTraceRun && (
-                  <dl>
-                    <ExternalTraceRow
-                      source={{
-                        ...externalTraceRun,
-                        kind: 'workflow',
-                        nodeExecutionId: nodeInfo.id,
-                      }}
-                      subject={nodeInfo.title}
-                    />
-                  </dl>
-                )}
-                {externalInvocationId && (
-                  <ExternalAgentInvocationTraceDetails
-                    key={externalInvocationId}
-                    invocationId={externalInvocationId}
-                  />
-                )}
-                <div className={cn('mb-1', hideInfo && 'px-2! py-0.5!')}>
-                  {displayStatus === 'stopped' && (
+              <div className="flex flex-col gap-1">
+                <div className={cn('empty:hidden', hideInfo && 'px-2! py-0.5!')}>
+                  {stopRequested && (
                     <StatusContainer status="stopped">
-                      {t(($) => $['tracing.stopBy'], {
-                        ns: 'workflow',
-                        user: nodeInfo.created_by ? nodeInfo.created_by.name : 'N/A',
-                      })}
+                      {statusLabels[displayStatus]}
                     </StatusContainer>
                   )}
                   {displayStatus === 'exception' && (
@@ -350,8 +303,76 @@ const NodePanel = ({
                     </StatusContainer>
                   )}
                 </div>
+                {isIterationNode && !notShowIterationNav && onShowIterationDetail && (
+                  <IterationLogTrigger
+                    nodeInfo={nodeInfo}
+                    allExecutions={allExecutions}
+                    onShowIterationResultList={onShowIterationDetail}
+                  />
+                )}
+                {isLoopNode && !notShowLoopNav && onShowLoopDetail && (
+                  <LoopLogTrigger nodeInfo={nodeInfo} onShowLoopResultList={onShowLoopDetail} />
+                )}
+                {isRetryNode && onShowRetryDetail && (
+                  <RetryLogTrigger nodeInfo={nodeInfo} onShowRetryResultList={onShowRetryDetail} />
+                )}
+                {(!!toolCalls.length || isToolCallHistoryPartial(nodeInfo)) && onShowToolCalls && (
+                  <ToolCallsTrigger toolCalls={toolCalls} onShowToolCalls={onShowToolCalls} />
+                )}
+                {(subagentCallSource || !!liveSubagentCalls?.length) && (
+                  <SubagentCallsSection
+                    caller={{
+                      title: nodeInfo.title,
+                      icon: <BlockIcon type={nodeInfo.node_type} className="shrink-0" />,
+                    }}
+                    source={subagentCallSource}
+                    liveCalls={liveSubagentCalls}
+                    previewStatuses={
+                      subagentCalls?.kind === 'draft' ? nodeInfo.previewCallStatuses : undefined
+                    }
+                    stopRequested={stopRequested}
+                  />
+                )}
+                {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (
+                  <AgentLogTrigger
+                    nodeInfo={nodeInfo}
+                    onShowAgentOrToolLog={onShowAgentOrToolLog}
+                  />
+                )}
+                {/* ponytail: enable retry drilldown when traces carry invocation identity. */}
+                {nodeInfo.node_type === BlockEnum.Tool &&
+                  nodeInfo.status !== 'retry' &&
+                  nodeInfo.extras?.workflow_tool === true &&
+                  workflowToolTracing && (
+                    <Button
+                      variant="ghost"
+                      className="w-full justify-between"
+                      onClick={() => workflowToolTracing.onShowWorkflowTool(nodeInfo)}
+                    >
+                      {t(($) => $.tracing, { ns: 'runLog' })}
+                      <span aria-hidden className="i-ri-arrow-right-line size-4" />
+                    </Button>
+                  )}
+                {isBoundAgentV2Execution(nodeInfo) && externalTraceRun && (
+                  <dl className="empty:hidden">
+                    <ExternalTraceRow
+                      source={{
+                        ...externalTraceRun,
+                        kind: 'workflow',
+                        nodeExecutionId: nodeInfo.id,
+                      }}
+                      subject={nodeInfo.title}
+                    />
+                  </dl>
+                )}
+                {externalInvocationId && (
+                  <ExternalAgentInvocationTraceDetails
+                    key={externalInvocationId}
+                    invocationId={externalInvocationId}
+                  />
+                )}
                 {externalCancellation && (
-                  <div className="mb-1 rounded-lg border border-divider-subtle bg-components-panel-bg px-3 py-2.5">
+                  <div className="rounded-lg border border-divider-subtle bg-components-panel-bg px-3 py-2.5">
                     <div className="mb-1.5 system-xs-semibold text-text-primary">
                       {t(($) => $['external.workflow.externalTask'], { ns: 'agentRoster' })}
                     </div>
@@ -377,14 +398,19 @@ const NodePanel = ({
                     </dl>
                   </div>
                 )}
-                {nodeInfo.inputs && (
-                  <div className={cn('mb-1')}>
+                {(nodeInfo.inputs || inputTruncationWarnings) && (
+                  <div>
                     <CodeEditor
                       readOnly
                       title={<div>{inputsTitle}</div>}
                       language={CodeLanguage.json}
                       value={nodeInfo.inputs}
                       isJSONStringifyBeauty
+                      tip={
+                        inputTruncationWarnings && (
+                          <AgentInputTruncationWarnings {...inputTruncationWarnings} />
+                        )
+                      }
                       footer={
                         nodeInfo.inputs_truncated && (
                           <LargeDataAlert textHasNoExport className="mx-1 mt-2 mb-1" />
@@ -394,7 +420,7 @@ const NodePanel = ({
                   </div>
                 )}
                 {nodeInfo.process_data && (
-                  <div className={cn('mb-1')}>
+                  <div>
                     <CodeEditor
                       readOnly
                       showFileList
@@ -427,7 +453,7 @@ const NodePanel = ({
                     />
                   </div>
                 )}
-              </>
+              </div>
             )}
           </div>
         )}

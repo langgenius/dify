@@ -1,24 +1,23 @@
-'use client'
-
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 // type
 import type { GenRes } from '@/service/debug'
 import type { CompletionParams, Model, ModelModeType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useQuery } from '@tanstack/react-query'
 import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/components/app/configuration/toast'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
+import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { generateBasicAppFirstTimeRule, generateRule } from '@/service/debug'
-import { useAutoGenModel } from '../auto-gen-model-storage'
-import { useImproveInstructionStorage } from '../improve-instruction-storage'
+import { useStorageValue } from '@/utils/storage'
+import { autoGenModelStorage } from '../auto-gen-model-storage'
+import { improveInstructionStorage } from '../improve-instruction-storage'
 import IdeaOutput from './idea-output'
 import InstructionEditorInBasic from './instruction-editor'
 import InstructionEditorInWorkflow from './instruction-editor-in-workflow'
@@ -76,13 +75,11 @@ const GetAutomaticRes = ({
 }: IGetAutomaticResProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'appGeneration'])
   const instructionLabelId = useId()
-  const [storedModel, setStoredModel] = useAutoGenModel()
-  const [selectedModel, setSelectedModel] = useState<Model>()
+  const storedModel = useStorageValue(autoGenModelStorage)
   const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
   const model = useMemo<Model>(() => {
-    if (selectedModel) return selectedModel
     if (storedModel) return storedModel
 
     return {
@@ -91,7 +88,7 @@ const GetAutomaticRes = ({
       mode: modelMode,
       completion_params: {} as CompletionParams,
     }
-  }, [defaultModel, modelMode, selectedModel, storedModel])
+  }, [defaultModel, modelMode, storedModel])
   const tryList = [
     {
       iconClassName: 'i-ri-terminal-box-line',
@@ -131,8 +128,8 @@ const GetAutomaticRes = ({
     },
   ] as const
 
-  const [instructionFromSessionStorage, setInstructionFromSessionStorage] =
-    useImproveInstructionStorage({ flowId, nodeId, editorId, isBasicMode })
+  const instructionItem = improveInstructionStorage({ flowId, nodeId, editorId, isBasicMode })
+  const storedInstruction = useStorageValue(instructionItem)
   const [ideaOutput, setIdeaOutput] = useState<string>('')
 
   type TemplateKey = (typeof tryList)[number]['key']
@@ -144,11 +141,11 @@ const GetAutomaticRes = ({
         const template = t(($) => $[`generate.template.${key}.instruction` as const], {
           ns: 'appGeneration',
         })
-        setInstructionFromSessionStorage(template)
+        instructionItem.set(template)
         setEditorKey(`${flowId}-${Date.now()}`)
       }
     },
-    [flowId, setInstructionFromSessionStorage, t],
+    [flowId, instructionItem, t],
   )
 
   const { data: instructionTemplate } = useQuery({
@@ -158,7 +155,7 @@ const GetAutomaticRes = ({
     enabled: !isBasicMode,
     retry: 0,
   })
-  const instruction = instructionFromSessionStorage ?? instructionTemplate?.data ?? ''
+  const instruction = storedInstruction ?? instructionTemplate?.data ?? ''
   const instructionEditorKey = `${editorKey}-${instructionTemplate ? 'template' : 'pending'}`
 
   const isValid = () => {
@@ -183,7 +180,7 @@ const GetAutomaticRes = ({
 
   const renderLoading = (
     <div className="flex min-w-0 flex-col items-center justify-center space-y-3 xl:h-full xl:flex-1">
-      <LoadingPlaceholder />
+      <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
       <div className="text-[13px] text-text-tertiary">
         {t(($) => $['generate.loading'], { ns: 'appGeneration' })}
       </div>
@@ -198,10 +195,9 @@ const GetAutomaticRes = ({
         name: newValue.modelId,
         mode: newValue.mode as ModelModeType,
       }
-      setSelectedModel(newModel)
-      setStoredModel(newModel)
+      autoGenModelStorage.set(newModel)
     },
-    [model, setStoredModel],
+    [model],
   )
 
   const handleCompletionParamsChange = useCallback(
@@ -210,10 +206,9 @@ const GetAutomaticRes = ({
         ...model,
         completion_params: newParams as CompletionParams,
       }
-      setSelectedModel(newModel)
-      setStoredModel(newModel)
+      autoGenModelStorage.set(newModel)
     },
-    [model, setStoredModel],
+    [model],
   )
 
   const onGenerate = async () => {
@@ -343,7 +338,7 @@ const GetAutomaticRes = ({
                     editorKey={instructionEditorKey}
                     generatorType={GeneratorType.prompt}
                     value={instruction}
-                    onChange={setInstructionFromSessionStorage}
+                    onChange={instructionItem.set}
                     availableVars={[]}
                     availableNodes={[]}
                     isShowCurrentBlock={!!currentPrompt}
@@ -355,7 +350,7 @@ const GetAutomaticRes = ({
                     editorKey={instructionEditorKey}
                     generatorType={GeneratorType.prompt}
                     value={instruction}
-                    onChange={setInstructionFromSessionStorage}
+                    onChange={instructionItem.set}
                     nodeId={nodeId || ''}
                     isShowCurrentBlock={!!currentPrompt}
                   />

@@ -5,13 +5,15 @@ import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useLocale } from '#i18n'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { LoadError } from '@/app/components/base/load-error'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { CollectionSkeleton } from '@/app/components/plugins/marketplace/list/list-with-collection'
+import { PluginListDialogs } from '@/app/components/plugins/marketplace/list/plugin-list-dialogs'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { useRouter } from '@/next/navigation'
 import { toolsContentInsetClassNames, toolsUnifiedContentFrameClassName } from '../content-inset'
 
 type MarketplaceProps = {
@@ -35,10 +37,17 @@ const Marketplace = ({
   const locale = useLocale()
   const { t } = useTranslation(['common', 'plugin'])
   const theme = useResolvedTheme()
-  const router = useRouter()
-  const { canInstallPlugin } = usePluginSettingsAccess()
-  const { isLoading, marketplaceCollections, marketplaceCollectionPluginsMap, plugins, page } =
-    marketplaceContext
+  const navigate = useNavigate()
+  const { canInstall } = usePluginAccess()
+  const {
+    isLoading,
+    isLoadingError,
+    marketplaceCollections,
+    marketplaceCollectionPluginsMap,
+    plugins,
+    page,
+    retry,
+  } = marketplaceContext
   const contentPaddingClassName = toolsContentInsetClassNames[contentInset]
   const marketplaceFrameClassName = cn(contentPaddingClassName, toolsUnifiedContentFrameClassName)
   const cardContainerClassName = 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3'
@@ -49,11 +58,11 @@ const Marketplace = ({
     if (searchParams?.sort_by) params.set('sort_by', searchParams.sort_by)
     if (searchParams?.sort_order) params.set('sort_order', searchParams.sort_order)
 
-    router.push(`/marketplace?${params.toString()}`)
+    void navigate(`/marketplace?${params.toString()}`)
   }
 
   return (
-    <>
+    <PluginListDialogs canInstall={canInstall}>
       <div className="sticky bottom-0 flex shrink-0 flex-col bg-background-default-subtle pt-2 pb-3.5">
         {isMarketplaceArrowVisible && (
           <IconButton
@@ -116,25 +125,33 @@ const Marketplace = ({
         </div>
       </div>
       <div className="-mt-3.5 shrink-0 grow bg-background-default-subtle pb-2">
-        {isLoading && page === 1 && (
-          <div className="absolute top-1/2 left-1/2 -translate-1/2">
-            <LoadingPlaceholder />
+        {isLoading && page === 1 ? (
+          <div
+            role="status"
+            aria-label={t(($) => $.loading, { ns: 'common' })}
+            className={marketplaceFrameClassName}
+          >
+            <CollectionSkeleton
+              cardContainerClassName={cardContainerClassName}
+              showTitle={!searchPluginText && filterPluginTags.length === 0}
+            />
           </div>
-        )}
-        {(!isLoading || page > 1) && (
+        ) : isLoadingError ? (
+          <LoadError className={marketplaceFrameClassName} onRetry={retry} />
+        ) : (
           <div className={marketplaceFrameClassName}>
             <List
               marketplaceCollections={marketplaceCollections || []}
               marketplaceCollectionPluginsMap={marketplaceCollectionPluginsMap || {}}
               plugins={plugins}
-              showInstallButton={canInstallPlugin}
+              showInstallButton={canInstall}
               cardContainerClassName={cardContainerClassName}
               onCollectionMoreClick={handleCollectionMoreClick}
             />
           </div>
         )}
       </div>
-    </>
+    </PluginListDialogs>
   )
 }
 

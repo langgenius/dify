@@ -7,7 +7,6 @@ from datetime import datetime
 from typing import Any, NewType, TypedDict
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, WorkflowAppGenerateEntity
@@ -48,6 +47,7 @@ from core.app.entities.task_entities import (
     WorkflowPauseStreamResponse,
     WorkflowStartStreamResponse,
 )
+from core.db.session_factory import session_factory
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.tools.entities.tool_entities import ToolProviderType
@@ -64,7 +64,6 @@ from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, ser
 from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from core.workflow.system_variables import SystemVariableKey, system_variables_to_mapping
-from extensions.ext_database import db
 from graphon.entities import WorkflowStartReason
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -227,17 +226,28 @@ class WorkflowResponseConverter:
     def _pop_snapshot(self, node_execution_id: str) -> NodeExecutionSnapshot | None:
         return self._node_snapshots.pop(NodeExecutionId(node_execution_id), None)
 
-    @staticmethod
     def _merge_metadata(
+        self,
         base_metadata: Mapping[WorkflowNodeExecutionMetadataKey, Any] | None,
         snapshot: NodeExecutionSnapshot | None,
     ) -> Mapping[WorkflowNodeExecutionMetadataKey, Any] | None:
+        """Merge optional node context for finish/retry streams without changing stored execution metadata.
+
+        Only debugger streams may include V2 action history. Missing metadata and context yield the original value.
+        """
         if not base_metadata and not snapshot:
             return base_metadata
 
         merged: dict[WorkflowNodeExecutionMetadataKey, Any] = {}
         if base_metadata:
             merged.update(base_metadata)
+            agent_log = merged.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+            if isinstance(agent_log, Mapping) and self._application_generate_entity.invoke_from != InvokeFrom.DEBUGGER:
+                merged[WorkflowNodeExecutionMetadataKey.AGENT_LOG] = {
+                    key: value
+                    for key, value in agent_log.items()
+                    if key not in {"action_logs", "action_logs_truncated"}
+                }
 
         if snapshot:
             if snapshot.iteration_id:
@@ -969,7 +979,7 @@ class WorkflowResponseConverter:
             HumanInputForm.id.in_(form_ids)
         )
         surface = _INVOKE_FROM_TO_HITL_SURFACE[self._application_generate_entity.invoke_from]
-        with Session(bind=db.engine) as session:
+        with session_factory.create_session() as session:
             for form_id, expiration_time, form_definition in session.execute(stmt):
                 expiration_times[str(form_id)] = expiration_time
                 try:

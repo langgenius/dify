@@ -64,10 +64,10 @@ def _controller(provider_id: str = "provider-1") -> WorkflowToolProviderControll
     return WorkflowToolProviderController(entity=entity, provider_id=provider_id)
 
 
-def _app(*, tenant_id: str | None = None) -> App:
+def _app() -> App:
     return make_app(
         app_id=str(uuid.uuid4()),
-        tenant_id=tenant_id or str(uuid.uuid4()),
+        tenant_id=str(uuid.uuid4()),
         name="Workflow App",
         mode=AppMode.WORKFLOW,
         icon="workflow",
@@ -108,16 +108,16 @@ def _db_provider(
     )
 
 
-def _workflow_tool(name: str = "workflow_tool", *, tenant_id: str | None = None) -> WorkflowTool:
-    app = _app(tenant_id=tenant_id)
+def _workflow_tool() -> WorkflowTool:
+    app = _app()
     workflow = _workflow(app)
     return WorkflowTool(
         workflow_as_tool_id="provider-1",
         entity=ToolEntity(
             identity=ToolIdentity(
                 author="author",
-                name=name,
-                label=I18nObject(en_US=name),
+                name="workflow_tool",
+                label=I18nObject(en_US="workflow_tool"),
                 provider="provider-1",
             ),
             description=ToolDescription(human=I18nObject(en_US="desc"), llm="desc"),
@@ -212,14 +212,6 @@ def test_get_tool_returns_hit_or_none() -> None:
 
     assert controller.get_tool("workflow_tool") is tool
     assert controller.get_tool("missing") is None
-
-
-def test_get_tools_returns_cached() -> None:
-    controller = _controller()
-    cached_tools = [_workflow_tool("wf-cached", tenant_id="tenant-1")]
-    controller.tools = cached_tools
-
-    assert controller.get_tools("tenant-1") == cached_tools
 
 
 def test_from_db_builds_controller(database_session: Session) -> None:

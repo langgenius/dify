@@ -57,7 +57,7 @@ function Callout({ type = 'note', className, children, ...props }: CalloutProps)
           'group-data-[type=danger]/callout:i-ri-error-warning-fill group-data-[type=danger]/callout:text-text-destructive',
         )}
       />
-      <div className="relative min-w-0 flex-1 [&_:is(p,ul,ol)]:my-2 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:list-disc [&_ul]:ps-5 [&>:last-child]:mb-0 [&>:nth-child(2)]:mt-0">
+      <div className="relative min-w-0 flex-1 *:last:mb-0 [&_:is(p,ul,ol)]:my-2 [&_ol]:list-decimal [&_ol]:ps-5 [&_ul]:list-disc [&_ul]:ps-5 [&>:nth-child(2)]:mt-0">
         <span className="sr-only">{calloutPrefix[type]} </span>
         {children}
       </div>
@@ -70,7 +70,7 @@ function CalloutTitle({ className, ...props }: React.ComponentProps<'p'>) {
 }
 
 function CalloutBody({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('[&>:first-child]:mt-0 [&>:last-child]:mb-0', className)} {...props} />
+  return <div className={cn('*:first:mt-0 *:last:mb-0', className)} {...props} />
 }
 
 export { Callout, CalloutBody, CalloutTitle }

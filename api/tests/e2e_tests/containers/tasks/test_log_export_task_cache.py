@@ -41,8 +41,10 @@ def test_replayed_save_preserves_the_admitted_task(application_redis: RedisClien
         "conversation_log_export_latest:{tenant}:app:admin",
         "log_export_active:{tenant}",
         "log_export_queue:{tenant}",
+        "log_export_results:{tenant}:admin",
+        task_key,
     ]
-    args = ["app:admin", task.model_dump_json(), task.task_id, f"{task_key}:admin"]
+    args = ["app:admin", task.model_dump_json(), task.task_id, f"{task_key}:admin", "", task_key]
     save = application_redis.register_script(_SAVE_LOG_EXPORT_TASK)
 
     assert save(keys=keys, args=args) == 1
@@ -65,13 +67,14 @@ def test_replayed_dispatch_recognizes_only_its_own_reservation(application_redis
         f"{task_key}:lease",
         f"{task_key}:dispatch",
         "log_export_active:{tenant}",
+        "log_export_results:{tenant}:admin",
     ]
-    args = [f"{task_key}:admin", "app:admin", 600, "first-token"]
+    args = [f"{task_key}:admin", "app:admin", 600, "first-token", task_key]
     reserve = application_redis.register_script(_RESERVE_LOG_EXPORT_DISPATCH)
 
     assert reserve(keys=keys, args=args) == 1
     assert reserve(keys=keys, args=args) == 1
-    assert reserve(keys=keys, args=[*args[:-1], "other-token"]) == 0
+    assert reserve(keys=keys, args=[*args[:3], "other-token", task_key]) == 0
     assert store.claim(task) is not None
     assert reserve(keys=keys, args=args) == 0
 
@@ -91,6 +94,7 @@ def test_replayed_claim_recognizes_only_its_own_token(application_redis: RedisCl
         "log_export_queue:{tenant}",
         "conversation_log_export_latest:{tenant}:app:admin",
         f"{task_key}:email",
+        "log_export_results:{tenant}:admin",
     ]
     processing = task.model_copy(update={"status": LogExportStatus.PROCESSING, "attempt": 1})
     args = [
@@ -104,6 +108,8 @@ def test_replayed_claim_recognizes_only_its_own_token(application_redis: RedisCl
         f"{task_key}:admin",
         "queued",
         0,
+        0,
+        task_key,
     ]
     claim = application_redis.register_script(_CLAIM_LOG_EXPORT_TASK)
 

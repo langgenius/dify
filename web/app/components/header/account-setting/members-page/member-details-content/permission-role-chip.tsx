@@ -1,5 +1,3 @@
-'use client'
-
 import type { SelectorKey } from 'i18next'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -37,8 +35,6 @@ export const PermissionRoleChip = memo(
       <span className={chipRootClassName}>
         <PopoverTrigger
           openOnHover
-          delay={300}
-          closeDelay={200}
           render={
             <button
               type="button"
