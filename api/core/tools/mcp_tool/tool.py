@@ -404,20 +404,21 @@ class MCPTool(Tool):
 
         from services.tools.mcp_tools_manage_service import MCPToolManageService
 
-        # Prepare provider data through the injected session. Its owner is
-        # responsible for finishing this database scope before remote I/O.
-        mcp_service = MCPToolManageService(session=session)
-        provider_entity = mcp_service.get_provider_entity_by_server_identifier(
-            server_identifier=self.server_identifier, tenant_id=self.tenant_id
-        )
-        server_url = provider_entity.decrypt_server_url()
-        headers = provider_entity.decrypt_headers()
+        # Prepare provider data in a short-lived session on the caller's bind,
+        # then close it before any remote client construction or I/O.
+        with session_factory.begin() as read_session:
+            mcp_service = MCPToolManageService(session=read_session)
+            provider_entity = mcp_service.get_provider_entity_by_server_identifier(
+                server_identifier=self.server_identifier, tenant_id=self.tenant_id
+            )
+            server_url = provider_entity.decrypt_server_url()
+            headers = provider_entity.decrypt_headers()
 
-        # Try to get existing token and add to headers
-        if not headers:
-            tokens = provider_entity.retrieve_tokens()
-            if tokens and tokens.access_token:
-                headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
+            # Try to get existing token and add to headers
+            if not headers:
+                tokens = provider_entity.retrieve_tokens()
+                if tokens and tokens.access_token:
+                    headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
 
         return _PreparedRemoteMCPToolInvocation(
             server_url=server_url,

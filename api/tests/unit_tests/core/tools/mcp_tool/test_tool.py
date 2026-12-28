@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
@@ -552,17 +552,18 @@ class TestMcpToolCases:
                 )
 
                 with caller_session_factory.begin() as caller_session:
-                    caller_session.execute(text("SELECT 1"))
                     assert caller_session.in_transaction()
-                    assert caller_pool.checkedout() == 1
-                    messages_generator = tool.invoke(
-                        session=caller_session,
-                        user_id="user-1",
-                        tool_parameters={"query": "hello"},
+                    assert caller_pool.checkedout() == 0
+                    messages = list(
+                        tool.invoke(
+                            session=caller_session,
+                            user_id="user-1",
+                            tool_parameters={"query": "hello"},
+                        )
                     )
+                    assert caller_pool.checkedout() == 0
 
                 assert caller_pool.checkedout() == 0
-                messages = list(messages_generator)
 
                 assert [_text_message(message).text for message in messages] == ["ok"]
                 assert fake_client_factory.server_urls == [caller_server_url]

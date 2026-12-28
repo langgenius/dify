@@ -387,9 +387,12 @@ class MCPToolManageService:
 
     def list_provider_tools(self, *, tenant_id: str, provider_id: str) -> ToolProviderApiEntity:
         """List tools from remote MCP server."""
+        if self._session.in_transaction():
+            return self._list_provider_tools_in_caller_session(tenant_id=tenant_id, provider_id=provider_id)
+
         session_factory = sessionmaker_for(self._session)
 
-        # Read the provider in a short session so the request's owning session
+        # Read the provider in a short session so the idle caller session
         # does not hold a transaction open across remote I/O.
         with session_factory() as read_session, read_session.begin():
             read_service = MCPToolManageService(session=read_session)
@@ -411,22 +414,58 @@ class MCPToolManageService:
             raise ValueError(f"Failed to connect to MCP server: {e}") from e
 
         # Update database with retrieved tools in a subsequent short transaction.
+        with session_factory() as write_session, write_session.begin():
+            write_service = MCPToolManageService(session=write_session)
+            return write_service._store_and_build_tool_response(
+                provider_id=provider_id,
+                tenant_id=tenant_id,
+                provider_entity=provider_entity,
+                tools=tools,
+            )
+
+    def _list_provider_tools_in_caller_session(self, *, tenant_id: str, provider_id: str) -> ToolProviderApiEntity:
+        # The caller already owns a transaction and its connection; refresh in that
+        # scope instead of opening a second connection on the same bind.
+        db_provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
+        provider_entity = db_provider.to_entity()
+
+        if not provider_entity.authed:
+            raise ValueError("Please auth the tool first")
+
+        headers = self._prepare_auth_headers(provider_entity)
+        server_url = provider_entity.decrypt_server_url()
+        try:
+            tools = self._retrieve_remote_mcp_tools(server_url, headers, provider_entity)
+        except MCPError as e:
+            raise ValueError(f"Failed to connect to MCP server: {e}") from e
+
+        return self._store_and_build_tool_response(
+            provider_id=provider_id,
+            tenant_id=tenant_id,
+            provider_entity=provider_entity,
+            tools=tools,
+        )
+
+    def _store_and_build_tool_response(
+        self,
+        *,
+        provider_id: str,
+        tenant_id: str,
+        provider_entity: MCPProviderEntity,
+        tools: list[MCPTool],
+    ) -> ToolProviderApiEntity:
+        db_provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
         tools_payload = []
         for tool in tools:
             data = tool.model_dump()
             if data.get("description") is None:
                 data["description"] = ""
             tools_payload.append(data)
-        with session_factory() as write_session, write_session.begin():
-            write_service = MCPToolManageService(session=write_session)
-            db_provider = write_service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
-            db_provider.tools = json.dumps(tools_payload)
-            db_provider.authed = True
-            db_provider.updated_at = datetime.now()
-            write_session.flush()
-
-            # Build API response inside the write scope because it reads the provider's user.
-            return write_service._build_tool_provider_response(db_provider, provider_entity, tools)
+        db_provider.tools = json.dumps(tools_payload)
+        db_provider.authed = True
+        db_provider.updated_at = datetime.now()
+        self._session.flush()
+        return self._build_tool_provider_response(db_provider, provider_entity, tools)
 
     # ========== OAuth and Credentials Operations ==========
 
