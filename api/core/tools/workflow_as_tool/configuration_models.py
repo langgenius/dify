@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
+
+
+class WorkflowToolGraphNodeData(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    type: str | None = None
+    variables: list[dict[str, JsonValue]] = Field(default_factory=list)
+    outputs: list[dict[str, JsonValue]] = Field(default_factory=list)
 
 
 class WorkflowToolGraphNode(BaseModel):
     id: str = ""
-    data: dict[str, JsonValue] = Field(default_factory=dict)
+    data: WorkflowToolGraphNodeData = Field(default_factory=WorkflowToolGraphNodeData)
 
 
 class WorkflowToolGraph(BaseModel):

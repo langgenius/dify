@@ -14,13 +14,10 @@ class WorkflowToolConfigurationUtils:
         get workflow graph variables
         """
         parsed = WorkflowToolGraph.model_validate(graph)
-        start_node = next((node for node in parsed.nodes if node.data.get("type") == "start"), None)
+        start_node = next((node for node in parsed.nodes if node.data.type == "start"), None)
         if start_node is None:
             return []
-        raw_variables = start_node.data.get("variables", [])
-        if not isinstance(raw_variables, list):
-            return []
-        return [VariableEntity.model_validate(variable) for variable in raw_variables]
+        return [VariableEntity.model_validate(variable) for variable in start_node.data.variables]
 
     @classmethod
     def get_workflow_graph_output(cls, graph: Mapping[str, Any]) -> Sequence[OutputVariableEntity]:
@@ -32,13 +29,10 @@ class WorkflowToolConfigurationUtils:
         variable_order: list[str] = []
 
         for node in parsed.nodes:
-            if node.data.get("type") != "end":
-                continue
-            raw_outputs = node.data.get("outputs", [])
-            if not isinstance(raw_outputs, list):
+            if node.data.type != "end":
                 continue
 
-            for output in raw_outputs:
+            for output in node.data.outputs:
                 entity = OutputVariableEntity.model_validate(output)
                 variable = entity.variable
 
