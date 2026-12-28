@@ -8,7 +8,31 @@ be written straight into a draft workflow.
 """
 
 from enum import StrEnum
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired, Self, TypedDict
+
+from pydantic import GetCoreSchemaHandler
+from pydantic_core import CoreSchema, core_schema
+
+
+class _InlineStringEnum(StrEnum):
+    """Keep DTO string choices inline in JSON Schema and serialized as plain strings."""
+
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls: type[Self], _source_type: type[Self], _handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
+        choices = core_schema.literal_schema([member.value for member in cls])
+        return core_schema.no_info_after_validator_function(
+            cls,
+            choices,
+            serialization=core_schema.plain_serializer_function_ser_schema(str, return_schema=choices),
+        )
+
+
+class WorkflowGraphMode(_InlineStringEnum):
+    WORKFLOW = "workflow"
+    ADVANCED_CHAT = "advanced-chat"
+
 
 WorkflowGenerationMode = Literal["workflow", "advanced-chat"]
 
@@ -37,6 +61,13 @@ class WorkflowGenerateErrorCode(StrEnum):
     MISSING_TERMINAL = "MISSING_TERMINAL"
     MISSING_START = "MISSING_START"
     DANGLING_EDGE = "DANGLING_EDGE"
+    # An edge leaving a branch node (if-else / question-classifier /
+    # human-input / fail-branch) on a handle the node does not declare: the
+    # arm would silently never run (ESQ1-303).
+    INVALID_BRANCH_HANDLE = "INVALID_BRANCH_HANDLE"
+    # A json / raw-text / binary http-request body with a number of items
+    # other than one: the executor rejects it at run time (ESQ1-302).
+    INVALID_HTTP_BODY = "INVALID_HTTP_BODY"
     MODEL_ERROR = "MODEL_ERROR"
 
 
@@ -89,6 +120,13 @@ class PlannerStartInputDict(TypedDict):
     type: str  # "text-input" | "paragraph" | "number" | "select" | "file" | "file-list"
 
 
+class PlannerOutputContractDict(TypedDict):
+    """Bounded planner intent for a dynamic output, not runtime validation."""
+
+    meaning: str
+    representation: str
+
+
 class PlannerResultDict(TypedDict):
     """Top-level planner response."""
 
@@ -101,6 +139,13 @@ class PlannerResultDict(TypedDict):
     app_name: NotRequired[str]
     icon: NotRequired[str]
     start_inputs: NotRequired[list[PlannerStartInputDict]]
+    # ``{"<node id>": ["<output name>", …]}`` for the producers whose output
+    # names their own config chooses (code / parameter-extractor /
+    # human-input / structured-output llm). Optional — a plan without it
+    # builds exactly as it did before, with each isolated node builder
+    # guessing the names again.
+    node_outputs: NotRequired[dict[str, list[str]]]
+    node_output_contracts: NotRequired[dict[str, dict[str, PlannerOutputContractDict]]]
     nodes: list[PlannerNodeDict]
     edges: NotRequired[list[PlannerEdgeDict]]
 
@@ -117,6 +162,9 @@ class GraphNodeDict(TypedDict):
     type: str  # ReactFlow custom-node key, e.g. "custom"
     position: GraphNodePositionDict
     data: dict
+    parentId: NotRequired[str]
+    extent: NotRequired[Literal["parent"] | list[list[float]]]
+    zIndex: NotRequired[int]
     width: NotRequired[int]
     height: NotRequired[int]
     positionAbsolute: NotRequired[GraphNodePositionDict]
@@ -135,6 +183,7 @@ class GraphEdgeDict(TypedDict):
     type: str  # always "custom" for Dify's custom-edge renderer
     sourceHandle: NotRequired[str]
     targetHandle: NotRequired[str]
+    zIndex: NotRequired[int]
     data: NotRequired[dict]
 
 

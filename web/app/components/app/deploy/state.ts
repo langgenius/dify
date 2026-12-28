@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { skipToken } from '@tanstack/react-query'
 import { atom } from 'jotai'
@@ -54,12 +52,15 @@ export function AppDeployStateBoundary({
   appId: string
   children: ReactNode
 }) {
-  const { t } = useTranslation('workflow')
+  const { t } = useTranslation(['workflowHistory'])
 
   useHydrateAtoms(
     [
       [appDeployAppIdAtom, appId],
-      [defaultWorkflowVersionNameAtom, t(($) => $['versionHistory.defaultName'])],
+      [
+        defaultWorkflowVersionNameAtom,
+        t(($) => $['versionHistory.defaultName'], { ns: 'workflowHistory' }),
+      ],
     ] as const,
     {
       dangerouslyForceHydrate: true,
