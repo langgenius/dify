@@ -1,13 +1,12 @@
-'use client'
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { ChatProps } from '../chat'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { InstalledAppConnectionsProvider } from '@/app/components/explore/installed-app/connections/provider'
 import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { resolveWebAppAddress } from '@/service/webapp-address'
 import { createTheme } from '../embedded-chatbot/theme/theme'
@@ -22,11 +21,7 @@ const CollapsedSidePanel = () => {
   const [showSidePanel, setShowSidePanel] = useState(false)
   const sidePanelHasFocusRef = useRef(false)
   const sidePanelHoveredRef = useRef(false)
-  const sidePanelBlurTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-
-  useEffect(() => {
-    return () => clearTimeout(sidePanelBlurTimeoutRef.current)
-  }, [])
+  const sidePanelBlurTimeout = useTimeout()
 
   return (
     <div
@@ -40,17 +35,16 @@ const CollapsedSidePanel = () => {
       }}
       onFocusCapture={() => {
         // React focus events include the sidebar's portalled menus and dialogs.
-        clearTimeout(sidePanelBlurTimeoutRef.current)
+        sidePanelBlurTimeout.clear()
         sidePanelHasFocusRef.current = true
       }}
       onBlurCapture={() => {
         sidePanelHasFocusRef.current = false
         // Native Tab can flush microtasks between blur and focus. Wait until
         // the focus transition finishes, including moves through portals.
-        clearTimeout(sidePanelBlurTimeoutRef.current)
-        sidePanelBlurTimeoutRef.current = setTimeout(() => {
+        sidePanelBlurTimeout.start(0, () => {
           if (!sidePanelHasFocusRef.current && !sidePanelHoveredRef.current) setShowSidePanel(false)
-        }, 0)
+        })
       }}
       onMouseLeave={() => {
         sidePanelHoveredRef.current = false
@@ -196,57 +190,54 @@ const ChatWithHistoryWrap = ({
     appData?.mode === 'advanced-chat' &&
     address?.kind === 'default'
 
+  const contextValue = {
+    appData,
+    appParams,
+    appMeta,
+    appChatListDataLoading,
+    currentConversationId,
+    currentConversationItem,
+    appPrevChatTree,
+    pinnedConversationList,
+    conversationList,
+    newConversationInputs,
+    newConversationInputsRef,
+    handleNewConversationInputsChange,
+    inputsForms,
+    handleNewConversation,
+    handleStartChat,
+    handleChangeConversation,
+    handlePinConversation,
+    handleUnpinConversation,
+    handleDeleteConversation,
+    conversationRenaming,
+    handleRenameConversation,
+    handleNewConversationCompleted,
+    chatShouldReloadKey,
+    conversationSession:
+      supportsInstalledConnections || supportsWebAppConnections ? conversationSession : undefined,
+    isBelowSm,
+    isInstalledApp,
+    appId,
+    handleFeedback,
+    currentChatInstanceRef,
+    theme,
+    sidebarCollapseState,
+    handleSidebarCollapse,
+    clearChatList,
+    setClearChatList,
+    isResponding,
+    setIsResponding,
+    currentConversationInputs,
+    setCurrentConversationInputs,
+    allInputsHidden,
+    initUserVariables,
+    isNewAgent,
+    renderAgentContent,
+  }
+
   return (
-    <ContextSelectorProvider
-      context={ChatWithHistoryContext}
-      value={{
-        appData,
-        appParams,
-        appMeta,
-        appChatListDataLoading,
-        currentConversationId,
-        currentConversationItem,
-        appPrevChatTree,
-        pinnedConversationList,
-        conversationList,
-        newConversationInputs,
-        newConversationInputsRef,
-        handleNewConversationInputsChange,
-        inputsForms,
-        handleNewConversation,
-        handleStartChat,
-        handleChangeConversation,
-        handlePinConversation,
-        handleUnpinConversation,
-        handleDeleteConversation,
-        conversationRenaming,
-        handleRenameConversation,
-        handleNewConversationCompleted,
-        chatShouldReloadKey,
-        conversationSession:
-          supportsInstalledConnections || supportsWebAppConnections
-            ? conversationSession
-            : undefined,
-        isBelowSm,
-        isInstalledApp,
-        appId,
-        handleFeedback,
-        currentChatInstanceRef,
-        theme,
-        sidebarCollapseState,
-        handleSidebarCollapse,
-        clearChatList,
-        setClearChatList,
-        isResponding,
-        setIsResponding,
-        currentConversationInputs,
-        setCurrentConversationInputs,
-        allInputsHidden,
-        initUserVariables,
-        isNewAgent,
-        renderAgentContent,
-      }}
-    >
+    <ChatWithHistoryContext value={contextValue}>
       {supportsInstalledConnections ? (
         <InstalledAppConnectionsProvider
           key={installedAppInfo.id}
@@ -267,7 +258,7 @@ const ChatWithHistoryWrap = ({
       ) : (
         chat
       )}
-    </ContextSelectorProvider>
+    </ChatWithHistoryContext>
   )
 }
 

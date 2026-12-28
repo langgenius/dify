@@ -2,7 +2,7 @@ import type { ReactElement } from 'react'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AccessMode } from '@/models/access-control'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { EnvironmentAccessControl } from '../deployed-environment-access-points/environment-access-control'
 
 const mocks = vi.hoisted(() => ({
@@ -20,18 +20,10 @@ vi.mock('@/service/console', async (importOriginal) => {
         mocks.getSubjects(input),
       'enterprise.appDeploy.accessService.updateEnvironmentWebAppAccessMode': (input) =>
         mocks.updateAccessMode(input),
+      'enterprise.webAppAuth.searchForWhilteListCandidates': () => ({ subjects: [] }),
     }),
   }
 })
-
-vi.mock('@/service/access-control', () => ({
-  useSearchForWhiteListCandidates: () => ({
-    isLoading: false,
-    isFetchingNextPage: false,
-    fetchNextPage: vi.fn(),
-    data: { pages: [] },
-  }),
-}))
 
 vi.mock('@/app/notifications', () => ({
   toast: {

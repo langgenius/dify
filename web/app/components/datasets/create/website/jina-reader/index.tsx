@@ -1,16 +1,17 @@
-'use client'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
-import { checkJinaReaderTaskStatus, createJinaReaderTask } from '@/service/datasets'
+import { DataSourceProvider } from '@/models/common'
+import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
+import { getErrorMessage } from '@/utils/error-message'
 import CrawledResult from '../base/crawled-result'
 import Crawling from '../base/crawling'
 import ErrorMessage from '../base/error-message'
@@ -105,9 +106,12 @@ const JinaReader = ({
       : crawlFailure.message || unknownErrorMessage
   const showError = isCrawlFinished && crawlErrorMessage
   const waitForCrawlFinished = useCallback(
-    async (jobId: string) => {
+    async function pollCrawlStatus(jobId: string) {
       try {
-        const res = (await checkJinaReaderTaskStatus(jobId)) as any
+        const res = (await consoleClient.website.crawl.status.byJobId.get({
+          params: { job_id: jobId },
+          query: { provider: DataSourceProvider.jinaReader },
+        })) as any
         if (res.status === 'completed') {
           return {
             isError: false,
@@ -137,11 +141,11 @@ const JinaReader = ({
         })
         onCheckedCrawlResultChange(res.data || []) // default select the crawl result
         await sleep(2500)
-        return await waitForCrawlFinished(jobId)
+        return await pollCrawlStatus(jobId)
       } catch (e: any) {
         return {
           isError: true,
-          errorMessage: e instanceof Error ? e.message : undefined,
+          errorMessage: getErrorMessage(e),
           data: {
             data: [],
           },
@@ -163,9 +167,8 @@ const JinaReader = ({
       setControlFoldOptions(Date.now())
       try {
         const startTime = Date.now()
-        const res = (await createJinaReaderTask({
-          url,
-          options: crawlOptions,
+        const res = (await consoleClient.website.crawl.post({
+          body: { url, options: crawlOptions, provider: DataSourceProvider.jinaReader },
         })) as any
         if (res.data) {
           const { title, content, description, url } = res.data
@@ -225,7 +228,7 @@ const JinaReader = ({
           <div className="relative -inset-s-4 mt-3 w-[calc(100%+32px)] rounded-b-xl">
             {isRunning && (
               <Crawling
-                className="mt-2"
+                className="mb-2"
                 crawledNum={crawlResult?.current || 0}
                 totalNum={
                   crawlResult?.total || Number.parseFloat(crawlOptions.limit as string) || 0
@@ -255,4 +258,4 @@ const JinaReader = ({
     </div>
   )
 }
-export default memo(JinaReader)
+export default JinaReader

@@ -103,6 +103,10 @@ class MockMediaSource {
 
 class MockAudio {
   src = ''
+  load = vi.fn()
+  removeAttribute(name: string) {
+    if (name === 'src') this.src = ''
+  }
   autoplay = false
   disableRemotePlayback = false
   controls = false
@@ -477,6 +481,28 @@ describe('AudioPlayer', () => {
       await waitFor(() => expect(callback).toHaveBeenCalledWith('error'))
       expect(mockToastRequestError).toHaveBeenCalledExactlyOnceWith(error)
       expect(player.isLoadData).toBe(false)
+    })
+
+    it('ends loading without playing a missing reply and retries when speech is available', async () => {
+      MockMediaSourceCtor.isTypeSupported.mockReturnValue(false)
+      const callback = vi.fn()
+      mockTextToAudioStream
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(
+          makeAudioResponse(200, [{ value: new Uint8Array([1, 2]), done: true }]),
+        )
+      const player = new AudioPlayer('/text-to-audio', true, 'msg-2', 'world', undefined, callback)
+      player.playAudio()
+      await waitFor(() => expect(callback).toHaveBeenCalledWith('ended'))
+      expect(player.isLoadData).toBe(false)
+      expect(callback).not.toHaveBeenCalledWith('error')
+      expect(mockToastRequestError).not.toHaveBeenCalled()
+      expect(globalThis.URL.createObjectURL).not.toHaveBeenCalled()
+      expect(testState.audios[0]!.play).not.toHaveBeenCalled()
+
+      player.playAudio()
+      await waitFor(() => expect(testState.audios[0]!.play).toHaveBeenCalledOnce())
+      expect(mockTextToAudioStream).toHaveBeenCalledTimes(2)
     })
 
     it('should emit error callback and reset load flag when stream response status is not 200', async () => {

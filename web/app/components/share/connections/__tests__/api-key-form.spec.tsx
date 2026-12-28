@@ -4,14 +4,11 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { ORPCError } from '@orpc/client'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { ApiKeyForm } from '../api-key-form'
 
 vi.mock('@/hooks/use-i18n', () => ({
   useRenderI18nObject: () => (content: Record<string, string>) => content.en_US ?? '',
-}))
-vi.mock('@/service/use-triggers', () => ({
-  useTriggerPluginDynamicOptions: () => ({ data: undefined, isLoading: false, error: null }),
 }))
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 

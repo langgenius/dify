@@ -1,13 +1,12 @@
 import type { InitOptions } from 'i18next'
 import type { Namespace } from './resources'
-import { defaultLocale } from './locale'
 import { defaultNS, namespaces } from './resources'
 
 export function getInitOptions(requiredNamespaces: readonly Namespace[] = namespaces): InitOptions {
   return {
-    // We do not have en for fallback
     load: 'currentOnly',
-    fallbackLng: defaultLocale,
+    // The build fails on missing translations, so no page downloads English as well.
+    fallbackLng: false,
     // Empty translations intentionally hide optional labels and sentence fragments.
     returnEmptyString: true,
     partialBundledLanguages: true,

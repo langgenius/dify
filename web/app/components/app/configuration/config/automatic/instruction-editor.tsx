@@ -1,9 +1,7 @@
-'use client'
 import type { GeneratorType } from './types'
 import type { Node, NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd } from '@langgenius/dify-ui/kbd'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { PROMPT_EDITOR_INSERT_QUICKLY } from '@/app/components/base/prompt-editor/plugins/update-block'
@@ -26,6 +24,8 @@ type Props = {
 
 const i18nPrefix = 'generate'
 
+const defaultGetVarType = (): Type => Type.string
+
 const InstructionEditor = ({
   'aria-labelledby': ariaLabelledBy,
   editorKey,
@@ -34,7 +34,7 @@ const InstructionEditor = ({
   onChange,
   availableVars,
   availableNodes,
-  getVarType = () => Type.string,
+  getVarType = defaultGetVarType,
   isShowCurrentBlock,
   isShowLastRunBlock,
 }: Props) => {
@@ -120,7 +120,7 @@ const InstructionEditor = ({
       />
       <div className="absolute inset-s-4 bottom-0 flex h-8 items-center space-x-0.5 system-xs-regular text-components-input-text-placeholder">
         <span>{t(($) => $['generate.press'], { ns: 'appGeneration' })}</span>
-        <Kbd className="text-text-placeholder">/</Kbd>
+        <Kbd>/</Kbd>
         <span>{t(($) => $['generate.to'], { ns: 'appGeneration' })}</span>
         <button
           type="button"
@@ -133,4 +133,4 @@ const InstructionEditor = ({
     </div>
   )
 }
-export default memo(InstructionEditor)
+export default InstructionEditor

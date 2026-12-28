@@ -15,11 +15,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums.account import TenantAccountRole
 from extensions.storage.storage_type import StorageType
+from graphon.enums import WorkflowExecutionStatus
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin
 from models.agent import WorkflowAgentNodeBinding
+from models.agent_call import AgentCall, AgentCallParentRun
 from models.base import TypeBase
-from models.enums import ConversationFromSource, CreatorUserRole
+from models.enums import ConversationFromSource, CreatorUserRole, InvokeFrom, WorkflowRunTriggeredFrom
 from models.external_agent import (
     ExternalAgentCommand,
     ExternalAgentConnectionRevision,
@@ -42,6 +44,8 @@ from models.external_agent_trace import (
     ExternalAgentTracingConfig,
 )
 from models.model import App, AppMode, Message, TraceAppConfig, UploadFile
+from models.workflow import Workflow, WorkflowRun, WorkflowType
+from repositories.agent_calls.runtime_registration import agent_app_call_root_id
 from repositories.external_agents.observability_repository import (
     DatabaseExternalObservationAccess,
     ExternalObservabilityRepository,
@@ -50,6 +54,7 @@ from services.external_agents.contracts import ExternalAgentForbiddenError, Exte
 from services.external_agents.io_contracts import FileScope, JsonObject, StoredFile
 from services.external_agents.observability import (
     ExternalObservabilityService,
+    MetricValues,
     MonitoringQuery,
     MonitoringScope,
     ObservationAccessDeniedError,
@@ -136,6 +141,9 @@ def sessions() -> Iterator[sessionmaker[Session]]:
             Tenant,
             App,
             Message,
+            WorkflowRun,
+            AgentCall,
+            AgentCallParentRun,
             TraceAppConfig,
             UploadFile,
             WorkflowAgentNodeBinding,
@@ -267,7 +275,7 @@ def invocation(sessions: sessionmaker[Session], **changes: object) -> str:
         setattr(row, name, value)
     with sessions.begin() as session:
         session.add(row)
-    return identifier
+    return row.id
 
 
 def services(
@@ -353,6 +361,223 @@ def test_record_duplicate_enrichment_conflict_and_owned_read(sessions: sessionma
         repository.owner(tenant_id=OTHER, invocation_id=identifier, now=NOW)
     with pytest.raises(ObservationAccessDeniedError):
         service.trace(CONTEXT._replace(account_id=NORMAL), identifier, TraceQuery(), now=NOW)
+
+
+def _app_root(sessions: sessionmaker[Session], source: InvokeFrom | None) -> AgentCallParentRun:
+    message_id, conversation_id = uid(), uid()
+    root_id = agent_app_call_root_id(APP, message_id)
+    account = source in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE, InvokeFrom.VALIDATION)
+    with sessions.begin() as session:
+        session.add(
+            Message(
+                id=message_id,
+                app_id=APP,
+                conversation_id=conversation_id,
+                from_source=ConversationFromSource.CONSOLE if account else ConversationFromSource.API,
+                from_account_id=ACTOR if account else None,
+                from_end_user_id=None if account else ACTOR,
+                invoke_from=source,
+                query="delegate",
+                message="[]",
+                answer="",
+            )
+        )
+    return AgentCallParentRun(
+        id=root_id,
+        root_run_id=root_id,
+        tenant_id=TENANT,
+        app_id=APP,
+        parent_agent_id=uid(),
+        principal_kind="account" if account else "end_user",
+        principal_id=ACTOR,
+        surface="agent_app",
+        conversation_id=conversation_id,
+        source_message_id=message_id,
+        deadline_at=DBNOW + timedelta(minutes=1),
+    )
+
+
+def _workflow_root(
+    sessions: sessionmaker[Session], trigger: WorkflowRunTriggeredFrom | None, *, version: str = "published"
+) -> AgentCallParentRun:
+    node_id = uid()
+    run_id = uid() if trigger is not None else node_id
+    if trigger is not None:
+        with sessions.begin() as session:
+            session.add(
+                WorkflowRun(
+                    id=run_id,
+                    tenant_id=TENANT,
+                    app_id=APP,
+                    workflow_id=uid(),
+                    type=WorkflowType.WORKFLOW,
+                    triggered_from=trigger,
+                    version=version,
+                    status=WorkflowExecutionStatus.SUCCEEDED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by=ACTOR,
+                )
+            )
+    return AgentCallParentRun(
+        id=uid(),
+        root_run_id=run_id,
+        tenant_id=TENANT,
+        app_id=APP,
+        parent_agent_id=uid(),
+        principal_kind="account",
+        principal_id=ACTOR,
+        surface="workflow",
+        workflow_run_id=run_id if trigger is not None else None,
+        parent_node_execution_id=node_id,
+        deadline_at=DBNOW + timedelta(minutes=1),
+    )
+
+
+def _delegation(sessions: sessionmaker[Session], root: AgentCallParentRun, *, nested: bool = False) -> str:
+    """Persist the External dispatch and, for an indirect call, its intervening Dify App."""
+
+    def call(parent: AgentCallParentRun, kind: str, target_id: str) -> AgentCall:
+        return AgentCall(
+            id=uid(),
+            tenant_id=TENANT,
+            root_run_id=root.root_run_id,
+            parent_run_id=parent.id,
+            target_kind=kind,
+            target_id=target_id,
+            snapshot_id=REVISION,
+            context_id=uid(),
+            status="succeeded",
+            idempotency_digest=uid(),
+            request_fingerprint=uid(),
+        )
+
+    with sessions.begin() as session:
+        session.add(root)
+        parent = root
+        if nested:
+            child = call(root, "dify", uid())
+            parent = AgentCallParentRun(
+                id=child.id,
+                tenant_id=TENANT,
+                root_run_id=root.root_run_id,
+                parent_call_id=child.id,
+                parent_agent_id=child.target_id,
+                app_id=APP2,
+                surface="agent_app",
+                conversation_id=child.context_id,
+                principal_kind=root.principal_kind,
+                principal_id=ACTOR,
+                deadline_at=root.deadline_at,
+            )
+            session.add_all([child, parent])
+        external = call(parent, "external", AGENT)
+        external.execution_ref = external.id
+        session.add(external)
+    return invocation(
+        sessions,
+        id=external.id,
+        origin="agent_call",
+        app_id=parent.app_id,
+        workflow_run_id=parent.workflow_run_id,
+        frame_id=external.context_id,
+        binding_epoch=external.context_id,
+        message_id=uid(),
+        ended_at=DBNOW + timedelta(seconds=6),
+    )
+
+
+# spec: agent-v2-conversation-runtime/count-external-delegations-by-root-run
+def test_monitoring_counts_external_delegations_by_root_run(sessions: sessionmaker[Session]) -> None:
+    repository, service, _, permissions = services(sessions)
+    direct = invocation(sessions)
+    for origin in ("overview_test", "node_debug", "workflow_debug"):
+        invocation(sessions, origin=origin)
+    live = _delegation(sessions, _app_root(sessions, InvokeFrom.WEB_APP))
+    preview = _delegation(sessions, _app_root(sessions, InvokeFrom.DEBUGGER))
+    _delegation(sessions, _app_root(sessions, InvokeFrom.DEBUGGER), nested=True)
+    _delegation(sessions, _app_root(sessions, InvokeFrom.VALIDATION))
+    _delegation(sessions, _workflow_root(sessions, None))
+    _delegation(sessions, _workflow_root(sessions, WorkflowRunTriggeredFrom.DEBUGGING), nested=True)
+    _delegation(sessions, _workflow_root(sessions, WorkflowRunTriggeredFrom.APP_RUN, version=Workflow.VERSION_DRAFT))
+    workflow = _workflow_root(sessions, WorkflowRunTriggeredFrom.APP_RUN)
+    nested = _delegation(sessions, workflow, nested=True)
+    with sessions.begin() as session:
+        # Another node in the same Workflow must not multiply the matched invocation.
+        session.add(replace(workflow, id=uid(), parent_node_execution_id=uid()))
+    for identifier, tokens in ((live, 12), (preview, 888), (nested, 18)):
+        service.record_usage(
+            tenant_id=TENANT,
+            invocation_id=identifier,
+            usage=ReportedCallUsage(tokens, "adapter.call.total", "verified-test-profile"),
+            revision=1,
+            received_at=NOW,
+        )
+    query = MonitoringQuery(start=NOW - timedelta(hours=1), end=NOW + timedelta(hours=1))
+    rows = repository.metrics(
+        tenant_id=TENANT, agent_id=AGENT, scope=MonitoringScope(False, None), query=query, now=NOW
+    )
+    assert sorted(row.id for row in rows) == sorted([direct, live, nested])
+    result = service.monitoring(CONTEXT, AGENT, query, now=NOW)
+    assert result.summary == MetricValues(3, 14 / 3, 30, 2, 3, 2 / 3)
+    assert [day.metrics for day in result.days] == [result.summary]
+
+    permissions.allowed = frozenset({APP2})
+    permitted = service.monitoring(CONTEXT._replace(account_id=EDITOR), AGENT, query, now=NOW)
+    assert permitted.summary == MetricValues(1, 6, 18, 1, 1, 1)
+
+
+# spec: agent-v2-conversation-runtime/count-external-delegations-by-root-run
+def test_monitoring_counts_production_entry_points_even_for_account_callers(sessions: sessionmaker[Session]) -> None:
+    """Explore and scheduled runs can be initiated by accounts, just like Preview."""
+    repository, service, _, _ = services(sessions)
+    expected = {
+        _delegation(sessions, _app_root(sessions, source), nested=True)
+        for source in (InvokeFrom.EXPLORE, InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI, InvokeFrom.TRIGGER)
+    }
+    expected.update(
+        _delegation(sessions, _workflow_root(sessions, trigger))
+        for trigger in (
+            WorkflowRunTriggeredFrom.WEBHOOK,
+            WorkflowRunTriggeredFrom.PLUGIN,
+            WorkflowRunTriggeredFrom.SCHEDULE,
+        )
+    )
+
+    query = MonitoringQuery(start=NOW - timedelta(hours=1), end=NOW + timedelta(hours=1))
+    rows = repository.metrics(
+        tenant_id=TENANT, agent_id=AGENT, scope=MonitoringScope(False, None), query=query, now=NOW
+    )
+    assert {row.id for row in rows} == expected
+    assert service.monitoring(CONTEXT, AGENT, query, now=NOW).summary.calls == len(expected)
+
+
+# spec: agent-v2-conversation-runtime/omit-unverified-external-delegations
+def test_monitoring_omits_unverified_external_delegations(sessions: sessionmaker[Session]) -> None:
+    repository, service, _, _ = services(sessions)
+    invocation(sessions, origin="agent_call")
+    _delegation(sessions, _app_root(sessions, None))
+    _delegation(sessions, replace(_app_root(sessions, InvokeFrom.WEB_APP), source_message_id=None))
+    _delegation(sessions, replace(_app_root(sessions, InvokeFrom.WEB_APP), conversation_id=uid()))
+    _delegation(sessions, replace(_workflow_root(sessions, WorkflowRunTriggeredFrom.APP_RUN), app_id=APP2))
+    orphan = _app_root(sessions, InvokeFrom.WEB_APP)
+    _delegation(sessions, orphan, nested=True)
+    wrong_target, wrong_tenant, wrong_epoch, wrong_revision, wrong_actor = (
+        _delegation(sessions, _app_root(sessions, InvokeFrom.WEB_APP)) for _ in range(5)
+    )
+    with sessions.begin() as session:
+        session.delete(orphan)
+        session.get_one(AgentCall, wrong_target).target_id = uid()
+        session.get_one(AgentCall, wrong_tenant).tenant_id = OTHER
+        session.get_one(AgentCall, wrong_epoch).context_id = uid()
+        session.get_one(AgentCall, wrong_revision).snapshot_id = uid()
+        session.get_one(ExternalAgentInvocation, wrong_actor).initiator_id = EDITOR
+    query = MonitoringQuery(start=NOW - timedelta(hours=1), end=NOW + timedelta(hours=1))
+    assert not repository.metrics(
+        tenant_id=TENANT, agent_id=AGENT, scope=MonitoringScope(False, None), query=query, now=NOW
+    )
+    result = service.monitoring(CONTEXT, AGENT, query, now=NOW)
+    assert result.summary == MetricValues(0, None, None, 0, 0, None)
+    assert [day.metrics for day in result.days] == [result.summary]
 
 
 def test_zero_usage_delta_and_identical_permission_scope(sessions: sessionmaker[Session]) -> None:
@@ -1624,6 +1849,8 @@ def test_monitor_and_trace_recheck_membership_actor_and_admitted_app_scope(sessi
         access.trace_read(CONTEXT._replace(resource_app_ids=frozenset()), owner)
     with pytest.raises(ObservationAccessDeniedError, match="test_owner_required"):
         access.trace_read(CONTEXT, replace(owner, origin="overview_test", app_id=None, initiator_id=EDITOR))
+    with pytest.raises(ObservationAccessDeniedError, match="agent_call_trace_read_unavailable"):
+        access.trace_read(CONTEXT, replace(owner, origin="agent_call"))
     permissions.allowed = frozenset()
     with pytest.raises(ObservationAccessDeniedError):
         service.trace(CONTEXT, identifier, TraceQuery(), now=NOW)

@@ -5,7 +5,7 @@ import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import Autoplay from 'embla-carousel-autoplay'
 import Fade from 'embla-carousel-fade'
 import useEmblaCarousel from 'embla-carousel-react'
-import { useCallback, useImperativeHandle, useSyncExternalStore } from 'react'
+import { useImperativeHandle, useSyncExternalStore } from 'react'
 import { CarouselContext, useCarousel } from './context'
 
 const getSelectedIndex = (api: NonNullable<CarouselApi>) => api.selectedScrollSnap()
@@ -17,20 +17,17 @@ function useEmblaValue<T>(
   getValue: (api: NonNullable<CarouselApi>) => T,
   fallback: T,
 ): T {
-  const subscribe = useCallback(
-    (onStoreChange: () => void) => {
-      if (!api) return () => {}
-      api.on('reInit', onStoreChange)
-      api.on('select', onStoreChange)
-      return () => {
-        api.off('reInit', onStoreChange)
-        api.off('select', onStoreChange)
-      }
-    },
-    [api],
-  )
-  const getSnapshot = useCallback(() => (api ? getValue(api) : fallback), [api, fallback, getValue])
-  return useSyncExternalStore(subscribe, getSnapshot, () => fallback)
+  const subscribe = (onStoreChange: () => void) => {
+    if (!api) return () => {}
+    api.on('reInit', onStoreChange)
+    api.on('select', onStoreChange)
+    return () => {
+      api.off('reInit', onStoreChange)
+      api.off('select', onStoreChange)
+    }
+  }
+  const getSnapshot = () => (api ? getValue(api) : fallback)
+  return useSyncExternalStore(subscribe, getSnapshot)
 }
 
 function Carousel({
@@ -51,13 +48,13 @@ function Carousel({
   const canScrollPrev = useEmblaValue(api, getCanScrollPrev, false)
   const canScrollNext = useEmblaValue(api, getCanScrollNext, false)
 
-  const scrollPrev = useCallback(() => {
+  const scrollPrev = () => {
     api?.scrollPrev()
-  }, [api])
+  }
 
-  const scrollNext = useCallback(() => {
+  const scrollNext = () => {
     api?.scrollNext()
-  }, [api])
+  }
 
   useImperativeHandle(ref, () => ({
     carouselRef,
@@ -132,7 +129,7 @@ function CarouselPrevious({ ref, children, ...props }: CarouselActionProps) {
   const { scrollPrev, canScrollPrev } = useCarousel()
 
   return (
-    <button ref={ref} {...props} disabled={!canScrollPrev} onClick={scrollPrev}>
+    <button type="button" ref={ref} {...props} disabled={!canScrollPrev} onClick={scrollPrev}>
       {children}
     </button>
   )
@@ -142,7 +139,7 @@ function CarouselNext({ ref, children, ...props }: CarouselActionProps) {
   const { scrollNext, canScrollNext } = useCarousel()
 
   return (
-    <button ref={ref} {...props} disabled={!canScrollNext} onClick={scrollNext}>
+    <button type="button" ref={ref} {...props} disabled={!canScrollNext} onClick={scrollNext}>
       {children}
     </button>
   )
@@ -154,6 +151,7 @@ function CarouselDot({ ref, children, ...props }: CarouselActionProps) {
   return api?.slideNodes().map((_, index) => {
     return (
       <button
+        type="button"
         key={index}
         ref={ref}
         {...props}

@@ -4,6 +4,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -135,10 +136,11 @@ const ChatUserInput = ({ inputs }: Props) => {
                       handleInputValueChange(key, nextValue)
                     }}
                   >
-                    <SelectTrigger aria-labelledby={`${baseId}-${key}-label`} className="w-full">
+                    <SelectTrigger aria-labelledby={`${baseId}-${key}-label`}>
                       <SelectValue
                         placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
                       />
+                      <SelectIcon />
                     </SelectTrigger>
                     <SelectContent>
                       {(options || []).map((option) => (
