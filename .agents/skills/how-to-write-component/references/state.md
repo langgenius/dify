@@ -36,9 +36,11 @@ Read this document when a change involves Jotai, form drafts, route identity, sh
 
 ## Persistence
 
-- Use feature-owned storage modules built on `createLocalStorageState`; callers should not scatter direct storage access or raw keys.
+- Declare each stored key once, in a feature-owned module built on [`web/utils/storage.ts`][storage]; callers should not scatter direct storage access or raw keys.
+- Stored data outlives the release that wrote it. Guard what would break a reader. In a record that keeps independent data per id, one bad entry must not discard the others.
 - Persist high-frequency interaction state only on commit or after updates settle.
 - Do not add ad hoc global event listeners for shared state. Centralize subscriptions through the owning atom, store, or subscription hook.
 
-[form contract]: ../../../../packages/dify-ui/docs/forms.md
-[overlay contract]: ../../../../packages/dify-ui/docs/overlays.md
+[form contract]: ../../../../packages/dify-ui-docs/content/guides/forms/index.mdx
+[overlay contract]: ../../../../packages/dify-ui-docs/content/guides/overlays/index.mdx
+[storage]: ../../../../web/utils/storage.ts

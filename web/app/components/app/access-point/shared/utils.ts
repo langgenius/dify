@@ -1,18 +1,18 @@
-import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  AppDetailWithSite,
+  WorkflowResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { InputVar, Node } from '@/app/components/workflow/types'
-import type { App } from '@/types/app'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { BlockEnum, isTriggerNode } from '@/app/components/workflow/types'
-import { AppModeEnum } from '@/types/app'
+import { getWebAppRouteSegment } from '@/service/webapp-address'
 import { basePath } from '@/utils/var'
 
 export type PublishedWorkflow = WorkflowResponse | null | undefined
 
-type AppRouteMode = Exclude<AppModeEnum, 'agent'>
-
 const EMPTY_WORKFLOW_NODES: Node[] = []
 
-const APP_API_REFERENCE_PATHS: Record<AppRouteMode, DocPathWithoutLang> = {
+const APP_API_REFERENCE_PATHS: Partial<Record<AppDetailWithSite['mode'], DocPathWithoutLang>> = {
   'advanced-chat': '/api-reference/guides/chatflow',
   'agent-chat': '/api-reference/guides/chat',
   chat: '/api-reference/guides/chat',
@@ -20,23 +20,23 @@ const APP_API_REFERENCE_PATHS: Record<AppRouteMode, DocPathWithoutLang> = {
   workflow: '/api-reference/guides/workflow',
 }
 
-export function getAppApiReferencePath(appMode: AppModeEnum) {
-  if (appMode === 'agent') return undefined
-
+export function getAppApiReferencePath(appMode: AppDetailWithSite['mode']) {
   return APP_API_REFERENCE_PATHS[appMode]
 }
 
-export function getPublishedWorkflowState(appInfo: App, workflow: PublishedWorkflow) {
-  const isWorkflowApp = appInfo.mode === AppModeEnum.WORKFLOW
+export function getPublishedWorkflowState(appInfo: AppDetailWithSite, workflow: PublishedWorkflow) {
+  const isWorkflowApp = appInfo.mode === 'workflow'
+  const requiresPublishedWorkflow = isAdvancedApp(appInfo)
   const nodes = getPublishedWorkflowNodes(workflow)
   const hasStartNode = nodes.some((node) => node.data.type === BlockEnum.Start)
-  const hasTriggerNode = nodes.some((node) => isTriggerNode(node.data.type))
+  const hasTriggerNode = isWorkflowApp && nodes.some((node) => isTriggerNode(node.data.type))
 
   return {
     hasStartNode,
     hasTriggerNode,
-    isUnpublished: isWorkflowApp && !workflow?.graph,
+    isUnpublished: requiresPublishedWorkflow && !workflow?.graph,
     isWorkflowApp,
+    requiresPublishedWorkflow,
   }
 }
 
@@ -46,17 +46,12 @@ export function getPublishedWorkflowNodes(workflow: PublishedWorkflow) {
     : EMPTY_WORKFLOW_NODES
 }
 
-export function getBuiltInAccessUrls(appInfo: App) {
-  const appMode =
-    appInfo.mode === AppModeEnum.COMPLETION || appInfo.mode === AppModeEnum.WORKFLOW
-      ? appInfo.mode
-      : AppModeEnum.CHAT
-
+export function getBuiltInAccessUrls(appInfo: AppDetailWithSite) {
   return {
     api: appInfo.api_base_url ?? '',
-    webApp: `${appInfo.site?.app_base_url ?? ''}${basePath}/${appMode}/${
-      appInfo.site?.access_token ?? ''
-    }`,
+    webApp: appInfo.site?.access_token
+      ? `${appInfo.site.app_base_url}${basePath}/${getWebAppRouteSegment(appInfo.mode)}/${appInfo.site.access_token}`
+      : '',
   }
 }
 
@@ -70,6 +65,6 @@ export function getHiddenStartInputs(workflow: PublishedWorkflow) {
   )
 }
 
-export function isAdvancedApp(appInfo: App) {
-  return appInfo.mode === AppModeEnum.WORKFLOW || appInfo.mode === AppModeEnum.ADVANCED_CHAT
+export function isAdvancedApp(appInfo: AppDetailWithSite) {
+  return appInfo.mode === 'workflow' || appInfo.mode === 'advanced-chat'
 }
