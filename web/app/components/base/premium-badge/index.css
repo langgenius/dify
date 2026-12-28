@@ -37,7 +37,7 @@
 }
 
 @utility premium-badge-s {
-  @apply h-[18px] w-auto border-[0.5px] px-1! py-[3px]!;
+  @apply h-4.5 w-auto border-[0.5px] px-1! py-[3px]!;
 }
 
 @utility premium-badge-blue {

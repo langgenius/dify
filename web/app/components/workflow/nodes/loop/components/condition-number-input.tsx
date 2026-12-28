@@ -11,7 +11,7 @@ import {
 } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { capitalize } from 'es-toolkit/string'
-import { memo, useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -44,13 +44,10 @@ const ConditionNumberInput = ({
   const [variableSelectorVisible, setVariableSelectorVisible] = useState(false)
   const [isFocus, setIsFocus] = useState(false)
 
-  const handleSelectVariable = useCallback(
-    (valueSelector: ValueSelector) => {
-      onValueChange(variableTransformer(valueSelector) as string)
-      setVariableSelectorVisible(false)
-    },
-    [onValueChange],
-  )
+  const handleSelectVariable = (valueSelector: ValueSelector) => {
+    onValueChange(variableTransformer(valueSelector) as string)
+    setVariableSelectorVisible(false)
+  }
 
   return (
     <div className="flex cursor-pointer items-center">
@@ -59,11 +56,7 @@ const ConditionNumberInput = ({
           {capitalize(numberVarType)}
           <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
         </MenuTrigger>
-        <MenuContent
-          align="start"
-          sideOffset={2}
-          className="w-28 rounded-xl border-[0.5px] bg-components-panel-bg-blur"
-        >
+        <MenuContent align="start" sideOffset={2} className="w-28">
           <MenuRadioGroup value={numberVarType} onValueChange={onNumberVarTypeChange}>
             {options.map((option) => (
               <MenuRadioItem
@@ -153,4 +146,4 @@ const ConditionNumberInput = ({
   )
 }
 
-export default memo(ConditionNumberInput)
+export default ConditionNumberInput

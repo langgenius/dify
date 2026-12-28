@@ -1,7 +1,7 @@
 import type { EdgeProps } from 'reactflow'
 import type { Edge, OnSelectBlock } from './types'
 import { intersection } from 'es-toolkit/array'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, Position } from 'reactflow'
 import BlockSelector from './block-selector'
 import { NESTED_ELEMENT_Z_INDEX } from './constants'
@@ -65,27 +65,24 @@ const CustomEdge = ({
     }
   }, [_sourceRunningStatus, _targetRunningStatus, id])
 
-  const handleOpenChange = useCallback((v: boolean) => {
+  const handleOpenChange = (v: boolean) => {
     setOpen(v)
-  }, [])
+  }
 
-  const handleInsert = useCallback<OnSelectBlock>(
-    (nodeType, pluginDefaultValue) => {
-      handleNodeAdd(
-        {
-          nodeType,
-          pluginDefaultValue,
-        },
-        {
-          prevNodeId: source,
-          prevNodeSourceHandle: sourceHandleId || 'source',
-          nextNodeId: target,
-          nextNodeTargetHandle: targetHandleId || 'target',
-        },
-      )
-    },
-    [handleNodeAdd, source, sourceHandleId, target, targetHandleId],
-  )
+  const handleInsert: OnSelectBlock = (nodeType, pluginDefaultValue) => {
+    handleNodeAdd(
+      {
+        nodeType,
+        pluginDefaultValue,
+      },
+      {
+        prevNodeId: source,
+        prevNodeSourceHandle: sourceHandleId || 'source',
+        nextNodeId: target,
+        nextNodeTargetHandle: targetHandleId || 'target',
+      },
+    )
+  }
 
   const stroke = useMemo(() => {
     if (selected) return getEdgeColor(NodeRunningStatus.Running)

@@ -1,6 +1,5 @@
 import type { ExecutedAction as ExecutedActionType } from './type'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
 type ExecutedActionProps = {
@@ -27,4 +26,4 @@ const ExecutedAction = ({ executedAction }: ExecutedActionProps) => {
   )
 }
 
-export default memo(ExecutedAction)
+export default ExecutedAction

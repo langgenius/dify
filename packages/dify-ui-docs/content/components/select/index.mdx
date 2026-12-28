@@ -24,7 +24,7 @@ import { SelectTypedValueDemo } from './demos/typed-value'
 - Pass `items` to the root so `SelectValue` renders the label of the selected value, including before the popup first opens.
 - Keep the caller's value type. `Select<Value>` infers it from `value`, `defaultValue` and `items`; do not widen a union of IDs to `string`.
 - Give the `SelectInput` of a filterable select a name. Put the separator between groups at the start of the later `SelectGroup` so it hides with the groups that filtering removes.
-- `SelectContent` is at least as wide as the trigger and clamps to the viewport with Base UI's `--anchor-width` and `--available-width`. Do not replace that sizing with a fixed width.
+- Do not give the popup a fixed width: it is at least as wide as the trigger and stays inside the viewport.
 
 ## Anatomy
 
@@ -66,9 +66,9 @@ import {
 </Select>
 ```
 
-`SelectValue` truncates overflowing text and fills the available trigger width. Render `SelectIcon` inside `SelectTrigger` for the default trailing chevron, pass `children` to replace its glyph, or omit `SelectIcon` when building a custom trigger without a chevron.
+Render `SelectIcon` inside `SelectTrigger` for the trailing chevron, pass `children` to replace its glyph, or leave it out.
 
-`SelectContent` bundles the portal, positioner, popup and scrollable list. Compose `SelectPortal`, `SelectPositioner`, `SelectPopup` and `SelectList` directly only when a surface needs positioning beyond `side`, `align` and their offsets, or when the select is filterable.
+Compose `SelectPortal`, `SelectPositioner`, `SelectPopup` and `SelectList` directly only when a surface needs positioning beyond `side`, `align` and their offsets, or when the select is filterable.
 
 A filterable select wraps the root in `SelectFilterProvider` and fills `SelectPopup` with `SelectInputGroup` (holding `SelectInput` and `SelectClear`), `SelectEmpty` and `SelectList`:
 

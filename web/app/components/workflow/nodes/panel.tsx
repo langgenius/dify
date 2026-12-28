@@ -26,7 +26,7 @@ const Panel = memo((props: PanelProps) => {
   if (isExternalAgentWorkflowPreviewData(nodeData))
     return (
       <BasePanel key={`${props.id}-external`} id={props.id} data={nodeData}>
-        <ExternalAgentPanel id={props.id} data={nodeData} />
+        {() => <ExternalAgentPanel id={props.id} data={nodeData} />}
       </BasePanel>
     )
 
@@ -34,7 +34,7 @@ const Panel = memo((props: PanelProps) => {
 
   return (
     <BasePanel key={`${props.id}-${getNodeCatalogType(nodeData)}`} id={props.id} data={props.data}>
-      <PanelComponent />
+      {(panelProps) => <PanelComponent id={props.id} data={nodeData} panelProps={panelProps} />}
     </BasePanel>
   )
 })

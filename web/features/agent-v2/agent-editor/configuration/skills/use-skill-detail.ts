@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentConfigSkillFileResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkillDetail, AgentSkillDetailDownloadAction } from './detail-dialog'

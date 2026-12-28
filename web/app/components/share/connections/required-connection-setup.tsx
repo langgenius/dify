@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'

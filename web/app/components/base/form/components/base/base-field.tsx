@@ -1,5 +1,5 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
-import type { FieldState, FormSchema, TypeWithI18N } from '@/app/components/base/form/types'
+import type { FieldState, FormSchema } from '@/app/components/base/form/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -26,7 +26,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useSelector } from '@tanstack/react-form'
 import { useQuery } from '@tanstack/react-query'
-import { isValidElement, memo, useCallback, useId, useMemo } from 'react'
+import { isValidElement, memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -35,27 +35,8 @@ import { secretInputProps } from '@/app/components/base/secret-input/secret-inpu
 import { TextLink } from '@/app/components/base/text-link'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
-
-const getTranslatedContent = ({
-  content,
-  render,
-}: {
-  content:
-    | React.ReactNode
-    | string
-    | null
-    | undefined
-    | TypeWithI18N<string>
-    | Record<string, string>
-  render: (content: TypeWithI18N<string> | Record<string, string>) => string
-}): string => {
-  if (isValidElement(content) || typeof content === 'string') return content as string
-
-  if (typeof content === 'object' && content !== null)
-    return render(content as TypeWithI18N<string>)
-
-  return ''
-}
+import { matchesShowOn } from '../../utils/show-on'
+import { getTranslatedContent } from '../../utils/translated-content'
 
 type SelectOption = {
   label: string
@@ -211,24 +192,15 @@ const BaseField = ({
     return result
   })
 
-  const memorizedOptions = useMemo(() => {
-    return (
-      options
-        ?.filter((option) => {
-          if (!option.show_on?.length) return true
-
-          return option.show_on.every((condition) => {
-            return watchedValues[condition.variable] === condition.value
-          })
-        })
-        .map((option) => {
-          return {
-            label: getTranslatedContent({ content: option.label, render: renderI18nObject }),
-            value: option.value,
-          }
-        }) || []
-    )
-  }, [options, renderI18nObject, watchedValues])
+  const memorizedOptions =
+    options
+      ?.filter((option) => matchesShowOn(option.show_on, watchedValues))
+      .map((option) => {
+        return {
+          label: getTranslatedContent({ content: option.label, render: renderI18nObject }),
+          value: option.value,
+        }
+      }) || []
 
   const value = useSelector(field.form.store, (s) => s.values[field.name])
   const stringValue = typeof value === 'string' ? value : undefined
@@ -259,13 +231,10 @@ const BaseField = ({
     }))
   }, [dynamicOptionsData, renderI18nObject])
 
-  const handleChange = useCallback(
-    (value: unknown) => {
-      field.handleChange(value)
-      onChange?.(field.name, value)
-    },
-    [field, onChange],
-  )
+  const handleChange = (value: unknown) => {
+    field.handleChange(value)
+    onChange?.(field.name, value)
+  }
   const dynamicPlaceholder = isDynamicOptionsLoading
     ? t(($) => $['dynamicSelect.loading'], { ns: 'common' })
     : translatedPlaceholder
@@ -478,7 +447,7 @@ const BaseField = ({
                   >
                     <FieldLabel
                       className={cn(
-                        'flex h-8 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-components-input-border-active',
+                        'flex h-8 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-components-input-border-active',
                         value === option.value &&
                           'border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg text-text-primary shadow-xs',
                         disabled && 'cursor-not-allowed opacity-50',
@@ -557,28 +526,33 @@ const BaseField = ({
 
   if (!isSelect) return content
 
-  return multiple ? (
-    <Select<string, true>
-      multiple
-      items={selectOptions}
-      value={Array.isArray(value) ? value : []}
-      disabled={selectDisabled}
-      onValueChange={handleSelectChange}
-    >
-      {content}
-    </Select>
-  ) : (
-    <Select<string>
-      items={selectOptions}
-      value={getSingleSelectValue(value, selectOptions)}
-      disabled={selectDisabled}
-      onValueChange={(next) => {
-        if (next == null) return
-        handleSelectChange(next)
-      }}
-    >
-      {content}
-    </Select>
+  // Keeps the hidden input Select renders after its content out of the form's `space-y` margins.
+  return (
+    <div>
+      {multiple ? (
+        <Select<string, true>
+          multiple
+          items={selectOptions}
+          value={Array.isArray(value) ? value : []}
+          disabled={selectDisabled}
+          onValueChange={handleSelectChange}
+        >
+          {content}
+        </Select>
+      ) : (
+        <Select<string>
+          items={selectOptions}
+          value={getSingleSelectValue(value, selectOptions)}
+          disabled={selectDisabled}
+          onValueChange={(next) => {
+            if (next == null) return
+            handleSelectChange(next)
+          }}
+        >
+          {content}
+        </Select>
+      )}
+    </div>
   )
 }
 

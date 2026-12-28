@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps, DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import type { PlanConfirmation } from './card-parts'

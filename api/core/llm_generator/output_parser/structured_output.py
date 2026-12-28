@@ -351,6 +351,9 @@ def _find_keys_not_in_text(value: Any, text: str) -> list[str]:
     return missing
 
 
+_MAPPING_ADAPTER: TypeAdapter[Mapping[str, Any]] = TypeAdapter(Mapping[str, Any])
+
+
 def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
     structured_output: Mapping[str, Any] = {}
     parsed: Mapping[str, Any] = {}
@@ -359,14 +362,14 @@ def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
         # The response opens with a reasoning block. Parse the answer after it strictly first, so a
         # valid answer never depends on json_repair.
         try:
-            parsed = TypeAdapter(Mapping).validate_json(answer_text)
+            parsed = _MAPPING_ADAPTER.validate_json(answer_text)
         except ValidationError:
             pass
         else:
             if isinstance(parsed, dict):
                 return parsed
     try:
-        parsed = TypeAdapter(Mapping).validate_json(result_text)
+        parsed = _MAPPING_ADAPTER.validate_json(result_text)
         if not isinstance(parsed, dict):
             raise OutputParserError(f"Failed to parse structured output: {result_text}")
         structured_output = parsed

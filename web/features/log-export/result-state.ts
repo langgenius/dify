@@ -1,5 +1,3 @@
-'use client'
-
 import type { QueryClient } from '@tanstack/react-query'
 import type { LogExportKind } from './types'
 import type { consoleClient } from '@/service/console'
@@ -92,7 +90,7 @@ export function useLogExportProgressNotification({
 }
 
 function openResultChannel() {
-  if (typeof window === 'undefined' || typeof window.BroadcastChannel !== 'function') return
+  if (typeof window.BroadcastChannel !== 'function') return
   try {
     return new BroadcastChannel(LOG_EXPORT_RESULTS_CHANGED)
   } catch {
@@ -111,7 +109,8 @@ function isLogExportResultMutation(mutationKey?: readonly unknown[]) {
     (resource === 'conversationLogExports' ||
       resource === 'workflowLogExports' ||
       resource === 'logExports') &&
-    segments.at(-1) === 'post'
+    segments.at(-1) === 'post' &&
+    segments.at(-2) !== 'downloadUrl'
   )
 }
 

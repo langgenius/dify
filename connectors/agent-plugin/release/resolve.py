@@ -22,7 +22,7 @@ MAIN_REF = "refs/heads/main"
 MANIFEST = "connectors/agent-plugin/.claude-plugin/plugin.json"
 RELEASE_FILE = "connectors/agent-plugin/scripts/difyctl_release.json"
 # The first Dify release that ships the plugin. Publishing an older release is refused.
-FIRST_PLUGIN_RELEASE = (1, 22, 0)
+FIRST_PLUGIN_RELEASE = (1, 21, 1)
 RELEASE_TAG = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 PUBLISHED_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:\+(\d+))?")
 

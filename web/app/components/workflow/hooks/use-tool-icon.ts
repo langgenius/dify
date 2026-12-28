@@ -7,14 +7,14 @@ import type { Node } from '../types'
 import type { ToolIconSources } from '../utils/tool-icon-sources'
 import type { ToolProviderCollections } from '../utils/tool-provider'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { resolveDatasourceIcon } from '@/app/components/rag-pipeline/utils/datasource-icon'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { canFindTool } from '@/utils'
-import { useStore, useWorkflowStore } from '../store/workflow'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import { matchDataSource } from '../utils/plugin-install-check'
 import { findToolProvider, getToolProviders } from '../utils/tool-provider'
@@ -138,32 +138,24 @@ export const useGetToolIconSources = () => {
     consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
   )
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
-  const workflowStore = useWorkflowStore()
+  const storeBuiltInTools = useStore((s) => s.buildInTools)
+  const storeCustomTools = useStore((s) => s.customTools)
+  const storeWorkflowTools = useStore((s) => s.workflowTools)
+  const storeMcpTools = useStore((s) => s.mcpTools)
+  const dataSourceList = useStore((s) => s.dataSourceList)
 
-  const getToolIconSources = useCallback(
-    (data: Node['data']) => {
-      const {
-        buildInTools: storeBuiltInTools,
-        customTools: storeCustomTools,
-        workflowTools: storeWorkflowTools,
-        mcpTools: storeMcpTools,
-        dataSourceList,
-      } = workflowStore.getState()
-
-      return findNodeIconSources({
-        data,
-        collections: {
-          buildInTools: storeBuiltInTools ?? buildInTools,
-          customTools: storeCustomTools ?? customTools,
-          workflowTools: storeWorkflowTools ?? workflowTools,
-          mcpTools: storeMcpTools ?? mcpTools,
-        },
-        dataSourceList,
-        triggerPlugins,
-      })
-    },
-    [workflowStore, triggerPlugins, buildInTools, customTools, workflowTools, mcpTools],
-  )
+  const getToolIconSources = (data: Node['data']) =>
+    findNodeIconSources({
+      data,
+      collections: {
+        buildInTools: storeBuiltInTools ?? buildInTools,
+        customTools: storeCustomTools ?? customTools,
+        workflowTools: storeWorkflowTools ?? workflowTools,
+        mcpTools: storeMcpTools ?? mcpTools,
+      },
+      dataSourceList,
+      triggerPlugins,
+    })
 
   return getToolIconSources
 }

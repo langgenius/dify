@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -11,12 +10,13 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AnnotationFull from '@/app/components/billing/annotation-full'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import CSVDownloader from './csv-downloader'
 import CSVUploader from './csv-uploader'
 import { ProcessStatus } from './types'
@@ -126,8 +126,9 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
     } catch (e: any) {
       if (!isMountedRef.current) return
       setImportStatus(ProcessStatus.ERROR)
+      const reason = getErrorMessage(e)
       toast.error(
-        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${e.message}` : ''}`,
+        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${reason ? `: ${reason}` : ''}`,
       )
     }
   }
@@ -152,8 +153,9 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
     } catch (e: any) {
       if (!isMountedRef.current) return
       setImportStatus(ProcessStatus.ERROR)
+      const reason = getErrorMessage(e)
       toast.error(
-        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${e.message}` : ''}`,
+        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${reason ? `: ${reason}` : ''}`,
       )
     }
   }
@@ -178,4 +180,4 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
     </Dialog>
   )
 }
-export default memo(BatchModal)
+export default BatchModal

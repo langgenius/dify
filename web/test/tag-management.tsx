@@ -2,10 +2,10 @@ import type { TagResponse } from '@dify/contracts/api/console/tags/types.gen'
 import type { i18n } from 'i18next'
 import type { ReactElement } from 'react'
 import { I18nextProvider } from 'react-i18next'
-import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { createConsoleQueryWrapper } from './console/query-data'
 import { seedTags } from './console/tags'
+import { render } from './render-with-router'
 
 export async function renderWithTags(
   ui: ReactElement,

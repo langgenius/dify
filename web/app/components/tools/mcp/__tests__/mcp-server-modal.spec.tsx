@@ -2,7 +2,8 @@ import type { MCPServerDetail } from '@/app/components/tools/types'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import MCPServerModal from '../mcp-server-modal'
 
 const createServer = vi.fn()

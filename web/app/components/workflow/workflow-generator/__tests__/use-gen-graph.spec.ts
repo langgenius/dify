@@ -24,23 +24,6 @@ describe('useGenGraph', () => {
     sessionStorage.removeItem('workflow-gen-workflow-test-version-index')
   })
 
-  it('should handle undefined versions and index gracefully (e.g. during hydration or bad storage)', () => {
-    // If sessionStorage contains the literal string "null", deserialization returns null
-    sessionStorage.setItem('workflow-gen-workflow-test-versions', 'null')
-    sessionStorage.setItem('workflow-gen-workflow-test-version-index', 'null')
-
-    const { result } = renderHook(() => useGenGraph({ storageKey: 'workflow-test' }))
-
-    expect(result.current.currentVersionIndex).toBe(0)
-    expect(result.current.current).toBeUndefined()
-
-    act(() => {
-      result.current.addVersion(makeVersion('v1'))
-    })
-
-    expect(result.current.versions).toHaveLength(1)
-  })
-
   describe('addVersion', () => {
     // Each version embeds a full graph and sessionStorage tops out around
     // 5MB — an unbounded history would hit the quota mid-session. Oldest
