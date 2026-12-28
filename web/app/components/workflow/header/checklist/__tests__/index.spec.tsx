@@ -19,10 +19,27 @@ import llmDefault from '../../../nodes/llm/default'
 import { BlockEnum } from '../../../types'
 import WorkflowChecklist from '../index'
 
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  postMarketplace: vi.fn().mockResolvedValue({ data: { list: [] } }),
-}))
+// boundary: the saved inline agent has no invalid child references.
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.workflows.draft.callAgentChecklist.get': () => ({
+        status: 'valid',
+        findings: [],
+      }),
+    }),
+  }
+})
+
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), {
+    pluginsByVersions: async () => ({ data: { list: [] } }),
+  })
+})
 
 function createChecklistQueryClient() {
   const { queryClient } = createConsoleQueryWrapper({ appDslVersion: '0.6.0' })

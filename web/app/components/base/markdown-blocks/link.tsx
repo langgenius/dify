@@ -3,8 +3,8 @@
  * Extracted from the main markdown renderer for modularity.
  * Handles special rendering for "abbr:" type links for interactive chat actions.
  */
-import * as React from 'react'
-import { useChatContext } from '@/app/components/base/chat/chat/context'
+import type { MouseEvent } from 'react'
+import { useChatConfigContext } from '@/app/components/base/chat/chat/context'
 import { isValidUrl } from './utils'
 
 const filePreviewPathPattern = /\/files\/[^/?#]+\/file-preview(?:[?#]|$)/
@@ -20,8 +20,8 @@ const withFilePreviewAttachment = (href: string) => {
 }
 
 const Link = ({ node, children, ...props }: any) => {
-  const { onSend } = useChatContext()
-  const commonClassName = 'cursor-pointer underline decoration-primary-700! decoration-dashed'
+  const { onSend } = useChatConfigContext()
+  const commonClassName = 'underline decoration-primary-700! decoration-dashed'
   if (node.properties?.href && node.properties.href?.toString().startsWith('abbr')) {
     const rawHiddenText = node.properties.href.toString().split('abbr:')[1]
     let hidden_text = rawHiddenText ?? ''
@@ -34,8 +34,10 @@ const Link = ({ node, children, ...props }: any) => {
     return (
       <button
         type="button"
-        className={`${commonClassName} font-inherit inline appearance-none border-0 bg-transparent p-0 text-inherit`}
-        onClick={() => onSend?.(hidden_text)}
+        className={`${commonClassName} inline appearance-none border-0 bg-transparent p-0 text-inherit`}
+        onClick={() => {
+          void onSend?.(hidden_text)
+        }}
         title={node.children[0]?.value || ''}
       >
         {node.children[0]?.value || ''}
@@ -45,7 +47,7 @@ const Link = ({ node, children, ...props }: any) => {
     const rawHref = props.href || node.properties?.href
     const href = rawHref?.toString()
     if (href && /^#[\w-]+$/.test(href)) {
-      const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+      const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
         e.preventDefault()
         // scroll to target element if exists within the answer container
         const answerContainer = e.currentTarget.closest('.chat-answer-container')

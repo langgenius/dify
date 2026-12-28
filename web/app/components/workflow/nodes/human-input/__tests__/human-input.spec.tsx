@@ -62,7 +62,7 @@ const createHumanInputNode = (overrides?: Partial<HumanInputNodeType>): Node => 
     timeout: 3,
     timeout_unit: 'day' as const,
     ...overrides,
-  } as HumanInputNodeType,
+  },
 })
 
 const createStartNode = (): Node => ({
@@ -73,7 +73,7 @@ const createStartNode = (): Node => ({
     type: BlockEnum.Start,
     title: 'Start',
     desc: '',
-  } as Node['data'],
+  },
 })
 
 const createEdge = (

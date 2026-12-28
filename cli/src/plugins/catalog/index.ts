@@ -12,7 +12,7 @@ import { io } from '@/plugins/io'
 import { session } from '@/plugins/session'
 import { DIR_PERM, FILE_PERM } from '@/store/dir'
 import { pid, resolvePlatform } from '@/sys'
-import { bareHost } from '@/util/host'
+import { bareHost, parseUnixServer } from '@/util/host'
 import { parseCatalog } from './types'
 
 export const CATALOG_DIR_NAME = 'catalog'
@@ -40,6 +40,14 @@ export function fingerprintOf(bytes: Uint8Array): string {
 }
 
 function cachePath(configDir: string, server: string): string {
+  const unix = parseUnixServer(server)
+  if (unix !== undefined) {
+    const hash = createHash('sha256')
+      .update(`${unix.socketPath}\0${unix.basePath}`)
+      .digest('hex')
+      .slice(0, 16)
+    return join(configDir, CATALOG_DIR_NAME, `unix_${hash}.json`)
+  }
   const key = bareHost(server).split(':').join(HOST_SEPARATOR_REPLACEMENT)
   return join(configDir, CATALOG_DIR_NAME, `${key}.json`)
 }

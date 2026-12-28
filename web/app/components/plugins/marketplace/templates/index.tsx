@@ -1,9 +1,10 @@
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { TemplateCategory } from './categories'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { cn } from '@langgenius/dify-ui/cn'
-import { getTranslation } from '@/i18n/server'
-import { redirect } from '@/next/navigation'
+import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
+import { Navigate } from 'react-router'
+import { useTranslation } from '#i18n'
 import {
   getMarketplaceTemplateCollectionsAndTemplates,
   searchMarketplaceTemplates,
@@ -65,8 +66,7 @@ function TemplateGrid({
   )
 }
 
-// The retry link is a plain anchor on purpose: a full navigation re-runs the
-// failed (and uncached) server fetch instead of reusing the router cache.
+// The retry link is a plain anchor on purpose: a full navigation loads everything again.
 function LoadErrorState({
   message,
   retryHref,
@@ -86,7 +86,65 @@ function LoadErrorState({
   )
 }
 
-export async function EmbeddedTemplatesMarketplace({
+const CATALOG_STALE_TIME = 5 * 60 * 1000
+
+function templatesCatalogQueryOptions({
+  category,
+  locale,
+  normalizedQuery,
+  page,
+  searchLanguages,
+  showCollections,
+  sortBy,
+  sortOrder,
+}: {
+  category: TemplateCategory
+  locale: Locale
+  normalizedQuery: string
+  page: number
+  searchLanguages: string[]
+  showCollections: boolean
+  sortBy?: string
+  sortOrder?: string
+}) {
+  return queryOptions({
+    queryKey: [
+      'marketplace-templates-catalog',
+      showCollections,
+      category,
+      page,
+      normalizedQuery,
+      sortBy ?? '',
+      sortOrder ?? '',
+      searchLanguages.join(','),
+      locale,
+    ],
+    queryFn: async () => {
+      const [collectionsResult, searchResult, banners] = await Promise.all([
+        showCollections ? getMarketplaceTemplateCollectionsAndTemplates() : Promise.resolve(null),
+        showCollections
+          ? Promise.resolve(null)
+          : searchMarketplaceTemplates({
+              category,
+              page,
+              query: normalizedQuery,
+              sortBy,
+              sortOrder,
+              languages: searchLanguages,
+            }),
+        fetchPluginBanners(locale, 'templates').catch(() => []),
+      ])
+      return { collectionsResult, searchResult, banners }
+    },
+    // The service reports failures as results, which must not be reused like a loaded catalog.
+    staleTime: ({ state: { data } }) =>
+      data?.collectionsResult?.ok === false || data?.searchResult?.ok === false
+        ? 0
+        : CATALOG_STALE_TIME,
+  })
+}
+
+export function EmbeddedTemplatesMarketplace({
   category,
   languages,
   locale,
@@ -101,65 +159,54 @@ export async function EmbeddedTemplatesMarketplace({
   const searchLanguages = resolveTemplateSearchLanguages(selectedLanguages, locale)
   const showCollections =
     category === 'all' && !normalizedQuery && view !== 'search' && selectedLanguages.length === 0
-  const [
-    { t: tPlugin },
-    { t: tApp },
-    { t: tExplore },
-    { t: tPluginTags },
-    { t: tCommon },
-    collectionsResult,
-    searchResult,
-    banners,
-  ] = await Promise.all([
-    getTranslation(locale, 'plugin'),
-    getTranslation(locale, 'app'),
-    getTranslation(locale, 'explore'),
-    getTranslation(locale, 'pluginTags'),
-    getTranslation(locale, 'common'),
-    showCollections ? getMarketplaceTemplateCollectionsAndTemplates() : Promise.resolve(null),
-    showCollections
-      ? Promise.resolve(null)
-      : searchMarketplaceTemplates({
+
+  const { t } = useTranslation(['plugin', 'app', 'explore', 'pluginTags', 'common'])
+
+  const { data: catalogData } = useSuspenseQuery(
+    templatesCatalogQueryOptions({
+      category,
+      locale,
+      normalizedQuery,
+      page,
+      searchLanguages,
+      showCollections,
+      sortBy,
+      sortOrder,
+    }),
+  )
+
+  const { collectionsResult, searchResult, banners } = catalogData
+
+  const categoryLabels = {
+    all: t(($) => $['category.all'], { ns: 'plugin' }),
+    marketing: t(($) => $['marketplace.template.category.marketing'], { ns: 'app' }),
+    sales: t(($) => $['marketplace.template.category.sales'], { ns: 'app' }),
+    support: t(($) => $['marketplace.template.category.support'], { ns: 'app' }),
+    operations: t(($) => $['marketplace.template.category.operations'], { ns: 'app' }),
+    it: t(($) => $['marketplace.template.category.it'], { ns: 'app' }),
+    knowledge: t(($) => $['marketplace.template.category.knowledge'], { ns: 'app' }),
+    design: t(($) => $['marketplace.template.category.design'], { ns: 'app' }),
+    others: t(($) => $['tags.other'], { ns: 'pluginTags' }),
+  }
+  const pageCount = Math.ceil((searchResult?.total ?? 0) / TEMPLATE_SEARCH_PAGE_SIZE)
+  if (searchResult?.ok && searchResult.total > 0 && page > pageCount) {
+    return (
+      <Navigate
+        to={buildTemplatesHref({
           category,
-          page,
+          languages: selectedLanguages,
+          page: pageCount,
           query: normalizedQuery,
           sortBy,
           sortOrder,
-          languages: searchLanguages,
-        }),
-    fetchPluginBanners(locale, 'templates').catch(() => []),
-  ])
-  const categoryLabels = {
-    all: tPlugin(($) => $['category.all'], { ns: 'plugin' }),
-    marketing: tApp(($) => $['marketplace.template.category.marketing'], { ns: 'app' }),
-    sales: tApp(($) => $['marketplace.template.category.sales'], { ns: 'app' }),
-    support: tApp(($) => $['marketplace.template.category.support'], { ns: 'app' }),
-    operations: tApp(($) => $['marketplace.template.category.operations'], { ns: 'app' }),
-    it: tApp(($) => $['marketplace.template.category.it'], { ns: 'app' }),
-    knowledge: tApp(($) => $['marketplace.template.category.knowledge'], { ns: 'app' }),
-    design: tApp(($) => $['marketplace.template.category.design'], { ns: 'app' }),
-    others: tPluginTags(($) => $['tags.other'], { ns: 'pluginTags' }),
-  }
-  const pageCount = Math.ceil((searchResult?.total ?? 0) / TEMPLATE_SEARCH_PAGE_SIZE)
-  // An out-of-range ?page= would render a misleading empty state; send the
-  // visitor to the last page that actually exists instead.
-  if (searchResult?.ok && searchResult.total > 0 && page > pageCount) {
-    redirect(
-      buildTemplatesHref({
-        category,
-        languages: selectedLanguages,
-        page: pageCount,
-        query: normalizedQuery,
-        sortBy,
-        sortOrder,
-        view,
-      }),
+          view,
+        })}
+        replace
+      />
     )
   }
 
   const templates = searchResult?.templates ?? []
-  // Collection previews have no language query, so they still need a locale
-  // pass. Search results are already paginated with `searchLanguages`.
   const visibleTemplatesByCollection = Object.fromEntries(
     (collectionsResult?.collections ?? []).map((collection) => [
       collection.name,
@@ -172,9 +219,9 @@ export async function EmbeddedTemplatesMarketplace({
   const hasVisibleCollections = (collectionsResult?.collections ?? []).some(
     (collection) => (visibleTemplatesByCollection[collection.name]?.length ?? 0) > 0,
   )
-  const pluginsLabel = tPlugin(($) => $['marketplace.home.plugins'], { ns: 'plugin' })
-  const templatesLabel = tPlugin(($) => $['marketplace.home.templates'], { ns: 'plugin' })
-  const partnerText = tPlugin(($) => $['marketplace.partnerTip'], { ns: 'plugin' })
+  const pluginsLabel = t(($) => $['marketplace.home.plugins'], { ns: 'plugin' })
+  const templatesLabel = t(($) => $['marketplace.home.templates'], { ns: 'plugin' })
+  const partnerText = t(($) => $['marketplace.partnerTip'], { ns: 'plugin' })
   const loadFailed = collectionsResult
     ? !collectionsResult.ok
     : searchResult
@@ -191,9 +238,9 @@ export async function EmbeddedTemplatesMarketplace({
   })
   const loadErrorState = (
     <LoadErrorState
-      message={tPlugin(($) => $['marketplace.loadError'], { ns: 'plugin' })}
+      message={t(($) => $['marketplace.loadError'], { ns: 'plugin' })}
       retryHref={currentHref}
-      retryLabel={tCommon(($) => $['operation.retry'], { ns: 'common' })}
+      retryLabel={t(($) => $['operation.retry'], { ns: 'common' })}
     />
   )
 
@@ -213,7 +260,7 @@ export async function EmbeddedTemplatesMarketplace({
         <HomeHero
           isMarketplacePlatform={false}
           title={templatesLabel}
-          subtitle={tExplore(($) => $['apps.description'], { ns: 'explore' })}
+          subtitle={t(($) => $['apps.description'], { ns: 'explore' })}
         />
       }
       search={<HomeSearch enableSearchShortcut={false} />}
@@ -230,7 +277,7 @@ export async function EmbeddedTemplatesMarketplace({
           catalogCategories={
             <TemplateCategoryNavigation
               activeCategory={category}
-              ariaLabel={tPlugin(($) => $.allCategories, { ns: 'plugin' })}
+              ariaLabel={t(($) => $.allCategories, { ns: 'plugin' })}
               labels={categoryLabels}
               languages={selectedLanguages}
               query={query}
@@ -240,8 +287,6 @@ export async function EmbeddedTemplatesMarketplace({
         />
       }
     >
-      {/* The app shell already renders the main landmark; use a plain div
-          to avoid nested main elements. */}
       <div
         className={cn(
           'relative flex grow flex-col bg-background-default px-8 py-2',
@@ -253,39 +298,36 @@ export async function EmbeddedTemplatesMarketplace({
         ) : collectionsResult ? (
           hasVisibleCollections ? (
             <TemplateCollectionList
-              becomePartnerText={tPlugin(($) => $['marketplace.becomePartner'], {
+              becomePartnerText={t(($) => $['marketplace.becomePartner'], {
                 ns: 'plugin',
               })}
               collections={collectionsResult.collections}
               locale={locale}
               partnerText={partnerText}
               templatesByCollection={visibleTemplatesByCollection}
-              viewMoreText={tPlugin(($) => $['marketplace.viewMore'], { ns: 'plugin' })}
+              viewMoreText={t(($) => $['marketplace.viewMore'], { ns: 'plugin' })}
             />
           ) : (
-            <EmptyState>{tApp(($) => $['newApp.noTemplateFound'], { ns: 'app' })}</EmptyState>
+            <EmptyState>{t(($) => $['newApp.noTemplateFound'], { ns: 'app' })}</EmptyState>
           )
         ) : (
           <>
-            {/* The locale filter runs after pagination, so the API total
-                does not describe what is on screen; show the number of
-                templates actually rendered on this page instead. */}
-            <div className="mb-5 text-right text-sm text-text-tertiary">
-              {tExplore(($) => $['apps.resultNum'], { ns: 'explore', num: templates.length })}
+            <div className="mb-5 text-end text-sm text-text-tertiary">
+              {t(($) => $['apps.resultNum'], { ns: 'explore', num: templates.length })}
             </div>
             {templates.length > 0 ? (
               <TemplateGrid partnerText={partnerText} templates={templates} />
             ) : (
-              <EmptyState>{tApp(($) => $['newApp.noTemplateFound'], { ns: 'app' })}</EmptyState>
+              <EmptyState>{t(($) => $['newApp.noTemplateFound'], { ns: 'app' })}</EmptyState>
             )}
             <TemplatePagination
               category={category}
               languages={selectedLanguages}
-              navigationLabel={tCommon(($) => $['pagination.pageNumber'], { ns: 'common' })}
-              nextLabel={tCommon(($) => $['pagination.next'], { ns: 'common' })}
+              navigationLabel={t(($) => $['pagination.pageNumber'], { ns: 'common' })}
+              nextLabel={t(($) => $['pagination.next'], { ns: 'common' })}
               page={page}
               pageCount={pageCount}
-              previousLabel={tCommon(($) => $['pagination.previous'], { ns: 'common' })}
+              previousLabel={t(($) => $['pagination.previous'], { ns: 'common' })}
               query={normalizedQuery}
               sortBy={sortBy}
               sortOrder={sortOrder}
