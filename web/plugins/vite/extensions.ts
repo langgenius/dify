@@ -24,6 +24,16 @@ export function extensionsPlugin(
 ): Plugin {
   return {
     name: 'dify-extensions',
+    enforce: 'pre',
+    transform(code, id) {
+      const cleanId = id.split('?')[0] ?? id
+      if (!cleanId.endsWith('/app/styles/globals.css') || enabledExtensionIds.length === 0) return
+      const extraSources = enabledExtensionIds.flatMap((extId) => {
+        const srcDir = `../../../${EXTENSION_PACKAGES[extId].packageDir}/src`
+        return [`@source '${srcDir}';`, `@source not '${srcDir}/**/*.{spec,test}.{ts,tsx}';`]
+      })
+      return `${code}\n${extraSources.join('\n')}\n`
+    },
     resolveId(id) {
       if (id === EXTENSIONS_VIRTUAL_ID) return EXTENSIONS_RESOLVED_ID
       if (id === ROUTES_VIRTUAL_ID) return ROUTES_RESOLVED_ID
