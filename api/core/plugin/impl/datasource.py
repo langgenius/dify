@@ -8,15 +8,21 @@ from core.datasource.entities.datasource_entities import (
     OnlineDriveBrowseFilesRequest,
     OnlineDriveBrowseFilesResponse,
     OnlineDriveDownloadFileRequest,
+    OnlineDriveDownloadMessage,
     WebsiteCrawlMessage,
 )
 from core.plugin.entities.plugin_daemon import (
     PluginBasicBooleanResponse,
+    PluginDaemonRawResponse,
     PluginDatasourceProviderEntity,
+    as_plugin_daemon_json_array,
+    as_plugin_daemon_json_object,
+    validate_plugin_daemon_json_value,
 )
 from core.plugin.impl.base import BasePluginClient
 from core.schemas.resolver import resolve_dify_schema_refs
 from models.provider_ids import DatasourceProviderID, GenericProviderID
+from services.plugin.dispatch_identity import plugin_dispatch_headers
 from services.tools.tools_transform_service import ToolTransformService
 
 
@@ -26,16 +32,20 @@ class PluginDatasourceManager(BasePluginClient):
         Fetch datasource providers for the given tenant.
         """
 
-        def transformer(json_response: dict[str, Any]) -> dict[str, Any]:
-            if json_response.get("data"):
-                for provider in json_response.get("data", []):
-                    declaration = provider.get("declaration", {}) or {}
-                    provider_name = declaration.get("identity", {}).get("name")
-                    for datasource in declaration.get("datasources", []):
-                        datasource["identity"]["provider"] = provider_name
-                        # resolve refs
-                        if datasource.get("output_schema"):
-                            datasource["output_schema"] = resolve_dify_schema_refs(datasource["output_schema"])
+        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
+            """Precondition: validated envelope. Postcondition: enrich identities/schemas; resolver errors propagate."""
+            for provider_value in as_plugin_daemon_json_array(json_response.data):
+                provider = as_plugin_daemon_json_object(provider_value)
+                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
+                provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
+                for datasource_value in as_plugin_daemon_json_array(declaration.get("datasources")):
+                    datasource = as_plugin_daemon_json_object(datasource_value)
+                    as_plugin_daemon_json_object(datasource.get("identity"))["provider"] = provider_name
+                    output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
+                    if output_schema:
+                        datasource["output_schema"] = validate_plugin_daemon_json_value(
+                            resolve_dify_schema_refs(output_schema)
+                        )
 
             return json_response
 
@@ -68,16 +78,20 @@ class PluginDatasourceManager(BasePluginClient):
         Fetch datasource providers for the given tenant.
         """
 
-        def transformer(json_response: dict[str, Any]) -> dict[str, Any]:
-            if json_response.get("data"):
-                for provider in json_response.get("data", []):
-                    declaration = provider.get("declaration", {}) or {}
-                    provider_name = declaration.get("identity", {}).get("name")
-                    for datasource in declaration.get("datasources", []):
-                        datasource["identity"]["provider"] = provider_name
-                        # resolve refs
-                        if datasource.get("output_schema"):
-                            datasource["output_schema"] = resolve_dify_schema_refs(datasource["output_schema"])
+        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
+            """Precondition: validated envelope. Postcondition: enrich identities/schemas; resolver errors propagate."""
+            for provider_value in as_plugin_daemon_json_array(json_response.data):
+                provider = as_plugin_daemon_json_object(provider_value)
+                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
+                provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
+                for datasource_value in as_plugin_daemon_json_array(declaration.get("datasources")):
+                    datasource = as_plugin_daemon_json_object(datasource_value)
+                    as_plugin_daemon_json_object(datasource.get("identity"))["provider"] = provider_name
+                    output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
+                    if output_schema:
+                        datasource["output_schema"] = validate_plugin_daemon_json_value(
+                            resolve_dify_schema_refs(output_schema)
+                        )
 
             return json_response
 
@@ -110,13 +124,19 @@ class PluginDatasourceManager(BasePluginClient):
 
         tool_provider_id = DatasourceProviderID(provider_id)
 
-        def transformer(json_response: dict[str, Any]) -> dict[str, Any]:
-            data = json_response.get("data")
-            if data:
-                for datasource in data.get("declaration", {}).get("datasources", []):
-                    datasource["identity"]["provider"] = tool_provider_id.provider_name
-                    if datasource.get("output_schema"):
-                        datasource["output_schema"] = resolve_dify_schema_refs(datasource["output_schema"])
+        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
+            """Precondition: validated envelope. Postcondition: enrich identities/schemas; resolver errors propagate."""
+            declaration = as_plugin_daemon_json_object(
+                as_plugin_daemon_json_object(json_response.data).get("declaration")
+            )
+            for datasource_value in as_plugin_daemon_json_array(declaration.get("datasources")):
+                datasource = as_plugin_daemon_json_object(datasource_value)
+                as_plugin_daemon_json_object(datasource.get("identity"))["provider"] = tool_provider_id.provider_name
+                output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
+                if output_schema:
+                    datasource["output_schema"] = validate_plugin_daemon_json_value(
+                        resolve_dify_schema_refs(output_schema)
+                    )
             return json_response
 
         response = self._request_with_plugin_daemon_response(
@@ -295,7 +315,7 @@ class PluginDatasourceManager(BasePluginClient):
         response = self._request_with_plugin_daemon_response_stream(
             "POST",
             f"plugin/{tenant_id}/dispatch/datasource/online_drive_download_file",
-            DatasourceMessage,
+            OnlineDriveDownloadMessage,
             data={
                 "user_id": user_id,
                 "data": {
@@ -313,7 +333,14 @@ class PluginDatasourceManager(BasePluginClient):
         yield from response
 
     def validate_provider_credentials(
-        self, tenant_id: str, user_id: str, provider: str, plugin_id: str, credentials: dict[str, Any]
+        self,
+        tenant_id: str,
+        user_id: str,
+        provider: str,
+        plugin_id: str,
+        credentials: dict[str, Any],
+        *,
+        plugin_unique_identifier: str | None = None,
     ) -> bool:
         """
         validate the credentials of the provider
@@ -331,10 +358,7 @@ class PluginDatasourceManager(BasePluginClient):
                     "credentials": credentials,
                 },
             },
-            headers={
-                "X-Plugin-ID": plugin_id,
-                "Content-Type": "application/json",
-            },
+            headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
         )
 
         for resp in response:

@@ -1,45 +1,22 @@
 import type { ReactNode } from 'react'
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
 import { SearchInput } from '@/app/components/base/search-input'
-import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
 import { usePluginsWithLatestVersion } from '@/app/components/plugins/hooks'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useMarketplace } from '@/features/marketplace/client'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { consoleQuery } from '@/service/console'
-import { useGetDataSourceListAuth, useInvalidDataSourceListAuth } from '@/service/use-datasource'
-import { useInstalledPluginList, useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useInstalledPluginList } from '@/service/use-plugins'
 import { UpdateSettingDialog } from '../update-setting-dialog'
-import Card from './card'
-import InstallFromMarketplace from './install-from-marketplace'
-
-type DataSourcePageProps = {
-  layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
-  onOpenMarketplace?: () => void
-  stickyToolbar?: boolean
-}
-
-function DataSourceCardSkeleton() {
-  return (
-    <div className="rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg p-4 shadow-xs">
-      <SkeletonContainer className="h-20">
-        <SkeletonRow>
-          <SkeletonRectangle className="size-10 shrink-0 animate-pulse rounded-lg" />
-          <div className="flex flex-1 flex-col gap-1">
-            <SkeletonRectangle className="h-4 w-2/5 animate-pulse" />
-            <SkeletonRectangle className="h-3 w-3/5 animate-pulse" />
-          </div>
-          <SkeletonRectangle className="h-8 w-20 animate-pulse rounded-lg" />
-        </SkeletonRow>
-        <SkeletonRectangle className="mt-4 h-3 w-4/5 animate-pulse" />
-      </SkeletonContainer>
-    </div>
-  )
-}
+import { Card, CardSkeleton } from './card'
+import { InstallFromMarketplace } from './install-from-marketplace'
 
 function DataSourceListSkeleton() {
   const { t } = useTranslation(['common'])
@@ -47,155 +24,153 @@ function DataSourceListSkeleton() {
   return (
     <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })} className="space-y-2">
       {Array.from({ length: 2 }, (_, index) => (
-        <DataSourceCardSkeleton key={index} />
+        <CardSkeleton key={index} />
       ))}
     </div>
   )
 }
 
-const DataSourcePage = ({ layout, onOpenMarketplace, stickyToolbar }: DataSourcePageProps) => {
-  const { t } = useTranslation(['common', 'plugin'])
-  const queryClient = useQueryClient()
-  const renderI18nObject = useRenderI18nObject()
-  const [searchText, setSearchText] = useState('')
-  const { canSetPluginPreferences } = usePluginSettingsAccess()
-  const { data: enable_marketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.enable_marketplace,
-  })
-  const { data, isLoading: isDataSourceListLoading } = useGetDataSourceListAuth()
-  const { data: installedPluginList } = useInstalledPluginList({
-    category: PluginCategoryEnum.datasource,
-  })
-  const pluginListWithLatestVersion = usePluginsWithLatestVersion(installedPluginList?.plugins)
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
-  const invalidateDataSourceListAuth = useInvalidDataSourceListAuth()
-  const dataSources = useMemo(() => data?.result ?? [], [data?.result])
-  const dataSourcePluginDetails = useMemo(() => {
-    return pluginListWithLatestVersion.filter(
-      (plugin) => plugin.declaration.category === PluginCategoryEnum.datasource,
-    )
-  }, [pluginListWithLatestVersion])
-  const filteredDataSources = useMemo(() => {
-    const normalizedSearchText = searchText.trim().toLowerCase()
-    if (!normalizedSearchText) return dataSources
+function DataSourceToolbar({
+  onSearchTextChange,
+  searchText,
+}: {
+  onSearchTextChange: (value: string) => void
+  searchText: string
+}) {
+  const { t } = useTranslation(['common'])
+  const { canSetPreferences } = usePluginAccess()
 
-    return dataSources.filter((item) => {
-      const searchableText = [
-        item.name,
-        item.provider,
-        item.author,
-        renderI18nObject(item.label),
-        renderI18nObject(item.description),
-      ]
-        .join(' ')
-        .toLowerCase()
-
-      return searchableText.includes(normalizedSearchText)
-    })
-  }, [dataSources, renderI18nObject, searchText])
-  const handlePluginUpdate = useCallback(() => {
-    invalidateInstalledPluginList()
-    invalidateDataSourceListAuth()
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
-    })
-  }, [queryClient, invalidateDataSourceListAuth, invalidateInstalledPluginList])
-
-  const toolbar = (
-    <div
-      className={
-        stickyToolbar
-          ? layout
-            ? 'flex w-full flex-wrap items-center justify-between gap-3'
-            : 'sticky top-0 z-10 -mx-6 mb-2 flex flex-wrap items-center justify-between gap-3 bg-components-panel-bg px-6 pb-2'
-          : 'mb-2 flex flex-wrap items-center justify-between gap-3'
-      }
-    >
+  return (
+    <div className="flex w-full flex-wrap items-center justify-between gap-3">
       <SearchInput
         className="w-full min-w-0 sm:w-50"
         placeholder={t(($) => $['operation.search'], { ns: 'common' })}
         value={searchText}
-        onValueChange={setSearchText}
+        onValueChange={onSearchTextChange}
       />
-      {canSetPluginPreferences && <UpdateSettingDialog category={PluginCategoryEnum.datasource} />}
+      {canSetPreferences && <UpdateSettingDialog category={PluginCategoryEnum.datasource} />}
     </div>
   )
+}
 
-  const body = (
+function NoDataSources() {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div
+      className="mb-2 rounded-[10px] bg-workflow-process-bg p-4"
+      data-step-by-step-tour-target={STEP_BY_STEP_TOUR_TARGETS.integrationDataSourceFirstCard}
+    >
+      <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border-[0.5px] border-components-card-border bg-components-card-bg shadow-lg backdrop-blur-sm">
+        <span className="i-ri-database-2-line h-5 w-5 text-text-primary" />
+      </div>
+      <div className="mt-2 system-sm-medium text-text-secondary">
+        <Trans
+          i18nKey={($) => $['dataSourcePage.notSetUpTitle']}
+          ns="common"
+          components={{
+            highlight: <span className="text-text-primary" />,
+          }}
+        />
+      </div>
+      <div className="mt-1 system-xs-regular text-text-tertiary">
+        {t(($) => $['dataSourcePage.installFirst'], { ns: 'common' })}
+      </div>
+    </div>
+  )
+}
+
+function DataSourceBody({ searchText }: { searchText: string }) {
+  const { t } = useTranslation(['plugin'])
+  const queryClient = useQueryClient()
+  const renderI18nObject = useRenderI18nObject()
+  const marketplace = useMarketplace()
+  const dataSourcesQuery = useQuery(consoleQuery.auth.plugin.datasource.list.get.queryOptions())
+  const { data: installedPluginList } = useInstalledPluginList({
+    category: PluginCategoryEnum.datasource,
+  })
+  const installedPlugins = usePluginsWithLatestVersion(installedPluginList?.plugins)
+  const dataSources = dataSourcesQuery.data?.result ?? []
+  const search = searchText.trim().toLowerCase()
+  const foundDataSources = dataSources.filter((item) =>
+    [
+      item.name,
+      item.provider,
+      item.author,
+      renderI18nObject(item.label),
+      renderI18nObject(item.description),
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(search),
+  )
+  const handlePluginUpdate = () => {
+    void invalidateInstalledPluginList(queryClient)
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.auth.plugin.datasource.list.get.queryKey(),
+      consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
+    ])
+  }
+
+  return (
     <>
-      {isDataSourceListLoading && <DataSourceListSkeleton />}
-      {!isDataSourceListLoading && !!searchText.trim() && (
+      {dataSourcesQuery.isPending && <DataSourceListSkeleton />}
+      {dataSourcesQuery.isLoadingError && (
+        <LoadError onRetry={() => void dataSourcesQuery.refetch()} />
+      )}
+      {dataSourcesQuery.data && !!search && (
         <div role="status" className="sr-only">
           {t(($) => $['category.datasources'], { ns: 'plugin' })}
           {': '}
           {t(($) => $['marketplace.pluginsResult'], {
             ns: 'plugin',
-            num: filteredDataSources.length,
+            num: foundDataSources.length,
           })}
         </div>
       )}
-      {!isDataSourceListLoading && !dataSources.length && (
-        <div
-          className="mb-2 rounded-[10px] bg-workflow-process-bg p-4"
-          data-step-by-step-tour-target={STEP_BY_STEP_TOUR_TARGETS.integrationDataSourceFirstCard}
-        >
-          <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border-[0.5px] border-components-card-border bg-components-card-bg shadow-lg backdrop-blur-sm">
-            <span className="i-ri-database-2-line h-5 w-5 text-text-primary" />
-          </div>
-          <div className="mt-2 system-sm-medium text-text-secondary">
-            <Trans
-              i18nKey={($) => $['dataSourcePage.notSetUpTitle']}
-              ns="common"
-              components={{
-                highlight: <span className="text-text-primary" />,
-              }}
-            />
-          </div>
-          <div className="mt-1 system-xs-regular text-text-tertiary">
-            {t(($) => $['dataSourcePage.installFirst'], { ns: 'common' })}
-          </div>
-        </div>
-      )}
-      {!isDataSourceListLoading && !!filteredDataSources.length && (
+      {dataSourcesQuery.data && !dataSources.length && <NoDataSources />}
+      {!!foundDataSources.length && (
         <div className="space-y-2">
-          {filteredDataSources.map((item, index) => {
-            const pluginDetail = dataSourcePluginDetails.find(
-              (plugin) => plugin.plugin_id === item.plugin_id,
-            )
-
-            return (
-              <div
-                key={item.plugin_unique_identifier}
-                data-step-by-step-tour-target={
-                  index === 0 ? STEP_BY_STEP_TOUR_TARGETS.integrationDataSourceFirstCard : undefined
-                }
-              >
-                <Card item={item} pluginDetail={pluginDetail} onPluginUpdate={handlePluginUpdate} />
-              </div>
-            )
-          })}
+          {foundDataSources.map((item, index) => (
+            <div
+              key={item.plugin_unique_identifier}
+              data-step-by-step-tour-target={
+                index === 0 ? STEP_BY_STEP_TOUR_TARGETS.integrationDataSourceFirstCard : undefined
+              }
+            >
+              <Card
+                item={item}
+                pluginDetail={installedPlugins.find(
+                  (plugin) =>
+                    plugin.declaration.category === PluginCategoryEnum.datasource &&
+                    plugin.plugin_id === item.plugin_id,
+                )}
+                onPluginUpdate={handlePluginUpdate}
+              />
+            </div>
+          ))}
         </div>
       )}
-      {!isDataSourceListLoading && enable_marketplace && (
-        <InstallFromMarketplace
-          providers={dataSources}
-          searchText={searchText}
-          onOpenMarketplace={onOpenMarketplace}
-        />
+      {marketplace && !dataSourcesQuery.isPending && (
+        <InstallFromMarketplace marketplace={marketplace} searchText={searchText} />
       )}
     </>
   )
+}
 
-  if (layout)
-    return <div className="relative flex min-h-0 flex-1 flex-col">{layout({ body, toolbar })}</div>
+type DataSourcePageProps = {
+  layout: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
+}
+
+export default function DataSourcePage({ layout }: DataSourcePageProps) {
+  const [searchText, setSearchText] = useState('')
 
   return (
-    <div>
-      {toolbar}
-      {body}
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {layout({
+        toolbar: <DataSourceToolbar searchText={searchText} onSearchTextChange={setSearchText} />,
+        body: <DataSourceBody searchText={searchText} />,
+      })}
     </div>
   )
 }
-
-export default memo(DataSourcePage)

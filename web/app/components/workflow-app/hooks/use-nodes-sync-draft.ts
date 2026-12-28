@@ -1,17 +1,23 @@
+import type { WorkflowFeaturesConfigPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type {
   SyncDraftCallback,
   SyncDraftOptions,
   SyncDraftResult,
-} from '@/app/components/workflow/hooks-store'
-import type { WorkflowDraftFeaturesPayload } from '@/service/workflow'
-import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+} from '@/app/components/workflow/hooks-store/store'
+import { safe } from '@orpc/client'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
+import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
-import { useSerialAsyncCallback } from '@/app/components/workflow/hooks/use-serial-async-callback'
+import {
+  editorCollaborationEnabledAtom,
+  workflowAppIdentityAtom,
+} from '@/app/components/workflow/editor-resource/state'
+import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import {
   useNodesReadOnly,
   useNodesReadOnlyByCanEdit,
@@ -20,15 +26,14 @@ import {
   isAgentV2NodeData,
   needsInlineAgentBindingCreation,
 } from '@/app/components/workflow/nodes/agent-v2/types'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { normalizeWorkflowNodes } from '@/app/components/workflow/utils/normalize-workflow-nodes'
-import { API_PREFIX } from '@/config'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { reportRequestError } from '@/app/query-error-toast'
+import { hydratePendingExternalAgentBindings } from '@/features/agent-v2/external-agent/workflow-preview/hydrate-bindings'
+import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { isAppDeletingOrDeleted } from '@/service/app-deletion'
-import { consoleQuery } from '@/service/console'
-import { postWithKeepalive } from '@/service/fetch'
-import { syncWorkflowDraft } from '@/service/workflow'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { useWorkflowRefreshDraft } from './use-workflow-refresh-draft'
 
 const shouldSkipDraftSync = (appId: string | undefined, isWorkflowDataLoaded: boolean) =>
@@ -37,12 +42,16 @@ const shouldSkipDraftSync = (appId: string | undefined, isWorkflowDataLoaded: bo
 const isEmptyGraph = (graph: { nodes: unknown[]; edges: unknown[] }) =>
   graph.nodes.length === 0 && graph.edges.length === 0
 
-const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
-  const { t } = useTranslation(['workflow'])
+const useNodesSyncDraftBase = ({
+  getNodesReadOnly,
+  getDraftReadOnly,
+}: ReturnType<typeof useNodesReadOnly>) => {
+  const { t } = useTranslation(['workflow'] as const)
   const store = useStoreApi()
   const workflowStore = useWorkflowStore()
+  const collaborativeWorkflow = useCollaborativeWorkflow()
   const featuresStore = useFeaturesStore()
-  const appId = useStore((state) => state.appId)
+  const appId = useAtomValue(workflowAppIdentityAtom).appId
   const { data: appMode } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
       input: appId ? { params: { app_id: appId } } : skipToken,
@@ -50,11 +59,15 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     }),
   )
   const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
-  const { data: isCollaborationEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.enable_collaboration_mode,
-  })
+  const isCollaborationEnabled = useAtomValue(editorCollaborationEnabledAtom)
+  // A preview locks local edits, but this tab may still be asked to save a peer's graph.
+  const isSyncBlocked = useCallback(
+    (options?: SyncDraftOptions) =>
+      isCollaborationEnabled && options?.forceLocal ? getDraftReadOnly() : getNodesReadOnly(),
+    [isCollaborationEnabled, getDraftReadOnly, getNodesReadOnly],
+  )
   const isMountedRef = useRef(false)
+  const emptySyncPendingRef = useRef(false)
   const cancelConfirmationRef = useRef<(() => void) | undefined>(undefined)
 
   useEffect(() => {
@@ -87,10 +100,10 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         .map((node) => node.id),
     )
     const [x, y, zoom] = transform
-    const { appId, conversationVariables, syncWorkflowDraftHash, isWorkflowDataLoaded } =
+    const { conversationVariables, syncWorkflowDraftHash, isWorkflowDataLoaded } =
       workflowStore.getState()
 
-    if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
+    if (!appId || shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
 
     const features = featuresStore!.getState().features
     const producedNodes = produce(nodes, (draft) => {
@@ -115,7 +128,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         })
       },
     )
-    const featuresPayload: WorkflowDraftFeaturesPayload = {
+    const featuresPayload: WorkflowFeaturesConfigPayload = {
       opening_statement: features.opening?.enabled ? features.opening?.opening_statement || '' : '',
       suggested_questions: features.opening?.enabled
         ? features.opening?.suggested_questions || []
@@ -129,7 +142,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     }
 
     return {
-      url: `/apps/${appId}/workflows/draft`,
+      appId,
       params: {
         graph: {
           nodes: normalizeWorkflowNodes(producedNodes, appMode),
@@ -146,7 +159,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         ...(isCollaborationEnabled ? { _is_collaborative: true } : {}),
       },
     }
-  }, [store, featuresStore, workflowStore, isCollaborationEnabled, appMode])
+  }, [store, featuresStore, workflowStore, isCollaborationEnabled, appMode, appId])
 
   const syncWorkflowDraftWhenPageClose = useCallback(() => {
     if (getNodesReadOnly()) return
@@ -161,7 +174,15 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
 
     // Page-close saves cannot wait for the user's consent to clear the canvas.
     if (postParams && !isEmptyGraph(postParams.params.graph))
-      postWithKeepalive(`${API_PREFIX}${postParams.url}`, postParams.params)
+      void safe(
+        consoleClient.apps.byAppId.workflows.draft.post(
+          {
+            params: { app_id: postParams.appId },
+            body: postParams.params,
+          },
+          { context: { keepalive: true } },
+        ),
+      )
   }, [getPostParams, getNodesReadOnly, isCollaborationEnabled])
 
   const performLocalSync = useCallback(
@@ -170,10 +191,9 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
       notRefreshWhenSyncError?: boolean,
       callback?: SyncDraftCallback,
       options?: SyncDraftOptions,
-      force?: boolean,
     ): Promise<SyncDraftResult | null> => {
-      if (getNodesReadOnly()) return null
-      const { appId, isWorkflowDataLoaded } = workflowStore.getState()
+      if (isSyncBlocked(options)) return null
+      const { isWorkflowDataLoaded } = workflowStore.getState()
       if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) {
         callback?.onSettled?.()
         return null
@@ -184,107 +204,54 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         return null
       }
 
-      if (force) {
+      const emptyGraph = isEmptyGraph(baseParams.params.graph)
+      // A peer save must never prompt a read-only preview to confirm clearing the canvas.
+      const canSaveEmptyGraph = () => {
         const currentParams = getPostParams()
-        if (
-          !currentParams ||
-          currentParams.url !== baseParams.url ||
-          !isEmptyGraph(currentParams.params.graph)
-        ) {
+        return (
+          isMountedRef.current &&
+          !getNodesReadOnly() &&
+          (!isCollaborationEnabled || collaborationManager.canPersistLocalGraph()) &&
+          currentParams?.appId === baseParams.appId &&
+          isEmptyGraph(currentParams.params.graph)
+        )
+      }
+      if (emptyGraph && !canSaveEmptyGraph()) {
+        callback?.onSettled?.()
+        return null
+      }
+
+      if (emptyGraph && isCollaborationEnabled) {
+        // CRDT updates do not carry the persisted revision from another collaborator's save.
+        const hashBeforeRefresh = workflowStore.getState().syncWorkflowDraftHash
+        const [error, draft] = await safe(
+          consoleClient.apps.byAppId.workflows.draft.get({ params: { app_id: baseParams.appId } }),
+        )
+        if (!canSaveEmptyGraph()) {
           callback?.onSettled?.()
           return null
         }
-      }
-
-      const { setSyncWorkflowDraftHash, setDraftUpdatedAt } = workflowStore.getState()
-
-      try {
-        const latestHash = workflowStore.getState().syncWorkflowDraftHash
-
-        const postParams = {
-          ...baseParams,
-          params: {
-            ...baseParams.params,
-            hash: latestHash || null,
-            ...(force ? { force: true } : {}),
-            ...(options?.environmentVariablePatch
-              ? {
-                  environment_variable_patch: {
-                    environment_variables: options.environmentVariablePatch.environmentVariables,
-                    deleted_environment_variable_ids:
-                      options.environmentVariablePatch.deletedEnvironmentVariableIds,
-                  },
-                }
-              : {}),
-          },
+        if (error || !Array.isArray(draft.graph.nodes) || !Array.isArray(draft.graph.edges)) {
+          // A caller that passes `onError` presents the failure; an autosave has no other owner.
+          if (error && !callback?.onError) reportRequestError(error)
+          callback?.onError?.(error ?? undefined)
+          callback?.onSettled?.()
+          return null
         }
 
-        const res = await syncWorkflowDraft(postParams)
-        setSyncWorkflowDraftHash(res.hash)
-        setDraftUpdatedAt(res.updated_at)
-        callback?.onSuccess?.()
-        return { hash: res.hash, updatedAt: res.updated_at }
-      } catch (error: unknown) {
-        const { appId, isWorkflowDataLoaded } = workflowStore.getState()
-        if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
-
-        const responseError = error as {
-          bodyUsed?: boolean
-          json?: () => Promise<{ code?: string }>
-        }
-        if (responseError.json && !responseError.bodyUsed) {
-          try {
-            const err = await responseError.json()
-            if (err.code === 'draft_workflow_not_sync' && !notRefreshWhenSyncError)
-              handleRefreshWorkflowDraft(true)
-          } catch {
-            // Non-JSON upstream errors should not surface as unhandled promise rejections.
-          }
-        }
-        callback?.onError?.()
-        return null
-      } finally {
-        callback?.onSettled?.()
-      }
-    },
-    [
-      workflowStore,
-      getNodesReadOnly,
-      getPostParams,
-      handleRefreshWorkflowDraft,
-      isCollaborationEnabled,
-    ],
-  )
-
-  const doSyncWorkflowDraftLocally = useSerialAsyncCallback(performLocalSync, getNodesReadOnly)
-  const doSyncWorkflowDraft = useCallback(
-    async (
-      notRefreshWhenSyncError?: boolean,
-      callback?: SyncDraftCallback,
-      options?: SyncDraftOptions,
-    ): Promise<SyncDraftResult | null> => {
-      if (getNodesReadOnly()) return null
-      const { appId, isWorkflowDataLoaded } = workflowStore.getState()
-      if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) {
-        callback?.onSettled?.()
-        return null
+        const { syncWorkflowDraftHash, setSyncWorkflowDraftHash } = workflowStore.getState()
+        // Another hook may have saved a newer revision while this request was in flight.
+        if (syncWorkflowDraftHash === hashBeforeRefresh)
+          setSyncWorkflowDraftHash(draft.hash, {
+            nodes: draft.graph.nodes,
+            edges: draft.graph.edges,
+          })
       }
 
-      // Capture before ReactFlow resets its store during route unmount.
-      const baseParams = getPostParams()
-      if (!baseParams) {
-        callback?.onSettled?.()
-        return null
-      }
-
-      const emptyGraph = isEmptyGraph(baseParams.params.graph)
-      if (emptyGraph) {
+      // Check after queued saves finish so a newly persisted nonempty draft is protected too.
+      if (emptyGraph && workflowStore.getState().syncWorkflowDraftIsEmpty !== true) {
         const { showConfirm, setShowConfirm } = workflowStore.getState()
-        if (
-          !isMountedRef.current ||
-          showConfirm ||
-          (isCollaborationEnabled && !collaborationManager.canPersistLocalGraph())
-        ) {
+        if (!isMountedRef.current || showConfirm) {
           callback?.onSettled?.()
           return null
         }
@@ -307,10 +274,115 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
           })
         })
 
-        if (!confirmed) {
+        if (!confirmed || !canSaveEmptyGraph()) {
           callback?.onSettled?.()
           return null
         }
+      }
+
+      const { setSyncWorkflowDraftHash, setDraftUpdatedAt } = workflowStore.getState()
+
+      try {
+        const latestHash = workflowStore.getState().syncWorkflowDraftHash
+
+        const body = {
+          ...baseParams.params,
+          hash: latestHash || null,
+          ...(emptyGraph ? { force: true } : {}),
+          ...(options?.environmentVariablePatch
+            ? {
+                environment_variable_patch: {
+                  environment_variables: options.environmentVariablePatch.environmentVariables,
+                  deleted_environment_variable_ids:
+                    options.environmentVariablePatch.deletedEnvironmentVariableIds,
+                },
+              }
+            : {}),
+        }
+
+        const [error, res, isDefined] = await safe(
+          consoleClient.apps.byAppId.workflows.draft.post({
+            params: { app_id: baseParams.appId },
+            body,
+          }),
+        )
+        if (error) {
+          const { isWorkflowDataLoaded } = workflowStore.getState()
+          if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
+
+          const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
+          if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft(true)
+          // A conflict reloads the draft; a caller that passes `onError` presents other failures.
+          if (!isDraftNotSync && !callback?.onError) reportRequestError(error)
+          callback?.onError?.(error)
+          return null
+        }
+
+        setSyncWorkflowDraftHash(res.hash, baseParams.params.graph)
+        setDraftUpdatedAt(res.updated_at)
+        await hydratePendingExternalAgentBindings(
+          baseParams.appId,
+          baseParams.params.graph.nodes,
+          () => (isMountedRef.current ? collaborativeWorkflow.getState() : undefined),
+        )
+        callback?.onSuccess?.()
+        return { hash: res.hash, updatedAt: res.updated_at }
+      } finally {
+        callback?.onSettled?.()
+      }
+    },
+    [
+      workflowStore,
+      isSyncBlocked,
+      getNodesReadOnly,
+      getPostParams,
+      handleRefreshWorkflowDraft,
+      isCollaborationEnabled,
+      t,
+      appId,
+      collaborativeWorkflow,
+    ],
+  )
+
+  const doSyncWorkflowDraftLocally = useSerialAsyncCallback(performLocalSync)
+  const doSyncWorkflowDraft = useCallback(
+    async (
+      notRefreshWhenSyncError?: boolean,
+      callback?: SyncDraftCallback,
+      options?: SyncDraftOptions,
+    ): Promise<SyncDraftResult | null> => {
+      if (isSyncBlocked(options)) return null
+      const { isWorkflowDataLoaded } = workflowStore.getState()
+      if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) {
+        callback?.onSettled?.()
+        return null
+      }
+
+      // Peer edits may still be waiting for the next frame to reach ReactFlow.
+      if (isCollaborationEnabled && options?.forceLocal) {
+        if (!collaborationManager.canPersistLocalGraph()) {
+          callback?.onSettled?.()
+          return null
+        }
+        collaborationManager.refreshGraphSynchronously()
+      }
+
+      // Capture before ReactFlow resets its store during route unmount.
+      const baseParams = getPostParams()
+      if (!baseParams) {
+        callback?.onSettled?.()
+        return null
+      }
+
+      const emptyGraph = isEmptyGraph(baseParams.params.graph)
+      if (
+        emptyGraph &&
+        (!isMountedRef.current ||
+          emptySyncPendingRef.current ||
+          workflowStore.getState().showConfirm)
+      ) {
+        callback?.onSettled?.()
+        return null
       }
 
       const shouldRequestLeader =
@@ -321,26 +393,34 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
         !options?.forceLocal
 
       if (!shouldRequestLeader) {
-        // The user grants consent in this tab, so persist a confirmed empty graph here.
-        return doSyncWorkflowDraftLocally(
-          baseParams,
-          notRefreshWhenSyncError,
-          callback,
-          options,
-          emptyGraph,
-        )
+        // Empty graphs stay in this tab so any required consent belongs to the initiating user.
+        if (emptyGraph) emptySyncPendingRef.current = true
+        try {
+          return await doSyncWorkflowDraftLocally(
+            baseParams,
+            notRefreshWhenSyncError,
+            callback,
+            options,
+          )
+        } finally {
+          if (emptyGraph) emptySyncPendingRef.current = false
+        }
       }
 
       try {
         const result = await collaborationManager.requestWorkflowSync()
         const { setSyncWorkflowDraftHash, setDraftUpdatedAt } = workflowStore.getState()
-        setSyncWorkflowDraftHash(result.hash)
+        setSyncWorkflowDraftHash(result.hash, baseParams.params.graph)
         setDraftUpdatedAt(result.updatedAt)
         callback?.onSuccess?.()
         return result
-      } catch {
-        const { appId, isWorkflowDataLoaded } = workflowStore.getState()
-        if (!shouldSkipDraftSync(appId, isWorkflowDataLoaded)) callback?.onError?.()
+      } catch (error) {
+        const { isWorkflowDataLoaded } = workflowStore.getState()
+        if (!shouldSkipDraftSync(appId, isWorkflowDataLoaded)) {
+          // The collaboration leader saved nothing; an autosave has no other owner.
+          if (!callback?.onError) reportRequestError(error)
+          callback?.onError?.(error)
+        }
         return null
       } finally {
         callback?.onSettled?.()
@@ -348,11 +428,11 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     },
     [
       doSyncWorkflowDraftLocally,
-      getNodesReadOnly,
+      isSyncBlocked,
       getPostParams,
       isCollaborationEnabled,
-      t,
       workflowStore,
+      appId,
     ],
   )
 
@@ -362,14 +442,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
   }
 }
 
-export const useNodesSyncDraftByCanEdit = (canEdit: boolean) => {
-  const { getNodesReadOnly } = useNodesReadOnlyByCanEdit(canEdit)
+export const useNodesSyncDraftByCanEdit = (canEdit: boolean) =>
+  useNodesSyncDraftBase(useNodesReadOnlyByCanEdit(canEdit))
 
-  return useNodesSyncDraftBase(getNodesReadOnly)
-}
-
-export const useNodesSyncDraft = () => {
-  const { getNodesReadOnly } = useNodesReadOnly()
-
-  return useNodesSyncDraftBase(getNodesReadOnly)
-}
+export const useNodesSyncDraft = () => useNodesSyncDraftBase(useNodesReadOnly())

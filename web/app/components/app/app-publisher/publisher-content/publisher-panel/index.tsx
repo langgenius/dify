@@ -9,22 +9,21 @@ import { WorkflowLaunchDialog } from '@/app/components/app/overview/workflow-lau
 import { BuiltInPublisher } from '../../built-in-publisher'
 import { PublisherEnvironmentFlow } from '../../environment-deployment-flow'
 
-type PublisherPanelProps = Pick<AppPublisherProps, 'crossAxisOffset' | 'disabled'> & {
-  builtInPublisher: Omit<ComponentProps<typeof BuiltInPublisher>, 'keyboardTarget'>
-  environmentPublisher: Omit<
-    ComponentProps<typeof PublisherEnvironmentFlow>,
-    'onConfigurationOpenChange'
-  >
-  environmentPublisherKey: string
-  open: boolean
-  showBuiltInPublisher: boolean
-  workflowLaunch: ComponentProps<typeof WorkflowLaunchDialog>
-  onOpenChange: (open: boolean) => void
-}
+type PublisherPanelProps = Pick<AppPublisherProps, 'alignOffset' | 'disabled'> &
+  Required<Pick<PopoverProps, 'open' | 'onOpenChange'>> & {
+    builtInPublisher: Omit<ComponentProps<typeof BuiltInPublisher>, 'keyboardTarget'>
+    environmentPublisher: Omit<
+      ComponentProps<typeof PublisherEnvironmentFlow>,
+      'onConfigurationOpenChange'
+    >
+    environmentPublisherKey: string
+    showBuiltInPublisher: boolean
+    workflowLaunch: ComponentProps<typeof WorkflowLaunchDialog>
+  }
 
 export function PublisherPanel({
   builtInPublisher,
-  crossAxisOffset = 0,
+  alignOffset,
   disabled = false,
   environmentPublisher,
   environmentPublisherKey,
@@ -45,14 +44,14 @@ export function PublisherPanel({
     }
 
     if (!nextOpen) setDeploymentConfigurationOpen(false)
-    onOpenChange(nextOpen)
+    onOpenChange(nextOpen, eventDetails)
   }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         render={
-          <Button variant="primary" className="py-2 pr-2 pl-3" disabled={disabled}>
+          <Button variant="primary" className="py-2 ps-3 pe-2" disabled={disabled}>
             {t(($) => $['common.publish'], { ns: 'workflow' })}
             <span className="i-ri-arrow-down-s-line size-4 text-components-button-primary-text" />
           </Button>
@@ -60,9 +59,9 @@ export function PublisherPanel({
       />
       <PopoverContent
         ref={popupRef}
-        placement="bottom-end"
+        align="end"
         sideOffset={4}
-        alignOffset={crossAxisOffset}
+        alignOffset={alignOffset}
         className="border-none bg-transparent shadow-none"
       >
         <div className="flex max-h-[calc(100dvh-32px)] w-88 flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl shadow-shadow-shadow-5">

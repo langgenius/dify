@@ -5,15 +5,19 @@ import {
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
-  AlertDialogDescription,
   AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
-import { memo, useCallback } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import { ConfigurationMethodEnum } from '../../declarations'
-import { useAuth } from '../../model-auth/hooks'
+import { consoleQuery } from '@/service/console'
+import { useRevealProviderModels } from '../../atoms'
+import { modelCredentialDialog } from '../../model-modal/handle'
+import { modelProviderWrite } from '../../write-options'
 import ApiKeySection from './api-key-section'
 import CreditsExhaustedAlert from './credits-exhausted-alert'
 import CreditsFallbackAlert from './credits-fallback-alert'
@@ -39,44 +43,22 @@ function DropdownContent({
 }: DropdownContentProps) {
   const { t } = useTranslation(['common', 'modelProvider'])
   const { available_credentials } = provider.custom_configuration
-  const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
+  const { canUseCredential } = useCredentialPermissions()
 
-  const {
-    openConfirmDelete,
-    closeConfirmDelete,
-    doingAction,
-    handleConfirmDelete,
-    deleteCredentialId,
-    handleOpenModal,
-  } = useAuth(provider, ConfigurationMethodEnum.predefinedModel)
+  const revealProviderModels = useRevealProviderModels()
+  const [deleteDialog] = useState(() => createAlertDialogHandle<Credential>())
+  const deletion = useMutation(
+    consoleQuery.workspaces.current.modelProviders.byProvider.credentials.delete.mutationOptions(
+      modelProviderWrite,
+    ),
+  )
 
   const { selectedCredentialId, isActivating, activate } = useActivateCredential(provider)
 
-  const handleEdit = useCallback(
-    (credential?: Credential) => {
-      if (credential ? !canManageCredential : !canCreateCredential) return
-
-      handleOpenModal(credential)
-      onClose()
-    },
-    [canCreateCredential, canManageCredential, handleOpenModal, onClose],
-  )
-
-  const handleDelete = useCallback(
-    (credential?: Credential) => {
-      if (!canManageCredential) return
-
-      if (credential) openConfirmDelete(credential)
-    },
-    [canManageCredential, openConfirmDelete],
-  )
-
-  const handleAdd = useCallback(() => {
-    if (!canCreateCredential) return
-
-    handleOpenModal()
+  const openForm = (credential?: Credential) => {
+    modelCredentialDialog.openWithPayload({ type: 'provider-credential', provider, credential })
     onClose()
-  }, [canCreateCredential, handleOpenModal, onClose])
+  }
 
   const showCreditsExhaustedAlert = state.isCreditsExhausted && state.supportsCredits
   const hasApiKeyFallback =
@@ -108,33 +90,52 @@ function DropdownContent({
           selectedCredentialId={selectedCredentialId}
           isActivating={isActivating}
           onItemClick={activate}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          onAdd={handleAdd}
+          onEdit={openForm}
+          onDelete={(credential) => deleteDialog.openWithPayload(credential)}
+          onAdd={() => openForm()}
         />
       </div>
       <AlertDialog
-        open={!!deleteCredentialId}
-        onOpenChange={(open) => {
-          if (!open) closeConfirmDelete()
+        handle={deleteDialog}
+        onOpenChange={(open, details) => {
+          if (!open && deletion.isPending && details.reason !== 'imperative-action')
+            details.cancel()
         }}
       >
-        <AlertDialogContent>
-          <div className="p-6 pb-0">
-            <AlertDialogTitle className="system-xl-semibold text-text-primary">
-              {t(($) => $['modelProvider.confirmDelete'], { ns: 'modelProvider' })}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="mt-1 system-sm-regular text-text-secondary" />
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={doingAction}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton disabled={doingAction} onClick={handleConfirmDelete}>
-              {t(($) => $['operation.delete'], { ns: 'common' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        {({ payload: credential }) => (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t(($) => $['modelProvider.confirmDelete'], { ns: 'modelProvider' })}
+              </AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton disabled={deletion.isPending}>
+                {t(($) => $['operation.cancel'], { ns: 'common' })}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton
+                loading={deletion.isPending}
+                onClick={() => {
+                  if (!credential) return
+                  deletion.mutate(
+                    {
+                      params: { provider: provider.provider },
+                      body: { credential_id: credential.credential_id },
+                    },
+                    {
+                      onSuccess: () => {
+                        revealProviderModels(provider)
+                        deleteDialog.close()
+                      },
+                    },
+                  )
+                }}
+              >
+                {t(($) => $['operation.delete'], { ns: 'common' })}
+              </AlertDialogConfirmButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
       </AlertDialog>
     </>
   )

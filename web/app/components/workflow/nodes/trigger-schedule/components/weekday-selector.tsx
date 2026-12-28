@@ -1,13 +1,14 @@
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
-import * as React from 'react'
+import { Toggle } from '@langgenius/dify-ui/toggle'
 import { useTranslation } from 'react-i18next'
 
 type WeekdaySelectorProps = {
+  disabled?: boolean
   selectedDays: string[]
   onChange: (days: string[]) => void
 }
 
-const WeekdaySelector = ({ selectedDays, onChange }: WeekdaySelectorProps) => {
+const WeekdaySelector = ({ selectedDays, onChange, disabled }: WeekdaySelectorProps) => {
   const { t } = useTranslation(['workflow'])
 
   const weekdays = [
@@ -32,23 +33,20 @@ const WeekdaySelector = ({ selectedDays, onChange }: WeekdaySelectorProps) => {
 
   return (
     <Fieldset className="space-y-2">
-      <FieldsetLegend className="mb-2 py-0 text-xs font-medium text-text-tertiary">
+      <FieldsetLegend className="mb-2 text-xs font-medium text-text-tertiary">
         {t(($) => $['nodes.triggerSchedule.weekdays'], { ns: 'workflow' })}
       </FieldsetLegend>
       <div className="flex gap-1.5">
         {weekdays.map((day) => (
-          <button
+          <Toggle
+            disabled={disabled}
             key={day.key}
-            type="button"
-            className={`flex-1 rounded-lg border bg-components-option-card-option-bg py-1 text-xs transition-colors ${
-              isDaySelected(day.key)
-                ? 'border-util-colors-blue-brand-blue-brand-600 text-text-secondary'
-                : 'border-divider-subtle text-text-tertiary hover:border-divider-regular hover:text-text-secondary'
-            }`}
-            onClick={() => handleDaySelect(day.key)}
+            pressed={isDaySelected(day.key)}
+            onPressedChange={() => handleDaySelect(day.key)}
+            className="flex-1 rounded-lg border border-divider-subtle bg-components-option-card-option-bg py-1 text-xs text-text-tertiary outline-offset-2 transition-colors hover:border-divider-regular hover:text-text-secondary data-pressed:border-util-colors-blue-brand-blue-brand-600 data-pressed:text-text-secondary data-pressed:hover:border-util-colors-blue-brand-blue-brand-600"
           >
             {day.label}
-          </button>
+          </Toggle>
         ))}
       </div>
     </Fieldset>

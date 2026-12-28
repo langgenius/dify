@@ -2,18 +2,22 @@ from __future__ import annotations
 
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from typing import Any, ClassVar, override
+from functools import partial
+from typing import Any, ClassVar, assert_never, override
 
 from flask import current_app, request
 from flask_login import user_logged_in
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, ServiceUnavailable, Unauthorized
 
 from configs import dify_config
 from controllers.openapi._catalog import CATALOG_HEADER, current_catalog
 from controllers.openapi._errors import CatalogStale
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext, reset_auth_ctx, set_auth_ctx
+from controllers.openapi.auth.grant_access import CheckGrantScope, CheckGrantWorkspace
 from controllers.openapi.auth.loaders import load_caller
+from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.requirements import (
     Rank,
     Requirement,
@@ -22,12 +26,13 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.resource_access import CheckResourceAccess
 from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
-from core.logging.context import get_request_id, get_trace_id
 from enums import DeploymentEdition
-from libs.oauth_bearer import AuthContext, reset_auth_ctx, set_auth_ctx
-from machinery.context import RequestContext
+from extensions.ext_application_services import application_services
+from machinery.context import AppRequestContext
 from models.account import Account
 from models.model import EndUser
+from services.web_passport_service import WebPassportAccessDeniedError
+from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 _PIPELINES: dict[type[Subject], Pipeline] = {}
 
@@ -54,15 +59,29 @@ class Pipeline:
         so a stable sort leaves them first at equal rank — which is what keeps
         `CheckSubject` ahead of `_RequiresEnterprise`.
         """
-        for requirement in sorted(spec.requirements + self.fixed, key=lambda item: item.rank):
+        requirements = spec.requirements + self.fixed
+        for requirement in sorted(requirements, key=lambda item: item.rank):
             requirement.run(subject, ctx, session)
         with mounted(subject, auth, ctx):
-            if spec.account_context:
-                request_context = RequestContext(get_request_id(), get_trace_id(), ctx.account.id, ctx.workspace.id)
+            # Bind handler arguments while the admission Session is still open.
+            handler_call: Callable[[], Any]
+            match spec.context:
+                case None:
+                    handler_call = call
+                case "orm":
+                    handler_call = partial(call, ctx=ctx)
+                case "workspace":
+                    handler_call = partial(call, ctx=ctx.request_context)
+                case "app":
+                    app_context = AppRequestContext(tenant_id=ctx.app.tenant_id, app_id=ctx.app.id)
+                    handler_call = partial(call, ctx=app_context)
+                case unexpected:
+                    assert_never(unexpected)
+
+            if spec.context != "orm":
                 session.commit()
                 session.close()
-                return call(ctx=request_context)
-            return call(ctx=ctx)
+            return handler_call()
 
 
 def pipeline_for_subject(subject: Subject) -> Pipeline:
@@ -70,24 +89,35 @@ def pipeline_for_subject(subject: Subject) -> Pipeline:
 
 
 class _RequiresCurrentCatalog(Requirement):
-    """The client names the catalog it built the request from, and a request
-    built from any other catalog - or from none - is refused before a handler
-    runs, so a tampered or stale local copy can never pick the route. Fixed on
-    every pipeline rather than declared per route, so no endpoint can leave it
-    out; `_catalog` and `_version` are unguarded and stay reachable to recover.
+    """A client that names the catalog it built the request from (difyctl) is
+    refused before a handler runs when that catalog is not the current one, so
+    a tampered or stale local copy can never pick the route. A request that
+    names none (an MCP client, a script, any other HTTP client) is not checked.
+    Fixed on every pipeline rather than declared per route, so no endpoint can
+    leave it out; `_catalog` and `_version` are unguarded and stay reachable
+    to recover.
     """
 
     rank = Rank.FIRST
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        sent = request.headers.get(CATALOG_HEADER)
+        if sent is None:
+            return
         _, fingerprint = current_catalog()
-        if request.headers.get(CATALOG_HEADER) != fingerprint:
+        if sent != fingerprint:
             raise CatalogStale()
 
 
 class AccountPipeline(Pipeline, serves=AccountSubject):
-    fixed = (_RequiresCurrentCatalog(), ResolveCaller())
+    fixed = (
+        _RequiresCurrentCatalog(),
+        CheckPersonalAccess(),
+        CheckGrantWorkspace(),
+        CheckGrantScope(),
+        ResolveCaller(),
+    )
 
 
 class ResourceAccessPipeline(Pipeline, serves=ResourceAccessSubject):
@@ -109,10 +139,31 @@ class _RequiresEnterprise(Requirement):
             raise Forbidden("external_sso_requires_ee")
 
 
+class _RequiresLoginSinceSsoChange(Requirement):
+    """An outside user signs in again once the outside SSO settings change, as in the web app."""
+
+    rank = Rank.FIRST
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        signed_in_at = subject.auth.signed_in_at
+        if signed_in_at is None:
+            raise Unauthorized("The sign-in time of this login is unknown. Please sign in again.")
+        try:
+            application_services().webapp_access.require_login_since_sso_change(
+                signed_in_at=signed_in_at, external=True
+            )
+        except WebPassportAccessDeniedError as error:
+            raise Unauthorized("SSO settings have been updated. Please sign in again.") from error
+        except WebAppAccessUnavailableError as error:
+            raise ServiceUnavailable("The SSO settings could not be checked. Please try again later.") from error
+
+
 class ExternalSsoPipeline(Pipeline, serves=ExternalSsoSubject):
     fixed = (
         _RequiresCurrentCatalog(),
         _RequiresEnterprise(),
+        _RequiresLoginSinceSsoChange(),
         ResolveCaller(),
     )
 

@@ -19,36 +19,38 @@ function SearchHarness() {
 }
 
 describe('PluginSearchInput', () => {
-  it('clears search from the keyboard without clearing tags, and restores input focus', async () => {
+  it('clears search with Escape without clearing tags, and keeps the clear button out of the tab order', async () => {
     const user = userEvent.setup()
     render(<SearchHarness />)
     const input = screen.getByRole('searchbox', { name: 'Search plugins' })
     await user.click(input)
     await user.tab()
-    expect(screen.getByRole('button', { name: /^plugin\.clearSearch/ })).toHaveFocus()
-    await user.keyboard('{Enter}')
+    expect(screen.getByRole('combobox', { name: 'pluginTags.tags.rag' })).toHaveFocus()
+    await user.click(input)
+    await user.keyboard('{Escape}')
     expect(input).toHaveValue('')
     expect(input).toHaveFocus()
-    expect(screen.getByRole('button', { name: 'pluginTags.tags.rag' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^plugin\.clearSearch/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'pluginTags.tags.rag' })).toBeInTheDocument()
   })
 
   it('keeps tag selection, popup search and tag clearing independent of the main input', async () => {
     const user = userEvent.setup()
     render(<SearchHarness />)
     const input = screen.getByRole('searchbox', { name: 'Search plugins' })
-    const trigger = screen.getByRole('button', { name: 'pluginTags.tags.rag' })
+    const trigger = screen.getByRole('combobox', { name: 'pluginTags.tags.rag' })
     await user.click(trigger)
     const tagSearch = await screen.findByRole('searchbox', { name: 'pluginTags.searchTags' })
     await user.type(tagSearch, 'agent')
     expect(tagSearch).toHaveFocus()
-    await user.click(screen.getByRole('checkbox', { name: 'pluginTags.tags.agent' }))
+    await user.click(screen.getByRole('option', { name: 'pluginTags.tags.agent' }))
     await user.keyboard('{Escape}')
     expect(trigger).toHaveFocus()
     expect(input).toHaveValue('agent')
     await user.tab()
     expect(screen.getByRole('button', { name: /^pluginTags\.clearSelectedTags/ })).toHaveFocus()
     await user.keyboard('{Enter}')
-    expect(screen.getByRole('button', { name: 'pluginTags.allTags' })).toHaveFocus()
+    expect(screen.getByRole('combobox', { name: 'pluginTags.allTags' })).toHaveFocus()
     expect(input).toHaveValue('agent')
     expect(
       screen.queryByRole('searchbox', { name: 'pluginTags.searchTags' }),

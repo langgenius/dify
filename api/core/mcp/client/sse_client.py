@@ -2,8 +2,8 @@ import logging
 import queue
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from typing import Any, final
+from contextlib import contextmanager, suppress
+from typing import Any, Protocol, final
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -36,6 +36,12 @@ class _StatusError:
 type ReadQueue = queue.Queue[SessionMessage | Exception | None]
 type WriteQueue = queue.Queue[SessionMessage | Exception | None]
 type StatusQueue = queue.Queue[_StatusReady | _StatusError]
+
+
+class _StatusQueueReader(Protocol):
+    """Expose read-only queue access to endpoint-status consumers."""
+
+    def get(self, block: bool = True, timeout: float | None = None) -> _StatusReady | _StatusError: ...
 
 
 class SSETransport:
@@ -194,22 +200,23 @@ class SSETransport:
         finally:
             write_queue.put(None)
 
-    def _wait_for_endpoint(self, status_queue: StatusQueue) -> str:
-        """Wait for the endpoint URL from the status queue.
+    def _wait_for_endpoint(self, status_queue: _StatusQueueReader) -> str:
+        """Wait for and validate the endpoint status.
 
         Args:
-            status_queue: Queue to read status from.
+            status_queue: Read-only queue that yields endpoint status.
 
         Returns:
             The endpoint URL.
 
         Raises:
-            ValueError: If endpoint URL is not received or there's an error.
+            ValueError: If no status is received or its type is unknown.
+            Exception: The exception carried by an error status.
         """
         try:
             status = status_queue.get(timeout=1)
-        except queue.Empty:
-            raise ValueError("failed to get endpoint URL")
+        except queue.Empty as caught_error:
+            raise ValueError("failed to get endpoint URL") from caught_error
 
         match status:
             case _StatusReady():
@@ -295,8 +302,8 @@ def sse_client(
 
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 401:
-            raise MCPAuthError(response=exc.response)
-        raise MCPConnectionError()
+            raise MCPAuthError(response=exc.response) from exc
+        raise MCPConnectionError() from exc
     except httpx.RequestError as exc:
         # Transport-level failures (refused connection, DNS, protocol errors, timeouts)
         # must keep the MCP error contract: MCPClient only falls back to streamable
@@ -310,10 +317,8 @@ def sse_client(
     finally:
         # Close the SSE connection to unblock the reader thread
         if transport.event_source is not None:
-            try:
+            with suppress(RuntimeError):
                 transport.event_source.response.close()
-            except RuntimeError:
-                pass
 
         # Clean up queues
         if read_queue:

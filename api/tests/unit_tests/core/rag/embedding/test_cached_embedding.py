@@ -1,598 +1,706 @@
-"""Unit tests for cached_embedding.py - CacheEmbedding class.
+"""Tests for :class:`CacheEmbedding`.
 
-This test file covers the methods not fully tested in test_embedding_service.py:
-- embed_multimodal_documents
-- embed_multimodal_query
-- Error handling scenarios in embed_query (DEBUG mode)
+The document caches run against SQLite, so hits, misses, cache identity, unique constraint races and rollbacks
+execute real SQL. Model providers and Redis are external I/O: providers answer only the inputs a test expects, and
+Redis is an in-memory dictionary.
+
+Provider vectors are chosen so that their normalized form is exact: [3, 4] has length 5 and becomes [0.6, 0.8].
+[-33, 56] has length 65; its signed, repeating decimals also reveal a lost sign or lost precision.
 """
 
 import base64
 import logging
+import math
 from collections.abc import Callable
-from dataclasses import dataclass
 from decimal import Decimal
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
-from sqlalchemy import event, func, select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import QueuePool
 
-from core.rag.embedding import cached_embedding as cached_embedding_module
+from core.entities.embedding_type import EmbeddingInputType
 from core.rag.embedding.cached_embedding import CacheEmbedding
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey
 from graphon.model_runtime.entities.text_embedding_entities import EmbeddingResult, EmbeddingUsage
+from graphon.model_runtime.errors.invoke import (
+    InvokeAuthorizationError,
+    InvokeConnectionError,
+    InvokeRateLimitError,
+)
+from libs import helper
 from models.dataset import Embedding
 
-
-@dataclass(frozen=True)
-class _DatabaseBinding:
-    session: Session
-
-
-@pytest.fixture
-def embedding_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Session:
-    """Bind CacheEmbedding to the shared SQLite session."""
-
-    monkeypatch.setattr(cached_embedding_module, "db", _DatabaseBinding(session=sqlite_session))
-    return sqlite_session
+PROVIDER = "openai"
+MODEL = "text-embedding-ada-002"
+LOGGER = "core.rag.embedding.cached_embedding"
+NAN_WARNING = (LOGGER, logging.WARNING, "Normalized embedding is nan: [nan, nan]")
 
 
-def _persist_embedding(
-    session: Session,
-    *,
-    cache_key: str,
-    vector: list[float],
-    model_name: str = "vision-embedding-model",
-    provider_name: str = "openai",
-) -> Embedding:
-    embedding = Embedding(
-        model_name=model_name,
-        hash=cache_key,
-        provider_name=provider_name,
-        embedding=b"placeholder",
-    )
-    embedding.set_embedding(vector)
-    session.add(embedding)
+def _text_key(text: str) -> tuple[str, str, str]:
+    return PROVIDER, MODEL, helper.generate_text_hash(text)
+
+
+def _file_key(file_id: str) -> tuple[str, str, str]:
+    return PROVIDER, MODEL, file_id
+
+
+def _save_row(session: Session, key: tuple[str, str, str], vector: list[float]) -> None:
+    provider_name, model_name, cache_hash = key
+    row = Embedding(model_name=model_name, hash=cache_hash, provider_name=provider_name, embedding=b"")
+    row.set_embedding(vector)
+    session.add(row)
     session.commit()
-    return embedding
 
 
-class TestCacheEmbeddingMultimodalDocuments:
-    """Test suite for CacheEmbedding.embed_multimodal_documents method."""
+def _saved_rows(session: Session) -> dict[tuple[str, str, str], list[float]]:
+    """Read every cached vector. The table is unique on these key columns, so no row can hide another."""
+    rows = session.scalars(select(Embedding).execution_options(populate_existing=True)).all()
+    return {(row.provider_name, row.model_name, row.hash): row.get_embedding() for row in rows}
 
-    @pytest.fixture
-    def mock_model_instance(self) -> Mock:
-        """Create a mock ModelInstance for testing."""
-        model_instance = Mock()
-        model_instance.model = "vision-embedding-model"
-        model_instance.model_name = "vision-embedding-model"
-        model_instance.provider = "openai"
-        model_instance.credentials = {"api_key": "test-key"}
 
-        model_type_instance = Mock()
-        model_instance.model_type_instance = model_type_instance
+def _assert_no_checked_out_connection(engine: Engine) -> None:
+    """Assert that no session or transaction is open on the engine."""
+    pool = engine.pool
+    assert isinstance(pool, QueuePool)
+    assert pool.checkedout() == 0
 
-        model_schema = Mock()
-        model_schema.model_properties = {ModelPropertyKey.MAX_CHUNKS: 10}
-        model_type_instance.get_model_schema.return_value = model_schema
 
-        return model_instance
-
-    @pytest.fixture
-    def sample_multimodal_result(self) -> EmbeddingResult:
-        """Create a sample multimodal EmbeddingResult."""
-        embedding_vector = np.random.randn(1536)
-        normalized_vector = (embedding_vector / np.linalg.norm(embedding_vector)).tolist()
-
-        usage = EmbeddingUsage(
-            tokens=10,
-            total_tokens=10,
+def _result(*vectors: list[float]) -> EmbeddingResult:
+    return EmbeddingResult(
+        model=MODEL,
+        embeddings=list(vectors),
+        usage=EmbeddingUsage(
+            tokens=len(vectors),
+            total_tokens=len(vectors),
             unit_price=Decimal("0.0001"),
             price_unit=Decimal(1000),
             total_price=Decimal("0.000001"),
             currency="USD",
-            latency=0.5,
-        )
+            latency=0.1,
+        ),
+    )
 
-        return EmbeddingResult(
-            model="vision-embedding-model",
-            embeddings=[normalized_vector],
-            usage=usage,
-        )
 
-    def test_embed_single_multimodal_document_cache_miss(
-        self,
-        mock_model_instance: Mock,
-        sample_multimodal_result: EmbeddingResult,
-        embedding_session: Session,
+def _build_model_instance(provider: str = PROVIDER, model: str = MODEL) -> Mock:
+    """Build a model that rejects every provider call until a test serves vectors."""
+    instance = Mock()
+    instance.model_name = model
+    instance.provider = provider
+    instance.credentials = {"api_key": "test-key"}
+    schema = Mock(model_properties={ModelPropertyKey.MAX_CHUNKS: 10})
+    instance.model_type_instance.get_model_schema.return_value = schema
+    instance.invoke_text_embedding.side_effect = AssertionError("unexpected text provider call")
+    instance.invoke_multimodal_embedding.side_effect = AssertionError("unexpected multimodal provider call")
+    return instance
+
+
+def _serve_texts(model_instance: Mock, vectors: dict[str, list[float]]) -> None:
+    """Return the vector of each document text once. A repeated or other text, or another input type, fails."""
+    pending = dict(vectors)
+
+    def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+        assert input_type == EmbeddingInputType.DOCUMENT
+        return _result(*(pending.pop(text) for text in texts))
+
+    model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
+
+
+def _serve_files(model_instance: Mock, documents: list[dict[str, str]], vectors: list[list[float]]) -> None:
+    """Return the vector at the position of each document once. A repeated or other document fails."""
+    pending = list(documents)
+
+    def invoke_multimodal_embedding(
+        *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
+    ) -> EmbeddingResult:
+        assert input_type == EmbeddingInputType.DOCUMENT
+        for document in multimodel_documents:
+            pending.remove(document)
+        return _result(*(vectors[documents.index(document)] for document in multimodel_documents))
+
+    model_instance.invoke_multimodal_embedding.side_effect = invoke_multimodal_embedding
+
+
+def _serve_query(model_instance: Mock, query: str, vector: list[float]) -> None:
+    """Answer one provider call for exactly this query. Any further call fails."""
+    results = [_result(vector)]
+
+    def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+        assert texts == [query]
+        assert input_type == EmbeddingInputType.QUERY
+        return results.pop()
+
+    model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
+
+
+def _serve_file_query(model_instance: Mock, document: dict[str, str], vector: list[float]) -> None:
+    """Answer one provider call for exactly this document. Any further call fails."""
+    results = [_result(vector)]
+
+    def invoke_multimodal_embedding(
+        *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
+    ) -> EmbeddingResult:
+        assert multimodel_documents == [document]
+        assert input_type == EmbeddingInputType.QUERY
+        return results.pop()
+
+    model_instance.invoke_multimodal_embedding.side_effect = invoke_multimodal_embedding
+
+
+def _batch_vector(index: int, position: int, batch_size: int) -> list[float]:
+    """Return a vector that identifies an input, its place in the provider call and the size of that call."""
+    return [index + 1.0, position + 1.0, float(batch_size)]
+
+
+def _expected_batch_vectors(batch_sizes: list[int]) -> list[list[float]]:
+    """Return the normalized vectors when the inputs are sent in order in calls of exactly these sizes."""
+    expected: list[list[float]] = []
+    for batch_size in batch_sizes:
+        for position in range(batch_size):
+            vector = np.array(_batch_vector(len(expected), position, batch_size))
+            expected.append((vector / np.linalg.norm(vector)).tolist())
+    return expected
+
+
+def _redis_value(vector: list[float]) -> bytes:
+    return base64.b64encode(np.array(vector, dtype=float).tobytes())
+
+
+class _QueryCache:
+    """In-memory version of the Redis commands used by the query caches. Like Redis, it returns bytes."""
+
+    def __init__(self) -> None:
+        self.entries: dict[str, tuple[bytes, int]] = {}
+        self.write_error: Exception | None = None
+
+    def get(self, name: str) -> bytes | None:
+        entry = self.entries.get(name)
+        return entry[0] if entry else None
+
+    def expire(self, name: str, time: int) -> None:
+        value, _ = self.entries[name]
+        self.entries[name] = (value, time)
+
+    def setex(self, name: str, time: int, value: str) -> None:
+        if self.write_error:
+            raise self.write_error
+        self.entries[name] = (value.encode(), time)
+
+
+@pytest.fixture
+def model_instance() -> Mock:
+    return _build_model_instance()
+
+
+@pytest.fixture
+def query_cache(monkeypatch: pytest.MonkeyPatch) -> _QueryCache:
+    cache = _QueryCache()
+    monkeypatch.setattr("core.rag.embedding.cached_embedding.redis_client", cache)
+    return cache
+
+
+class TestEmbedDocuments:
+    def test_cache_miss_normalizes_and_persists(self, sqlite_session: Session, model_instance: Mock) -> None:
+        _serve_texts(model_instance, {"new text": [-33.0, 56.0]})
+
+        result = CacheEmbedding(model_instance).embed_documents(["new text"])
+
+        assert result == [[-33 / 65, 56 / 65]]
+        assert _saved_rows(sqlite_session) == {_text_key("new text"): [-33 / 65, 56 / 65]}
+
+    def test_model_call_holds_no_database_connection(
+        self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock
     ) -> None:
-        """Test embedding a single multimodal document when cache is empty."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        documents = [{"file_id": "file123", "content": "test content"}]
+        def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+            assert texts == ["first", "second"]
+            assert input_type == EmbeddingInputType.DOCUMENT
+            _assert_no_checked_out_connection(sqlite_engine)
+            return _result([3.0, 4.0], [4.0, 3.0])
 
-        mock_model_instance.invoke_multimodal_embedding.return_value = sample_multimodal_result
+        model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
 
-        result = cache_embedding.embed_multimodal_documents(documents)
+        result = CacheEmbedding(model_instance).embed_documents(["first", "second"])
 
-        assert len(result) == 1
-        assert isinstance(result[0], list)
-        assert len(result[0]) == 1536
+        assert result == [[0.6, 0.8], [0.8, 0.6]]
+        assert _saved_rows(sqlite_session) == {_text_key("first"): [0.6, 0.8], _text_key("second"): [0.8, 0.6]}
 
-        mock_model_instance.invoke_multimodal_embedding.assert_called_once()
-        persisted = embedding_session.scalar(select(Embedding).where(Embedding.hash == "file123"))
-        assert persisted is not None
-        assert persisted.get_embedding() == result[0]
+    def test_cache_hit_uses_persisted_vector(self, sqlite_session: Session, model_instance: Mock) -> None:
+        _save_row(sqlite_session, _text_key("cached"), [-0.123456789, 0.987654321])
 
-    def test_embed_multiple_multimodal_documents_cache_miss(
-        self, mock_model_instance: Mock, embedding_session: Session
-    ) -> None:
-        """Test embedding multiple multimodal documents when cache is empty."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        documents = [
-            {"file_id": "file1", "content": "content 1"},
-            {"file_id": "file2", "content": "content 2"},
-            {"file_id": "file3", "content": "content 3"},
-        ]
+        result = CacheEmbedding(model_instance).embed_documents(["cached"])
 
-        embeddings = []
-        for _ in range(3):
-            vector = np.random.randn(1536)
-            normalized = (vector / np.linalg.norm(vector)).tolist()
-            embeddings.append(normalized)
+        assert result == [[-0.123456789, 0.987654321]]
+        assert _saved_rows(sqlite_session) == {_text_key("cached"): [-0.123456789, 0.987654321]}
 
-        usage = EmbeddingUsage(
-            tokens=30,
-            total_tokens=30,
-            unit_price=Decimal("0.0001"),
-            price_unit=Decimal(1000),
-            total_price=Decimal("0.000003"),
-            currency="USD",
-            latency=0.8,
-        )
+    def test_partial_hit_preserves_input_order(self, sqlite_session: Session, model_instance: Mock) -> None:
+        _save_row(sqlite_session, _text_key("cached one"), [-0.123456789, 0.987654321])
+        _save_row(sqlite_session, _text_key("cached two"), [0.987654321, -0.123456789])
+        _serve_texts(model_instance, {"new one": [3.0, 4.0], "new two": [4.0, 3.0]})
 
-        embedding_result = EmbeddingResult(
-            model="vision-embedding-model",
-            embeddings=embeddings,
-            usage=usage,
-        )
+        result = CacheEmbedding(model_instance).embed_documents(["cached one", "new one", "cached two", "new two"])
 
-        mock_model_instance.invoke_multimodal_embedding.return_value = embedding_result
+        assert result == [[-0.123456789, 0.987654321], [0.6, 0.8], [0.987654321, -0.123456789], [0.8, 0.6]]
+        assert _saved_rows(sqlite_session) == {
+            _text_key("cached one"): [-0.123456789, 0.987654321],
+            _text_key("cached two"): [0.987654321, -0.123456789],
+            _text_key("new one"): [0.6, 0.8],
+            _text_key("new two"): [0.8, 0.6],
+        }
 
-        result = cache_embedding.embed_multimodal_documents(documents)
+    def test_large_batch_respects_model_chunk_limit(self, sqlite_session: Session, model_instance: Mock) -> None:
+        texts = [f"text-{index}" for index in range(25)]
+        all_texts = tuple(texts)
+        pending = list(texts)
 
-        assert len(result) == 3
-        assert all(len(emb) == 1536 for emb in result)
-        assert embedding_session.scalar(select(func.count()).select_from(Embedding)) == 3
-
-    def test_embed_multimodal_documents_cache_hit(self, mock_model_instance: Mock, embedding_session: Session) -> None:
-        """Test embedding multimodal documents when embeddings are cached."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        documents = [{"file_id": "file123"}]
-
-        cached_vector = np.random.randn(1536)
-        normalized_cached = (cached_vector / np.linalg.norm(cached_vector)).tolist()
-
-        _persist_embedding(embedding_session, cache_key="file123", vector=normalized_cached)
-
-        result = cache_embedding.embed_multimodal_documents(documents)
-
-        assert len(result) == 1
-        assert result[0] == normalized_cached
-        mock_model_instance.invoke_multimodal_embedding.assert_not_called()
-
-    def test_embed_multimodal_documents_partial_cache_hit(
-        self, mock_model_instance: Mock, embedding_session: Session
-    ) -> None:
-        """Test embedding multimodal documents with mixed cache hits and misses."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        documents = [
-            {"file_id": "cached_file"},
-            {"file_id": "new_file_1"},
-            {"file_id": "new_file_2"},
-        ]
-
-        cached_vector = np.random.randn(1536)
-        normalized_cached = (cached_vector / np.linalg.norm(cached_vector)).tolist()
-
-        _persist_embedding(embedding_session, cache_key="cached_file", vector=normalized_cached)
-
-        new_embeddings = []
-        for _ in range(2):
-            vector = np.random.randn(1536)
-            normalized = (vector / np.linalg.norm(vector)).tolist()
-            new_embeddings.append(normalized)
-
-        usage = EmbeddingUsage(
-            tokens=20,
-            total_tokens=20,
-            unit_price=Decimal("0.0001"),
-            price_unit=Decimal(1000),
-            total_price=Decimal("0.000002"),
-            currency="USD",
-            latency=0.6,
-        )
-
-        embedding_result = EmbeddingResult(
-            model="vision-embedding-model",
-            embeddings=new_embeddings,
-            usage=usage,
-        )
-
-        mock_model_instance.invoke_multimodal_embedding.return_value = embedding_result
-
-        result = cache_embedding.embed_multimodal_documents(documents)
-
-        assert len(result) == 3
-        assert result[0] == normalized_cached
-        assert embedding_session.scalar(select(func.count()).select_from(Embedding)) == 3
-
-    def test_embed_multimodal_documents_nan_handling(
-        self,
-        mock_model_instance: Mock,
-        embedding_session: Session,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """Test handling of NaN values in multimodal embeddings."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        documents = [{"file_id": "valid"}, {"file_id": "nan"}]
-
-        valid_vector = np.random.randn(1536).tolist()
-        nan_vector = [float("nan")] * 1536
-
-        usage = EmbeddingUsage(
-            tokens=20,
-            total_tokens=20,
-            unit_price=Decimal("0.0001"),
-            price_unit=Decimal(1000),
-            total_price=Decimal("0.000002"),
-            currency="USD",
-            latency=0.5,
-        )
-
-        embedding_result = EmbeddingResult(
-            model="vision-embedding-model",
-            embeddings=[valid_vector, nan_vector],
-            usage=usage,
-        )
-
-        mock_model_instance.invoke_multimodal_embedding.return_value = embedding_result
-
-        with caplog.at_level(logging.WARNING, logger="core.rag.embedding.cached_embedding"):
-            result = cache_embedding.embed_multimodal_documents(documents)
-
-        assert len(result) == 2
-        assert result[0] is not None
-        assert result[1] is None
-        assert embedding_session.scalar(select(func.count()).select_from(Embedding)) == 1
-
-        assert any(record.levelno == logging.WARNING for record in caplog.records)
-
-    def test_embed_multimodal_documents_large_batch(
-        self, mock_model_instance: Mock, embedding_session: Session
-    ) -> None:
-        """Test embedding large batch of multimodal documents respecting MAX_CHUNKS."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        documents = [{"file_id": f"file{i}"} for i in range(25)]
-
-        def create_batch_result(batch_size: int) -> EmbeddingResult:
-            embeddings = []
-            for _ in range(batch_size):
-                vector = np.random.randn(1536)
-                normalized = (vector / np.linalg.norm(vector)).tolist()
-                embeddings.append(normalized)
-
-            usage = EmbeddingUsage(
-                tokens=batch_size * 10,
-                total_tokens=batch_size * 10,
-                unit_price=Decimal("0.0001"),
-                price_unit=Decimal(1000),
-                total_price=Decimal(str(batch_size * 0.000001)),
-                currency="USD",
-                latency=0.5,
+        def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+            assert input_type == EmbeddingInputType.DOCUMENT
+            for text in texts:
+                pending.remove(text)
+            return _result(
+                *(_batch_vector(all_texts.index(text), position, len(texts)) for position, text in enumerate(texts))
             )
 
-            return EmbeddingResult(
-                model="vision-embedding-model",
-                embeddings=embeddings,
-                usage=usage,
-            )
+        model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
 
-        batch_results = [create_batch_result(10), create_batch_result(10), create_batch_result(5)]
-        mock_model_instance.invoke_multimodal_embedding.side_effect = batch_results
+        result = CacheEmbedding(model_instance).embed_documents(texts)
 
-        result = cache_embedding.embed_multimodal_documents(documents)
+        vectors = _expected_batch_vectors([10, 10, 5])
+        assert result == vectors
+        assert _saved_rows(sqlite_session) == {
+            _text_key(text): vector for text, vector in zip(texts, vectors, strict=True)
+        }
 
-        assert len(result) == 25
-        assert mock_model_instance.invoke_multimodal_embedding.call_count == 3
-        assert embedding_session.scalar(select(func.count()).select_from(Embedding)) == 25
-
-    def test_embed_multimodal_documents_api_error(self, mock_model_instance: Mock, embedding_session: Session) -> None:
-        """Test handling of API errors during multimodal embedding."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        documents = [{"file_id": "file123"}]
-
-        mock_model_instance.invoke_multimodal_embedding.side_effect = Exception("API Error")
-
-        with pytest.raises(Exception, match="API Error"):
-            cache_embedding.embed_multimodal_documents(documents)
-
-        assert not embedding_session.in_transaction()
-        assert embedding_session.scalar(select(func.count()).select_from(Embedding)) == 0
-
-    def test_embed_multimodal_documents_integrity_error_during_transform(
-        self,
-        mock_model_instance: Mock,
-        sample_multimodal_result: EmbeddingResult,
-        embedding_session: Session,
+    @pytest.mark.parametrize(
+        "provider_error",
+        [InvokeConnectionError("offline"), InvokeRateLimitError("limited"), InvokeAuthorizationError("denied")],
+    )
+    def test_provider_error_is_propagated_and_caches_nothing(
+        self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock, provider_error: Exception
     ) -> None:
-        """Test handling of IntegrityError during embedding transformation."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        documents = [{"file_id": "file123"}]
+        model_instance.invoke_text_embedding.side_effect = provider_error
 
-        mock_model_instance.invoke_multimodal_embedding.return_value = sample_multimodal_result
+        with pytest.raises(type(provider_error)) as exc_info:
+            CacheEmbedding(model_instance).embed_documents(["failure"])
 
-        injected = False
+        assert exc_info.value is provider_error
+        _assert_no_checked_out_connection(sqlite_engine)
+        assert _saved_rows(sqlite_session) == {}
 
-        def add_competing_row(session: Session, _flush_context: object, _instances: object) -> None:
-            nonlocal injected
-            if injected:
-                return
-            pending = next(item for item in session.new if isinstance(item, Embedding))
-            session.add(
-                Embedding(
-                    model_name=pending.model_name,
-                    hash=pending.hash,
-                    provider_name=pending.provider_name,
-                    embedding=pending.embedding,
+    def test_integrity_race_rolls_back_without_losing_result(
+        self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock
+    ) -> None:
+        def save_same_text_elsewhere(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+            assert texts == ["racing insert"]
+            assert input_type == EmbeddingInputType.DOCUMENT
+            _save_row(sqlite_session, _text_key("racing insert"), [1.0, 0.0])
+            return _result([3.0, 4.0])
+
+        model_instance.invoke_text_embedding.side_effect = save_same_text_elsewhere
+
+        result = CacheEmbedding(model_instance).embed_documents(["racing insert"])
+
+        assert result == [[0.6, 0.8]]
+        _assert_no_checked_out_connection(sqlite_engine)
+        assert _saved_rows(sqlite_session) == {_text_key("racing insert"): [1.0, 0.0]}
+
+    def test_nan_vector_is_skipped_and_logged(
+        self, sqlite_session: Session, model_instance: Mock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _serve_texts(model_instance, {"invalid": [math.nan, 1.0]})
+
+        with caplog.at_level(logging.WARNING, logger=LOGGER):
+            result = CacheEmbedding(model_instance).embed_documents(["invalid"])
+
+        assert result == [None]
+        assert caplog.record_tuples == [NAN_WARNING]
+        assert _saved_rows(sqlite_session) == {}
+
+    def test_nan_vector_does_not_shift_the_vectors_after_it(
+        self, sqlite_session: Session, model_instance: Mock
+    ) -> None:
+        """A dropped vector must not be handed to the next text in the batch."""
+        _serve_texts(model_instance, {"alpha": [3.0, 4.0], "beta": [math.nan, math.nan], "gamma": [4.0, 3.0]})
+
+        result = CacheEmbedding(model_instance).embed_documents(["alpha", "beta", "gamma"])
+
+        assert result == [[0.6, 0.8], None, [0.8, 0.6]]
+        assert _saved_rows(sqlite_session) == {_text_key("alpha"): [0.6, 0.8], _text_key("gamma"): [0.8, 0.6]}
+
+    def test_nan_vector_does_not_shift_later_provider_batches(
+        self, sqlite_session: Session, model_instance: Mock
+    ) -> None:
+        """A vector dropped in one provider batch must not shift the next batch.
+
+        MAX_CHUNKS is 10 in the fixture, so 12 texts span two provider calls.
+        """
+        texts = [f"doc{index:02d}" for index in range(12)]
+        vectors: list[list[float]] = np.eye(12).tolist()
+        provider_vectors = [*vectors[:5], [math.nan] * 12, *vectors[6:]]
+        _serve_texts(model_instance, dict(zip(texts, provider_vectors, strict=True)))
+
+        result = CacheEmbedding(model_instance).embed_documents(texts)
+
+        assert result == [*vectors[:5], None, *vectors[6:]]
+        assert _saved_rows(sqlite_session) == {
+            _text_key(text): vectors[index] for index, text in enumerate(texts) if index != 5
+        }
+
+    def test_duplicate_text_is_cached_once(self, sqlite_session: Session, model_instance: Mock) -> None:
+        calls: list[list[str]] = []
+
+        def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+            assert input_type == EmbeddingInputType.DOCUMENT
+            assert set(texts) == {"same"}
+            assert not calls, "the text must be embedded in one provider call"
+            calls.append(texts)
+            return _result(*([3.0, 4.0] for _ in texts))
+
+        model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
+
+        result = CacheEmbedding(model_instance).embed_documents(["same", "same"])
+
+        assert result == [[0.6, 0.8], [0.6, 0.8]]
+        assert _saved_rows(sqlite_session) == {_text_key("same"): [0.6, 0.8]}
+
+    @pytest.mark.parametrize(
+        ("other_provider", "other_model"),
+        [("other-provider", MODEL), (PROVIDER, "other-model")],
+        ids=["provider", "model"],
+    )
+    def test_provider_and_model_are_part_of_cache_identity(
+        self, sqlite_session: Session, model_instance: Mock, other_provider: str, other_model: str
+    ) -> None:
+        other_instance = _build_model_instance(other_provider, other_model)
+        _serve_texts(model_instance, {"same text": [3.0, 4.0]})
+        _serve_texts(other_instance, {"same text": [4.0, 3.0]})
+
+        result = CacheEmbedding(model_instance).embed_documents(["same text"])
+        other_result = CacheEmbedding(other_instance).embed_documents(["same text"])
+
+        assert result == [[0.6, 0.8]]
+        assert other_result == [[0.8, 0.6]]
+        assert _saved_rows(sqlite_session) == {
+            _text_key("same text"): [0.6, 0.8],
+            (other_provider, other_model, helper.generate_text_hash("same text")): [0.8, 0.6],
+        }
+
+    def test_empty_input_does_not_touch_provider(self, model_instance: Mock) -> None:
+        assert CacheEmbedding(model_instance).embed_documents([]) == []
+
+
+class TestEmbedMultimodalDocuments:
+    def test_miss_normalizes_and_persists_and_hit_reuses(self, sqlite_session: Session, model_instance: Mock) -> None:
+        document = {"file_id": "file-1", "content": "test content"}
+        _serve_files(model_instance, [document], [[0.0, -33.0, 0.0, 56.0]])
+        cache = CacheEmbedding(model_instance)
+
+        generated = cache.embed_multimodal_documents([document])
+        model_instance.invoke_multimodal_embedding.side_effect = AssertionError("the saved vector must be reused")
+        cached = cache.embed_multimodal_documents([document])
+
+        vector = [0.0, -33 / 65, 0.0, 56 / 65]
+        assert generated == [vector]
+        assert cached == [vector]
+        assert _saved_rows(sqlite_session) == {_file_key("file-1"): vector}
+
+    def test_cache_hit_uses_persisted_vector(self, sqlite_session: Session, model_instance: Mock) -> None:
+        _save_row(sqlite_session, _file_key("file-1"), [-0.123456789, 0.987654321])
+
+        result = CacheEmbedding(model_instance).embed_multimodal_documents([{"file_id": "file-1"}])
+
+        assert result == [[-0.123456789, 0.987654321]]
+
+    def test_partial_hit_preserves_input_order(self, sqlite_session: Session, model_instance: Mock) -> None:
+        _save_row(sqlite_session, _file_key("cached-1"), [-0.123456789, 0.987654321])
+        _save_row(sqlite_session, _file_key("cached-2"), [0.987654321, -0.123456789])
+        documents = [{"file_id": "cached-1"}, {"file_id": "new-1"}, {"file_id": "cached-2"}, {"file_id": "new-2"}]
+        _serve_files(model_instance, [{"file_id": "new-1"}, {"file_id": "new-2"}], [[3.0, 4.0], [4.0, 3.0]])
+
+        result = CacheEmbedding(model_instance).embed_multimodal_documents(documents)
+
+        assert result == [[-0.123456789, 0.987654321], [0.6, 0.8], [0.987654321, -0.123456789], [0.8, 0.6]]
+        assert _saved_rows(sqlite_session) == {
+            _file_key("cached-1"): [-0.123456789, 0.987654321],
+            _file_key("cached-2"): [0.987654321, -0.123456789],
+            _file_key("new-1"): [0.6, 0.8],
+            _file_key("new-2"): [0.8, 0.6],
+        }
+
+    def test_nan_vector_is_logged_and_does_not_shift_the_files_after_it(
+        self, sqlite_session: Session, model_instance: Mock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A dropped multimodal vector must not be handed to the next file."""
+        documents = [{"file_id": "alpha"}, {"file_id": "beta"}, {"file_id": "gamma"}]
+        _serve_files(model_instance, documents, [[3.0, 4.0], [math.nan, math.nan], [4.0, 3.0]])
+
+        with caplog.at_level(logging.WARNING, logger=LOGGER):
+            result = CacheEmbedding(model_instance).embed_multimodal_documents(documents)
+
+        assert result == [[0.6, 0.8], None, [0.8, 0.6]]
+        assert caplog.record_tuples == [NAN_WARNING]
+        assert _saved_rows(sqlite_session) == {_file_key("alpha"): [0.6, 0.8], _file_key("gamma"): [0.8, 0.6]}
+
+    def test_large_batch_respects_model_chunk_limit(self, sqlite_session: Session, model_instance: Mock) -> None:
+        documents = [{"file_id": f"file-{index}"} for index in range(25)]
+        pending = list(documents)
+
+        def invoke_multimodal_embedding(
+            *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
+        ) -> EmbeddingResult:
+            assert input_type == EmbeddingInputType.DOCUMENT
+            for document in multimodel_documents:
+                pending.remove(document)
+            batch_size = len(multimodel_documents)
+            return _result(
+                *(
+                    _batch_vector(documents.index(document), position, batch_size)
+                    for position, document in enumerate(multimodel_documents)
                 )
             )
-            injected = True
 
-        event.listen(embedding_session, "before_flush", add_competing_row)
-        try:
-            result = cache_embedding.embed_multimodal_documents(documents)
-        finally:
-            event.remove(embedding_session, "before_flush", add_competing_row)
+        model_instance.invoke_multimodal_embedding.side_effect = invoke_multimodal_embedding
 
-        assert len(result) == 1
-        assert not embedding_session.in_transaction()
-        assert embedding_session.scalar(select(func.count()).select_from(Embedding)) == 0
+        result = CacheEmbedding(model_instance).embed_multimodal_documents(documents)
 
+        vectors = _expected_batch_vectors([10, 10, 5])
+        assert result == vectors
+        assert _saved_rows(sqlite_session) == {
+            _file_key(document["file_id"]): vector for document, vector in zip(documents, vectors, strict=True)
+        }
 
-class TestCacheEmbeddingMultimodalQuery:
-    """Test suite for CacheEmbedding.embed_multimodal_query method."""
-
-    @pytest.fixture
-    def mock_model_instance(self) -> Mock:
-        """Create a mock ModelInstance for testing."""
-        model_instance = Mock()
-        model_instance.model = "vision-embedding-model"
-        model_instance.model_name = "vision-embedding-model"
-        model_instance.provider = "openai"
-        model_instance.credentials = {"api_key": "test-key"}
-        return model_instance
-
-    def test_embed_multimodal_query_cache_miss(self, mock_model_instance: Mock) -> None:
-        """Test embedding multimodal query when Redis cache is empty."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        document = {"file_id": "file123"}
-
-        vector = np.random.randn(1536)
-        normalized = (vector / np.linalg.norm(vector)).tolist()
-
-        usage = EmbeddingUsage(
-            tokens=5,
-            total_tokens=5,
-            unit_price=Decimal("0.0001"),
-            price_unit=Decimal(1000),
-            total_price=Decimal("0.0000005"),
-            currency="USD",
-            latency=0.3,
-        )
-
-        embedding_result = EmbeddingResult(
-            model="vision-embedding-model",
-            embeddings=[normalized],
-            usage=usage,
-        )
-
-        with patch("core.rag.embedding.cached_embedding.redis_client") as mock_redis:
-            mock_redis.get.return_value = None
-            mock_model_instance.invoke_multimodal_embedding.return_value = embedding_result
-
-            result = cache_embedding.embed_multimodal_query(document)
-
-            assert isinstance(result, list)
-            assert len(result) == 1536
-            mock_redis.setex.assert_called_once()
-
-    def test_embed_multimodal_query_cache_hit(self, mock_model_instance: Mock) -> None:
-        """Test embedding multimodal query when Redis cache has the value."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        document = {"file_id": "file123"}
-
-        embedding_vector = np.random.randn(1536)
-        vector_bytes = embedding_vector.tobytes()
-        encoded_vector = base64.b64encode(vector_bytes).decode("utf-8")
-
-        with patch("core.rag.embedding.cached_embedding.redis_client") as mock_redis:
-            mock_redis.get.return_value = encoded_vector.encode()
-
-            result = cache_embedding.embed_multimodal_query(document)
-
-            assert isinstance(result, list)
-            assert len(result) == 1536
-            mock_redis.expire.assert_called_once()
-            mock_model_instance.invoke_multimodal_embedding.assert_not_called()
-
-    def test_embed_multimodal_query_nan_handling(self, mock_model_instance: Mock) -> None:
-        """Test handling of NaN values in multimodal query embeddings."""
-        cache_embedding = CacheEmbedding(mock_model_instance)
-
-        nan_vector = [float("nan")] * 1536
-
-        usage = EmbeddingUsage(
-            tokens=5,
-            total_tokens=5,
-            unit_price=Decimal("0.0001"),
-            price_unit=Decimal(1000),
-            total_price=Decimal("0.0000005"),
-            currency="USD",
-            latency=0.3,
-        )
-
-        embedding_result = EmbeddingResult(
-            model="vision-embedding-model",
-            embeddings=[nan_vector],
-            usage=usage,
-        )
-
-        document = {"file_id": "file123"}
-
-        with patch("core.rag.embedding.cached_embedding.redis_client") as mock_redis:
-            mock_redis.get.return_value = None
-            mock_model_instance.invoke_multimodal_embedding.return_value = embedding_result
-
-            with pytest.raises(ValueError) as exc_info:
-                cache_embedding.embed_multimodal_query(document)
-
-            assert "Normalized embedding is nan" in str(exc_info.value)
-
-    def test_embed_multimodal_query_api_error(
-        self, mock_model_instance: Mock, config_overrides: Callable[..., None]
+    def test_provider_error_is_propagated_and_caches_nothing(
+        self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock
     ) -> None:
-        """Test handling of API errors during multimodal query embedding."""
-        config_overrides(DEBUG=False)
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        document = {"file_id": "file123"}
+        model_instance.invoke_multimodal_embedding.side_effect = RuntimeError("API Error")
 
-        with patch("core.rag.embedding.cached_embedding.redis_client") as mock_redis:
-            mock_redis.get.return_value = None
-            mock_model_instance.invoke_multimodal_embedding.side_effect = Exception("API Error")
+        with pytest.raises(RuntimeError, match="API Error"):
+            CacheEmbedding(model_instance).embed_multimodal_documents([{"file_id": "file-1"}])
 
-            with pytest.raises(Exception) as exc_info:
-                cache_embedding.embed_multimodal_query(document)
+        _assert_no_checked_out_connection(sqlite_engine)
+        assert _saved_rows(sqlite_session) == {}
 
-            assert "API Error" in str(exc_info.value)
-
-    def test_embed_multimodal_query_redis_set_error(
-        self, mock_model_instance: Mock, config_overrides: Callable[..., None]
+    def test_integrity_race_rolls_back_without_losing_result(
+        self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock
     ) -> None:
-        """Test handling of Redis set errors during multimodal query embedding."""
-        config_overrides(DEBUG=True)
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        document = {"file_id": "file123"}
+        def save_same_file_elsewhere(
+            *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
+        ) -> EmbeddingResult:
+            assert multimodel_documents == [{"file_id": "file-1"}]
+            assert input_type == EmbeddingInputType.DOCUMENT
+            _save_row(sqlite_session, _file_key("file-1"), [1.0, 0.0])
+            return _result([3.0, 4.0])
 
-        vector = np.random.randn(1536)
-        normalized = (vector / np.linalg.norm(vector)).tolist()
+        model_instance.invoke_multimodal_embedding.side_effect = save_same_file_elsewhere
 
-        usage = EmbeddingUsage(
-            tokens=5,
-            total_tokens=5,
-            unit_price=Decimal("0.0001"),
-            price_unit=Decimal(1000),
-            total_price=Decimal("0.0000005"),
-            currency="USD",
-            latency=0.3,
-        )
+        result = CacheEmbedding(model_instance).embed_multimodal_documents([{"file_id": "file-1"}])
 
-        embedding_result = EmbeddingResult(
-            model="vision-embedding-model",
-            embeddings=[normalized],
-            usage=usage,
-        )
+        assert result == [[0.6, 0.8]]
+        _assert_no_checked_out_connection(sqlite_engine)
+        assert _saved_rows(sqlite_session) == {_file_key("file-1"): [1.0, 0.0]}
 
-        with patch("core.rag.embedding.cached_embedding.redis_client") as mock_redis:
-            mock_redis.get.return_value = None
-            mock_model_instance.invoke_multimodal_embedding.return_value = embedding_result
-            mock_redis.setex.side_effect = RuntimeError("Redis Error")
-
-            with pytest.raises(RuntimeError):
-                cache_embedding.embed_multimodal_query(document)
-
-
-class TestCacheEmbeddingQueryErrors:
-    """Test suite for error handling in CacheEmbedding.embed_query method."""
-
-    @pytest.fixture
-    def mock_model_instance(self) -> Mock:
-        """Create a mock ModelInstance for testing."""
-        model_instance = Mock()
-        model_instance.model = "text-embedding-ada-002"
-        model_instance.model_name = "text-embedding-ada-002"
-        model_instance.provider = "openai"
-        model_instance.credentials = {"api_key": "test-key"}
-        return model_instance
-
-    def test_embed_query_api_error_debug_mode(
-        self, mock_model_instance: Mock, caplog: pytest.LogCaptureFixture, config_overrides: Callable[..., None]
+    @pytest.mark.parametrize(
+        ("other_provider", "other_model"),
+        [("other-provider", MODEL), (PROVIDER, "other-model")],
+        ids=["provider", "model"],
+    )
+    def test_provider_and_model_are_part_of_cache_identity(
+        self, sqlite_session: Session, model_instance: Mock, other_provider: str, other_model: str
     ) -> None:
-        """Test handling of API errors in debug mode."""
-        config_overrides(DEBUG=True)
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        query = "test query"
+        document = {"file_id": "file-1"}
+        other_instance = _build_model_instance(other_provider, other_model)
+        _serve_files(model_instance, [document], [[3.0, 4.0]])
+        _serve_files(other_instance, [document], [[4.0, 3.0]])
 
-        with patch("core.rag.embedding.cached_embedding.redis_client") as mock_redis:
-            mock_redis.get.return_value = None
-            mock_model_instance.invoke_text_embedding.side_effect = RuntimeError("API Error")
+        result = CacheEmbedding(model_instance).embed_multimodal_documents([document])
+        other_result = CacheEmbedding(other_instance).embed_multimodal_documents([document])
 
-            with caplog.at_level(logging.ERROR, logger="core.rag.embedding.cached_embedding"):
-                with pytest.raises(RuntimeError) as exc_info:
-                    cache_embedding.embed_query(query)
+        assert result == [[0.6, 0.8]]
+        assert other_result == [[0.8, 0.6]]
+        assert _saved_rows(sqlite_session) == {
+            _file_key("file-1"): [0.6, 0.8],
+            (other_provider, other_model, "file-1"): [0.8, 0.6],
+        }
 
-                assert "API Error" in str(exc_info.value)
-                assert any(record.levelno == logging.ERROR for record in caplog.records)
 
-    def test_embed_query_redis_set_error_debug_mode(
-        self, mock_model_instance: Mock, caplog: pytest.LogCaptureFixture, config_overrides: Callable[..., None]
+class TestEmbedQuery:
+    QUERY = "a longer query"
+    CACHE_KEY = f"{PROVIDER}_{MODEL}_{helper.generate_text_hash(QUERY)}"
+
+    def test_cached_query_can_be_read_without_model_instance(self, query_cache: _QueryCache) -> None:
+        query_cache.entries[self.CACHE_KEY] = (_redis_value([-0.123456789, 0.987654321]), 30)
+
+        result = CacheEmbedding.get_cached_query_embedding(PROVIDER, MODEL, self.QUERY)
+
+        assert result == [-0.123456789, 0.987654321]
+        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([-0.123456789, 0.987654321]), 600)}
+
+    @pytest.mark.parametrize(("provider", "model"), [(PROVIDER, MODEL), ("other-provider", "other-model")])
+    def test_cache_miss_normalizes_and_stores(self, query_cache: _QueryCache, provider: str, model: str) -> None:
+        model_instance = _build_model_instance(provider, model)
+        _serve_query(model_instance, self.QUERY, [-33.0, 56.0])
+
+        result = CacheEmbedding(model_instance).embed_query(self.QUERY)
+
+        assert result == [-33 / 65, 56 / 65]
+        cache_key = f"{provider}_{model}_{helper.generate_text_hash(self.QUERY)}"
+        assert query_cache.entries == {cache_key: (_redis_value([-33 / 65, 56 / 65]), 600)}
+
+    def test_cache_hit_refreshes_ttl(self, query_cache: _QueryCache, model_instance: Mock) -> None:
+        query_cache.entries[self.CACHE_KEY] = (_redis_value([-0.123456789, 0.987654321]), 30)
+
+        result = CacheEmbedding(model_instance).embed_query(self.QUERY)
+
+        assert result == [-0.123456789, 0.987654321]
+        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([-0.123456789, 0.987654321]), 600)}
+
+    def test_nan_is_rejected(self, query_cache: _QueryCache, model_instance: Mock) -> None:
+        _serve_query(model_instance, self.QUERY, [math.nan, 1.0])
+
+        with pytest.raises(ValueError, match="Normalized embedding is nan"):
+            CacheEmbedding(model_instance).embed_query(self.QUERY)
+
+        assert query_cache.entries == {}
+
+    @pytest.mark.parametrize(
+        ("debug", "logged"),
+        [
+            (True, [(LOGGER, logging.ERROR, "Failed to embed query text 'a longer q...(14 chars)'")]),
+            (False, []),
+        ],
+    )
+    def test_provider_error_is_propagated_and_logged_in_debug(
+        self,
+        query_cache: _QueryCache,
+        model_instance: Mock,
+        caplog: pytest.LogCaptureFixture,
+        config_overrides: Callable[..., None],
+        debug: bool,
+        logged: list[tuple[str, int, str]],
     ) -> None:
-        """Test handling of Redis set errors in debug mode."""
-        config_overrides(DEBUG=True)
-        cache_embedding = CacheEmbedding(mock_model_instance)
-        query = "test query"
+        config_overrides(DEBUG=debug)
+        model_instance.invoke_text_embedding.side_effect = RuntimeError("API Error")
 
-        vector = np.random.randn(1536)
-        normalized = (vector / np.linalg.norm(vector)).tolist()
+        with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(RuntimeError, match="API Error"):
+            CacheEmbedding(model_instance).embed_query(self.QUERY)
 
-        usage = EmbeddingUsage(
-            tokens=5,
-            total_tokens=5,
-            unit_price=Decimal("0.0001"),
-            price_unit=Decimal(1000),
-            total_price=Decimal("0.0000005"),
-            currency="USD",
-            latency=0.3,
-        )
+        assert caplog.record_tuples == logged
+        assert query_cache.entries == {}
 
-        embedding_result = EmbeddingResult(
-            model="text-embedding-ada-002",
-            embeddings=[normalized],
-            usage=usage,
-        )
+    @pytest.mark.parametrize(
+        ("debug", "redis_error", "logged"),
+        [
+            (
+                True,
+                RuntimeError("Redis Error"),
+                [(LOGGER, logging.ERROR, "Failed to add embedding to redis for the text 'a longer q...(14 chars)'")],
+            ),
+            (False, ConnectionError("redis unavailable"), []),
+        ],
+    )
+    def test_redis_write_error_is_propagated_and_logged_in_debug(
+        self,
+        query_cache: _QueryCache,
+        model_instance: Mock,
+        caplog: pytest.LogCaptureFixture,
+        config_overrides: Callable[..., None],
+        debug: bool,
+        redis_error: Exception,
+        logged: list[tuple[str, int, str]],
+    ) -> None:
+        config_overrides(DEBUG=debug)
+        query_cache.write_error = redis_error
+        _serve_query(model_instance, self.QUERY, [3.0, 4.0])
 
-        with patch("core.rag.embedding.cached_embedding.redis_client") as mock_redis:
-            mock_redis.get.return_value = None
-            mock_model_instance.invoke_text_embedding.return_value = embedding_result
-            mock_redis.setex.side_effect = RuntimeError("Redis Error")
+        with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(type(redis_error)) as exc_info:
+            CacheEmbedding(model_instance).embed_query(self.QUERY)
 
-            with caplog.at_level(logging.ERROR, logger="core.rag.embedding.cached_embedding"):
-                with pytest.raises(RuntimeError):
-                    cache_embedding.embed_query(query)
-
-                assert any(record.levelno == logging.ERROR for record in caplog.records)
+        assert exc_info.value is redis_error
+        assert caplog.record_tuples == logged
 
 
-class TestCacheEmbeddingInitialization:
-    """Test suite for CacheEmbedding initialization."""
+class TestEmbedMultimodalQuery:
+    DOCUMENT = {"file_id": "file-1"}
+    CACHE_KEY = "openai_text-embedding-ada-002_file-1"
 
-    def test_initialization_sets_model_instance(self) -> None:
-        """Test CacheEmbedding initialization stores the provided model instance."""
-        model_instance = Mock()
-        model_instance.model = "test-model"
-        model_instance.model_name = "test-model"
-        model_instance.provider = "test-provider"
+    @pytest.mark.parametrize(
+        ("provider", "model", "cache_key"),
+        [(PROVIDER, MODEL, CACHE_KEY), ("other-provider", "other-model", "other-provider_other-model_file-1")],
+    )
+    def test_cache_miss_normalizes_and_stores(
+        self, query_cache: _QueryCache, provider: str, model: str, cache_key: str
+    ) -> None:
+        model_instance = _build_model_instance(provider, model)
+        _serve_file_query(model_instance, self.DOCUMENT, [-33.0, 56.0])
 
-        cache_embedding = CacheEmbedding(model_instance)
+        result = CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
-        assert cache_embedding._model_instance == model_instance
+        assert result == [-33 / 65, 56 / 65]
+        assert query_cache.entries == {cache_key: (_redis_value([-33 / 65, 56 / 65]), 600)}
+
+    def test_cache_hit_refreshes_ttl(self, query_cache: _QueryCache, model_instance: Mock) -> None:
+        query_cache.entries[self.CACHE_KEY] = (_redis_value([-0.123456789, 0.987654321]), 30)
+
+        result = CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
+
+        assert result == [-0.123456789, 0.987654321]
+        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([-0.123456789, 0.987654321]), 600)}
+
+    def test_nan_is_rejected(self, query_cache: _QueryCache, model_instance: Mock) -> None:
+        _serve_file_query(model_instance, self.DOCUMENT, [math.nan, math.nan])
+
+        with pytest.raises(ValueError, match="Normalized embedding is nan please try again"):
+            CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
+
+        assert query_cache.entries == {}
+
+    @pytest.mark.parametrize(
+        ("debug", "logged"),
+        [
+            (True, [(LOGGER, logging.ERROR, "Failed to embed multimodal document 'file-1'")]),
+            (False, []),
+        ],
+    )
+    def test_provider_error_is_propagated_and_logged_in_debug(
+        self,
+        query_cache: _QueryCache,
+        model_instance: Mock,
+        caplog: pytest.LogCaptureFixture,
+        config_overrides: Callable[..., None],
+        debug: bool,
+        logged: list[tuple[str, int, str]],
+    ) -> None:
+        config_overrides(DEBUG=debug)
+        model_instance.invoke_multimodal_embedding.side_effect = RuntimeError("API Error")
+
+        with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(RuntimeError, match="API Error"):
+            CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
+
+        assert caplog.record_tuples == logged
+        assert query_cache.entries == {}
+
+    @pytest.mark.parametrize(
+        ("debug", "logged"),
+        [
+            (True, [(LOGGER, logging.ERROR, "Failed to add embedding to redis for the multimodal document 'file-1'")]),
+            (False, []),
+        ],
+    )
+    def test_redis_write_error_is_propagated_and_logged_in_debug(
+        self,
+        query_cache: _QueryCache,
+        model_instance: Mock,
+        caplog: pytest.LogCaptureFixture,
+        config_overrides: Callable[..., None],
+        debug: bool,
+        logged: list[tuple[str, int, str]],
+    ) -> None:
+        config_overrides(DEBUG=debug)
+        query_cache.write_error = RuntimeError("Redis Error")
+        _serve_file_query(model_instance, self.DOCUMENT, [3.0, 4.0])
+
+        with caplog.at_level(logging.ERROR, logger=LOGGER), pytest.raises(RuntimeError, match="Redis Error"):
+            CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
+
+        assert caplog.record_tuples == logged

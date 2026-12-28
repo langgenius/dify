@@ -7,18 +7,21 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldItem } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { RadioControl, RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { produce } from 'immer'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -65,7 +68,7 @@ export function FollowUpSettingsDialog({ data, onSave, disabled }: FollowUpSetti
   const actionsRef = useRef<DialogActions>(null)
 
   return (
-    <Dialog actionsRef={actionsRef}>
+    <Dialog actionsRef={actionsRef} disablePointerDismissal>
       <div className="relative min-h-8">
         <div className="line-clamp-2 min-h-8 system-xs-regular text-text-tertiary group-focus-within/follow-up:invisible group-hover/follow-up:invisible">
           {data.model?.name ||
@@ -85,7 +88,7 @@ export function FollowUpSettingsDialog({ data, onSave, disabled }: FollowUpSetti
           {t(($) => $['operation.settings'], { ns: 'common' })}
         </DialogTrigger>
       </div>
-      <DialogContent className="w-160! max-w-none! p-8! pb-6!">
+      <DialogContent className="w-160">
         <FollowUpSettingsForm
           data={data}
           onSave={(value) => {
@@ -120,29 +123,28 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
     }
   }, [defaultModel, model])
 
-  const handleModelChange = useCallback(
-    (newValue: { modelId: string; provider: string; mode?: string; features?: string[] }) => {
-      setModel((prev) => ({
-        ...prev,
-        provider: newValue.provider,
-        name: newValue.modelId,
-        mode: (newValue.mode as ModelModeType) || prev.mode || ModelModeTypeEnum.chat,
-      }))
-    },
-    [],
-  )
+  const handleModelChange = (newValue: {
+    modelId: string
+    provider: string
+    mode?: string
+    features?: string[]
+  }) => {
+    setModel((prev) => ({
+      ...prev,
+      provider: newValue.provider,
+      name: newValue.modelId,
+      mode: (newValue.mode as ModelModeType) || prev.mode || ModelModeTypeEnum.chat,
+    }))
+  }
 
-  const handleCompletionParamsChange = useCallback(
-    (newParams: FormValue) => {
-      setModel({
-        ...selectedModel,
-        completion_params: newParams,
-      })
-    },
-    [selectedModel],
-  )
+  const handleCompletionParamsChange = (newParams: FormValue) => {
+    setModel({
+      ...selectedModel,
+      completion_params: newParams,
+    })
+  }
 
-  const handleSave = useCallback(() => {
+  const handleSave = () => {
     const trimmedPrompt = prompt.trim()
     const nextFollowUpState = produce(data, (draft) => {
       if (selectedModel.provider && selectedModel.name) draft.model = selectedModel
@@ -151,32 +153,25 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
       draft.prompt = promptMode === PROMPT_MODE.custom ? trimmedPrompt || undefined : undefined
     })
     onSave(nextFollowUpState)
-  }, [data, onSave, prompt, promptMode, selectedModel])
+  }
 
   const isCustomPromptInvalid = promptMode === PROMPT_MODE.custom && !prompt.trim()
 
   return (
     <form
+      className="contents"
       onSubmit={(event) => {
         event.preventDefault()
         if (!isCustomPromptInvalid) handleSave()
       }}
     >
-      <DialogClose
-        render={
-          <IconButton
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            size="lg"
-            className="absolute top-8 right-8"
-          >
-            <span aria-hidden className="i-ri-close-line size-4" />
-          </IconButton>
-        }
-      />
-      <DialogTitle className="pr-8 text-xl font-semibold text-text-primary">
-        {t(($) => $['feature.suggestedQuestionsAfterAnswer.modal.title'], { ns: 'appDebug' })}
-      </DialogTitle>
-      <div className="mt-6 space-y-4">
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => $['feature.suggestedQuestionsAfterAnswer.modal.title'], { ns: 'appDebug' })}
+        </DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody className="space-y-4">
         <div>
           <div className="mb-1.5 system-sm-semibold-uppercase text-text-secondary">
             {t(($) => $['feature.suggestedQuestionsAfterAnswer.modal.modelLabel'], {
@@ -184,7 +179,7 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
             })}
           </div>
           <ModelParameterModal
-            popupClassName="w-[520px]!"
+            popupClassName="w-130!"
             isAdvancedMode
             provider={selectedModel.provider}
             completionParams={selectedModel.completion_params}
@@ -204,7 +199,7 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
               />
             }
           >
-            <FieldsetLegend className="mb-1.5 py-0 system-sm-semibold-uppercase text-text-secondary">
+            <FieldsetLegend className="mb-1.5 system-sm-semibold-uppercase text-text-secondary">
               {t(($) => $['feature.suggestedQuestionsAfterAnswer.modal.promptLabel'], {
                 ns: 'appDebug',
               })}
@@ -214,7 +209,7 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
                 value={PROMPT_MODE.default}
                 nativeButton
                 render={<button type="button" />}
-                className="w-full rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-4 text-left transition-colors hover:bg-state-base-hover data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:hover:bg-components-option-card-option-selected-bg"
+                className="w-full rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-4 text-start hover:bg-state-base-hover data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:hover:bg-components-option-card-option-selected-bg"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -247,7 +242,7 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
             </FieldItem>
             <FieldItem
               className={cn(
-                'rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-4 transition-colors hover:bg-state-base-hover',
+                'rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-4 hover:bg-state-base-hover',
                 promptMode === PROMPT_MODE.custom &&
                   'border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg hover:bg-components-option-card-option-selected-bg',
               )}
@@ -256,7 +251,7 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
                 value={PROMPT_MODE.custom}
                 nativeButton
                 render={<button type="button" />}
-                className="w-full text-left"
+                className="w-full text-start"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -289,25 +284,26 @@ function FollowUpSettingsForm({ data, onSave }: Omit<FollowUpSettingsDialogProps
                   value={prompt}
                   onValueChange={(value) => setPrompt(value)}
                   maxLength={CUSTOM_FOLLOW_UP_PROMPT_MAX_LENGTH}
-                  placeholder={
-                    t(($) => $['feature.suggestedQuestionsAfterAnswer.modal.promptPlaceholder'], {
+                  placeholder={t(
+                    ($) => $['feature.suggestedQuestionsAfterAnswer.modal.promptPlaceholder'],
+                    {
                       ns: 'appDebug',
-                    }) || ''
-                  }
+                    },
+                  )}
                 />
               )}
             </FieldItem>
           </Fieldset>
         </Field>
-      </div>
-      <div className="mt-6 flex items-center justify-end gap-2">
+      </DialogBody>
+      <DialogFooter>
         <DialogClose render={<Button />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </DialogClose>
         <Button type="submit" variant="primary" disabled={isCustomPromptInvalid}>
           {t(($) => $['operation.save'], { ns: 'common' })}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   )
 }

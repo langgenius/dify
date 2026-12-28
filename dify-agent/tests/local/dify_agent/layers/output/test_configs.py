@@ -1,9 +1,16 @@
+import asyncio
+
 import pytest
 from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.output import ToolOutput
+
 import dify_agent.layers.output as output_exports
+from dify_agent.agent_stub.protocol import file_reference
 from dify_agent.layers.output import DifyOutputLayerConfig
 from dify_agent.layers.output.output_layer import Capability
+from dify_agent.runtime.agent_factory import create_agent
 from tests.local.dify_agent.module_support import deps_for
 
 
@@ -17,6 +24,33 @@ def _json_schema() -> dict[str, JsonValue]:
         },
         "required": ["title", "severity", "actions"],
         "additionalProperties": False,
+    }
+
+
+def _file_schema() -> dict[str, JsonValue]:
+    # Mirror the two branches emitted by the workflow Agent v2 request builder.
+    return {
+        "title": "AgentStubFileMapping",
+        "anyOf": [
+            {
+                "type": "object",
+                "properties": {
+                    "transfer_method": {"enum": ["tool_file"]},
+                    "reference": {
+                        "type": "string",
+                        "pattern": r"^dify-file-ref:eyJyZWNvcmRfaWQiOi[A-Za-z0-9_-]+={0,2}$",
+                    },
+                },
+                "required": ["transfer_method", "reference"],
+                "additionalProperties": False,
+            },
+            {
+                "type": "object",
+                "properties": {"transfer_method": {"enum": ["remote_url"]}, "url": {"type": "string", "minLength": 1}},
+                "required": ["transfer_method", "url"],
+                "additionalProperties": False,
+            },
+        ],
     }
 
 
@@ -42,10 +76,13 @@ def _literal_dollar_ref_value_schema() -> dict[str, JsonValue]:
             "payload": {"const": {"$ref": "https://example.com/literal", "kind": "literal"}},
             "metadata": {
                 "type": "object",
+                "default": {"$ref": "https://example.com/default", "note": "literal default"},
                 "examples": [{"$ref": "https://example.com/example", "note": "example value"}],
             },
+            "label": {"$ref": "#/$defs/Label"},
         },
-        "required": ["payload", "metadata"],
+        "required": ["payload", "metadata", "label"],
+        "$defs": {"Label": {"type": "string"}},
         "additionalProperties": False,
     }
 
@@ -57,6 +94,19 @@ def _object_local_definitions_ref_schema() -> dict[str, JsonValue]:
         "required": ["items"],
         "definitions": {"itemArray": {"type": "array", "items": {"type": "string"}}},
     }
+
+
+def _keyword_named_property_ref_schema(property_name: str) -> dict[str, JsonValue]:
+    return {
+        "type": "object",
+        "properties": {property_name: {"$ref": "#/$defs/Widget"}},
+        "required": [property_name],
+        "$defs": {"Widget": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
+    }
+
+
+def _keyword_named_property_remote_ref_schema(property_name: str) -> dict[str, JsonValue]:
+    return {"type": "object", "properties": {property_name: {"$ref": "https://example.com/schema.json"}}}
 
 
 def _object_local_defs_ref_schema() -> dict[str, JsonValue]:
@@ -165,6 +215,180 @@ def test_output_layer_keeps_local_defs_ref_working_in_direct_object_schema() -> 
     assert output_adapter.validate_python({"items": ["a", "b"]}) == {"items": ["a", "b"]}
 
 
+@pytest.mark.parametrize(
+    ("definition_name", "reference"),
+    [
+        ("Widget/Info", "#/$defs/Widget~1Info"),
+        ("Widget Info", "#/$defs/Widget%20Info"),
+        ("Widget/Info", "#/$defs/Widget%7E1Info"),
+        ("Widget~Info", "#/$defs/Widget~0Info"),
+        ("Widget~1Info", "#/$defs/Widget~01Info"),
+        ("Widget", "#/%24defs/Widget"),
+    ],
+)
+def test_output_layer_resolves_json_pointer_escaped_defs_names(
+    definition_name: str,
+    reference: str,
+) -> None:
+    schema: dict[str, JsonValue] = {
+        "type": "object",
+        "properties": {"widget": {"$ref": reference}},
+        "required": ["widget"],
+        "$defs": {
+            definition_name: {
+                "type": "object",
+                "properties": {"id": {"type": "string"}},
+                "required": ["id"],
+            }
+        },
+    }
+    output_contract = _output(DifyOutputLayerConfig(json_schema=schema))
+    output_adapter = TypeAdapter(_validated_output_type(output_contract.output_type))
+
+    assert output_adapter.json_schema()["properties"]["widget"] == {
+        "type": "object",
+        "properties": {"id": {"type": "string"}},
+        "required": ["id"],
+    }
+    assert output_adapter.validate_python({"widget": {"id": "widget-1"}}) == {"widget": {"id": "widget-1"}}
+    with pytest.raises(ValidationError, match="'id' is a required property"):
+        _ = output_adapter.validate_python({"widget": {}})
+
+
+@pytest.mark.parametrize(
+    ("reference", "message"),
+    [
+        ("#%2F$defs/Widget", r"Only local refs under '#/\$defs/' are supported"),
+        ("#/$defs/Widget/Nested", r"Nested local \$ref paths are not supported"),
+        ("#/$defs/Widget%2FNested", r"Nested local \$ref paths are not supported"),
+        ("#/$defs/Widget~2Info", "Invalid JSON Pointer escape"),
+        ("#/$defs/Widget~", "Invalid JSON Pointer escape"),
+        ("#/$defs/Widget%FFInfo", "Invalid percent-encoded JSON Pointer"),
+    ],
+)
+def test_output_layer_rejects_invalid_local_defs_refs_during_contract_build(reference: str, message: str) -> None:
+    schema: dict[str, JsonValue] = {
+        "type": "object",
+        "properties": {"widget": {"$ref": reference}},
+        "$defs": {
+            "Widget": {"Nested": {"type": "string"}},
+            "Widget/Nested": {"type": "string"},
+        },
+    }
+    config = DifyOutputLayerConfig(json_schema=schema)
+    with pytest.raises(ValueError, match=message):
+        _ = _output(config)
+
+
+@pytest.mark.parametrize("definitions", [None, {}], ids=["omitted", "empty"])
+def test_output_layer_rejects_unresolved_local_defs_ref_during_contract_build(
+    definitions: dict[str, JsonValue] | None,
+) -> None:
+    schema: dict[str, JsonValue] = {
+        "type": "object",
+        "properties": {"widget": {"$ref": "#/$defs/Widget"}},
+    }
+    if definitions is not None:
+        schema["$defs"] = definitions
+    config = DifyOutputLayerConfig(json_schema=schema)
+    with pytest.raises(ValueError, match=r"Local \$ref '#/\$defs/Widget' could not be resolved from \$defs\."):
+        _ = _output(config)
+
+
+@pytest.mark.parametrize("property_name", ["const", "default", "enum", "example", "examples"])
+def test_output_layer_resolves_local_defs_ref_under_keyword_named_property(property_name: str) -> None:
+    config = DifyOutputLayerConfig(json_schema=_keyword_named_property_ref_schema(property_name))
+    output_contract = _output(config)
+    output_adapter = TypeAdapter(_validated_output_type(output_contract.output_type))
+    output_schema = output_adapter.json_schema()
+    assert output_schema["properties"] == {
+        property_name: {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+    }
+    assert "$defs" not in output_schema
+    payload = {property_name: {"id": "widget-1"}}
+    assert output_adapter.validate_python(payload) == payload
+
+
+@pytest.mark.parametrize("property_name", ["const", "default", "enum", "example", "examples"])
+def test_output_layer_rejects_remote_ref_under_keyword_named_property(property_name: str) -> None:
+    config = DifyOutputLayerConfig(json_schema=_keyword_named_property_remote_ref_schema(property_name))
+    with pytest.raises(ValueError, match="Remote \\$ref values are not supported"):
+        _ = _output(config)
+
+
+def test_output_layer_runs_agent_with_keyword_named_ref_property() -> None:
+    config = DifyOutputLayerConfig(json_schema=_keyword_named_property_ref_schema("default"))
+    output_contract = _output(config)
+
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        output_tool = next(tool for tool in info.output_tools if tool.name == "final_output")
+        assert output_tool.parameters_json_schema["properties"] == {
+            "default": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+        }
+        assert "$defs" not in output_tool.parameters_json_schema
+        return ModelResponse(parts=[ToolCallPart("final_output", {"default": {"id": "widget-1"}})])
+
+    agent = create_agent(
+        FunctionModel(model),
+        toolsets=[],
+        capabilities=[],
+        output_type=output_contract.output_type,
+    )
+    with asyncio.Runner():
+        result = agent.run_sync("Return a widget with id widget-1.", deps=deps_for("output", config))
+    assert result.output == {"default": {"id": "widget-1"}}
+
+
+def test_output_layer_retries_unpadded_tool_file_in_same_run() -> None:
+    config = DifyOutputLayerConfig(
+        json_schema={"type": "object", "properties": {"result_file": _file_schema()}, "required": ["result_file"]}
+    )
+    reference = file_reference("0b9e6c3a-5d2f-4c1e-9a7b-3f8e2d1c4b5a")
+    assert reference.endswith("==")
+    attempts: list[str] = []
+
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if attempts:
+            retry = next(
+                part
+                for message in messages
+                for part in message.parts
+                if isinstance(part, ToolReturnPart) and part.outcome == "retried" and part.tool_name == "final_output"
+            )
+            assert "$.result_file.reference" in retry.model_response_str()
+            assert "including padding" in retry.model_response_str()
+        attempts.append(reference if attempts else reference.rstrip("="))
+        file = {"transfer_method": "tool_file", "reference": attempts[-1]}
+        return ModelResponse(parts=[ToolCallPart("final_output", {"result_file": file})])
+
+    agent = create_agent(FunctionModel(model), toolsets=[], capabilities=[], output_type=_output(config).output_type)
+    with asyncio.Runner():
+        result = agent.run_sync("Return the uploaded file.", deps=deps_for("output", config))
+    assert attempts == [reference.rstrip("="), reference]
+    assert result.output == {"result_file": {"transfer_method": "tool_file", "reference": reference}}
+
+
+def test_output_layer_validates_only_declared_file_references() -> None:
+    config = DifyOutputLayerConfig(
+        json_schema={
+            "type": "object",
+            "properties": {"files": {"type": "array", "items": _file_schema()}, "metadata": {"type": "object"}},
+        }
+    )
+    adapter = TypeAdapter(_validated_output_type(_output(config).output_type))
+    remote = {"transfer_method": "remote_url", "url": "https://example.com/report"}
+    uploaded = {"transfer_method": "tool_file", "reference": file_reference("xy")}
+    metadata = {"transfer_method": "tool_file", "reference": "opaque"}
+    payload = {"files": [remote, uploaded], "metadata": metadata}
+    assert adapter.validate_python(payload) == payload
+
+    # Both an empty record_id and truncated JSON can match the schema pattern.
+    for reference in (file_reference(""), file_reference("xy")[:-4]):
+        with pytest.raises(ValidationError, match=r"\$\.files\[1\]\.reference") as exc:
+            adapter.validate_python({"files": [remote, {**uploaded, "reference": reference}]})
+        assert reference not in exc.value.errors()[0]["msg"]
+
+
 def test_output_layer_rejects_recursive_json_schema_during_contract_build() -> None:
     config = DifyOutputLayerConfig(json_schema=_recursive_json_schema())
     with pytest.raises(ValueError):
@@ -183,13 +407,79 @@ def test_output_layer_rejects_remote_ref_during_contract_build() -> None:
         _ = _output(config)
 
 
-def test_output_layer_allows_literal_dollar_ref_values_under_const_and_examples() -> None:
-    layer = _output(DifyOutputLayerConfig(json_schema=_literal_dollar_ref_value_schema()))
-    output_contract = layer
+def test_output_layer_keeps_literal_dollar_ref_values_when_inlining_local_defs() -> None:
+    output_contract = _output(DifyOutputLayerConfig(json_schema=_literal_dollar_ref_value_schema()))
     output_adapter = TypeAdapter(_validated_output_type(output_contract.output_type))
-    assert output_adapter.validate_python(
-        {"payload": {"$ref": "https://example.com/literal", "kind": "literal"}, "metadata": {"note": "runtime value"}}
-    ) == {"payload": {"$ref": "https://example.com/literal", "kind": "literal"}, "metadata": {"note": "runtime value"}}
+    output_schema = output_adapter.json_schema()
+    assert "$defs" not in output_schema
+    assert output_schema["properties"] == {
+        "payload": {"const": {"$ref": "https://example.com/literal", "kind": "literal"}},
+        "metadata": {
+            "type": "object",
+            "default": {"$ref": "https://example.com/default", "note": "literal default"},
+            "examples": [{"$ref": "https://example.com/example", "note": "example value"}],
+        },
+        "label": {"type": "string"},
+    }
+    payload = {
+        "payload": {"$ref": "https://example.com/literal", "kind": "literal"},
+        "metadata": {"note": "runtime value"},
+        "label": "label-1",
+    }
+    assert output_adapter.validate_python(payload) == payload
+    with pytest.raises(ValidationError, match="Output does not match JSON Schema"):
+        _ = output_adapter.validate_python({**payload, "payload": {"kind": "different"}})
+
+
+def _keyword_named_schema_map_ref_schema(map_keyword: str, *, remote: bool = False) -> dict[str, JsonValue]:
+    ref = "https://example.com/schema.json" if remote else "#/$defs/Widget"
+    root_defs: dict[str, JsonValue] = {
+        "Widget": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+    }
+    schema: dict[str, JsonValue] = {"type": "object", "$defs": root_defs}
+    if map_keyword == "$defs":
+        root_defs["default"] = {"$ref": ref}
+        schema["properties"] = {"default": {"$ref": "#/$defs/default"}}
+    else:
+        schema[map_keyword] = {"default": {"$ref": ref}}
+    if map_keyword == "dependencies":
+        # Draft-07 evaluates schema dependencies; newer drafts use dependentSchemas.
+        schema["$schema"] = "http://json-schema.org/draft-07/schema#"
+    return schema
+
+
+@pytest.mark.parametrize("map_keyword", ["$defs", "dependentSchemas", "dependencies", "patternProperties"])
+def test_output_layer_resolves_ref_under_keyword_named_schema_map_entry(map_keyword: str) -> None:
+    config = DifyOutputLayerConfig(json_schema=_keyword_named_schema_map_ref_schema(map_keyword))
+    output_contract = _output(config)
+    output_adapter = TypeAdapter(_validated_output_type(output_contract.output_type))
+    output_schema = output_adapter.json_schema()
+    assert "$defs" not in output_schema
+    exposed_map = output_schema["properties" if map_keyword == "$defs" else map_keyword]
+    assert exposed_map["default"] == {
+        "type": "object",
+        "properties": {"id": {"type": "string"}},
+        "required": ["id"],
+    }
+    if map_keyword in {"dependencies", "dependentSchemas"}:
+        valid_output = {"default": "trigger", "id": "widget-1"}
+        invalid_output = {"default": "trigger"}
+        assert output_adapter.validate_python({}) == {}
+    else:
+        valid_output = {"default": {"id": "widget-1"}}
+        invalid_output = {"default": {}}
+    assert output_adapter.validate_python(valid_output) == valid_output
+    with pytest.raises(ValidationError, match="'id' is a required property"):
+        _ = output_adapter.validate_python(invalid_output)
+
+
+@pytest.mark.parametrize(
+    "map_keyword", ["$defs", "definitions", "dependentSchemas", "dependencies", "patternProperties"]
+)
+def test_output_layer_rejects_remote_ref_under_keyword_named_schema_map_entry(map_keyword: str) -> None:
+    config = DifyOutputLayerConfig(json_schema=_keyword_named_schema_map_ref_schema(map_keyword, remote=True))
+    with pytest.raises(ValueError, match="Remote \\$ref values are not supported"):
+        _ = _output(config)
 
 
 def _output(config):

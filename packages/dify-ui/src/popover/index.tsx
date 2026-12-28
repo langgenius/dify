@@ -1,24 +1,40 @@
 'use client'
 
 import type * as React from 'react'
-import type { Placement } from '../placement'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import { cn } from '../cn'
-import { resolveClassName } from '../internals/resolve-class-name'
-import { floatingPopupAnimationClassName, triggerFocusClassName } from '../overlay-shared'
-import { parsePlacement } from '../placement'
+import { focusRingClassName } from '../internal/focus'
+import {
+  backdropPositionClassName,
+  floatingPopupAnimationClassName,
+  positionerClassName,
+} from '../internal/overlay'
+import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a floating popover anchored to a trigger.
+ * Doesn't render its own HTML element.
+ *
+ * Pass `openOnHover` on `PopoverTrigger` to also reveal on hover while keeping click and keyboard
+ * access.
+ *
+ * Upstream: [Base UI Popover](https://base-ui.com/react/components/popover)
+ */
 const Popover = BasePopover.Root
 const PopoverArrow = BasePopover.Arrow
 const PopoverPortal = BasePopover.Portal
 const PopoverClose = BasePopover.Close
 const PopoverTitle = BasePopover.Title
 const PopoverDescription = BasePopover.Description
+// Transition container for one popup shared by several triggers; unstyled passthrough.
+const PopoverViewport = BasePopover.Viewport
 const createPopoverHandle = BasePopover.createHandle
 
 type PopoverActions = BasePopover.Root.Actions
 
 type PopoverProps<Payload = unknown> = BasePopover.Root.Props<Payload>
+type PopoverChangeEventReason = BasePopover.Root.ChangeEventReason
+type PopoverChangeEventDetails = BasePopover.Root.ChangeEventDetails
 type PopoverArrowProps = BasePopover.Arrow.Props
 type PopoverPortalProps = BasePopover.Portal.Props
 type PopoverHandle<Payload = unknown> = BasePopover.Handle<Payload>
@@ -27,7 +43,7 @@ type PopoverTriggerProps<Payload = unknown> = BasePopover.Trigger.Props<Payload>
 function PopoverTrigger<Payload = unknown>({ className, ...props }: PopoverTriggerProps<Payload>) {
   return (
     <BasePopover.Trigger
-      className={(state) => cn(triggerFocusClassName, resolveClassName(className, state))}
+      className={(state) => cn(focusRingClassName, resolveClassName(className, state))}
       {...props}
     />
   )
@@ -35,38 +51,33 @@ function PopoverTrigger<Payload = unknown>({ className, ...props }: PopoverTrigg
 type PopoverCloseProps = BasePopover.Close.Props
 type PopoverTitleProps = BasePopover.Title.Props
 type PopoverDescriptionProps = BasePopover.Description.Props
+type PopoverViewportProps = BasePopover.Viewport.Props
 
 type PopoverBackdropProps = BasePopover.Backdrop.Props
 
 function PopoverBackdrop({ className, ...props }: PopoverBackdropProps) {
   return (
     <BasePopover.Backdrop
-      className={(state) => cn('fixed inset-0 z-50', resolveClassName(className, state))}
+      className={(state) => cn(backdropPositionClassName, resolveClassName(className, state))}
       {...props}
     />
   )
 }
 
-type PopoverPositionerProps = Omit<BasePopover.Positioner.Props, 'side' | 'align'> & {
-  placement?: Placement
+type PopoverPositionerProps = Omit<BasePopover.Positioner.Props, 'sideOffset'> & {
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 8
+   */
+  sideOffset?: BasePopover.Positioner.Props['sideOffset']
 }
 
-function PopoverPositioner({
-  className,
-  placement = 'bottom',
-  sideOffset = 8,
-  alignOffset = 0,
-  ...props
-}: PopoverPositionerProps) {
-  const { side, align } = parsePlacement(placement)
-
+function PopoverPositioner({ className, sideOffset = 8, ...props }: PopoverPositionerProps) {
   return (
     <BasePopover.Positioner
-      side={side}
-      align={align}
       sideOffset={sideOffset}
-      alignOffset={alignOffset}
-      className={(state) => cn('z-50 outline-hidden', resolveClassName(className, state))}
+      className={(state) => cn(positionerClassName, resolveClassName(className, state))}
       {...props}
     />
   )
@@ -79,7 +90,7 @@ function PopoverPopup({ className, ...props }: PopoverPopupProps) {
     <BasePopover.Popup
       className={(state) =>
         cn(
-          'outline-hidden focus:outline-hidden focus-visible:outline-hidden',
+          'max-w-(--available-width) outline-hidden',
           floatingPopupAnimationClassName,
           resolveClassName(className, state),
         )
@@ -90,21 +101,34 @@ function PopoverPopup({ className, ...props }: PopoverPopupProps) {
 }
 
 type PopoverContentProps = Omit<PopoverPopupProps, 'children'> &
-  Pick<PopoverPositionerProps, 'alignOffset' | 'placement' | 'sideOffset'> & {
+  Pick<PopoverPositionerProps, 'alignOffset' | 'side' | 'align' | 'sideOffset'> & {
+    /**
+     * The popover content.
+     */
     children: React.ReactNode
   }
 
+/**
+ * A styled popover surface bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
 function PopoverContent({
   children,
-  placement = 'bottom',
-  sideOffset = 8,
-  alignOffset = 0,
+  side,
+  align,
+  sideOffset,
+  alignOffset,
   className,
   ...props
 }: PopoverContentProps) {
   return (
     <PopoverPortal>
-      <PopoverPositioner placement={placement} sideOffset={sideOffset} alignOffset={alignOffset}>
+      <PopoverPositioner
+        side={side}
+        align={align}
+        sideOffset={sideOffset}
+        alignOffset={alignOffset}
+      >
         <PopoverPopup
           className={(state) =>
             cn(
@@ -134,11 +158,14 @@ export {
   PopoverPositioner,
   PopoverTitle,
   PopoverTrigger,
+  PopoverViewport,
 }
 export type {
   PopoverActions,
   PopoverArrowProps,
   PopoverBackdropProps,
+  PopoverChangeEventDetails,
+  PopoverChangeEventReason,
   PopoverCloseProps,
   PopoverContentProps,
   PopoverDescriptionProps,
@@ -149,4 +176,5 @@ export type {
   PopoverProps,
   PopoverTitleProps,
   PopoverTriggerProps,
+  PopoverViewportProps,
 }
