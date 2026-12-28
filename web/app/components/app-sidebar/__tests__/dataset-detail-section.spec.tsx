@@ -4,20 +4,23 @@ import type {
 } from '@dify/contracts/api/console/datasets/types.gen'
 import { screen } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetDetailSection from '../dataset-detail-section'
 
-let mockPathname = '/datasets/dataset-1/documents'
+const testNavigation = createTestNavigation({ url: '/datasets/dataset-1/documents' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
+
 let mockDataset: DatasetDetailWithPartialMembersResponse | undefined
 let mockRelatedApps: RelatedAppListResponse | undefined
 let mockIsRbacEnabled = true
-const mockConsoleState = vi.hoisted(() => ({
-  current: {
-    userProfile: { id: 'user-1' },
-    workspacePermissionKeys: [] as string[],
-  },
-}))
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
+let mockEvaluationEnabled = true
 
 const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   const queryClient = createConsoleQueryClient()
@@ -29,22 +32,19 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   )
   return renderWithConsoleQuery(ui, {
     queryClient,
-    systemFeatures: { rbac_enabled: mockIsRbacEnabled },
+    accountProfile: { id: 'user-1' },
+    workspacePermissionKeys: [],
+    systemFeatures: {
+      rbac_enabled: mockIsRbacEnabled,
+      deployment_edition: mockDeploymentEdition,
+    },
+    features: { evaluation_enabled: mockEvaluationEnabled },
   })
 }
 
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => mockPathname,
-  useSelectedLayoutSegment: () => null,
-}))
-
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-  return createPermissionStateModuleMock(() => mockConsoleState.current)
-})
-
 vi.mock('../dataset-info', () => ({
   default: () => <div>dataset info</div>,
+  DatasetInfoSkeleton: () => null,
 }))
 
 vi.mock('../../datasets/extra-info', () => ({
@@ -88,8 +88,9 @@ const createDataset = (
 describe('DatasetDetailSection', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockPathname = '/datasets/dataset-1/documents'
     mockIsRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
+    mockEvaluationEnabled = true
     mockDataset = createDataset()
     mockRelatedApps = {
       data: [],
@@ -140,6 +141,19 @@ describe('DatasetDetailSection', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('should hide resource access navigation on Cloud even when RBAC is enabled', () => {
+    mockDeploymentEdition = 'CLOUD'
+    mockDataset = createDataset({
+      permission_keys: [DatasetACLPermission.AccessConfig],
+    })
+
+    render(<DatasetDetailSection expand />)
+
+    expect(
+      screen.queryByRole('link', { name: 'navigation.settings.resourceAccess' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('should render hit testing navigation as a link when retrieval recall permission is granted', () => {
     mockDataset = createDataset({
       permission_keys: [DatasetACLPermission.RetrievalRecall],
@@ -160,5 +174,71 @@ describe('DatasetDetailSection', () => {
     expect(
       screen.queryByRole('link', { name: 'common.datasetMenus.hitTesting' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('should render evaluation for an internal dataset with pipeline-test permission', () => {
+    mockDataset = createDataset({
+      permission_keys: [DatasetACLPermission.PipelineTest],
+    })
+
+    render(<DatasetDetailSection expand />)
+
+    expect(screen.getByRole('link', { name: 'evaluation.title' })).toHaveAttribute(
+      'href',
+      '/datasets/dataset-1/evaluation',
+    )
+  })
+
+  it('should disable evaluation without pipeline-test permission', () => {
+    render(<DatasetDetailSection expand />)
+
+    expect(screen.getByRole('button', { name: 'evaluation.title' })).toBeDisabled()
+  })
+
+  it('should disable evaluation while a RAG pipeline is unpublished', () => {
+    mockDataset = createDataset({
+      runtime_mode: 'rag_pipeline',
+      is_published: false,
+      permission_keys: [DatasetACLPermission.PipelineTest],
+    })
+
+    render(<DatasetDetailSection expand />)
+
+    expect(screen.getByRole('button', { name: 'evaluation.title' })).toBeDisabled()
+  })
+
+  it('should hide evaluation for external datasets', () => {
+    mockDataset = createDataset({
+      provider: 'external',
+      permission_keys: [DatasetACLPermission.PipelineTest],
+    })
+
+    render(<DatasetDetailSection expand />)
+
+    expect(screen.queryByText('evaluation.title')).not.toBeInTheDocument()
+  })
+
+  it('should hide evaluation when the workspace cannot use or upgrade into it', () => {
+    mockEvaluationEnabled = false
+    mockDataset = createDataset({
+      permission_keys: [DatasetACLPermission.PipelineTest],
+    })
+
+    render(<DatasetDetailSection expand />)
+
+    expect(screen.queryByText('evaluation.title')).not.toBeInTheDocument()
+  })
+
+  it('fills the sidebar with placeholders until the dataset is loaded', async () => {
+    mockDataset = undefined
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
+
+    render(<DatasetDetailSection expand />)
+
+    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    // The request starts asynchronously; keep the pending response in place until then.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    fetchMock.mockRestore()
   })
 })

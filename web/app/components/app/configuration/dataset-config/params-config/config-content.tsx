@@ -1,7 +1,4 @@
-'use client'
-
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { ModelParameterModalProps } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import type { ModelConfig } from '@/app/components/workflow/types'
 import type { DatasetConfigs } from '@/models/debug'
@@ -9,9 +6,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo, useCallback, useEffect, useId, useMemo } from 'react'
+import { memo, useEffect, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/components/app/configuration/toast'
 import ScoreThresholdItem from '@/app/components/base/param-item/score-threshold-item'
 import TopKItem from '@/app/components/base/param-item/top-k-item'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -22,11 +18,12 @@ import {
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { useSelectedDatasetsMode } from '@/app/components/workflow/nodes/knowledge-retrieval/hooks'
+import { toast } from '@/app/notifications'
 import { RerankingModeEnum } from '@/models/datasets'
 import { RETRIEVE_TYPE } from '@/types/app'
 import WeightedScore from './weighted-score'
 
-type Props = Readonly<{
+type Props = {
   datasetConfigs: DatasetConfigs
   onChange: (configs: DatasetConfigs, isRetrievalModeChange?: boolean) => void
   selectedDatasets?: DatasetDetailWithPartialMembersResponse[]
@@ -35,12 +32,12 @@ type Props = Readonly<{
   singleRetrievalModelConfig?: ModelConfig
   onSingleRetrievalModelChange?: ModelParameterModalProps['setModel']
   onSingleRetrievalModelParamsChange?: ModelParameterModalProps['onCompletionParamsChange']
-}>
+}
 
 const noopModelChange: ModelParameterModalProps['setModel'] = () => {}
 const noopParamsChange: ModelParameterModalProps['onCompletionParamsChange'] = () => {}
 
-const ConfigContent: FC<Props> = ({
+const ConfigContent = ({
   datasetConfigs,
   onChange,
   isInWorkflow,
@@ -49,7 +46,7 @@ const ConfigContent: FC<Props> = ({
   onSingleRetrievalModelChange = noopModelChange,
   onSingleRetrievalModelParamsChange = noopParamsChange,
   selectedDatasets = [],
-}) => {
+}: Props) => {
   const reasoningLabelId = useId()
   const rerankLabelId = useId()
   const rerankOptionLabelId = useId()
@@ -89,12 +86,10 @@ const ConfigContent: FC<Props> = ({
       datasetConfigs.reranking_model?.reranking_model_name || validDefaultRerankModel?.model || '',
   })
 
-  const rerankModel = useMemo(() => {
-    return {
-      provider_name: datasetConfigs.reranking_model?.reranking_provider_name ?? '',
-      model_name: datasetConfigs.reranking_model?.reranking_model_name ?? '',
-    }
-  }, [datasetConfigs.reranking_model])
+  const rerankModel = {
+    provider_name: datasetConfigs.reranking_model?.reranking_provider_name ?? '',
+    model_name: datasetConfigs.reranking_model?.reranking_model_name ?? '',
+  }
 
   const handleParamChange = (key: string, value: number) => {
     if (key === 'top_k') {
@@ -125,7 +120,7 @@ const ConfigContent: FC<Props> = ({
       weights: {
         ...datasetConfigs.weights!,
         vector_setting: {
-          ...datasetConfigs.weights!.vector_setting!,
+          ...datasetConfigs.weights!.vector_setting,
           vector_weight: value.value[0]!,
         },
         keyword_setting: {
@@ -189,17 +184,14 @@ const ConfigContent: FC<Props> = ({
     return datasetConfigs.reranking_enable
   }, [datasetConfigs.reranking_enable, canManuallyToggleRerank])
 
-  const handleManuallyToggleRerank = useCallback(
-    (enable: boolean) => {
-      if (!currentRerankModel && enable)
-        toast.error(t(($) => $['errorMsg.rerankModelRequired'], { ns: 'workflow' }))
-      onChange({
-        ...datasetConfigs,
-        reranking_enable: enable,
-      })
-    },
-    [currentRerankModel, datasetConfigs, onChange],
-  )
+  const handleManuallyToggleRerank = (enable: boolean) => {
+    if (!currentRerankModel && enable)
+      toast.error(t(($) => $['errorMsg.rerankModelRequired'], { ns: 'workflow' }))
+    onChange({
+      ...datasetConfigs,
+      reranking_enable: enable,
+    })
+  }
 
   return (
     <div>
@@ -243,19 +235,24 @@ const ConfigContent: FC<Props> = ({
                 <div
                   key={option.value}
                   className={cn(
-                    'flex h-8 w-[calc((100%-8px)/2)] cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg system-sm-medium text-text-secondary',
+                    'relative flex h-8 w-[calc((100%-8px)/2)] items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg system-sm-medium text-text-secondary',
                     selectedRerankMode === option.value &&
                       'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg text-text-primary',
                   )}
-                  onClick={() => handleRerankModeChange(option.value)}
                 >
-                  <div id={`${rerankOptionLabelId}-${option.value}`} className="truncate">
+                  <button
+                    type="button"
+                    id={`${rerankOptionLabelId}-${option.value}`}
+                    aria-pressed={selectedRerankMode === option.value}
+                    className="truncate rounded-lg border-0 bg-transparent p-0 text-inherit after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                    onClick={() => handleRerankModeChange(option.value)}
+                  >
                     {option.label}
-                  </div>
+                  </button>
                   <Infotip>
                     <InfotipTrigger
                       aria-labelledby={`${rerankOptionLabelId}-${option.value}`}
-                      className="ms-0.5 size-3.5"
+                      className="relative z-1 ms-0.5"
                     />
                     <InfotipContent
                       aria-labelledby={`${rerankOptionLabelId}-${option.value}`}

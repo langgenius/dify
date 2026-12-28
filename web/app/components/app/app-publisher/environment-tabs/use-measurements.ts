@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentTabMeasurements, PublisherEnvironment } from './types'
 import { useEffect, useRef, useState } from 'react'
 import {
