@@ -525,7 +525,15 @@ class TestStreamEvents:
         sqlite_session_factory: sessionmaker[Session],
         stored_message: _StoreMessage,
         created_messages: Signal,
+        config_overrides: Callable[..., None],
     ) -> None:
+        config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=True)
+        sqlite_session.add_all(
+            [
+                make_app(app_id="app", tenant_id="tenant"),
+                make_end_user(end_user_id="user", tenant_id="tenant", app_id="app"),
+            ]
+        )
         stored_message()
         observed_ids: list[str] = []
 
