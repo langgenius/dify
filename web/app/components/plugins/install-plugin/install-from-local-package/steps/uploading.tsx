@@ -1,7 +1,7 @@
 import type { Dependency, PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { ORPCError } from '@orpc/client'
-import { memo, useCallback, useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleClient } from '@/service/console'
 import Placeholder from '../../../card/base/placeholder'
@@ -123,4 +123,4 @@ const Uploading = ({
   )
 }
 
-export default memo(Uploading)
+export default Uploading

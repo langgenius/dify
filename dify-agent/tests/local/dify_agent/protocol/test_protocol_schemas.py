@@ -31,8 +31,11 @@ _RUN_FAILURE_TYPE_WIRE_VALUES: list[tuple[RunFailureType | None, str | None]] = 
     (RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR, "model_invoke_authorization_error"),
     (RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR, "model_invoke_bad_request_error"),
     (RunFailureType.MODEL_INVOKE_CONNECTION_ERROR, "model_invoke_connection_error"),
+    (RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR, "model_invoke_model_not_found_error"),
+    (RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR, "model_invoke_quota_exceeded_error"),
     (RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR, "model_invoke_rate_limit_error"),
     (RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR, "model_invoke_server_unavailable_error"),
+    (RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR, "model_invoke_timeout_error"),
 ]
 
 
@@ -205,6 +208,7 @@ def test_run_succeeded_event_round_trips_explicit_json_null_output() -> None:
     assert isinstance(decoded, RunSucceededEvent)
     assert decoded.data.output is None
     assert b'"output":null' in payload
+    assert b'"agent_call_input_gap_reason"' not in payload
     assert b'"deferred_tool_call"' not in payload
 
 

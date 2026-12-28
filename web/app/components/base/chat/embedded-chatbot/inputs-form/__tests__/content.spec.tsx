@@ -2,11 +2,10 @@ import type { ReactElement, ReactNode } from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
-import { fileUpload } from '@/app/components/base/file-uploader/utils'
+import { fileUpload } from '@/app/components/base/file-uploader/file-upload'
 import { InputVarType } from '@/app/components/workflow/types'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptMode } from '@/models/debug'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDatasetConfigsFixture } from '@/test/fixtures/debug-configuration'
 import { createEmbeddedChatbotContextFixture } from '@/test/fixtures/embedded-chatbot'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
@@ -23,8 +22,7 @@ const renderWithConsoleQuery = createRouterTestRenderer(
   navigation,
 )
 
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: vi.fn(),
 }))
 
@@ -128,8 +126,7 @@ function render(ui: ReactElement) {
     const [newInputs, setNewInputs] = useState(context.newConversationInputs)
     const newInputsRef = useRef(newInputs)
     return (
-      <ContextSelectorProvider
-        context={EmbeddedChatbotContext}
+      <EmbeddedChatbotContext
         value={{
           ...context,
           currentConversationInputs: currentInputs,
@@ -147,7 +144,7 @@ function render(ui: ReactElement) {
         {children}
         <output aria-label="Current conversation inputs">{JSON.stringify(currentInputs)}</output>
         <output aria-label="New conversation inputs">{JSON.stringify(newInputs)}</output>
-      </ContextSelectorProvider>
+      </EmbeddedChatbotContext>
     )
   }
   return renderWithConsoleQuery(<Wrapper>{ui}</Wrapper>)

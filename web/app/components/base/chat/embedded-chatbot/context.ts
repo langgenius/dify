@@ -1,10 +1,12 @@
 import type { RefObject } from 'react'
 import type { ChatConfig, ChatItem, OnFeedback } from '../types'
+import type { useEmbeddedChatbot } from './hooks'
 import type { Theme } from './theme/theme'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { noop } from 'es-toolkit/function'
-import { createContext, useContextSelector } from 'use-context-selector'
+import { createContext, use, useMemo } from 'react'
 import { AppSourceType } from '@/service/share'
+import { createTheme } from './theme/theme'
 
 export type EmbeddedChatbotContextValue = {
   appMeta: AppMeta | null
@@ -81,4 +83,134 @@ export const EmbeddedChatbotContext = createContext<EmbeddedChatbotContextValue>
   allInputsHidden: false,
   initUserVariables: {},
 })
-export const useEmbeddedChatbotContext = () => useContextSelector(EmbeddedChatbotContext, (v) => v)
+export const useEmbeddedChatbotContext = () => use(EmbeddedChatbotContext)
+
+type EmbeddedChatbotContextOptions = {
+  isBelowSm: boolean
+  conversationSession?: number
+  disableFeedback?: boolean
+}
+
+export const useEmbeddedChatbotContextValue = (
+  state: ReturnType<typeof useEmbeddedChatbot>,
+  { isBelowSm, conversationSession, disableFeedback }: EmbeddedChatbotContextOptions,
+): EmbeddedChatbotContextValue => {
+  const {
+    appSourceType,
+    appData,
+    appParams,
+    appMeta,
+    appChatListDataLoading,
+    currentConversationId,
+    currentConversationItem,
+    appPrevChatList,
+    pinnedConversationList,
+    conversationList,
+    newConversationInputs,
+    newConversationInputsRef,
+    handleNewConversationInputsChange,
+    inputsForms,
+    handleNewConversation,
+    handleStartChat,
+    handleChangeConversation,
+    handleNewConversationCompleted,
+    chatShouldReloadKey,
+    isInstalledApp,
+    allowResetChat,
+    appId,
+    handleFeedback,
+    currentChatInstanceRef,
+    clearChatList,
+    setClearChatList,
+    isResponding,
+    setIsResponding,
+    currentConversationInputs,
+    setCurrentConversationInputs,
+    allInputsHidden,
+    initUserVariables,
+  } = state
+
+  const theme = createTheme(
+    appData?.site?.chat_color_theme ?? null,
+    appData?.site?.chat_color_theme_inverted ?? false,
+  )
+
+  return useMemo<EmbeddedChatbotContextValue>(
+    () => ({
+      appSourceType,
+      appData: (appData as AppData) || null,
+      appParams,
+      appMeta,
+      appChatListDataLoading,
+      currentConversationId,
+      currentConversationItem,
+      appPrevChatList,
+      pinnedConversationList,
+      conversationList,
+      newConversationInputs,
+      newConversationInputsRef,
+      handleNewConversationInputsChange,
+      inputsForms,
+      handleNewConversation,
+      handleStartChat,
+      handleChangeConversation,
+      handleNewConversationCompleted,
+      chatShouldReloadKey,
+      conversationSession,
+      isBelowSm,
+      isInstalledApp,
+      allowResetChat,
+      appId,
+      disableFeedback,
+      handleFeedback,
+      currentChatInstanceRef,
+      theme,
+      clearChatList,
+      setClearChatList,
+      isResponding,
+      setIsResponding,
+      currentConversationInputs,
+      setCurrentConversationInputs,
+      allInputsHidden,
+      initUserVariables,
+    }),
+    [
+      appSourceType,
+      appData,
+      appParams,
+      appMeta,
+      appChatListDataLoading,
+      currentConversationId,
+      currentConversationItem,
+      appPrevChatList,
+      pinnedConversationList,
+      conversationList,
+      newConversationInputs,
+      newConversationInputsRef,
+      handleNewConversationInputsChange,
+      inputsForms,
+      handleNewConversation,
+      handleStartChat,
+      handleChangeConversation,
+      handleNewConversationCompleted,
+      chatShouldReloadKey,
+      conversationSession,
+      isBelowSm,
+      isInstalledApp,
+      allowResetChat,
+      appId,
+      disableFeedback,
+      handleFeedback,
+      currentChatInstanceRef,
+      theme,
+      clearChatList,
+      setClearChatList,
+      isResponding,
+      setIsResponding,
+      currentConversationInputs,
+      setCurrentConversationInputs,
+      allInputsHidden,
+      initUserVariables,
+    ],
+  )
+}

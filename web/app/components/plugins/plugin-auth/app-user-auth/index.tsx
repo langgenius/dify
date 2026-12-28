@@ -10,6 +10,7 @@ import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { useMutation } from '@tanstack/react-query'
+import { noop } from 'es-toolkit/function'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
@@ -97,24 +98,23 @@ const AppUserAuth = ({
   const [visibilityOpen, setVisibilityOpen] = useState(false)
   const [visibility, setVisibility] = useState<CredentialPermission>(PermissionLevel.onlyMe)
   const oauthAuthorization = useMutation(
-    consoleQuery.oauth.plugin.byProvider.tool.authorizationUrl.get.mutationOptions({
-      onSuccess: ({ authorization_url }) => {
-        if (!authorization_url) return
-        let handled = false
-        openOAuthPopup(authorization_url, (result) => {
-          if (handled) return
-          handled = true
-          void Promise.resolve(authorization.invalidPluginCredentialInfo({ throwOnError: true }))
-            .then(() => {
-              if (result?.success && result.connectionId && canUseCredential)
-                updateDraftRef.current({ testCredentialId: result.connectionId })
-            })
-            .catch(() => {})
-        })
-        setVisibilityOpen(false)
-      },
-    }),
+    consoleQuery.oauth.plugin.byProvider.tool.authorizationUrl.get.mutationOptions(),
   )
+  const handleAuthorizationUrl = (authorizationUrl: string) => {
+    if (!authorizationUrl) return
+    let handled = false
+    openOAuthPopup(authorizationUrl, (result) => {
+      if (handled) return
+      handled = true
+      void Promise.resolve(authorization.invalidPluginCredentialInfo({ throwOnError: true }))
+        .then(() => {
+          if (result?.success && result.connectionId && canUseCredential)
+            updateDraftRef.current({ testCredentialId: result.connectionId })
+        })
+        .catch(() => {})
+    })
+    setVisibilityOpen(false)
+  }
   const handleClientTypeChange = (type: 'default' | 'custom' | undefined) => {
     if (!active || readOnly) return
     setClientWasRemoved(type === undefined)
@@ -399,10 +399,13 @@ const AppUserAuth = ({
         loading={oauthAuthorization.isPending}
         onConfirm={() => {
           if (!active || readOnly || !canManageCredential || oauthAuthorization.isPending) return
-          oauthAuthorization.mutate({
-            params: { provider: pluginPayload.provider },
-            query: { visibility },
-          })
+          // The mutation reports its own errors, so the rejection needs no handling here.
+          void oauthAuthorization
+            .mutateAsync({
+              params: { provider: pluginPayload.provider },
+              query: { visibility },
+            })
+            .then(({ authorization_url }) => handleAuthorizationUrl(authorization_url), noop)
         }}
       />
     </div>

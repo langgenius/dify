@@ -8,9 +8,8 @@ import { StrictMode } from 'react'
 import { onTestFinished } from 'vite-plus/test'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { submitHumanInputForm as submitWebAppHumanInputForm } from '@/service/share'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import {
   createHumanInputFormFixture,
@@ -150,9 +149,9 @@ const createContext = (
 
 const renderSubject = (formVersion: HumanInputFormData['form_version']) => {
   renderWithConsoleQuery(
-    <ContextSelectorProvider context={ChatWithHistoryContext} value={createContext(formVersion)}>
+    <ChatWithHistoryContext value={createContext(formVersion)}>
       <ChatWrapper />
-    </ContextSelectorProvider>,
+    </ChatWithHistoryContext>,
   )
   return userEvent.setup()
 }
@@ -199,9 +198,9 @@ describe('ChatWithHistory human-input submission', () => {
   it('reconnects the paused workflow stream after StrictMode effect cleanup and submits', async () => {
     renderWithConsoleQuery(
       <StrictMode>
-        <ContextSelectorProvider context={ChatWithHistoryContext} value={createContext('2')}>
+        <ChatWithHistoryContext value={createContext('2')}>
           <ChatWrapper />
-        </ContextSelectorProvider>
+        </ChatWithHistoryContext>
       </StrictMode>,
     )
     const user = userEvent.setup()
@@ -236,16 +235,16 @@ describe('ChatWithHistory human-input submission', () => {
   it('synchronizes chat state and resumes when paused history arrives after the initial render', async () => {
     const initialContext = { ...createContext('2'), appPrevChatTree: [] }
     const view = renderWithConsoleQuery(
-      <ContextSelectorProvider context={ChatWithHistoryContext} value={initialContext}>
+      <ChatWithHistoryContext value={initialContext}>
         <ChatWrapper />
-      </ContextSelectorProvider>,
+      </ChatWithHistoryContext>,
     )
     expect(workflowEvents).not.toHaveBeenCalled()
 
     view.rerender(
-      <ContextSelectorProvider context={ChatWithHistoryContext} value={createContext('2')}>
+      <ChatWithHistoryContext value={createContext('2')}>
         <ChatWrapper />
-      </ContextSelectorProvider>,
+      </ChatWithHistoryContext>,
     )
 
     const user = userEvent.setup()
@@ -310,23 +309,17 @@ describe('ChatWithHistory human-input submission', () => {
       },
     ]
     const view = renderWithConsoleQuery(
-      <ContextSelectorProvider
-        context={ChatWithHistoryContext}
-        value={{ ...createContext('2'), appPrevChatTree: cachedTree }}
-      >
+      <ChatWithHistoryContext value={{ ...createContext('2'), appPrevChatTree: cachedTree }}>
         <ChatWrapper />
-      </ContextSelectorProvider>,
+      </ChatWithHistoryContext>,
     )
     expect(screen.getByText('Earlier answer')).toBeVisible()
     expect(workflowEvents).not.toHaveBeenCalled()
 
     view.rerender(
-      <ContextSelectorProvider
-        context={ChatWithHistoryContext}
-        value={{ ...createContext('2'), appPrevChatTree: refreshedTree }}
-      >
+      <ChatWithHistoryContext value={{ ...createContext('2'), appPrevChatTree: refreshedTree }}>
         <ChatWrapper />
-      </ContextSelectorProvider>,
+      </ChatWithHistoryContext>,
     )
 
     const user = userEvent.setup()

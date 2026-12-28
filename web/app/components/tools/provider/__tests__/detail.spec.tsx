@@ -9,7 +9,8 @@ import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { createDeferred } from '@/test/deferred'
 import { selectToolProvider } from '../../utils/query-select'
@@ -543,6 +544,29 @@ it('opens the workflow tool form on the current tool instead of the cached one',
   expect(within(editor).queryByRole('textbox', { name: nameField })).not.toBeInTheDocument()
 
   await act(async () => reload.resolve({ ...workflowDetail, label: 'Renamed elsewhere' }))
+  expect(await within(editor).findByRole('textbox', { name: nameField })).toHaveValue(
+    'Renamed elsewhere',
+  )
+})
+
+it('does not open the workflow tool form on a read that was already under way', async () => {
+  const user = userEvent.setup()
+  const { queryClient } = renderDetail(workflow)
+  expect(await screen.findByText('query')).toBeInTheDocument()
+  const earlier = createDeferred<Awaited<ReturnType<typeof api.workflowDetail>>>()
+  api.workflowDetail
+    .mockReturnValueOnce(earlier.promise)
+    .mockResolvedValueOnce({ ...workflowDetail, label: 'Renamed elsewhere' })
+  act(
+    () =>
+      void queryClient.refetchQueries({
+        queryKey: consoleQuery.workspaces.current.toolProvider.workflow.get.get.key(),
+      }),
+  )
+  await waitFor(() => expect(api.workflowDetail).toHaveBeenCalledTimes(2))
+
+  const editor = await openWorkflowEditor(user)
+  await act(async () => earlier.resolve(workflowDetail))
   expect(await within(editor).findByRole('textbox', { name: nameField })).toHaveValue(
     'Renamed elsewhere',
   )

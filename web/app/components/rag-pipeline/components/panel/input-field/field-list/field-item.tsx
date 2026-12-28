@@ -4,7 +4,7 @@ import type { InputVar } from '@/models/pipeline'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useCallback, useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
 
@@ -33,23 +33,17 @@ const FieldItem = ({
 
   const fieldNameId = useId()
 
-  const handleOnClickEdit = useCallback(
-    (e: MouseEvent) => {
-      e.stopPropagation()
-      if (readonly) return
-      onClickEdit(payload.variable)
-    },
-    [onClickEdit, payload.variable, readonly],
-  )
+  const handleOnClickEdit = (e: MouseEvent) => {
+    e.stopPropagation()
+    if (readonly) return
+    onClickEdit(payload.variable)
+  }
 
-  const handleRemove = useCallback(
-    (e: MouseEvent) => {
-      e.stopPropagation()
-      if (readonly) return
-      onRemove(index)
-    },
-    [index, onRemove, readonly],
-  )
+  const handleRemove = (e: MouseEvent) => {
+    e.stopPropagation()
+    if (readonly) return
+    onRemove(index)
+  }
 
   return (
     <div

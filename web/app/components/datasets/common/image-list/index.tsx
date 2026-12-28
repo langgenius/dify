@@ -1,5 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import FileThumb from '@/app/components/base/file-thumb'
 import { Lightbox, LightboxContent, LightboxTrigger } from '@/app/components/base/lightbox'
 import More from './more'
@@ -23,13 +23,11 @@ type ImageListProps = {
 const ImageList = ({ images, size, limit = 9, className, onImageError }: ImageListProps) => {
   const [showMore, setShowMore] = useState(false)
 
-  const limitedImages = useMemo(() => {
-    return showMore ? images : images.slice(0, limit)
-  }, [images, limit, showMore])
+  const limitedImages = showMore ? images : images.slice(0, limit)
 
-  const handleShowMore = useCallback(() => {
+  const handleShowMore = () => {
     setShowMore(true)
-  }, [])
+  }
 
   return (
     <Lightbox

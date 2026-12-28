@@ -21,7 +21,7 @@
   "apiBasedExtension.add": "新增 Custom Endpoint",
   "apiBasedExtension.link": "了解如何开发您自己的 Custom Endpoint",
   "apiBasedExtension.modal.apiEndpoint.placeholder": "请输入 API endpoint",
-  "apiBasedExtension.modal.apiEndpoint.title": "API Endpoint",
+  "apiBasedExtension.modal.apiEndpoint.title": "API 端点",
   "apiBasedExtension.modal.apiKey.lengthError": "API-key 不能少于 5 位",
   "apiBasedExtension.modal.apiKey.placeholder": "请输入 API-key",
   "apiBasedExtension.modal.apiKey.title": "API-key",

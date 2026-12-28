@@ -75,6 +75,7 @@
   "pricing.logs.paid": "Conservación y archivo de registros de apps",
   "pricing.logs.paidNote": "Los registros de conversaciones se conservan mientras tu suscripción de pago esté activa. Los registros de ejecución de flujos de trabajo más antiguos se archivan mensualmente. Los miembros con acceso de descarga pueden descargar los archivos en Configuraciones → Registros archivados. Solo el propietario del espacio de trabajo puede eliminar el archivo de un mes completo.",
   "pricing.logs.sandboxNote": "Tiempo de conservación de los registros de ejecución y conversación. Se eliminan automáticamente después.",
+  "pricing.members_many": "{{count,number}} de miembros del equipo",
   "pricing.members_one": "{{count,number}} miembro del equipo",
   "pricing.members_other": "{{count,number}} miembros del equipo",
   "pricing.monthly": "Mensual",

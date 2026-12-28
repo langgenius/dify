@@ -5,7 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { memo, use } from 'react'
+import { use } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   collaborationUpgradeDialogAtom,
@@ -187,4 +187,4 @@ const Control = () => {
   )
 }
 
-export default memo(Control)
+export default Control

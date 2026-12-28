@@ -151,6 +151,7 @@ export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}
         {
           currentUserId: profile.id,
           workspacePermissionKeys,
+          appDeployEnabled: systemFeatures.enable_app_deploy === true,
           resourceAccessConfigAvailable: resourceAccessConfigAvailable(systemFeatures),
         },
       ),

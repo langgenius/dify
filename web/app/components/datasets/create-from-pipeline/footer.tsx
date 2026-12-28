@@ -1,5 +1,5 @@
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import CreateFromDSLModal from './create-options/create-from-dsl-modal'
@@ -20,14 +20,14 @@ const Footer = () => {
     return undefined
   }, [dslUrl])
 
-  const openImportFromDSL = useCallback(() => {
+  const openImportFromDSL = () => {
     setShowImportModal(true)
-  }, [])
+  }
 
-  const onCloseImportModal = useCallback(() => {
+  const onCloseImportModal = () => {
     setShowImportModal(false)
     if (dslUrl) void navigate('/datasets/create-from-pipeline', { replace: true })
-  }, [dslUrl, navigate])
+  }
 
   return (
     <div className="absolute inset-s-0 inset-e-0 bottom-0 flex flex-col gap-y-4 bg-knowledge-pipeline-creation-footer-bg px-16 pb-6 backdrop-blur-[6px]">
@@ -50,4 +50,4 @@ const Footer = () => {
   )
 }
 
-export default memo(Footer)
+export default Footer

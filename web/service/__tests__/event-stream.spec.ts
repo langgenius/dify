@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { consoleClient } from '@/service/console'
 import { sendCompletionMessage } from '@/service/debug'
-import { streamEvents, streamGeneratorEvents } from '@/service/event-stream'
+import { abortStoppedStream, streamEvents, streamGeneratorEvents } from '@/service/event-stream'
 import { webAppClient } from '@/service/webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
 import { generateWorkflowStream } from '@/service/workflow-generator'
@@ -83,6 +83,22 @@ describe('streamEvents', () => {
   it('dispatches frames to their callbacks in order and completes', async () => {
     const calls: string[] = []
     const onData = vi.fn(() => calls.push('data'))
+    const onAgentCall = vi.fn(() => calls.push('agent_call'))
+    const agentCall = {
+      event: 'agent_call',
+      task_id: 't-1',
+      message_id: 'm-1',
+      conversation_id: 'c-1',
+      data: {
+        call_id: 'call-1',
+        target_id: 'agent-1',
+        target_kind: 'dify',
+        created_at: '2026-12-10T00:00:00Z',
+        status: 'running',
+        reply_state: 'pending',
+        status_details: { lifecycle_status: 'running' },
+      },
+    }
     const onCompleted = run(
       () =>
         Promise.resolve(
@@ -95,6 +111,7 @@ describe('streamEvents', () => {
               conversation_id: 'c-1',
               task_id: 't-1',
             },
+            agentCall,
             {
               event: 'agent_message',
               answer: '!',
@@ -110,6 +127,7 @@ describe('streamEvents', () => {
         ),
       {
         onData,
+        onAgentCall,
         onWorkflowStarted: () => calls.push('workflow_started'),
         onNodeFinished: () => calls.push('node_finished'),
         onTTSChunk: (...args) => calls.push(`tts:${args.join(',')}`),
@@ -126,6 +144,7 @@ describe('streamEvents', () => {
     expect(calls).toEqual([
       'workflow_started',
       'data',
+      'agent_call',
       'data',
       'node_finished',
       'tts:m-1,abc,audio/mpeg',
@@ -145,6 +164,7 @@ describe('streamEvents', () => {
       false,
       expect.objectContaining({ event: 'agent_message' }),
     )
+    expect(onAgentCall).toHaveBeenCalledExactlyOnceWith(agentCall)
     expect(onCompleted).toHaveBeenCalledWith()
   })
 
@@ -602,6 +622,34 @@ describe('generated client streams', () => {
     expect(request.method).toBe('POST')
     expect(request.url.pathname).toBe('/console/api/apps/app-1/completion-messages')
     expect(JSON.parse(request.body)).toEqual({ inputs: { name: 'x' }, response_mode: 'streaming' })
+  })
+
+  it('retires a locally stopped stream without delivering late frames or a synthetic failure', async () => {
+    const onError = vi.fn()
+    const onCompleted = vi.fn()
+    const onData = vi.fn()
+    let controller: AbortController
+    let retired = false
+    async function* frames() {
+      try {
+        yield { event: 'message', answer: 'partial' }
+        abortStoppedStream(controller)
+        yield { event: 'message', answer: 'late' }
+      } finally {
+        retired = true
+      }
+    }
+    streamEvents(async () => frames(), {
+      getAbortController: (value) => (controller = value),
+      onData,
+      onError,
+      onCompleted,
+    })
+    await vi.waitFor(() => expect(retired).toBe(true))
+    expect(onData).toHaveBeenCalledOnce()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it('reports a manual abort without a toast while the owner is still active', async () => {

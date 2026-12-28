@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const I18N_PREFIX = 'stepOne.website'
@@ -48,4 +48,4 @@ const OptionsWrap = ({ className = '', children, controlFoldOptions }: Props) =>
     </div>
   )
 }
-export default memo(OptionsWrap)
+export default OptionsWrap

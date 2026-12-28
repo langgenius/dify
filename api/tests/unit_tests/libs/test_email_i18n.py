@@ -188,7 +188,7 @@ def test_all_builtin_emails_render(email_app: Flask, email_config: EmailI18nConf
             )
             for locale in languages:
                 content = service.render_email(email_type, locale, variables)
-                direction = "rtl" if locale in {"ar-TN", "fa-IR"} else "ltr"
+                direction = "rtl" if locale == "ar-TN" else "ltr"
                 assert content.subject, (email_type, locale, branding_enabled)
                 assert f'<html lang="{locale}" dir="{direction}">' in content.html_content
                 assert '<meta charset="UTF-8"' in content.html_content

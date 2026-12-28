@@ -29,7 +29,7 @@ import {
 } from './transfer'
 import { setSkillFileDragPreview } from './tree-drag-preview'
 
-export const skillFileMenuPopupClassName = 'w-[168px] data-ending-style:transition-none'
+export const skillFileMenuPopupClassName = 'w-42 data-ending-style:transition-none'
 
 export function FileTreeNameInput({
   file,

@@ -8,7 +8,7 @@ import { PreviewCardTrigger } from '@langgenius/dify-ui/preview-card'
 import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { getProviderReference } from '@/utils/provider-reference'
 import { basePath } from '@/utils/var'
 import BlockIcon from '../../block-icon'
@@ -52,9 +52,8 @@ const ToolItem = ({ provider, payload, previewCardHandle, onSelect, disabled, is
   const language = useGetLanguage()
   const previewDescriptionId = useId()
   const previewDescription = payload.description[language]
-  const normalizedIcon = useMemo<ToolWithProvider['icon']>(() => {
-    return normalizeProviderIcon(provider.icon) ?? provider.icon
-  }, [provider.icon])
+  const normalizedIcon: ToolWithProvider['icon'] =
+    normalizeProviderIcon(provider.icon) ?? provider.icon
   const normalizedIconDark = useMemo(() => {
     if (!provider.icon_dark) return undefined
     return normalizeProviderIcon(provider.icon_dark) ?? provider.icon_dark

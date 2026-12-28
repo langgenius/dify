@@ -2,13 +2,13 @@ import type { PluginListDialogPayload } from './plugin-list-dialogs'
 import type { Plugin } from '@/app/components/plugins/types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { memo, useMemo } from 'react'
+import { memo } from 'react'
 import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
 import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
 import { useTags } from '@/app/components/plugins/hooks'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { getPluginDetailPath } from '@/features/marketplace/links'
 import { renderI18nObject } from '@/i18n/metadata'
 import { trackMarketplaceSiteCardClick } from '@/utils/marketplace-site-track'
@@ -35,11 +35,7 @@ const CardWrapperContent = ({
   const { getTagLabel } = useTags()
   const pluginLabel = renderI18nObject(plugin.label, locale) || plugin.name
 
-  // Memoize tag labels to prevent recreating array on every render
-  const tagLabels = useMemo(
-    () => plugin.tags.map((tag) => getTagLabel(tag.name)),
-    [plugin.tags, getTagLabel],
-  )
+  const tagLabels = plugin.tags.map((tag) => getTagLabel(tag.name))
   const cardBody = (
     <Card
       key={plugin.name}

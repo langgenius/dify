@@ -51,9 +51,7 @@ describe('WorkflowReferencesTable', () => {
     it('should not fetch workflow references when disabled', () => {
       renderTable({ enabled: false })
       expect(request).not.toHaveBeenCalled()
-      expect(
-        screen.queryByText('agentV2.agentDetail.access.workflow.loading'),
-      ).not.toBeInTheDocument()
+      expect(screen.queryByText('common.loading')).not.toBeInTheDocument()
     })
   })
 
@@ -93,14 +91,28 @@ describe('WorkflowReferencesTable', () => {
       expect(studioLink).toHaveAttribute('rel', 'noopener noreferrer')
     })
 
+    // spec: agent-v2-access/count-direct-agent-app-callers-once
+    it('links to a direct Agent caller without requiring a workflow node', async () => {
+      request.mockResolvedValueOnce({
+        data: [],
+        agent_app_references: [
+          { agent_id: 'parent', app_id: 'app-parent', app_name: 'Billing Agent' },
+        ],
+      })
+
+      renderTable()
+
+      const link = await screen.findByRole('link', { name: /Billing Agent/ })
+      expect(link).toHaveAttribute('href', '/agents/parent/configure')
+      expect(screen.getByText('app.types.agent')).toBeInTheDocument()
+    })
+
     it('should render an empty state when the agent has no workflow references', async () => {
       request.mockResolvedValueOnce({ data: [] })
 
       renderTable()
 
-      expect(
-        await screen.findByText('agentV2.agentDetail.access.workflow.empty'),
-      ).toBeInTheDocument()
+      expect(await screen.findByText('agentRoster.external.overview.emptyApps')).toBeInTheDocument()
     })
 
     it('should render a loading row while workflow references are pending', () => {
@@ -108,7 +120,7 @@ describe('WorkflowReferencesTable', () => {
 
       renderTable()
 
-      expect(screen.getByText('agentV2.agentDetail.access.workflow.loading')).toBeInTheDocument()
+      expect(screen.getByText('common.loading')).toBeInTheDocument()
     })
   })
 
@@ -119,17 +131,11 @@ describe('WorkflowReferencesTable', () => {
 
       renderTable()
 
-      expect(
-        await screen.findByText('agentV2.agentDetail.access.workflow.loadFailed'),
-      ).toBeInTheDocument()
+      expect(await screen.findByText('common.errorBoundary.title')).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
 
-      expect(
-        await screen.findByText('agentV2.agentDetail.access.workflow.empty'),
-      ).toBeInTheDocument()
-      expect(
-        screen.queryByText('agentV2.agentDetail.access.workflow.loadFailed'),
-      ).not.toBeInTheDocument()
+      expect(await screen.findByText('agentRoster.external.overview.emptyApps')).toBeInTheDocument()
+      expect(screen.queryByText('common.errorBoundary.title')).not.toBeInTheDocument()
       expect(request).toHaveBeenCalledTimes(2)
     })
   })

@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { API_PREFIX } from '@/config'
 import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import { PermissionType, TaskStatus } from '../../../types'
@@ -253,6 +253,19 @@ it('skips reinstalling an identical package', async () => {
   await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
   expect(install).not.toHaveBeenCalled()
   expect(uninstall).not.toHaveBeenCalled()
+})
+
+it('recognizes an installed package that names no author', async () => {
+  uploadPkg.mockResolvedValue({
+    unique_identifier: 'local:1.0.0',
+    manifest: { ...manifest, author: null },
+  })
+  installedPlugins.mockResolvedValue({
+    plugins: [createPluginEntity({ plugin_id: 'local', plugin_unique_identifier: 'local:1.0.0' })],
+  })
+  renderInstaller()
+  await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
+  expect(install).not.toHaveBeenCalled()
 })
 
 const runAsyncTask = async (status: TaskStatus, dialogName: string) => {

@@ -1,5 +1,3 @@
-import { memo } from 'react'
-
 const Sandbox = () => {
   return (
     <svg
@@ -543,4 +541,4 @@ const Sandbox = () => {
   )
 }
 
-export default memo(Sandbox)
+export default Sandbox

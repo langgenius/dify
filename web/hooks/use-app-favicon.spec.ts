@@ -85,6 +85,33 @@ describe('useAppFavicon', () => {
     })
   })
 
+  it('draws an Agent Face instead of printing its stored token', async () => {
+    renderHook(() =>
+      useAppFavicon({ icon_type: 'emoji', icon: 'face:f000', icon_background: '#41C4AF' }),
+    )
+
+    await waitFor(() =>
+      expect(document.head.querySelector('link[data-dify-app-favicon]')).toBeInTheDocument(),
+    )
+    const href = document.head.querySelector('link[data-dify-app-favicon]')!.getAttribute('href')!
+    const svg = new DOMParser().parseFromString(
+      decodeURIComponent(href.slice(href.indexOf(',') + 1)),
+      'image/svg+xml',
+    )
+    expect(svg.querySelector('text')).toBeNull()
+    expect(svg.querySelector('path[fill="#41C4AF"]')).not.toBeNull()
+  })
+
+  it('falls back to the default emoji for a face this version does not know', async () => {
+    renderHook(() => useAppFavicon({ icon_type: 'emoji', icon: 'face:unknown' }))
+
+    await waitFor(() => {
+      expect(
+        document.head.querySelector('link[data-dify-app-favicon]')?.getAttribute('href'),
+      ).toContain('🤖')
+    })
+  })
+
   it('uses linked icons as direct favicon URLs', async () => {
     renderHook(() => useAppFavicon({ icon_type: 'link', icon: firstAppIcon }))
 

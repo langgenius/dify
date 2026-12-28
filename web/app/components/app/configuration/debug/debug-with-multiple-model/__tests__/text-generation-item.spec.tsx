@@ -13,10 +13,8 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { PromptMode } from '@/models/debug'
 import { consoleQuery } from '@/service/console'
 import { createCatalogModelFixture, createModelCatalogFixture } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
   createDebugConfigurationFixture,
@@ -94,7 +92,6 @@ const remoteFile: VisionFile = {
   url: 'https://example.com/file.png',
   upload_file_id: '',
 }
-const DebugProvider = DebugConfigurationContext.Provider
 
 function renderItem({
   configuration = createDebugConfigurationFixture({
@@ -131,7 +128,7 @@ function renderItem({
     },
   )
   renderWithConsoleQuery(
-    <DebugProvider value={configuration}>
+    <DebugConfigurationContext value={configuration}>
       <FeaturesProvider
         features={{
           file: { enabled: fileEnabled },
@@ -153,7 +150,7 @@ function renderItem({
           </EventSource>
         </EventEmitterContextProvider>
       </FeaturesProvider>
-    </DebugProvider>,
+    </DebugConfigurationContext>,
     { queryClient },
   )
   return {

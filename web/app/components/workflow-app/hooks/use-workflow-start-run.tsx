@@ -1,7 +1,6 @@
 import type { useNodesSyncDraft } from './use-nodes-sync-draft'
 import type { useWorkflowRun } from './use-workflow-run'
 import { useAtomValue } from 'jotai'
-import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
@@ -24,7 +23,7 @@ export const useWorkflowStartRun = (
   const isChatflow = useAtomValue(isChatflowAtom)
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
 
-  const handleWorkflowStartRunInWorkflow = useCallback(async () => {
+  const handleWorkflowStartRunInWorkflow = async () => {
     const { workflowRunningData } = workflowStore.getState()
 
     if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
@@ -67,212 +66,193 @@ export const useWorkflowStartRun = (
       setShowDebugAndPreviewPanel(true)
       setShowInputsPanel(true)
     }
-  }, [
-    store,
-    workflowStore,
-    featuresStore,
-    handleCancelDebugAndPreviewPanel,
-    handleRun,
-    doSyncWorkflowDraft,
-  ])
+  }
 
-  const handleWorkflowTriggerScheduleRunInWorkflow = useCallback(
-    async (nodeId?: string) => {
-      if (!nodeId) return
+  const handleWorkflowTriggerScheduleRunInWorkflow = async (nodeId?: string) => {
+    if (!nodeId) return
 
-      const {
-        debugPreviewController,
-        workflowRunningData,
-        showDebugAndPreviewPanel,
-        setShowDebugAndPreviewPanel,
-        setShowInputsPanel,
-        setShowEnvPanel,
-        setShowGlobalVariablePanel,
-        setListeningTriggerType,
-        setListeningTriggerNodeId,
-        setListeningTriggerNodeIds,
-        setListeningTriggerIsAll,
-      } = workflowStore.getState()
+    const {
+      debugPreviewController,
+      workflowRunningData,
+      showDebugAndPreviewPanel,
+      setShowDebugAndPreviewPanel,
+      setShowInputsPanel,
+      setShowEnvPanel,
+      setShowGlobalVariablePanel,
+      setListeningTriggerType,
+      setListeningTriggerNodeId,
+      setListeningTriggerNodeIds,
+      setListeningTriggerIsAll,
+    } = workflowStore.getState()
 
-      if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
+    if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
 
-      const { getNodes } = store.getState()
-      const nodes = getNodes()
-      const scheduleNode = nodes.find(
-        (node) => node.id === nodeId && node.data.type === BlockEnum.TriggerSchedule,
-      )
+    const { getNodes } = store.getState()
+    const nodes = getNodes()
+    const scheduleNode = nodes.find(
+      (node) => node.id === nodeId && node.data.type === BlockEnum.TriggerSchedule,
+    )
 
-      if (!scheduleNode) {
-        console.warn('handleWorkflowTriggerScheduleRunInWorkflow: schedule node not found', nodeId)
-        return
-      }
+    if (!scheduleNode) {
+      console.warn('handleWorkflowTriggerScheduleRunInWorkflow: schedule node not found', nodeId)
+      return
+    }
 
-      setShowEnvPanel(false)
-      setShowGlobalVariablePanel(false)
+    setShowEnvPanel(false)
+    setShowGlobalVariablePanel(false)
 
-      if (showDebugAndPreviewPanel) {
-        handleCancelDebugAndPreviewPanel()
-        return
-      }
+    if (showDebugAndPreviewPanel) {
+      handleCancelDebugAndPreviewPanel()
+      return
+    }
 
-      setListeningTriggerType(BlockEnum.TriggerSchedule)
-      setListeningTriggerNodeId(nodeId)
-      setListeningTriggerNodeIds([nodeId])
-      setListeningTriggerIsAll(false)
+    setListeningTriggerType(BlockEnum.TriggerSchedule)
+    setListeningTriggerNodeId(nodeId)
+    setListeningTriggerNodeIds([nodeId])
+    setListeningTriggerIsAll(false)
 
-      await doSyncWorkflowDraft()
-      if (debugPreviewController.signal.aborted) return
-      handleRun({}, undefined, {
-        mode: TriggerType.Schedule,
-        scheduleNodeId: nodeId,
-      })
-      setShowDebugAndPreviewPanel(true)
-      setShowInputsPanel(false)
-    },
-    [store, workflowStore, handleCancelDebugAndPreviewPanel, handleRun, doSyncWorkflowDraft],
-  )
+    await doSyncWorkflowDraft()
+    if (debugPreviewController.signal.aborted) return
+    handleRun({}, undefined, {
+      mode: TriggerType.Schedule,
+      scheduleNodeId: nodeId,
+    })
+    setShowDebugAndPreviewPanel(true)
+    setShowInputsPanel(false)
+  }
 
-  const handleWorkflowTriggerWebhookRunInWorkflow = useCallback(
-    async ({ nodeId }: { nodeId: string }) => {
-      if (!nodeId) return
+  const handleWorkflowTriggerWebhookRunInWorkflow = async ({ nodeId }: { nodeId: string }) => {
+    if (!nodeId) return
 
-      const {
-        debugPreviewController,
-        workflowRunningData,
-        showDebugAndPreviewPanel,
-        setShowDebugAndPreviewPanel,
-        setShowInputsPanel,
-        setShowEnvPanel,
-        setShowGlobalVariablePanel,
-        setListeningTriggerType,
-        setListeningTriggerNodeId,
-        setListeningTriggerNodeIds,
-        setListeningTriggerIsAll,
-      } = workflowStore.getState()
+    const {
+      debugPreviewController,
+      workflowRunningData,
+      showDebugAndPreviewPanel,
+      setShowDebugAndPreviewPanel,
+      setShowInputsPanel,
+      setShowEnvPanel,
+      setShowGlobalVariablePanel,
+      setListeningTriggerType,
+      setListeningTriggerNodeId,
+      setListeningTriggerNodeIds,
+      setListeningTriggerIsAll,
+    } = workflowStore.getState()
 
-      if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
+    if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
 
-      const { getNodes } = store.getState()
-      const nodes = getNodes()
-      const webhookNode = nodes.find(
-        (node) => node.id === nodeId && node.data.type === BlockEnum.TriggerWebhook,
-      )
+    const { getNodes } = store.getState()
+    const nodes = getNodes()
+    const webhookNode = nodes.find(
+      (node) => node.id === nodeId && node.data.type === BlockEnum.TriggerWebhook,
+    )
 
-      if (!webhookNode) {
-        console.warn('handleWorkflowTriggerWebhookRunInWorkflow: webhook node not found', nodeId)
-        return
-      }
+    if (!webhookNode) {
+      console.warn('handleWorkflowTriggerWebhookRunInWorkflow: webhook node not found', nodeId)
+      return
+    }
 
-      setShowEnvPanel(false)
-      setShowGlobalVariablePanel(false)
+    setShowEnvPanel(false)
+    setShowGlobalVariablePanel(false)
 
-      if (!showDebugAndPreviewPanel) setShowDebugAndPreviewPanel(true)
+    if (!showDebugAndPreviewPanel) setShowDebugAndPreviewPanel(true)
 
-      setShowInputsPanel(false)
-      setListeningTriggerType(BlockEnum.TriggerWebhook)
-      setListeningTriggerNodeId(nodeId)
-      setListeningTriggerNodeIds([nodeId])
-      setListeningTriggerIsAll(false)
+    setShowInputsPanel(false)
+    setListeningTriggerType(BlockEnum.TriggerWebhook)
+    setListeningTriggerNodeId(nodeId)
+    setListeningTriggerNodeIds([nodeId])
+    setListeningTriggerIsAll(false)
 
-      await doSyncWorkflowDraft()
-      if (debugPreviewController.signal.aborted) return
-      handleRun({ node_id: nodeId }, undefined, {
-        mode: TriggerType.Webhook,
-        webhookNodeId: nodeId,
-      })
-    },
-    [store, workflowStore, handleRun, doSyncWorkflowDraft],
-  )
+    await doSyncWorkflowDraft()
+    if (debugPreviewController.signal.aborted) return
+    handleRun({ node_id: nodeId }, undefined, {
+      mode: TriggerType.Webhook,
+      webhookNodeId: nodeId,
+    })
+  }
 
-  const handleWorkflowTriggerPluginRunInWorkflow = useCallback(
-    async (nodeId?: string) => {
-      if (!nodeId) return
-      const {
-        debugPreviewController,
-        workflowRunningData,
-        showDebugAndPreviewPanel,
-        setShowDebugAndPreviewPanel,
-        setShowInputsPanel,
-        setShowEnvPanel,
-        setShowGlobalVariablePanel,
-        setListeningTriggerType,
-        setListeningTriggerNodeId,
-        setListeningTriggerNodeIds,
-        setListeningTriggerIsAll,
-      } = workflowStore.getState()
+  const handleWorkflowTriggerPluginRunInWorkflow = async (nodeId?: string) => {
+    if (!nodeId) return
+    const {
+      debugPreviewController,
+      workflowRunningData,
+      showDebugAndPreviewPanel,
+      setShowDebugAndPreviewPanel,
+      setShowInputsPanel,
+      setShowEnvPanel,
+      setShowGlobalVariablePanel,
+      setListeningTriggerType,
+      setListeningTriggerNodeId,
+      setListeningTriggerNodeIds,
+      setListeningTriggerIsAll,
+    } = workflowStore.getState()
 
-      if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
+    if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
 
-      const { getNodes } = store.getState()
-      const nodes = getNodes()
-      const pluginNode = nodes.find(
-        (node) => node.id === nodeId && node.data.type === BlockEnum.TriggerPlugin,
-      )
+    const { getNodes } = store.getState()
+    const nodes = getNodes()
+    const pluginNode = nodes.find(
+      (node) => node.id === nodeId && node.data.type === BlockEnum.TriggerPlugin,
+    )
 
-      if (!pluginNode) {
-        console.warn('handleWorkflowTriggerPluginRunInWorkflow: plugin node not found', nodeId)
-        return
-      }
+    if (!pluginNode) {
+      console.warn('handleWorkflowTriggerPluginRunInWorkflow: plugin node not found', nodeId)
+      return
+    }
 
-      setShowEnvPanel(false)
-      setShowGlobalVariablePanel(false)
+    setShowEnvPanel(false)
+    setShowGlobalVariablePanel(false)
 
-      if (!showDebugAndPreviewPanel) setShowDebugAndPreviewPanel(true)
+    if (!showDebugAndPreviewPanel) setShowDebugAndPreviewPanel(true)
 
-      setShowInputsPanel(false)
-      setListeningTriggerType(BlockEnum.TriggerPlugin)
-      setListeningTriggerNodeId(nodeId)
-      setListeningTriggerNodeIds([nodeId])
-      setListeningTriggerIsAll(false)
+    setShowInputsPanel(false)
+    setListeningTriggerType(BlockEnum.TriggerPlugin)
+    setListeningTriggerNodeId(nodeId)
+    setListeningTriggerNodeIds([nodeId])
+    setListeningTriggerIsAll(false)
 
-      await doSyncWorkflowDraft()
-      if (debugPreviewController.signal.aborted) return
-      handleRun({ node_id: nodeId }, undefined, {
-        mode: TriggerType.Plugin,
-        pluginNodeId: nodeId,
-      })
-    },
-    [store, workflowStore, handleRun, doSyncWorkflowDraft],
-  )
+    await doSyncWorkflowDraft()
+    if (debugPreviewController.signal.aborted) return
+    handleRun({ node_id: nodeId }, undefined, {
+      mode: TriggerType.Plugin,
+      pluginNodeId: nodeId,
+    })
+  }
 
-  const handleWorkflowRunAllTriggersInWorkflow = useCallback(
-    async (nodeIds: string[]) => {
-      if (!nodeIds.length) return
-      const {
-        debugPreviewController,
-        workflowRunningData,
-        showDebugAndPreviewPanel,
-        setShowDebugAndPreviewPanel,
-        setShowInputsPanel,
-        setShowEnvPanel,
-        setShowGlobalVariablePanel,
-        setListeningTriggerIsAll,
-        setListeningTriggerNodeIds,
-        setListeningTriggerNodeId,
-      } = workflowStore.getState()
+  const handleWorkflowRunAllTriggersInWorkflow = async (nodeIds: string[]) => {
+    if (!nodeIds.length) return
+    const {
+      debugPreviewController,
+      workflowRunningData,
+      showDebugAndPreviewPanel,
+      setShowDebugAndPreviewPanel,
+      setShowInputsPanel,
+      setShowEnvPanel,
+      setShowGlobalVariablePanel,
+      setListeningTriggerIsAll,
+      setListeningTriggerNodeIds,
+      setListeningTriggerNodeId,
+    } = workflowStore.getState()
 
-      if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
+    if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
 
-      setShowEnvPanel(false)
-      setShowGlobalVariablePanel(false)
-      setShowInputsPanel(false)
-      setListeningTriggerIsAll(true)
-      setListeningTriggerNodeIds(nodeIds)
-      setListeningTriggerNodeId(null)
+    setShowEnvPanel(false)
+    setShowGlobalVariablePanel(false)
+    setShowInputsPanel(false)
+    setListeningTriggerIsAll(true)
+    setListeningTriggerNodeIds(nodeIds)
+    setListeningTriggerNodeId(null)
 
-      if (!showDebugAndPreviewPanel) setShowDebugAndPreviewPanel(true)
+    if (!showDebugAndPreviewPanel) setShowDebugAndPreviewPanel(true)
 
-      await doSyncWorkflowDraft()
-      if (debugPreviewController.signal.aborted) return
-      handleRun({ node_ids: nodeIds }, undefined, {
-        mode: TriggerType.All,
-        allNodeIds: nodeIds,
-      })
-    },
-    [workflowStore, handleRun, doSyncWorkflowDraft],
-  )
+    await doSyncWorkflowDraft()
+    if (debugPreviewController.signal.aborted) return
+    handleRun({ node_ids: nodeIds }, undefined, {
+      mode: TriggerType.All,
+      allNodeIds: nodeIds,
+    })
+  }
 
-  const handleWorkflowStartRunInChatflow = useCallback(async () => {
+  const handleWorkflowStartRunInChatflow = async () => {
     const {
       showDebugAndPreviewPanel,
       checklistItems,
@@ -297,12 +277,12 @@ export const useWorkflowStartRun = (
     else setShowDebugAndPreviewPanel(true)
 
     setHistoryWorkflowData(undefined)
-  }, [workflowStore, handleCancelDebugAndPreviewPanel])
+  }
 
-  const handleStartWorkflowRun = useCallback(() => {
+  const handleStartWorkflowRun = () => {
     if (!isChatflow) handleWorkflowStartRunInWorkflow()
     else handleWorkflowStartRunInChatflow()
-  }, [isChatflow, handleWorkflowStartRunInWorkflow, handleWorkflowStartRunInChatflow])
+  }
 
   return {
     handleStartWorkflowRun,

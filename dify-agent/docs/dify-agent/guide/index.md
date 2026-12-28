@@ -608,6 +608,11 @@ progress:
   record remains live returns HTTP `409 Conflict`. Empty or whitespace-only
   keys return HTTP `422` referencing `idempotency_key`; nonblank keys are used
   verbatim, including surrounding whitespace.
+- `GET /runs/admissions/{key_digest}` reads the original accepted run using the
+  lowercase SHA-256 digest of its exact create key. The authenticated endpoint
+  returns the original ID and status while the admission and run record are
+  retained. It only reads Redis. If the lookup returns `404`, the caller has
+  no retained admission to observe.
 - `GET /runs/{run_id}` returns `running`, `succeeded`, `failed`, or `cancelled`.
   Failed records can also expose a stable machine-readable `error_type` alongside
   the diagnostic `error` text.
@@ -653,16 +658,27 @@ supported categories are:
 | --- | --- |
 | `agent_run_limit_exceeded` | Dify Agent's Pydantic AI request/step budget or wall-clock run deadline was exceeded. Provider and connection timeouts do not use this category. |
 | `binding_lost` | The retained execution Binding is no longer available. |
-| `model_invoke_authorization_error` | Model invocation authorization failed. |
-| `model_invoke_bad_request_error` | Model invocation rejected the request or credential validation failed. |
-| `model_invoke_connection_error` | The model runtime reported an upstream connection failure. |
-| `model_invoke_rate_limit_error` | Model rate limiting or Agent LLM metering quota was exceeded, including preflight HTTP 429 and mid-stream quota failures. |
-| `model_invoke_server_unavailable_error` | The model runtime reported upstream unavailability. |
+| `model_invoke_authorization_error` | Model invocation authorization failed (including delegated plugin permission/authorization and credential-validation errors, or untyped delegated HTTP `401`/`403`). |
+| `model_invoke_bad_request_error` | Model invocation rejected the request (including `CredentialsValidateFailedError` on direct runs). |
+| `model_invoke_connection_error` | The model runtime reported an upstream connection or connection-pool failure (including delegated `PoolTimeout` and `ModelConnectionError` in `pool` phase). |
+| `model_invoke_model_not_found_error` | The configured model could not be found during a delegated `agent_call_child` run (such as `AgentLLMModelNotFoundError`, `ModelNotFoundError`, or untyped HTTP `404` with `model_not_found`). |
+| `model_invoke_quota_exceeded_error` | Model or Agent LLM metering quota was exceeded (including `AgentLLMQuotaExceededError`, `QuotaExceededError`, untyped HTTP `429` with `agent_llm_quota_exceeded`, and delegated `ModelQuotaExceededError`). |
+| `model_invoke_rate_limit_error` | Model rate limiting was reached (including `InvokeRateLimitError`, other untyped HTTP `429` responses, and delegated `ModelRateLimitError`). |
+| `model_invoke_server_unavailable_error` | The model runtime reported upstream unavailability (including delegated `ModelUnavailableError` and untyped HTTP `502`/`503`). |
+| `model_invoke_timeout_error` | A model request timed out during a delegated `agent_call_child` run (distinct from `agent_run_limit_exceeded`, connection-pool timeouts, and unrelated non-model timeouts). |
+
+Direct runs classify only mapped `ModelHTTPError` `body["error_type"]` payloads
+and untyped HTTP `429` responses so gateway transport or tenant/auth statuses
+(`401`/`403`/`404`/`408`/`502`/`503`/`504`) are not reinterpreted as provider
+model errors. Delegated `agent_call_child` runs additionally normalize
+structured `ModelAPIError` adapter signals into the categories above so call
+consumers never parse diagnostic text.
 
 Unrecognized model/provider failures, knowledge retrieval errors, scheduler
-shutdown/observer failures, and other runtime exceptions use `error_type: null`;
-their diagnostic details remain in `error`. The matching failed run record and
-terminal event are committed atomically with the same error type.
+shutdown/observer failures, non-model timeouts, and other runtime exceptions use
+`error_type: null`; their diagnostic details remain in `error`. The matching
+failed run record and terminal event are committed atomically with the same
+error type.
 
 `run_failed` has no `reason` field. Cancellation remains a separate contract:
 `run_cancelled` retains its optional `reason`, `message`, `session_snapshot`, and

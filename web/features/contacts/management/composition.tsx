@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import type { ContactsFeatureContextValue } from './types'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useMemo } from 'react'
 import {
   workspacePermissionKeysAtom,
   workspacePermissionKeysLoadingAtom,
@@ -48,34 +47,20 @@ export function ContactsManagementRuntimeProvider({ children }: { children: Reac
       : deploymentEdition === 'CLOUD'
         ? 'saas'
         : ('ce' as const)
-  const context = useMemo<ContactsFeatureContextValue>(
-    () => ({
-      deployment,
-      imCentrallyManaged,
-      imCapabilityError: capabilityError,
-      retryIMCapability: () => {
-        void refetchCapability()
-      },
-      workspaceId,
-      permissionsLoading: workspaceLoading || permissionsLoading,
-      permissions: {
-        canViewContacts: Boolean(workspaceId) && canViewContacts,
-        canManageContacts: Boolean(workspaceId) && canManageContacts,
-        canManageMembers: Boolean(workspaceId) && canManageMembers,
-      },
-    }),
-    [
-      canManageContacts,
-      canManageMembers,
-      canViewContacts,
-      capabilityError,
-      refetchCapability,
-      deployment,
-      imCentrallyManaged,
-      permissionsLoading,
-      workspaceId,
-      workspaceLoading,
-    ],
-  )
+  const context: ContactsFeatureContextValue = {
+    deployment,
+    imCentrallyManaged,
+    imCapabilityError: capabilityError,
+    retryIMCapability: () => {
+      void refetchCapability()
+    },
+    workspaceId,
+    permissionsLoading: workspaceLoading || permissionsLoading,
+    permissions: {
+      canViewContacts: Boolean(workspaceId) && canViewContacts,
+      canManageContacts: Boolean(workspaceId) && canManageContacts,
+      canManageMembers: Boolean(workspaceId) && canManageMembers,
+    },
+  }
   return <ContactsManagementProvider context={context}>{children}</ContactsManagementProvider>
 }

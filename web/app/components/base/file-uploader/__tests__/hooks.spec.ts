@@ -13,18 +13,17 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createRouterTestWrapper, createTestNavigation } from '@/test/navigation'
+import { fileUpload } from '../file-upload'
 import { getFileSizeLimit, useFile } from '../hooks'
 import { createFileStore, FileContext, useStore } from '../store'
 import { FileUploadContext } from '../upload-context'
-import { fileUpload } from '../utils'
 
 const testNavigation = createTestNavigation()
 
 const request = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>())
 vi.mock('@/service/base', () => ({ request }))
 
-vi.mock('../utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../utils')>()),
+vi.mock('../file-upload', () => ({
   fileUpload: vi.fn(),
 }))
 vi.mock('@/service/webapp', () => ({

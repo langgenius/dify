@@ -1,7 +1,7 @@
 import type { RouteObject } from 'react-router'
 import { createBrowserRouter, matchRoutes } from 'react-router'
 import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
-import { appRoutes } from '../router'
+import { appRoutes } from '../routes/router'
 
 vi.mock('@/service/client-error', () => ({
   reportClientError: vi.fn(),

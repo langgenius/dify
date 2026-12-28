@@ -14,8 +14,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
@@ -109,7 +108,7 @@ function setup({
     ...context,
   })
   renderWithConsoleQuery(
-    <ContextSelectorProvider context={ConfigContext} value={config}>
+    <ConfigContext value={config}>
       <FeaturesProvider features={{ ...createFeaturesStore().getState().features, ...features }}>
         <EventEmitterContextProvider>
           <button type="button" onClick={() => ref.current?.handleRestart()}>
@@ -125,7 +124,7 @@ function setup({
           <AppToaster />
         </EventEmitterContextProvider>
       </FeaturesProvider>
-    </ContextSelectorProvider>,
+    </ConfigContext>,
   )
   return userEvent.setup()
 }

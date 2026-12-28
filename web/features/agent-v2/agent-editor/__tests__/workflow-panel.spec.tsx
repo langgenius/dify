@@ -41,6 +41,10 @@ const api = vi.hoisted(() => ({
   trackEvent: vi.fn(),
 }))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: api.trackEvent }))
+// boundary: decorative 4,608-cell dot grid texture has no interactive contract and dominates happy-dom render cost.
+vi.mock('../build-grid-texture', () => ({
+  AgentBuildGridTexture: () => null,
+}))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
   return createStreamRecorder({ post: ssePost, get: vi.fn() })
@@ -63,11 +67,13 @@ vi.mock('@/service/share', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createExternalAgentCapabilities } = await import('@/test/console/external-agents')
   const { withConsoleResponses, withConsoleClientResponses } =
     await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'externalAgents.capabilities.get': () => createExternalAgentCapabilities(),
       'agent.byAgentId.buildDraft.get': api.loadBuildDraft,
       'agent.byAgentId.buildDraft.put': api.saveBuildDraft,
       'agent.byAgentId.buildDraft.delete': api.deleteBuildDraft,
@@ -586,6 +592,13 @@ describe('Inline Agent configure workspace', () => {
         variant: 'workflow',
         save_strategy: 'node_job_only',
         agent_soul: createBuildDraft().agent_soul,
+        binding: {
+          binding_type: 'inline_agent',
+          agent_id: 'agent-1',
+          current_snapshot_id: 'snapshot-1',
+        },
+        node_job: expect.objectContaining({ workflow_prompt: '' }),
+        soul_lock: { locked: false },
       },
     })
   })
@@ -613,6 +626,65 @@ describe('Inline Agent configure workspace', () => {
         }),
       ),
     )
+  })
+
+  it.each(['read-only', 'rebound', 'another node'])(
+    'keeps the build draft if the editor changes to %s during Apply refresh',
+    async (change) => {
+      const user = userEvent.setup()
+      const success = vi.spyOn(toast, 'success')
+      const refresh = createDeferred<AgentBuildDraftResponse>()
+      api.loadBuildDraft.mockResolvedValue(createBuildDraft())
+      const { update, queryClient } = renderWorkspace()
+      await screen.findByRole('button', { name: 'custom.apply' })
+      api.loadBuildDraft.mockReturnValueOnce(refresh.promise)
+      await user.click(applyButton())
+      await waitFor(() => expect(api.loadBuildDraft).toHaveBeenCalledTimes(2))
+      if (change === 'read-only') update({ readOnly: true })
+      else if (change === 'another node') update({ nodeId: 'node-2' })
+      else {
+        const queryKey =
+          consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey({
+            input: { params: { app_id: 'app-1', node_id: 'node-1' } },
+          })
+        queryClient.setQueryData(
+          queryKey,
+          createComposer({
+            binding: { ...createComposer().binding!, agent_id: 'agent-2' },
+          }),
+        )
+      }
+      await act(async () => refresh.resolve(createBuildDraft('Late Apply')))
+      if (change === 'read-only') update({ readOnly: false })
+      await waitFor(() => expect(applyButton()).toBeEnabled())
+      expect(api.saveComposer).not.toHaveBeenCalled()
+      expect(api.deleteBuildDraft).not.toHaveBeenCalled()
+      expect(api.refreshConversation).not.toHaveBeenCalled()
+      expect(success).not.toHaveBeenCalled()
+    },
+  )
+
+  it('ignores a late Apply write after switching to another node', async () => {
+    const user = userEvent.setup()
+    const success = vi.spyOn(toast, 'success')
+    const onSaved = vi.fn()
+    const write = createDeferred<WorkflowAgentComposerResponse>()
+    api.loadBuildDraft.mockResolvedValue(createBuildDraft())
+    api.saveComposer.mockReturnValueOnce(write.promise)
+    const { update } = renderWorkspace()
+    update({ onSaved })
+    await screen.findByRole('button', { name: 'custom.apply' })
+    await user.click(applyButton())
+    await waitFor(() => expect(api.saveComposer).toHaveBeenCalledOnce())
+    update({ nodeId: 'node-2', onSaved })
+    await act(async () =>
+      write.resolve(createComposer({ agent_soul: createBuildDraft().agent_soul })),
+    )
+    await waitFor(() => expect(applyButton()).toBeEnabled())
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(api.deleteBuildDraft).not.toHaveBeenCalled()
+    expect(api.refreshConversation).not.toHaveBeenCalled()
+    expect(success).not.toHaveBeenCalled()
   })
 
   it('reports a failed composer save once and keeps the build draft for retry', async () => {

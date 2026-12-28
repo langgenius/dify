@@ -35,6 +35,7 @@ export const DatasetACLPermission = {
 export type PermissionContext = {
   currentUserId: string | null | undefined
   workspacePermissionKeys: readonly PermissionKey[] | null | undefined
+  appDeployEnabled: boolean
   resourceAccessConfigAvailable: boolean
 }
 
@@ -175,7 +176,7 @@ export const getAppACLCapabilities = (
       AppACLPermission.ReleaseAndVersion,
       hasMaintainerPermissions,
     ),
-    canDeploy: hasPermission(permissionKeys, AppACLPermission.Deploy),
+    canDeploy: context.appDeployEnabled && hasPermission(permissionKeys, AppACLPermission.Deploy),
     canMonitor: hasResourcePermission(
       permissionKeys,
       AppACLPermission.Monitor,

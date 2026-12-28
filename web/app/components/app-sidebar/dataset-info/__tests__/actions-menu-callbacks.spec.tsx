@@ -5,10 +5,8 @@ import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import {
-  createConsoleQueryWrapper,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
@@ -111,9 +109,7 @@ const createDataset = (
 })
 
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset?: DatasetDetailWithPartialMembersResponse }) => unknown,
-  ) => selector({ dataset: mockDataset }),
+  useDatasetDetailContext: () => ({ dataset: mockDataset }),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {

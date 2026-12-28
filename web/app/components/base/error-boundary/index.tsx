@@ -2,7 +2,7 @@ import type { ErrorInfo, ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { QueryErrorResetBoundary, useQueryErrorResetBoundary } from '@tanstack/react-query'
-import { Component, useCallback, useState } from 'react'
+import { Component, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IS_DEV } from '@/config'
 
@@ -209,11 +209,11 @@ const ErrorBoundaryContent = (props: ErrorBoundaryProps) => {
     tryAgain: t(($) => $['errorBoundary.tryAgain'], { ns: 'common' }),
   }
 
-  const resetErrorBoundary = useCallback(() => {
+  const resetErrorBoundary = () => {
     resetQueries()
     setErrorBoundaryKey((prev) => prev + 1)
     onReset?.()
-  }, [onReset, resetQueries])
+  }
 
   return (
     <ErrorBoundaryInner

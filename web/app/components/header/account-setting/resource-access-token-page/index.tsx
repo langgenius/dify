@@ -60,9 +60,6 @@ export default function ResourceAccessTokenPage() {
   const deletion = useMutation(
     deleteToken.mutationOptions({
       meta: { errorToast: false },
-      onError: (error) => {
-        if (!deleteDialogActionsRef.current) toast.error(deleteErrorMessage(error))
-      },
     }),
   )
   const canDelete = (params: DeleteTokenParams) =>
@@ -81,8 +78,9 @@ export default function ResourceAccessTokenPage() {
       if (!deleteDialogActionsRef.current) return
       if (deleteFocusRef.current) deleteFocusRef.current.succeeded = true
       deleteDialogActionsRef.current.close()
-    } catch {
-      // The mutation reports failure in the dialog or through its fallback toast.
+    } catch (error) {
+      // The open dialog shows the failure; a closed one falls back to a toast.
+      if (!deleteDialogActionsRef.current) toast.error(deleteErrorMessage(error))
     } finally {
       deleteInFlightRef.current = false
     }

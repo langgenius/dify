@@ -110,13 +110,13 @@ export function DeleteSkillDialogContent({
           {referencesQuery.isPending ? (
             <SkillReferencesListSkeleton
               count={referenceCount}
-              maxHeight="max-h-[240px]"
+              maxHeight="max-h-60"
               visibleLimit={5}
             />
           ) : (
             <SkillReferencesList
               compact
-              maxHeight="max-h-[240px]"
+              maxHeight="max-h-60"
               references={references}
               testId="skill-delete-reference-list"
               visibleLimit={5}

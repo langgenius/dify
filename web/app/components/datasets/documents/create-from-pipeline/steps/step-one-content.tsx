@@ -2,7 +2,6 @@ import type { Datasource } from '@/app/components/rag-pipeline/components/panel/
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Node } from '@/app/components/workflow/types'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo } from 'react'
 import VectorSpaceFull from '@/app/components/billing/vector-space-full'
 import VectorSpaceUnavailable from '@/app/components/billing/vector-space-unavailable'
 import LocalFile from '@/app/components/datasets/documents/create-from-pipeline/data-source/local-file'
@@ -114,4 +113,4 @@ const StepOneContent = ({
   )
 }
 
-export default memo(StepOneContent)
+export default StepOneContent

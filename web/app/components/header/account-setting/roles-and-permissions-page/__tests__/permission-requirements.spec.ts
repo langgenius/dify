@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { findMissingRequirement } from '../permission-requirements'
 
 const groups = [

@@ -348,14 +348,12 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(docRes.status).toBe(200)
     expect(await docRes.text()).toContain('data-base-path="/dify"')
 
-    const trailingRefreshRes = await worker.fetch(
-      new Request('https://example.com/dify/auth/refresh/?redirect_url=%2Fapps'),
+    const trailingDocRes = await worker.fetch(
+      new Request('https://example.com/dify/apps/?tab=all'),
       workerEnv,
     )
-    expect(trailingRefreshRes.status).toBe(308)
-    expect(trailingRefreshRes.headers.get('location')).toBe(
-      '/dify/auth/refresh?redirect_url=%2Fapps',
-    )
+    expect(trailingDocRes.status).toBe(308)
+    expect(trailingDocRes.headers.get('location')).toBe('/dify/apps?tab=all')
 
     const protocolRelativeSlashRes = await worker.fetch(
       new Request('https://example.com//evil.example/?x=1'),
@@ -363,17 +361,6 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     )
     expect(protocolRelativeSlashRes.status).toBe(308)
     expect(protocolRelativeSlashRes.headers.get('location')).toBe('/evil.example?x=1')
-  })
-
-  it('protects server routes from framing without overriding the policy they set', async () => {
-    const { createWebServerApp } = await import('../app')
-    const app = createWebServerApp({ getIndexHtml: () => '<!doctype html><html></html>' })
-
-    const refresh = await app.fetch(new Request('https://cloud.example/auth/refresh'))
-    expect(refresh.status).toBe(303)
-    expect(refresh.headers.get('location')).toMatch(/^\/signin\?/)
-    expect(refresh.headers.get('x-frame-options')).toBe('DENY')
-    expect(refresh.headers.get('content-security-policy')).toBe("frame-ancestors 'none';")
   })
 
   it('injects verified visitor IP and CSP nonces into 404 preflight error HTML documents', async () => {
@@ -430,18 +417,14 @@ describe('SPA document', () => {
         '/assets/entry.js',
         '/assets/page.js',
         '/assets/page.css',
-        '/assets/de.js',
-        '/assets/de-bundle.js',
+        '/assets/i18n/de-DE.1a.json',
       ],
       routes: [
         ['/signin', [0, 1, 2]],
         ['/app/:appId/logs', [0]],
         ['/install', [0]],
       ],
-      translations: [
-        { routes: ['/signin'], files: { 'de-DE': 3 } },
-        { routes: ['/app/:appId/logs'], files: { 'de-DE': 4 } },
-      ],
+      translations: { routes: ['/app/:appId/logs'], files: { 'de-DE': 3 } },
     }
     const map = '<script type="importmap">{}</script>'
     const source = `<head>${map}<script type="dify/route-preloads">${JSON.stringify(preloads)}</script></head>`
@@ -454,8 +437,14 @@ describe('SPA document', () => {
       )
 
     expect(hrefs('/signin')).toEqual(['/assets/entry.js', '/assets/page.js', '/assets/page.css'])
-    expect(hrefs('/signin', 'de-DE')).toContain('/assets/de.js')
-    expect(hrefs('/app/123/logs', 'de-DE')).toEqual(['/assets/entry.js', '/assets/de-bundle.js'])
+    expect(hrefs('/signin', 'de-DE')).toEqual(hrefs('/signin'))
+    expect(hrefs('/app/123/logs', 'de-DE')).toEqual([
+      '/assets/entry.js',
+      '/assets/i18n/de-DE.1a.json',
+    ])
+    expect(injectRoutePreloads(source, { pathname: '/app/123/logs', locale: 'de-DE' })).toContain(
+      '<link rel="preload" as="fetch" crossorigin href="/assets/i18n/de-DE.1a.json">',
+    )
     expect(hrefs('/install', 'de-DE')).toEqual(['/assets/entry.js'])
     expect(hrefs('/unknown')).toEqual([])
     expect(injectRoutePreloads(source, undefined)).toBe(`<head>${map}</head>`)

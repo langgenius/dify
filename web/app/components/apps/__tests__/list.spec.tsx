@@ -25,10 +25,8 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
 import { prefetchQuery } from '@/service/prefetch-query'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { mockIntersectionObserver } from '@/test/intersection-observer'
@@ -477,7 +475,7 @@ it.each([
   const queryClient = createConsoleQueryClient()
   await Promise.all(
     getStudioRouteQueries(new URLSearchParams(searchParams)).map((query) =>
-      prefetchQuery(queryClient, query, {}),
+      prefetchQuery(queryClient, query),
     ),
   )
 

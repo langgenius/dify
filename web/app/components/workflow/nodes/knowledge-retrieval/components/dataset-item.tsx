@@ -4,7 +4,7 @@ import type { MouseEvent } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Sheet, SheetContent, SheetTrigger } from '@langgenius/dify-ui/sheet'
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SettingsModal from '@/app/components/app/configuration/dataset-config/settings-modal'
 import AppIcon from '@/app/components/base/app-icon'
@@ -27,21 +27,15 @@ const DatasetItem = ({ payload, onRemove, onChange, readonly, editable = true }:
 
   const settingsSheetActionsRef = useRef<SheetActions>(null)
 
-  const handleSave = useCallback(
-    (newDataset: DatasetDetailWithPartialMembersResponse) => {
-      onChange(newDataset)
-      settingsSheetActionsRef.current?.close()
-    },
-    [onChange],
-  )
+  const handleSave = (newDataset: DatasetDetailWithPartialMembersResponse) => {
+    onChange(newDataset)
+    settingsSheetActionsRef.current?.close()
+  }
 
-  const handleRemove = useCallback(
-    (e: MouseEvent) => {
-      e.stopPropagation()
-      onRemove()
-    },
-    [onRemove],
-  )
+  const handleRemove = (e: MouseEvent) => {
+    e.stopPropagation()
+    onRemove()
+  }
 
   const iconInfo = payload.icon_info || {
     icon: '📙',

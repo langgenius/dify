@@ -33,6 +33,7 @@ from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_cal
 DIFY_AGENT_MODEL_LAYER_ID: Final[str] = "llm"
 DIFY_AGENT_HISTORY_LAYER_ID: Final[str] = "history"
 DIFY_AGENT_OUTPUT_LAYER_ID: Final[str] = "output"
+AgentCallInputGapReason = Literal["parent_input_timeout", "parent_input_unavailable", "parent_input_unconfirmed"]
 RunStatus = Literal["running", "succeeded", "failed", "cancelled"]
 RunEventType = Literal[
     "run_started",
@@ -47,12 +48,13 @@ class RunFailureType(StrEnum):
     """Stable machine-readable categories for failed Dify Agent runs.
 
     Run-limit failures cover Dify Agent's model-request budget and run wall-clock
-    deadline; provider and connection timeouts do not use that category.
+    deadline; provider and model-request timeouts retain their own error category.
     ``BINDING_LOST`` identifies an unavailable retained execution environment.
-    ``MODEL_INVOKE_*`` groups closed model-runtime failures: bad requests include
-    credential validation failures, and rate limits include Agent LLM metering
-    quota exhaustion. Open-ended provider, knowledge retrieval and internal
-    scheduler failures remain unclassified (``None``), with diagnostics in ``error``.
+    ``MODEL_INVOKE_*`` groups closed model-runtime failures across direct and
+    delegated ``agent_call_child`` runs, including distinct model-not-found,
+    quota-exceeded, rate-limit, and model-timeout categories. Open-ended
+    provider, knowledge retrieval, and internal scheduler failures remain
+    unclassified (``None``), with diagnostics in ``error``.
     """
 
     AGENT_RUN_LIMIT_EXCEEDED = "agent_run_limit_exceeded"
@@ -60,8 +62,11 @@ class RunFailureType(StrEnum):
     MODEL_INVOKE_AUTHORIZATION_ERROR = "model_invoke_authorization_error"
     MODEL_INVOKE_BAD_REQUEST_ERROR = "model_invoke_bad_request_error"
     MODEL_INVOKE_CONNECTION_ERROR = "model_invoke_connection_error"
+    MODEL_INVOKE_MODEL_NOT_FOUND_ERROR = "model_invoke_model_not_found_error"
+    MODEL_INVOKE_QUOTA_EXCEEDED_ERROR = "model_invoke_quota_exceeded_error"
     MODEL_INVOKE_RATE_LIMIT_ERROR = "model_invoke_rate_limit_error"
     MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR = "model_invoke_server_unavailable_error"
+    MODEL_INVOKE_TIMEOUT_ERROR = "model_invoke_timeout_error"
 
 
 def utc_now() -> datetime:
@@ -220,6 +225,9 @@ class RunSucceededEventData(BaseModel):
     output: JsonValue
     session_snapshot: SessionSnapshot
     usage: AgentRunUsage | None = None
+    agent_call_input_gap_reason: AgentCallInputGapReason | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
 
@@ -323,6 +331,7 @@ class RunEventsResponse(BaseModel):
 
 __all__ = [
     "BaseRunEvent",
+    "AgentCallInputGapReason",
     "AgentRunUsage",
     "CancelRunRequest",
     "CancelRunResponse",

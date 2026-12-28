@@ -1,5 +1,4 @@
 import type { EndpointListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { PluginDetail } from '../types'
 import {
   AlertDialog,
@@ -11,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -20,7 +20,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import { useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -37,7 +37,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
   const endpointNameId = useId()
   const endpointID = data.id
   const [isShowDisableConfirm, setIsShowDisableConfirm] = useState(false)
-  const deleteActionsRef = useRef<AlertDialogActions>(null)
+  const [deleteDialogHandle] = useState(createAlertDialogHandle)
   const [isShowEndpointModal, setIsShowEndpointModal] = useState(false)
   const showSaveError = (error: unknown) => {
     toast.error(
@@ -60,7 +60,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
   const { mutate: deleteEndpoint, isPending: isDeleting } = useMutation(
     consoleQuery.workspaces.current.endpoints.byId.delete.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: () => deleteActionsRef.current?.close(),
+      onSuccess: () => deleteDialogHandle.close(),
       onError: showSaveError,
     }),
   )
@@ -119,7 +119,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
                 }
               />
             </IconButton>
-            <AlertDialog actionsRef={deleteActionsRef}>
+            <AlertDialog handle={deleteDialogHandle}>
               <AlertDialogTrigger
                 disabled={isUpdating}
                 render={

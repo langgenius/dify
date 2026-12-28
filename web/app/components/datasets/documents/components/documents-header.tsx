@@ -92,35 +92,28 @@ const DocumentsHeader = ({
   const isDataSourceNotion = dataSourceType === DataSourceType.NOTION
   const isDataSourceWeb = dataSourceType === DataSourceType.WEB
 
-  const statusFilterItems: SelectOption[] = useMemo(
-    () => [
-      { value: 'all', name: t(($) => $['list.index.all'], { ns: 'datasetDocuments' }) as string },
-      { value: 'queuing', name: DOC_INDEX_STATUS_MAP.queuing.text },
-      { value: 'indexing', name: DOC_INDEX_STATUS_MAP.indexing.text },
-      { value: 'paused', name: DOC_INDEX_STATUS_MAP.paused.text },
-      { value: 'error', name: DOC_INDEX_STATUS_MAP.error.text },
-      { value: 'available', name: DOC_INDEX_STATUS_MAP.available.text },
-      { value: 'enabled', name: DOC_INDEX_STATUS_MAP.enabled.text },
-      { value: 'disabled', name: DOC_INDEX_STATUS_MAP.disabled.text },
-      { value: 'archived', name: DOC_INDEX_STATUS_MAP.archived.text },
-    ],
-    [DOC_INDEX_STATUS_MAP, t],
-  )
+  const statusFilterItems: SelectOption[] = [
+    { value: 'all', name: t(($) => $['list.index.all'], { ns: 'datasetDocuments' }) as string },
+    { value: 'queuing', name: DOC_INDEX_STATUS_MAP.queuing.text },
+    { value: 'indexing', name: DOC_INDEX_STATUS_MAP.indexing.text },
+    { value: 'paused', name: DOC_INDEX_STATUS_MAP.paused.text },
+    { value: 'error', name: DOC_INDEX_STATUS_MAP.error.text },
+    { value: 'available', name: DOC_INDEX_STATUS_MAP.available.text },
+    { value: 'enabled', name: DOC_INDEX_STATUS_MAP.enabled.text },
+    { value: 'disabled', name: DOC_INDEX_STATUS_MAP.disabled.text },
+    { value: 'archived', name: DOC_INDEX_STATUS_MAP.archived.text },
+  ]
 
-  const sortItems = useMemo(
-    () =>
-      [
-        {
-          value: 'created_at',
-          name: t(($) => $['list.sort.uploadTime'], { ns: 'datasetDocuments' }) as string,
-        },
-        {
-          value: 'hit_count',
-          name: t(($) => $['list.sort.hitCount'], { ns: 'datasetDocuments' }) as string,
-        },
-      ] as const,
-    [t],
-  )
+  const sortItems = [
+    {
+      value: 'created_at',
+      name: t(($) => $['list.sort.uploadTime'], { ns: 'datasetDocuments' }) as string,
+    },
+    {
+      value: 'hit_count',
+      name: t(($) => $['list.sort.hitCount'], { ns: 'datasetDocuments' }) as string,
+    },
+  ] as const
 
   // Determine add button text based on data source type
   const addButtonText = useMemo(() => {

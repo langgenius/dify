@@ -31,9 +31,9 @@ function LearnDifyCard({
       {action}
       <div className="flex flex-col items-start gap-2 pb-1">
         {icon}
-        {name}
+        <div className="w-full system-md-semibold text-text-secondary">{name}</div>
       </div>
-      {description}
+      <div className="min-h-8 system-xs-regular text-text-tertiary">{description}</div>
     </article>
   )
 }
@@ -42,12 +42,12 @@ export function LearnDifyItemSkeleton() {
   return (
     <LearnDifyCard
       icon={<Skeleton className="size-10 rounded-[10px]" />}
-      name={<SkeletonText className="w-3/5 system-md-semibold" />}
+      name={<SkeletonText className="w-3/5" />}
       description={
-        <div className="min-h-8">
-          <SkeletonText className="w-full system-xs-regular" />
-          <SkeletonText className="w-4/5 system-xs-regular" />
-        </div>
+        <>
+          <SkeletonText className="w-full" />
+          <SkeletonText className="w-4/5" />
+        </>
       }
     />
   )
@@ -110,15 +110,12 @@ const LearnDifyItem = ({ canCreate, item, onCreate, onTry }: LearnDifyItemProps)
       }
       icon={<AppIcon size="large" icon={appBasicInfo} />}
       name={
-        <h3 id={appNameId} className="w-full truncate system-md-semibold text-text-secondary">
+        <h3 id={appNameId} className="truncate">
           {appName}
         </h3>
       }
       description={
-        <p
-          id={appDescriptionId}
-          className="line-clamp-2 min-h-8 system-xs-regular text-text-tertiary"
-        >
+        <p id={appDescriptionId} className="line-clamp-2">
           {item.description}
         </p>
       }
