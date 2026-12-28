@@ -3,8 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { lintConfig } from './lint.config.ts'
+
+// Each case starts several real Oxlint processes, which can exceed the default 5s on CI.
+vi.setConfig({ testTimeout: 15_000 })
 
 const rule = 'better-tailwindcss/enforce-logical-properties'
 
@@ -44,10 +47,14 @@ function fixture() {
   }
 }
 
-it('enforces logical classes in both Web and Dify UI without the canonical-class flag', () => {
+it('enforces logical classes in Web, Dify UI, and its docs without the canonical-class flag', () => {
   const test = fixture()
   try {
-    for (const file of ['web/example.tsx', 'packages/dify-ui/src/example.tsx']) {
+    for (const file of [
+      'web/example.tsx',
+      'packages/dify-ui/src/example.tsx',
+      'packages/dify-ui-docs/src/example.tsx',
+    ]) {
       const result = test.lint('<div className="pl-2 text-right rounded-tl-md" />', file)
       expect(result.status).toBe(1)
       expect(result.output).toContain('enforce-logical-properties')
@@ -74,6 +81,25 @@ it('preserves physical geometry and described exceptions while rejecting ordinar
       ).status,
     ).toBe(0)
     expect(test.lint('<div className="right-4" />').status).toBe(1)
+  } finally {
+    test.close()
+  }
+})
+
+it('checks prefixed class name variables and props but leaves React Flow handles physical', () => {
+  const test = fixture()
+  try {
+    for (const source of [
+      "const rowClassName = 'pl-2'",
+      "const rowClassName = { compact: 'pl-2' }",
+      '<Row labelClassName="pl-2" />',
+      "<Row labelClassName={compact ? 'pl-2' : 'ps-3'} />",
+    ]) {
+      const result = test.lint(source)
+      expect(result.status, source).toBe(1)
+      expect(result.output).toContain('enforce-logical-properties')
+    }
+    expect(test.lint('<Handle handleClassName="-right-[9px]!" />').status).toBe(0)
   } finally {
     test.close()
   }

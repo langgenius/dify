@@ -3,13 +3,14 @@
     "correctness": "off"
   },
   "ignorePatterns": [
-    ".next/**",
+    ".cloudflare/**",
     "**/__tests__/**",
     "**/*.spec.ts",
     "**/*.spec.tsx",
     "**/*.test.ts",
     "**/*.test.tsx",
     "coverage/**",
+    "dist/**",
     "public/**"
   ],
   "plugins": [],

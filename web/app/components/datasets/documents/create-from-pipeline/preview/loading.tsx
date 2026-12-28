@@ -1,52 +1,35 @@
-import * as React from 'react'
-import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { useTranslation } from 'react-i18next'
+import { MarkdownSkeleton } from '@/app/components/base/markdown'
 
-const Loading = () => {
+function Lines() {
+  return Array.from({ length: 24 }, (_, index) => (
+    <SkeletonText key={index} className={index % 6 === 5 ? 'w-3/5' : 'w-full'} />
+  ))
+}
+
+type LoadingProps = {
+  isMarkdown?: boolean
+}
+
+const Loading = ({ isMarkdown = false }: LoadingProps) => {
+  const { t } = useTranslation(['common'])
+
   return (
-    <div className="flex size-full flex-col gap-y-3 overflow-hidden bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg px-6 py-5">
-      <SkeletonContainer className="w-full gap-0">
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-3/5" />
-      </SkeletonContainer>
-      <SkeletonContainer className="w-full gap-0">
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-[70%]" />
-      </SkeletonContainer>
-      <SkeletonContainer className="w-full gap-0">
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-[56%]" />
-      </SkeletonContainer>
-      <SkeletonContainer className="w-full gap-0">
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-3/5" />
-      </SkeletonContainer>
-      <SkeletonContainer className="w-full gap-0">
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-3/5" />
-      </SkeletonContainer>
-      <SkeletonContainer className="w-full gap-0">
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-full" />
-        <SkeletonRectangle className="my-1.5 w-1/2" />
-      </SkeletonContainer>
+    <div
+      role="status"
+      aria-label={t(($) => $.loading, { ns: 'common' })}
+      className="grow overflow-hidden px-6 py-5 body-md-regular"
+    >
+      {isMarkdown ? (
+        <MarkdownSkeleton>
+          <Lines />
+        </MarkdownSkeleton>
+      ) : (
+        <Lines />
+      )}
     </div>
   )
 }
 
-export default React.memo(Loading)
+export default Loading

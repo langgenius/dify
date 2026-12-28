@@ -1,4 +1,4 @@
-type EventHandler<T = unknown> = (data: T) => void
+type EventHandler<T = unknown> = (data: T) => void | Promise<void>
 
 export class EventEmitter {
   private events: Map<string, Set<EventHandler<unknown>>> = new Map()
@@ -27,7 +27,12 @@ export class EventEmitter {
     const handlers = this.events.get(event)!
     handlers.forEach((handler) => {
       try {
-        handler(data)
+        const result = handler(data)
+        if (result instanceof Promise) {
+          void result.catch((error) => {
+            console.error(`Error in event handler for ${event}:`, error)
+          })
+        }
       } catch (error) {
         console.error(`Error in event handler for ${event}:`, error)
       }
