@@ -1,4 +1,5 @@
-import { AppModeEnum } from '@/types/app'
+// @vitest-environment node
+
 import { resolveImportedAppRedirectionTarget } from './imported-app-redirection'
 
 const mockFetchAppDetail = vi.hoisted(() => vi.fn())
@@ -15,7 +16,7 @@ vi.mock('@/service/console', () => ({
 
 describe('resolveImportedAppRedirectionTarget', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    mockFetchAppDetail.mockReset()
   })
 
   it('resolves the backing Agent ID for an imported Agent App', async () => {
@@ -24,12 +25,12 @@ describe('resolveImportedAppRedirectionTarget', () => {
     await expect(
       resolveImportedAppRedirectionTarget({
         id: 'app-1',
-        mode: AppModeEnum.AGENT,
+        mode: 'agent' as const,
         permission_keys: ['app.acl.view_layout'],
       }),
     ).resolves.toEqual({
       id: 'app-1',
-      mode: AppModeEnum.AGENT,
+      mode: 'agent' as const,
       permission_keys: ['app.acl.view_layout'],
       bound_agent_id: 'agent-1',
     })
@@ -42,7 +43,7 @@ describe('resolveImportedAppRedirectionTarget', () => {
     mockFetchAppDetail.mockRejectedValue(new Error('Failed to fetch App detail'))
     const target = {
       id: 'app-1',
-      mode: AppModeEnum.AGENT,
+      mode: 'agent' as const,
     }
 
     await expect(resolveImportedAppRedirectionTarget(target)).resolves.toEqual(target)

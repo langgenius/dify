@@ -1,29 +1,46 @@
-'use client'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ReadmePanelState } from './store'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
 import { ReadmePanelContent } from './content'
 
-type ReadmeDialogProps = {
-  detail: ReadmePanelState['detail']
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  triggerId?: string
-}
+type ReadmeDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> &
+  Pick<DialogProps, 'onOpenChangeComplete'> & {
+    detail: ReadmePanelState['detail']
+    triggerId?: string
+  }
 
-export function ReadmeDialog({ detail, open, onOpenChange, triggerId }: ReadmeDialogProps) {
+export function ReadmeDialog({
+  detail,
+  open,
+  onOpenChange,
+  onOpenChangeComplete,
+  triggerId,
+}: ReadmeDialogProps) {
   const { t } = useTranslation(['common', 'plugin'])
+  const title = t(($) => $['readmeInfo.title'], { ns: 'plugin' })
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} triggerId={triggerId}>
-      <DialogContent className="h-[calc(100dvh-16px)] w-full max-w-200 overflow-hidden p-0">
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+      triggerId={triggerId}
+    >
+      <DialogContent className="h-dvh w-200 overflow-hidden">
         <ReadmePanelContent
           detail={detail}
           title={
-            <DialogTitle className="truncate text-xs font-medium text-text-tertiary uppercase">
-              {t(($) => $['readmeInfo.title'], { ns: 'plugin' })}
-            </DialogTitle>
+            <>
+              <DialogTitle className="sr-only">{title}</DialogTitle>
+              <span
+                aria-hidden="true"
+                className="truncate text-xs font-medium text-text-tertiary uppercase"
+              >
+                {title}
+              </span>
+            </>
           }
           closeButton={
             <DialogClose

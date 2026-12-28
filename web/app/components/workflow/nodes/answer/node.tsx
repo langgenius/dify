@@ -1,12 +1,10 @@
-import type { FC } from 'react'
 import type { AnswerNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import InfoPanel from '../_base/components/info-panel'
 import ReadonlyInputWithSelectVar from '../_base/components/readonly-input-with-select-var'
 
-const Node: FC<NodeProps<AnswerNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<AnswerNodeType>) => {
   const { t } = useTranslation(['workflow'])
 
   return (
@@ -19,4 +17,4 @@ const Node: FC<NodeProps<AnswerNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Node)
+export default Node

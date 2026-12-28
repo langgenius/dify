@@ -1,24 +1,1061 @@
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime
+from decimal import Decimal
 from unittest.mock import patch
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.tools.signature import sign_upload_file_preview_url
 from core.workflow.file_reference import build_file_reference
+from enums.creator import CreatorUserRole
 from graphon.file import FILE_MODEL_IDENTITY, FileTransferMethod
-from models import model as model_module
-from models.model import App, AppMode, Conversation, IconType, Message
+from graphon.file.helpers import get_signed_file_url
+from models.account import Account, Tenant
+from models.dataset import DatasetCollectionBinding
+from models.enums import (
+    ApiTokenType,
+    CollectionBindingType,
+    ConversationFromSource,
+    ConversationStatus,
+    CustomizeTokenStrategy,
+    EndUserType,
+    FeedbackFromSource,
+    FeedbackRating,
+    MessageStatus,
+)
+from models.model import (
+    AccountTrialAppRecord,
+    AnnotationReplyConfig,
+    ApiToken,
+    App,
+    AppAnnotationHitHistory,
+    AppAnnotationSetting,
+    AppMCPServer,
+    AppMode,
+    AppModelConfig,
+    AppStar,
+    Conversation,
+    EndUser,
+    IconType,
+    InstalledApp,
+    Message,
+    MessageAgentThought,
+    MessageAnnotation,
+    MessageFeedback,
+    RecommendedApp,
+    Site,
+    load_annotation_reply_config,
+)
+from models.workflow import Workflow, WorkflowType
 
 
-@pytest.fixture(autouse=True)
-def patch_file_helpers(monkeypatch: pytest.MonkeyPatch):
-    """
-    Patch file_helpers.get_signed_file_url to a deterministic stub.
-    """
-    monkeypatch.setattr(
-        model_module.file_helpers,
-        "get_signed_file_url",
-        lambda file_id: f"https://signed.example/{file_id}",
+def _app(*, tenant_id: str | None = None, mode: AppMode = AppMode.CHAT, description: str = "") -> App:
+    return App(
+        tenant_id=tenant_id or str(uuid4()),
+        name="Test App",
+        mode=mode,
+        enable_site=True,
+        enable_api=False,
+        created_by=str(uuid4()),
+        description=description,
     )
+
+
+def _persist_app(session: Session, *, tenant_id: str | None = None) -> App:
+    app = _app(tenant_id=tenant_id)
+    session.add(app)
+    session.flush()
+    return app
+
+
+def _persist_tenant(session: Session) -> Tenant:
+    tenant = Tenant(name="Test Tenant")
+    session.add(tenant)
+    session.flush()
+    return tenant
+
+
+def _persist_account(session: Session) -> Account:
+    account = Account(name="Test Account", email="test@example.com")
+    session.add(account)
+    session.flush()
+    return account
+
+
+def _persist_annotation(session: Session, *, app_id: str, account_id: str) -> MessageAnnotation:
+    annotation = MessageAnnotation(
+        app_id=app_id,
+        conversation_id=None,
+        message_id=None,
+        question="What is AI?",
+        content="AI stands for Artificial Intelligence.",
+        account_id=account_id,
+    )
+    session.add(annotation)
+    session.flush()
+    return annotation
+
+
+def _conversation(*, summary: str | None = None, override_model_configs: str | None = None) -> Conversation:
+    return Conversation(
+        app_id=str(uuid4()),
+        mode=AppMode.CHAT,
+        name="Test Conversation",
+        status=ConversationStatus.NORMAL,
+        from_source=ConversationFromSource.API,
+        from_end_user_id=str(uuid4()),
+        summary=summary,
+        override_model_configs=override_model_configs,
+    )
+
+
+def _message(*, message_metadata: str | None = None, override_model_configs: str | None = None) -> Message:
+    return Message(
+        app_id=str(uuid4()),
+        conversation_id=str(uuid4()),
+        query="Test query",
+        message={"role": "user", "content": "Test"},
+        answer="Test answer",
+        message_unit_price=Decimal("0.0001"),
+        answer_unit_price=Decimal("0.0002"),
+        currency="USD",
+        from_source=ConversationFromSource.API,
+        message_metadata=message_metadata,
+        override_model_configs=override_model_configs,
+    )
+
+
+def _hit_history(*, app_id: str, annotation_id: str, account_id: str) -> AppAnnotationHitHistory:
+    return AppAnnotationHitHistory(
+        app_id=app_id,
+        annotation_id=annotation_id,
+        source="api",
+        question="What is AI?",
+        account_id=account_id,
+        score=0.95,
+        message_id=str(uuid4()),
+        annotation_question="What is AI?",
+        annotation_content="AI stands for Artificial Intelligence.",
+    )
+
+
+class TestAnnotationHitHistorySessionAccessorsCases:
+    def test_account_returns_annotation_creator_or_none(self, sqlite_session: Session) -> None:
+        app_id = str(uuid4())
+        creator = _persist_account(sqlite_session)
+        annotation = _persist_annotation(sqlite_session, app_id=app_id, account_id=creator.id)
+        history = _hit_history(app_id=app_id, annotation_id=annotation.id, account_id=str(uuid4()))
+
+        result = history.account(session=sqlite_session)
+        assert result is not None
+        assert result.id == creator.id
+
+        missing = _hit_history(app_id=str(uuid4()), annotation_id=str(uuid4()), account_id=str(uuid4()))
+        assert missing.account(session=sqlite_session) is None
+
+    def test_annotation_create_account_returns_hit_requester_or_none(self, sqlite_session: Session) -> None:
+        app_id = str(uuid4())
+        requester = _persist_account(sqlite_session)
+        annotation = _persist_annotation(sqlite_session, app_id=app_id, account_id=str(uuid4()))
+        history = _hit_history(app_id=app_id, annotation_id=annotation.id, account_id=requester.id)
+
+        result = history.annotation_create_account(session=sqlite_session)
+        assert result is not None
+        assert result.id == requester.id
+
+        missing = _hit_history(app_id=str(uuid4()), annotation_id=str(uuid4()), account_id=str(uuid4()))
+        assert missing.annotation_create_account(session=sqlite_session) is None
+
+
+def _persist_collection_binding(session: Session) -> DatasetCollectionBinding:
+    binding = DatasetCollectionBinding(
+        collection_name="test_collection",
+        provider_name="test_provider",
+        model_name="test_model",
+        type=CollectionBindingType.DATASET,
+    )
+    session.add(binding)
+    session.flush()
+    return binding
+
+
+def _persist_setting(session: Session, *, collection_binding_id: str) -> AppAnnotationSetting:
+    setting = AppAnnotationSetting(
+        app_id=str(uuid4()),
+        score_threshold=0.8,
+        collection_binding_id=collection_binding_id,
+        created_user_id=str(uuid4()),
+        updated_user_id=str(uuid4()),
+    )
+    session.add(setting)
+    session.flush()
+    return setting
+
+
+class TestAppAnnotationSettingSessionAccessorsCases:
+    def test_collection_binding_detail_returns_bound_binding_or_none(self, sqlite_session: Session) -> None:
+        binding = _persist_collection_binding(sqlite_session)
+        setting = _persist_setting(sqlite_session, collection_binding_id=binding.id)
+
+        result = setting.collection_binding_detail(session=sqlite_session)
+        assert result is not None
+        assert result.id == binding.id
+
+        missing = _persist_setting(sqlite_session, collection_binding_id=str(uuid4()))
+        assert missing.collection_binding_detail(session=sqlite_session) is None
+
+
+def _persist_server(session: Session, *, server_code: str) -> AppMCPServer:
+    server = AppMCPServer(
+        tenant_id=str(uuid4()),
+        app_id=str(uuid4()),
+        name="Test MCP Server",
+        description="Test server",
+        server_code=server_code,
+        status="active",
+        parameters="{}",
+    )
+    session.add(server)
+    session.flush()
+    return server
+
+
+class TestAppMcpServerSessionAccessorsCases:
+    @staticmethod
+    def test_generate_server_code_retries_a_taken_code_through_the_given_session(sqlite_session: Session) -> None:
+        _persist_server(sqlite_session, server_code="taken-code")
+
+        with patch("models.model.generate_string", side_effect=["taken-code", "fresh-code"]):
+            result = AppMCPServer.generate_server_code(16, session=sqlite_session)
+
+        assert result == "fresh-code"
+
+
+class TestAppModelsCases:
+    class TestAppModelValidation:
+        """Test suite for App model validation and basic operations."""
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_app_desc_or_prompt_with_description(self, sqlite_session: Session) -> None:
+            """Test desc_or_prompt_with_session when description exists."""
+            # Arrange
+            app = _app(description="App description")
+
+            # Act
+            result = app.desc_or_prompt_with_session(session=sqlite_session)
+
+            # Assert
+            assert result == "App description"
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_app_desc_or_prompt_without_description(self, sqlite_session: Session) -> None:
+            """Test desc_or_prompt property when description is empty."""
+            # Arrange
+            app = _app()
+            decoy_config = AppModelConfig(app_id=str(uuid4()), pre_prompt="A decoy prompt")
+            sqlite_session.add_all([app, decoy_config])
+            sqlite_session.flush()
+
+            # Act
+            result = app.desc_or_prompt_with_session(session=sqlite_session)
+
+            # Assert
+            assert result == ""
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_app_is_agent_false_when_not_configured_as_agent(self, sqlite_session: Session) -> None:
+            """`is_agent_with_session` returns False when the config has no agent mode."""
+            # Arrange
+            app = _app()
+            app.app_model_config_id = str(uuid4())
+            sqlite_session.add(app)
+            sqlite_session.flush()
+
+            # Act
+            result = app.is_agent_with_session(session=sqlite_session)
+
+            # Assert
+            assert result is False
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_app_is_agent_with_session_persists_mode_across_sessions(self, sqlite_session: Session) -> None:
+            app = _app()
+            sqlite_session.add(app)
+            sqlite_session.flush()
+            model_config = AppModelConfig(
+                app_id=app.id,
+                agent_mode=json.dumps({"enabled": True, "strategy": "react"}),
+            )
+            sqlite_session.add(model_config)
+            sqlite_session.flush()
+            app.app_model_config_id = model_config.id
+            sqlite_session.commit()
+
+            with Session(sqlite_session.get_bind(), expire_on_commit=False) as migration_session:
+                assert app.is_agent_with_session(session=migration_session) is True
+
+            sqlite_session.expire_all()
+            persisted_app = sqlite_session.get(App, app.id)
+            assert persisted_app is not None
+            assert persisted_app.mode == AppMode.AGENT_CHAT
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_app_mode_compatible_with_agent(self, sqlite_session: Session) -> None:
+            """Test mode_compatible_with_agent property."""
+            # Arrange
+            app = _app()
+            decoy_config = AppModelConfig(
+                app_id=str(uuid4()),
+                agent_mode=json.dumps({"enabled": True, "strategy": "react"}),
+            )
+            sqlite_session.add_all([app, decoy_config])
+            sqlite_session.flush()
+
+            # Act
+            result = app.mode_compatible_with_agent_with_session(session=sqlite_session)
+
+            # Assert
+            assert result == AppMode.CHAT
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_app_mode_compatible_with_agent_reports_agent_chat(self, sqlite_session: Session) -> None:
+            """A CHAT app whose own config enables agent mode reports AGENT_CHAT."""
+            # Arrange
+            app = _app()
+            sqlite_session.add(app)
+            sqlite_session.flush()
+            app.app_model_config_id = str(uuid4())
+            config = AppModelConfig(
+                app_id=app.id,
+                agent_mode=json.dumps({"enabled": True, "strategy": "react"}),
+            )
+            app_model_config_id = app.app_model_config_id
+            assert app_model_config_id is not None
+            config.id = app_model_config_id
+            sqlite_session.add(config)
+            sqlite_session.flush()
+
+            # Act
+            result = app.mode_compatible_with_agent_with_session(session=sqlite_session)
+
+            # Assert
+            assert result == AppMode.AGENT_CHAT
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_app_model_config_with_session_reads_through_the_caller_session(self, sqlite_session: Session) -> None:
+            """`app_model_config_with_session` resolves the linked config through the caller's session."""
+            # Arrange
+            app = _app()
+            sqlite_session.add(app)
+            sqlite_session.flush()
+            model_config = AppModelConfig(app_id=app.id, agent_mode=json.dumps({"enabled": False}))
+            sqlite_session.add(model_config)
+            sqlite_session.flush()
+            app.app_model_config_id = model_config.id
+            sqlite_session.commit()
+
+            # Act: a session the model never owns, proving the lookup does not reach for a global one
+            with Session(sqlite_session.get_bind(), expire_on_commit=False) as caller_session:
+                result = app.app_model_config_with_session(session=caller_session)
+
+                # Assert
+                assert result is not None
+                assert result.id == model_config.id
+                assert result in caller_session
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_app_model_config_with_session_returns_none_when_unlinked(self, sqlite_session: Session) -> None:
+            """An app without `app_model_config_id` resolves to None without querying."""
+            # Arrange
+            app = _app()
+            sqlite_session.add(app)
+            sqlite_session.flush()
+
+            # Act / Assert: an unbound session would raise if the guard were dropped
+            with Session(expire_on_commit=False) as unbound_session:
+                assert app.app_model_config_with_session(session=unbound_session) is None
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_workflow_with_session_reads_through_the_caller_session(self, sqlite_session: Session) -> None:
+            """`workflow_with_session` resolves the published workflow through the caller's session."""
+            # Arrange
+            app = _app(mode=AppMode.WORKFLOW)
+            sqlite_session.add(app)
+            sqlite_session.flush()
+            created_by = app.created_by
+            assert created_by is not None
+            workflow = Workflow(
+                tenant_id=app.tenant_id,
+                app_id=app.id,
+                type=WorkflowType.WORKFLOW,
+                version="1",
+                graph=json.dumps({"nodes": [], "edges": []}),
+                created_by=created_by,
+            )
+            workflow._features = "{}"
+            sqlite_session.add(workflow)
+            sqlite_session.flush()
+            app.workflow_id = workflow.id
+            sqlite_session.commit()
+
+            # Act: a session the model never owns, proving the lookup does not reach for a global one
+            with Session(sqlite_session.get_bind(), expire_on_commit=False) as caller_session:
+                result = app.workflow_with_session(session=caller_session)
+
+                # Assert
+                assert result is not None
+                assert result.id == workflow.id
+                assert result in caller_session
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_workflow_with_session_returns_none_when_unpublished(self, sqlite_session: Session) -> None:
+            """An app without `workflow_id` resolves to None without querying."""
+            # Arrange
+            app = _app(mode=AppMode.WORKFLOW)
+            sqlite_session.add(app)
+            sqlite_session.flush()
+
+            # Act / Assert: an unbound session would raise if the guard were dropped
+            with Session(expire_on_commit=False) as unbound_session:
+                assert app.workflow_with_session(session=unbound_session) is None
+
+        @pytest.mark.parametrize("sqlite_session", [(App, AppModelConfig)], indirect=True)
+        def test_deleted_tools_checks_plugin_builtin_providers_through_core_plugin_service(
+            self, sqlite_session: Session
+        ) -> None:
+            """Plugin-backed built-in tools are checked through core PluginService."""
+            # Arrange
+            app = _app(tenant_id="tenant-1")
+            sqlite_session.add(app)
+            sqlite_session.flush()
+            app_model_config = AppModelConfig(
+                app_id=app.id,
+                agent_mode=json.dumps(
+                    {
+                        "enabled": True,
+                        "strategy": "function_call",
+                        "tools": [
+                            {
+                                "provider_type": "builtin",
+                                "provider_id": "langgenius/openai/openai",
+                                "tool_name": "chat",
+                                "tool_parameters": {},
+                            }
+                        ],
+                        "prompt": None,
+                    }
+                ),
+            )
+            sqlite_session.add(app_model_config)
+            sqlite_session.flush()
+            app.app_model_config_id = app_model_config.id
+            sqlite_session.flush()
+
+            # Act
+            with (
+                patch("core.tools.tool_manager.ToolManager.get_hardcoded_provider", side_effect=Exception),
+                patch("core.plugin.plugin_service.PluginService.check_tools_existence", return_value=[False]) as exists,
+            ):
+                result = app.deleted_tools_with_session(session=sqlite_session)
+
+            # Assert
+            assert result == [{"type": "builtin", "tool_name": "chat", "provider_id": "langgenius/openai/openai"}]
+            exists.assert_called_once()
+            assert exists.call_args.args[0] == "tenant-1"
+            assert [str(provider_id) for provider_id in exists.call_args.args[1]] == ["langgenius/openai/openai"]
+
+    class TestAppModelConfig:
+        """Test suite for AppModelConfig model."""
+
+        def test_legacy_dataset_configs_default_retrieval_model_without_dropping_settings(self) -> None:
+            config = AppModelConfig(
+                app_id=str(uuid4()),
+                dataset_configs=json.dumps({"reranking_enable": True, "top_k": 8}),
+            )
+
+            assert config.dataset_configs_dict == {
+                "retrieval_model": "single",
+                "reranking_enable": True,
+                "top_k": 8,
+            }
+
+        def test_app_model_config_model_dict_property(self) -> None:
+            """Test model_dict property parses JSON and defaults to empty dict."""
+            model_data = {"provider": "openai", "name": "gpt-4"}
+            config = AppModelConfig(
+                app_id=str(uuid4()),
+                provider="openai",
+                model_id="gpt-4",
+                created_by=str(uuid4()),
+                model=json.dumps(model_data),
+            )
+            assert config.model_dict == model_data
+
+            empty_config = AppModelConfig(
+                app_id=str(uuid4()),
+                provider="openai",
+                model_id="gpt-4",
+                created_by=str(uuid4()),
+                model=None,
+            )
+            assert empty_config.model_dict == {}
+
+        def test_app_model_config_suggested_questions_list(self) -> None:
+            """Test suggested_questions_list property."""
+            # Arrange
+            questions = ["What can you do?", "How does this work?"]
+            config = AppModelConfig(
+                app_id=str(uuid4()),
+                provider="openai",
+                model_id="gpt-4",
+                created_by=str(uuid4()),
+                suggested_questions=json.dumps(questions),
+            )
+
+            # Act
+            result = config.suggested_questions_list
+
+            # Assert
+            assert result == questions
+
+        def test_to_dict_uses_injected_annotation_reply(self) -> None:
+            config = AppModelConfig(app_id=str(uuid4()))
+            annotation_reply: AnnotationReplyConfig = {"enabled": False}
+
+            result = config.to_dict(annotation_reply=annotation_reply)
+
+            assert result["annotation_reply"] == annotation_reply
+
+    class TestAnnotationReplyConfigLoader:
+        @pytest.mark.parametrize("sqlite_session", [(AppAnnotationSetting, DatasetCollectionBinding)], indirect=True)
+        def test_load_annotation_reply_config_returns_disabled_when_setting_missing(
+            self, sqlite_session: Session
+        ) -> None:
+            binding = DatasetCollectionBinding(
+                provider_name="decoy-provider",
+                model_name="decoy-model",
+                type=CollectionBindingType.ANNOTATION,
+                collection_name="decoy-collection",
+            )
+            sqlite_session.add(binding)
+            sqlite_session.flush()
+            sqlite_session.add(
+                AppAnnotationSetting(
+                    app_id="other-app",
+                    score_threshold=0.9,
+                    collection_binding_id=binding.id,
+                    created_user_id="user-1",
+                    updated_user_id="user-1",
+                )
+            )
+            sqlite_session.flush()
+
+            result = load_annotation_reply_config(sqlite_session, "app-1")
+
+            assert result == {"enabled": False}
+
+        @pytest.mark.parametrize("sqlite_session", [(AppAnnotationSetting, DatasetCollectionBinding)], indirect=True)
+        def test_load_annotation_reply_config_returns_embedding_model(self, sqlite_session: Session) -> None:
+            collection_binding = DatasetCollectionBinding(
+                provider_name="provider",
+                model_name="embedding",
+                type=CollectionBindingType.ANNOTATION,
+                collection_name="annotation-collection",
+            )
+            sqlite_session.add(collection_binding)
+            sqlite_session.flush()
+            annotation_setting = AppAnnotationSetting(
+                app_id="app-1",
+                score_threshold=0.7,
+                collection_binding_id=collection_binding.id,
+                created_user_id="user-1",
+                updated_user_id="user-1",
+            )
+            sqlite_session.add(annotation_setting)
+            sqlite_session.flush()
+
+            result = load_annotation_reply_config(sqlite_session, "app-1")
+
+            assert result == {
+                "id": annotation_setting.id,
+                "enabled": True,
+                "score_threshold": 0.7,
+                "embedding_model": {
+                    "embedding_provider_name": "provider",
+                    "embedding_model_name": "embedding",
+                },
+            }
+
+        @pytest.mark.parametrize("sqlite_session", [(AppAnnotationSetting, DatasetCollectionBinding)], indirect=True)
+        def test_load_annotation_reply_config_raises_when_binding_missing(self, sqlite_session: Session) -> None:
+            sqlite_session.add(
+                AppAnnotationSetting(
+                    app_id="app-1",
+                    score_threshold=0.7,
+                    collection_binding_id=str(uuid4()),
+                    created_user_id="user-1",
+                    updated_user_id="user-1",
+                )
+            )
+            sqlite_session.flush()
+
+            with pytest.raises(ValueError, match="Collection binding detail not found"):
+                load_annotation_reply_config(sqlite_session, "app-1")
+
+    class TestConversationModel:
+        """Test suite for Conversation model integrity."""
+
+        def test_app_returns_matching_app_or_none_from_caller_session(self, sqlite_session: Session) -> None:
+            other_app = App(
+                tenant_id=str(uuid4()), name="Other app", mode=AppMode.CHAT, enable_site=False, enable_api=False
+            )
+            app = App(
+                tenant_id=str(uuid4()), name="Conversation app", mode=AppMode.CHAT, enable_site=False, enable_api=False
+            )
+            sqlite_session.add_all([other_app, app])
+            sqlite_session.flush()
+
+            assert Conversation(app_id=app.id).app(session=sqlite_session) is app
+            assert Conversation(app_id=str(uuid4())).app(session=sqlite_session) is None
+
+        def test_conversation_with_inputs(self, sqlite_session: Session) -> None:
+            """Test conversation inputs round-trip through the session-aware accessor."""
+            # Arrange
+            inputs = {"query": "Hello", "context": "test"}
+            conversation = _conversation()
+            conversation._inputs = inputs
+
+            # Act
+            result = conversation.inputs_with_session(session=sqlite_session)
+
+            # Assert
+            assert result == inputs
+
+        def test_conversation_inputs_is_write_only(self) -> None:
+            """Reading conversation.inputs must fail loudly; reads go through inputs_with_session."""
+            conversation = Conversation(app_id=str(uuid4()), _inputs={})
+
+            with pytest.raises(AttributeError, match="no getter"):
+                _ = conversation.inputs
+
+        @pytest.mark.parametrize("sqlite_session", [(Conversation, Message)], indirect=True)
+        def test_conversation_summary_or_query_with_summary(self, sqlite_session: Session) -> None:
+            """Test summary_or_query_with_session when summary exists."""
+            # Arrange
+            conversation = _conversation(summary="Test summary")
+
+            # Act
+            result = conversation.summary_or_query_with_session(session=sqlite_session)
+
+            # Assert
+            assert result == "Test summary"
+
+        @pytest.mark.parametrize("sqlite_session", [(Conversation, Message)], indirect=True)
+        def test_conversation_summary_or_query_without_summary(self, sqlite_session: Session) -> None:
+            """Test summary_or_query_with_session when summary is empty."""
+            # Arrange
+            conversation = _conversation()
+            conversation._inputs = {}
+            sqlite_session.add(conversation)
+            sqlite_session.flush()
+            first_message = Message(
+                app_id=conversation.app_id,
+                conversation_id=conversation.id,
+                query="First message query",
+                message={"role": "user", "content": "First message query"},
+                answer="First answer",
+                message_unit_price=Decimal(0),
+                answer_unit_price=Decimal(0),
+                currency="USD",
+                from_source=ConversationFromSource.API,
+            )
+            first_message.created_at = datetime(2024, 1, 1)
+            first_message._inputs = {}
+            later_message = Message(
+                app_id=conversation.app_id,
+                conversation_id=conversation.id,
+                query="Later message query",
+                message={"role": "user", "content": "Later message query"},
+                answer="Later answer",
+                message_unit_price=Decimal(0),
+                answer_unit_price=Decimal(0),
+                currency="USD",
+                from_source=ConversationFromSource.API,
+            )
+            later_message.created_at = datetime(2024, 1, 2)
+            later_message._inputs = {}
+            sqlite_session.add_all([later_message, first_message])
+            sqlite_session.flush()
+
+            # Act
+            result = conversation.summary_or_query_with_session(session=sqlite_session)
+
+            # Assert
+            assert result == "First message query"
+
+        @pytest.mark.parametrize(
+            "sqlite_session", [(Conversation, AppModelConfig, AppAnnotationSetting)], indirect=True
+        )
+        def test_model_config_uses_caller_session_for_annotation_reply(self, sqlite_session: Session) -> None:
+            app_id = str(uuid4())
+            app_model_config = AppModelConfig(app_id=app_id, pre_prompt="Persisted prompt")
+            sqlite_session.add(app_model_config)
+            sqlite_session.flush()
+            conversation = Conversation(
+                app_id=app_id,
+                app_model_config_id=app_model_config.id,
+                mode=AppMode.CHAT,
+                name="Test Conversation",
+                status=ConversationStatus.NORMAL,
+                from_source=ConversationFromSource.API,
+                from_end_user_id=str(uuid4()),
+                model_id="model-1",
+                model_provider="provider-1",
+            )
+            conversation._inputs = {}
+            sqlite_session.add(conversation)
+            sqlite_session.flush()
+
+            result = conversation.model_config_with_session(session=sqlite_session)
+
+            assert result["annotation_reply"] == {"enabled": False}
+            assert result["pre_prompt"] == "Persisted prompt"
+            assert result["model_id"] == "model-1"
+            assert result["provider"] == "provider-1"
+
+        @pytest.mark.parametrize("sqlite_session", [(Conversation, AppAnnotationSetting)], indirect=True)
+        def test_override_model_config_uses_caller_session_for_annotation_reply(self, sqlite_session: Session) -> None:
+            app_id = str(uuid4())
+            conversation = Conversation(
+                app_id=app_id,
+                mode=AppMode.CHAT,
+                name="Test Conversation",
+                status=ConversationStatus.NORMAL,
+                from_source=ConversationFromSource.API,
+                from_end_user_id=str(uuid4()),
+                override_model_configs=json.dumps({"model": {"provider": "openai", "name": "gpt-4"}}),
+                model_id="model-1",
+                model_provider="provider-1",
+            )
+            conversation._inputs = {}
+            sqlite_session.add(conversation)
+            sqlite_session.flush()
+
+            result = conversation.model_config_with_session(session=sqlite_session)
+
+            assert result["annotation_reply"] == {"enabled": False}
+            assert result["model"] == {"provider": "openai", "name": "gpt-4"}
+            assert result["model_id"] == "model-1"
+            assert result["provider"] == "provider-1"
+
+        @pytest.mark.parametrize("sqlite_session", [(Conversation,)], indirect=True)
+        def test_conversation_to_dict_serialization(self, sqlite_session: Session) -> None:
+            """Test conversation to_dict method."""
+            # Arrange
+            app_id = str(uuid4())
+            from_end_user_id = str(uuid4())
+            conversation = Conversation(
+                app_id=app_id,
+                mode=AppMode.CHAT,
+                name="Test Conversation",
+                status=ConversationStatus.NORMAL,
+                from_source=ConversationFromSource.API,
+                from_end_user_id=from_end_user_id,
+                dialogue_count=5,
+            )
+            conversation.id = str(uuid4())
+            conversation._inputs = {"query": "test"}
+
+            # Act
+            result = conversation.to_dict(session=sqlite_session)
+
+            # Assert
+            assert result["id"] == conversation.id
+            assert result["app_id"] == app_id
+            assert result["mode"] == AppMode.CHAT
+            assert result["name"] == "Test Conversation"
+            assert result["status"] == "normal"
+            assert result["from_source"] == "api"
+            assert result["from_end_user_id"] == from_end_user_id
+            assert result["dialogue_count"] == 5
+            assert result["inputs"] == {"query": "test"}
+
+    class TestMessageModel:
+        """Test suite for Message model and App-Message relationships."""
+
+        def test_message_with_inputs(self, sqlite_session: Session) -> None:
+            """Test message inputs round-trip through the session-aware accessor."""
+            # Arrange
+            inputs = {"query": "Hello", "context": "test"}
+            message = Message(
+                app_id=str(uuid4()),
+                conversation_id=str(uuid4()),
+                query="Test query",
+                message={"role": "user", "content": "Test"},
+                answer="Test answer",
+                message_unit_price=Decimal("0.0001"),
+                answer_unit_price=Decimal("0.0002"),
+                currency="USD",
+                from_source=ConversationFromSource.API,
+                _inputs=inputs,
+            )
+
+            # Act
+            result = message.inputs_with_session(session=sqlite_session)
+
+            # Assert
+            assert result == inputs
+
+        def test_message_inputs_is_write_only(self) -> None:
+            """Reading message.inputs must fail loudly; reads go through inputs_with_session."""
+            message = Message(app_id=str(uuid4()), _inputs={})
+
+            with pytest.raises(AttributeError, match="no getter"):
+                _ = message.inputs
+
+        def test_message_metadata_dict_property(self) -> None:
+            """Test message_metadata_dict parses JSON and defaults to empty dict."""
+            metadata = {"retriever_resources": ["doc1", "doc2"], "usage": {"tokens": 100}}
+            assert _message(message_metadata=json.dumps(metadata)).message_metadata_dict == metadata
+            assert _message().message_metadata_dict == {}
+
+        def test_retriever_resources_missing_key_returns_empty_list(self) -> None:
+            """message_metadata present without retriever_resources must yield [].
+
+            Regression for #41688: web GET /messages failed Pydantic list validation
+            when metadata existed but the key was absent (property returned None).
+            """
+            message = _message(message_metadata=json.dumps({"usage": {"tokens": 1}}))
+
+            assert message.retriever_resources == []
+
+        def test_retriever_resources_none_metadata_returns_empty_list(self) -> None:
+            """No message_metadata should still expose retriever_resources as []."""
+            message = _message()
+
+            assert message.retriever_resources == []
+
+        def test_retriever_resources_present_passthrough(self) -> None:
+            """Existing retriever_resources list should be returned unchanged."""
+            resources = [{"dataset_id": "ds-1", "document_id": "doc-1"}]
+            message = _message(message_metadata=json.dumps({"retriever_resources": resources}))
+
+            assert message.retriever_resources == resources
+
+        def test_retriever_resources_explicit_null_returns_empty_list(self) -> None:
+            """Explicit retriever_resources: null must yield [], not None.
+
+            WebMessageListItem.retriever_resources is list[RetrieverResource].
+            dict.get(..., []) does not replace an explicit JSON null.
+            """
+            message = _message(message_metadata=json.dumps({"retriever_resources": None}))
+
+            assert message.retriever_resources == []
+
+        @pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)
+        def test_message_to_dict_serialization(self, sqlite_session: Session) -> None:
+            """Test message to_dict method."""
+            # Arrange
+            app_id = str(uuid4())
+            conversation_id = str(uuid4())
+            now = datetime.now(UTC)
+
+            message = Message(
+                app_id=app_id,
+                conversation_id=conversation_id,
+                query="Test query",
+                message={"role": "user", "content": "Test"},
+                answer="Test answer",
+                message_unit_price=Decimal("0.0001"),
+                answer_unit_price=Decimal("0.0002"),
+                total_price=Decimal("0.0003"),
+                currency="USD",
+                from_source=ConversationFromSource.API,
+                status=MessageStatus.NORMAL,
+                id=str(uuid4()),
+                _inputs={"query": "test"},
+            )
+            message.created_at = now
+            message.updated_at = now
+
+            # Act
+            result = message.to_dict(session=sqlite_session)
+
+            # Assert
+            assert result["id"] == message.id
+            assert result["app_id"] == app_id
+            assert result["conversation_id"] == conversation_id
+            assert result["query"] == "Test query"
+            assert result["answer"] == "Test answer"
+            assert result["status"] == "normal"
+            assert result["from_source"] == "api"
+            assert result["inputs"] == {"query": "test"}
+            assert "created_at" in result
+            assert "updated_at" in result
+
+        def test_message_from_dict_deserialization(self) -> None:
+            """Test message from_dict method."""
+            # Arrange
+            message_id = str(uuid4())
+            app_id = str(uuid4())
+            conversation_id = str(uuid4())
+            data = {
+                "id": message_id,
+                "app_id": app_id,
+                "conversation_id": conversation_id,
+                "model_id": "gpt-4",
+                "inputs": {"query": "test"},
+                "query": "Test query",
+                "message": {"role": "user", "content": "Test"},
+                "answer": "Test answer",
+                "total_price": Decimal("0.0003"),
+                "status": "normal",
+                "error": None,
+                "message_metadata": {"usage": {"tokens": 100}},
+                "from_source": "api",
+                "from_end_user_id": None,
+                "from_account_id": None,
+                "created_at": "2024-01-01T00:00:00",
+                "updated_at": "2024-01-01T00:00:00",
+                "agent_based": False,
+                "workflow_run_id": None,
+            }
+
+            # Act
+            message = Message.from_dict(data)
+
+            # Assert
+            assert message.id == message_id
+            assert message.app_id == app_id
+            assert message.conversation_id == conversation_id
+            assert message.query == "Test query"
+            assert message.answer == "Test answer"
+
+    class TestSiteModel:
+        """Test suite for Site model."""
+
+        def test_site_core_bulk_insert_generates_ids(self, sqlite_session: Session) -> None:
+            """Bulk inserts generate an ID for every site row."""
+            app_ids = [str(uuid4()), str(uuid4())]
+
+            sqlite_session.add_all(
+                [
+                    Site(
+                        app_id=app_id,
+                        title=f"Site {index}",
+                        default_language="en-US",
+                        customize_token_strategy=CustomizeTokenStrategy.UUID,
+                    )
+                    for index, app_id in enumerate(app_ids)
+                ]
+            )
+            sqlite_session.commit()
+
+            site_ids = sqlite_session.scalars(select(Site.id).where(Site.app_id.in_(app_ids))).all()
+            assert len(site_ids) == len(app_ids)
+            assert len(set(site_ids)) == len(app_ids)
+            assert all(UUID(site_id).version == 4 for site_id in site_ids)
+
+        def test_site_custom_disclaimer_exceeds_limit(self) -> None:
+            """Test site custom_disclaimer with excessive length."""
+            # Arrange
+            site = Site(
+                app_id=str(uuid4()),
+                title="Test Site",
+                default_language="en-US",
+                customize_token_strategy=CustomizeTokenStrategy.UUID,
+            )
+            long_disclaimer = "x" * 513  # Exceeds 512 character limit
+
+            # Act & Assert
+            with pytest.raises(ValueError, match="Custom disclaimer cannot exceed 512 characters"):
+                site.custom_disclaimer = long_disclaimer
+
+
+class TestAppSessionAccessorsCases:
+    def test_app_tenant_returns_matching_tenant_or_none(self, sqlite_session: Session) -> None:
+        tenant = _persist_tenant(sqlite_session)
+        app = _persist_app(sqlite_session, tenant_id=tenant.id)
+
+        result = app.tenant(session=sqlite_session)
+        assert result is not None
+        assert result.id == tenant.id
+
+        missing = _persist_app(sqlite_session, tenant_id=str(uuid4()))
+        assert missing.tenant(session=sqlite_session) is None
+
+
+def _persist_installed_app(session: Session, *, tenant_id: str) -> InstalledApp:
+    installed_app = InstalledApp(
+        tenant_id=tenant_id,
+        app_id=str(uuid4()),
+        app_owner_tenant_id=str(uuid4()),
+        position=0,
+        is_pinned=False,
+        last_used_at=None,
+    )
+    session.add(installed_app)
+    session.flush()
+    return installed_app
+
+
+class TestInstalledAppSessionAccessorsCases:
+    def test_installed_app_tenant_returns_matching_tenant_or_none(self, sqlite_session: Session) -> None:
+        tenant = _persist_tenant(sqlite_session)
+        installed_app = _persist_installed_app(sqlite_session, tenant_id=tenant.id)
+
+        result = installed_app.tenant(session=sqlite_session)
+        assert result is not None
+        assert result.id == tenant.id
+
+        missing = _persist_installed_app(sqlite_session, tenant_id=str(uuid4()))
+        assert missing.tenant(session=sqlite_session) is None
+
+
+def _persist_feedback(session: Session, *, app_id: str, from_account_id: str | None) -> MessageFeedback:
+    feedback = MessageFeedback(
+        app_id=app_id,
+        conversation_id=str(uuid4()),
+        message_id=str(uuid4()),
+        rating=FeedbackRating.LIKE,
+        from_source=FeedbackFromSource.USER,
+        from_account_id=from_account_id,
+    )
+    session.add(feedback)
+    session.flush()
+    return feedback
+
+
+class TestMessageAnnotationSessionAccessorsCases:
+    def test_feedback_from_account_returns_author_or_none(self, sqlite_session: Session) -> None:
+        account = _persist_account(sqlite_session)
+        feedback = _persist_feedback(sqlite_session, app_id=str(uuid4()), from_account_id=account.id)
+
+        result = feedback.from_account_with_session(session=sqlite_session)
+        assert result is not None
+        assert result.id == account.id
+
+        missing = _persist_feedback(sqlite_session, app_id=str(uuid4()), from_account_id=str(uuid4()))
+        assert missing.from_account_with_session(session=sqlite_session) is None
+
+    def test_annotation_account_accessors_return_creator_or_none(self, sqlite_session: Session) -> None:
+        creator = _persist_account(sqlite_session)
+        annotation = _persist_annotation(sqlite_session, app_id=str(uuid4()), account_id=creator.id)
+
+        account_result = annotation.account_with_session(session=sqlite_session)
+        create_result = annotation.annotation_create_account_with_session(session=sqlite_session)
+        assert account_result is not None
+        assert account_result.id == creator.id
+        assert create_result is not None
+        assert create_result.id == creator.id
+
+        missing = _persist_annotation(sqlite_session, app_id=str(uuid4()), account_id=str(uuid4()))
+        assert missing.account_with_session(session=sqlite_session) is None
+        assert missing.annotation_create_account_with_session(session=sqlite_session) is None
 
 
 def _wrap_md(url: str) -> str:
@@ -27,64 +1064,6 @@ def _wrap_md(url: str) -> str:
     [link](<url>)
     """
     return f"please click [file]({url}) to download."
-
-
-def test_file_preview_valid_replaced():
-    """
-    Valid file-preview URL must be re-signed:
-    - Extract upload_file_id correctly
-    - Replace the original URL with the signed URL
-    """
-    upload_id = "abc-123"
-    url = f"/files/{upload_id}/file-preview?timestamp=111&nonce=222&sign=333"
-    msg = Message(answer=_wrap_md(url))
-
-    out = msg.re_sign_file_url_answer
-    assert f"https://signed.example/{upload_id}" in out
-    assert url not in out
-
-
-def test_file_preview_misspelled_not_replaced():
-    """
-    Misspelled endpoint 'file-previe?timestamp=' should NOT be rewritten.
-    """
-    upload_id = "zzz-001"
-    # path deliberately misspelled: file-previe? (missing 'w')
-    # and we append &note=file-preview to trick the old `"file-preview" in url` check.
-    url = f"/files/{upload_id}/file-previe?timestamp=111&nonce=222&sign=333&note=file-preview"
-    original = _wrap_md(url)
-    msg = Message(answer=original)
-
-    out = msg.re_sign_file_url_answer
-    # Expect NO replacement, should not rewrite misspelled file-previe URL
-    assert out == original
-
-
-def test_image_preview_valid_replaced():
-    """
-    Valid image-preview URL must be re-signed.
-    """
-    upload_id = "img-789"
-    url = f"/files/{upload_id}/image-preview?timestamp=123&nonce=456&sign=789"
-    msg = Message(answer=_wrap_md(url))
-
-    out = msg.re_sign_file_url_answer
-    assert f"https://signed.example/{upload_id}" in out
-    assert url not in out
-
-
-def test_image_preview_misspelled_not_replaced():
-    """
-    Misspelled endpoint 'image-previe?timestamp=' should NOT be rewritten.
-    """
-    upload_id = "img-err-42"
-    url = f"/files/{upload_id}/image-previe?timestamp=1&nonce=2&sign=3&note=image-preview"
-    original = _wrap_md(url)
-    msg = Message(answer=original)
-
-    out = msg.re_sign_file_url_answer
-    # Expect NO replacement, should not rewrite misspelled image-previe URL
-    assert out == original
 
 
 def _build_local_file_mapping(record_id: str, *, tenant_id: str | None = None) -> dict[str, object]:
@@ -103,119 +1082,357 @@ def _build_local_file_mapping(record_id: str, *, tenant_id: str | None = None) -
     return mapping
 
 
-@pytest.mark.parametrize("owner_cls", [Conversation, Message])
-def test_inputs_restore_external_remote_url_file_mappings(
-    owner_cls: type[Conversation] | type[Message], sqlite_session: Session
-) -> None:
-    owner = owner_cls(app_id="app-1")
-    owner.inputs = {
-        "file": {
-            "dify_model_identity": FILE_MODEL_IDENTITY,
-            "transfer_method": FileTransferMethod.REMOTE_URL,
-            "type": "document",
-            "url": "https://example.com/report.pdf",
-            "filename": "report.pdf",
-            "extension": ".pdf",
-            "mime_type": "application/pdf",
-            "size": 1,
+class TestModelCases:
+    @pytest.fixture(autouse=True)
+    @staticmethod
+    def file_signature_config(config_overrides: Callable[..., None]) -> None:
+        config_overrides(SECRET_KEY="unit-secret", FILES_URL="https://files.example.com")
+
+    @staticmethod
+    def test_file_preview_valid_replaced() -> None:
+        """
+        Valid file-preview URL must be re-signed:
+        - Extract upload_file_id correctly
+        - Replace the original URL with the signed URL
+        """
+        upload_id = "abc-123"
+        url = get_signed_file_url(upload_id)
+        msg = Message(answer=_wrap_md(url))
+
+        out = msg.re_sign_file_url_answer
+        assert f"https://files.example.com/files/{upload_id}/file-preview" in out
+        assert url not in out
+
+    @staticmethod
+    def test_file_preview_misspelled_not_replaced() -> None:
+        """
+        Misspelled endpoint 'file-previe?timestamp=' should NOT be rewritten.
+        """
+        upload_id = "zzz-001"
+        # path deliberately misspelled: file-previe? (missing 'w')
+        # and we append &note=file-preview to trick the old `"file-preview" in url` check.
+        url = f"/files/{upload_id}/file-previe?timestamp=111&nonce=222&sign=333&note=file-preview"
+        original = _wrap_md(url)
+        msg = Message(answer=original)
+
+        out = msg.re_sign_file_url_answer
+        # Expect NO replacement, should not rewrite misspelled file-previe URL
+        assert out == original
+
+    @staticmethod
+    def test_image_preview_valid_replaced() -> None:
+        """
+        Valid image-preview URL must be re-signed.
+        """
+        upload_id = "img-789"
+        url = sign_upload_file_preview_url(upload_id, ".png")
+        msg = Message(answer=_wrap_md(url))
+
+        out = msg.re_sign_file_url_answer
+        assert f"https://files.example.com/files/{upload_id}/file-preview" in out
+        assert url not in out
+
+    @staticmethod
+    def test_image_preview_misspelled_not_replaced() -> None:
+        """
+        Misspelled endpoint 'image-previe?timestamp=' should NOT be rewritten.
+        """
+        upload_id = "img-err-42"
+        url = f"/files/{upload_id}/image-previe?timestamp=1&nonce=2&sign=3&note=image-preview"
+        original = _wrap_md(url)
+        msg = Message(answer=original)
+
+        out = msg.re_sign_file_url_answer
+        # Expect NO replacement, should not rewrite misspelled image-previe URL
+        assert out == original
+
+    @staticmethod
+    @pytest.mark.parametrize("owner_cls", [Conversation, Message])
+    def test_inputs_restore_external_remote_url_file_mappings(
+        owner_cls: type[Conversation] | type[Message], sqlite_session: Session
+    ) -> None:
+        owner = owner_cls(app_id="app-1")
+        owner.inputs = {
+            "file": {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "transfer_method": FileTransferMethod.REMOTE_URL,
+                "type": "document",
+                "url": "https://example.com/report.pdf",
+                "filename": "report.pdf",
+                "extension": ".pdf",
+                "mime_type": "application/pdf",
+                "size": 1,
+            }
         }
+
+        restored_file = owner.inputs_with_session(session=sqlite_session)["file"]
+
+        assert restored_file.transfer_method == FileTransferMethod.REMOTE_URL
+        assert restored_file.remote_url == "https://example.com/report.pdf"
+
+    @staticmethod
+    @pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
+    def test_message_inputs_resolve_file_tenant_with_caller_session(sqlite_session: Session) -> None:
+        app = App(
+            id="app-1",
+            tenant_id="tenant-1",
+            name="File owner",
+            description="",
+            mode=AppMode.CHAT,
+            icon_type=IconType.EMOJI,
+            icon="file",
+            icon_background="#FFFFFF",
+            enable_site=False,
+            enable_api=False,
+            max_active_requests=0,
+        )
+        decoy = App(
+            id="other-app",
+            tenant_id="other-tenant",
+            name="Decoy",
+            description="",
+            mode=AppMode.CHAT,
+            icon_type=IconType.EMOJI,
+            icon="file",
+            icon_background="#FFFFFF",
+            enable_site=False,
+            enable_api=False,
+            max_active_requests=0,
+        )
+        sqlite_session.add_all([decoy, app])
+        sqlite_session.flush()
+        message = Message(app_id="app-1")
+        message.inputs = {"file": _build_local_file_mapping("upload-1")}
+
+        with patch(
+            "models.model.build_file_from_input_mapping",
+            side_effect=lambda **kwargs: kwargs["tenant_resolver"](),
+        ):
+            inputs = message.inputs_with_session(session=sqlite_session)
+
+        assert inputs["file"] == "tenant-1"
+
+        # session.scalar.assert_called_once()  # removed: see #40799 conftest note
+
+    @staticmethod
+    def test_file_url_bare_url_re_signed() -> None:
+        """#40788: bare tool file URL (no markdown wrapping) must be re-signed.
+
+        Bare URLs are produced by the agent runtime when the model returns a
+        non-linkified file reference. The previous regex only matched
+        [text](url) markdown form, so the bare URL kept INTERNAL_FILES_URL.
+        """
+        upload_id = "bare-1"
+        url = get_signed_file_url(upload_id)
+        msg = Message(answer=url)  # bare, no markdown wrapping
+
+        out = msg.re_sign_file_url_answer
+        assert f"https://files.example.com/files/{upload_id}/file-preview" in out
+        assert url not in out
+
+    @staticmethod
+    def test_file_url_backticked_url_re_signed() -> None:
+        """#40788: backticked tool file URL must be re-signed.
+
+        Backticks are used by the runtime to quote file references inline.
+        The previous regex only matched [text](url), so backticked URLs
+        stayed on INTERNAL_FILES_URL.
+        """
+        upload_id = "tick-2"
+        url = get_signed_file_url(upload_id)
+        msg = Message(answer=f"see `{url}` for details")
+
+        out = msg.re_sign_file_url_answer
+        assert f"https://files.example.com/files/{upload_id}/file-preview" in out
+        assert url not in out
+
+    @staticmethod
+    def test_file_url_mixed_formats_all_re_signed() -> None:
+        """#40788: all three URL shapes in the same answer are re-signed.
+
+        Sanity check that the three patterns cooperate — bare, backticked,
+        and markdown — without double-signing or skipping any.
+        """
+        upload_ids = ["mix-a", "mix-b", "mix-c"]
+        bare, tick, md = (get_signed_file_url(file_id) for file_id in upload_ids)
+        msg = Message(answer=f"raw {bare} ` {tick} ` and [file]({md})")
+
+        out = msg.re_sign_file_url_answer
+        for uid in upload_ids:
+            assert f"https://files.example.com/files/{uid}/file-preview" in out
+        for url in (bare, tick, md):
+            assert url not in out
+
+
+def _persist_recommended_app(session: Session, *, app_id: str) -> RecommendedApp:
+    recommended_app = RecommendedApp(
+        app_id=app_id,
+        description={"en_US": "A recommended app"},
+        copyright="Dify",
+        privacy_policy="https://dify.ai/privacy",
+        category="Assistant",
+    )
+    session.add(recommended_app)
+    session.flush()
+    return recommended_app
+
+
+def _persist_trial_record(session: Session, *, account_id: str, app_id: str) -> AccountTrialAppRecord:
+    record = AccountTrialAppRecord(account_id=account_id, app_id=app_id, count=1)
+    session.add(record)
+    session.flush()
+    return record
+
+
+class TestRecommendedAppSessionAccessorsCases:
+    def test_recommended_app_returns_matching_app_or_none(self, sqlite_session: Session) -> None:
+        app = _persist_app(sqlite_session)
+        recommended_app = _persist_recommended_app(sqlite_session, app_id=app.id)
+
+        result = recommended_app.app(session=sqlite_session)
+        assert result is not None
+        assert result.id == app.id
+
+        missing = _persist_recommended_app(sqlite_session, app_id=str(uuid4()))
+        assert missing.app(session=sqlite_session) is None
+
+    def test_trial_record_accessors_return_matching_entities_or_none(self, sqlite_session: Session) -> None:
+        app = _persist_app(sqlite_session)
+        account = _persist_account(sqlite_session)
+        record = _persist_trial_record(sqlite_session, account_id=account.id, app_id=app.id)
+
+        app_result = record.app(session=sqlite_session)
+        user_result = record.user(session=sqlite_session)
+        assert app_result is not None
+        assert app_result.id == app.id
+        assert user_result is not None
+        assert user_result.id == account.id
+
+        missing = _persist_trial_record(sqlite_session, account_id=str(uuid4()), app_id=str(uuid4()))
+        assert missing.app(session=sqlite_session) is None
+        assert missing.user(session=sqlite_session) is None
+
+
+def test_empty_process_data_does_not_create_calls_for_a_thought_without_tools() -> None:
+    thought = MessageAgentThought(
+        message_id="message",
+        position=1,
+        created_by="user",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        tool="",
+        tool_process_data='{"fc_tool_calls_v1": []}',
+    )
+
+    assert thought.ordered_tool_calls is None
+
+
+@pytest.mark.parametrize("invalid", ["foreign", "truncated", "misaligned", "invalid-meta", "missing-id"])
+def test_ordered_tool_calls_reject_unrelated_or_partial_process_data(invalid: str) -> None:
+    record: dict[str, object] = {
+        "tool_call_id": "a",
+        "tool_name": "x",
+        "input": [1],
+        "output": "",
+        "meta": {"time_cost": 1},
     }
+    other = {**record, "tool_call_id": "b"}
+    if invalid == "misaligned":
+        other["tool_name"] = "y"
+    elif invalid == "invalid-meta":
+        other["meta"] = ["invalid"]
+    elif invalid == "missing-id":
+        del other["tool_call_id"]
+    key = "calls" if invalid == "foreign" else "fc_tool_calls_v1"
+    thought = MessageAgentThought(
+        message_id="message",
+        position=1,
+        created_by="user",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        tool="x;x",
+        tool_input='{"x": [1, 2]}',
+        observation='{"x": "result"}',
+        tool_meta_str='{"x": {"time_cost": 1}}',
+        tool_process_data=json.dumps({key: [record] if invalid == "truncated" else [record, other]}),
+    )
 
-    restored_file = owner.inputs_with_session(session=sqlite_session)["file"]
+    assert thought.ordered_tool_calls is None
+    assert thought.tool_inputs_dict == {"x": [1, 2]}
+    assert thought.tool_outputs_dict == {"x": "result"}
+    assert thought.tool_meta == {"x": {"time_cost": 1}}
 
-    assert restored_file.transfer_method == FileTransferMethod.REMOTE_URL
-    assert restored_file.remote_url == "https://example.com/report.pdf"
+
+TARGET_MODELS = (App, AppStar, Conversation, Message, EndUser, ApiToken)
 
 
-@pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
-def test_message_inputs_resolve_file_tenant_with_caller_session(sqlite_session: Session) -> None:
+def test_generated_identifiers_and_collection_defaults_are_independent() -> None:
+    first = Conversation(
+        app_id="app-1",
+        mode=AppMode.CHAT,
+        name="First",
+        from_source=ConversationFromSource.API,
+    )
+    second = Conversation(
+        app_id="app-1",
+        mode=AppMode.CHAT,
+        name="Second",
+        from_source=ConversationFromSource.API,
+    )
+
+    assert first.id != second.id
+    assert first._inputs == second._inputs == {}
+    assert first._inputs is not second._inputs
+
+
+@pytest.mark.parametrize("sqlite_session", [TARGET_MODELS], indirect=True)
+def test_app_conversation_models_persist_with_relationships(sqlite_session: Session) -> None:
     app = App(
         id="app-1",
         tenant_id="tenant-1",
-        name="File owner",
-        description="",
+        name="Typed app",
         mode=AppMode.CHAT,
-        icon_type=IconType.EMOJI,
-        icon="file",
-        icon_background="#FFFFFF",
-        enable_site=False,
-        enable_api=False,
-        max_active_requests=0,
+        enable_site=True,
+        enable_api=True,
     )
-    decoy = App(
-        id="other-app",
-        tenant_id="other-tenant",
-        name="Decoy",
-        description="",
+    star = AppStar(id="star-1", tenant_id=app.tenant_id, app_id=app.id, account_id="account-1")
+    conversation = Conversation(
+        id="conversation-1",
+        app_id=app.id,
         mode=AppMode.CHAT,
-        icon_type=IconType.EMOJI,
-        icon="file",
-        icon_background="#FFFFFF",
-        enable_site=False,
-        enable_api=False,
-        max_active_requests=0,
+        name="Typed conversation",
+        from_source=ConversationFromSource.API,
     )
-    sqlite_session.add_all([decoy, app])
-    sqlite_session.flush()
-    message = Message(app_id="app-1")
-    message.inputs = {"file": _build_local_file_mapping("upload-1")}
+    message = Message(
+        id="message-1",
+        app_id=app.id,
+        conversation_id=conversation.id,
+        query="hello",
+        message={"role": "user"},
+        answer="world",
+        from_source=ConversationFromSource.API,
+        total_price=Decimal(0),
+    )
+    end_user = EndUser(
+        id="end-user-1",
+        tenant_id=app.tenant_id,
+        app_id=app.id,
+        type=EndUserType.BROWSER,
+        session_id="session-1",
+    )
+    token = ApiToken(
+        id="token-1",
+        app_id=app.id,
+        tenant_id=app.tenant_id,
+        type=ApiTokenType.APP,
+        token="secret",
+    )
 
-    with patch(
-        "models.model.build_file_from_input_mapping",
-        side_effect=lambda **kwargs: kwargs["tenant_resolver"](),
-    ):
-        inputs = message.inputs_with_session(session=sqlite_session)
+    sqlite_session.add_all([app, star, conversation, message, end_user, token])
+    sqlite_session.commit()
 
-    assert inputs["file"] == "tenant-1"
-    # session.scalar.assert_called_once()  # removed: see #40799 conftest note
-
-
-def test_file_url_bare_url_re_signed():
-    """#40788: bare tool file URL (no markdown wrapping) must be re-signed.
-
-    Bare URLs are produced by the agent runtime when the model returns a
-    non-linkified file reference. The previous regex only matched
-    [text](url) markdown form, so the bare URL kept INTERNAL_FILES_URL.
-    """
-    upload_id = "bare-1"
-    url = f"/files/{upload_id}/file-preview?timestamp=1&nonce=2&sign=3"
-    msg = Message(answer=url)  # bare, no markdown wrapping
-
-    out = msg.re_sign_file_url_answer
-    assert f"https://signed.example/{upload_id}" in out
-    assert url not in out
-
-
-def test_file_url_backticked_url_re_signed():
-    """#40788: backticked tool file URL must be re-signed.
-
-    Backticks are used by the runtime to quote file references inline.
-    The previous regex only matched [text](url), so backticked URLs
-    stayed on INTERNAL_FILES_URL.
-    """
-    upload_id = "tick-2"
-    url = f"/files/{upload_id}/file-preview?timestamp=10&nonce=20&sign=30"
-    msg = Message(answer=f"see `{url}` for details")
-
-    out = msg.re_sign_file_url_answer
-    assert f"https://signed.example/{upload_id}" in out
-    assert url not in out
-
-
-def test_file_url_mixed_formats_all_re_signed():
-    """#40788: all three URL shapes in the same answer are re-signed.
-
-    Sanity check that the three patterns cooperate — bare, backticked,
-    and markdown — without double-signing or skipping any.
-    """
-    upload_ids = ["mix-a", "mix-b", "mix-c"]
-    bare = f"/files/{upload_ids[0]}/file-preview?timestamp=1&nonce=2&sign=3"
-    tick = f"/files/{upload_ids[1]}/file-preview?timestamp=10&nonce=20&sign=30"
-    md = f"/files/{upload_ids[2]}/file-preview?timestamp=100&nonce=200&sign=300"
-    msg = Message(answer=f"raw {bare} ` {tick} ` and [file]({md})")
-
-    out = msg.re_sign_file_url_answer
-    for uid in upload_ids:
-        assert f"https://signed.example/{uid}" in out
-    for url in (bare, tick, md):
-        assert url not in out
+    persisted_conversation = sqlite_session.get(Conversation, conversation.id)
+    assert persisted_conversation is not None
+    assert [item.id for item in persisted_conversation.messages] == [message.id]
+    assert sqlite_session.get(AppStar, star.id) is not None
+    assert sqlite_session.get(EndUser, end_user.id) is not None
+    assert sqlite_session.get(ApiToken, token.id) is not None
+    assert message.created_at is not None

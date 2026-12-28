@@ -23,6 +23,7 @@ from models.model import ApiToken, DatasetApiTokenBinding
 from services.entities.feature_entities import KnowledgeRateLimitModel
 from services.knowledge.dataset_access import DatasetAccessDeniedError
 from services.knowledge.documents.application import DatasetDocumentApplicationService
+from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 
 
 @dataclass
@@ -95,7 +96,7 @@ def client(sqlite_engine: Engine, account_application_services: ApplicationServi
 
 @pytest.fixture
 def dispatch() -> Iterator[Mock]:
-    with patch("services.knowledge.dataset_service.retry_document_indexing_task.delay") as delay:
+    with patch("tasks.retry_document_indexing_task.retry_document_indexing_task.delay") as delay:
         yield delay
 
 
@@ -193,8 +194,7 @@ def test_retry_maps_document_state_errors(
 def test_retry_respects_existing_retry_lock(
     client: FlaskClient, records: RetryRecords, dispatch: Mock, sqlite_session: Session
 ) -> None:
-    with patch("services.knowledge.dataset_service.redis_client.lock") as lock:
-        lock.return_value.acquire.return_value = False
+    with patch.object(RedisKnowledgeIndexingLock, "try_acquire_handoff", return_value=None):
         response = client.post(records.path, headers=records.headers, json={"document_ids": [records.document.id]})
     assert response.status_code == 400
     dispatch.assert_not_called()
@@ -220,12 +220,14 @@ def test_retry_translates_application_access_denial(
 
 
 def test_retry_applies_knowledge_rate_limit(client: FlaskClient, records: RetryRecords, dispatch: Mock) -> None:
+    limits = client.application.extensions["application_services"].knowledge.admission._limits
     with (
-        patch(
-            "controllers.service_api.wraps.FeatureService.get_knowledge_rate_limit",
+        patch.object(
+            limits,
+            "_get_knowledge_rate_limit",
             return_value=KnowledgeRateLimitModel(enabled=True, limit=1),
         ),
-        patch("controllers.service_api.wraps.redis_client.zcard", return_value=2),
+        patch.object(limits, "_record_rate_limit_request", return_value=2),
     ):
         response = client.post(records.path, headers=records.headers, json={"document_ids": [records.document.id]})
     assert response.status_code == 403
