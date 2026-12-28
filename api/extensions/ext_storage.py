@@ -86,7 +86,7 @@ class Storage:
             case _:
                 raise ValueError(f"unsupported storage type {storage_type}")
 
-    def save(self, filename: str, data: bytes):
+    def save(self, filename: str, data: bytes) -> None:
         self.storage_runner.save(filename, data)
 
     def save_if_absent(self, filename: str, data: bytes) -> bool:

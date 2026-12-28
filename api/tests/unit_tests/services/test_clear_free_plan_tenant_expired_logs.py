@@ -2,19 +2,19 @@ import datetime
 import json
 import logging
 from collections.abc import Callable, Generator, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from decimal import Decimal
-from types import SimpleNamespace
-from typing import Self, override
-from unittest.mock import MagicMock
+from typing import NoReturn, override
 
 import pytest
 from sqlalchemy import event
 from sqlalchemy.engine import Connection, Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql import Executable, Select
 
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_storage import Storage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod, FileType
 from models.account import Tenant
@@ -286,6 +286,37 @@ def _create_related_records(message_id: str) -> list[MessageRelatedRecord]:
     ]
 
 
+class _RecordingStorage(Storage):
+    def __init__(self, *, fail: bool = False) -> None:
+        self.saved: list[tuple[str, bytes]] = []
+        self.fail = fail
+
+    @override
+    def save(self, filename: str, data: bytes) -> None:
+        if self.fail:
+            raise RuntimeError("storage error")
+        self.saved.append((filename, data))
+
+
+def _clear_message_related_records(
+    read_session: Session,
+    engine: Engine,
+    tenant_id: str,
+    message_ids: list[str],
+    storage_service: Storage,
+    *,
+    serialize_record: Callable[[object], bytes] | None = None,
+) -> None:
+    """Back up related records outside a transaction, then delete them in a short write transaction."""
+    backups = ClearFreePlanTenantExpiredLogs._collect_message_related_backups(
+        read_session, message_ids, serialize_record=serialize_record
+    )
+    read_session.commit()
+    ClearFreePlanTenantExpiredLogs._save_message_related_backups(tenant_id, backups, storage_service)
+    with Session(engine) as write_session, write_session.begin():
+        ClearFreePlanTenantExpiredLogs._delete_message_related_backups(write_session, tenant_id, backups)
+
+
 class TestClearFreePlanTenantExpiredLogs:
     """Exercise message-related cleanup through a caller-owned SQLite transaction."""
 
@@ -293,20 +324,17 @@ class TestClearFreePlanTenantExpiredLogs:
         self,
         sqlite_session: Session,
         sqlite_engine: Engine,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         records = _create_related_records("msg-1")
         sqlite_session.add_all(records)
         sqlite_session.commit()
         record_keys = [(type(record), record.id) for record in records]
-        storage = MagicMock()
-        monkeypatch.setattr(service_module, "storage", storage)
+        storage = _RecordingStorage()
 
-        ClearFreePlanTenantExpiredLogs._clear_message_related_tables(sqlite_session, "tenant-123", ["msg-1"])
-        sqlite_session.commit()
+        _clear_message_related_records(sqlite_session, sqlite_engine, "tenant-123", ["msg-1"], storage)
 
-        assert storage.save.call_count == len(records)
-        backed_up_payloads = [json.loads(call.args[1]) for call in storage.save.call_args_list]
+        assert len(storage.saved) == len(records)
+        backed_up_payloads = [json.loads(data) for _filename, data in storage.saved]
         assert all(payload for payload in backed_up_payloads)
         with Session(sqlite_engine) as verification_session:
             assert all(verification_session.get(model, record_id) is None for model, record_id in record_keys)
@@ -315,17 +343,13 @@ class TestClearFreePlanTenantExpiredLogs:
         self,
         sqlite_session: Session,
         sqlite_engine: Engine,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         record = MessageChain(message_id="msg-1", type=MessageChainType.SYSTEM, input="input", output="output")
         sqlite_session.add(record)
         sqlite_session.commit()
-        storage = MagicMock()
-        storage.save.side_effect = RuntimeError("storage error")
-        monkeypatch.setattr(service_module, "storage", storage)
+        storage = _RecordingStorage(fail=True)
 
-        ClearFreePlanTenantExpiredLogs._clear_message_related_tables(sqlite_session, "tenant-123", ["msg-1"])
-        sqlite_session.commit()
+        _clear_message_related_records(sqlite_session, sqlite_engine, "tenant-123", ["msg-1"], storage)
 
         with Session(sqlite_engine) as verification_session:
             assert verification_session.get(MessageChain, record.id) is None
@@ -334,7 +358,6 @@ class TestClearFreePlanTenantExpiredLogs:
         self,
         sqlite_session: Session,
         sqlite_engine: Engine,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         record = SavedMessage(
             app_id="app-1",
@@ -344,18 +367,16 @@ class TestClearFreePlanTenantExpiredLogs:
         )
         sqlite_session.add(record)
         sqlite_session.commit()
-        storage = MagicMock()
-        monkeypatch.setattr(service_module, "storage", storage)
-        monkeypatch.setattr(
-            ClearFreePlanTenantExpiredLogs,
-            "_serialize_record",
-            MagicMock(side_effect=RuntimeError("serialization error")),
+        storage = _RecordingStorage()
+
+        def fail_serialization(_record: object) -> NoReturn:
+            raise RuntimeError("serialization error")
+
+        _clear_message_related_records(
+            sqlite_session, sqlite_engine, "tenant-123", ["msg-1"], storage, serialize_record=fail_serialization
         )
 
-        ClearFreePlanTenantExpiredLogs._clear_message_related_tables(sqlite_session, "tenant-123", ["msg-1"])
-        sqlite_session.commit()
-
-        storage.save.assert_not_called()
+        assert storage.saved == []
         with Session(sqlite_engine) as verification_session:
             assert verification_session.get(SavedMessage, record.id) is None
 
@@ -363,77 +384,45 @@ class TestClearFreePlanTenantExpiredLogs:
         self,
         sqlite_session: Session,
         sqlite_engine: Engine,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         target = MessageChain(message_id="msg-1", type=MessageChainType.SYSTEM, input="input", output="output")
         retained = MessageChain(message_id="msg-2", type=MessageChainType.SYSTEM, input="input", output="output")
         sqlite_session.add_all([target, retained])
         sqlite_session.commit()
-        monkeypatch.setattr(service_module, "storage", MagicMock())
 
-        ClearFreePlanTenantExpiredLogs._clear_message_related_tables(sqlite_session, "tenant-123", ["msg-1"])
-        sqlite_session.commit()
+        _clear_message_related_records(sqlite_session, sqlite_engine, "tenant-123", ["msg-1"], _RecordingStorage())
 
         with Session(sqlite_engine) as verification_session:
             assert verification_session.get(MessageChain, target.id) is None
             assert verification_session.get(MessageChain, retained.id) is not None
 
 
-class _ImmediateFuture:
+class _ImmediateFuture[T](Future[T]):
     """Run submitted test work synchronously while preserving the Future interface."""
 
-    def __init__(self, fn: Callable[..., object], args: tuple[object, ...], kwargs: dict[str, object]) -> None:
+    def __init__(self, fn: Callable[[], T]) -> None:
+        super().__init__()
         self._fn = fn
-        self._args = args
-        self._kwargs = kwargs
 
-    def result(self) -> object:
-        return self._fn(*self._args, **self._kwargs)
+    @override
+    def result(self, timeout: float | None = None) -> T:
+        return self._fn()
 
 
-class _ImmediateExecutor:
+class _ImmediateExecutor(ThreadPoolExecutor):
     """Deterministic ThreadPoolExecutor replacement for orchestration tests."""
 
-    def __init__(self, *args: object, **kwargs: object) -> None:
-        self.submitted: list[tuple[Callable[..., object], tuple[object, ...], dict[str, object]]] = []
+    @override
+    def submit[**P, T](self, fn: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> Future[T]:
+        def run() -> T:
+            return fn(*args, **kwargs)
 
-    def submit(self, fn: Callable[..., object], *args: object, **kwargs: object) -> _ImmediateFuture:
-        self.submitted.append((fn, args, kwargs))
-        return _ImmediateFuture(fn, args, kwargs)
-
-
-def _configure_process_boundaries(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _ImmediateExecutor:
-    """Bind service-owned sessions to SQLite and make thread scheduling deterministic."""
-    monkeypatch.setattr(service_module, "db", SimpleNamespace(engine=sqlite_engine))
-    flask_app = service_module.Flask("test-app")
-    monkeypatch.setattr(service_module, "current_app", SimpleNamespace(_get_current_object=lambda: flask_app))
-    executor = _ImmediateExecutor()
-    monkeypatch.setattr(service_module, "ThreadPoolExecutor", lambda **_kwargs: executor)
-    monkeypatch.setattr(service_module.click, "style", lambda message, **_kwargs: message)
-    return executor
+        return _ImmediateFuture(run)
 
 
-def _freeze_now(monkeypatch: pytest.MonkeyPatch, fixed_now: datetime.datetime) -> None:
-    """Pin the current time read by the service."""
-
-    class FixedDateTime(REAL_DATETIME):
-        @classmethod
-        @override
-        def now(cls, tz: datetime.tzinfo | None = None) -> Self:
-            # Return an instance of the subclass, as ``datetime.now`` does; the
-            # value is the frozen instant the test pinned.
-            return cls(
-                fixed_now.year,
-                fixed_now.month,
-                fixed_now.day,
-                fixed_now.hour,
-                fixed_now.minute,
-                fixed_now.second,
-                fixed_now.microsecond,
-                tzinfo=fixed_now.tzinfo,
-            )
-
-    monkeypatch.setattr(service_module.datetime, "datetime", FixedDateTime)
+def _configure_process_boundaries() -> _ImmediateExecutor:
+    """Make thread scheduling deterministic for orchestration tests."""
+    return _ImmediateExecutor()
 
 
 @contextmanager
@@ -460,9 +449,9 @@ def _recorded_interval_counts(sqlite_engine: Engine) -> Generator[list[str]]:
 
 
 def test_process_tenant_processes_and_persists_all_batches(
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     flask_app = service_module.Flask("test-app")
     old = REAL_DATETIME.now() - datetime.timedelta(days=30)
@@ -483,13 +472,7 @@ def test_process_tenant_processes_and_persists_all_batches(
         ]
     )
     sqlite_session.commit()
-    monkeypatch.setattr(service_module, "db", SimpleNamespace(engine=sqlite_engine))
-    storage = MagicMock()
-    monkeypatch.setattr(service_module, "storage", storage)
-    monkeypatch.setattr(service_module.click, "echo", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(service_module.click, "style", lambda message, **_kwargs: message)
-    clear_related = MagicMock()
-    monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "_clear_message_related_tables", clear_related)
+    storage = _RecordingStorage()
 
     node_execution = _create_workflow_node_execution("node-execution-1")
     node_execution.created_at = old
@@ -503,16 +486,12 @@ def test_process_tenant_processes_and_persists_all_batches(
             "tenant-1",
             days=7,
             batch=1,
-            session=sqlite_session,
+            session_factory=sqlite_session_factory,
+            storage_service=storage,
         )
 
     assert batch_reads == {WorkflowNodeExecutionModel.__tablename__: 2, WorkflowRun.__tablename__: 2}
-    assert clear_related.call_count == 1
-    related_session, related_tenant_id, message_ids = clear_related.call_args.args
-    assert isinstance(related_session, Session)
-    assert related_tenant_id == "tenant-1"
-    assert message_ids == ["message-old"]
-    assert storage.save.call_count == 5
+    assert len(storage.saved) == 5
     with Session(sqlite_engine) as verification_session:
         assert verification_session.get(WorkflowNodeExecutionModel, "node-execution-1") is None
         assert verification_session.get(WorkflowRun, "workflow-run-1") is None
@@ -538,19 +517,31 @@ def test_serialize_record_falls_back_to_table_columns() -> None:
 
 
 def test_process_with_tenant_ids_filters_by_plan_and_logs_errors(
-    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     sqlite_session: Session,
     sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    old = REAL_DATETIME.now() - datetime.timedelta(days=30)
+    recent = REAL_DATETIME.now()
     sqlite_session.add_all(
-        [_create_tenant("tenant-sandbox"), _create_tenant("tenant-paid"), _create_tenant("tenant-fail")]
+        [
+            _create_tenant("tenant-sandbox"),
+            _create_tenant("tenant-paid"),
+            _create_tenant("tenant-fail"),
+            _create_app("app-sandbox", "tenant-sandbox"),
+            _create_app("app-paid", "tenant-paid"),
+            _create_conversation("conv-sandbox", "app-sandbox", updated_at=recent),
+            _create_conversation("conv-paid", "app-paid", updated_at=recent),
+            _create_message("msg-sandbox-old", "app-sandbox", "conv-sandbox", created_at=old),
+            _create_message("msg-paid-old", "app-paid", "conv-paid", created_at=old),
+        ]
     )
     sqlite_session.commit()
-    _configure_process_boundaries(monkeypatch, sqlite_engine)
-    monkeypatch.setattr(service_module.click, "echo", MagicMock())
+    executor = _configure_process_boundaries()
+    storage = _RecordingStorage()
 
     def fake_get_workspace_plan(tenant_id: str) -> CloudPlan:
         if tenant_id == "tenant-sandbox":
@@ -559,32 +550,35 @@ def test_process_with_tenant_ids_filters_by_plan_and_logs_errors(
             raise RuntimeError("billing failure")
         return CloudPlan.TEAM
 
-    monkeypatch.setattr(service_module.FeatureService, "get_workspace_plan", staticmethod(fake_get_workspace_plan))
-    process_tenant = MagicMock(side_effect=RuntimeError("cleanup failure"))
-    monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "process_tenant", process_tenant)
-
+    flask_app = service_module.Flask("test-app")
     with caplog.at_level(logging.ERROR, logger=service_module.logger.name):
         ClearFreePlanTenantExpiredLogs.process(
             days=7,
             batch=10,
             tenant_ids=["tenant-sandbox", "tenant-paid", "tenant-fail"],
+            session_factory=sqlite_session_factory,
+            storage_service=storage,
+            flask_app=flask_app,
+            executor=executor,
+            plan_lookup=fake_get_workspace_plan,
         )
 
-    assert process_tenant.call_count == 1
-    owned_session = process_tenant.call_args.args[4]
-    assert isinstance(owned_session, Session)
-    assert owned_session.get_bind() is sqlite_engine
-    assert "Failed to process tenant tenant-sandbox" in caplog.messages
     assert "Failed to process tenant tenant-fail" in caplog.messages
+    assert "Failed to process tenant tenant-sandbox" not in caplog.messages
+    with Session(sqlite_engine) as verification_session:
+        assert verification_session.get(Message, "msg-sandbox-old") is None
+        assert verification_session.get(Message, "msg-paid-old") is not None
 
 
 def test_process_without_tenant_ids_batches_and_scales_interval(
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     started_at = REAL_DATETIME(2023, 4, 3, 8, 59, 24)
     fixed_now = started_at + datetime.timedelta(hours=2)
+    old = fixed_now - datetime.timedelta(days=30)
+    recent = fixed_now
     selected_tenants = [
         _create_tenant("tenant-a", created_at=started_at + datetime.timedelta(minutes=30)),
         _create_tenant("tenant-b", created_at=started_at + datetime.timedelta(hours=1)),
@@ -592,48 +586,88 @@ def test_process_without_tenant_ids_batches_and_scales_interval(
     future_tenants = [
         _create_tenant(f"future-{index}", created_at=started_at + datetime.timedelta(hours=4)) for index in range(100)
     ]
-    sqlite_session.add_all([*selected_tenants, *future_tenants])
+    sqlite_session.add_all(
+        [
+            *selected_tenants,
+            *future_tenants,
+            _create_app("app-a", "tenant-a"),
+            _create_app("app-b", "tenant-b"),
+            _create_app("app-future", "future-0"),
+            _create_conversation("conv-a", "app-a", updated_at=recent),
+            _create_conversation("conv-b", "app-b", updated_at=recent),
+            _create_conversation("conv-future", "app-future", updated_at=recent),
+            _create_message("msg-a-old", "app-a", "conv-a", created_at=old),
+            _create_message("msg-b-old", "app-b", "conv-b", created_at=old),
+            _create_message("msg-future-old", "app-future", "conv-future", created_at=old),
+        ]
+    )
     sqlite_session.commit()
 
-    _freeze_now(monkeypatch, fixed_now)
-    _configure_process_boundaries(monkeypatch, sqlite_engine)
-    monkeypatch.setattr(service_module.click, "echo", lambda *_args, **_kwargs: None)
-    process_tenant = MagicMock()
-    monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "process_tenant", process_tenant)
+    executor = _configure_process_boundaries()
+    storage = _RecordingStorage()
+    flask_app = service_module.Flask("test-app")
     with _recorded_interval_counts(sqlite_engine) as interval_counts:
-        ClearFreePlanTenantExpiredLogs.process(days=7, batch=10, tenant_ids=[])
+        ClearFreePlanTenantExpiredLogs.process(
+            days=7,
+            batch=10,
+            tenant_ids=[],
+            session_factory=sqlite_session_factory,
+            storage_service=storage,
+            flask_app=flask_app,
+            executor=executor,
+            now=lambda: fixed_now,
+        )
 
-    assert {call.args[1] for call in process_tenant.call_args_list} == {"tenant-a", "tenant-b"}
     assert len(interval_counts) == 4
-    assert all(isinstance(call.args[4], Session) for call in process_tenant.call_args_list)
+    with Session(sqlite_engine) as verification_session:
+        assert verification_session.get(Message, "msg-a-old") is None
+        assert verification_session.get(Message, "msg-b-old") is None
+        assert verification_session.get(Message, "msg-future-old") is not None
 
 
 def test_process_with_tenant_ids_emits_progress_every_100(
-    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     sqlite_session: Session,
-    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     tenant_ids = [f"tenant-{index}" for index in range(100)]
     sqlite_session.add_all([_create_tenant(tenant_id) for tenant_id in tenant_ids])
     sqlite_session.commit()
-    _configure_process_boundaries(monkeypatch, sqlite_engine)
-    echo = MagicMock()
-    monkeypatch.setattr(service_module.click, "echo", echo)
-    monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "process_tenant", MagicMock())
+    executor = _configure_process_boundaries()
 
-    ClearFreePlanTenantExpiredLogs.process(days=7, batch=10, tenant_ids=tenant_ids)
+    ClearFreePlanTenantExpiredLogs.process(
+        days=7,
+        batch=10,
+        tenant_ids=tenant_ids,
+        session_factory=sqlite_session_factory,
+        storage_service=_RecordingStorage(),
+        flask_app=service_module.Flask("test-app"),
+        executor=executor,
+    )
 
-    assert any("Processed 100 tenants" in str(call.args[0]) for call in echo.call_args_list)
+    assert "Processed 100 tenants" in capsys.readouterr().out
 
 
 def test_process_without_tenant_ids_all_intervals_too_many_uses_min_interval(
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     started_at = REAL_DATETIME(2023, 4, 3, 8, 59, 24)
     fixed_now = started_at + datetime.timedelta(minutes=30)
-    sqlite_session.add(_create_tenant("tenant-in-range", created_at=started_at + datetime.timedelta(minutes=15)))
+    old = fixed_now - datetime.timedelta(days=30)
+    recent = fixed_now
+    sqlite_session.add_all(
+        [
+            _create_tenant("tenant-in-range", created_at=started_at + datetime.timedelta(minutes=15)),
+            _create_app("app-in-range", "tenant-in-range"),
+            _create_conversation("conv-in-range", "app-in-range", updated_at=recent),
+            _create_message("msg-in-range-old", "app-in-range", "conv-in-range", created_at=old),
+            _create_app("app-later", "later-0"),
+            _create_conversation("conv-later", "app-later", updated_at=recent),
+            _create_message("msg-later-old", "app-later", "conv-later", created_at=old),
+        ]
+    )
     sqlite_session.add_all(
         [
             _create_tenant(f"later-{index}", created_at=started_at + datetime.timedelta(minutes=45))
@@ -642,16 +676,24 @@ def test_process_without_tenant_ids_all_intervals_too_many_uses_min_interval(
     )
     sqlite_session.commit()
 
-    _freeze_now(monkeypatch, fixed_now)
-    _configure_process_boundaries(monkeypatch, sqlite_engine)
-    monkeypatch.setattr(service_module.click, "echo", lambda *_args, **_kwargs: None)
-    process_tenant = MagicMock()
-    monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "process_tenant", process_tenant)
+    executor = _configure_process_boundaries()
+    storage = _RecordingStorage()
     with _recorded_interval_counts(sqlite_engine) as interval_counts:
-        ClearFreePlanTenantExpiredLogs.process(days=7, batch=10, tenant_ids=[])
+        ClearFreePlanTenantExpiredLogs.process(
+            days=7,
+            batch=10,
+            tenant_ids=[],
+            session_factory=sqlite_session_factory,
+            storage_service=storage,
+            flask_app=service_module.Flask("test-app"),
+            executor=executor,
+            now=lambda: fixed_now,
+        )
 
-    assert [call.args[1] for call in process_tenant.call_args_list] == ["tenant-in-range"]
     assert len(interval_counts) == 5
+    with Session(sqlite_engine) as verification_session:
+        assert verification_session.get(Message, "msg-in-range-old") is None
+        assert verification_session.get(Message, "msg-later-old") is not None
 
 
 @contextmanager
