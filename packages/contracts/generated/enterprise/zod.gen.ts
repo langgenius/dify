@@ -2732,13 +2732,6 @@ export const zWebAppAuthGetWebAppAccessModeQuery = z.object({
  */
 export const zWebAppAuthGetWebAppAccessModeResponse = zGetWebAppAccessModeRes
 
-export const zWebAppAuthUpdateWebAppWhitelistSubjectsBody = zUpdateWebAppWhitelistSubjectsReq
-
-/**
- * OK
- */
-export const zWebAppAuthUpdateWebAppWhitelistSubjectsResponse = zUpdateWebAppWhitelistSubjectsRes
-
 export const zWebAppAuthSearchForWhilteListCandidatesQuery = z.object({
   keyword: z.string().optional(),
   pageNumber: z
@@ -2758,15 +2751,6 @@ export const zWebAppAuthSearchForWhilteListCandidatesQuery = z.object({
  * OK
  */
 export const zWebAppAuthSearchForWhilteListCandidatesResponse = zSearchForWhilteListCandidatesRes
-
-export const zWebAppAuthGetWebAppWhitelistSubjectsQuery = z.object({
-  appId: z.string().optional(),
-})
-
-/**
- * OK
- */
-export const zWebAppAuthGetWebAppWhitelistSubjectsResponse = zGetWebAppWhitelistSubjectsRes
 
 export const zWebAppAuthGetGroupSubjectsQuery = z.object({
   groupId: z.string().optional(),

@@ -1,30 +1,27 @@
-'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDocLink } from '@/context/i18n'
 import Input from './text-input'
 
 const I18N_PREFIX = 'stepOne.website'
 
-type Props = Readonly<{
+type Props = {
   isRunning: boolean
   onRun: (url: string) => void
-}>
+}
 
-const UrlInput: FC<Props> = ({ isRunning, onRun }) => {
+const UrlInput = ({ isRunning, onRun }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
   const docLink = useDocLink()
   const [url, setUrl] = useState('')
-  const handleUrlChange = useCallback((url: string | number) => {
+  const handleUrlChange = (url: string | number) => {
     setUrl(url as string)
-  }, [])
-  const handleOnRun = useCallback(() => {
+  }
+  const handleOnRun = () => {
     if (isRunning) return
     onRun(url)
-  }, [isRunning, onRun, url])
+  }
 
   return (
     <div className="flex items-center justify-between gap-x-2">
@@ -35,4 +32,4 @@ const UrlInput: FC<Props> = ({ isRunning, onRun }) => {
     </div>
   )
 }
-export default React.memo(UrlInput)
+export default memo(UrlInput)

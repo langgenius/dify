@@ -4,6 +4,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from services.errors.file import FileTooLargeError
 from services.file_grant_gateways import FileGrantRemoteFileGateway
 
@@ -88,3 +89,20 @@ def test_remote_file_gateway_returns_bounded_content(config_overrides: Callable[
     assert file.filename == "report.pdf"
     assert file.mimetype == "application/pdf"
     assert file.content == b"pdf-bytes"
+
+
+@pytest.mark.parametrize("head_status", [httpx.codes.OK, httpx.codes.METHOD_NOT_ALLOWED])
+def test_remote_file_gateway_negotiates_identity_on_every_request(
+    config_overrides: Callable[..., None],
+    head_status: int,
+) -> None:
+    config_overrides(UPLOAD_FILE_SIZE_LIMIT=1)
+    url = "https://example.com/report.pdf"
+    head = httpx.Response(head_status, request=httpx.Request("HEAD", url))
+    download = httpx.Response(200, content=b"pdf-bytes", request=httpx.Request("GET", url))
+
+    with patch("services.file_grant_gateways.remote_fetcher.make_request", side_effect=[head, download]) as request:
+        assert FileGrantRemoteFileGateway().fetch(url) is not None
+
+    assert request.call_count == 2
+    assert all(call.kwargs["headers"] == IDENTITY_ENCODING_HEADERS for call in request.call_args_list)

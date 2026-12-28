@@ -1,17 +1,17 @@
-'use client'
-
 import type { IntegrationSection } from './routes'
 import { useTranslation } from 'react-i18next'
 import MenuDialog from '@/app/components/header/account-setting/menu-dialog'
 import IntegrationsPage from './index'
 
 type IntegrationsSettingModalProps = {
+  open?: boolean
   section: IntegrationSection
   onCancel: () => void
   onSectionChange: (section: IntegrationSection) => void
 }
 
 export default function IntegrationsSettingModal({
+  open = true,
   section,
   onCancel,
   onSectionChange,
@@ -20,6 +20,7 @@ export default function IntegrationsSettingModal({
 
   return (
     <MenuDialog
+      open={open}
       title={t(($) => $['settings.integrations'], { ns: 'navigation' })}
       onClose={onCancel}
     >

@@ -1,5 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -22,9 +22,9 @@ const ContentWrapper = ({
   const { t } = useTranslation(['share'])
   const [isExpanded, setIsExpanded] = useState(expanded)
 
-  const handleToggleExpand = useCallback(() => {
+  const handleToggleExpand = () => {
     setIsExpanded(!isExpanded)
-  }, [isExpanded])
+  }
 
   return (
     <div
@@ -53,7 +53,7 @@ const ContentWrapper = ({
                 ? t(($) => $['chat.collapse'], { ns: 'share' })
                 : t(($) => $['chat.expand'], { ns: 'share' })
             } ${nodeTitle}`}
-            className="flex size-4 shrink-0 cursor-pointer appearance-none items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex size-4 shrink-0 appearance-none items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={handleToggleExpand}
           >
             {isExpanded ? (
