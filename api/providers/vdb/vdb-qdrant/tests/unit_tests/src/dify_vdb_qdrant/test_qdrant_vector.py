@@ -343,10 +343,10 @@ def test_qdrant_legacy_attachment_requires_the_unfiltered_compatibility_pool(qdr
             None,
         )
         if document_filter is not None and legacy_metadata["document_id"] not in document_filter:
-            return []
-        return [legacy_point]
+            return SimpleNamespace(points=[])
+        return SimpleNamespace(points=[legacy_point])
 
-    vector._client.search.side_effect = apply_qdrant_filter
+    vector._client.query_points.side_effect = apply_qdrant_filter
 
     assert (
         vector.search_by_vector(
