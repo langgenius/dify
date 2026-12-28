@@ -106,17 +106,19 @@ _TOKEN_LOOKUP_OWNER = object()
 
 
 @with_session(write=False, app_bound=True)
-def _query_token_in_request_scope(_owner: object, session: Session, auth_token: str, scope: str | None) -> ApiToken:
+def _query_token_in_request_scope(
+    _owner: object, session: Session, auth_token: str, scope: str | None
+) -> ApiToken | None:
     return query_token_from_db(auth_token, scope, session=session)
 
 
-def lookup_service_api_token(auth_token: str, scope: str | None) -> ApiToken:
+def lookup_service_api_token(auth_token: str, scope: str | None) -> ApiToken | None:
     """Read one API token through the bounded HTTP request session."""
     return _query_token_in_request_scope(_TOKEN_LOOKUP_OWNER, auth_token, scope)
 
 
 def resolve_service_api_app_token(
-    *, lookup: Callable[[str, str | None], ApiToken]
+    *, lookup: Callable[[str, str | None], ApiToken | None]
 ) -> tuple[str | None, str | None, ServiceApiCredential]:
     """Resolve one app scope for either token family, including older keys without a tenant."""
     auth_token = peek_service_api_bearer_token()
@@ -335,7 +337,7 @@ def check_knowledge_rate_limit(api_token: ApiToken | CachedApiToken) -> None:
 
 
 def validate_and_get_api_token(
-    scope: str | None = None, *, lookup: Callable[[str, str | None], ApiToken]
+    scope: str | None = None, *, lookup: Callable[[str, str | None], ApiToken | None]
 ) -> ApiToken | CachedApiToken:
     """
     Validate and get API token with Redis caching.

@@ -329,16 +329,17 @@ def get_effective_token_last_used_at(
 # ---------------------------------------------------------------------
 
 
-def query_token_from_db(auth_token: str, scope: str | None, *, session: Session) -> ApiToken:
-    """
-    Query API token through the caller-owned session and cache the result.
-
-    Raises ApiTokenInvalidError if the token is invalid for the requested scope.
-    """
+def query_token_from_db(auth_token: str, scope: str | None, *, session: Session) -> ApiToken | None:
+    """Read an API token through the caller-owned session without cache or usage writes."""
     stmt = select(ApiToken).where(ApiToken.token == auth_token, ApiToken.type == scope)
-    api_token = session.scalar(stmt)
+    return session.scalar(stmt)
 
-    if not api_token:
+
+def _resolve_lookup(
+    lookup: Callable[[str, str | None], ApiToken | None], auth_token: str, scope: str | None
+) -> ApiToken:
+    api_token = lookup(auth_token, scope)
+    if api_token is None:
         ApiTokenCache.set(auth_token, scope, None)
         raise ApiTokenInvalidError("Access token is invalid")
 
@@ -351,14 +352,14 @@ def fetch_token_with_single_flight(
     auth_token: str,
     scope: str | None,
     *,
-    lookup: Callable[[str, str | None], ApiToken],
+    lookup: Callable[[str, str | None], ApiToken | None],
 ) -> ApiToken | CachedApiToken:
     """
     Fetch token from DB with single-flight pattern using Redis lock.
 
-    ``lookup`` owns its short-lived session, so each attempt and retry runs in a
-    fresh transaction that is finished before the Redis lock is released.
-    Falls back to direct query if lock acquisition fails.
+    ``lookup`` owns its short-lived read session, so each attempt and retry finishes
+    its database transaction before the returned token is cached, usage is recorded,
+    or the Redis lock is released. Falls back to direct query if lock acquisition fails.
     """
     logger.debug("Token cache miss, attempting to acquire query lock for scope: %s", scope)
 
@@ -373,14 +374,14 @@ def fetch_token_with_single_flight(
                     logger.debug("Token cached by concurrent request, using cached version")
                     return cached_token
 
-                return lookup(auth_token, scope)
+                return _resolve_lookup(lookup, auth_token, scope)
             finally:
                 lock.release()
         else:
             logger.warning("Lock timeout for token: %s, proceeding with direct query", auth_token[:10])
-            return lookup(auth_token, scope)
+            return _resolve_lookup(lookup, auth_token, scope)
     except ApiTokenInvalidError:
         raise
     except Exception as e:
         logger.warning("Redis lock failed for token query: %s, proceeding anyway", e)
-        return lookup(auth_token, scope)
+        return _resolve_lookup(lookup, auth_token, scope)

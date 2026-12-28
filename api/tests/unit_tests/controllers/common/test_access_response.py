@@ -183,14 +183,14 @@ def test_invalid_token_final_response_and_no_usage(token_client: TokenClient) ->
     usage.assert_not_called()
 
 
-def test_invalid_token_database_path_does_not_record_usage(
+def test_missing_token_database_read_returns_none_without_cache_or_usage(
     http_app: Flask, mocker: MockerFixture, sqlite_session: Session
 ) -> None:
     usage = mocker.patch.object(token_service, "record_token_usage")
-    mocker.patch.object(token_service.ApiTokenCache, "set")
+    cache_set = mocker.patch.object(token_service.ApiTokenCache, "set")
     with http_app.app_context():
-        with pytest.raises(token_service.ApiTokenInvalidError, match="Access token is invalid"):
-            token_service.query_token_from_db("missing-token", "app", session=sqlite_session)
+        assert token_service.query_token_from_db("missing-token", "app", session=sqlite_session) is None
+    cache_set.assert_not_called()
     usage.assert_not_called()
 
 

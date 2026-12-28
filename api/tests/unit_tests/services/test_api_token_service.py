@@ -224,8 +224,8 @@ def _assert_lock_released(commands: list[tuple[object, ...]]) -> None:
     assert release[2:] == (1, acquire[1], acquire[2])  # Release uses the acquired ownership token.
 
 
-def _lookup_with(session: Session) -> Callable[[str, str | None], ApiToken]:
-    def lookup(auth_token: str, scope: str | None) -> ApiToken:
+def _lookup_with(session: Session) -> Callable[[str, str | None], ApiToken | None]:
+    def lookup(auth_token: str, scope: str | None) -> ApiToken | None:
         return api_token_service_module.query_token_from_db(auth_token, scope, session=session)
 
     return lookup
@@ -233,7 +233,7 @@ def _lookup_with(session: Session) -> Callable[[str, str | None], ApiToken]:
 
 class TestApiTokenServiceCases:
     class TestQueryTokenFromDb:
-        def test_should_return_api_token_and_cache_when_token_exists(self, sqlite_session: Session) -> None:
+        def test_should_return_api_token_without_cache_or_usage_writes(self, sqlite_session: Session) -> None:
             tenant_id = str(uuid4())
             app_id = str(uuid4())
             token_value = f"app-test-{uuid4()}"
@@ -254,12 +254,13 @@ class TestApiTokenServiceCases:
             ):
                 result = api_token_service_module.query_token_from_db(token_value, "app", session=sqlite_session)
 
+            assert result is not None
             assert result.id == api_token.id
             assert result.token == token_value
-            mock_cache_set.assert_called_once()
-            mock_record_usage.assert_called_once_with(token_value, "app")
+            mock_cache_set.assert_not_called()
+            mock_record_usage.assert_not_called()
 
-        def test_should_cache_null_and_raise_domain_error_when_token_not_found(
+        def test_should_return_none_when_token_not_found(
             self,
             sqlite_session: Session,
             single_flight_redis: tuple[Redis[bytes], list[tuple[object, ...]]],
@@ -267,10 +268,16 @@ class TestApiTokenServiceCases:
             _client, commands = single_flight_redis
             token_value = f"missing-{uuid4()}"
 
-            with pytest.raises(ApiTokenInvalidError, match="Access token is invalid"):
-                api_token_service_module.query_token_from_db(token_value, "app", session=sqlite_session)
+            with (
+                patch.object(api_token_service_module.ApiTokenCache, "set") as mock_cache_set,
+                patch.object(api_token_service_module, "record_token_usage") as mock_record_usage,
+            ):
+                result = api_token_service_module.query_token_from_db(token_value, "app", session=sqlite_session)
 
-            assert commands == [("SETEX", f"api_token:app:{token_value}", CACHE_NULL_TTL_SECONDS, b"null")]
+            assert result is None
+            assert commands == []
+            mock_cache_set.assert_not_called()
+            mock_record_usage.assert_not_called()
 
     class TestRecordTokenUsage:
         def test_should_write_active_key_with_iso_timestamp_and_ttl(self) -> None:
@@ -396,11 +403,15 @@ class TestApiTokenServiceCases:
             with (
                 patch.object(api_token_service_module.ApiTokenCache, "get", return_value=None),
                 patch.object(api_token_service_module, "query_token_from_db", return_value=db_token) as mock_query_db,
+                patch.object(api_token_service_module.ApiTokenCache, "set") as mock_cache_set,
+                patch.object(api_token_service_module, "record_token_usage") as mock_record_usage,
             ):
                 result = api_token_service_module.fetch_token_with_single_flight(auth_token, scope, lookup=lookup)
 
             assert result == db_token
             mock_query_db.assert_called_once_with(auth_token, scope, session=sqlite_session)
+            mock_cache_set.assert_called_once_with(auth_token, scope, db_token)
+            mock_record_usage.assert_called_once_with(auth_token, scope)
             _assert_lock_released(commands)
 
         def test_should_query_db_directly_when_lock_not_acquired(
@@ -425,12 +436,16 @@ class TestApiTokenServiceCases:
             with (
                 patch.object(api_token_service_module.ApiTokenCache, "get") as mock_cache_get,
                 patch.object(api_token_service_module, "query_token_from_db", return_value=db_token) as mock_query_db,
+                patch.object(api_token_service_module.ApiTokenCache, "set") as mock_cache_set,
+                patch.object(api_token_service_module, "record_token_usage") as mock_record_usage,
             ):
                 result = api_token_service_module.fetch_token_with_single_flight(auth_token, scope, lookup=lookup)
 
             assert result == db_token
             mock_cache_get.assert_not_called()
             mock_query_db.assert_called_once_with(auth_token, scope, session=sqlite_session)
+            mock_cache_set.assert_called_once_with(auth_token, scope, db_token)
+            mock_record_usage.assert_called_once_with(auth_token, scope)
             assert commands
             assert all(command[0] == "SET" for command in commands)
 
@@ -499,11 +514,15 @@ class TestApiTokenServiceCases:
 
             with (
                 patch.object(api_token_service_module, "query_token_from_db", return_value=db_token) as mock_query_db,
+                patch.object(api_token_service_module.ApiTokenCache, "set") as mock_cache_set,
+                patch.object(api_token_service_module, "record_token_usage") as mock_record_usage,
             ):
                 result = api_token_service_module.fetch_token_with_single_flight(auth_token, scope, lookup=lookup)
 
             assert result == db_token
             mock_query_db.assert_called_once_with(auth_token, scope, session=sqlite_session)
+            mock_cache_set.assert_called_once_with(auth_token, scope, db_token)
+            mock_record_usage.assert_called_once_with(auth_token, scope)
             assert len(commands) == 1
             assert commands[0][:2] == ("SET", "api_token_query_lock:app:token-123")
 

@@ -12,24 +12,17 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Concatenate, overload
 
-from flask import has_app_context
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory, sessionmaker_for
+from core.db.session_factory import session_factory
+from extensions.ext_session_factory import get_app_session_maker
 
 
 def _create_request_session(*, app_bound: bool) -> Session:
     """Create the HTTP request session, optionally on the active Flask app's database bind."""
-    if app_bound and has_app_context():
-        from extensions.ext_database import db
-
-        try:
-            request_session = db.session()
-            maker = sessionmaker_for(request_session)
-        except RuntimeError:
-            pass
-        else:
-            maker.configure(expire_on_commit=False)
+    if app_bound:
+        maker = get_app_session_maker()
+        if maker is not None:
             return maker()
     return session_factory.create_session()
 
