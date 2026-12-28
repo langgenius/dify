@@ -15,7 +15,7 @@ import { useId, useMemo, useRef, useState } from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import Empty from '@/app/components/tools/provider/empty'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { renderI18nObject } from '@/i18n/metadata'
 import BlockIcon from '../../../block-icon'
 import { IndexBar } from '../../../block-selector/index-bar'
@@ -75,9 +75,9 @@ function StrategyAction({
         render={
           <Button
             variant="ghost"
-            size="medium"
+            size="md"
             aria-describedby={description ? descriptionId : undefined}
-            className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:ring-inset"
+            className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:-outline-offset-2"
             onClick={() => {
               onSelect(provider, strategy)
               trackEvent('tool_selected', {
@@ -117,7 +117,7 @@ function StrategyProvider({
       <div className="group/item relative flex w-full items-center rounded-lg">
         <CollapsibleTrigger
           aria-controls={panelId}
-          className="group/collapsible flex h-8 min-h-8 w-full min-w-0 touch-manipulation items-center justify-start gap-0 rounded-lg bg-transparent ps-3 pe-2 text-start system-sm-medium text-text-secondary select-none group-hover/item:bg-state-base-hover hover:bg-state-base-hover hover:text-text-primary focus-visible:ring-inset data-panel-open:text-text-primary"
+          className="group/collapsible flex h-8 min-h-8 w-full min-w-0 touch-manipulation items-center justify-start gap-0 rounded-lg bg-transparent ps-3 pe-2 text-start system-sm-medium text-text-secondary select-none group-hover/item:bg-state-base-hover hover:bg-state-base-hover hover:text-text-primary focus-visible:-outline-offset-2 data-panel-open:text-text-primary"
         >
           <StrategyBlockIcon className="shrink-0" provider={provider} />
           <div className="ms-2 flex w-0 grow items-center text-sm text-text-primary">

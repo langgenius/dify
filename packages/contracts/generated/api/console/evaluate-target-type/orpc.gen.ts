@@ -28,6 +28,7 @@ import {
   zGetByEvaluateTargetTypeByEvaluateTargetIdEvaluationRunsByRunIdResponse,
   zPostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadBody,
   zPostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadPath,
+  zPostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadQuery,
   zPostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadResponse,
   zPostByEvaluateTargetTypeByEvaluateTargetIdEvaluationNodeInfoBody,
   zPostByEvaluateTargetTypeByEvaluateTargetIdEvaluationNodeInfoPath,
@@ -59,6 +60,7 @@ export const post = oc
     z.object({
       body: zPostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadBody,
       params: zPostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadPath,
+      query: zPostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadQuery.optional(),
     }),
   )
   .output(zPostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadResponse)

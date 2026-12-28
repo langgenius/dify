@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import CandidateNodeMain from './candidate-node-main'
 import { useStore } from './store/workflow'
 
@@ -9,4 +8,4 @@ const CandidateNode = () => {
   return <CandidateNodeMain candidateNode={candidateNode} />
 }
 
-export default memo(CandidateNode)
+export default CandidateNode

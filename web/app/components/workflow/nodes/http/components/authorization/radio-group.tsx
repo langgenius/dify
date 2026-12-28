@@ -1,8 +1,4 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback } from 'react'
 
 type Option = {
   value: string
@@ -14,7 +10,7 @@ type ItemProps = {
   onClick: () => void
   isSelected: boolean
 }
-const Item: FC<ItemProps> = ({ title, onClick, isSelected }) => {
+const Item = ({ title, onClick, isSelected }: ItemProps) => {
   return (
     <button
       type="button"
@@ -32,19 +28,16 @@ const Item: FC<ItemProps> = ({ title, onClick, isSelected }) => {
   )
 }
 
-type Props = Readonly<{
+type Props = {
   options: Option[]
   value: string
   onChange: (value: string) => void
-}>
+}
 
-const RadioGroup: FC<Props> = ({ options, value, onChange }) => {
-  const handleChange = useCallback(
-    (value: string) => {
-      return () => onChange(value)
-    },
-    [onChange],
-  )
+const RadioGroup = ({ options, value, onChange }: Props) => {
+  const handleChange = (value: string) => {
+    return () => onChange(value)
+  }
   return (
     <div className="flex space-x-2">
       {options.map((option) => (
@@ -58,4 +51,4 @@ const RadioGroup: FC<Props> = ({ options, value, onChange }) => {
     </div>
   )
 }
-export default React.memo(RadioGroup)
+export default RadioGroup

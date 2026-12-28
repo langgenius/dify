@@ -15,14 +15,14 @@ export function ContactChannelIcon({
   const normalizedProvider = provider.toLocaleLowerCase()
 
   const icon = {
-    ding_talk: DingTalkIcon.src,
-    dingtalk: DingTalkIcon.src,
-    email: EmailIcon.src,
-    feishu: FeishuIcon.src,
-    lark: FeishuIcon.src,
-    slack: SlackIcon.src,
-    we_com: WeComIcon.src,
-    wecom: WeComIcon.src,
+    ding_talk: DingTalkIcon,
+    dingtalk: DingTalkIcon,
+    email: EmailIcon,
+    feishu: FeishuIcon,
+    lark: FeishuIcon,
+    slack: SlackIcon,
+    we_com: WeComIcon,
+    wecom: WeComIcon,
   }[normalizedProvider]
 
   if (icon) {

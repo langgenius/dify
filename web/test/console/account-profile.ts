@@ -1,12 +1,9 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
-import type { RenderOptions } from '@testing-library/react'
-import type { ReactElement } from 'react'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
-import { render } from '@testing-library/react'
-import { consoleQueryKey } from '@/test/console/operation-hooks'
-import { createQueryClientWrapper } from '@/test/console/query-client'
 import { createTestQueryClient } from '@/test/query-client'
+import { consoleQueryKey } from './operation-hooks'
+import { createQueryClientWrapper } from './query-client'
 
 type AccountProfileMeta = UserProfileWithMeta['meta']
 
@@ -77,18 +74,4 @@ export const createAccountProfileQueryWrapper = (
 ) => {
   const queryClient = createAccountProfileQueryClient(profile, meta)
   return createQueryClientWrapper(queryClient)
-}
-
-export const renderWithAccountProfile = (
-  ui: ReactElement,
-  options: Omit<RenderOptions, 'wrapper'> & {
-    accountProfile?: Partial<GetAccountProfileResponse>
-    accountProfileMeta?: Partial<AccountProfileMeta>
-  } = {},
-) => {
-  const { accountProfile, accountProfileMeta, ...renderOptions } = options
-  return render(ui, {
-    ...renderOptions,
-    wrapper: createAccountProfileQueryWrapper(accountProfile, accountProfileMeta),
-  })
 }

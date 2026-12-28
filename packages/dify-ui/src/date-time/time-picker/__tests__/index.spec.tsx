@@ -1,12 +1,16 @@
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../../test-utils/a11y-test'
 import { Dialog, DialogContent, DialogTitle } from '../../../dialog'
 import { DirectionProvider } from '../../../direction-provider'
 import { Field, FieldLabel } from '../../../field'
 import {
   TimePicker,
+  TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
   TimePickerValue,
@@ -359,4 +363,157 @@ it('opens a read-only picker for browsing without changing its time', async () =
   await expect.element(screen.getByRole('button', { name: 'OK' })).not.toBeInTheDocument()
   await expect.element(screen.getByRole('button', { name: 'Now' })).not.toBeInTheDocument()
   expect(changed).not.toHaveBeenCalled()
+})
+
+it('discards keyboard draft edits on Escape and commits them on OK for a controlled picker', async () => {
+  function ControlledTimePicker() {
+    const [value, setValue] = React.useState<string | null>('13:30')
+    return (
+      <TimePicker value={value} onValueChange={setValue}>
+        <TimePickerLabel>Start time</TimePickerLabel>
+        <TimePickerGroup>
+          <TimePickerTrigger />
+          <TimePickerClear aria-label="Clear start time" />
+        </TimePickerGroup>
+        <TimePickerContent />
+      </TimePicker>
+    )
+  }
+
+  const screen = await render(<ControlledTimePicker />)
+  const trigger = screen.getByRole('button', { name: 'Start time 1:30 PM' })
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+  ;(trigger.element() as HTMLElement).focus()
+  await userEvent.keyboard('{Enter}')
+  const hours = screen.getByRole('listbox', { name: 'Hour' })
+  await expect.element(hours.getByRole('option', { name: '1', exact: true })).toHaveFocus()
+  await userEvent.keyboard('{ArrowDown}{Escape}')
+  await expect.element(trigger).toHaveFocus()
+  await expect.element(trigger).toHaveAccessibleName('Start time 1:30 PM')
+
+  await userEvent.keyboard('{Enter}')
+  await expect.element(hours.getByRole('option', { name: '1', exact: true })).toHaveFocus()
+  await userEvent.keyboard('{ArrowDown}')
+  const two = hours.getByRole('option', { name: '2', exact: true })
+  await expect.element(two).toHaveFocus()
+  await expect.element(two).toHaveAttribute('aria-selected', 'true')
+  await expect.element(trigger).toHaveAccessibleName('Start time 1:30 PM')
+
+  await screen.getByRole('button', { name: 'OK' }).click()
+  const updatedTrigger = screen.getByRole('button', { name: 'Start time 2:30 PM' })
+  await expect.element(updatedTrigger).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(screen.getByRole('dialog', { name: 'Start time' })).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(updatedTrigger).toHaveFocus()
+})
+
+it('clamps RTL minute column endpoints, tabs across columns, and discards drafts on Escape', async () => {
+  const screen = await render(
+    <div dir="rtl">
+      <DirectionProvider direction="rtl">
+        <TimePicker defaultValue="13:30">
+          <TimePickerLabel>Start time</TimePickerLabel>
+          <TimePickerTrigger />
+          <TimePickerContent dir="rtl" />
+        </TimePicker>
+      </DirectionProvider>
+    </div>,
+  )
+  const trigger = screen.getByRole('button', { name: 'Start time 1:30 PM' })
+  await trigger.click()
+  await expect.element(screen.getByRole('dialog', { name: 'Start time' })).toBeVisible()
+  const hours = screen.getByRole('listbox', { name: 'Hour' })
+  const minutes = screen.getByRole('listbox', { name: 'Minute' })
+  await expect.element(hours.getByRole('option', { name: '1', exact: true })).toHaveFocus()
+  expect(hours.element().getBoundingClientRect().left).toBeGreaterThan(
+    minutes.element().getBoundingClientRect().left,
+  )
+
+  await userEvent.tab()
+  await expect.element(minutes.getByRole('option', { name: '30', exact: true })).toHaveFocus()
+  await userEvent.keyboard('{Home}{ArrowUp}{PageUp}')
+  await expect.element(minutes.getByRole('option', { name: '00', exact: true })).toHaveFocus()
+  await userEvent.keyboard('{End}{ArrowDown}{PageDown}')
+  const last = minutes.getByRole('option', { name: '59', exact: true })
+  await expect.element(last).toHaveFocus()
+  await expect.element(last).toHaveAttribute('aria-selected', 'true')
+
+  await userEvent.tab()
+  await expect
+    .element(screen.getByRole('listbox', { name: 'Period' }).getByRole('option', { name: 'PM' }))
+    .toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveFocus()
+  await expect.element(trigger).toHaveAccessibleName('Start time 1:30 PM')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(screen.getByRole('dialog', { name: 'Start time' })).toBeVisible()
+  await expect
+    .element(screen.getByRole('listbox', { name: 'Minute' }).getByRole('option', { name: '30' }))
+    .toHaveAttribute('aria-selected', 'true')
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveFocus()
+})
+
+it('announces unavailable time status text while disabling confirmation', async () => {
+  const screen = await render(
+    <TimePicker defaultValue="09:00" isTimeUnavailable={(time) => time === '10:00'}>
+      <TimePickerLabel className="sr-only">Start time</TimePickerLabel>
+      <TimePickerTrigger />
+      <TimePickerContent />
+    </TimePicker>,
+  )
+  await screen.getByRole('button', { name: 'Start time 9:00 AM' }).click()
+  await screen
+    .getByRole('listbox', { name: 'Hour' })
+    .getByRole('option', { name: '10', exact: true })
+    .click()
+  await expect.element(screen.getByRole('button', { name: 'OK' })).toBeDisabled()
+  await expect
+    .element(screen.getByRole('status'))
+    .toHaveTextContent('This date or time is unavailable.')
+  await expect.element(screen.getByRole('dialog', { name: 'Start time' })).toBeVisible()
+})
+
+describe('accessibility', () => {
+  it('has no axe violations with the time popup open across light and dark themes', async () => {
+    await expectA11yThemes({
+      render: () => (
+        <TimePicker defaultValue="13:30">
+          <TimePickerLabel>Start time</TimePickerLabel>
+          <TimePickerGroup>
+            <TimePickerTrigger />
+            <TimePickerClear aria-label="Clear start time" />
+          </TimePickerGroup>
+          <TimePickerContent />
+        </TimePicker>
+      ),
+      play: async ({ screen }) => {
+        await screen.getByRole('button', { name: 'Start time 1:30 PM' }).click()
+        const dialog = screen.getByRole('dialog', { name: 'Start time' })
+        await expect.element(dialog).toBeVisible()
+        await expect.poll(() => Number(getComputedStyle(dialog.element()).opacity)).toBe(1)
+      },
+    })
+  })
+
+  it('has no axe violations with an unavailable time status message across light and dark themes', async () => {
+    await expectA11yThemes({
+      render: () => (
+        <TimePicker defaultValue="09:00" isTimeUnavailable={(time) => time === '10:00'}>
+          <TimePickerLabel>Start time</TimePickerLabel>
+          <TimePickerTrigger />
+          <TimePickerContent />
+        </TimePicker>
+      ),
+      play: async ({ screen }) => {
+        await screen.getByRole('button', { name: 'Start time 9:00 AM' }).click()
+        await screen
+          .getByRole('listbox', { name: 'Hour' })
+          .getByRole('option', { name: '10', exact: true })
+          .click()
+        await expect.element(screen.getByRole('status')).toBeVisible()
+      },
+    })
+  })
 })

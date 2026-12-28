@@ -12,6 +12,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
@@ -122,7 +123,7 @@ const ExternalApiEditor = ({ api, pending, onSubmit }: ExternalApiEditorProps) =
   return (
     <>
       <DialogBody>
-        <fieldset disabled={pending} className="min-w-0">
+        <Fieldset disabled={pending}>
           <ExternalAPIForm
             id={formId}
             value={formData}
@@ -134,7 +135,7 @@ const ExternalApiEditor = ({ api, pending, onSubmit }: ExternalApiEditorProps) =
             formSchemas={formSchemas}
             errors={{ endpoint: endpointError }}
           />
-        </fieldset>
+        </Fieldset>
       </DialogBody>
       <DialogFooter>
         <DialogClose render={<Button disabled={pending} type="button" variant="secondary" />}>

@@ -1,8 +1,6 @@
-import type { FC } from 'react'
 import type { HttpNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
@@ -17,7 +15,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.http'
 
-const Panel: FC<NodePanelProps<HttpNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<HttpNodeType>) => {
   const { t } = useTranslation(['workflow', 'workflowIntegrations'])
 
   const {
@@ -145,4 +143,4 @@ const Panel: FC<NodePanelProps<HttpNodeType>> = ({ id, data }) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

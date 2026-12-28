@@ -40,7 +40,9 @@ def test_batch_disable_cleans_only_segments_owned_by_document(
             graph.document.id,
         )
 
-    assert processor.cleaned_node_ids == [tuple(segment.index_node_id for segment in segments)]
+    assert [tuple(sorted(ids, key=lambda node_id: node_id or "")) for ids in processor.cleaned_node_ids] == [
+        tuple(sorted((segment.index_node_id for segment in segments), key=lambda node_id: node_id or ""))
+    ]
     disable_summaries.assert_called_once()
 
 

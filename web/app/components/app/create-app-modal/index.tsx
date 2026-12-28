@@ -1,48 +1,45 @@
-'use client'
-
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { AppType } from '@/app/components/apps/app-type'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import { zPostAppsBody } from '@dify/contracts/api/console/apps/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogClose } from '@langgenius/dify-ui/dialog'
 import { Field } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { useNavigate } from 'react-router'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
+import { CreateAppDialogShell } from '@/features/app-creation/dialog-shell'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
+import { getRedirectionPath } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
+import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
-import { CreateAppDialogShell } from '../create-app-dialog-shell'
 
 type CreateAppProps = {
-  onClose: () => void
   onCreateFromTemplate?: () => void
   defaultAppMode?: AppType
+}
+
+type CreateAppInnerProps = CreateAppProps & {
+  onCreatingChange?: (creating: boolean) => void
 }
 
 const CREATE_APP_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
@@ -51,10 +48,14 @@ const shouldExpandBeginnerAppTypes = (appMode?: AppType) => {
   return appMode === 'chat' || appMode === 'agent-chat' || appMode === 'completion'
 }
 
-function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
+function CreateApp({
+  onCreateFromTemplate,
+  defaultAppMode,
+  onCreatingChange,
+}: CreateAppInnerProps) {
   const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const descriptionInputId = useId()
   const contentRef = useRef<HTMLDivElement>(null)
 
@@ -70,7 +71,6 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
     shouldExpandBeginnerAppTypes(defaultAppMode),
   )
 
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { data: appQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (data) => getCountQuota(data.apps),
@@ -78,20 +78,32 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
   )
   const isAppQuotaUnavailable = appQuota === undefined
   const isAppsFull = appQuota !== undefined && isQuotaReached(appQuota)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const canCreateApp = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'app.create_and_management',
+  )
   const { mutateAsync: createApp } = useMutation(
     consoleQuery.apps.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
   const creatingRef = useRef(false)
+  const mountedRef = useRef(true)
+  const onCreatingChangeRef = useRef(onCreatingChange)
   const [isCreating, setIsCreating] = useState(false)
+
+  useEffect(() => {
+    onCreatingChangeRef.current = onCreatingChange
+  }, [onCreatingChange])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      onCreatingChangeRef.current?.(false)
+    }
+  }, [])
 
   const onCreate = useCallback(async () => {
     if (isAppQuotaUnavailable || isAppsFull || !canCreateApp) return
@@ -112,6 +124,7 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
     if (creatingRef.current) return
     creatingRef.current = true
     setIsCreating(true)
+    onCreatingChangeRef.current?.(true)
     try {
       const app = await createApp({
         body: {
@@ -132,39 +145,40 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
 
       // Keep the dialog open until the new app replaces this page; closing first
       // shows the list underneath while the new app loads.
-      getRedirection(app, push, {
-        currentUserId,
-        resourceMaintainer: app.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      })
+      void navigate(getRedirectionPath(app, permissionContext))
     } catch (error) {
       // Only a failure re-enables the form; after success it stays busy so it cannot submit twice.
       creatingRef.current = false
+      onCreatingChangeRef.current?.(false)
+      if (!mountedRef.current) return
       setIsCreating(false)
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['newApp.appCreateFailed'], { ns: 'app' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['newApp.appCreateFailed'], { ns: 'app' }))
     }
   }, [
     isAppQuotaUnavailable,
     isAppsFull,
     canCreateApp,
-    currentUserId,
     name,
     t,
     appMode,
     appIcon,
     description,
-    push,
-    workspacePermissionKeys,
-    isRbacEnabled,
+    navigate,
+    permissionContext,
     createApp,
   ])
 
-  const { run: handleCreateApp } = useDebounceFn(onCreate, { wait: 300 })
+  const onCreateRef = useRef(onCreate)
+  useEffect(() => {
+    onCreateRef.current = onCreate
+  }, [onCreate])
+
+  const createAppTimeout = useTimeout()
+  const handleCreateApp = () => {
+    createAppTimeout.start(300, () => {
+      void onCreateRef.current()
+    })
+  }
   const createDisabled = isAppQuotaUnavailable || isAppsFull || !canCreateApp || !name.trim()
   useHotkey(
     CREATE_APP_HOTKEY,
@@ -243,7 +257,7 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
                 <div className="mb-2 flex items-center">
                   <button
                     type="button"
-                    className="flex items-center border-0 bg-transparent p-0 text-start focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                    className="flex items-center border-0 bg-transparent p-0 text-start focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                     onClick={() => setIsAppTypeExpanded(!isAppTypeExpanded)}
                   >
                     <span className="system-2xs-medium-uppercase text-text-tertiary">
@@ -325,11 +339,9 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
                 </div>
                 <IconPicker value={appIcon} onValueChange={setAppIcon}>
                   <IconPickerTrigger
+                    size="2xl"
                     aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                    className="shrink-0 rounded-2xl"
-                  >
-                    <IconPickerIcon size="xxl" className="rounded-2xl" />
-                  </IconPickerTrigger>
+                  />
                   <IconPickerContent />
                 </IconPicker>
               </Fieldset>
@@ -358,7 +370,8 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
             <div className="flex items-center justify-between pt-5 pb-10">
               <button
                 type="button"
-                className="flex items-center gap-1 border-none bg-transparent p-0 text-start system-xs-regular text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                disabled={isCreating}
+                className="flex items-center gap-1 border-none bg-transparent p-0 text-start system-xs-regular text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                 onClick={onCreateFromTemplate}
               >
                 <span>{t(($) => $['newApp.noIdeaTip'], { ns: 'app' })}</span>
@@ -367,7 +380,9 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
                 </div>
               </button>
               <div className="flex gap-2">
-                <Button onClick={onClose}>{t(($) => $['newApp.Cancel'], { ns: 'app' })}</Button>
+                <DialogClose disabled={isCreating} render={<Button />}>
+                  {t(($) => $['newApp.Cancel'], { ns: 'app' })}
+                </DialogClose>
                 <Button
                   disabled={createDisabled}
                   loading={isCreating}
@@ -413,28 +428,35 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
     </>
   )
 }
-type CreateAppDialogProps = CreateAppProps & {
-  show: boolean
-}
+type CreateAppDialogProps = CreateAppProps & Pick<DialogProps, 'open' | 'onOpenChange'>
 const CreateAppModal = ({
-  show,
-  onClose,
+  open,
+  onOpenChange,
   onCreateFromTemplate,
   defaultAppMode,
 }: CreateAppDialogProps) => {
   const { t } = useTranslation(['app'])
+  const creatingRef = useRef(false)
+  const handleCreatingChange = (creating: boolean) => {
+    creatingRef.current = creating
+  }
 
   return (
     <CreateAppDialogShell
-      show={show}
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason !== 'imperative-action' && creatingRef.current) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(nextOpen, details)
+      }}
       title={t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
-      contentClassName="overflow-visible"
-      onClose={onClose}
     >
       <CreateApp
-        onClose={onClose}
         onCreateFromTemplate={onCreateFromTemplate}
         defaultAppMode={defaultAppMode}
+        onCreatingChange={handleCreatingChange}
       />
     </CreateAppDialogShell>
   )
@@ -454,7 +476,7 @@ function AppTypeCard({ icon, title, description, active, onClick }: AppTypeCardP
     <button
       type="button"
       className={cn(
-        'relative box-content h-21 w-47.75 rounded-xl border-[0.5px] border-components-option-card-option-border bg-components-panel-on-panel-item-bg p-3 text-start shadow-xs outline-hidden hover:shadow-md focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'relative box-content h-21 w-47.75 rounded-xl border-[0.5px] border-components-option-card-option-border bg-components-panel-on-panel-item-bg p-3 text-start shadow-xs outline-hidden hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         active
           ? 'shadow-md outline-[1.5px] outline-components-option-card-option-selected-border outline-solid'
           : '',

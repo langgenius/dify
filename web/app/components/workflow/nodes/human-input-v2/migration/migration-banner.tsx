@@ -1,5 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -33,7 +32,7 @@ const HumanInputMigrationBanner = ({
             href={helpLink}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-xs underline decoration-text-quaternary decoration-dotted underline-offset-2 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-xs underline decoration-text-quaternary decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             {t(($) => $['nodes.humanInputMigration.banner.learnMore'], { ns: 'workflow' })}
             <span className="sr-only">
@@ -46,7 +45,7 @@ const HumanInputMigrationBanner = ({
       </div>
       {canEdit && (
         <Button
-          size="small"
+          size="sm"
           variant="secondary-accent"
           className="shrink-0 gap-0.5"
           onClick={onMigrate}
@@ -59,4 +58,4 @@ const HumanInputMigrationBanner = ({
   )
 }
 
-export default memo(HumanInputMigrationBanner)
+export default HumanInputMigrationBanner

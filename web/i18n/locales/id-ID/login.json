@@ -107,7 +107,7 @@
   "useVerificationCode": "Gunakan Kode Verifikasi",
   "validate": "Memvalidasi",
   "webapp.disabled": "Autentikasi aplikasi web dinonaktifkan. Silakan hubungi admin sistem untuk mengaktifkannya. Anda dapat mencoba menggunakan aplikasi secara langsung.",
-  "webapp.login": "Login",
+  "webapp.login": "Masuk",
   "welcome": "👋 Selamat datang di Dify, silakan login untuk melanjutkan.",
   "withGitHub": "Lanjutkan dengan GitHub",
   "withGoogle": "Lanjutkan dengan Google",

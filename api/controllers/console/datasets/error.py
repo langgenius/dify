@@ -71,7 +71,7 @@ class InvalidMetadataError(BaseHTTPException):
     code = 400
 
 
-class WebsiteCrawlError(BaseHTTPException):
+class WebsiteCrawlRequestError(BaseHTTPException):
     error_code = "crawl_failed"
     description = "{message}"
     code = 500

@@ -10,6 +10,8 @@ from threading import Lock
 from time import monotonic
 from typing import Protocol, Self
 
+from opentelemetry.trace import SpanKind, Status, StatusCode
+
 from machinery.context import AppRequestContext
 from services.moderation_service import (
     ModerationError,
@@ -18,6 +20,7 @@ from services.moderation_service import (
     ModerationRule,
     moderation_phase_config,
 )
+from services.moderation_tracing import get_moderation_tracer, serialize_flagged_segments
 
 logger = logging.getLogger(__name__)
 
@@ -249,55 +252,105 @@ class BatchedHostedModerationService:
         deadline: HostedModerationDeadline | None = None
         event = "check interrupted"
         level = logging.INFO
-        try:
-            texts = tuple(dict.fromkeys(text for text in segments if text))
-            if not texts:
-                event = "check empty"
-                return
-            cache = self._cache
-            cached = cache.lookup(context.tenant_id, texts) if cache is not None else {}
-            preset = phase_config.get("preset_response")
-            message = preset if isinstance(preset, str) else ""
-            if any(cached.get(text) is True for text in texts):
-                raise ModerationRejectedError(phase, message)
-            if cache_only:
-                event = "cache-only check completed"
-                return
-            if self._client is None:
-                raise HostedModerationUnavailableError("Hosted moderation credentials are not configured.")
-
-            deadline = HostedModerationDeadline.after_ms(self._check_timeout_ms)
-            misses = (text for text in texts if cached.get(text) is not False)
-            batches = _batches(misses, max_items=self._batch_max_items, max_text_bytes=self._batch_max_text_bytes)
-
-            def accept(verdicts: dict[str, bool]) -> None:
-                """Cache only verified results in this tenant's scope and enforce any confirmed rejection."""
-                if cache is not None:
-                    cache.store(context.tenant_id, verdicts)
-                if any(verdicts.values()):
+        with get_moderation_tracer().start_as_current_span(
+            "moderation.hosted.check",
+            kind=SpanKind.INTERNAL,
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            if span.is_recording():
+                span.set_attribute("dify.tenant_id", context.tenant_id)
+                if context.app_id:
+                    span.set_attribute("dify.app_id", context.app_id)
+                span.set_attribute("dify.moderation.phase", phase)
+                span.set_attribute("dify.moderation.cache_only", cache_only)
+            try:
+                texts = tuple(dict.fromkeys(text for text in segments if text))
+                if span.is_recording():
+                    span.set_attribute("dify.moderation.segment_count", len(texts))
+                if not texts:
+                    event = "check empty"
+                    span.set_status(Status(StatusCode.OK))
+                    return
+                cache = self._cache
+                cached = cache.lookup(context.tenant_id, texts) if cache is not None else {}
+                if span.is_recording():
+                    span.set_attribute("dify.moderation.cache_hit_count", len(cached))
+                preset = phase_config.get("preset_response")
+                message = preset if isinstance(preset, str) else ""
+                cached_flagged = [(idx, text) for idx, text in enumerate(texts) if cached.get(text) is True]
+                if cached_flagged:
+                    if span.is_recording():
+                        span.set_attribute("dify.moderation.rejection_source", "cache")
+                        flagged_json = serialize_flagged_segments(
+                            [{"index": idx, "source": "cache", "text": text} for idx, text in cached_flagged]
+                        )
+                        if flagged_json:
+                            span.set_attribute("dify.moderation.flagged_segments", flagged_json)
                     raise ModerationRejectedError(phase, message)
+                if cache_only:
+                    event = "cache-only check completed"
+                    span.set_status(Status(StatusCode.OK))
+                    return
+                if self._client is None:
+                    raise HostedModerationUnavailableError("Hosted moderation credentials are not configured.")
 
-            if self._batch_pool is None:
-                for batch in batches:
-                    accept(_classify_batch(self._client, batch, deadline))
-            else:
-                self._batch_pool.check(self._client, batches, accept, deadline)
-            event = "check completed"
-        except ModerationRejectedError:
-            level, event = logging.WARNING, "rejected content"
-            raise
-        except HostedModerationUnavailableError:
-            event = "check unavailable"
-            raise
-        finally:
-            logger.log(
-                level,
-                "Platform moderation %s. tenant_id=%s app_id=%s phase=%s source=openai_batch "
-                "batch_count=%d elapsed_s=%.3f",
-                event,
-                context.tenant_id,
-                context.app_id,
-                phase,
-                deadline.batch_count if deadline is not None else 0,
-                monotonic() - started_at,
-            )
+                deadline = HostedModerationDeadline.after_ms(self._check_timeout_ms)
+                misses = (text for text in texts if cached.get(text) is not False)
+                batches = _batches(misses, max_items=self._batch_max_items, max_text_bytes=self._batch_max_text_bytes)
+
+                def accept(verdicts: dict[str, bool]) -> None:
+                    """Cache only verified results in this tenant's scope and enforce any confirmed rejection."""
+                    if cache is not None:
+                        cache.store(context.tenant_id, verdicts)
+                    live_flagged = [text for text, flagged in verdicts.items() if flagged]
+                    if live_flagged:
+                        if span.is_recording():
+                            span.set_attribute("dify.moderation.rejection_source", "live")
+                            index_by_text = {text: idx for idx, text in enumerate(texts)}
+                            flagged_json = serialize_flagged_segments(
+                                [
+                                    {"index": index_by_text.get(text), "source": "live", "text": text}
+                                    for text in live_flagged
+                                ]
+                            )
+                            if flagged_json:
+                                span.set_attribute("dify.moderation.flagged_segments", flagged_json)
+                        raise ModerationRejectedError(phase, message)
+
+                if self._batch_pool is None:
+                    for batch in batches:
+                        accept(_classify_batch(self._client, batch, deadline))
+                else:
+                    self._batch_pool.check(self._client, batches, accept, deadline)
+                event = "check completed"
+                span.set_status(Status(StatusCode.OK))
+            except ModerationRejectedError as error:
+                level, event = logging.WARNING, "rejected content"
+                span.record_exception(error)
+                span.set_status(Status(StatusCode.ERROR, str(error)))
+                raise
+            except HostedModerationUnavailableError as error:
+                event = "check unavailable"
+                span.record_exception(error)
+                span.set_status(Status(StatusCode.ERROR, str(error)))
+                raise
+            except Exception as error:
+                span.set_status(Status(StatusCode.ERROR, type(error).__name__))
+                raise
+            finally:
+                batch_count = deadline.batch_count if deadline is not None else 0
+                if span.is_recording():
+                    span.set_attribute("dify.moderation.batch_count", batch_count)
+                    span.set_attribute("dify.moderation.outcome", event)
+                logger.log(
+                    level,
+                    "Platform moderation %s. tenant_id=%s app_id=%s phase=%s source=openai_batch "
+                    "batch_count=%d elapsed_s=%.3f",
+                    event,
+                    context.tenant_id,
+                    context.app_id,
+                    phase,
+                    batch_count,
+                    monotonic() - started_at,
+                )
