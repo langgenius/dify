@@ -1,10 +1,9 @@
-import type { ComponentPropsWithRef, FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { ModelAndParameter } from '../types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   DERIVED_MODEL_STATUS_BADGE_I18N,
@@ -24,13 +23,13 @@ type ModelParameterTriggerProps = {
   modelAndParameter: ModelAndParameter
 }
 
-type DebugModelParameterTriggerProps = ComponentPropsWithRef<'button'> & ModelParameterTriggerProps
+type DebugModelParameterTriggerProps = ComponentProps<'button'> & ModelParameterTriggerProps
 
-const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
+const DebugModelParameterTrigger = ({
   modelAndParameter,
   className,
   ...triggerProps
-}) => {
+}: DebugModelParameterTriggerProps) => {
   const { t } = useTranslation(['modelProvider'])
   const { currentProvider, currentModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: modelAndParameter.provider,
@@ -121,7 +120,7 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
   )
 }
 
-const ModelParameterTrigger: FC<ModelParameterTriggerProps> = ({ modelAndParameter }) => {
+const ModelParameterTrigger = ({ modelAndParameter }: ModelParameterTriggerProps) => {
   const { isAdvancedMode } = useDebugConfigurationContext()
   const { multipleModelConfigs, onMultipleModelConfigsChange, onDebugWithMultipleModelChange } =
     useDebugWithMultipleModelContext()
@@ -160,4 +159,4 @@ const ModelParameterTrigger: FC<ModelParameterTriggerProps> = ({ modelAndParamet
   )
 }
 
-export default memo(ModelParameterTrigger)
+export default ModelParameterTrigger

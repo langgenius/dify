@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '..'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
-import { expectA11yThemes } from '../../internal/a11y-test'
 
 describe('Infotip composition', () => {
   it('preserves caller handlers and prevents an enclosing action from firing', async () => {
@@ -85,7 +85,7 @@ describe('Infotip composition', () => {
         <Infotip>
           <InfotipTrigger
             aria-label="Details"
-            className="absolute end-1 top-1/2 -translate-y-1/2"
+            className="absolute inset-e-1 top-1/2 -translate-y-1/2"
             openOnHover={false}
           />
           <InfotipContent aria-label="Details">Explanation</InfotipContent>

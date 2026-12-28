@@ -28,7 +28,7 @@ describe('RetryLogTrigger', () => {
       container.addEventListener('click', parentClick)
 
       await user.click(
-        screen.getByRole('button', { name: 'workflow.nodes.common.retry.retries:{"num":2}' }),
+        screen.getByRole('button', { name: 'workflow.nodes.common.retry.retriesLabel 2' }),
       )
 
       expect(onShowRetryResultList).toHaveBeenCalledWith(retryDetail)

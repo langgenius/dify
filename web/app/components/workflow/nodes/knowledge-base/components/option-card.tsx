@@ -1,9 +1,9 @@
 import type { ReactElement, ReactNode } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 
 const HEADER_EFFECT_MAP: Record<string, ReactNode> = {
   blue: (
@@ -137,10 +137,7 @@ const OptionCard = memo(
               <span className="flex grow items-center system-sm-medium text-text-secondary">
                 {title}
                 {isRecommended && (
-                  <Badge
-                    as="span"
-                    className="ms-1 h-4 border-text-accent-secondary text-text-accent-secondary"
-                  >
+                  <Badge tone="accent" size="xs" className="ms-1">
                     {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
                   </Badge>
                 )}

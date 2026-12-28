@@ -3,12 +3,11 @@ import math
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import TypedDict
 from unittest.mock import MagicMock, patch
 
 import pytest
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import delete, func, select
 
 from core.db.session_factory import session_factory
 from enums import DeploymentEdition
@@ -26,7 +25,6 @@ from models.model import (
 )
 from services.billing_client.billing import SubscriptionPlanItem
 from services.billing_service import BillingService
-from services.retention.conversation import messages_clean_service as messages_clean_service_module
 from services.retention.conversation.messages_clean_policy import (
     BillingDisabledPolicy,
     BillingSandboxPolicy,
@@ -105,11 +103,6 @@ def _make_message(app_id: str, conversation_id: str, created_at: datetime.dateti
 
 
 class TestMessagesCleanServiceSqliteCases:
-    @staticmethod
-    @pytest.fixture(autouse=True)
-    def _bind_service_engine(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> None:
-        monkeypatch.setattr(messages_clean_service_module, "db", SimpleNamespace(engine=sqlite_engine))
-
     @staticmethod
     @pytest.fixture
     def tenant_and_app() -> Iterator[TenantAndApp]:

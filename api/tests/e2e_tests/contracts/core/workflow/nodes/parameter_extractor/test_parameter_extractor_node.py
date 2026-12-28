@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from core.workflow.node_runtime import DifyPreparedLLM, DifyPromptMessageSerializer
 from factories.variable_factory import build_segment_with_type
 from graphon.model_runtime.entities import LLMMode
 from graphon.nodes.llm import ModelConfig, VisionConfig
@@ -18,7 +19,10 @@ from graphon.nodes.parameter_extractor.exc import (
     RequiredParameterMissingError,
 )
 from graphon.nodes.parameter_extractor.parameter_extractor_node import ParameterExtractorNode
+from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.types import SegmentType
+from tests.helpers.unit.core.model_fixtures import make_model_instance
+from tests.workflow_test_utils import build_test_graph_init_params
 
 
 @dataclass
@@ -63,15 +67,25 @@ class TransformTestCase:
 class TestParameterExtractorNodeMethods:
     """Test helper class that provides access to the methods under test."""
 
+    @staticmethod
+    def _node(data: ParameterExtractorNodeData) -> ParameterExtractorNode:
+        """Construct the node through its public initializer; these helpers never reach the model."""
+        return ParameterExtractorNode(
+            node_id="test-parameter-extractor-node",
+            data=data,
+            init_params=build_test_graph_init_params(workflow_id="test_workflow"),
+            runtime_state=RuntimeState(workflow_id="test_workflow", variable_pool=VariablePool(), start_at=0),
+            model_instance=DifyPreparedLLM(make_model_instance(provider="openai", model="gpt-3.5-turbo")),
+            prompt_message_serializer=DifyPromptMessageSerializer(),
+        )
+
     def validate_result(self, data: ParameterExtractorNodeData, result: dict[str, Any]) -> dict[str, Any]:
         """Wrapper to call _validate_result method."""
-        node = ParameterExtractorNode.__new__(ParameterExtractorNode)
-        return node._validate_result(data=data, result=result)
+        return self._node(data)._validate_result(data=data, result=result)
 
     def transform_result(self, data: ParameterExtractorNodeData, result: dict[str, Any]) -> dict[str, Any]:
         """Wrapper to call _transform_result method."""
-        node = ParameterExtractorNode.__new__(ParameterExtractorNode)
-        return node._transform_result(data=data, result=result)
+        return self._node(data)._transform_result(data=data, result=result)
 
 
 class TestValidateResult:

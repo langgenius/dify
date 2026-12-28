@@ -2,13 +2,13 @@ import type { CredentialTypeEnum as CredentialType } from '@/app/components/plug
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { AuthCategory, CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { consoleQuery } from '../console'
+import { consoleQuery } from '@/service/console'
 import {
   pluginCredentialInfoQueryOptions,
   pluginCredentialSchemaQueryOptions,
   pluginOAuthClientSchemaQueryOptions,
-} from '../plugin-credential-queries'
+} from '@/service/plugin-credential-queries'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 
 const request = vi.hoisted(() => vi.fn<typeof import('../base').request>())
 vi.mock('@/service/base', () => ({ request }))

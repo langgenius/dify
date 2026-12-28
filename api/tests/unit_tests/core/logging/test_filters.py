@@ -10,6 +10,15 @@ import pytest
 from opentelemetry.context import Context, attach, detach
 from opentelemetry.trace import NonRecordingSpan, SpanContext, use_span
 
+from core.logging.context import (
+    clear_request_context,
+    get_request_id,
+    get_trace_id,
+    init_request_context,
+    set_identity_context,
+)
+from core.logging.filters import IdentityContextFilter, TraceContextFilter
+
 
 class _LogRecord(LogRecord):
     trace_id: str
@@ -35,8 +44,6 @@ def log_record() -> _LogRecord:
 
 @pytest.fixture(autouse=True)
 def _reset_logging_context() -> Iterator[None]:
-    from core.logging.context import clear_request_context
-
     clear_request_context()
     yield
     clear_request_context()
@@ -44,9 +51,6 @@ def _reset_logging_context() -> Iterator[None]:
 
 class TestTraceContextFilter:
     def test_sets_empty_trace_id_without_context(self, log_record: _LogRecord) -> None:
-        from core.logging.context import clear_request_context
-        from core.logging.filters import TraceContextFilter
-
         token = attach(Context())
         try:
             # Define both application and OTel context as empty, independent of
@@ -58,40 +62,28 @@ class TestTraceContextFilter:
             detach(token)
 
         assert result is True
-        assert hasattr(log_record, "trace_id")
-        assert hasattr(log_record, "span_id")
-        assert hasattr(log_record, "req_id")
-        # Without context, IDs should be empty
         assert log_record.trace_id == ""
+        assert log_record.span_id == ""
         assert log_record.req_id == ""
 
     def test_sets_trace_id_from_context(self, log_record: _LogRecord) -> None:
         """Test that trace_id and req_id are set from ContextVar when initialized."""
-        from core.logging.context import init_request_context
-        from core.logging.filters import TraceContextFilter
-
-        # Initialize context (no Flask needed!)
         init_request_context()
 
-        filter = TraceContextFilter()
-        filter.filter(log_record)
+        # An empty OTel context, so that a span left by another test cannot supply the trace ID.
+        token = attach(Context())
+        try:
+            result = TraceContextFilter().filter(log_record)
+        finally:
+            detach(token)
 
-        # With context initialized, IDs should be set
-        assert log_record.trace_id != ""
-        assert len(log_record.trace_id) == 32
-        assert log_record.req_id != ""
-        assert len(log_record.req_id) == 10
-
-    def test_filter_always_returns_true(self, log_record: _LogRecord) -> None:
-        from core.logging.filters import TraceContextFilter
-
-        filter = TraceContextFilter()
-        result = filter.filter(log_record)
         assert result is True
+        assert len(log_record.trace_id) == 32
+        assert log_record.trace_id == get_trace_id()
+        assert len(log_record.req_id) == 10
+        assert log_record.req_id == get_request_id()
 
     def test_sets_trace_id_from_otel_when_available(self, log_record: _LogRecord) -> None:
-        from core.logging.filters import TraceContextFilter
-
         span = NonRecordingSpan(
             SpanContext(
                 trace_id=0x5B8AA5A2D2C872E8321CF37308D69DF2,
@@ -108,8 +100,6 @@ class TestTraceContextFilter:
 
     @pytest.mark.parametrize(("trace_id", "span_id"), [(0, 1), (1, 0)])
     def test_otel_context_invalid_ids(self, log_record: _LogRecord, trace_id: int, span_id: int) -> None:
-        from core.logging.filters import TraceContextFilter
-
         context = SpanContext(trace_id=trace_id, span_id=span_id, is_remote=False)
         assert not context.is_valid
         with use_span(NonRecordingSpan(context)):
@@ -119,34 +109,22 @@ class TestTraceContextFilter:
         assert log_record.span_id == ""
 
     def test_otel_context_span_none(self, log_record: _LogRecord) -> None:
-        from core.logging.filters import TraceContextFilter
+        with mock.patch("opentelemetry.trace.get_current_span", return_value=None):
+            TraceContextFilter().filter(log_record)
 
-        with (
-            mock.patch("opentelemetry.trace.get_current_span", return_value=None),
-            mock.patch("core.logging.filters.get_trace_id", return_value=""),
-        ):
-            filter = TraceContextFilter()
-            filter.filter(log_record)
-            assert log_record.trace_id == ""
+        assert log_record.trace_id == ""
+        assert log_record.span_id == ""
 
     def test_otel_context_exception(self, log_record: _LogRecord) -> None:
-        from core.logging.filters import TraceContextFilter
+        with mock.patch("opentelemetry.trace.get_current_span", side_effect=Exception):
+            TraceContextFilter().filter(log_record)
 
-        # Trigger exception in OTEL block
-        with (
-            mock.patch("opentelemetry.trace.get_current_span", side_effect=Exception),
-            mock.patch("core.logging.filters.get_trace_id", return_value=""),
-        ):
-            filter = TraceContextFilter()
-            filter.filter(log_record)
-            assert log_record.trace_id == ""
+        assert log_record.trace_id == ""
+        assert log_record.span_id == ""
 
 
 class TestIdentityContextFilter:
     def test_sets_empty_identity_without_request_context(self, log_record: _LogRecord) -> None:
-        from core.logging.context import clear_request_context
-        from core.logging.filters import IdentityContextFilter
-
         clear_request_context()
         filter = IdentityContextFilter()
         result = filter.filter(log_record)
@@ -156,17 +134,7 @@ class TestIdentityContextFilter:
         assert log_record.user_id == ""
         assert log_record.user_type == ""
 
-    def test_filter_always_returns_true(self, log_record: _LogRecord) -> None:
-        from core.logging.filters import IdentityContextFilter
-
-        filter = IdentityContextFilter()
-        result = filter.filter(log_record)
-        assert result is True
-
     def test_uses_explicit_identity_context_without_flask_context(self, log_record: _LogRecord) -> None:
-        from core.logging.context import set_identity_context
-        from core.logging.filters import IdentityContextFilter
-
         set_identity_context(tenant_id="tenant_id", user_id="end_user_id", user_type="end_user")
 
         filter = IdentityContextFilter()
@@ -179,9 +147,6 @@ class TestIdentityContextFilter:
     def test_does_not_trigger_flask_login_request_loader(self, log_record: _LogRecord) -> None:
         from flask import Flask
         from flask_login import LoginManager
-
-        from core.logging.context import clear_request_context
-        from core.logging.filters import IdentityContextFilter
 
         app = Flask(__name__)
         app.secret_key = "test"
@@ -209,9 +174,6 @@ class TestIdentityContextFilter:
         from flask_login import LoginManager
         from opentelemetry import trace
         from opentelemetry.sdk.trace import TracerProvider
-
-        from core.logging.context import clear_request_context
-        from core.logging.filters import IdentityContextFilter
 
         app = Flask(__name__)
         app.secret_key = "test"

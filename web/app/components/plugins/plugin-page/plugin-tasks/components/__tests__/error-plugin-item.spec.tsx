@@ -9,32 +9,25 @@ import {
   TaskStatus,
 } from '@/app/components/plugins/types'
 import { toast } from '@/app/notifications'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import { createHttpError } from '@/service/http-error'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
 import ErrorPluginItem from '../error-plugin-item'
 
 const { install, refresh } = vi.hoisted(() => ({ install: vi.fn(), refresh: vi.fn() }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  fetchPluginInfoFromMarketPlace: vi.fn(),
+vi.mock('@/features/marketplace/lookups', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/marketplace/lookups')>()),
+  fetchMarketplacePluginDetail: vi.fn(),
 }))
 vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: refresh }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.plugin.permission.fetch.get': async () => ({
-        install_permission: PermissionType.everyone,
-        debug_permission: PermissionType.everyone,
-      }),
-    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
@@ -46,17 +39,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-vi.mock(
-  '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission',
-  () => ({
-    default: () => ({
-      canInstallPlugin: true,
-      currentDifyVersion: '1.0.0',
-    }),
-  }),
-)
-
-const mockFetch = vi.mocked(fetchPluginInfoFromMarketPlace)
+const mockFetch = vi.mocked(fetchMarketplacePluginDetail)
 const mockGetIconUrl = vi.fn((icon: string) => `https://icons/${icon}`)
 
 function createMarketplaceResponse(identifier: string, version: string) {
@@ -85,7 +68,10 @@ const createPlugin = (overrides: Partial<PluginStatus> = {}): PluginStatus => ({
 })
 
 describe('ErrorPluginItem', () => {
-  const renderError = (overrides: Partial<PluginStatus> = {}) => {
+  const renderError = (
+    overrides: Partial<PluginStatus> = {},
+    installPolicy: PermissionType = PermissionType.everyone,
+  ) => {
     const onClear = vi.fn()
     renderWithConsoleQuery(
       <ErrorPluginItem
@@ -94,7 +80,15 @@ describe('ErrorPluginItem', () => {
         language="en_US"
         onClear={onClear}
       />,
-      { systemFeatures: { enable_marketplace: true } },
+      {
+        pluginPolicy: {
+          install_permission: installPolicy,
+          debug_permission: PermissionType.everyone,
+        },
+        currentWorkspace: { role: 'editor' },
+        systemFeatures: { enable_marketplace: true, rbac_enabled: false },
+        workspacePermissionKeys: ['plugin.install'],
+      },
     )
     return { onClear }
   }
@@ -139,6 +133,14 @@ describe('ErrorPluginItem', () => {
       ).not.toBeInTheDocument()
     },
   )
+
+  it('offers no retry action to a member the workspace policy excludes', () => {
+    renderError({}, PermissionType.admin)
+    expect(screen.getByText('plugin.task.errorMsg.marketplace')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'plugin.task.installFromMarketplace' }),
+    ).not.toBeInTheDocument()
+  })
 
   it('shows the server error and lets the user clear the failed task', async () => {
     const user = userEvent.setup()

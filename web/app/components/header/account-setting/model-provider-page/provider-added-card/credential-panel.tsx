@@ -3,7 +3,6 @@ import type { ReactNode } from 'react'
 import type { ModelProvider, PreferredProviderTypeEnum } from '../declarations'
 import type { CardVariant } from './use-credential-panel-state'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelAuthDropdown from './model-auth-dropdown'
 import SystemQuotaCard from './system-quota-card'
@@ -129,7 +128,7 @@ function CredentialStatus({
 
   return (
     <>
-      <StatusDot className="shrink-0" size="small" status={dotColor} />
+      <StatusDot className="shrink-0" size="sm" status={dotColor} />
       <span
         className={`truncate ${isDestructive ? 'text-text-destructive' : 'text-text-secondary'}`}
         title={credentialName}
@@ -146,4 +145,4 @@ function CredentialStatus({
   )
 }
 
-export default memo(CredentialPanel)
+export default CredentialPanel

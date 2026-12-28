@@ -1,10 +1,10 @@
 import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Checkbox } from '../../checkbox'
 import { Field, FieldDescription, FieldItem, FieldLabel } from '../../field'
 import { Fieldset, FieldsetLegend } from '../../fieldset'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { CheckboxGroup } from '../index'
 
 describe('CheckboxGroup', () => {

@@ -62,11 +62,22 @@ class _Harness:
         return f"/console/api/accounts/{account_id}/avatars/{file_id}"
 
 
+@pytest.fixture(scope="module")
+def _avatar_app() -> DifyApp:
+    app = DifyApp(__name__)
+    app.config["TESTING"] = True
+    login_manager.init_app(app)
+    app.register_blueprint(console_bp)
+    return app
+
+
 @pytest.fixture
 def harness(
+    _avatar_app: DifyApp,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
     account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> _Harness:
     """Build the authenticated avatar surface with every required delivery port.
 
@@ -102,25 +113,21 @@ def harness(
         storage=storage,
         access=account_application_services.external_agents.test_file_access,
     )
-    app = DifyApp(__name__)
-    app.config["TESTING"] = True
-    app.extensions["application_services"] = _ApplicationServices(delivery)
+    monkeypatch.setitem(_avatar_app.extensions, "application_services", _ApplicationServices(delivery))
 
     accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
 
     def load_workspace_account(account_id: str) -> Account | None:
         return accounts.load_identity(account_id, now=naive_utc_now())
 
-    login_manager.init_app(app)
-    bind_account_loader(app, load_workspace_account)
-    bind_account_only_loader(app, accounts.get_model)
-    app.register_blueprint(console_bp)
-    client = app.test_client()
+    bind_account_loader(_avatar_app, load_workspace_account)
+    bind_account_only_loader(_avatar_app, accounts.get_model)
+    client = _avatar_app.test_client()
     client.set_cookie(
         _real_cookie_name(COOKIE_NAME_ACCESS_TOKEN),
         PassportService().issue({"user_id": _VIEWER_ID}),
     )
-    return _Harness(app=app, client=client, storage=storage, session_factory=sqlite_session_factory)
+    return _Harness(app=_avatar_app, client=client, storage=storage, session_factory=sqlite_session_factory)
 
 
 @pytest.mark.parametrize("method", ["GET", "HEAD"])

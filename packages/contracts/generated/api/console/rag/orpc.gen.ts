@@ -3,8 +3,8 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zConflictError,
   zDatasetConcurrentUpdateError,
-  zDatasetNameDuplicateError,
   zDraftWorkflowNotExistError,
   zDraftWorkflowNotSyncError,
   zPipelineNotFoundError,
@@ -207,7 +207,6 @@ export const post2 = oc
   })
   .input(z.object({ body: zPostRagPipelineDatasetBody }))
   .output(zPostRagPipelineDatasetResponse)
-  .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 export const dataset = {
   post: post2,
@@ -366,6 +365,7 @@ export const post6 = oc
   })
   .input(z.object({ params: zPostRagPipelinesTransformDatasetsByDatasetIdPath }))
   .output(zPostRagPipelinesTransformDatasetsByDatasetIdResponse)
+  .errors({ dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError } })
 
 export const byDatasetId = {
   post: post6,
@@ -395,7 +395,10 @@ export const post7 = oc
     }),
   )
   .output(zPostRagPipelinesByPipelineIdCustomizedPublishResponse)
-  .errors({ pipeline_not_found: { status: 404, data: zPipelineNotFoundError } })
+  .errors({
+    dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
+    pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
+  })
 
 export const publish = {
   post: post7,
@@ -632,16 +635,12 @@ export const datasource = {
   variablesInspect,
 }
 
-/**
- * Get draft workflow
- */
 export const get12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getRagPipelinesByPipelineIdWorkflowsDraftEnvironmentVariables',
     path: '/rag/pipelines/{pipeline_id}/workflows/draft/environment-variables',
-    summary: 'Get draft workflow',
     tags: ['console'],
   })
   .input(z.object({ params: zGetRagPipelinesByPipelineIdWorkflowsDraftEnvironmentVariablesPath }))
@@ -962,12 +961,22 @@ export const get18 = oc
   .output(zGetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResponse)
   .errors({ pipeline_not_found: { status: 404, data: zPipelineNotFoundError } })
 
+/**
+ * Rename a draft variable or replace its value
+ *
+ * A file value is a file description, for example
+ * ``{"type": "image", "transfer_method": "local_file", "upload_file_id": "..."}``;
+ * a file-list variable takes a list of them.
+ */
 export const patch2 = oc
   .route({
+    description:
+      'A file value is a file description, for example\n``{"type": "image", "transfer_method": "local_file", "upload_file_id": "..."}``;\na file-list variable takes a list of them.',
     inputStructure: 'detailed',
     method: 'PATCH',
     operationId: 'patchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableId',
     path: '/rag/pipelines/{pipeline_id}/workflows/draft/variables/{variable_id}',
+    summary: 'Rename a draft variable or replace its value',
     tags: ['console'],
   })
   .input(
@@ -977,7 +986,10 @@ export const patch2 = oc
     }),
   )
   .output(zPatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResponse)
-  .errors({ pipeline_not_found: { status: 404, data: zPipelineNotFoundError } })
+  .errors({
+    conflict: { status: 409, data: zConflictError },
+    pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
+  })
 
 export const byVariableId = {
   delete: delete3,
@@ -1000,7 +1012,7 @@ export const delete4 = oc
   .errors({ pipeline_not_found: { status: 404, data: zPipelineNotFoundError } })
 
 /**
- * Get draft workflow
+ * List the member's draft variables without values
  */
 export const get19 = oc
   .route({
@@ -1008,7 +1020,7 @@ export const get19 = oc
     method: 'GET',
     operationId: 'getRagPipelinesByPipelineIdWorkflowsDraftVariables',
     path: '/rag/pipelines/{pipeline_id}/workflows/draft/variables',
-    summary: 'Get draft workflow',
+    summary: "List the member's draft variables without values",
     tags: ['console'],
   })
   .input(

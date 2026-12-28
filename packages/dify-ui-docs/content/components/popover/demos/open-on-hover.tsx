@@ -18,7 +18,6 @@ export function PopoverOpenOnHoverDemo() {
     <Popover>
       <PopoverTrigger
         openOnHover
-        delay={300}
         render={
           <Button className="data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover" />
         }

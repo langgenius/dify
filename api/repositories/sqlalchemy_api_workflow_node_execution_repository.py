@@ -6,16 +6,19 @@ using SQLAlchemy 2.0 style queries for WorkflowNodeExecutionModel operations.
 """
 
 import json
+import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from itertools import batched
 from typing import Any, cast, override
 
-from sqlalchemy import JSON, String, Text, asc, delete, desc, func, or_, select, tuple_
+from sqlalchemy import JSON, Select, String, Text, asc, delete, desc, func, or_, select, tuple_
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from extensions.ext_storage import storage
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
 from models.model import UploadFile
@@ -31,6 +34,68 @@ from repositories.api_workflow_node_execution_repository import (
     WorkflowNodeExecutionSnapshot,
     WorkflowNodeExecutionSnapshotRow,
 )
+
+_VISIBILITY_LOOKUP_BATCH_SIZE = 1000
+_MIN_VISIBILITY_WALK_DEPTH = 32
+
+
+@dataclass(frozen=True, slots=True)
+class _ExecutionVisibilityLink:
+    id: str
+    app_id: str
+    workflow_id: str
+    node_id: str
+    node_type: str
+    triggered_from: WorkflowNodeExecutionTriggeredFrom
+    triggered_from_workflow_id: str | None
+    triggered_from_node_execution_id: str | None
+
+
+@dataclass(slots=True)
+class _VisibilityCursor:
+    requested_id: str
+    current_id: str
+    visited: set[str]
+    expected_workflow_id: str | None = None
+
+
+def _is_canonical_uuid(value: str) -> bool:
+    """Return True only for canonical lowercase hyphenated UUID strings.
+
+    Restricting primary-key ``IN`` predicates to canonical UUIDs prevents PostgreSQL
+    ``::UUID`` parse errors on non-standard ``VARCHAR(255)`` execution IDs (such as
+    ``urn:uuid:...`` or misplaced hyphens) and avoids cross-dialect casing mismatches.
+    """
+    if len(value) != 36:
+        return False
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
+
+
+def _visibility_link_select() -> Select[
+    tuple[
+        str,
+        str,
+        str,
+        str,
+        str,
+        WorkflowNodeExecutionTriggeredFrom,
+        str | None,
+        str | None,
+    ]
+]:
+    return select(
+        WorkflowNodeExecutionModel.id,
+        WorkflowNodeExecutionModel.app_id,
+        WorkflowNodeExecutionModel.workflow_id,
+        WorkflowNodeExecutionModel.node_id,
+        WorkflowNodeExecutionModel.node_type,
+        WorkflowNodeExecutionModel.triggered_from,
+        WorkflowNodeExecutionModel.triggered_from_workflow_id,
+        WorkflowNodeExecutionModel.triggered_from_node_execution_id,
+    )
 
 
 class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecutionRepository):
@@ -202,6 +267,114 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
 
         with self._session_maker() as session:
             return session.execute(stmt).scalars().all()
+
+    def resolve_visible_node_ids(
+        self,
+        *,
+        tenant_id: str,
+        root_app_id: str,
+        workflow_run_id: str,
+        node_execution_ids: Sequence[str],
+    ) -> dict[str, str]:
+        """Map run-owned node execution IDs onto the caller's outermost visible node IDs.
+
+        Walks parent ``triggered_from_node_execution_id`` links in lockstep via targeted
+        primary-key ``id IN (...)`` lookups (canonical lowercase UUIDs only), pruning invalid,
+        mismatched, cyclic, or depth-exceeded chains immediately without scanning the run or
+        loading offloaded payloads.
+        """
+        requested_ids = tuple(
+            dict.fromkeys(execution_id for execution_id in node_execution_ids if _is_canonical_uuid(execution_id))
+        )
+        if not requested_ids:
+            return {}
+
+        links_by_id: dict[str, _ExecutionVisibilityLink] = {}
+        queried_ids: set[str] = set()
+        resolved: dict[str, str] = {}
+        cursors = [_VisibilityCursor(requested_id=req_id, current_id=req_id, visited=set()) for req_id in requested_ids]
+        max_hops = max(dify_config.WORKFLOW_CALL_MAX_DEPTH, _MIN_VISIBILITY_WALK_DEPTH)
+
+        with self._session_maker() as session:
+            for hop in range(max_hops + 1):
+                to_query = tuple(
+                    dict.fromkeys(cursor.current_id for cursor in cursors if cursor.current_id not in queried_ids)
+                )
+                if to_query:
+                    queried_ids.update(to_query)
+                    self._load_visibility_links_by_id(
+                        session,
+                        tenant_id=tenant_id,
+                        workflow_run_id=workflow_run_id,
+                        execution_ids=to_query,
+                        links_by_id=links_by_id,
+                    )
+
+                next_cursors: list[_VisibilityCursor] = []
+                for cursor in cursors:
+                    link = links_by_id.get(cursor.current_id)
+                    if link is None or link.id in cursor.visited:
+                        continue
+                    if hop > 0:
+                        if link.node_type != BuiltinNodeTypes.TOOL:
+                            continue
+                        if cursor.expected_workflow_id and link.workflow_id != cursor.expected_workflow_id:
+                            continue
+                    cursor.visited.add(link.id)
+                    if link.triggered_from != WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL:
+                        if link.app_id == root_app_id:
+                            resolved[cursor.requested_id] = link.node_id
+                        continue
+                    if hop == max_hops:
+                        continue
+                    parent_id = link.triggered_from_node_execution_id
+                    if not parent_id or not _is_canonical_uuid(parent_id) or parent_id in cursor.visited:
+                        continue
+                    cursor.current_id = parent_id
+                    cursor.expected_workflow_id = link.triggered_from_workflow_id
+                    next_cursors.append(cursor)
+
+                cursors = next_cursors
+                if not cursors:
+                    break
+
+        return resolved
+
+    @staticmethod
+    def _load_visibility_links_by_id(
+        session: Session,
+        *,
+        tenant_id: str,
+        workflow_run_id: str,
+        execution_ids: Sequence[str],
+        links_by_id: dict[str, _ExecutionVisibilityLink],
+    ) -> None:
+        for batch in batched(execution_ids, _VISIBILITY_LOOKUP_BATCH_SIZE, strict=False):
+            stmt = _visibility_link_select().where(
+                WorkflowNodeExecutionModel.id.in_(batch),
+                WorkflowNodeExecutionModel.tenant_id == tenant_id,
+                WorkflowNodeExecutionModel.workflow_run_id == workflow_run_id,
+            )
+            for (
+                row_id,
+                app_id,
+                workflow_id,
+                node_id,
+                node_type,
+                triggered_from,
+                triggered_from_workflow_id,
+                triggered_from_node_execution_id,
+            ) in session.execute(stmt).all():
+                links_by_id[row_id] = _ExecutionVisibilityLink(
+                    id=row_id,
+                    app_id=app_id,
+                    workflow_id=workflow_id,
+                    node_id=node_id,
+                    node_type=node_type,
+                    triggered_from=triggered_from,
+                    triggered_from_workflow_id=triggered_from_workflow_id,
+                    triggered_from_node_execution_id=triggered_from_node_execution_id,
+                )
 
     @override
     def get_workflow_tool_executions(

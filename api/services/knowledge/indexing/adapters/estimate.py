@@ -26,11 +26,10 @@ from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.knowledge.dataset_read_repository import get_dataset_process_rule_by_id
 from repositories.knowledge.dataset_repository import _get_dataset
 from services.credentials.refresh import CredentialRefreshUnavailableError
-from services.data_source.website_service import WebsiteService
 from services.entities.upload_file import CreatedUploadArtifact
 from services.extraction.contracts import ExtractSetting
 from services.extraction.images import ExtractionImageWriter
-from services.extraction.processor import ExtractProcessor
+from services.extraction.processor import ExtractProcessor, WebsitePageReader
 from services.file_service import FileService
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.estimate import (
@@ -69,7 +68,7 @@ class IndexingEstimateAdapter:
         *,
         session_factory: sessionmaker[Session],
         files: FileService,
-        website: WebsiteService,
+        website: WebsitePageReader,
     ) -> None:
         self._session_factory = session_factory
         self._files = files
@@ -152,7 +151,7 @@ class IndexingEstimateAdapter:
                         setting,
                         is_automatic=processing_rule["mode"] in ("automatic", "hierarchical"),
                         image_writer=image_writer,
-                        website_service=self._website,
+                        website_pages=self._website,
                     )
                     created_artifacts.update(
                         (artifact.id, artifact) for artifact in extraction.created_upload_artifacts

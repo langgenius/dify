@@ -3,7 +3,7 @@ import type { MoreInfo } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
 import { useAppForm } from '@/app/components/base/form'
@@ -54,9 +54,9 @@ const InputFieldForm = ({
     },
   })
   const [showAllSettings, setShowAllSettings] = useState(false)
-  const handleShowAllSettings = useCallback(() => {
+  const handleShowAllSettings = () => {
     setShowAllSettings(true)
-  }, [])
+  }
   return (
     <form
       className="w-full"

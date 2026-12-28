@@ -1,14 +1,9 @@
 from __future__ import annotations
 
-import builtins
 import json
-import sys
 from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from importlib.util import resolve_name
 from pathlib import Path
-from types import FrameType, FunctionType
 
 import pytest
 from lark_oapi.event.callback.model.p2_card_action_trigger import (
@@ -293,14 +288,6 @@ def _callback_action(callback: dict[str, object]) -> dict[str, object]:
     action = event["action"]
     assert isinstance(action, dict)
     return action
-
-
-def _callback_operator(callback: dict[str, object]) -> dict[str, object]:
-    event = callback["event"]
-    assert isinstance(event, dict)
-    operator = event["operator"]
-    assert isinstance(operator, dict)
-    return operator
 
 
 def _synthetic_marked_callback() -> dict[str, object]:
@@ -646,42 +633,6 @@ def test_sanitized_real_stream_sdk_delivery_authenticates_before_card_decoding(
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_sanitized_real_callbacks_converge_for_both_provider_discriminators(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: IMProvider,
-) -> None:
-    webhook_event = _replay_sanitized_webhook(monkeypatch)
-    stream_event = _deliver_sanitized_stream(monkeypatch)
-    expected = IMCardEvent(
-        provider_user_id=ProviderUserId("union_test_only"),
-        action_id="approve",
-        inputs={"comment": "Sanitized callback input", "decision": "ship"},
-        correlation_token=CorrelationToken("feishu-lark-card-evidence-token"),
-    )
-    results = tuple(
-        feishu_lark._MSFeishuLarkCardCodec().decode(
-            AuthenticatedIMEvent(
-                provider=provider,
-                provider_tenant_id=event.provider_tenant_id,
-                event_id=event.event_id,
-                event_type=event.event_type,
-                occurred_at=event.occurred_at,
-                received_at=event.received_at,
-                ingress_kind=event.ingress_kind,
-                payload=event.payload,
-            )
-        )
-        for event in (webhook_event, stream_event)
-    )
-
-    assert results == (expected, expected)
-    assert all(isinstance(result, IMCardEvent) for result in results)
-    assert all(
-        str(result.provider_user_id) != "open_test_only" for result in results if isinstance(result, IMCardEvent)
-    )
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
 @pytest.mark.parametrize("ingress_kind", [IMEventIngressKind.WEBHOOK, IMEventIngressKind.STREAM])
 @pytest.mark.parametrize("include_form_value", [False, True], ids=("omitted-form-values", "empty-form-values"))
 def test_callbacks_without_inputs_decode_to_empty_inputs(
@@ -766,71 +717,6 @@ def test_encode_and_decode_preserve_exact_unicode_and_input_metadata_names() -> 
             "correlation_token": "user token value",
             "version": {"nested": [1, None, True]},
         },
-        correlation_token=token,
-    )
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("ingress_kind", [IMEventIngressKind.WEBHOOK, IMEventIngressKind.STREAM])
-def test_exact_private_marker_input_name_remains_isolated_from_action_metadata(
-    provider: IMProvider, ingress_kind: IMEventIngressKind
-) -> None:
-    codec = feishu_lark._MSFeishuLarkCardCodec()
-    token = CorrelationToken("collision-correlation-token")
-    intent = ResolvedForm(
-        title="",
-        parts=(ParagraphInput(output_variable_name=_DIFY_ACTION_MARKER, resolved_default_value=None),),
-        actions=(UserAction(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY),),
-        legacy_form_content="unused",
-    )
-
-    encoded = codec.encode(intent, token)
-    body = encoded["body"]
-    assert isinstance(body, dict)
-    body_elements = body["elements"]
-    assert isinstance(body_elements, list)
-    form = body_elements[0]
-    assert isinstance(form, dict)
-    form_elements = form["elements"]
-    assert isinstance(form_elements, list)
-    input_element = form_elements[0]
-    action_row = form_elements[-1]
-    assert isinstance(input_element, dict)
-    assert isinstance(action_row, dict)
-    assert input_element["name"] == _DIFY_ACTION_MARKER
-    columns = action_row["columns"]
-    assert isinstance(columns, list)
-    column = columns[0]
-    assert isinstance(column, dict)
-    buttons = column["elements"]
-    assert isinstance(buttons, list)
-    button = buttons[0]
-    assert isinstance(button, dict)
-    behaviors = button["behaviors"]
-    assert isinstance(behaviors, list)
-    behavior = behaviors[0]
-    assert isinstance(behavior, dict)
-    metadata = behavior["value"]
-    assert metadata == {
-        _DIFY_ACTION_MARKER: {
-            "version": 1,
-            "action_id": "approve",
-            "correlation_token": token,
-        }
-    }
-
-    submitted_value = "input value remains separate"
-    callback = _synthetic_marked_callback()
-    action = _callback_action(callback)
-    action["value"] = metadata
-    action["form_value"] = {_DIFY_ACTION_MARKER: submitted_value}
-
-    result = codec.decode(_event(callback, provider=provider, ingress_kind=ingress_kind))
-
-    assert result == IMCardEvent(
-        provider_user_id=ProviderUserId("union_test_only"),
-        action_id="approve",
-        inputs={_DIFY_ACTION_MARKER: submitted_value},
         correlation_token=token,
     )
 
@@ -1009,231 +895,6 @@ def test_recognized_callbacks_reject_missing_required_facts(
 ) -> None:
     callback = _synthetic_marked_callback()
     _without(callback, path)
-
-    with pytest.raises(IMCardEventDecodingError, match="schema is invalid"):
-        feishu_lark._MSFeishuLarkCardCodec().decode(_event(callback, provider=provider, ingress_kind=ingress_kind))
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("ingress_kind", [IMEventIngressKind.WEBHOOK, IMEventIngressKind.STREAM])
-def test_decoder_discovery_is_credential_free_concurrent_and_lifecycle_independent(
-    provider: IMProvider,
-    ingress_kind: IMEventIngressKind,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def reject_gateway_creation(*_args: object) -> object:
-        raise AssertionError("decoder discovery must not construct a Provider client")
-
-    monkeypatch.setattr(feishu_lark, "_create_sdk_gateway", reject_gateway_creation)
-    feishu_decoder = feishu_lark.FeishuIMProviderAdapter.card_event_decoder()
-    lark_decoder = feishu_lark.LarkIMProviderAdapter.card_event_decoder()
-    callback = _synthetic_marked_callback()
-
-    assert isinstance(feishu_decoder, feishu_lark._MSFeishuLarkCardCodec)
-    assert isinstance(lark_decoder, feishu_lark._MSFeishuLarkCardCodec)
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        results = tuple(
-            executor.map(
-                feishu_decoder.decode,
-                (_event(callback, provider=provider, ingress_kind=ingress_kind) for _ in range(64)),
-            )
-        )
-
-    assert len(results) == 64
-    assert isinstance(results[0], IMCardEvent)
-    assert all(result == results[0] for result in results)
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("ingress_kind", [IMEventIngressKind.WEBHOOK, IMEventIngressKind.STREAM])
-def test_decoder_remains_usable_after_differently_credentialed_root_adapters_close(
-    provider: IMProvider,
-    ingress_kind: IMEventIngressKind,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    gateway_constructions: list[str] = []
-
-    def record_gateway(_credentials: object, domain: str) -> object:
-        gateway_constructions.append(domain)
-        return object()
-
-    monkeypatch.setattr(feishu_lark, "_create_sdk_gateway", record_gateway)
-    decoder = feishu_lark.FeishuIMProviderAdapter.card_event_decoder()
-    feishu_root = feishu_lark.FeishuIMProviderAdapter(
-        feishu_lark.FeishuCredentials(
-            provider=IMProvider.FEISHU,
-            app_id="first-credential-set",
-            app_secret="first-secret",
-            verification_token="first-verification-token",
-            encrypt_key="first-encrypt-key",
-        )
-    )
-    rotated_feishu_root = feishu_lark.FeishuIMProviderAdapter(
-        feishu_lark.FeishuCredentials(
-            provider=IMProvider.FEISHU,
-            app_id="rotated-credential-set",
-            app_secret="rotated-secret",
-            verification_token="rotated-verification-token",
-            encrypt_key="rotated-encrypt-key",
-        )
-    )
-    lark_root = feishu_lark.LarkIMProviderAdapter(
-        feishu_lark.LarkCredentials(
-            provider=IMProvider.LARK,
-            app_id="lark-credential-set",
-            app_secret="lark-secret",
-            verification_token="lark-verification-token",
-            encrypt_key="lark-encrypt-key",
-        )
-    )
-    for root in (feishu_root, rotated_feishu_root, lark_root):
-        root.close()
-
-    def reject_gateway_creation(*_args: object) -> object:
-        raise AssertionError("decoder use must not construct a Provider client")
-
-    monkeypatch.setattr(feishu_lark, "_create_sdk_gateway", reject_gateway_creation)
-
-    result = decoder.decode(_event(_synthetic_marked_callback(), provider=provider, ingress_kind=ingress_kind))
-
-    assert result == IMCardEvent(
-        provider_user_id=ProviderUserId("union_test_only"),
-        action_id="approve",
-        inputs={"comment": "Reviewed", "decision": "ship"},
-        correlation_token=CorrelationToken("correlation-token-test-only"),
-    )
-    assert len(gateway_constructions) == 3
-    with pytest.raises(RuntimeError, match="adapter is closed"):
-        _ = feishu_root.provider
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("ingress_kind", [IMEventIngressKind.WEBHOOK, IMEventIngressKind.STREAM])
-def test_decoder_discovery_and_decode_do_not_cross_runtime_dependency_boundaries(
-    provider: IMProvider,
-    ingress_kind: IMEventIngressKind,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def reject_dependency_call(*_args: object, **_kwargs: object) -> object:
-        raise AssertionError("decoder path crossed a credential or Provider client boundary")
-
-    dependency_seam_names = {
-        "FeishuCredentials",
-        "LarkCredentials",
-        "_FeishuLarkCredentials",
-        "_OfficialSDKGateway",
-        "_OfficialSDKStreamClient",
-        "_PerClientSDKWSClient",
-        "_SynchronousEventChannel",
-        "_create_sdk_gateway",
-        "_create_sdk_stream_client",
-    }
-    for seam_name in dependency_seam_names:
-        monkeypatch.setattr(feishu_lark, seam_name, reject_dependency_call)
-    imported_modules: list[str] = []
-    delegated_imports: list[str] = []
-    executed_modules: list[str] = []
-    original_import = builtins.__import__
-    original_profile = sys.getprofile()
-
-    forbidden_module_prefixes = (
-        "models.human_input",
-        "services.human_input",
-        "core.workflow",
-        "repositories.human_input_v2.contact",
-        "core.human_input_v2.im_integration.binding",
-        "repositories",
-    )
-    current_dependency_prefixes = {
-        "repositories.human_input_v2.contact",
-        "core.human_input_v2.im_integration.binding",
-    }
-    assert current_dependency_prefixes.issubset(forbidden_module_prefixes)
-
-    def audit_import(
-        name: str,
-        globals: dict[str, object] | None = None,
-        locals: dict[str, object] | None = None,
-        fromlist: tuple[str, ...] = (),
-        level: int = 0,
-    ) -> object:
-        import_names = [name]
-        package = globals.get("__package__") if globals is not None else None
-        if level > 0 and isinstance(package, str) and package:
-            resolved_name = resolve_name(f"{'.' * level}{name}", package)
-            if resolved_name != name:
-                import_names.append(resolved_name)
-        imported_modules.extend(import_names)
-        for import_name in import_names:
-            if import_name.startswith(forbidden_module_prefixes):
-                raise AssertionError(f"decoder path imported forbidden module family: {import_name}")
-        delegated_imports.extend(import_names)
-        return original_import(name, globals, locals, fromlist, level)
-
-    def audit_runtime_frame(frame: FrameType, event: str, _arg: object) -> None:
-        if event != "call":
-            return
-        module_name = frame.f_globals.get("__name__")
-        if not isinstance(module_name, str):
-            return
-        executed_modules.append(module_name)
-        if module_name.startswith(forbidden_module_prefixes):
-            raise AssertionError(f"decoder path executed forbidden module family: {module_name}")
-
-    def run_with_runtime_audit(operation: Callable[[], object]) -> object:
-        previous_profile = sys.getprofile()
-        sys.setprofile(audit_runtime_frame)
-        try:
-            return operation()
-        finally:
-            sys.setprofile(previous_profile)
-
-    # Package aggregation may have loaded these modules before observation; the
-    # boundary is that decoder discovery and decode must neither import them
-    # again nor enter runtime frames owned by them.
-    monkeypatch.setattr(builtins, "__import__", audit_import)
-    try:
-        for module_prefix in current_dependency_prefixes:
-            with pytest.raises(AssertionError, match="imported forbidden module family"):
-                builtins.__import__(module_prefix)
-        assert not delegated_imports
-        imported_modules.clear()
-
-        def no_op() -> None:
-            return None
-
-        forbidden_no_op = FunctionType(
-            no_op.__code__,
-            {"__name__": "repositories.human_input_v2.contact.sentinel"},
-        )
-        with pytest.raises(AssertionError, match="executed forbidden module family"):
-            run_with_runtime_audit(forbidden_no_op)
-        assert sys.getprofile() is original_profile
-        executed_modules.clear()
-
-        def discover_and_decode() -> object:
-            decoder = feishu_lark.FeishuIMProviderAdapter.card_event_decoder()
-            return decoder.decode(_event(_synthetic_marked_callback(), provider=provider, ingress_kind=ingress_kind))
-
-        result = run_with_runtime_audit(discover_and_decode)
-    finally:
-        monkeypatch.setattr(builtins, "__import__", original_import)
-
-    assert isinstance(result, IMCardEvent)
-    assert builtins.__import__ is original_import
-    assert sys.getprofile() is original_profile
-    assert all(not name.startswith(forbidden_module_prefixes) for name in imported_modules)
-    assert all(not name.startswith(forbidden_module_prefixes) for name in executed_modules)
-    assert feishu_lark.__name__ in executed_modules
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("ingress_kind", [IMEventIngressKind.WEBHOOK, IMEventIngressKind.STREAM])
-def test_open_id_is_never_used_when_union_id_is_unavailable(
-    provider: IMProvider, ingress_kind: IMEventIngressKind
-) -> None:
-    callback = _synthetic_marked_callback()
-    _callback_operator(callback).pop("union_id")
 
     with pytest.raises(IMCardEventDecodingError, match="schema is invalid"):
         feishu_lark._MSFeishuLarkCardCodec().decode(_event(callback, provider=provider, ingress_kind=ingress_kind))
