@@ -189,7 +189,7 @@ class TestBuildForAgentApp:
         assert [layer.name for layer in request.composition.layers][0] == "agent_app_user_prompt"
 
 
-@pytest.mark.parametrize("source", ["app", "child_inherited", "child_disabled"])
+@pytest.mark.parametrize("source", ["app", "app_ephemeral", "child_inherited", "child_disabled"])
 def test_builder_carries_only_authorized_application_trace_context(source: str) -> None:
     from uuid import uuid4
 
@@ -206,13 +206,15 @@ def test_builder_carries_only_authorized_application_trace_context(source: str) 
     hooks = RecordingTracingHooks(tracing)
     inherited = tracing.model_copy(update={"invocation_id": uuid4()})
     context = _ctx(_soul_with_model())
-    if source != "app":
+    if source == "app_ephemeral":
+        context = replace(context, collect_message_trace=False)
+    elif source != "app":
         context = replace(
             context,
             prepare_child_delegation=lambda _capture: None,
             child_tracing=inherited if source == "child_inherited" else None,
         )
-    expected = tracing if source == "app" else context.child_tracing
+    expected = tracing if source == "app" else (inherited if source == "child_inherited" else None)
     app = Flask(__name__)
     bind_tracing(
         app,
@@ -395,6 +397,31 @@ def test_parent_call_layer_uses_saved_identity_and_keeps_capability_out_of_reque
     assert prompt.config["prefix"] == f"Delegate to Authorized target (call_agent selector={target_id})."
     assert "private-fixture-value" not in json.dumps(result.redacted_request)
     assert all(layer["name"] != "agent_call" for layer in result.redacted_request["composition"]["layers"])
+
+
+def test_disabling_delegation_skips_call_launch_and_omits_agent_call_layer() -> None:
+    target_id = "11111111-1111-1111-1111-111111111111"
+    soul = _soul(
+        prompt={"system_prompt": f"Delegate to [§agent:{target_id}:Helper§]."},
+        allow_temporary_agents=True,
+    )
+    context = replace(_ctx(soul, files=(_image_file(),)), allow_delegation=False, collect_message_trace=False)
+    gateway = create_autospec(AgentCallLaunchGateway, instance=True)
+
+    result = _builder(
+        call_launch=gateway,
+        dify_tools_builder=_NoToolsBuilder(),
+        model_profile_resolver=_model_profile("vision"),
+        prompt_message_content_builder=_image_content(url="https://files.example.com/earth.png"),
+    ).build(context)
+
+    gateway.agent_app.assert_not_called()
+    assert result.delegation is None
+    assert result.temporary_configuration is None
+    assert all(layer.name != "agent_call" for layer in result.request.composition.layers)
+    assert [entry.delivery for entry in _user_prompt(result.request).files] == ["multimodal"]
+    prompt = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
+    assert prompt.config["prefix"] == "Delegate to Helper."
 
 
 def _image_file() -> File:

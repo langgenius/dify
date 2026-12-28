@@ -2,6 +2,8 @@ import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from machinery.context import RequestContext
+from models.account import Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import (
     AgentConfigDraftType,
     AgentConfigVersionKind,
@@ -20,6 +22,10 @@ from tests.helpers.unit.agent_model_factories import (
     make_test_agent_app,
     make_test_agent_conversation,
 )
+
+
+def _unexpected_finalize_build_chat(**_kwargs: object) -> None:
+    pytest.fail("Chat generation must not invoke build-chat finalization")
 
 
 @pytest.mark.parametrize("draft_type", [AgentConfigDraftType.DRAFT, AgentConfigDraftType.DEBUG_BUILD])
@@ -63,6 +69,7 @@ def test_generate_chat_for_app_uses_distinct_backing_app_for_debug_mapping(
         session_factory=sqlite_session_factory,
         preview_enabled=lambda: True,
         generate=generate,
+        finalize_build_chat=_unexpected_finalize_build_chat,
         collect_resources=collect_resources,
     )
     response = runtime.generate_chat_for_app(
@@ -137,6 +144,7 @@ class TestAgentPreviewRotation:
             session_factory=sqlite_session_factory,
             preview_enabled=lambda: True,
             generate=generate,
+            finalize_build_chat=_unexpected_finalize_build_chat,
             collect_resources=collect_resources,
         )
         response = runtime.generate_chat_for_app(
@@ -179,6 +187,7 @@ class TestAgentPreviewRotation:
             session_factory=sqlite_session_factory,
             preview_enabled=lambda: True,
             generate=generate,
+            finalize_build_chat=_unexpected_finalize_build_chat,
             collect_resources=collect_resources,
         )
         with pytest.raises(RuntimeError, match="commit failed"):
@@ -196,3 +205,55 @@ class TestAgentPreviewRotation:
         assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.ACTIVE
         assert set(session.scalars(select(Conversation.id))) == {"old-conversation"}
         assert collection_calls == []
+
+
+def test_finalize_build_chat_notifies_resolved_conversation_before_engine_failure(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Commit the Build conversation and invoke on_conversation_resolved even when finalization raises."""
+    app = make_test_agent_app(mode=AppMode.AGENT)
+    agent = make_test_agent(source=AgentSource.AGENT_APP, app_id=app.id)
+    account = make_test_agent_account()
+    tenant = Tenant(name="Workspace")
+    tenant.id = agent.tenant_id
+    membership = TenantAccountJoin(
+        tenant_id=tenant.id,
+        account_id=account.id,
+        role=TenantAccountRole.OWNER,
+        current=True,
+    )
+    sqlite_session.add_all([tenant, app, agent, account, membership])
+    sqlite_session.commit()
+
+    resolved_ids: list[str] = []
+
+    def failing_finalize(**kwargs: object) -> None:
+        assert resolved_ids == [kwargs["conversation_id"]]
+        raise RuntimeError("backend failed")
+
+    runtime = AgentConsoleRuntime(
+        session_factory=sqlite_session_factory,
+        preview_enabled=lambda: True,
+        generate=lambda **_kwargs: pytest.fail("Finalization must not invoke chat generation"),
+        finalize_build_chat=failing_finalize,
+        collect_resources=lambda **_kwargs: pytest.fail("Finalization must not collect bindings"),
+    )
+    context = RequestContext(
+        request_id="req-1",
+        trace_id=None,
+        account_id=account.id,
+        active_workspace_id=agent.tenant_id,
+    )
+
+    with pytest.raises(RuntimeError, match="backend failed"):
+        runtime.finalize_build_chat(
+            context,
+            agent.id,
+            external_trace_id="trace-1",
+            on_conversation_resolved=resolved_ids.append,
+        )
+
+    assert len(resolved_ids) == 1
+    with sqlite_session_factory() as persisted:
+        mapping = persisted.scalars(select(AgentDebugConversation)).one()
+        assert mapping.conversation_id == resolved_ids[0]

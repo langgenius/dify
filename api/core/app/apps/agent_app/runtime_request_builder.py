@@ -98,6 +98,16 @@ type _ReferenceFileTransferMethod = Literal["local_file", "tool_file", "datasour
 
 @dataclass(frozen=True, slots=True)
 class AgentAppRuntimeBuildContext:
+    """Validated runtime inputs and their tracing and delegation contracts.
+
+    With collect_message_trace=True (the default) and prepare_child_delegation=None,
+    idempotency_key must be the persisted Message.id: tracing_hooks.prepare_agent_app
+    uses it as the trace source with source_kind="message". Ephemeral turns using a
+    fresh per-run UUID must set collect_message_trace=False (no Message source record
+    exists) and allow_delegation=False (no durable Parent Call scope should be
+    registered or exposed).
+    """
+
     dify_context: DifyRunContext
     agent_id: str
     agent_config_snapshot_id: str
@@ -113,6 +123,8 @@ class AgentAppRuntimeBuildContext:
     agent_config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot"
     session_snapshot: SessionSnapshot | None = None
     inputs: Mapping[str, Any] = field(default_factory=dict)
+    collect_message_trace: bool = True
+    allow_delegation: bool = True
     prepare_child_delegation: Callable[[TemporaryCallConfiguration | None], AgentCallLaunch | None] | None = field(
         default=None, repr=False
     )
@@ -216,14 +228,18 @@ class AgentAppRuntimeRequestBuilder:
         self._token_decryptor = token_decryptor
 
     def build(self, context: AgentAppRuntimeBuildContext) -> AgentAppRuntimeRequest:
-        """Prepare one admitted turn's native input and detached display labels.
+        """Build the turn's native run request and detached tool labels for the API recorder.
 
-        Tool/provider resolution keeps its existing validation and error paths.
-        Local images stay visible to vision models. When native delegation is
-        configured, the Parent also gets the file reference for explicit selection.
-        The child still receives only the materials authorized for its own Call.
-        Successful results freeze labels by exposed name for the API recorder;
-        those labels never enter SDK configuration or request metadata.
+        Requires an Agent Soul with an available model. Tool/provider resolution
+        keeps its existing validation and error paths. Local images stay visible to
+        vision models. When native delegation is enabled and configured, the Parent
+        also gets the file reference for explicit selection; the child still receives
+        only the materials authorized for its own Call. Successful results freeze
+        labels by exposed name for the API recorder; those labels never enter SDK
+        configuration or request metadata. The default collect_message_trace=True
+        prepares a message trace for persisted parent turns, child turns use
+        child_tracing, and ephemeral finalization sets collect_message_trace=False
+        and allow_delegation=False.
         """
         agent_soul = context.agent_soul
         if agent_soul.model is None:
@@ -296,8 +312,13 @@ class AgentAppRuntimeRequestBuilder:
             prompt_message_content_builder=self._prompt_message_content_builder,
             include_image_references=(
                 knowledge_fs_config is not None
-                or agent_soul.allow_temporary_agents
-                or any(candidate.kind == AgentCallCandidateKind.DIFY for candidate in agent_soul.call_agents)
+                or (
+                    context.allow_delegation
+                    and (
+                        agent_soul.allow_temporary_agents
+                        or any(candidate.kind == AgentCallCandidateKind.DIFY for candidate in agent_soul.call_agents)
+                    )
+                )
             ),
         )
 
@@ -316,42 +337,49 @@ class AgentAppRuntimeRequestBuilder:
             supported_modalities=model_profile.supported_modalities,
         )
         knowledge = build_knowledge_layer_config(agent_soul)
-        temporary_configuration = capture_temporary_configuration(
-            configuration_id=context.agent_config_snapshot_id,
-            configuration_kind=context.agent_config_version_kind,
-            soul=agent_soul,
-            model=model_config,
-            invoke_from=context.dify_context.invoke_from,
-            agent_mode="agent_app",
-            connection_context=context.dify_context.connection_context,
-            tools=tool_layers.inherited_tool_grants,
-            knowledge=knowledge,
-            knowledge_fs=knowledge_fs_config,
-            shell=shell_config,
-            config=config_layer_config,
-            runtime_skills=runtime_config_skills,
+        temporary_configuration = (
+            capture_temporary_configuration(
+                configuration_id=context.agent_config_snapshot_id,
+                configuration_kind=context.agent_config_version_kind,
+                soul=agent_soul,
+                model=model_config,
+                invoke_from=context.dify_context.invoke_from,
+                agent_mode="agent_app",
+                connection_context=context.dify_context.connection_context,
+                tools=tool_layers.inherited_tool_grants,
+                knowledge=knowledge,
+                knowledge_fs=knowledge_fs_config,
+                shell=shell_config,
+                config=config_layer_config,
+                runtime_skills=runtime_config_skills,
+            )
+            if context.allow_delegation
+            else None
         )
         delegation = None
-        if context.prepare_child_delegation is not None:
-            delegation = context.prepare_child_delegation(temporary_configuration)
-        elif self._call_launch is not None:
-            delegation = self._call_launch.agent_app(
-                context,
-                temporary_configuration=temporary_configuration,
-                granted_upload_ids=frozenset(
-                    record_id
-                    for file in context.files
-                    if file.transfer_method == FileTransferMethod.LOCAL_FILE
-                    and (record_id := resolve_file_record_id(file.reference)) is not None
-                ),
-            )
+        if context.allow_delegation:
+            if context.prepare_child_delegation is not None:
+                delegation = context.prepare_child_delegation(temporary_configuration)
+            elif self._call_launch is not None:
+                delegation = self._call_launch.agent_app(
+                    context,
+                    temporary_configuration=temporary_configuration,
+                    granted_upload_ids=frozenset(
+                        record_id
+                        for file in context.files
+                        if file.transfer_method == FileTransferMethod.LOCAL_FILE
+                        and (record_id := resolve_file_record_id(file.reference)) is not None
+                    ),
+                )
         if delegation is not None:
             soul_prompt_resolver = delegation.mention_resolver(soul_prompt_resolver)
         if context.prepare_child_delegation is not None:
             tracing = context.child_tracing
-        else:
+        elif context.collect_message_trace:
             tracing_hooks = application_tracing_hooks()
             tracing = tracing_hooks.prepare_agent_app(context) if tracing_hooks is not None else None
+        else:
+            tracing = None
         if delegation is not None:
             delegation.bind_tracing(tracing)
         request = self._request_builder.build_for_agent_app(

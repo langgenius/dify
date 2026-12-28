@@ -1,8 +1,10 @@
 """Allocate an Agent participant and stage its ledger through the workspace store."""
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from dify_agent.client import DifyAgentClientError
 from dify_agent.protocol import CreateExecutionBindingRequest, CreateExecutionBindingResponse
 
 from core.agent.workspace import AgentWorkspaceError, WorkspaceOwnerScope
@@ -13,6 +15,8 @@ from services.agent.workspace_binding_store import (
     WorkspaceBindingStore,
     WorkspaceBindingTarget,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,9 +94,14 @@ class AgentWorkspaceService:
     ) -> CreatedWorkspaceBinding:
         """Allocate a participant in the transaction that will write its owner pointer.
 
-        A missing Home Snapshot or a backend failure leaves the ledger unstaged.
-        The owner commits the staged rows and its pointer together. A commit
-        failure after successful backend allocation can still leave an orphan.
+        A missing or unavailable Home Snapshot or a backend failure leaves the
+        ledger unstaged. A ``DifyAgentClientError`` from ``allocate`` is logged
+        with server diagnostics and raised as ``AgentWorkspaceError`` with the
+        public message ``Agent workspace allocation failed.``.
+
+        The owner commits the staged rows and its pointer together. After
+        backend allocation succeeds, a later flush or commit failure can still
+        leave an orphan for future reconciliation.
         """
         plan = AgentWorkspaceService.prepare_binding(
             store=store,
@@ -102,7 +111,14 @@ class AgentWorkspaceService:
             agent_config_version_id=agent_config_version_id,
             agent_config_version_kind=agent_config_version_kind,
         )
-        return plan.stage(store, allocate(plan.request()))
+        try:
+            allocation = allocate(plan.request())
+        except DifyAgentClientError as exc:
+            logger.warning(
+                "Agent workspace allocation failed: tenant_id=%s agent_id=%s", scope.tenant_id, agent_id, exc_info=True
+            )
+            raise AgentWorkspaceError("Agent workspace allocation failed.") from exc
+        return plan.stage(store, allocation)
 
     @staticmethod
     def prepare_binding(
