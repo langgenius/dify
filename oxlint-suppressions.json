@@ -514,6 +514,11 @@
       "count": 1
     }
   },
+  "web/app/components/base/amplitude/registration-session-state.ts": {
+    "no-restricted-properties": {
+      "count": 1
+    }
+  },
   "web/app/components/base/analytics-consent/__tests__/cookieyes-consent-bridge.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -4333,6 +4338,11 @@
       "count": 2
     }
   },
+  "web/app/routes/auth/signin/utils/post-login-redirect.ts": {
+    "no-restricted-globals": {
+      "count": 4
+    }
+  },
   "web/app/routes/auth/signup/check-code/check-code.route.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -4651,6 +4661,11 @@
       "count": 1
     }
   },
+  "web/features/log-export/submission-storage.ts": {
+    "no-restricted-properties": {
+      "count": 2
+    }
+  },
   "web/features/network-access/policy-editor/index.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -4692,6 +4707,11 @@
   "web/features/new-rag/documents/detail/metadata/card.tsx": {
     "dify/no-mutation-policy-bypass": {
       "count": 1
+    }
+  },
+  "web/features/new-rag/documents/detail/state/workflow.ts": {
+    "no-restricted-properties": {
+      "count": 4
     }
   },
   "web/features/new-rag/documents/results/surface.tsx": {
@@ -4750,6 +4770,9 @@
     }
   },
   "web/features/new-rag/sources/create/page.tsx": {
+    "no-restricted-properties": {
+      "count": 2
+    },
     "react/jsx-no-useless-fragment": {
       "count": 1
     }
@@ -4905,6 +4928,11 @@
   "web/utils/completion-params.ts": {
     "typescript/no-explicit-any": {
       "count": 1
+    }
+  },
+  "web/utils/create-app-tracking.ts": {
+    "no-restricted-properties": {
+      "count": 3
     }
   },
   "web/utils/error-parser.ts": {

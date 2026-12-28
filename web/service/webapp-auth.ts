@@ -33,9 +33,11 @@ function clearAuthenticatedWebAppPassports() {
     if (key.startsWith(passportPrefix) || key.startsWith(WEB_APP_LOGIN_MODE_PREFIX))
       storage.removeItem(key)
   }
+  // oxlint-disable-next-line no-restricted-globals -- The recovery guard is written per address and enumerated by prefix.
   const recoveryKeys = Object.keys(sessionStorage).filter((key) =>
     key.startsWith(WEB_APP_AUTHORIZATION_RECOVERY_KEY_PREFIX),
   )
+  // oxlint-disable-next-line no-restricted-globals -- The recovery guard is written per address and enumerated by prefix.
   for (const key of recoveryKeys) sessionStorage.removeItem(key)
 }
 
@@ -173,13 +175,16 @@ export function getAuthenticatedWebAppPassport(address: WebAppAddress | null) {
 
 export function beginWebAppAuthorizationRecovery(address: WebAppAddress) {
   const key = getWebAppAuthorizationRecoveryKey(address)
+  // oxlint-disable-next-line no-restricted-globals -- The recovery guard is written per address and enumerated by prefix.
   if (sessionStorage.getItem(key)) return false
 
+  // oxlint-disable-next-line no-restricted-globals -- The recovery guard is written per address and enumerated by prefix.
   sessionStorage.setItem(key, 'pending')
   return true
 }
 
 export function completeWebAppAuthorizationRecovery(address: WebAppAddress) {
+  // oxlint-disable-next-line no-restricted-globals -- The recovery guard is written per address and enumerated by prefix.
   sessionStorage.removeItem(getWebAppAuthorizationRecoveryKey(address))
 }
 
