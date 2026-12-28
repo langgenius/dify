@@ -973,10 +973,9 @@ export const useChecklistBeforePublish = ({
       select: (response) => response.data,
     }),
   )
-  const { buildInTools, customTools, workflowTools } = useToolCollections({
-    ...publishQueryNeeds.tools,
-    mcp: false,
-  })
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(
+    publishQueryNeeds.tools,
+  )
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const shouldCheckStartNode = resourceKind === 'app'
 
@@ -1230,6 +1229,21 @@ export const useChecklistBeforePublish = ({
       }
     }
 
+    const fetchLatestMcpTools = async () => {
+      if (!filteredNeeds.tools.mcp) return mcpTools ?? []
+      try {
+        const response = await queryClient.query(
+          consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+            staleTime: 'static',
+          }),
+        )
+        return selectToolsWithProvider(response)
+      } catch (error) {
+        reportRequestError(error)
+        return null
+      }
+    }
+
     const fetchLatestStrategyProviders = async () => {
       if (!filteredNeeds.hasLegacyAgent) return strategyProviders
       try {
@@ -1254,6 +1268,7 @@ export const useChecklistBeforePublish = ({
       resolvedBuiltInTools,
       resolvedCustomTools,
       resolvedWorkflowTools,
+      resolvedMcpTools,
       resolvedStrategyProviders,
     ] = await Promise.all([
       fetchKnowledgeBaseProviderModelMap(),
@@ -1265,6 +1280,7 @@ export const useChecklistBeforePublish = ({
       fetchLatestBuiltInTools(),
       fetchLatestCustomTools(),
       fetchLatestWorkflowTools(),
+      fetchLatestMcpTools(),
       fetchLatestStrategyProviders(),
     ])
 
@@ -1276,6 +1292,7 @@ export const useChecklistBeforePublish = ({
       resolvedBuiltInTools === null ||
       resolvedCustomTools === null ||
       resolvedWorkflowTools === null ||
+      resolvedMcpTools === null ||
       resolvedStrategyProviders === null
     )
       return false
@@ -1283,7 +1300,15 @@ export const useChecklistBeforePublish = ({
     const installedPluginIds = new Set(
       resolvedModelProviders.map((p) => extractPluginId(p.provider)),
     )
-    const map = getNodesAvailableVarList(nodes)
+    const map = getNodesAvailableVarList(nodes, {
+      filterVar: () => true,
+      allPluginInfoList: {
+        buildInTools: resolvedBuiltInTools,
+        customTools: resolvedCustomTools,
+        workflowTools: resolvedWorkflowTools,
+        mcpTools: resolvedMcpTools,
+      },
+    })
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
       if (node && isExternalAgentWorkflowPreviewData(node.data)) {
@@ -1528,6 +1553,7 @@ export const useChecklistBeforePublish = ({
     buildInTools,
     customTools,
     workflowTools,
+    mcpTools,
     language,
     getCheckData,
     queryClient,

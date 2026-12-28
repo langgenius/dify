@@ -1,5 +1,11 @@
 import type { Type } from '../nodes/llm/types'
-import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
+import type {
+  Node,
+  NodeOutPutVar,
+  ValueSelector,
+  Var,
+  WorkflowPluginCatalogs,
+} from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
@@ -33,6 +39,7 @@ export const useWorkflowVariables = () => {
     filterVar,
     hideEnv,
     hideChatVar,
+    allPluginInfoList,
   }: {
     parentNode?: Node | null
     beforeNodes: Node[]
@@ -40,6 +47,7 @@ export const useWorkflowVariables = () => {
     filterVar: (payload: Var, selector: ValueSelector) => boolean
     hideEnv?: boolean
     hideChatVar?: boolean
+    allPluginInfoList?: Partial<WorkflowPluginCatalogs>
   }): NodeOutPutVar[] => {
     return toNodeAvailableVars({
       parentNode,
@@ -51,11 +59,11 @@ export const useWorkflowVariables = () => {
       ragVariables: ragPipelineVariables,
       filterVar,
       allPluginInfoList: {
-        buildInTools: buildInTools || [],
-        customTools: customTools || [],
-        workflowTools: workflowTools || [],
-        mcpTools: mcpTools || [],
-        dataSourceList: dataSourceList || [],
+        buildInTools: allPluginInfoList?.buildInTools ?? buildInTools ?? [],
+        customTools: allPluginInfoList?.customTools ?? customTools ?? [],
+        workflowTools: allPluginInfoList?.workflowTools ?? workflowTools ?? [],
+        mcpTools: allPluginInfoList?.mcpTools ?? mcpTools ?? [],
+        dataSourceList: allPluginInfoList?.dataSourceList ?? dataSourceList ?? [],
       },
       schemaTypeDefinitions,
     })

@@ -1,4 +1,11 @@
-import type { Edge, Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
+import type {
+  Edge,
+  Node,
+  NodeOutPutVar,
+  ValueSelector,
+  Var,
+  WorkflowPluginCatalogs,
+} from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -21,6 +28,7 @@ type Params = {
   hideChatVar?: boolean
   filterVar: (payload: Var, selector: ValueSelector) => boolean
   passedInAvailableNodes?: Node[]
+  allPluginInfoList?: Partial<WorkflowPluginCatalogs>
 }
 
 const getNodeInfo = (nodeId: string, nodes: Node[]) => {
@@ -117,7 +125,14 @@ export const useGetNodesAvailableVarList = () => {
   const getNodesAvailableVarList = useCallback(
     (
       nodes: Node[],
-      { onlyLeafNodeVar, filterVar, hideEnv, hideChatVar, passedInAvailableNodes }: Params = {
+      {
+        onlyLeafNodeVar,
+        filterVar,
+        hideEnv,
+        hideChatVar,
+        passedInAvailableNodes,
+        allPluginInfoList,
+      }: Params = {
         onlyLeafNodeVar: false,
         filterVar: () => true,
       },
@@ -153,6 +168,7 @@ export const useGetNodesAvailableVarList = () => {
               filterVar,
               hideEnv,
               hideChatVar,
+              allPluginInfoList,
             }),
           ],
           isSnippetFlow,
