@@ -1,5 +1,4 @@
-from collections.abc import Callable, Generator
-from types import SimpleNamespace
+from collections.abc import Callable
 from unittest.mock import ANY, patch
 from uuid import UUID
 
@@ -141,11 +140,9 @@ def _free_provider(
 
 
 @pytest.fixture
-def quota_engine(sqlite_engine: Engine) -> Generator[Engine]:
-    """Let quota deductions open their own transactions on the test database."""
-    engine = sqlite_engine
-    with patch("core.app.llm.quota.db", SimpleNamespace(engine=engine)):
-        yield engine
+def quota_engine(sqlite_engine: Engine) -> Engine:
+    """Expose the test database engine that quota deductions open their own transactions on."""
+    return sqlite_engine
 
 
 def _provider_manager(configuration: ProviderConfiguration | None) -> ProviderManager:

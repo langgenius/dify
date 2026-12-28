@@ -1002,10 +1002,39 @@ it('hides the mobile variable form after entering an existing conversation', () 
 })
 
 it('shows the configured app image for historical answers', () => {
+  // boundary: happy-dom does not load images, and the avatar shows one only after it loads.
+  vi.stubGlobal(
+    'Image',
+    class {
+      complete = true
+      naturalWidth = 1
+    },
+  )
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
   const appData = createAppData()
   appData.site.use_icon_as_answer_icon = true
   renderChat({ appData, appPrevChatTree: [question('q1', 'Question', 'a1', 'Answer')] })
-  expect(screen.getByAltText('answer icon')).toHaveAttribute('src', appData.site.icon_url)
+  expect(document.querySelector(`img[src="${appData.site.icon_url}"]`)).toBeInTheDocument()
+})
+
+it.each([
+  { icon: 'face:f000', fallbacks: 0 },
+  { icon: 'face:unknown', fallbacks: 1 },
+])('draws $icon as the answer avatar without printing its token', ({ icon, fallbacks }) => {
+  const appData = createAppData()
+  Object.assign(appData.site, {
+    use_icon_as_answer_icon: true,
+    icon_type: 'emoji',
+    icon,
+    icon_background: '#41C4AF',
+    icon_url: null,
+  })
+  renderChat({ appData, appPrevChatTree: [question('q1', 'Question', 'a1', 'Answer')] })
+  expect(screen.getByText('Answer')).toBeInTheDocument()
+  expect(screen.queryByText(icon)).not.toBeInTheDocument()
+  expect(screen.queryAllByText('🤖')).toHaveLength(fallbacks)
 })
 
 it.each([

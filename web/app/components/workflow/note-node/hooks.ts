@@ -2,12 +2,11 @@ import type { EditorState } from 'lexical'
 import type { NoteTheme } from './types'
 import { useNodeDataUpdate } from '../hooks/use-node-data-update'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../hooks/use-workflow-history'
-import { useSetWorkflowNoteShowAuthor } from '../persistence/local-storage-options'
+import { noteShowAuthorStorage } from '../persistence/local-storage-options'
 
 export const useNote = (id: string) => {
   const { handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
   const { saveStateToHistory } = useWorkflowHistory()
-  const setShowAuthorStorage = useSetWorkflowNoteShowAuthor()
 
   const handleThemeChange = (theme: NoteTheme) => {
     handleNodeDataUpdateWithSyncDraft({ id, data: { theme } })
@@ -21,7 +20,7 @@ export const useNote = (id: string) => {
   }
 
   const handleShowAuthorChange = (showAuthor: boolean) => {
-    setShowAuthorStorage(String(showAuthor))
+    noteShowAuthorStorage.set(showAuthor)
     handleNodeDataUpdateWithSyncDraft({ id, data: { showAuthor } })
     saveStateToHistory(WorkflowHistoryEvent.NoteChange, { nodeId: id })
   }

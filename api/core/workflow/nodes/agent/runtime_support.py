@@ -7,10 +7,10 @@ from typing import Any, cast
 from packaging.version import Version
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from core.agent.entities import AgentToolEntity
 from core.agent.plugin_entities import AgentStrategyParameter
+from core.db.session_factory import session_factory
 from core.entities.provider_configuration import configuration_for_model
 from core.memory.token_buffer_memory import TokenBufferMemory, UserFileHistory
 from core.model_manager import ModelInstance
@@ -24,7 +24,6 @@ from core.workflow.system_variables import (
     get_system_value,
     system_variable_selector,
 )
-from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.runtime import VariablePool
 from graphon.variables.template_resolution import VARIABLE_PATTERN, convert_template
@@ -353,7 +352,7 @@ class AgentRuntimeSupport:
         if conversation_id is None:
             return None
 
-        with Session(db.engine, expire_on_commit=False) as session:
+        with session_factory.create_session() as session:
             stmt = select(Conversation).where(Conversation.app_id == app_id, Conversation.id == conversation_id)
             conversation = session.scalar(stmt)
             if not conversation:

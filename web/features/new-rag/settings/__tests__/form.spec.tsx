@@ -35,6 +35,8 @@ import { createRouterTestRenderer, createTestNavigation } from '@/test/navigatio
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { KnowledgeSettingsPage } from '../page'
 
+vi.mock('@tanstack/react-virtual')
+
 const waitFor: typeof rtlWaitFor = (callback, options) =>
   rtlWaitFor(callback, { interval: 1, ...options })
 

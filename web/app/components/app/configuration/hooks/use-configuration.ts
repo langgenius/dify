@@ -45,10 +45,13 @@ import useAdvancedPromptConfig from './use-advanced-prompt-config'
 
 export const useConfiguration = (): ConfigurationViewModel => {
   const { t } = useTranslation(['appDebug', 'common', 'modelProvider'])
-  const [_settingsDestination, setSettingsDestination] = useQueryState(
+  const [settingsDestination, setSettingsDestination] = useQueryState(
     settingsQueryParamName,
     settingsQueryParser,
   )
+  const openAccountSettings = () => {
+    if (settingsDestination !== 'provider') void setSettingsDestination('provider')
+  }
   const {
     appACLCapabilities,
     appId,
@@ -458,14 +461,14 @@ export const useConfiguration = (): ConfigurationViewModel => {
     onCloseSelectDataSet: hideSelectDataSet,
     onCompletionParamsChange: setCompletionParams,
     onConfirmUseGPT4: () => {
-      setSettingsDestination('provider')
+      openAccountSettings()
       setShowUseGPT4Confirm(false)
     },
     onEnableMultipleModelDebug: enableMultipleModelDebug,
     onFeaturesChange: handleFeaturesChange,
     onModelChange: setModel,
     onMultipleModelConfigsChange: handleMultipleModelConfigsChange,
-    onOpenAccountSettings: () => setSettingsDestination('provider'),
+    onOpenAccountSettings: openAccountSettings,
     onSaveHistory: (data) => {
       setConversationHistoriesRole(data)
       hideHistoryModal()

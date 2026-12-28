@@ -63,6 +63,8 @@ type SettingsDialogProps = {
   appInfo?: SettingsAppInfo
   disabled?: boolean
   triggerLabel?: string
+  /** Offers Agent Faces for the site icon, when the web app belongs to a native Agent. */
+  enableAgentFaces?: boolean
   onSave: (params: AppSiteUpdatePayload) => Promise<boolean>
 }
 
@@ -199,9 +201,10 @@ function SettingsForm({
   canDeploy = false,
   appInfo,
   disabled,
+  enableAgentFaces,
   pending,
   onSubmit,
-}: Pick<SettingsDialogProps, 'isChat' | 'canDeploy' | 'disabled'> & {
+}: Pick<SettingsDialogProps, 'isChat' | 'canDeploy' | 'disabled' | 'enableAgentFaces'> & {
   appInfo: SettingsAppInfo
   pending: boolean
   onSubmit: (params: AppSiteUpdatePayload) => Promise<void>
@@ -341,7 +344,7 @@ function SettingsForm({
               aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
               className="self-center"
             />
-            <IconPickerContent />
+            <IconPickerContent enableAgentFaces={enableAgentFaces} />
           </IconPicker>
         </div>
 
@@ -618,6 +621,7 @@ export function SettingsDialog({
   canDeploy,
   disabled,
   triggerLabel,
+  enableAgentFaces,
   onSave,
 }: SettingsDialogProps) {
   const { t } = useTranslation(['appOverview', 'common', 'navigation'])
@@ -674,6 +678,7 @@ export function SettingsDialog({
           isChat={isChat}
           canDeploy={canDeploy}
           disabled={disabled}
+          enableAgentFaces={enableAgentFaces}
           pending={pending}
           onSubmit={handleSave}
         />

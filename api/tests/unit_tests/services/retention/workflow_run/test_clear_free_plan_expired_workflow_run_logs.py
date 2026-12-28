@@ -4,10 +4,11 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from enums import DeploymentEdition
 from repositories.api_workflow_run_repository import WorkflowRunCleanupRef
+from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services.billing_client.billing import SubscriptionPlanItem
 from services.retention.workflow_run import clear_free_plan_expired_workflow_run_logs as cleanup_module
 from services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs import WorkflowRunCleanup
@@ -305,6 +306,17 @@ def create_cleanup(
         lambda self: whitelist or set(),
     )
     return WorkflowRunCleanup(workflow_run_repo=repo, **kwargs)
+
+
+class TestDefaultWorkflowRunRepository:
+    def test_uses_shared_session_factory(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        cleanup = WorkflowRunCleanup(days=30, batch_size=10)
+
+        assert isinstance(cleanup.workflow_run_repo, DifyAPISQLAlchemyWorkflowRunRepository)
+        assert cleanup.workflow_run_repo._session_maker is sqlite_session_factory
 
 
 class TestClearFreePlanExpiredWorkflowRunLogsCasesServices:
