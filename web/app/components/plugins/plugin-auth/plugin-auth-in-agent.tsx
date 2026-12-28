@@ -1,11 +1,10 @@
 import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
-import type { ComponentPropsWithRef } from 'react'
+import type { ComponentProps } from 'react'
 import type { Credential, PluginPayload } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { RiArrowDownSLine } from '@remixicon/react'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Authorize from './authorize'
 import Authorized from './authorized'
@@ -13,11 +12,13 @@ import { usePluginAuth } from './hooks/use-plugin-auth'
 
 type PluginAuthInAgentProps = {
   pluginPayload: PluginPayload
+  authorizationLabel?: string
   credentialId?: string
   onAuthorizationItemClick?: (id: string) => void
 }
 const PluginAuthInAgent = ({
   pluginPayload,
+  authorizationLabel,
   credentialId,
   onAuthorizationItemClick,
 }: PluginAuthInAgentProps) => {
@@ -42,55 +43,50 @@ const PluginAuthInAgent = ({
     },
   ]
 
-  const handleAuthorizationItemClick = useCallback(
-    (id: string) => {
-      onAuthorizationItemClick?.(id)
-      setIsOpen(false)
-    },
-    [onAuthorizationItemClick, setIsOpen],
-  )
+  const handleAuthorizationItemClick = (id: string) => {
+    onAuthorizationItemClick?.(id)
+    setIsOpen(false)
+  }
 
-  const renderTrigger = useCallback(
-    (isOpen: boolean, triggerProps: ComponentPropsWithRef<'button'>) => {
-      let label = ''
-      let removed = false
-      let unavailable = false
-      let color: StatusDotStatus = 'success'
-      if (!credentialId) {
-        label = t(($) => $['auth.workspaceDefault'], { ns: 'plugin' })
-      } else {
-        const credential = credentials.find((c) => c.id === credentialId)
-        label = credential ? credential.name : t(($) => $['auth.authRemoved'], { ns: 'plugin' })
-        removed = !credential
-        unavailable = !!credential?.not_allowed_to_use && !credential?.from_enterprise
-        if (removed) color = 'error'
-        else if (unavailable) color = 'disabled'
-      }
-      return (
-        <Button
-          {...triggerProps}
-          className={cn(
-            triggerProps.className,
-            'w-full',
-            isOpen && 'bg-components-button-secondary-bg-hover',
-            removed && 'text-text-destructive',
-          )}
-        >
-          <StatusDot status={color} />
-          {label}
-          {unavailable && t(($) => $['auth.unavailable'], { ns: 'plugin' })}
-          <RiArrowDownSLine className="size-4" />
-        </Button>
-      )
-    },
-    [credentialId, credentials, t],
-  )
+  const renderTrigger = (isOpen: boolean, triggerProps: ComponentProps<'button'>) => {
+    let label = ''
+    let removed = false
+    let unavailable = false
+    let color: StatusDotStatus = 'success'
+    if (!credentialId) {
+      label = t(($) => $['auth.workspaceDefault'], { ns: 'plugin' })
+    } else {
+      const credential = credentials.find((c) => c.id === credentialId)
+      label = credential ? credential.name : t(($) => $['auth.authRemoved'], { ns: 'plugin' })
+      removed = !credential
+      unavailable = !!credential?.not_allowed_to_use && !credential?.from_enterprise
+      if (removed) color = 'error'
+      else if (unavailable) color = 'disabled'
+    }
+    return (
+      <Button
+        {...triggerProps}
+        className={cn(
+          triggerProps.className,
+          'w-full',
+          isOpen && 'bg-components-button-secondary-bg-hover',
+          removed && 'text-text-destructive',
+        )}
+      >
+        <StatusDot status={color} />
+        {label}
+        {unavailable && t(($) => $['auth.unavailable'], { ns: 'plugin' })}
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
+      </Button>
+    )
+  }
 
   return (
     <>
       {!isAuthorized && (
         <Authorize
           pluginPayload={pluginPayload}
+          buttonText={authorizationLabel}
           canOAuth={canOAuth}
           canApiKey={canApiKey}
           onUpdate={invalidPluginCredentialInfo}
@@ -119,4 +115,4 @@ const PluginAuthInAgent = ({
   )
 }
 
-export default memo(PluginAuthInAgent)
+export default PluginAuthInAgent

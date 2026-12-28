@@ -1,11 +1,16 @@
 """Read-only app previews, independent of trial execution and account quotas."""
 
-from collections.abc import Callable, Mapping, Sequence
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from services.app_definition_query_service import AppDefinitionUnavailableError, AppSiteConfiguration
+
+if TYPE_CHECKING:
+    from services.agent.app_composer_store import AgentComposerState
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +38,9 @@ class AppPreviewDataset:
 
 
 class AppPreviewQuery(Protocol):
-    def get_agent_composer(self, *, app: AppPreviewRef) -> Mapping[str, object] | None: ...
+    def get_agent_composer(self, *, app: AppPreviewRef) -> AgentComposerState | None:
+        """Read the admitted App's detached published state, or None if unavailable."""
+        ...
 
     def get_app(self, *, app_id: str) -> AppPreviewRef | None: ...
 
@@ -55,15 +62,27 @@ class AppPreviewOwnerUnavailableError(LookupError):
 
 
 class AppPreviewQueryService:
-    def get_agent_composer(self, *, app: AppPreviewRef) -> Mapping[str, object]:
-        preview = self._apps.get_agent_composer(app=app)
-        if preview is None:
-            raise AppDefinitionUnavailableError("Agent preview is unavailable")
-        return preview
+    def __init__(
+        self,
+        *,
+        apps: AppPreviewQuery,
+        is_previewable: Callable[[str], bool],
+        redact_agent_composer: Callable[[AgentComposerState], AgentComposerState],
+    ) -> None:
+        """Use the catalog, detached queries, and the Agent Composer preview redactor."""
+        self._apps = apps
+        self._is_previewable = is_previewable
+        self._redact_agent_composer = redact_agent_composer
 
-    def __init__(self, *, apps: AppPreviewQuery, is_previewable: Callable[[str], bool]) -> None:
-        self._apps: AppPreviewQuery = apps
-        self._is_previewable: Callable[[str], bool] = is_previewable
+    def get_agent_composer(self, *, app: AppPreviewRef) -> AgentComposerState:
+        """Redact detached state for an admitted App or report an unavailable preview."""
+        state = self._apps.get_agent_composer(app=app)
+        if state is None:
+            raise AppDefinitionUnavailableError("Agent preview is unavailable")
+        try:
+            return self._redact_agent_composer(state)
+        except ValueError as exc:
+            raise AppDefinitionUnavailableError("Agent preview is unavailable") from exc
 
     def get_access(self, *, app_id: str) -> AppPreviewRef:
         # Catalog membership can involve remote I/O. Resolve it before opening

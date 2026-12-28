@@ -4,15 +4,14 @@ import type { ConsoleStateFixture } from '@/test/console/state-fixture'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
-import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { ACCOUNT_SETTING_TAB } from '../constants'
 import AccountSetting from '../index'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const mockConfig = vi.hoisted(() => ({
   ENABLE_FEATURE_PREVIEW: true,
@@ -46,35 +45,10 @@ vi.mock('@/context/permission-state', async () => {
   const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
   return createPermissionStateModuleMock(() => mockConsoleState.current ?? {})
 })
-vi.mock('@/next/navigation', () => ({
-  useRouter: vi.fn(() => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    prefetch: vi.fn(),
-  })),
-  usePathname: vi.fn(() => '/'),
-  useParams: vi.fn(() => ({})),
-  useSearchParams: vi.fn(() => ({ get: vi.fn() })),
-}))
 
 vi.mock('@/features/contacts/im-platform/account-setting-page', () => ({
-  ContactsImPlatformAccountSettingPage: () => <div data-testid="contacts-im-platform-page" />,
-}))
-
-vi.mock('@/hooks/use-breakpoints', () => ({
-  MediaType: {
-    mobile: 'mobile',
-    tablet: 'tablet',
-    pc: 'pc',
-  },
-  default: vi.fn(),
-}))
-
-vi.mock('next-themes', () => ({
-  useTheme: vi.fn(() => ({
-    theme: 'system',
-    setTheme: vi.fn(),
-  })),
+  ContactsImPlatformAccountSettingPage: ({ canManage }: { canManage: boolean }) =>
+    canManage && <h2>Channel configuration</h2>,
 }))
 
 vi.mock('@/app/components/header/account-setting/model-provider-page', () => ({
@@ -94,22 +68,11 @@ vi.mock('@/app/components/header/account-setting/model-provider-page', () => ({
   ),
 }))
 
-vi.mock('@/service/use-datasource', () => ({
-  useGetDataSourceListAuth: vi.fn(() => ({ data: { result: [] } })),
-}))
-
-vi.mock('@/service/use-common', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/use-common')>()
-  return {
-    ...actual,
-    useMembers: vi.fn(() => ({ data: { accounts: [] }, refetch: vi.fn() })),
-  }
-})
-
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
   const query = withConsoleResponses(actual.consoleQuery, {
+    'workspaces.byWorkspaceId.members.pendingInvitations.get': async () => ({ invitations: [] }),
     'workspaces.current.members.get': async () => ({ accounts: [] }),
   })
   return {
@@ -161,14 +124,8 @@ vi.mock('@/app/components/header/account-setting/data-source-page-new', () => ({
   default: () => <div data-testid="data-source-page" />,
 }))
 
-vi.mock('@/app/components/header/account-setting/permissions-page', () => ({
-  __esModule: true,
-  default: () => <div data-testid="permissions-page" />,
-}))
-
-vi.mock('@/app/components/header/account-setting/access-rules-page', () => ({
-  __esModule: true,
-  default: () => <div data-testid="access-rules-page" />,
+vi.mock('@/app/components/header/account-setting/roles-and-permissions-page', () => ({
+  RolesAndPermissionsPage: () => <div data-testid="roles-and-permissions-page" />,
 }))
 
 const baseConsoleState: ConsoleStateFixture = {
@@ -192,6 +149,7 @@ const baseConsoleState: ConsoleStateFixture = {
   refreshCurrentWorkspace: vi.fn(),
   isLoadingCurrentWorkspace: false,
   workspacePermissionKeys: [
+    'channel.manage',
     'workspace.member.manage',
     'workspace.role.manage',
     'data_source.manage',
@@ -255,13 +213,13 @@ describe('AccountSetting', () => {
       </NuqsTestingAdapter>,
       {
         queryClient,
+        features: null,
         accountProfile: (mockConsoleState.current as ConsoleStateFixture).userProfile,
         systemFeatures: {
           deployment_edition: deploymentEdition,
           webapp_auth: { enabled: true },
           branding: { enabled: false },
           enable_marketplace: true,
-          enable_collaboration_mode: false,
           rbac_enabled: rbacEnabled,
         },
       },
@@ -275,25 +233,34 @@ describe('AccountSetting', () => {
     mockConfig.getFeatures.mockImplementation(() => new Promise(() => {}))
     canReplaceLogo = true
     mockConsoleState.current = baseConsoleState
-    vi.mocked(useBreakpoints).mockReturnValue(MediaType.pc)
   })
 
   describe('Rendering', () => {
-    it.each(['editor', 'normal', 'dataset_operator'])(
-      'hides Channels and rejects its deep link for the %s role',
-      (role) => {
+    it.each([true, false])(
+      'denies the Channels deep link to an owner without channel.manage when RBAC is %s',
+      (rbacEnabled) => {
         mockConsoleState.current = {
           ...baseConsoleState,
-          currentWorkspace: { ...baseConsoleState.currentWorkspace, role },
+          workspacePermissionKeys: ['contact.manage'],
+        }
+        renderAccountSetting({ initialTab: ACCOUNT_SETTING_TAB.IM_PLATFORM, rbacEnabled })
+        expect(screen.queryByRole('button', { name: 'contacts.imPlatform.title' })).toBeNull()
+        expect(screen.queryByRole('heading', { name: 'Channel configuration' })).toBeNull()
+      },
+    )
+
+    it.each([true, false])(
+      'opens Channels with channel.manage alone when RBAC is %s',
+      async (rbacEnabled) => {
+        mockConsoleState.current = {
+          ...baseConsoleState,
+          currentWorkspace: { ...baseConsoleState.currentWorkspace, role: 'normal' },
           isCurrentWorkspaceManager: false,
           isCurrentWorkspaceOwner: false,
-          isCurrentWorkspaceDatasetOperator: role === 'dataset_operator',
+          workspacePermissionKeys: ['channel.manage'],
         }
-        renderAccountSetting({ initialTab: ACCOUNT_SETTING_TAB.IM_PLATFORM })
-        expect(
-          screen.queryByRole('button', { name: 'contacts.imPlatform.title' }),
-        ).not.toBeInTheDocument()
-        expect(screen.queryByTestId('contacts-im-platform-page')).not.toBeInTheDocument()
+        renderAccountSetting({ initialTab: ACCOUNT_SETTING_TAB.IM_PLATFORM, rbacEnabled })
+        expect(await screen.findByRole('heading', { name: 'Channel configuration' })).toBeVisible()
       },
     )
 
@@ -313,7 +280,9 @@ describe('AccountSetting', () => {
       })
 
       expect(screen.getByRole('button', { name: 'contacts.imPlatform.title' })).toBeInTheDocument()
-      expect(await screen.findByTestId('contacts-im-platform-page')).toBeInTheDocument()
+      expect(
+        await screen.findByRole('heading', { name: 'Channel configuration' }),
+      ).toBeInTheDocument()
     })
 
     it('keeps workspace channels available for older successful features responses', () => {
@@ -331,12 +300,16 @@ describe('AccountSetting', () => {
       expect(
         screen.queryByRole('button', { name: 'contacts.imPlatform.title' }),
       ).not.toBeInTheDocument()
-      expect(screen.queryByTestId('contacts-im-platform-page')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('heading', { name: 'Channel configuration' }),
+      ).not.toBeInTheDocument()
     })
 
     it('closes workspace channels if the features request becomes unavailable', async () => {
       const { queryClient } = renderAccountSetting({ initialTab: ACCOUNT_SETTING_TAB.IM_PLATFORM })
-      expect(await screen.findByTestId('contacts-im-platform-page')).toBeInTheDocument()
+      expect(
+        await screen.findByRole('heading', { name: 'Channel configuration' }),
+      ).toBeInTheDocument()
 
       await act(async () => {
         mockConfig.getFeatures.mockRejectedValue(new Error('features unavailable'))
@@ -344,7 +317,9 @@ describe('AccountSetting', () => {
       })
 
       await waitFor(() =>
-        expect(screen.queryByTestId('contacts-im-platform-page')).not.toBeInTheDocument(),
+        expect(
+          screen.queryByRole('heading', { name: 'Channel configuration' }),
+        ).not.toBeInTheDocument(),
       )
       expect(
         screen.queryByRole('button', { name: 'contacts.imPlatform.title' }),
@@ -359,7 +334,9 @@ describe('AccountSetting', () => {
       expect(
         screen.queryByRole('button', { name: 'contacts.imPlatform.title' }),
       ).not.toBeInTheDocument()
-      expect(screen.queryByTestId('contacts-im-platform-page')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('heading', { name: 'Channel configuration' }),
+      ).not.toBeInTheDocument()
       expect(screen.getAllByText('navigation.settings.members').length).toBeGreaterThan(0)
     })
 
@@ -369,7 +346,9 @@ describe('AccountSetting', () => {
       renderAccountSetting({ initialTab: ACCOUNT_SETTING_TAB.IM_PLATFORM })
 
       expect(screen.getByRole('button', { name: 'contacts.imPlatform.title' })).toBeInTheDocument()
-      expect(await screen.findByTestId('contacts-im-platform-page')).toBeInTheDocument()
+      expect(
+        await screen.findByRole('heading', { name: 'Channel configuration' }),
+      ).toBeInTheDocument()
     })
 
     it('rejects centrally managed workspace channels deep links', () => {
@@ -379,7 +358,9 @@ describe('AccountSetting', () => {
         imCentrallyManaged: true,
       })
 
-      expect(screen.queryByTestId('contacts-im-platform-page')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('heading', { name: 'Channel configuration' }),
+      ).not.toBeInTheDocument()
       expect(screen.getAllByText('navigation.settings.members').length).toBeGreaterThan(0)
     })
   })
@@ -390,7 +371,9 @@ describe('AccountSetting', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'contacts.imPlatform.title' }))
 
-      expect(await screen.findByTestId('contacts-im-platform-page')).toBeInTheDocument()
+      expect(
+        await screen.findByRole('heading', { name: 'Channel configuration' }),
+      ).toBeInTheDocument()
     })
   })
 })
