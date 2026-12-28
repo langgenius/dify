@@ -1,5 +1,9 @@
 import { renderHook } from '@testing-library/react'
-import { HybridSearchModeEnum, IndexMethodEnum, RetrievalSearchMethodEnum } from '../../../types'
+import {
+  RerankingModeEnum as HybridSearchModeEnum,
+  IndexingType as IndexMethodEnum,
+} from '@/models/datasets'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 import { useRetrievalSetting } from '../hooks'
 
 describe('useRetrievalSetting', () => {

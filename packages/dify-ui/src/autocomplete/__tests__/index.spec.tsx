@@ -1,6 +1,9 @@
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { Field, FieldLabel } from '../../field'
 import {
   Autocomplete,
   AutocompleteClear,
@@ -8,7 +11,6 @@ import {
   AutocompleteInput,
   AutocompleteInputGroup,
   AutocompleteItem,
-  AutocompleteItemIndicator,
   AutocompleteItemText,
   AutocompleteList,
   AutocompletePopup,
@@ -16,19 +18,7 @@ import {
   AutocompletePositioner,
   AutocompleteStatus,
   AutocompleteTrigger,
-  useAutocompleteFilteredItems,
 } from '../index'
-
-function AutocompleteTypeExamples() {
-  const filteredItems = useAutocompleteFilteredItems<string>()
-
-  // @ts-expect-error internally filtered items are read-only
-  filteredItems.push('workflow')
-
-  return null
-}
-
-void AutocompleteTypeExamples
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
@@ -39,13 +29,20 @@ const renderAutocomplete = ({
   children,
   open = false,
   defaultValue = 'workflow',
+  readOnly = false,
 }: {
   children?: React.ReactNode
   open?: boolean
   defaultValue?: string
+  readOnly?: boolean
 } = {}) =>
   renderWithSafeViewport(
-    <Autocomplete open={open} defaultValue={defaultValue} items={['workflow', 'dataset']}>
+    <Autocomplete
+      open={open}
+      readOnly={readOnly}
+      defaultValue={defaultValue}
+      items={['workflow', 'dataset']}
+    >
       {children ?? (
         <React.Fragment>
           <AutocompleteInputGroup data-testid="input-group">
@@ -60,7 +57,6 @@ const renderAutocomplete = ({
                 <AutocompleteList role="listbox" aria-label="autocomplete list" data-testid="list">
                   <AutocompleteItem value="workflow">
                     <AutocompleteItemText>Workflow</AutocompleteItemText>
-                    <AutocompleteItemIndicator />
                   </AutocompleteItem>
                   <AutocompleteItem value="dataset">
                     <AutocompleteItemText>Dataset</AutocompleteItemText>
@@ -81,14 +77,14 @@ describe('Autocomplete wrappers', () => {
       const screen = await renderAutocomplete()
       const inputGroup = screen.getByTestId('input-group')
       const input = screen.getByTestId('input')
-      const restingBoxShadow = getComputedStyle(inputGroup.element()).boxShadow
+      const restingOutlineStyle = getComputedStyle(inputGroup.element()).outlineStyle
 
       await userEvent.keyboard('{Tab}')
 
       await expect.element(input).toHaveFocus()
       await expect
-        .poll(() => getComputedStyle(inputGroup.element()).boxShadow)
-        .not.toBe(restingBoxShadow)
+        .poll(() => getComputedStyle(inputGroup.element()).outlineStyle)
+        .not.toBe(restingOutlineStyle)
     })
 
     it('should disable autocomplete and expose placeholder and required state', async () => {
@@ -127,9 +123,63 @@ describe('Autocomplete wrappers', () => {
 
       await expect.element(screen.getByLabelText('Search suggestions')).not.toHaveAttribute('type')
     })
+
+    it.each([
+      { size: 'sm', fontOrder: -1, controlOrder: 0 },
+      { size: 'lg', fontOrder: 1, controlOrder: 1 },
+    ] as const)(
+      'should size the input and controls from a $size input group',
+      async ({ size, fontOrder, controlOrder }) => {
+        const screen = await render(
+          <React.Fragment>
+            <Autocomplete items={['workflow']} defaultValue="workflow">
+              <AutocompleteInputGroup>
+                <AutocompleteInput aria-label="Medium autocomplete" />
+                <AutocompleteClear aria-label="Clear medium autocomplete" />
+                <AutocompleteTrigger aria-label="Open medium autocomplete" />
+              </AutocompleteInputGroup>
+            </Autocomplete>
+            <Autocomplete items={['workflow']} defaultValue="workflow">
+              <AutocompleteInputGroup size={size} data-testid="sized-group">
+                <AutocompleteInput aria-label="Sized autocomplete" />
+                <AutocompleteClear aria-label="Clear sized autocomplete" />
+                <AutocompleteTrigger aria-label="Open sized autocomplete" />
+              </AutocompleteInputGroup>
+            </Autocomplete>
+          </React.Fragment>,
+        )
+        const group = screen.getByTestId('sized-group').element()
+        const fontSize = (name: string) =>
+          Number.parseFloat(
+            getComputedStyle(screen.getByRole('combobox', { name }).element()).fontSize,
+          )
+        const width = (name: string) =>
+          screen.getByRole('button', { name }).element().getBoundingClientRect().width
+
+        expect(group.getBoundingClientRect().height).toBe(
+          Number.parseFloat(getComputedStyle(group).minHeight),
+        )
+        expect(Math.sign(fontSize('Sized autocomplete') - fontSize('Medium autocomplete'))).toBe(
+          fontOrder,
+        )
+        expect(
+          Math.sign(width('Clear sized autocomplete') - width('Clear medium autocomplete')),
+        ).toBe(controlOrder)
+        expect(
+          Math.sign(width('Open sized autocomplete') - width('Open medium autocomplete')),
+        ).toBe(controlOrder)
+      },
+    )
   })
 
   describe('Controls', () => {
+    it('should keep the popup trigger and hide clear when read-only', async () => {
+      const screen = await renderAutocomplete({ readOnly: true })
+
+      await expect.element(screen.getByTestId('trigger')).toBeVisible()
+      await expect.element(screen.getByTestId('clear')).not.toBeVisible()
+    })
+
     it('should provide fallback aria labels and decorative icons when labels are omitted', async () => {
       const screen = await renderAutocomplete()
 
@@ -139,6 +189,29 @@ describe('Autocomplete wrappers', () => {
       await expect
         .element(screen.getByRole('button', { name: 'Open autocomplete suggestions' }))
         .toHaveAttribute('type', 'button')
+    })
+
+    it('should omit type when clear and trigger render as non-native buttons', async () => {
+      const screen = await renderAutocomplete({
+        children: (
+          <AutocompleteInputGroup>
+            <AutocompleteInput aria-label="Search suggestions" />
+            <AutocompleteClear nativeButton={false} render={<span />} />
+            <AutocompleteTrigger data-testid="trigger" nativeButton={false} render={<span />} />
+          </AutocompleteInputGroup>
+        ),
+      })
+
+      const clear = screen.getByRole('button', { name: 'Clear autocomplete' })
+      const trigger = screen.getByTestId('trigger')
+
+      expect(clear.element().tagName).toBe('SPAN')
+      await expect.element(clear).toHaveAttribute('role', 'button')
+      await expect.element(clear).not.toHaveAttribute('type')
+
+      expect(trigger.element().tagName).toBe('SPAN')
+      await expect.element(trigger).toHaveAttribute('aria-label', 'Open autocomplete suggestions')
+      await expect.element(trigger).not.toHaveAttribute('type')
     })
 
     it('should preserve explicit labels and custom children', async () => {
@@ -244,6 +317,28 @@ describe('Autocomplete wrappers', () => {
       }
     })
 
+    it('should scroll a long inline list rendered outside a popup', async () => {
+      const longOptions = Array.from({ length: 30 }, (_, index) => `Suggestion ${index + 1}`)
+      const screen = await render(
+        <Autocomplete inline open items={longOptions}>
+          <AutocompleteInputGroup>
+            <AutocompleteInput aria-label="Search suggestions" />
+          </AutocompleteInputGroup>
+          <AutocompleteList<string>>
+            {(item) => (
+              <AutocompleteItem key={item} value={item}>
+                {item}
+              </AutocompleteItem>
+            )}
+          </AutocompleteList>
+        </Autocomplete>,
+      )
+
+      const list = screen.getByRole('listbox').element()
+      expect(list.clientHeight).toBe(320)
+      expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
+    })
+
     it('should use default overlay placement', async () => {
       const screen = await renderAutocomplete({ open: true })
 
@@ -264,7 +359,8 @@ describe('Autocomplete wrappers', () => {
           </AutocompleteInputGroup>
           <AutocompletePortal>
             <AutocompletePositioner
-              placement="top-end"
+              side="top"
+              align="end"
               sideOffset={12}
               alignOffset={6}
               role="group"
@@ -335,6 +431,45 @@ describe('Autocomplete wrappers', () => {
       await expect
         .element(screen.getByRole('option', { name: 'dataset' }))
         .toHaveAttribute('data-highlighted')
+    })
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations with the autocomplete popup open across light and dark themes', async () => {
+      await expectA11yThemes({
+        render: () => (
+          <Field name="searchTags" className="w-80">
+            <FieldLabel>Search tags</FieldLabel>
+            <Autocomplete items={['feature', 'fix', 'docs']} defaultValue="" openOnInputClick>
+              <AutocompleteInputGroup>
+                <AutocompleteInput placeholder="Search tags…" />
+                <AutocompleteClear />
+                <AutocompleteTrigger />
+              </AutocompleteInputGroup>
+              <AutocompletePortal>
+                <AutocompletePositioner>
+                  <AutocompletePopup data-testid="autocomplete-a11y-popup">
+                    <AutocompleteList<string>>
+                      {(item) => (
+                        <AutocompleteItem key={item} value={item}>
+                          <AutocompleteItemText>{item}</AutocompleteItemText>
+                        </AutocompleteItem>
+                      )}
+                    </AutocompleteList>
+                    <AutocompleteEmpty>No tags found</AutocompleteEmpty>
+                  </AutocompletePopup>
+                </AutocompletePositioner>
+              </AutocompletePortal>
+            </Autocomplete>
+          </Field>
+        ),
+        play: async ({ screen }) => {
+          await screen.getByRole('combobox', { name: 'Search tags' }).click()
+          const popup = screen.getByTestId('autocomplete-a11y-popup')
+          await expect.element(popup).toBeVisible()
+          await expect.poll(() => Number(getComputedStyle(popup.element()).opacity)).toBe(1)
+        },
+      })
     })
   })
 })

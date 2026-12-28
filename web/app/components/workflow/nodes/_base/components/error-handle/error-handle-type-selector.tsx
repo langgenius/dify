@@ -1,13 +1,12 @@
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuRadioItemIndicator,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
-import { RiArrowDownSLine } from '@remixicon/react'
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
 import { ErrorHandleTypeEnum } from './types'
 
@@ -45,11 +44,11 @@ const ErrorHandleTypeSelector = ({
   const selectedOption = options.find((option) => option.value === value)
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
+    <Menu>
+      <MenuTrigger
         render={
           <Button
-            size="small"
+            size="sm"
             onClick={(e) => {
               e.stopPropagation()
             }}
@@ -57,32 +56,32 @@ const ErrorHandleTypeSelector = ({
         }
       >
         {selectedOption?.label}
-        <RiArrowDownSLine className="size-3.5" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent placement="bottom-end" sideOffset={4} className="w-70 p-1">
-        <DropdownMenuRadioGroup value={value} onValueChange={onSelected}>
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
+      </MenuTrigger>
+      <MenuContent className="w-70">
+        <MenuRadioGroup value={value} onValueChange={onSelected}>
           {availableOptions.map((option) => (
-            <DropdownMenuRadioItem
+            <MenuRadioItem
               key={option.value}
               value={option.value}
               closeOnClick
-              className="h-auto items-start p-2 pr-3"
+              className="h-auto items-start p-2 pe-3"
               onClick={(e) => {
                 e.stopPropagation()
               }}
             >
-              <div className="mr-1 w-4 shrink-0">
-                <DropdownMenuRadioItemIndicator />
+              <div className="me-1 w-4 shrink-0">
+                <MenuRadioItemIndicator />
               </div>
               <div className="grow">
                 <div className="mb-0.5 system-sm-semibold text-text-secondary">{option.label}</div>
                 <div className="system-xs-regular text-text-tertiary">{option.description}</div>
               </div>
-            </DropdownMenuRadioItem>
+            </MenuRadioItem>
           ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   )
 }
 

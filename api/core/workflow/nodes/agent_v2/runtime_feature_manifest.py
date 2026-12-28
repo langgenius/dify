@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import Any
 
 from models.agent_config_entities import AgentSoulConfig
-from services.agent.knowledge_datasets import list_agent_soul_knowledge_dataset_ids
 
 SUPPORTED_AGENT_BACKEND_FEATURES = frozenset(
     {
@@ -47,7 +46,14 @@ def build_runtime_feature_manifest(agent_soul: AgentSoulConfig) -> dict[str, Any
             )
 
     reserved_status = dict.fromkeys(sorted(RESERVED_AGENT_BACKEND_FEATURES), "reserved_not_executed")
-    reserved_status["knowledge"] = "supported_by_knowledge_layer" if agent_soul.knowledge.sets else "not_configured"
+    if agent_soul.knowledge.sets and agent_soul.knowledge.spaces:
+        reserved_status["knowledge"] = "supported_by_legacy_retrieval_and_knowledge_fs_cli"
+    elif agent_soul.knowledge.sets:
+        reserved_status["knowledge"] = "supported_by_legacy_retrieval"
+    elif agent_soul.knowledge.spaces:
+        reserved_status["knowledge"] = "supported_by_knowledge_fs_cli"
+    else:
+        reserved_status["knowledge"] = "not_configured"
     reserved_status["tools.dify_tools"] = "supported_when_config_valid"
     reserved_status["tools.cli_tools"] = "supported_by_shell_bootstrap"
     reserved_status["env"] = "supported_by_shell_bootstrap"
@@ -69,7 +75,7 @@ def list_configured_knowledge_dataset_ids(agent_soul: AgentSoulConfig) -> list[s
     ids before runtime, so this helper only flattens configured set datasets for
     metadata/diagnostic surfaces that still need a dataset-id summary.
     """
-    return list_agent_soul_knowledge_dataset_ids(agent_soul)
+    return agent_soul.knowledge.dataset_ids()
 
 
 def _get_nested(value: dict[str, Any], path: str) -> Any:

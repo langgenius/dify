@@ -6,16 +6,18 @@ import type {
   RecommendedAppResponse,
 } from '@dify/contracts/api/console/explore/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import type { StepByStepTourSessionState } from '@/app/components/step-by-step-tour/types'
 import type { consoleClient } from '@/service/console'
 import { zPostAppsImportsResponse } from '@dify/contracts/api/console/apps/zod.gen'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSetAtom } from 'jotai'
 import { useHydrateAtoms } from 'jotai/utils'
-import { LEARN_DIFY_HIDDEN_STORAGE_KEY } from '@/app/components/explore/learn-dify/storage'
+import {
+  LEARN_DIFY_COUNT_STORAGE_KEY,
+  LEARN_DIFY_HIDDEN_STORAGE_KEY,
+} from '@/app/components/explore/learn-dify/storage'
 import {
   resetStepByStepTourSessionAtom,
   stepByStepTourSessionAtom,
@@ -23,12 +25,17 @@ import {
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { DSLImportStatus } from '@/models/app'
 import { consoleQuery } from '@/service/console'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createStepByStepTourService } from '@/test/fixtures/onboarding'
-import { renderWithNuqs } from '@/test/nuqs-testing'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWithNuqs as renderWithNuqsWithoutRouter } from '@/test/nuqs-testing'
 import { AppACLPermission } from '@/utils/permission'
 import { HomeContent } from '../home-content'
+
+const navigation = createTestNavigation()
+const renderWithNuqs = createRouterTestRenderer(renderWithNuqsWithoutRouter, navigation)
 
 let tourSession: StepByStepTourSessionState = {}
 
@@ -59,11 +66,10 @@ let mockLearnDifyApps: RecommendedAppResponse[] = []
 let mockLearnDifyLoading = false
 let mockWorkspaceApps: RecentAppResponse[] = []
 let mockBanners: BannerResponse[] = []
-const { importDSL, confirmImport, checkDependencies, push } = vi.hoisted(() => ({
+const { importDSL, confirmImport, checkDependencies } = vi.hoisted(() => ({
   importDSL: vi.fn<typeof consoleClient.apps.imports.post>(),
   confirmImport: vi.fn<typeof consoleClient.apps.imports.byImportId.confirm.post>(),
   checkDependencies: vi.fn<typeof consoleClient.apps.imports.byAppId.checkDependencies.get>(),
-  push: vi.fn(),
 }))
 type ImportResponse = Awaited<ReturnType<typeof consoleClient.apps.imports.post>>
 const completedImport = zPostAppsImportsResponse.parse({
@@ -95,11 +101,6 @@ const toastMocks = vi.hoisted(() => ({
 
 vi.mock('@/app/notifications', () => ({ toast: toastMocks }))
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push }),
-}))
-
 vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/components/base/amplitude/utils')>()),
   trackEvent: mockTrackEvent,
@@ -124,7 +125,7 @@ vi.mock('@/service/console', async (importOriginal) => {
           ? new Promise<never>(() => {})
           : { recommended_apps: mockLearnDifyApps },
       'explore.apps.byAppId.get': mockGetRecommendedApp,
-      'features.get': async () => zGetFeaturesResponse.parse({ apps: { size: 0, limit: 100 } }),
+      'features.get': async () => createFeaturesFixture({ apps: { size: 0, limit: 100 } }),
       'apps.recent.get': async () => ({ data: mockWorkspaceApps.slice(0, 8) }),
       'apps.imports.post': importDSL,
       'apps.imports.byImportId.confirm.post': confirmImport,
@@ -133,34 +134,49 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-vi.mock('@/app/components/explore/try-app', () => ({
-  default: ({
-    canCreate = true,
-    createButtonStepByStepTourTarget,
-    onCreate,
-    onClose,
-  }: {
-    canCreate?: boolean
-    createButtonStepByStepTourTarget?: string
-    onCreate: () => void
-    onClose: () => void
-  }) => (
-    <section aria-label="Template preview">
-      {canCreate && (
-        <button
-          type="button"
-          data-step-by-step-tour-target={createButtonStepByStepTourTarget}
-          onClick={onCreate}
-        >
-          Create from preview
-        </button>
-      )}
-      <button type="button" onClick={onClose}>
-        Close preview
-      </button>
-    </section>
-  ),
-}))
+vi.mock('@/app/components/explore/try-app', async () => {
+  const { Dialog, DialogClose, DialogPopup, DialogPortal } =
+    await import('@langgenius/dify-ui/dialog')
+  return {
+    default: ({
+      handle,
+      canCreate,
+      createButtonStepByStepTourTarget,
+      onCreate,
+      open,
+      onOpenChange,
+    }: ComponentProps<typeof import('@/app/components/explore/try-app').default>) => (
+      <Dialog<RecommendedAppResponse>
+        handle={handle}
+        open={open}
+        modal={false}
+        disablePointerDismissal
+        onOpenChange={onOpenChange}
+      >
+        {({ payload }) =>
+          payload && (
+            <DialogPortal>
+              <DialogPopup>
+                <section aria-label="Template preview">
+                  {(canCreate?.(payload) ?? true) && (
+                    <button
+                      type="button"
+                      data-step-by-step-tour-target={createButtonStepByStepTourTarget}
+                      onClick={() => onCreate(payload)}
+                    >
+                      Create from preview
+                    </button>
+                  )}
+                  <DialogClose>Close preview</DialogClose>
+                </section>
+              </DialogPopup>
+            </DialogPortal>
+          )
+        }
+      </Dialog>
+    ),
+  }
+})
 
 type AppFixture = RecommendedAppResponse & { app: RecommendedAppInfoResponse }
 type AppFixtureOverrides = Omit<Partial<RecommendedAppResponse>, 'app'> & {
@@ -224,6 +240,7 @@ type RenderOptions = {
   hasEditPermission?: boolean
   enableExploreBanner?: boolean
   enableLearnApp?: boolean
+  enableMarketplace?: boolean
   extra?: ReactNode
   deploymentEdition?: DeploymentEdition
   searchParams?: Record<string, string>
@@ -250,6 +267,7 @@ const renderHomeContent = ({
       deployment_edition: options.deploymentEdition ?? 'COMMUNITY',
       enable_explore_banner: options.enableExploreBanner ?? false,
       enable_learn_app: options.enableLearnApp ?? true,
+      enable_marketplace: options.enableMarketplace ?? false,
     },
   })
   queryClient.setQueryData(
@@ -374,7 +392,8 @@ describe('HomeContent', () => {
       expect(screen.queryByRole('link', { name: 'Explore Banner' })).not.toBeInTheDocument()
     })
 
-    it('should not render learn dify content while learn dify items are loading', () => {
+    it('should keep the place of learn dify while its items are loading', () => {
+      localStorage.setItem(LEARN_DIFY_COUNT_STORAGE_KEY, '4')
       mockExploreData = {
         categories: ['Writing'],
         allList: [createApp()],
@@ -384,10 +403,10 @@ describe('HomeContent', () => {
 
       renderHomeContent()
 
-      expect(
-        screen.queryByRole('heading', { name: 'explore.learnDify.title' }),
-      ).not.toBeInTheDocument()
-      expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'explore.learnDify.title' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      )
     })
 
     it('should not show the learn dify placeholder when the section is hidden', () => {
@@ -539,6 +558,20 @@ describe('HomeContent', () => {
       expect(
         screen.queryByRole('link', { name: 'explore.learnDify.moreTemplates' }),
       ).not.toBeInTheDocument()
+    })
+
+    it('links more templates to Marketplace only when Marketplace is enabled', () => {
+      const { unmount } = renderHomeContent({ enableMarketplace: true })
+
+      expect(screen.getByRole('link', { name: 'explore.apps.viewMore' })).toHaveAttribute(
+        'href',
+        expect.stringContaining('/templates'),
+      )
+
+      unmount()
+      renderHomeContent({ enableMarketplace: false })
+
+      expect(screen.queryByRole('link', { name: 'explore.apps.viewMore' })).not.toBeInTheDocument()
     })
 
     it('should hide learn dify templates when learn app is disabled', () => {
@@ -709,7 +742,9 @@ describe('HomeContent', () => {
           }),
         )
       })
-      await waitFor(() => expect(push).toHaveBeenCalledWith('/app/created-app/configuration'))
+      await waitFor(() =>
+        expect(navigation.router.push).toHaveBeenCalledWith('/app/created-app/configuration'),
+      )
     })
 
     it('should fetch the current template detail when creating an app', async () => {
@@ -761,9 +796,7 @@ describe('HomeContent', () => {
       await user.click(screen.getByRole('button', { name: 'Alpha' }))
       await user.click(await screen.findByRole('button', { name: /common.operation.create/ }))
 
-      await waitFor(() =>
-        expect(toastMocks.error).toHaveBeenCalledWith('app.newApp.appCreateFailed'),
-      )
+      await waitFor(() => expect(toastMocks.error).toHaveBeenCalledWith('Unavailable'))
       expect(importDSL).not.toHaveBeenCalled()
     })
 
@@ -781,7 +814,9 @@ describe('HomeContent', () => {
       await waitFor(() => {
         expect(mockGetRecommendedApp).toHaveBeenCalledWith({ params: { app_id: 'learn-1' } })
       })
-      await waitFor(() => expect(push).toHaveBeenCalledWith('/app/created-app/configuration'))
+      await waitFor(() =>
+        expect(navigation.router.push).toHaveBeenCalledWith('/app/created-app/configuration'),
+      )
     })
 
     it('should advance the Learn Dify tour to the create button after a lesson opens', async () => {
@@ -896,7 +931,7 @@ describe('HomeContent', () => {
       await user.click(await screen.findByRole('button', { name: /common.operation.create/ }))
       await waitFor(() => expect(importDSL).toHaveBeenCalledOnce())
       expect(mockStepByStepTour.patchState).not.toHaveBeenCalled()
-      expect(push).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
       await act(async () => request.resolve(completedImport))
 
       await waitFor(() => {
@@ -918,7 +953,7 @@ describe('HomeContent', () => {
       await waitFor(() =>
         expect(checkDependencies).toHaveBeenCalledWith({ params: { app_id: 'created-app' } }),
       )
-      expect(push).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     })
 
     it('should clear the Learn Dify session and provenance when completion persistence fails', async () => {
@@ -959,7 +994,9 @@ describe('HomeContent', () => {
         expect(importDSL).toHaveBeenCalledTimes(2)
       })
       await waitFor(() =>
-        expect(push).toHaveBeenCalledExactlyOnceWith('/app/created-app/configuration'),
+        expect(navigation.router.push).toHaveBeenCalledExactlyOnceWith(
+          '/app/created-app/configuration',
+        ),
       )
       expect(mockStepByStepTour.patchState).toHaveBeenCalledTimes(1)
       expect(mockTrackEvent).not.toHaveBeenCalledWith(
@@ -994,7 +1031,7 @@ describe('HomeContent', () => {
         expect(confirmImport).toHaveBeenCalledWith({ params: { import_id: 'import-1' } })
         expect(checkDependencies).toHaveBeenCalledWith({ params: { app_id: 'created-app' } })
       })
-      expect(push).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     })
 
     it('should hide the Learn Dify tour target while the create modal is open and abandon on cancel', async () => {
@@ -1101,7 +1138,7 @@ describe('HomeContent', () => {
         expect(importDSL).toHaveBeenCalledWith({
           body: expect.objectContaining({ name: 'My imported app', yaml_content: 'yaml-content' }),
         })
-        expect(push).not.toHaveBeenCalled()
+        expect(navigation.router.push).not.toHaveBeenCalled()
         await act(async () => {
           if (failure === 'failed response')
             request.resolve(
@@ -1118,12 +1155,14 @@ describe('HomeContent', () => {
             description: 'Import unavailable',
           }),
         )
-        expect(push).not.toHaveBeenCalled()
+        expect(navigation.router.push).not.toHaveBeenCalled()
         expect(checkDependencies).not.toHaveBeenCalled()
         expect(mockTrackEvent).not.toHaveBeenCalledWith('create_app', expect.anything())
         expect(name).toHaveValue('My imported app')
         await user.click(await screen.findByRole('button', { name: /common.operation.create/ }))
-        await waitFor(() => expect(push).toHaveBeenCalledWith('/app/created-app/configuration'))
+        await waitFor(() =>
+          expect(navigation.router.push).toHaveBeenCalledWith('/app/created-app/configuration'),
+        )
         expect(importDSL).toHaveBeenLastCalledWith({
           body: expect.objectContaining({ name: 'My imported app', yaml_content: 'yaml-content' }),
         })
@@ -1155,7 +1194,7 @@ describe('HomeContent', () => {
         ).not.toBeInTheDocument()
       })
       expect(confirmImport).not.toHaveBeenCalled()
-      expect(push).not.toHaveBeenCalled()
+      expect(navigation.router.push).not.toHaveBeenCalled()
     })
   })
 

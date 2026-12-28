@@ -2,14 +2,15 @@ import type {
   AppAgentModeResponse,
   AppSuggestedQuestionsAfterAnswerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { ExternalDataTool } from './common'
+import type { RerankingModeEnum, WeightedScoreEnum } from './datasets'
 import type { FileUpload } from '@/app/components/base/features/types'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type {
   MetadataFilteringConditions,
   MetadataFilteringModeEnum,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import type { ModelConfig as NodeModelConfig } from '@/app/components/workflow/types'
-import type { ExternalDataTool } from '@/models/common'
-import type { RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
 import type { AgentStrategy, Model, ModelModeType, RETRIEVE_TYPE, TtsAutoPlay } from '@/types/app'
 
 export type Inputs = Record<string, string | number | object | boolean>
@@ -57,7 +58,7 @@ export type PromptVariable = {
   key: string
   name: string
   type: string // "string" | "number" | "select",
-  default?: string | number | boolean
+  default?: string | number | boolean | FileEntity | FileEntity[]
   required?: boolean
   options?: string[]
   max_length?: number
