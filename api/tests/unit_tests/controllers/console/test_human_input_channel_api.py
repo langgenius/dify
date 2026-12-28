@@ -467,7 +467,7 @@ def test_rbac_test_channel_discovery_checks_workspace_app_edit(
         return allowed
 
     class TestChannels:
-        def list_channels(self) -> tuple[()]:
+        def list_channels(self, **_kwargs: object) -> tuple[()]:
             return ()
 
     monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
