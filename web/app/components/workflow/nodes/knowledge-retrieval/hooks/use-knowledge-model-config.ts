@@ -4,7 +4,7 @@ import type { KnowledgeRetrievalNodeType, MultipleRetrievalConfig } from '../typ
 import type { ModelConfig } from '@/app/components/workflow/types'
 import { isEqual } from 'es-toolkit/predicate'
 import { produce } from 'immer'
-import { useCallback, useEffect } from 'react'
+import { useEffect } from 'react'
 import { DATASET_DEFAULT } from '@/config'
 import { RETRIEVE_TYPE } from '@/types/app'
 import { getMultipleRetrievalConfig } from '../utils'
@@ -52,49 +52,43 @@ const useKnowledgeModelConfig = ({
   fallbackRerankModel,
   hasRerankDefaultModel,
 }: Params) => {
-  const handleModelChanged = useCallback(
-    (model: { provider: string; modelId: string; mode?: string }) => {
-      const nextInputs = produce(inputRef.current, (draft) => {
-        if (!draft.single_retrieval_config) {
-          draft.single_retrieval_config = createSingleRetrievalConfig({
-            provider: '',
-            name: '',
-            mode: '',
-            completion_params: {},
-          })
-        }
+  const handleModelChanged = (model: { provider: string; modelId: string; mode?: string }) => {
+    const nextInputs = produce(inputRef.current, (draft) => {
+      if (!draft.single_retrieval_config) {
+        draft.single_retrieval_config = createSingleRetrievalConfig({
+          provider: '',
+          name: '',
+          mode: '',
+          completion_params: {},
+        })
+      }
 
-        const draftModel = draft.single_retrieval_config!.model
-        draftModel.provider = model.provider
-        draftModel.name = model.modelId
-        draftModel.mode = model.mode || 'chat'
-      })
-      setInputs(nextInputs)
-    },
-    [inputRef, setInputs],
-  )
+      const draftModel = draft.single_retrieval_config!.model
+      draftModel.provider = model.provider
+      draftModel.name = model.modelId
+      draftModel.mode = model.mode || 'chat'
+    })
+    setInputs(nextInputs)
+  }
 
-  const handleCompletionParamsChange = useCallback(
-    (newParams: Record<string, unknown>) => {
-      if (isEqual(newParams, inputRef.current.single_retrieval_config?.model.completion_params))
-        return
+  const handleCompletionParamsChange = (newParams: Record<string, unknown>) => {
+    if (isEqual(newParams, inputRef.current.single_retrieval_config?.model.completion_params))
+      return
 
-      const nextInputs = produce(inputRef.current, (draft) => {
-        if (!draft.single_retrieval_config) {
-          draft.single_retrieval_config = createSingleRetrievalConfig({
-            provider: '',
-            name: '',
-            mode: '',
-            completion_params: {},
-          })
-        }
+    const nextInputs = produce(inputRef.current, (draft) => {
+      if (!draft.single_retrieval_config) {
+        draft.single_retrieval_config = createSingleRetrievalConfig({
+          provider: '',
+          name: '',
+          mode: '',
+          completion_params: {},
+        })
+      }
 
-        draft.single_retrieval_config!.model.completion_params = newParams
-      })
-      setInputs(nextInputs)
-    },
-    [inputRef, setInputs],
-  )
+      draft.single_retrieval_config!.model.completion_params = newParams
+    })
+    setInputs(nextInputs)
+  }
 
   useEffect(() => {
     const currentInputs = inputRef.current
@@ -149,57 +143,43 @@ const useKnowledgeModelConfig = ({
     setInputs,
   ])
 
-  const handleRetrievalModeChange = useCallback(
-    (newMode: RETRIEVE_TYPE) => {
-      const nextInputs = produce(inputs, (draft) => {
-        draft.retrieval_mode = newMode
-        if (newMode === RETRIEVE_TYPE.multiWay) {
-          draft.multiple_retrieval_config = getMultipleRetrievalConfig(
-            draft.multiple_retrieval_config as MultipleRetrievalConfig,
-            selectedDatasets,
-            selectedDatasets,
-            fallbackRerankModel,
-          )
-          return
-        }
-
-        const hasSetModel = draft.single_retrieval_config?.model?.provider
-        if (!hasSetModel) {
-          draft.single_retrieval_config = createSingleRetrievalConfig({
-            provider: currentProvider?.provider || '',
-            name: currentModel?.model || '',
-            mode: currentModel?.model_properties?.mode || 'chat',
-            completion_params: {},
-          })
-        }
-      })
-      setInputs(nextInputs)
-    },
-    [
-      currentModel?.model,
-      currentModel?.model_properties?.mode,
-      currentProvider?.provider,
-      fallbackRerankModel,
-      inputs,
-      selectedDatasets,
-      setInputs,
-    ],
-  )
-
-  const handleMultipleRetrievalConfigChange = useCallback(
-    (newConfig: MultipleRetrievalConfig) => {
-      const nextInputs = produce(inputs, (draft) => {
+  const handleRetrievalModeChange = (newMode: RETRIEVE_TYPE) => {
+    const nextInputs = produce(inputs, (draft) => {
+      draft.retrieval_mode = newMode
+      if (newMode === RETRIEVE_TYPE.multiWay) {
         draft.multiple_retrieval_config = getMultipleRetrievalConfig(
-          newConfig,
+          draft.multiple_retrieval_config as MultipleRetrievalConfig,
           selectedDatasets,
           selectedDatasets,
           fallbackRerankModel,
         )
-      })
-      setInputs(nextInputs)
-    },
-    [fallbackRerankModel, inputs, selectedDatasets, setInputs],
-  )
+        return
+      }
+
+      const hasSetModel = draft.single_retrieval_config?.model?.provider
+      if (!hasSetModel) {
+        draft.single_retrieval_config = createSingleRetrievalConfig({
+          provider: currentProvider?.provider || '',
+          name: currentModel?.model || '',
+          mode: currentModel?.model_properties?.mode || 'chat',
+          completion_params: {},
+        })
+      }
+    })
+    setInputs(nextInputs)
+  }
+
+  const handleMultipleRetrievalConfigChange = (newConfig: MultipleRetrievalConfig) => {
+    const nextInputs = produce(inputs, (draft) => {
+      draft.multiple_retrieval_config = getMultipleRetrievalConfig(
+        newConfig,
+        selectedDatasets,
+        selectedDatasets,
+        fallbackRerankModel,
+      )
+    })
+    setInputs(nextInputs)
+  }
 
   return {
     handleModelChanged,

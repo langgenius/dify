@@ -14,26 +14,29 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Input } from '@langgenius/dify-ui/input'
+import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import { useCallback, useId, useState } from 'react'
+import { useId } from 'react'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
 import MultipleToolSelector from '@/app/components/plugins/plugin-detail-panel/multiple-tool-selector'
 import ToolSelector from '@/app/components/plugins/plugin-detail-panel/tool-selector'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
-import { ValidatingTip } from '../../key-validator/ValidateStatus'
 import { FormTypeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
-import Input from './Input'
 
 const radioGridColumnsClassNames: Record<number, string> = {
   1: 'grid-cols-1',
@@ -52,6 +55,10 @@ const radioGridColumnsClassNames: Record<number, string> = {
 
 type ModelSelectorValue = Record<string, unknown>
 
+const FORM_TYPE_VALUES: ReadonlySet<string> = new Set(Object.values(FormTypeEnum))
+
+const isFormTypeEnum = (type: string): type is FormTypeEnum => FORM_TYPE_VALUES.has(type)
+
 type FormProps<
   CustomFormSchema extends Omit<CredentialFormSchema, 'type'> & { type: string } = never,
 > = {
@@ -61,9 +68,6 @@ type FormProps<
   value: FormValue
   onChange: (val: FormValue) => void
   formSchemas: Array<CredentialFormSchema | CustomFormSchema>
-  validating: boolean
-  validatedSuccess?: boolean
-  showOnVariableMap: Record<string, string[]>
   isEditMode: boolean
   readonly?: boolean
   inputClassName?: string
@@ -95,9 +99,6 @@ function Form<
   value,
   onChange,
   formSchemas,
-  validating,
-  validatedSuccess,
-  showOnVariableMap,
   isEditMode,
   readonly,
   inputClassName,
@@ -111,7 +112,6 @@ function Form<
 }: FormProps<CustomFormSchema>) {
   const language = useLanguage()
   const formId = useId()
-  const [changeKey, setChangeKey] = useState('')
   const filteredProps: Omit<FormProps<CustomFormSchema>, 'override' | 'customRenderField'> = {
     className,
     itemClassName,
@@ -119,9 +119,6 @@ function Form<
     value,
     onChange,
     formSchemas,
-    validating,
-    validatedSuccess,
-    showOnVariableMap,
     isEditMode,
     readonly,
     inputClassName,
@@ -129,35 +126,20 @@ function Form<
     fieldMoreInfo,
   }
 
-  const handleFormChange = useCallback(
-    (key: string, val: FormValue[string]) => {
-      if (readonly) return
-      if (isEditMode && (key === '__model_type' || key === '__model_name')) return
+  const handleFormChange = (key: string, val: FormValue[string]) => {
+    if (readonly) return
+    if (isEditMode && (key === '__model_type' || key === '__model_name')) return
 
-      setChangeKey(key)
-      const shouldClearVariable: FormValue = {}
-      if (showOnVariableMap[key]?.length) {
-        showOnVariableMap[key].forEach((clearVariable) => {
-          const schema = formSchemas.find((it) => it.variable === clearVariable)
-          shouldClearVariable[clearVariable] = schema ? schema.default : undefined
-        })
-      }
-      onChange({ ...value, [key]: val, ...shouldClearVariable })
-    },
-    [readonly, isEditMode, showOnVariableMap, formSchemas, onChange, value],
-  )
+    onChange({ ...value, [key]: val })
+  }
 
-  const handleModelChanged = useCallback(
-    (key: string, model: ModelSelectorValue) => {
-      const newValue = {
-        ...value[key],
-        ...model,
-        type: FormTypeEnum.modelSelector,
-      }
-      handleFormChange(key, newValue)
-    },
-    [handleFormChange, value],
-  )
+  const handleModelChanged = (key: string, model: ModelSelectorValue) => {
+    handleFormChange(key, {
+      ...value[key],
+      ...model,
+      type: FormTypeEnum.modelSelector,
+    })
+  }
 
   const renderField = (formSchema: CredentialFormSchema | CustomFormSchema) => {
     const infotip = formSchema.tooltip
@@ -202,6 +184,15 @@ function Form<
       const disabled =
         readonly || (isEditMode && (variable === '__model_type' || variable === '__model_name'))
       const inputId = `${formId}-${variable}`
+      const fieldValue =
+        isShowDefaultValue &&
+        ((value[variable] as string) === '' ||
+          value[variable] === undefined ||
+          value[variable] === null)
+          ? formSchema.default
+          : value[variable]
+      const fieldPlaceholder = placeholder?.[language] || placeholder?.en_US
+      const TextInput = formSchema.type === FormTypeEnum.secretInput ? SecretInput : Input
       return (
         <div key={variable} className={cn(itemClassName, 'py-3')}>
           <div
@@ -220,37 +211,30 @@ function Form<
             </label>
             {infotipContent}
           </div>
-          <Input
-            id={inputId}
-            className={cn(inputClassName, `${disabled && 'cursor-not-allowed opacity-60'}`)}
-            value={
-              isShowDefaultValue &&
-              ((value[variable] as string) === '' ||
-                value[variable] === undefined ||
-                value[variable] === null)
-                ? formSchema.default
-                : value[variable]
-            }
-            onChange={(val) => handleFormChange(variable, val)}
-            validated={validatedSuccess}
-            placeholder={placeholder?.[language] || placeholder?.en_US}
-            disabled={disabled}
-            type={
-              formSchema.type === FormTypeEnum.secretInput
-                ? 'password'
-                : formSchema.type === FormTypeEnum.textNumber
-                  ? 'number'
-                  : 'text'
-            }
-            {...(formSchema.type === FormTypeEnum.textNumber
-              ? {
-                  min: (formSchema as CredentialFormSchemaNumberInput).min,
-                  max: (formSchema as CredentialFormSchemaNumberInput).max,
-                }
-              : {})}
-          />
+          {formSchema.type === FormTypeEnum.textNumber ? (
+            <NumberField
+              step="any"
+              min={(formSchema as CredentialFormSchemaNumberInput).min}
+              max={(formSchema as CredentialFormSchemaNumberInput).max}
+              value={fieldValue == null || fieldValue === '' ? null : Number(fieldValue)}
+              disabled={disabled}
+              onValueChange={(val) => handleFormChange(variable, val == null ? '' : String(val))}
+            >
+              <NumberFieldGroup className={inputClassName}>
+                <NumberFieldInput id={inputId} placeholder={fieldPlaceholder} />
+              </NumberFieldGroup>
+            </NumberField>
+          ) : (
+            <TextInput
+              id={inputId}
+              className={inputClassName}
+              value={fieldValue == null ? '' : String(fieldValue)}
+              onValueChange={(val) => handleFormChange(variable, val)}
+              placeholder={fieldPlaceholder}
+              disabled={disabled}
+            />
+          )}
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -314,10 +298,7 @@ function Form<
                   </FieldLabel>
                 </FieldItem>
               ))}
-            <div className="col-span-full">
-              {fieldMoreInfo?.(formSchema)}
-              {validating && changeKey === variable && <ValidatingTip />}
-            </div>
+            <div className="col-span-full">{fieldMoreInfo?.(formSchema)}</div>
           </Fieldset>
         </Field>
       )
@@ -378,8 +359,11 @@ function Form<
             }}
           >
             <SelectLabel className="sr-only">{translatedLabel}</SelectLabel>
-            <SelectTrigger size="medium" className={cn(inputClassName)}>
-              {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+            <SelectTrigger size="md" className={cn(inputClassName)}>
+              <SelectValue>
+                {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+              </SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {filteredOptions.map((option) => (
@@ -391,7 +375,6 @@ function Form<
             </SelectContent>
           </Select>
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -477,7 +460,6 @@ function Form<
             scope={scope}
           />
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -510,7 +492,6 @@ function Form<
             onDelete={() => handleFormChange(variable, null)}
           />
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -540,7 +521,6 @@ function Form<
             supportCollapse
           />
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -570,7 +550,6 @@ function Form<
             }
           />
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
@@ -604,13 +583,11 @@ function Form<
             }}
           />
           {fieldMoreInfo?.(formSchema)}
-          {validating && changeKey === variable && <ValidatingTip />}
         </div>
       )
     }
 
-    // @ts-expect-error it work
-    if (!Object.values(FormTypeEnum).includes(formSchema.type))
+    if (!isFormTypeEnum(formSchema.type))
       return customRenderField?.(formSchema as CustomFormSchema, filteredProps)
   }
 

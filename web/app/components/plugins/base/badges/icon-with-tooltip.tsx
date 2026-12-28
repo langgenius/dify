@@ -1,7 +1,5 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
 
 type IconWithTooltipProps = {
   className?: string
@@ -10,12 +8,12 @@ type IconWithTooltipProps = {
   darkIconClassName: string
 }
 
-const IconWithTooltip: FC<IconWithTooltipProps> = ({
+const IconWithTooltip = ({
   className,
   popupContent,
   lightIconClassName,
   darkIconClassName,
-}) => {
+}: IconWithTooltipProps) => {
   const icon = (
     <span className="flex shrink-0 items-center justify-center">
       <span aria-hidden className={cn(lightIconClassName, 'size-5 dark:hidden', className)} />
@@ -34,4 +32,4 @@ const IconWithTooltip: FC<IconWithTooltipProps> = ({
   )
 }
 
-export default React.memo(IconWithTooltip)
+export default IconWithTooltip

@@ -10,7 +10,7 @@
   "addDocuments.steps.processDocuments": "Documentos de processo",
   "addDocuments.steps.processingDocuments": "Processamento de documentos",
   "addDocuments.title": "Adicionar documentos",
-  "configurationTip": "Configure {{pluginName}}",
+  "configurationTip": "Configurar {{pluginName}}",
   "conversion.confirm.content": "Esta ação é permanente. Você não poderá reverter para o método anterior. Por favor, confirme para converter.",
   "conversion.confirm.title": "Confirmação",
   "conversion.descriptionChunk1": "Agora você pode converter sua base de conhecimento existente para usar o Pipeline de Conhecimento para processamento de documentos",

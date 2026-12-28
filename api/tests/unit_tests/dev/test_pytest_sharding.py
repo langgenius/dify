@@ -105,6 +105,22 @@ def test_plan_cli_selects_only_files_assigned_to_shard(
     assert capsys.readouterr().out.splitlines() == ["api/test_b.py", "api/test_big.py"]
 
 
+def test_plan_for_more_shards_than_the_matrix_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = tmp_path / "plan.json"
+    plan.write_text('{"api/test_a.py": [1], "api/test_b.py": [2, 3]}')
+    monkeypatch.setattr(
+        "sys.argv", ["pytest_sharding.py", "--shard-index", "1", "--shard-total", "2", "--plan", str(plan), "api"]
+    )
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "beyond --shard-total" in captured.err
+
+
 @pytest.mark.parametrize("with_history", [False, True])
 def test_cli_freezes_current_files_and_every_shard_consumes_the_same_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], with_history: bool
@@ -158,3 +174,32 @@ def test_invalid_logical_split_threshold_is_rejected(threshold: float) -> None:
 
     with pytest.raises(ValueError, match="positive"):
         build_plan([Path("test_a.py")], {"test_a.py": 10.0}, total=2, threshold=threshold)
+
+
+@pytest.mark.parametrize(
+    ("selected", "shards"),
+    [([], []), (["test_0.py"], [1]), ([f"test_{i}.py" for i in range(8)], [1, 2])],
+)
+def test_selection_limits_files_and_shards(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    selected: list[str],
+    shards: list[int],
+) -> None:
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    root = Path("tests")
+    root.mkdir()
+    for index in range(10):
+        (root / f"test_{index}.py").touch()
+    tests = [f"tests/{name}" for name in selected]
+    Path("selection.json").write_text(json.dumps({"mode": "partial", "tests": [*tests, "elsewhere/test_a.py"]}))
+    arguments = "--shard-index 1 --shard-total 2 --write-plan plan.json --selection selection.json"
+    monkeypatch.setattr("sys.argv", ["pytest_sharding.py", *arguments.split(), "--output-prefix", "unit", str(root)])
+    main()
+    plan = json.loads(Path("plan.json").read_text())
+    assert sorted(plan) == tests
+    assert sorted({target for targets in plan.values() for target in targets}) == shards
+    assert capsys.readouterr().out.splitlines() == [f"unit-shards={shards}", f"unit-shard-total={len(shards)}"]

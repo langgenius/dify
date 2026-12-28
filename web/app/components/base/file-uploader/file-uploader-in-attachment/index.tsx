@@ -3,14 +3,14 @@ import type { FileEntity } from '../types'
 import type { FileUpload } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiLink, RiUploadCloud2Line } from '@remixicon/react'
 import { useCallback, useImperativeHandle } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransferMethod } from '@/types/app'
 import FileFromLinkOrLocal from '../file-from-link-or-local'
 import FileInput from '../file-input'
 import { useFile } from '../hooks'
-import { FileContextProvider, useStore } from '../store'
+import { FileContextProvider } from '../provider'
+import { useStore } from '../store'
 import FileItem from './file-item'
 
 type Option = {
@@ -39,12 +39,12 @@ const FileUploaderInAttachment = ({
     {
       value: TransferMethod.local_file,
       label: t(($) => $['fileUploader.uploadFromComputer'], { ns: 'common' }),
-      icon: <RiUploadCloud2Line className="size-4" />,
+      icon: <span aria-hidden="true" className="i-ri-upload-cloud-2-line size-4" />,
     },
     {
       value: TransferMethod.remote_url,
       label: t(($) => $['fileUploader.pasteFileLink'], { ns: 'common' }),
-      icon: <RiLink className="size-4" />,
+      icon: <span aria-hidden="true" className="i-ri-link size-4" />,
     },
   ]
 
