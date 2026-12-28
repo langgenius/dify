@@ -7,14 +7,16 @@ import { QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import * as React from 'react'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
+import { IndexingType } from '@/models/datasets'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render as renderWithConsoleState } from '@/test/console/render'
+import { render as renderWithConsoleStateWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { RETRIEVE_METHOD } from '@/types/app'
 import EmbeddingProcess from '../index'
+
+const renderWithConsoleState = createRouterTestRenderer(renderWithConsoleStateWithoutRouter)
 
 // Mock provider context
 let deploymentEdition: 'CLOUD' | 'COMMUNITY' = 'COMMUNITY'

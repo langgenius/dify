@@ -23,6 +23,7 @@ from core.rag.index_processor.constant.built_in_field import BuiltInField
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
+from machinery.context import RequestContext
 from models import Account, AccountStatus, TenantAccountJoin
 from models.dataset import AppDatasetJoin, Dataset, DatasetMetadata, DatasetPermission, Document
 from models.knowledge_fs import (
@@ -44,21 +45,28 @@ from models.model import App, AppMode, Tag, TagBinding, UploadFile
 from models.oauth import DatasourceProvider
 from models.provider_ids import ModelProviderID
 from services.dataset_knowledge_fs_upgrade_file_lease import release_upgrade_file_lease
-from services.feature_service import FeatureService
-from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
+from services.knowledge_fs.documents.application import DocumentsService
+from services.knowledge_fs.documents.contracts import (
+    KnowledgeFSBackgroundTaskOperation,
+    KnowledgeFSDeletionCheckpoint,
+    KnowledgeFSDeletionRunState,
+    KnowledgeFSDeletionTargetType,
+    KnowledgeFSMetadataFieldType,
+    LogicalDocument,
+)
+from services.knowledge_fs.errors import (
+    KnowledgeFSAccessDeniedError,
+    KnowledgeFSRemoteReplyInvalidError,
+    KnowledgeFSSpaceNotFoundError,
+)
 from services.knowledge_fs.initial_source_import import (
     KnowledgeFSInitialSourceNotReadyError,
     submit_initial_source_for_upgrade,
 )
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSDocumentAvailabilityPayload,
-    KnowledgeFSDocumentMetadataPayload,
-    KnowledgeFSDocumentStagedUploadPayload,
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSInitialSourcePayload,
-    KnowledgeFSLogicalDocumentResponse,
     KnowledgeFSMemberBindingPayload,
-    KnowledgeFSMetadataFieldCreatePayload,
     KnowledgeFSModelIntent,
     KnowledgeFSRerankIntent,
     KnowledgeFSRetrievalProfileIntent,
@@ -72,10 +80,14 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSUpgradeModelRecommendationsResponse,
     KnowledgeFSUpgradeModelsPayload,
     KnowledgeFSUpgradeModelUnavailableReason,
+    space_creation,
 )
 from services.knowledge_fs.product_remote import KnowledgeFSProductResourceNotFoundError
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
-from services.knowledge_fs.staged_upload_service import KnowledgeFSStagedUploadService
+from services.knowledge_fs.spaces.application import SpacesService
+from services.knowledge_fs.uploads.application import UploadsService
+from services.knowledge_fs.uploads.contracts import UploadedDocumentFile
+from services.knowledge_fs.uploads.errors import UploadSessionRequestInvalidError
 
 _ACTIVE_JOB_STATUSES = (KnowledgeFSUpgradeJobStatus.QUEUED, KnowledgeFSUpgradeJobStatus.RUNNING)
 _SOURCE_SELECTION_LIMIT = 200
@@ -732,8 +744,18 @@ class KnowledgeFSUpgradeSnapshotService:
 class KnowledgeFSUpgradeRunner:
     """Execute one durable stage or item per dedicated-worker delivery."""
 
-    def __init__(self, session_maker: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        session_maker: sessionmaker[Session],
+        *,
+        uploads: UploadsService,
+        documents: DocumentsService,
+        spaces: SpacesService,
+    ) -> None:
         self._session_maker = session_maker
+        self._uploads = uploads
+        self._documents = documents
+        self._spaces = spaces
 
     def run_next(self, *, job_id: str, celery_task_id: str) -> bool | None:
         """Return True for another checkpoint, False for reconciliation, or None for an obsolete delivery."""
@@ -771,8 +793,9 @@ class KnowledgeFSUpgradeRunner:
             ):
                 return
             job.status = KnowledgeFSUpgradeJobStatus.FAILED
-            job.last_error_code = type(error).__name__[:128]
-            job.last_error_message = str(error)[:4000]
+            recorded = _recorded_failure(error)
+            job.last_error_code = type(recorded).__name__[:128]
+            job.last_error_message = str(recorded)[:4000]
             job.completed_at = naive_utc_now()
 
     def release_for_dispatch(self, *, job_id: str, celery_task_id: str | None) -> str | None:
@@ -836,19 +859,20 @@ class KnowledgeFSUpgradeRunner:
 
     def _create_space(self, job: KnowledgeFSUpgradeJob) -> None:
         resolved = job.resolved_configuration or _resolve_configuration(job)
-        runtime = get_knowledge_fs_runtime(self._session_maker)
-        response = runtime.application.create_space(
-            tenant_id=job.tenant_id,
+        response = self._spaces.create_space(
+            workspace_id=job.tenant_id,
             account_id=job.owner_account_id,
-            payload=KnowledgeFSSpaceCreatePayload(
-                name=str(job.config_snapshot["name"])[:40],
-                slug=f"legacy-{job.old_dataset_id[:12]}-{job.id[:8]}",
-                description=str(job.config_snapshot.get("description") or "")[:2000] or None,
-                icon=cast(str | None, job.config_snapshot.get("icon")),
-                visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME,
-                embedding=KnowledgeFSModelIntent.model_validate(resolved["embedding"]),
-                retrieval=KnowledgeFSRetrievalProfileIntent.model_validate(resolved["retrieval"]),
-                idempotency_key=f"upgrade:{job.id}:space",
+            creation=space_creation(
+                KnowledgeFSSpaceCreatePayload(
+                    name=str(job.config_snapshot["name"])[:40],
+                    slug=f"legacy-{job.old_dataset_id[:12]}-{job.id[:8]}",
+                    description=str(job.config_snapshot.get("description") or "")[:2000] or None,
+                    icon=cast(str | None, job.config_snapshot.get("icon")),
+                    visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME,
+                    embedding=KnowledgeFSModelIntent.model_validate(resolved["embedding"]),
+                    retrieval=KnowledgeFSRetrievalProfileIntent.model_validate(resolved["retrieval"]),
+                    idempotency_key=f"upgrade:{job.id}:space",
+                )
             ),
         )
         with self._session_maker.begin() as session:
@@ -1002,8 +1026,9 @@ class KnowledgeFSUpgradeRunner:
             source = session.get(KnowledgeFSUpgradeSource, source_id)
             if source is not None:
                 source.status = KnowledgeFSUpgradeItemStatus.FAILED
-                source.last_error_code = type(error).__name__[:128]
-                source.last_error_message = str(error)[:4000]
+                recorded = _recorded_failure(error)
+                source.last_error_code = type(recorded).__name__[:128]
+                source.last_error_message = str(recorded)[:4000]
 
     def _submit_next_document(self, job: KnowledgeFSUpgradeJob) -> bool:
         with self._session_maker.begin() as session:
@@ -1034,10 +1059,6 @@ class KnowledgeFSUpgradeRunner:
             self._fail_document(document_id=document_id, error=error)
             raise error
         try:
-            staged = KnowledgeFSStagedUploadService(
-                self._session_maker,
-                facade=get_knowledge_fs_runtime(self._session_maker).facade,
-            )
             if staged_upload_id is None:
                 with self._session_maker() as session:
                     upload_file = session.scalar(
@@ -1052,34 +1073,24 @@ class KnowledgeFSUpgradeRunner:
                     storage_key = upload_file.key
                     file_name = upload_file.name
                     content_type = upload_file.mime_type or "application/octet-stream"
-                    session.expunge(account)
                 body = storage.load(storage_key)
                 if not isinstance(body, bytes):
                     raise KnowledgeFSUpgradeError("Legacy source file returned an invalid body")
-                staged_response = staged.stage(
-                    tenant_id=job.tenant_id,
-                    account=account,
-                    file_name=file_name,
-                    content_type=content_type,
-                    body=body,
-                    file_size_limit_mb=FeatureService.get_knowledge_file_size_limit(job.tenant_id),
+                staged_upload = self._uploads.stage(
+                    context=_owner_context(job),
+                    file=UploadedDocumentFile(filename=file_name, content_type=content_type, body=body),
                 )
-                staged_upload_id = staged_response.id
+                staged_upload_id = staged_upload.id
                 with self._session_maker.begin() as session:
                     persisted_document = session.get(KnowledgeFSUpgradeDocument, document_id)
                     assert persisted_document is not None
                     persisted_document.staged_upload_id = staged_upload_id
-            claimed = staged.claim(
-                tenant_id=job.tenant_id,
-                account_id=job.owner_account_id,
-                control_space_id=_required_space_id(job),
-                payload=KnowledgeFSDocumentStagedUploadPayload(upload_id=staged_upload_id),
+            claimed = self._uploads.claim(
+                context=_owner_context(job), control_space_id=_required_space_id(job), upload_id=staged_upload_id
             )
             # Completion creates a candidate revision before compilation starts. Persist its
             # stable logical identity now, including for documents that never become active.
-            logical_document_id = _resolve_uploaded_document_id(
-                job, get_knowledge_fs_runtime(self._session_maker).facade, claimed.document_asset_id
-            )
+            logical_document_id = _resolve_uploaded_document_id(job, self._documents, claimed.document_asset_id)
         except Exception as error:
             self._fail_document(document_id=document_id, error=error)
             raise
@@ -1113,8 +1124,9 @@ class KnowledgeFSUpgradeRunner:
             document = session.get(KnowledgeFSUpgradeDocument, document_id)
             if document is not None:
                 document.status = KnowledgeFSUpgradeItemStatus.FAILED
-                document.last_error_code = type(error).__name__[:128]
-                document.last_error_message = str(error)[:4000]
+                recorded = _recorded_failure(error)
+                document.last_error_code = type(recorded).__name__[:128]
+                document.last_error_message = str(recorded)[:4000]
 
     def _migrate_access(self, job: KnowledgeFSUpgradeJob) -> None:
         """Copy access policy from a snapshotted job into its existing new space.
@@ -1126,7 +1138,7 @@ class KnowledgeFSUpgradeRunner:
         """
         control_space_id = _required_space_id(job)
         runtime = get_knowledge_fs_runtime(self._session_maker)
-        _migrate_metadata_fields(job, runtime.facade)
+        _migrate_metadata_fields(job, self._documents)
         members = [
             KnowledgeFSMemberBindingPayload(
                 account_id=str(account_id),
@@ -1160,11 +1172,11 @@ class KnowledgeFSUpgradeRunner:
                 mcp_enabled=False,
             ),
         )
-        runtime.space_tags.replace_tags(
-            tenant_id=job.tenant_id,
+        self._spaces.replace_tags(
+            workspace_id=job.tenant_id,
             account_id=job.owner_account_id,
             control_space_id=control_space_id,
-            tag_ids=list(job.tag_ids_snapshot),
+            tag_ids=tuple(job.tag_ids_snapshot),
         )
         with self._session_maker.begin() as session:
             persisted = session.get(KnowledgeFSUpgradeJob, job.id)
@@ -1268,7 +1280,11 @@ class KnowledgeFSUpgradeDocumentReconciler:
             job.reconciliation_started_at = None
             job.reconciliation_lease_expires_at = naive_utc_now() + timedelta(seconds=60)
 
-    def reconcile(self, *, job_id: str) -> int:
+    def reconcile(self, *, job_id: str, knowledge_documents: DocumentsService) -> int:
+        """Bring each finished document of a succeeded job to its snapshot state through ``knowledge_documents``.
+
+        Returns how many documents are still waiting; each one keeps its error for the next delivery.
+        """
         with self._session_maker() as session:
             job = session.get(KnowledgeFSUpgradeJob, job_id)
             if job is None or job.status is not KnowledgeFSUpgradeJobStatus.SUCCEEDED:
@@ -1296,15 +1312,15 @@ class KnowledgeFSUpgradeDocumentReconciler:
 
         if not documents:
             return 0
-        runtime = get_knowledge_fs_runtime(self._session_maker)
-        logical_documents = _list_all_logical_documents(job, runtime.facade)
+        logical_documents = _list_all_logical_documents(job, knowledge_documents)
         by_document_id = {document.id: document for document in logical_documents}
         by_asset_id = {
             logical_document.active.document_asset_id: logical_document
             for logical_document in logical_documents
             if logical_document.active is not None
         }
-        by_source_item = {
+        # Keyed as looked up below: a document whose source is unknown looks up a ``None`` source.
+        by_source_item: dict[tuple[str | None, str], LogicalDocument] = {
             (logical_document.source_id, logical_document.provider_item_id): logical_document
             for logical_document in logical_documents
             if logical_document.source_id and logical_document.provider_item_id
@@ -1320,10 +1336,10 @@ class KnowledgeFSUpgradeDocumentReconciler:
                         (sources.get(document.source_key), _expected_provider_item_id(document))
                     )
                 if logical_document is None:
-                    logical_document = self._resolve_document(job, document, runtime.facade)
+                    logical_document = self._resolve_document(job, document, knowledge_documents)
                 if logical_document is None:
                     if document.new_logical_document_id and _upgrade_document_deletion_completed(
-                        job, runtime.facade, document.new_logical_document_id
+                        job, knowledge_documents, document.new_logical_document_id
                     ):
                         self._finish_document(job, document.id, logical_document_id=document.new_logical_document_id)
                         continue
@@ -1334,15 +1350,12 @@ class KnowledgeFSUpgradeDocumentReconciler:
                 current = logical_document
                 if document.availability_reconciled_at is None:
                     if current.enabled != document.desired_enabled:
-                        current = runtime.facade.update_logical_document_availability(
-                            tenant_id=job.tenant_id,
-                            account_id=job.owner_account_id,
+                        current = knowledge_documents.update_logical_document_availability(
+                            context=_owner_context(job),
                             control_space_id=_required_space_id(job),
                             document_id=current.id,
-                            payload=KnowledgeFSDocumentAvailabilityPayload(
-                                enabled=document.desired_enabled,
-                                expectedRowVersion=current.row_version,
-                            ),
+                            enabled=document.desired_enabled,
+                            expected_row_version=current.row_version,
                         )
                     with self._session_maker.begin() as session:
                         persisted = session.get(KnowledgeFSUpgradeDocument, document.id)
@@ -1351,15 +1364,12 @@ class KnowledgeFSUpgradeDocumentReconciler:
                             persisted.availability_reconciled_at = naive_utc_now()
                 metadata_patch = _upgrade_metadata_patch(job, document)
                 if metadata_patch:
-                    current = runtime.facade.update_document_metadata(
-                        tenant_id=job.tenant_id,
-                        account_id=job.owner_account_id,
+                    current = knowledge_documents.update_document_metadata(
+                        context=_owner_context(job),
                         control_space_id=_required_space_id(job),
                         document_id=current.id,
-                        payload=KnowledgeFSDocumentMetadataPayload(
-                            expectedRowVersion=current.row_version,
-                            patch=metadata_patch,
-                        ),
+                        expected_row_version=current.row_version,
+                        patch=metadata_patch,
                     )
             except Exception as error:
                 self._record_reconcile_wait(document.id, str(error))
@@ -1369,17 +1379,16 @@ class KnowledgeFSUpgradeDocumentReconciler:
         return remaining
 
     def _resolve_document(
-        self, job: KnowledgeFSUpgradeJob, document: KnowledgeFSUpgradeDocument, facade: KnowledgeFSDataFacade
-    ) -> KnowledgeFSLogicalDocumentResponse | None:
+        self, job: KnowledgeFSUpgradeJob, document: KnowledgeFSUpgradeDocument, documents: DocumentsService
+    ) -> LogicalDocument | None:
         try:
             if document.new_logical_document_id is None and document.new_document_asset_id:
-                logical_document_id = _resolve_uploaded_document_id(job, facade, document.new_document_asset_id)
+                logical_document_id = _resolve_uploaded_document_id(job, documents, document.new_document_asset_id)
                 document.new_logical_document_id = logical_document_id
                 self._record_document_identity(job, document.id, logical_document_id)
             if document.new_logical_document_id:
-                return facade.get_logical_document(
-                    tenant_id=job.tenant_id,
-                    account_id=job.owner_account_id,
+                return documents.get_logical_document(
+                    context=_owner_context(job),
                     control_space_id=_required_space_id(job),
                     document_id=document.new_logical_document_id,
                 )
@@ -1486,16 +1495,42 @@ def upgrade_discovery_response(
     )
 
 
-def _resolve_uploaded_document_id(job: KnowledgeFSUpgradeJob, facade: KnowledgeFSDataFacade, asset_id: str) -> str:
-    asset = facade.get_document(
-        tenant_id=job.tenant_id,
-        account_id=job.owner_account_id,
-        control_space_id=_required_space_id(job),
-        document_id=asset_id,
+_WRAPPING_ERRORS = (
+    KnowledgeFSSpaceNotFoundError,
+    KnowledgeFSAccessDeniedError,
+    KnowledgeFSRemoteReplyInvalidError,
+    UploadSessionRequestInvalidError,
+)
+
+
+def _recorded_failure(error: Exception) -> Exception:
+    """The error an upgrade job, source or document records when it fails.
+
+    Space access reports a knowledge base it cannot find or may not use with its own errors,
+    raised from the capability broker's error, and the capability gateways report a reply or a
+    request KnowledgeFS cannot read with their own errors, raised from the validation error.
+    Upgrade records keep the wrapped error, so the code and message users see on a failed upgrade
+    stay what they were before. Any other error is recorded as raised.
+    """
+    cause = error.__cause__
+    if isinstance(error, _WRAPPING_ERRORS) and isinstance(cause, Exception):
+        return cause
+    return error
+
+
+def _owner_context(job: KnowledgeFSUpgradeJob) -> RequestContext:
+    """The job owner acting in the job's workspace: every KnowledgeFS call of an upgrade runs as them."""
+    return RequestContext(
+        request_id="", trace_id=None, account_id=job.owner_account_id, active_workspace_id=job.tenant_id
     )
-    reference = facade.resolve_document_reference(
-        tenant_id=job.tenant_id,
-        account_id=job.owner_account_id,
+
+
+def _resolve_uploaded_document_id(job: KnowledgeFSUpgradeJob, documents: DocumentsService, asset_id: str) -> str:
+    asset = documents.get_document(
+        context=_owner_context(job), control_space_id=_required_space_id(job), document_id=asset_id
+    )
+    reference = documents.resolve_document_reference(
+        context=_owner_context(job),
         control_space_id=_required_space_id(job),
         document_asset_id=asset_id,
         document_asset_version=asset.version,
@@ -1504,33 +1539,33 @@ def _resolve_uploaded_document_id(job: KnowledgeFSUpgradeJob, facade: KnowledgeF
 
 
 def _upgrade_document_deletion_completed(
-    job: KnowledgeFSUpgradeJob, facade: KnowledgeFSDataFacade, logical_document_id: str
+    job: KnowledgeFSUpgradeJob, documents: DocumentsService, logical_document_id: str
 ) -> bool:
     """Require durable deletion evidence, never infer deletion from a filtered list or 404."""
     cursor = None
     while True:
-        page = facade.list_background_tasks(
-            tenant_id=job.tenant_id,
-            account_id=job.owner_account_id,
+        page = documents.list_background_tasks(
+            context=_owner_context(job),
             control_space_id=_required_space_id(job),
             cursor=cursor,
             limit=100,
+            task_ids=None,
         )
         for task in page.data:
-            if task.operation != "document_delete" or task.document_id != logical_document_id:
+            if (
+                task.operation != KnowledgeFSBackgroundTaskOperation.DOCUMENT_DELETE
+                or task.document_id != logical_document_id
+            ):
                 continue
-            receipt = facade.get_deletion_job(
-                tenant_id=job.tenant_id,
-                account_id=job.owner_account_id,
-                control_space_id=_required_space_id(job),
-                job_id=task.id,
+            receipt = documents.get_deletion_job(
+                context=_owner_context(job), control_space_id=_required_space_id(job), job_id=task.id
             )
             if (
                 receipt.knowledge_space_id == task.knowledge_space_id
-                and receipt.target_type == "logical_document"
+                and receipt.target_type == KnowledgeFSDeletionTargetType.LOGICAL_DOCUMENT
                 and receipt.target_id == logical_document_id
-                and receipt.run_state == "completed"
-                and receipt.checkpoint == "completed"
+                and receipt.run_state == KnowledgeFSDeletionRunState.COMPLETED
+                and receipt.checkpoint == KnowledgeFSDeletionCheckpoint.COMPLETED
             ):
                 return True
         cursor = page.next_cursor
@@ -1562,16 +1597,15 @@ def _upgrade_metadata_patch(job: KnowledgeFSUpgradeJob, document: KnowledgeFSUpg
     return patch
 
 
-def _migrate_metadata_fields(job: KnowledgeFSUpgradeJob, facade: Any) -> None:
+def _migrate_metadata_fields(job: KnowledgeFSUpgradeJob, documents: DocumentsService) -> None:
     expected_fields = cast(list[dict[str, str]], job.config_snapshot.get("metadata_fields") or [])
     if not expected_fields:
         return
     existing_by_name: dict[str, str] = {}
     cursor = None
     while True:
-        page = facade.list_metadata_fields(
-            tenant_id=job.tenant_id,
-            account_id=job.owner_account_id,
+        page = documents.list_metadata_fields(
+            context=_owner_context(job),
             control_space_id=_required_space_id(job),
             cursor=cursor,
             limit=100,
@@ -1588,29 +1622,31 @@ def _migrate_metadata_fields(job: KnowledgeFSUpgradeJob, facade: Any) -> None:
             if existing_type != field_type:
                 raise KnowledgeFSUpgradeError(f"Metadata field {name!r} has an incompatible type")
             continue
-        facade.create_metadata_field(
-            tenant_id=job.tenant_id,
-            account_id=job.owner_account_id,
+        documents.create_metadata_field(
+            context=_owner_context(job),
             control_space_id=_required_space_id(job),
-            payload=KnowledgeFSMetadataFieldCreatePayload.model_validate({"name": name, "type": field_type}),
+            name=name,
+            field_type=KnowledgeFSMetadataFieldType(field_type),
         )
         existing_by_name[name] = field_type
 
 
-def _list_all_logical_documents(job: KnowledgeFSUpgradeJob, facade: Any) -> list[Any]:
-    documents: list[Any] = []
+def _list_all_logical_documents(job: KnowledgeFSUpgradeJob, documents: DocumentsService) -> list[LogicalDocument]:
+    listed: list[LogicalDocument] = []
     cursor = None
     while True:
-        page = facade.list_logical_documents(
-            tenant_id=job.tenant_id,
-            account_id=job.owner_account_id,
+        page = documents.list_logical_documents(
+            context=_owner_context(job),
             control_space_id=_required_space_id(job),
             cursor=cursor,
+            limit=50,
+            query=None,
+            status=None,
         )
-        documents.extend(page.data)
+        listed.extend(page.data)
         cursor = page.next_cursor
         if cursor is None:
-            return documents
+            return listed
 
 
 def _expected_provider_item_id(document: KnowledgeFSUpgradeDocument) -> str:

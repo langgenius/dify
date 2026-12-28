@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactElement, ReactNode } from 'react'
 import type { ThemePreference } from '@/features/theme/theme'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
@@ -18,10 +16,10 @@ import {
   MenuSubmenuTrigger,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { useRef, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import PremiumBadge from '@/app/components/base/premium-badge'
 import {
   settingsQueryParamName,
@@ -30,21 +28,17 @@ import {
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useThemePreference } from '@/features/theme/hooks'
 import { themeOptions } from '@/features/theme/theme'
-import Link from '@/next/link'
+import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
-import { useLogout } from '@/service/use-common'
 import { getAvatarInitial } from '@/utils/avatar'
+import LogoutMenuItem from './logout-menu-item'
 import { ExternalLinkIndicator, MenuItemContent } from './menu-item-content'
 
 type AccountMenuProps = {
   trigger: (props: { ariaLabel: string }) => ReactElement
 }
 
-const mainNavMenuPopupClassName = 'w-60 max-w-80 overflow-hidden p-0'
-
-const subscribeHydrationState = () => () => {}
-const getHydrationSnapshot = () => false
-const getServerHydrationSnapshot = () => true
+const mainNavMenuPopupClassName = 'w-60 overflow-hidden p-0'
 
 type MainNavRadioItemContentProps = {
   iconClassName?: string
@@ -158,7 +152,7 @@ function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
         </div>
       </MenuGroup>
       <MenuGroup className="py-1">
-        <MenuLinkItem className="justify-between px-3 py-1" render={<Link href="/account" />}>
+        <MenuLinkItem className="justify-between px-3 py-1" render={<Link to="/account" />}>
           <MenuItemContent
             iconClassName="i-ri-account-circle-line"
             label={t(($) => $['account.account'], { ns: 'accountSettings' })}
@@ -175,89 +169,26 @@ function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
       </MenuGroup>
       <MenuSeparator className="my-0" />
       <MenuGroup className="py-1">
-        <MenuItem
-          className="px-3 py-1"
-          onClick={() => {
-            onLogout()
-          }}
-        >
-          <MenuItemContent
-            iconClassName="i-ri-shut-down-line"
-            label={t(($) => $['userProfile.logout'], { ns: 'common' })}
-          />
-        </MenuItem>
+        <LogoutMenuItem onLogout={onLogout} />
       </MenuGroup>
     </>
   )
 }
 
 export default function AccountMenu({ trigger }: AccountMenuProps) {
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const popupRef = useRef<HTMLDivElement>(null)
-  const keyboardNavigationRef = useRef(false)
-  const isHydrating = useSyncExternalStore(
-    subscribeHydrationState,
-    getHydrationSnapshot,
-    getServerHydrationSnapshot,
-  )
   const { t } = useTranslation(['accountSettings'])
 
-  const { mutate: logout } = useLogout()
+  const { mutate: logout } = useMutation(logoutMutationOptions())
 
   return (
     <div>
-      <Menu
-        onOpenChange={(open, { event }) => {
-          if (open)
-            keyboardNavigationRef.current =
-              event.type.startsWith('key') ||
-              (event.type === 'click' && 'detail' in event && event.detail === 0)
-        }}
-      >
+      <Menu>
         <MenuTrigger
-          ref={triggerRef}
-          onKeyDownCapture={(event) => {
-            if (event.key !== 'Escape') keyboardNavigationRef.current = true
-          }}
-          disabled={isHydrating}
           render={trigger({
             ariaLabel: t(($) => $['account.account'], { ns: 'accountSettings' }),
           })}
         />
         <MenuContent
-          ref={popupRef}
-          onKeyDownCapture={(event) => {
-            if (event.key !== 'Escape') keyboardNavigationRef.current = true
-          }}
-          finalFocus={(interactionType) => {
-            const canRestoreFocus = () => {
-              const activeElement = document.activeElement
-              return (
-                activeElement === document.body ||
-                activeElement === triggerRef.current ||
-                !!popupRef.current?.contains(activeElement)
-              )
-            }
-            if (
-              interactionType === 'touch' ||
-              interactionType === '' ||
-              (interactionType === 'keyboard' && keyboardNavigationRef.current)
-            )
-              return canRestoreFocus()
-            // Restore after dismissal, respecting focus moved into a destination dialog.
-            queueMicrotask(() => {
-              if (!canRestoreFocus()) return
-              const triggerElement = triggerRef.current
-              // Focusing an already focused element does not update its focus-visible state.
-              if (
-                document.activeElement === triggerElement &&
-                triggerElement?.matches(':focus-visible')
-              )
-                triggerElement.blur()
-              triggerElement?.focus({ preventScroll: true, focusVisible: false })
-            })
-            return false
-          }}
           side="top"
           align="start"
 

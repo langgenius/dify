@@ -6,10 +6,7 @@ import Link from '../link'
 
 const onSend = vi.fn()
 const render = (ui: ReactElement) =>
-  browserRender(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its custom Provider.
-    <ChatContext.Provider value={{ chatList: [], onSend }}>{ui}</ChatContext.Provider>,
-  )
+  browserRender(<ChatContext value={{ onSend }}>{ui}</ChatContext>)
 
 beforeEach(() => onSend.mockReset())
 
