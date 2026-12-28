@@ -5,14 +5,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from inspect import unwrap
 from typing import TYPE_CHECKING, cast
+from unittest.mock import Mock, create_autospec
 
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
-from flask_restx import Api
 
 from controllers.common.errors import NotFoundError
 from controllers.common.rbac import DatasetId
+from controllers.console import api as console_api
 from controllers.console import console_ns
 from controllers.console.app.error import ProviderNotInitializeError
 
@@ -22,8 +23,10 @@ from controllers.console.datasets.error import IndexingEstimateError
 from core.entities.knowledge_entities import IndexingEstimate
 from core.rbac import RBACPermission
 from enums import DeploymentEdition
+from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
+from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.binding_application_service import (
     BindingMutationResult,
     DataSourceBindingApplicationService,
@@ -38,20 +41,20 @@ from services.data_source.entities.oauth import DataSourceBindingSummary
 from services.data_source.notion_import_application_service import NotionImportApplicationService
 from services.knowledge.dataset_access import DatasetAccessRecord, DatasetAccessService, DatasetAccessSnapshot
 from services.knowledge.document_sync import DocumentSyncApplicationService, SyncDocumentRecord
+from services.knowledge.documents.application import DocumentTaskDispatcher
 from services.knowledge.entities.indexing_estimate import (
     NewSourcesEstimateCommand,
     NotionEstimateSource,
 )
+from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
+from services.knowledge.indexing.contracts import DatasetEstimateRecord, EstimateDocumentRecord
 from services.knowledge.indexing.estimate import (
-    DatasetEstimateRecord,
-    EstimateDocumentRecord,
     EstimateSourceNotFoundError,
     IndexingEstimateCredentialUnavailableError,
     IndexingEstimateExecutionError,
     IndexingEstimateProviderUnavailableError,
 )
-from services.knowledge.resource_scope import DatasetRef, DocumentRef
-from tests.unit_tests.controllers.rbac_introspection import rbac_checks
+from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 if TYPE_CHECKING:
     from models import Account
@@ -126,6 +129,7 @@ class OwnerWorkspaceRoles:
 class KnowledgeDocuments:
     bound_page_ids: frozenset[str] = frozenset()
     active_refs: tuple[DocumentRef, ...] = ()
+    sync_calls: list[DocumentRef] = field(default_factory=list)
 
     def list_bound_notion_page_ids(self, dataset_ref: DatasetRef) -> frozenset[str]:
         assert dataset_ref == DatasetRef(TENANT_ID, DATASET_ID)
@@ -163,10 +167,14 @@ class KnowledgeDocuments:
             return None
         return SyncDocumentRecord(id=DOCUMENT_ID, data_source_type="notion_import")
 
+    def sync_notion(self, ref: DocumentRef) -> None:
+        self.sync_calls.append(ref)
+
 
 @dataclass
 class RecordingNotionSource:
     workspaces: tuple[NotionWorkspace, ...]
+    error: Exception | None = None
     list_calls: list[tuple[str, str, str]] = field(default_factory=list)
     preview_calls: list[tuple[str, str, str, str, str]] = field(default_factory=list)
 
@@ -178,6 +186,8 @@ class RecordingNotionSource:
         credential_id: str,
     ) -> tuple[NotionWorkspace, ...]:
         self.list_calls.append((workspace_id, actor_id, credential_id))
+        if self.error is not None:
+            raise self.error
         return self.workspaces
 
     def preview_page(
@@ -190,6 +200,8 @@ class RecordingNotionSource:
         page_type: str,
     ) -> str:
         self.preview_calls.append((workspace_id, actor_id, credential_id, page_id, page_type))
+        if self.error is not None:
+            raise self.error
         return "preview text"
 
 
@@ -203,14 +215,6 @@ class RecordingEstimateService:
         if self.error is not None:
             raise self.error
         return IndexingEstimate(total_segments=3, preview=[])
-
-
-@dataclass
-class RecordingDispatcher:
-    calls: list[tuple[str, str]] = field(default_factory=list)
-
-    def dispatch(self, *, dataset_id: str, document_id: str) -> None:
-        self.calls.append((dataset_id, document_id))
 
 
 @dataclass(frozen=True)
@@ -238,7 +242,8 @@ class ControllerCollaborators:
     bindings: RecordingBindingStore
     notion_source: RecordingNotionSource
     estimates: RecordingEstimateService
-    dispatcher: RecordingDispatcher
+    documents: KnowledgeDocuments
+    tasks: Mock
 
 
 @dataclass
@@ -248,8 +253,20 @@ class AdmittedAccount:
     status: str
 
 
+@pytest.fixture(scope="module")
+def console_app() -> Flask:
+    """Build the console namespace once; each test installs its own application services."""
+    app = Flask(__name__)
+    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
+    api = ExternalApi(app)
+    api.error_handlers = console_api.error_handlers.copy()
+    api.add_namespace(console_ns, path="/console/api")
+    return app
+
+
 @pytest.fixture
 def collaborators(
+    console_app: Flask,
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> ControllerCollaborators:
@@ -259,10 +276,6 @@ def collaborators(
         RBAC_ENABLED=False,
         CONSOLE_API_URL="https://console-api.example.com",
     )
-    app = Flask(__name__)
-    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
-    Api(app).add_namespace(console_ns, path="/console/api")
-
     account = AdmittedAccount(id=ACCOUNT_ID, role="owner", status="active")
     account_with_tenant = AccountWithTenant(account=cast("Account", account), tenant_id=TENANT_ID)
     monkeypatch.setattr(
@@ -316,8 +329,8 @@ def collaborators(
         )
     )
     estimates = RecordingEstimateService()
-    dispatcher = RecordingDispatcher()
-    app.extensions["application_services"] = ApplicationServiceRegistry(
+    tasks = create_autospec(DocumentTaskDispatcher, instance=True, spec_set=True)
+    services = ApplicationServiceRegistry(
         data_sources=DataSourceApplicationServices(
             bindings=DataSourceBindingApplicationService(bindings=bindings),
             notion_imports=NotionImportApplicationService(
@@ -331,18 +344,20 @@ def collaborators(
             document_sync=DocumentSyncApplicationService(
                 dataset_access=dataset_access,
                 documents=documents,
-                dispatcher=dispatcher,
+                tasks=tasks,
             ),
             indexing_estimates=estimates,
         ),
     )
+    monkeypatch.setitem(console_app.extensions, "application_services", services)
     return ControllerCollaborators(
-        client=app.test_client(),
+        client=console_app.test_client(),
         account=account,
         bindings=bindings,
         notion_source=notion_source,
         estimates=estimates,
-        dispatcher=dispatcher,
+        documents=documents,
+        tasks=tasks,
     )
 
 
@@ -381,7 +396,7 @@ def test_integration_management_enforces_workspace_credential_permission(
         calls.append({"tenant_id": tenant_id, "account_id": account_id, **requirement})
         return True
 
-    monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", record_access)
+    monkeypatch.setattr("services.rbac.resource_access.RBACService.CheckAccess.check", record_access)
 
     list_response = collaborators.client.get("/console/api/data-source/integrates")
     mutation_response = collaborators.client.patch(f"/console/api/data-source/integrates/{BINDING_ID}/enable")
@@ -576,7 +591,12 @@ def test_sync_routes_dispatch_only_application_selected_documents(collaborators:
     assert dataset_response.get_json() == {"result": "success"}
     assert document_response.status_code == 200
     assert document_response.get_json() == {"result": "success"}
-    assert collaborators.dispatcher.calls == [(DATASET_ID, DOCUMENT_ID), (DATASET_ID, DOCUMENT_ID)]
+    assert collaborators.documents.sync_calls == [
+        DatasetRef(TENANT_ID, DATASET_ID).document(DOCUMENT_ID),
+        DatasetRef(TENANT_ID, DATASET_ID).document(DOCUMENT_ID),
+    ]
+    dispatched_refs = [call.args[0] for call in collaborators.tasks.sync_notion.call_args_list]
+    assert dispatched_refs == collaborators.documents.sync_calls
 
 
 def test_sync_route_does_not_dispatch_cross_workspace_dataset(collaborators: ControllerCollaborators) -> None:
@@ -584,14 +604,30 @@ def test_sync_route_does_not_dispatch_cross_workspace_dataset(collaborators: Con
 
     assert response.status_code == 404
     assert response.get_json()["code"] == "not_found"
-    assert collaborators.dispatcher.calls == []
+    assert collaborators.documents.sync_calls == []
+    collaborators.tasks.sync_notion.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "resource",
     [data_source_controller.DataSourceNotionDatasetSyncApi, data_source_controller.DataSourceNotionDocumentSyncApi],
 )
-def test_notion_sync_requires_dataset_edit_permission(resource):
+def test_notion_sync_requires_dataset_edit_permission(resource: type) -> None:
     [check] = rbac_checks(resource.get)
     assert check.scene is RBACPermission.DATASET_EDIT
     assert isinstance(check.locator, DatasetId)
+
+
+@pytest.mark.parametrize("path", ["/notion/pre-import/pages", f"/notion/pages/{PAGE_ID}/page/preview"])
+def test_notion_refresh_unavailable_returns_retryable_response(
+    collaborators: ControllerCollaborators, path: str
+) -> None:
+    error = CredentialRefreshUnavailableError()
+    collaborators.notion_source.error = error
+    response = collaborators.client.get(f"/console/api{path}", query_string={"credential_id": "credential-1"})
+    assert response.status_code == 503
+    assert response.get_json() == {
+        "code": "service_unavailable",
+        "message": str(error),
+        "status": 503,
+    }

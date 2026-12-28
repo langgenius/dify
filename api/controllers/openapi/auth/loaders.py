@@ -8,7 +8,7 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.openapi.auth.context import Caller, Context, RouteContractError
 from extensions.ext_application_services import application_services
-from models.account import Account, AccountStatus, Tenant, TenantAccountRole, TenantStatus
+from models.account import Account, Tenant, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import App, EndUser
 from services.app_service import AppService
@@ -20,6 +20,7 @@ class PathParam(StrEnum):
     APP_ID = "app_id"
     WORKSPACE_ID = "workspace_id"
     FORM_TOKEN = "form_token"
+    KNOWLEDGE_SPACE_ID = "knowledge_space_id"
 
 
 def route_has_app(ctx: Context) -> bool:
@@ -28,6 +29,18 @@ def route_has_app(ctx: Context) -> bool:
     request is a question its readers answer for themselves.
     """
     return PathParam.APP_ID in ctx.view_args
+
+
+def route_has_workspace(ctx: Context) -> bool:
+    """Whether the request addresses a workspace: an app-scoped route through its app, any other by naming one in
+    its path or query (an empty value still names one, and then answers 404). `get.console_app` is the one route
+    whose workspace is optional.
+    """
+    if route_has_app(ctx):
+        return True
+    if PathParam.WORKSPACE_ID in ctx.view_args:
+        return True
+    return PathParam.WORKSPACE_ID in request.args
 
 
 def load_app(ctx: Context) -> App:
@@ -72,22 +85,22 @@ def load_workspace_role(ctx: Context) -> TenantAccountRole:
     return ctx._workspace_role
 
 
-def _path_param(ctx: Context, name: str) -> str:
+def load_path_param(ctx: Context, name: PathParam) -> str:
     try:
         return ctx.view_args[name]
-    except KeyError:
+    except KeyError as caught_error:
         raise RouteContractError(
             f"{name} is not a path parameter of this route: the requirement asking for it does not belong here"
-        )
+        ) from caught_error
 
 
 def _fetch_app(ctx: Context) -> App:
-    raw = _path_param(ctx, PathParam.APP_ID)
+    raw = load_path_param(ctx, PathParam.APP_ID)
     try:
         # Canonical dashed form, so a bare-hex path parameter names the same app.
         app_id = str(uuid.UUID(raw))
-    except ValueError:
-        raise NotFound("app not found")
+    except ValueError as caught_error:
+        raise NotFound("app not found") from caught_error
     app = AppService.get_app_by_id(app_id, ctx.session)
     if not app or app.status != AppStatus.NORMAL:
         raise NotFound("app not found")
@@ -118,8 +131,8 @@ def _workspace_from_request(ctx: Context) -> Tenant:
         raise NotFound("workspace not found")
     try:
         uuid.UUID(workspace_id)
-    except ValueError:
-        raise NotFound("workspace not found")
+    except ValueError as caught_error:
+        raise NotFound("workspace not found") from caught_error
     tenant = application_services().workspaces.identity.get_workspace(workspace_id)
     if tenant is None or tenant.status == TenantStatus.ARCHIVE:
         raise NotFound("workspace not found")
@@ -129,7 +142,7 @@ def _workspace_from_request(ctx: Context) -> Tenant:
 def _fetch_workspace_role(ctx: Context) -> TenantAccountRole:
     workspace = load_workspace(ctx)
     caller = load_caller(ctx)
-    if not isinstance(caller, Account) or caller.status != AccountStatus.ACTIVE:
+    if not isinstance(caller, Account):
         raise NotFound("workspace not found")
     role = application_services().workspaces.members.get_role(str(workspace.id), str(ctx.subject.account_id))
     if role is None:

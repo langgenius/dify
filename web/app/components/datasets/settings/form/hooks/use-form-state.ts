@@ -1,14 +1,10 @@
-'use client'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import type { Member } from '@/models/common'
-import type {
-  DataSet,
-  IconInfo,
-  SummaryIndexSetting as SummaryIndexSettingType,
-} from '@/models/datasets'
+import type { IconInfo, SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,12 +14,12 @@ import {
 } from '@/app/components/datasets/common/check-rerank-model'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { DatasetPermission } from '@/models/datasets'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom } from '@/context/permission-state'
+import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import { toIconInfo, toRetrievalConfig, toSummaryIndexSetting } from '../../../dataset-fields'
 import { checkShowMultiModalTip } from '../../utils'
@@ -35,27 +31,13 @@ const DEFAULT_APP_ICON: IconInfo = {
   icon_url: '',
 }
 
-export const useFormState = (currentDataset: DataSet) => {
+export const useFormState = (currentDataset: DatasetDetailWithPartialMembersResponse) => {
   const { t } = useTranslation(['appDebug', 'common', 'datasetSettings'])
-  const mutateDatasets = useDatasetDetailContextWithSelector((state) => state.mutateDatasetRes)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const { mutateDatasetRes: mutateDatasets } = useDatasetDetailContext()
+  const permissionContext = useAtomValue(permissionContextAtom)
   const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(currentDataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: currentDataset?.maintainer,
-        workspacePermissionKeys,
-      }),
-    [
-      currentDataset?.maintainer,
-      currentDataset?.permission_keys,
-      currentUserId,
-      workspacePermissionKeys,
-    ],
+    () => getDatasetACLCapabilities(currentDataset, permissionContext),
+    [currentDataset, permissionContext],
   )
   const canEditSettings = datasetACLCapabilities.canEdit
 
@@ -70,7 +52,7 @@ export const useFormState = (currentDataset: DataSet) => {
   )
 
   // Permission state
-  const [permission, setPermission] = useState<DatasetPermission | undefined>(
+  const [permission, setPermission] = useState<PermissionLevel | undefined>(
     currentDataset.permission,
   )
   const [selectedMemberIDs, setSelectedMemberIDs] = useState<string[]>(
@@ -130,12 +112,16 @@ export const useFormState = (currentDataset: DataSet) => {
     consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }),
   )
   const queryClient = useQueryClient()
+  // The handler reports the failure itself.
+  const { mutateAsync: updateDataset } = useMutation(
+    consoleQuery.datasets.byDatasetId.patch.mutationOptions({ meta: { errorToast: false } }),
+  )
   const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
+    void invalidateQueryKeys(queryClient, [consoleQuery.datasets.get.key()])
   }, [queryClient])
 
   // Derive member list from API data
-  const memberList = useMemo<Member[]>(() => {
+  const memberList = useMemo<AccountWithRoleResponse[]>(() => {
     return membersData?.accounts ?? []
   }, [membersData])
 
@@ -181,14 +167,23 @@ export const useFormState = (currentDataset: DataSet) => {
       return
     }
 
-    if (retrievalConfig.weights) {
-      retrievalConfig.weights.vector_setting.embedding_provider_name = embeddingModel.provider || ''
-      retrievalConfig.weights.vector_setting.embedding_model_name = embeddingModel.model || ''
-    }
+    const configWithEmbeddingModel = retrievalConfig.weights
+      ? {
+          ...retrievalConfig,
+          weights: {
+            ...retrievalConfig.weights,
+            vector_setting: {
+              ...retrievalConfig.weights.vector_setting,
+              embedding_provider_name: embeddingModel.provider || '',
+              embedding_model_name: embeddingModel.model || '',
+            },
+          },
+        }
+      : retrievalConfig
 
     // Hybrid Search renders no rerank on/off switch, so `reranking_enable` is only ever written
     // when the retrieval method is switched. Derive it from the selected rerank model on save.
-    const retrievalConfigForSave = normalizeRetrievalConfigForSave(retrievalConfig)
+    const retrievalConfigForSave = normalizeRetrievalConfigForSave(configWithEmbeddingModel)
 
     try {
       setLoading(true)
@@ -222,7 +217,7 @@ export const useFormState = (currentDataset: DataSet) => {
         }
       }
 
-      if (permission === DatasetPermission.partialMembers) {
+      if (permission === PermissionLevel.partialMembers) {
         body.partial_member_list = selectedMemberIDs.map((id) => {
           return {
             user_id: id,
@@ -231,15 +226,17 @@ export const useFormState = (currentDataset: DataSet) => {
         })
       }
 
-      await updateDatasetSetting({ datasetId: currentDataset.id, body })
+      await updateDataset({ params: { dataset_id: currentDataset.id }, body })
       toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
 
       if (mutateDatasets) {
         await mutateDatasets()
         invalidDatasetList()
       }
-    } catch {
-      toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+      )
     } finally {
       setLoading(false)
     }

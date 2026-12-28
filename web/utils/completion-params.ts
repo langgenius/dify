@@ -34,7 +34,11 @@ export const mergeValidCompletionParams = (
     switch (rule.type) {
       case 'int':
       case 'float': {
-        if (typeof value !== 'number') {
+        if (
+          typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          (rule.type === 'int' && !Number.isInteger(value))
+        ) {
           removedDetails[key] = 'invalid type'
           return
         }
@@ -62,7 +66,7 @@ export const mergeValidCompletionParams = (
           return
         }
         if (Array.isArray(rule.options) && rule.options.length) {
-          if (!(rule.options as string[]).includes(value)) {
+          if (!rule.options.includes(value)) {
             removedDetails[key] = 'unsupported option'
             return
           }
@@ -78,6 +82,11 @@ export const mergeValidCompletionParams = (
 
   return { params: nextParams, removedDetails }
 }
+
+export const formatRemovedCompletionParams = (removed: readonly [name: string, reason: string][]) =>
+  removed
+    .map(([name, reason]) => (reason === 'unsupported' ? name : `${name} (${reason})`))
+    .join(', ')
 
 export const fetchModelParameterRulesForModel = async (
   provider: string,

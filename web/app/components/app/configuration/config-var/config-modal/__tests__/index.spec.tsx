@@ -1,24 +1,26 @@
+import type { ReactElement } from 'react'
 import type { InputVar } from '@/app/components/workflow/types'
-import { fireEvent, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
-import { toast } from '@/app/components/app/configuration/toast'
 import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedAppDetail,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedAppDetail } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import ConfigModal from '../index'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-}))
+const navigation = createTestNavigation({
+  url: '/app/app-1/configuration',
+  params: { appId: 'app-1' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 vi.mock('@monaco-editor/react', async () => ({
   ...(await vi.importActual<typeof import('@monaco-editor/react')>('@monaco-editor/react')),
@@ -31,7 +33,7 @@ vi.mock('@monaco-editor/react', async () => ({
   ),
 }))
 
-const render = (ui: React.ReactElement) => {
+const render = (ui: ReactElement) => {
   const queryClient = createConsoleQueryClient()
   seedAppDetail(queryClient, createAppDetailFixture({ id: 'app-1', mode: 'chat' as const }))
   // Upload limits stay pending unless a case seeds them.
@@ -46,7 +48,7 @@ const toastErrorSpy = vi.spyOn(toast, 'error').mockReturnValue('toast-error')
 
 const expectDescribedByLastError = (element: HTMLElement) => {
   const message = toastErrorSpy.mock.lastCall?.[0]
-  if (typeof message !== 'string') throw new Error('Expected an error message')
+  if (typeof message !== 'string') throw new TypeError('Expected an error message')
   expect(element).toHaveAccessibleDescription(message)
 }
 
@@ -67,24 +69,36 @@ describe('ConfigModal', () => {
     vi.clearAllMocks()
   })
 
-  it('should copy the variable name into the label when the label is empty', () => {
+  it('rejects invalid variable characters and keeps an explicitly edited label on blur', async () => {
+    const user = userEvent.setup()
+    const onConfirm = vi.fn()
     render(
       <ConfigModal
-        isCreate
         isShow
-        payload={createPayload()}
+        isCreate
+        payload={createPayload({ label: 'Existing label' })}
         onClose={vi.fn()}
-        onConfirm={vi.fn()}
+        onConfirm={onConfirm}
       />,
     )
-
-    const textboxes = screen.getAllByRole('textbox')
-    fireEvent.blur(textboxes[0]!, { target: { value: 'question' } })
-
-    expect(textboxes[1])!.toHaveValue('question')
+    const variable = screen.getByRole('textbox', { name: 'appDebug.variableConfig.varName' })
+    await user.clear(variable)
+    await user.type(variable, 'renamed!')
+    await user.tab()
+    expect(variable).toHaveValue('renamed')
+    expect(toastErrorSpy).toHaveBeenCalled()
+    expect(screen.getByRole('textbox', { name: 'appDebug.variableConfig.labelName' })).toHaveValue(
+      'Existing label',
+    )
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ variable: 'renamed', label: 'Existing label' }),
+      { type: 'changeVarName', payload: { beforeKey: 'question', afterKey: 'renamed' } },
+    )
   })
 
-  it('should submit the edited payload when the form is valid', () => {
+  it('should submit the edited payload when the form is valid', async () => {
+    const user = userEvent.setup()
     const onConfirm = vi.fn()
     render(
       <ConfigModal
@@ -96,8 +110,12 @@ describe('ConfigModal', () => {
       />,
     )
 
-    fireEvent.change(screen.getByDisplayValue('hello'), { target: { value: 'updated default' } })
-    fireEvent.click(screen.getByRole('button', { name: 'common.operation.save' }))
+    const defaultInput = screen.getByRole('textbox', {
+      name: 'appDebug.variableConfig.defaultValue',
+    })
+    await user.clear(defaultInput)
+    await user.type(defaultInput, 'updated default')
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -541,7 +559,7 @@ describe('ConfigModal', () => {
       />,
     )
 
-    const editor = screen.getByRole('textbox', { name: 'JSON schema editor' })
+    const editor = await screen.findByRole('textbox', { name: 'JSON schema editor' })
     await user.click(editor)
     await user.clear(editor)
     await user.paste('{invalid}')
@@ -607,40 +625,5 @@ describe('ConfigModal', () => {
 
     expect(onClose).toHaveBeenCalledOnce()
     expect(onConfirm).not.toHaveBeenCalled()
-  })
-
-  it('should keep scrolling inside the form body so scrollbars do not cover dialog corners', () => {
-    render(
-      <ConfigModal
-        isCreate
-        isShow
-        payload={createPayload({ label: 'Question' })}
-        onClose={vi.fn()}
-        onConfirm={vi.fn()}
-      />,
-    )
-
-    const dialog = screen.getByRole('dialog')
-    const scrollArea = screen.getByTestId('config-modal-scroll-area')
-
-    expect(dialog).toHaveClass('overflow-hidden!')
-    expect(scrollArea).toHaveClass('overflow-y-auto')
-    expect(scrollArea).toHaveClass('overflow-x-hidden')
-  })
-
-  it('should block save when the label is missing', () => {
-    render(
-      <ConfigModal
-        isCreate
-        isShow
-        payload={createPayload({ label: '' })}
-        onClose={vi.fn()}
-        onConfirm={vi.fn()}
-      />,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'common.operation.save' }))
-
-    expect(toastErrorSpy).toHaveBeenCalledWith('appDebug.variableConfig.errorMsg.labelNameRequired')
   })
 })

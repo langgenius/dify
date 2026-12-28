@@ -1,8 +1,5 @@
-'use client'
-import type { HitTesting } from '@/models/datasets'
+import type { HitTestingRecord } from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react'
-import { useBoolean } from 'ahooks'
 import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
@@ -17,7 +14,7 @@ const i18nPrefix = ''
 const INTERACTIVE_SELECTOR =
   'a, button, input, select, textarea, summary, audio, video, [role="button"]'
 type ResultItemProps = {
-  payload: HitTesting
+  payload: HitTestingRecord
 }
 
 export const ResultItem = memo(({ payload }: ResultItemProps) => {
@@ -26,8 +23,7 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
   const data = segment
   const { position, word_count, content, sign_content, keywords } = data
   const isParentChildRetrieval = !!(child_chunks && child_chunks.length > 0)
-  const [isFold, { toggle: toggleFold }] = useBoolean(false)
-  const Icon = isFold ? RiArrowRightSLine : RiArrowDownSLine
+  const [isFold, setIsFold] = useState(false)
 
   const [open, setOpen] = useState(false)
 
@@ -43,6 +39,7 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
   }, [files])
 
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Dedicated footer trigger exposes keyboard activation while card-surface clicks open details and ignore nested interactive elements.
     <div
       className={cn('cursor-pointer rounded-xl bg-chat-bubble-bg pt-3 hover:shadow-lg')}
       onClick={(event) => {
@@ -76,15 +73,18 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
               type="button"
               aria-expanded={!isFold}
               className={cn(
-                'inline-flex h-6 cursor-pointer items-center space-x-0.5 rounded-lg text-text-secondary select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
-                isFold && 'bg-workflow-process-bg pl-1',
+                'group inline-flex h-6 items-center space-x-0.5 rounded-lg text-text-secondary select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
+                isFold && 'bg-workflow-process-bg ps-1',
               )}
               onClick={(e) => {
                 e.stopPropagation()
-                toggleFold()
+                setIsFold((prev) => !prev)
               }}
             >
-              <Icon className={cn('size-4', isFold && 'opacity-50')} />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-down-s-line size-4 group-aria-[expanded=false]:i-ri-arrow-right-s-line group-aria-[expanded=false]:opacity-50 group-aria-[expanded=false]:rtl:rotate-180"
+              />
               <span className="text-xs font-semibold uppercase">
                 {t(($) => $[`${i18nPrefix}hitChunks`], {
                   ns: 'datasetHitTesting',
@@ -97,7 +97,7 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
                 {child_chunks.map((item) => (
                   <div
                     key={item.id}
-                    className="ml-1.75 border-l-2 border-text-accent-secondary pl-1.75"
+                    className="ms-1.75 border-s-2 border-text-accent-secondary ps-1.75"
                   >
                     <ChildChunkItem payload={item} isShowAll={false} />
                   </div>
@@ -109,7 +109,7 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
         {!isParentChildRetrieval && keywords && keywords.length > 0 && (
           <div className="mt-2 flex flex-wrap">
             {keywords.map((keyword) => (
-              <Tag key={keyword} text={keyword} className="mr-2" />
+              <Tag key={keyword} text={keyword} className="me-2" />
             ))}
           </div>
         )}

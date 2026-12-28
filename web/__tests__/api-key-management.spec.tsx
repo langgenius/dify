@@ -1,22 +1,19 @@
 import type { ApiKeyList as AppApiKeyList } from '@dify/contracts/api/console/apps/types.gen'
 import type { ApiKeyList as DatasetApiKeyList } from '@dify/contracts/api/console/datasets/types.gen'
 import type { EnvironmentApiKey } from '@dify/contracts/enterprise-app-deploy/types.gen'
-import { QueryClientProvider } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ApiSecretKeyButton } from '@/app/components/app/access-point/built-in-access-points/api-secret-key-button'
 import { EnvironmentApiKeyButton } from '@/app/components/app/access-point/deployed-environment-access-points/environment-api-key-button'
 import { ServiceApi } from '@/app/components/datasets/extra-info/service-api'
-import { render } from '@/test/console/render'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import { render as renderWithoutRouter } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { createTestQueryClient } from '@/test/query-client'
+import { createRouterTestRenderer } from '@/test/navigation'
 
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-  return createPermissionStateModuleMock(() => ({
-    workspacePermissionKeys: ['dataset.api_key.manage'],
-  }))
-})
+const render = createRouterTestRenderer(renderWithoutRouter)
+
 vi.mock('@/hooks/use-api-access-url', () => ({
   useDatasetApiAccessUrl: () => 'https://docs.dify.ai/api-reference/datasets',
 }))
@@ -76,25 +73,6 @@ vi.mock('@/service/console/browser', () => ({
   },
 }))
 
-const mockCurrentWorkspace = vi.fn().mockReturnValue({
-  id: 'workspace-1',
-  name: 'Test Workspace',
-})
-
-vi.mock('@/context/workspace-state', async () => {
-  const { createWorkspaceStateModuleMock } = await import('@/test/console/state-fixture')
-  return createWorkspaceStateModuleMock(() => ({
-    currentWorkspace: mockCurrentWorkspace(),
-    isCurrentWorkspaceManager: true,
-  }))
-})
-
-vi.mock('@/hooks/use-timestamp', () => ({
-  default: () => ({
-    formatTime: (value: number) => `Formatted: ${value}`,
-  }),
-}))
-
 const appScope = { type: 'app', appId: 'app-123' } as const
 const datasetScope = { type: 'dataset' } as const
 const environmentScope = {
@@ -106,10 +84,16 @@ const environmentScope = {
 async function renderDialog(
   scope: typeof appScope | typeof datasetScope | typeof environmentScope,
 ) {
-  const queryClient = createTestQueryClient()
+  const { wrapper: Wrapper } = createConsoleQueryWrapper({
+    // Like the app's client: a key write refreshes the key's access settings in the background.
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+    workspacePermissionKeys: ['dataset.api_key.manage'],
+    currentWorkspace: { id: 'workspace-1', name: 'Test Workspace' },
+    features: {},
+  })
   const user = userEvent.setup()
   render(
-    <QueryClientProvider client={queryClient}>
+    <Wrapper>
       {scope.type === 'dataset' ? (
         <ServiceApi apiBaseUrl="https://api.example.com" />
       ) : scope.type === 'environment' ? (
@@ -121,7 +105,7 @@ async function renderDialog(
       ) : (
         <ApiSecretKeyButton appId={scope.appId} canManage />
       )}
-    </QueryClientProvider>,
+    </Wrapper>,
   )
   if (scope.type === 'dataset') {
     await user.click(screen.getByRole('button', { name: 'dataset.serviceApi.title' }))
@@ -132,6 +116,7 @@ async function renderDialog(
   await screen.findByRole('button', {
     name: /appApi.apiKeyModal.createNewSecretKey|common.operation.retry/,
   })
+  await waitFor(() => expect(screen.queryByRole('table', { busy: true })).not.toBeInTheDocument())
 }
 
 async function confirmKeyDeletion(accessibleName: string) {
@@ -143,7 +128,7 @@ async function confirmKeyDeletion(accessibleName: string) {
 
 describe('API key management', () => {
   beforeEach(() => {
-    mockCurrentWorkspace.mockReturnValue({ id: 'workspace-1', name: 'Test Workspace' })
+    vi.clearAllMocks()
     apiMocks.listApp.mockReset()
     apiMocks.listDataset.mockReset()
     apiMocks.listEnvironment.mockReset()
@@ -222,7 +207,7 @@ describe('API key management', () => {
       await screen.findByRole('textbox', { name: 'appApi.apiKeyModal.secretKey' }),
     ).toHaveValue('new-app-token-123')
     expect(
-      screen.getByRole('alertdialog', { name: 'appApi.apiKeyModal.createdTitle' }),
+      screen.getByRole('dialog', { name: 'appApi.apiKeyModal.createdTitle' }),
     ).toHaveAccessibleDescription('appApi.apiKeyModal.generateTips')
   })
 
@@ -232,10 +217,12 @@ describe('API key management', () => {
     const create = screen.getByRole('button', { name: 'appApi.apiKeyModal.createNewSecretKey' })
     await user.click(create)
     await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
-    const result = await screen.findByRole('alertdialog', {
+    const result = await screen.findByRole('dialog', {
       name: 'appApi.apiKeyModal.createdTitle',
     })
-    expect(apiMocks.createDataset).toHaveBeenCalledWith({ body: { dataset_ids: [] } })
+    expect(apiMocks.createDataset).toHaveBeenCalledWith({
+      body: { dataset_ids: [], knowledge_space_ids: [] },
+    })
     expect(result).toHaveAccessibleDescription('appApi.apiKeyModal.revealOnceTips')
     const secret = within(result).getByRole('textbox', { name: 'appApi.apiKeyModal.secretKey' })
     expect(secret).toHaveValue('new-dataset-token-123')
@@ -260,27 +247,24 @@ describe('API key management', () => {
     await user.click(screen.getByText('appApi.apiKeyModal.createNewSecretKey'))
     await user.click(await screen.findByRole('radio', { name: /scopeSpecificDatasets/ }))
     expect(screen.getByRole('button', { name: 'common.operation.create' })).toBeDisabled()
-    await user.click(screen.getByRole('combobox', { name: 'appApi.apiKeyModal.addKnowledgeBase' }))
-    await user.type(
-      await screen.findByRole('combobox', { name: 'appApi.apiKeyModal.searchKnowledgeBases' }),
-      'engineering',
-    )
+    const pickerInput = screen.getByRole('combobox', {
+      name: 'appApi.apiKeyModal.selectedKnowledgeBases',
+    })
+    await user.click(pickerInput)
+    await user.type(pickerInput, 'engineering')
 
+    const engineeringOption = await screen.findByRole('option', { name: 'Engineering' })
     expect(screen.queryByRole('option', { name: 'Support' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('option', { name: 'Engineering' }))
-    expect(screen.getByRole('option', { name: 'Engineering' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    await user.click(engineeringOption)
+    expect(pickerInput).toHaveValue('')
     expect(
-      screen.getByRole('combobox', { name: 'appApi.apiKeyModal.searchKnowledgeBases' }),
-    ).toHaveValue('engineering')
-    await user.keyboard('{Escape}')
+      screen.getByRole('button', { name: 'common.operation.remove Engineering' }),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
 
     await waitFor(() => {
       expect(apiMocks.createDataset).toHaveBeenCalledWith({
-        body: { dataset_ids: ['engineering'] },
+        body: { dataset_ids: ['engineering'], knowledge_space_ids: [] },
       })
     })
     expect(
@@ -434,7 +418,8 @@ describe('API key management', () => {
       })
       await user.click(confirm)
       await waitFor(() => expect(dialog).not.toBeInTheDocument())
-      await waitFor(() => expect(apiMocks[list]).toHaveBeenCalledTimes(2))
+      // The policy waits for the list; the invalidation fallback may read it once more.
+      await waitFor(() => expect(apiMocks[list].mock.calls.length).toBeGreaterThanOrEqual(2))
       expect(
         screen.queryByRole('button', { name: 'common.operation.delete key-s...cret' }),
       ).not.toBeInTheDocument()

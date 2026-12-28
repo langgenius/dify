@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { updateEnvironmentVariables } from './workflow'
@@ -10,7 +12,7 @@ vi.mock('@/service/console/browser', () => ({
 
 describe('updateEnvironmentVariables', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    mockRequest.mockReset()
   })
 
   it('sends per-ID upserts and deletions as a patch', async () => {

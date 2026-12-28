@@ -1,21 +1,19 @@
-import type { FC } from 'react'
 import type { EndNodeType } from './types'
-import type { NodeProps, Variable } from '@/app/components/workflow/types'
+import type { NodeProps } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
-import { VariableLabelInNode } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableLabelInNode from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-node'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useWorkflow } from '../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../hooks/use-workflow-variables'
 
-const Node: FC<NodeProps<EndNodeType>> = ({ id, data }) => {
-  const { getBeforeNodesInSameBranch } = useWorkflow()
+const Node = ({ id, data }: NodeProps<EndNodeType>) => {
+  const { getBeforeNodesInSameBranch } = useWorkflowGraph()
   const availableNodes = getBeforeNodesInSameBranch(id)
   const { getCurrentVariableType } = useWorkflowVariables()
   const isChatflow = useAtomValue(isChatflowAtom)
 
-  const startNode = availableNodes.find((node: any) => {
+  const startNode = availableNodes.find((node) => {
     return node.data.type === BlockEnum.Start
   })
 
@@ -24,9 +22,7 @@ const Node: FC<NodeProps<EndNodeType>> = ({ id, data }) => {
   }
 
   const { outputs } = data
-  const filteredOutputs = (outputs as Variable[]).filter(
-    ({ value_selector }) => value_selector.length > 0,
-  )
+  const filteredOutputs = outputs.filter(({ value_selector }) => value_selector.length > 0)
 
   if (!filteredOutputs.length) return null
 
@@ -54,4 +50,4 @@ const Node: FC<NodeProps<EndNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Node)
+export default Node

@@ -2,19 +2,20 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Toggle } from '@langgenius/dify-ui/toggle'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const dayToggleClassName =
-  'rounded-lg border border-divider-subtle bg-components-option-card-option-bg py-1 text-xs text-text-tertiary outline-state-accent-solid transition-colors hover:border-divider-regular hover:text-text-secondary focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid data-pressed:border-util-colors-blue-brand-blue-brand-600 data-pressed:text-text-secondary data-pressed:hover:border-util-colors-blue-brand-blue-brand-600'
+  'rounded-lg border border-divider-subtle bg-components-option-card-option-bg py-1 text-xs text-text-tertiary outline-offset-2 transition-colors hover:border-divider-regular hover:text-text-secondary data-pressed:border-util-colors-blue-brand-blue-brand-600 data-pressed:text-text-secondary data-pressed:hover:border-util-colors-blue-brand-blue-brand-600'
 
 type MonthlyDaysSelectorProps = {
+  disabled?: boolean
   selectedDays: (number | 'last')[]
   onChange: (days: (number | 'last')[]) => void
 }
 
-const MonthlyDaysSelector = ({ selectedDays, onChange }: MonthlyDaysSelectorProps) => {
-  const lastDayLabelId = React.useId()
+const MonthlyDaysSelector = ({ selectedDays, onChange, disabled }: MonthlyDaysSelectorProps) => {
+  const lastDayLabelId = useId()
 
   const { t } = useTranslation(['workflowIntegrations'])
 
@@ -38,7 +39,7 @@ const MonthlyDaysSelector = ({ selectedDays, onChange }: MonthlyDaysSelectorProp
 
   return (
     <Fieldset className="space-y-2">
-      <FieldsetLegend className="mb-2 py-0 text-xs font-medium text-text-tertiary">
+      <FieldsetLegend className="mb-2 text-xs font-medium text-text-tertiary">
         {t(($) => $['nodes.triggerSchedule.days'], { ns: 'workflowIntegrations' })}
       </FieldsetLegend>
 
@@ -49,6 +50,7 @@ const MonthlyDaysSelector = ({ selectedDays, onChange }: MonthlyDaysSelectorProp
               day === 'last' ? (
                 <div key={day} className="relative col-span-2 min-w-0">
                   <Toggle
+                    disabled={disabled}
                     id={lastDayLabelId}
                     pressed={isDaySelected(day)}
                     onPressedChange={() => handleDayClick(day)}
@@ -59,8 +61,8 @@ const MonthlyDaysSelector = ({ selectedDays, onChange }: MonthlyDaysSelectorProp
                   <Infotip>
                     <InfotipTrigger
                       aria-labelledby={lastDayLabelId}
-                      className="absolute inset-e-1 top-1/2 size-3 -translate-y-1/2"
-                      iconSize="small"
+                      className="absolute inset-e-1 top-1/2 -translate-y-1/2"
+                      size="sm"
                     />
                     <InfotipContent aria-labelledby={lastDayLabelId}>
                       {t(($) => $['nodes.triggerSchedule.lastDayTooltip'], {
@@ -71,6 +73,7 @@ const MonthlyDaysSelector = ({ selectedDays, onChange }: MonthlyDaysSelectorProp
                 </div>
               ) : (
                 <Toggle
+                  disabled={disabled}
                   key={day}
                   pressed={isDaySelected(day)}
                   onPressedChange={() => handleDayClick(day)}

@@ -1,8 +1,12 @@
 import type { StepTwoFile, StepTwoNotionPage } from '../types'
-import type { IndexingType } from './use-indexing-config'
-import type { ChunkingMode, CrawlOptions, CrawlResultItem, ProcessRule } from '@/models/datasets'
+import type {
+  ChunkingMode,
+  CrawlOptions,
+  CrawlResultItem,
+  IndexingType,
+  ProcessRule,
+} from '@/models/datasets'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { DataSourceProvider } from '@/models/common'
 import { DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -20,12 +24,12 @@ type UseIndexingEstimateOptions = {
   docLanguage: string
   // File data source
   files: StepTwoFile[]
-  previewFileName?: string
+  previewItemId?: string
   // Notion data source
-  previewNotionPage?: StepTwoNotionPage
+  notionPages: StepTwoNotionPage[]
   notionCredentialId: string
   // Website data source
-  previewWebsitePage?: CrawlResultItem
+  websitePages: CrawlResultItem[]
   crawlOptions?: CrawlOptions
   websiteCrawlProvider?: DataSourceProvider
   websiteCrawlJobId?: string
@@ -41,10 +45,10 @@ export const useIndexingEstimate = (options: UseIndexingEstimateOptions) => {
     currentDocForm,
     docLanguage,
     files,
-    previewFileName,
-    previewNotionPage,
+    previewItemId,
+    notionPages,
     notionCredentialId,
-    previewWebsitePage,
+    websitePages,
     crawlOptions,
     websiteCrawlProvider,
     websiteCrawlJobId,
@@ -57,13 +61,13 @@ export const useIndexingEstimate = (options: UseIndexingEstimateOptions) => {
     consoleQuery.datasets.indexingEstimate.post.mutationOptions(),
   )
 
-  const getEstimateParams = useCallback(() => {
+  const getEstimateParams = (selectedId?: string) => {
     if (dataSourceType === DataSourceType.FILE) {
       return getFileIndexingEstimateParamsForFile({
         docForm: currentDocForm,
         docLanguage,
         dataSourceType: DataSourceType.FILE,
-        files: previewFileName ? [files.find((file) => file.name === previewFileName)!] : files,
+        files: selectedId ? files.filter((file) => file.id === selectedId) : files,
         indexingTechnique,
         processRule,
         dataset_id: datasetId!,
@@ -74,7 +78,7 @@ export const useIndexingEstimate = (options: UseIndexingEstimateOptions) => {
         docForm: currentDocForm,
         docLanguage,
         dataSourceType: DataSourceType.NOTION,
-        notionPages: previewNotionPage ? [previewNotionPage] : [],
+        notionPages: notionPages.filter((page) => page.page_id === selectedId),
         indexingTechnique,
         processRule,
         dataset_id: datasetId || '',
@@ -85,7 +89,7 @@ export const useIndexingEstimate = (options: UseIndexingEstimateOptions) => {
       docForm: currentDocForm,
       docLanguage,
       dataSourceType: DataSourceType.WEB,
-      websitePages: previewWebsitePage ? [previewWebsitePage] : [],
+      websitePages: websitePages.filter((page) => page.source_url === selectedId),
       crawlOptions,
       websiteCrawlProvider: websiteCrawlProvider ?? DataSourceProvider.jinaReader,
       websiteCrawlJobId: websiteCrawlJobId ?? '',
@@ -93,27 +97,12 @@ export const useIndexingEstimate = (options: UseIndexingEstimateOptions) => {
       processRule,
       dataset_id: datasetId || '',
     })
-  }, [
-    dataSourceType,
-    currentDocForm,
-    docLanguage,
-    files,
-    previewFileName,
-    previewNotionPage,
-    notionCredentialId,
-    previewWebsitePage,
-    crawlOptions,
-    websiteCrawlProvider,
-    websiteCrawlJobId,
-    indexingTechnique,
-    processRule,
-    datasetId,
-  ])
+  }
 
   const { mutate } = estimateMutation
-  const fetchEstimate = useCallback(() => {
-    mutate({ body: getEstimateParams() })
-  }, [mutate, getEstimateParams])
+  const fetchEstimate = (selectedId = previewItemId) => {
+    mutate({ body: getEstimateParams(selectedId) })
+  }
 
   return {
     currentMutation: estimateMutation,

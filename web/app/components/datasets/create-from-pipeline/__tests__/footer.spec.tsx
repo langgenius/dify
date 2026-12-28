@@ -1,188 +1,97 @@
-import { QueryClient } from '@tanstack/react-query'
-import { fireEvent, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import Footer from '../footer'
 
-const invalidateQueries = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
-const datasetListKey = consoleQuery.datasets.get.key()
+const navigation = createTestNavigation({ url: '/datasets/create-from-pipeline' })
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
-// Configurable mock for search params
-let mockSearchParams = new URLSearchParams()
-const mockReplace = vi.fn()
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ replace: mockReplace }),
-  useSearchParams: () => mockSearchParams,
+const mocks = vi.hoisted(() => ({ importDSL: vi.fn() }))
+vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
+  usePluginDependencies: () => ({ handleCheckPluginDependencies: vi.fn(async () => true) }),
 }))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'rag.pipelines.byPipelineId.workflows.draft.get': () => ({ graph: { nodes: [], edges: [] } }),
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'rag.pipelines.imports.post': mocks.importDSL,
+    }),
+  }
+})
+beforeEach(() => {
+  navigation.navigate('?')
+})
 
-// Mock CreateFromDSLModal to capture props
-let capturedActiveTab: string | undefined
-let capturedDslUrl: string | undefined
+async function openImportDialog(user: ReturnType<typeof userEvent.setup>) {
+  render(<Footer />)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'datasetPipeline.creation.importDSL' }))
+  expect(await screen.findByRole('dialog', { name: 'app.importFromDSL' })).toBeInTheDocument()
+}
 
-vi.mock('../create-options/create-from-dsl-modal', () => ({
-  default: ({
-    show,
-    onClose,
-    onSuccess,
-    activeTab,
-    dslUrl,
-  }: {
-    show: boolean
-    onClose: () => void
-    onSuccess: () => void
-    activeTab?: string
-    dslUrl?: string
-  }) => {
-    capturedActiveTab = activeTab
-    capturedDslUrl = dslUrl
-    return show ? (
-      <div data-testid="dsl-modal">
-        <button data-testid="close-modal" onClick={onClose}>
-          Close
-        </button>
-        <button data-testid="success-modal" onClick={onSuccess}>
-          Success
-        </button>
-      </div>
-    ) : null
-  },
-  CreateFromDSLModalTab: {
-    FROM_URL: 'FROM_URL',
-    FROM_FILE: 'FROM_FILE',
-  },
-}))
+async function cancelImportDialog(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'app.newApp.Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+}
 
-// Footer Component Tests
+it('opens the import form on the file tab by default and cancels without replacing the URL', async () => {
+  const user = userEvent.setup()
+  await openImportDialog(user)
+  expect(screen.getByRole('tab', { name: 'app.importFromDSLFile' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await cancelImportDialog(user)
+  expect(navigation.router.replace).not.toHaveBeenCalled()
+})
 
-describe('Footer', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockSearchParams = new URLSearchParams()
-    capturedActiveTab = undefined
-    capturedDslUrl = undefined
+it('opens the import form with remoteInstallUrl and clears the URL on cancel', async () => {
+  const user = userEvent.setup()
+  navigation.navigate('?remoteInstallUrl=https://example.com/documents.pipeline')
+  await openImportDialog(user)
+  expect(screen.getByRole('tab', { name: 'app.importFromDSLUrl' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  expect(screen.getByRole('textbox', { name: 'DSL URL' })).toHaveValue(
+    'https://example.com/documents.pipeline',
+  )
+  await cancelImportDialog(user)
+  expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/create-from-pipeline')
+})
+
+it('invalidates the dataset list after a successful DSL import and opens the new pipeline', async () => {
+  const user = userEvent.setup()
+  navigation.navigate('?remoteInstallUrl=https://example.com/documents.pipeline')
+  mocks.importDSL.mockResolvedValue({
+    id: 'import-1',
+    status: 'completed',
+    dataset_id: 'dataset-1',
+    pipeline_id: 'pipeline-1',
   })
-
-  describe('Rendering', () => {
-    it('should render import button with icon', () => {
-      const { container } = renderWithConsoleQuery(<Footer />)
-      const button = screen.getByRole('button')
-      expect(button).toBeInTheDocument()
-      expect(container.querySelector('svg')).toBeInTheDocument()
-    })
-
-    it('should not show modal initially', () => {
-      renderWithConsoleQuery(<Footer />)
-      expect(screen.queryByTestId('dsl-modal')).not.toBeInTheDocument()
-    })
-
-    it('should render divider', () => {
-      const { container } = renderWithConsoleQuery(<Footer />)
-      const divider = container.querySelector('[class*="w-8"]')
-      expect(divider).toBeInTheDocument()
-    })
+  const { queryClient } = render(<Footer />, {
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
   })
-
-  describe('User Interactions', () => {
-    it('should open modal when import button is clicked', () => {
-      renderWithConsoleQuery(<Footer />)
-
-      const importButton = screen.getByText(/importDSL/i)
-      fireEvent.click(importButton)
-
-      expect(screen.getByTestId('dsl-modal')).toBeInTheDocument()
-    })
-
-    it('should close modal when onClose is called', () => {
-      renderWithConsoleQuery(<Footer />)
-
-      const importButton = screen.getByText(/importDSL/i)
-      fireEvent.click(importButton)
-      expect(screen.getByTestId('dsl-modal')).toBeInTheDocument()
-
-      const closeButton = screen.getByTestId('close-modal')
-      fireEvent.click(closeButton)
-      expect(screen.queryByTestId('dsl-modal')).not.toBeInTheDocument()
-    })
-
-    it('should call invalidDatasetList on success', () => {
-      renderWithConsoleQuery(<Footer />)
-
-      const importButton = screen.getByText(/importDSL/i)
-      fireEvent.click(importButton)
-
-      // Trigger success
-      const successButton = screen.getByTestId('success-modal')
-      fireEvent.click(successButton)
-
-      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: datasetListKey })
-    })
+  const listKey = consoleQuery.datasets.get.queryKey({ input: { query: { page: 1, limit: 20 } } })
+  queryClient.setQueryData(listKey, { data: [], has_more: false, limit: 20, page: 1, total: 0 })
+  await user.click(screen.getByRole('button', { name: 'datasetPipeline.creation.importDSL' }))
+  await user.click(screen.getByRole('button', { name: 'app.newApp.import' }))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-1/pipeline'),
+  )
+  expect(mocks.importDSL).toHaveBeenCalledWith({
+    body: { mode: 'yaml-url', yaml_url: 'https://example.com/documents.pipeline' },
   })
-
-  describe('Layout', () => {
-    it('should have backdrop blur-sm effect', () => {
-      const { container } = renderWithConsoleQuery(<Footer />)
-      const footerDiv = container.firstChild as HTMLElement
-      expect(footerDiv).toHaveClass('backdrop-blur-[6px]')
-    })
-  })
-
-  // URL Parameter Tests (Branch Coverage)
-  describe('URL Parameter Handling', () => {
-    it('should set activeTab to FROM_URL when dslUrl is present', () => {
-      mockSearchParams = new URLSearchParams('remoteInstallUrl=https://example.com/dsl')
-
-      renderWithConsoleQuery(<Footer />)
-
-      // Open modal to trigger prop capture
-      const importButton = screen.getByText(/importDSL/i)
-      fireEvent.click(importButton)
-
-      expect(capturedActiveTab).toBe('FROM_URL')
-      expect(capturedDslUrl).toBe('https://example.com/dsl')
-    })
-
-    it('should set activeTab to undefined when dslUrl is not present', () => {
-      mockSearchParams = new URLSearchParams()
-
-      renderWithConsoleQuery(<Footer />)
-
-      // Open modal to trigger prop capture
-      const importButton = screen.getByText(/importDSL/i)
-      fireEvent.click(importButton)
-
-      expect(capturedActiveTab).toBeUndefined()
-      expect(capturedDslUrl).toBeUndefined()
-    })
-
-    it('should call replace when closing modal with dslUrl present', () => {
-      mockSearchParams = new URLSearchParams('remoteInstallUrl=https://example.com/dsl')
-
-      renderWithConsoleQuery(<Footer />)
-
-      const importButton = screen.getByText(/importDSL/i)
-      fireEvent.click(importButton)
-      expect(screen.getByTestId('dsl-modal')).toBeInTheDocument()
-
-      const closeButton = screen.getByTestId('close-modal')
-      fireEvent.click(closeButton)
-
-      expect(mockReplace).toHaveBeenCalledWith('/datasets/create-from-pipeline')
-    })
-
-    it('should not call replace when closing modal without dslUrl', () => {
-      mockSearchParams = new URLSearchParams()
-
-      renderWithConsoleQuery(<Footer />)
-
-      const importButton = screen.getByText(/importDSL/i)
-      fireEvent.click(importButton)
-
-      const closeButton = screen.getByTestId('close-modal')
-      fireEvent.click(closeButton)
-
-      expect(mockReplace).not.toHaveBeenCalled()
-    })
-  })
+  expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

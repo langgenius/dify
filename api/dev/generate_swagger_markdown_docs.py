@@ -20,8 +20,11 @@ API_ROOT = Path(__file__).resolve().parents[1]
 if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
-from dev.generate_fastopenapi_specs import FASTOPENAPI_SPEC_TARGETS, generate_fastopenapi_specs
-from dev.generate_swagger_specs import SPEC_TARGETS, generate_specs
+# Import after script path setup.
+from dev.generate_fastopenapi_specs import FASTOPENAPI_SPEC_TARGETS, generate_fastopenapi_specs  # noqa: E402
+
+# Import after script path setup.
+from dev.generate_swagger_specs import SPEC_TARGETS, generate_specs  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -123,14 +126,29 @@ def _has_union_schema(schema: object) -> bool:
     return _has_union_schema(schema.get("items"))
 
 
-def _patch_union_schema_markdown(markdown: str, spec_path: Path) -> str:
-    """Fill Markdown table cells that `swagger-markdown` leaves blank for unions, including array items."""
-
+def _component_schemas(spec_path: Path) -> dict[object, object]:
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     components = spec.get("components")
     schemas = components.get("schemas") if isinstance(components, dict) else None
-    if not isinstance(schemas, dict):
-        return markdown
+    return schemas if isinstance(schemas, dict) else {}
+
+
+def _patch_enum_schema_markdown(markdown: str, spec_path: Path) -> str:
+    """List the values of named enum schemas, which `swagger-markdown` renders as a bare type."""
+
+    for schema_name, schema in _component_schemas(spec_path).items():
+        if not isinstance(schema_name, str) or not isinstance(schema, dict):
+            continue
+        if not isinstance(schema.get("enum"), list):
+            continue
+        markdown = _replace_schema_table_type(markdown, schema_name, schema_name, _schema_markdown_type(schema))
+    return markdown
+
+
+def _patch_union_schema_markdown(markdown: str, spec_path: Path) -> str:
+    """Fill Markdown table cells that `swagger-markdown` leaves blank for unions, including array items."""
+
+    schemas = _component_schemas(spec_path)
 
     for schema_name, schema in schemas.items():
         if not isinstance(schema_name, str) or not isinstance(schema, dict):
@@ -291,6 +309,13 @@ def _convert_spec_to_markdown(spec_path: Path, markdown_path: Path) -> None:
             text=True,
         )
         if result.returncode != 0:
+            logger.error(
+                "swagger-markdown failed for %s (exit code %s)\nstdout:\n%s\nstderr:\n%s",
+                spec_path,
+                result.returncode,
+                result.stdout,
+                result.stderr,
+            )
             raise subprocess.CalledProcessError(
                 result.returncode,
                 result.args,
@@ -305,6 +330,7 @@ def _convert_spec_to_markdown(spec_path: Path, markdown_path: Path) -> None:
             temp_markdown_path.read_text(encoding="utf-8"),
             spec_path,
         )
+        converted_markdown = _patch_enum_schema_markdown(converted_markdown, spec_path)
         converted_markdown = _patch_union_response_markdown(converted_markdown, spec_path)
         converted_markdown = _patch_wildcard_media_type_markdown(converted_markdown)
         converted_markdown = _patch_request_body_markdown(converted_markdown)

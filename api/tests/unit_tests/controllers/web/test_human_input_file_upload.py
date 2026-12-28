@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask
+from pytest_mock import MockerFixture
 
 import controllers.web.human_input_file_upload as upload_module
 from controllers.common.errors import (
@@ -28,6 +29,7 @@ from controllers.web.human_input_file_upload import (
     InvalidUploadTokenForbiddenError,
     InvalidUploadTokenUnauthorizedError,
 )
+from extensions.ext_application_services import ApplicationServices
 from models import Account
 from models.model import UploadFile
 from services.errors.file import (
@@ -51,8 +53,8 @@ from services.remote_file_service import RemoteFileNotFoundError as RemoteFileNo
 from services.remote_file_service import RemoteFileUnavailableError as RemoteFileUnavailableServiceError
 from services.remote_file_service import RemoteFileUploadResult
 from services.remote_file_service import RemoteFileUrlBlockedError as RemoteFileUrlBlockedServiceError
-from tests.unit_tests.controllers.error_body import raised_error
-from tests.unit_tests.model_factories import make_account, make_upload_file
+from tests.helpers.unit.controllers.error_body import raised_error
+from tests.helpers.unit.model_factories import make_account, make_upload_file
 
 
 @pytest.fixture
@@ -116,6 +118,20 @@ class _FormStateRejectingUploads:
         raise AssertionError("upload must not run after the token check failed")
 
 
+class _FinalOwnerRejectingUploads:
+    def __init__(self, context: HumanInputUploadContext) -> None:
+        self._context = context
+
+    def validate_upload_token(self, _upload_token: str) -> HumanInputUploadContext:
+        return self._context
+
+    def upload_local_file(self, **_: object) -> UploadFile:
+        raise InvalidUploadTokenError()
+
+    def upload_remote_file(self, **_: object) -> RemoteFileUploadResult:
+        raise InvalidUploadTokenError()
+
+
 def _patch_upload_service(monkeypatch: pytest.MonkeyPatch, service: object) -> None:
     monkeypatch.setattr(
         upload_module,
@@ -145,6 +161,25 @@ def test_local_upload_requires_authorization_before_reading_files(app: Flask) ->
     ):
         with pytest.raises(InvalidUploadTokenUnauthorizedError):
             HumanInputFileUploadApi().post()
+
+
+@pytest.mark.parametrize("separator", ["\xa0", "\x1c", "\v", "\u2003"])
+def test_non_http_whitespace_cannot_bypass_gateway_upload_identity(
+    monkeypatch: pytest.MonkeyPatch, app: Flask, separator: str
+) -> None:
+    service = MagicMock()
+    _patch_upload_service(monkeypatch, service)
+    with app.test_request_context(
+        "/api/human-input-forms/files",
+        method="POST",
+        headers={"Authorization": f"Bearer{separator}hitl_upload_token-1"},
+        content_type="multipart/form-data",
+    ):
+        with pytest.raises(InvalidUploadTokenUnauthorizedError):
+            HumanInputFileUploadApi().post()
+    service.validate_upload_token.assert_not_called()
+    service.upload_local_file.assert_not_called()
+    service.upload_remote_file.assert_not_called()
 
 
 def test_local_upload_delegates_to_human_input_upload_service(monkeypatch: pytest.MonkeyPatch, app: Flask) -> None:
@@ -240,7 +275,39 @@ def test_remote_upload_validates_token_before_fetching_remote_url(monkeypatch: p
     service.upload_remote_file.assert_not_called()
 
 
-def test_remote_upload_delegates_to_human_input_upload_service(monkeypatch: pytest.MonkeyPatch, app: Flask) -> None:
+@pytest.mark.parametrize("remote", [False, True], ids=["local", "remote"])
+def test_upload_maps_final_owner_rejection_to_forbidden(
+    monkeypatch: pytest.MonkeyPatch,
+    app: Flask,
+    remote: bool,
+) -> None:
+    service = _FinalOwnerRejectingUploads(_upload_context())
+    data = {"url": "https://example.com/file.txt"} if remote else {"file": (BytesIO(b"content"), "sample.txt")}
+    _patch_upload_service(monkeypatch, service)
+
+    with app.test_request_context(
+        "/api/human-input-forms/files",
+        method="POST",
+        headers={"Authorization": "Bearer hitl_upload_token-1"},
+        data=data,
+        content_type="multipart/form-data",
+    ):
+        with pytest.raises(InvalidUploadTokenForbiddenError):
+            HumanInputFileUploadApi().post()
+
+
+@pytest.mark.parametrize(
+    "request_body",
+    [
+        pytest.param(
+            {"data": {"url": "https://example.com/file.txt"}, "content_type": "multipart/form-data"}, id="form"
+        ),
+        pytest.param({"json": {"url": "https://example.com/file.txt"}}, id="json"),
+    ],
+)
+def test_remote_upload_delegates_to_human_input_upload_service(
+    monkeypatch: pytest.MonkeyPatch, app: Flask, request_body: dict[str, object]
+) -> None:
     service = MagicMock()
     context = _upload_context()
     service.validate_upload_token.return_value = context
@@ -251,8 +318,7 @@ def test_remote_upload_delegates_to_human_input_upload_service(monkeypatch: pyte
         "/api/human-input-forms/files",
         method="POST",
         headers={"Authorization": "Bearer hitl_upload_token-1"},
-        data={"url": "https://example.com/file.txt"},
-        content_type="multipart/form-data",
+        **request_body,
     ):
         result, status = HumanInputFileUploadApi().post()
 
@@ -314,14 +380,16 @@ def test_upload_maps_file_service_errors(
     service_error: Exception,
     http_error: type[Exception],
     remote: bool,
+    mocker: MockerFixture,
+    account_application_services: ApplicationServices,
 ) -> None:
-    service = MagicMock()
-    service.validate_upload_token.return_value = _upload_context()
+    service = account_application_services.human_input_file_uploads
+    mocker.patch.object(service, "validate_upload_token", return_value=_upload_context())
     if remote:
-        service.upload_remote_file.side_effect = service_error
+        mocker.patch.object(service, "upload_remote_file", side_effect=service_error)
         data = {"url": "https://example.com/file.txt"}
     else:
-        service.upload_local_file.side_effect = service_error
+        mocker.patch.object(service, "upload_local_file", side_effect=service_error)
         data = {"file": (BytesIO(b"content"), "sample.txt")}
     _patch_upload_service(monkeypatch, service)
 

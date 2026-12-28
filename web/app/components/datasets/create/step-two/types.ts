@@ -1,12 +1,14 @@
-import type { IndexingType } from './hooks'
+import type {
+  DatasetAndDocumentResponse,
+  DocumentDetailResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
 import type { DataSourceProvider, NotionPage } from '@/models/common'
 import type {
   CrawlOptions,
   CrawlResultItem,
-  createDocumentResponse,
   CustomFile,
   DataSourceType,
-  FullDocumentDetail,
+  IndexingType,
 } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 
@@ -21,7 +23,7 @@ export type StepTwoNotionPage = Pick<
 
 export type StepTwoProps = {
   isSetting?: boolean
-  documentDetail?: FullDocumentDetail
+  documentDetail?: DocumentDetailResponse
   isAPIKeySet: boolean
   onSetting: () => void
   datasetId?: string
@@ -39,7 +41,7 @@ export type StepTwoProps = {
   onStepChange?: (delta: number) => void
   updateIndexingTypeCache?: (type: string) => void
   updateRetrievalMethodCache?: (method: RETRIEVE_METHOD | '') => void
-  updateResultCache?: (res: createDocumentResponse) => void
+  updateResultCache?: (res: DatasetAndDocumentResponse) => void
   onSave?: () => void
   onCancel?: () => void
 }
