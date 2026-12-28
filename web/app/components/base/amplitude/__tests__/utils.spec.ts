@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { flushEvents, resetUser, setUserId, setUserProperties, trackEvent } from '../utils'
 
 const mockState = vi.hoisted(() => ({

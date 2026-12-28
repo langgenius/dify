@@ -30,6 +30,7 @@ from pydantic_ai.toolsets import FunctionToolset
 from dify_agent.runtime.context import Deps
 from dify_agent.agent_stub.protocol import AgentStubFileMapping, format_media_observation
 from dify_agent.layers.agent_files import (
+    file_execution_context,
     AgentFileDownload,
     file_mapping_from_link,
     request_agent_file_download,
@@ -88,9 +89,7 @@ class Toolset(FunctionToolset[Deps]):
                 raise RuntimeError("Plugin tools require an open shared Dify API HTTP client.")
             tool_clients: dict[tuple[str, str | None], DifyPluginDaemonToolClient] = {}
             file_context = _PluginToolFileContext(
-                execution_context=DifyExecutionContextLayerConfig.model_validate(
-                    ctx.deps.layers[config.execution_context]["config"]
-                ),
+                execution_context=file_execution_context(ctx.deps, config.execution_context),
                 deps=ctx.deps,
                 shell=config.shell,
             )
@@ -219,10 +218,7 @@ def _build_pydantic_ai_tool(
             return call_limit.result(reservation, observation, failed=failed)
         return observation
 
-    async def prepare_tool_definition(_ctx: RunContext[Deps], tool_def: ToolDefinition) -> ToolDefinition | None:
-        """Hide an exhausted operation on subsequent model turns without spending quota."""
-        if call_limit is not None and not await call_limit.available(_ctx):
-            return None
+    def prepare_tool_definition(_ctx: RunContext[Deps], tool_def: ToolDefinition) -> ToolDefinition:
         return replace(tool_def, parameters_json_schema=tool_schema, strict=PLUGIN_TOOL_STRICT)
 
     return Tool(

@@ -1,5 +1,5 @@
 import type { ToolWithProvider } from '../types'
-import { CollectionType } from '../../tools/types'
+import { CollectionType } from '@/app/components/tools/types'
 import { compareProviderLetters, getProviderLetter } from './utils'
 
 type ToolCategoryGroup = 'custom' | 'mcp' | 'workflow'

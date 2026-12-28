@@ -1,11 +1,11 @@
 import type { CommonNodeType } from '../../types'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
+import { consoleQueryKey } from '@/test/console/operation-hooks'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createEdge, createNode, createStartNode } from '../../__tests__/fixtures'
@@ -30,7 +30,7 @@ export function createSingleRunGraphOptions(payload: CommonNodeType, vision = tr
     workflowTools: [],
     mcpTools: [],
   })
-  queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+  queryClient.setQueryData(consoleQueryKey('spec.schemaDefinitions.get'), [])
   const nodes = [
     createStartNode({
       id: 'node-3',

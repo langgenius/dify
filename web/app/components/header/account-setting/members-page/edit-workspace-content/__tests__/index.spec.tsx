@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { vi } from 'vite-plus/test'
 import { consoleClient } from '@/service/console'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { EditWorkspaceContent } from '../index'
 
 const toastMocks = vi.hoisted(() => ({
@@ -72,7 +72,10 @@ describe('EditWorkspaceContent', () => {
     const user = userEvent.setup()
     const mockAssign = vi.fn()
     vi.stubGlobal('location', {
-      ...window.location,
+      href: window.location.href,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hash: window.location.hash,
       assign: mockAssign,
       origin: 'http://localhost',
     })
@@ -132,7 +135,10 @@ describe('EditWorkspaceContent', () => {
     const user = userEvent.setup()
     const mockAssign = vi.fn()
     vi.stubGlobal('location', {
-      ...window.location,
+      href: window.location.href,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hash: window.location.hash,
       assign: mockAssign,
       origin: 'http://localhost',
     })

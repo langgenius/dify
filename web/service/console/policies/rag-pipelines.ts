@@ -1,7 +1,7 @@
 import type { RouterUtils } from '@orpc/tanstack-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
-import { invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 export function ragPipelinePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['rag'] {
   return {
@@ -36,7 +36,7 @@ export function ragPipelinePolicies(consoleQuery: ConsoleQuery): ConsolePolicies
                         ),
                       },
                   )
-                  void client.invalidateQueries({ queryKey, exact: true })
+                  void invalidateQueryKeys(client, [queryKey], { exact: true })
                 },
               },
             },

@@ -6,9 +6,10 @@ import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
-from repositories.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from services.errors.file import UnsupportedFileTypeError
 from services.upload_file_delivery_service import (
     UploadFileDelivery,
@@ -61,8 +62,12 @@ def storage(tmp_path: Path) -> Storage:
 
 
 @pytest.fixture
-def service(files: UploadFileDeliveryQueryRepository, storage: Storage) -> UploadFileDeliveryService:
-    return UploadFileDeliveryService(files=files, storage=storage)
+def service(
+    files: UploadFileDeliveryQueryRepository, storage: Storage, account_application_services: ApplicationServices
+) -> UploadFileDeliveryService:
+    return UploadFileDeliveryService(
+        files=files, storage=storage, access=account_application_services.external_agents.test_file_access
+    )
 
 
 @pytest.mark.parametrize(

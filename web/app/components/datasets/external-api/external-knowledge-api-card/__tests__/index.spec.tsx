@@ -3,17 +3,17 @@ import { onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { fetchExternalAPI } from '@/service/datasets'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConfigurationModals } from '@/test/configuration-modals'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import ExternalAPIPanel from '../../external-api-panel'
 
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  fetchExternalAPI: vi.fn(),
-}))
+const fetchExternalAPI = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.get
+  >(),
+)
 const { getApis, updateExternalAPI, deleteExternalAPI, checkUsageExternalAPI } = vi.hoisted(() => ({
   getApis: vi.fn(),
   updateExternalAPI: vi.fn(),
@@ -28,6 +28,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch': updateExternalAPI,
+      'datasets.externalKnowledgeApi.byExternalKnowledgeApiId.get': fetchExternalAPI,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.externalKnowledgeApi.get': getApis,
@@ -73,7 +74,7 @@ const remove = () =>
   })
 
 beforeEach(() => {
-  vi.mocked(fetchExternalAPI).mockReset().mockResolvedValue(api)
+  fetchExternalAPI.mockReset().mockResolvedValue(api)
   vi.mocked(updateExternalAPI).mockReset().mockResolvedValue(api)
   deleteExternalAPI.mockReset().mockResolvedValue({ result: 'success' })
   checkUsageExternalAPI.mockReset().mockResolvedValue({ is_using: false, count: 0 })
@@ -106,14 +107,16 @@ it('hides management actions without permission', () => {
 
 it('loads API details and bindings into the real edit dialog', async () => {
   const user = userEvent.setup()
-  vi.mocked(fetchExternalAPI).mockResolvedValue({
+  fetchExternalAPI.mockResolvedValue({
     ...api,
     dataset_bindings: [{ id: 'ds-1', name: 'Dataset 1' }],
   })
   setup()
   await user.click(edit())
   const dialog = await screen.findByRole('dialog', { name: 'dataset.editExternalAPIFormTitle' })
-  expect(fetchExternalAPI).toHaveBeenCalledWith({ apiTemplateId: api.id })
+  expect(fetchExternalAPI).toHaveBeenCalledWith({
+    params: { external_knowledge_api_id: api.id },
+  })
   expect(await within(dialog).findByLabelText(/Name/)).toHaveValue(api.name)
   expect(within(dialog).getByLabelText(/API Endpoint/)).toHaveValue(api.settings.endpoint)
   expect(within(dialog).getByLabelText(/API Key/)).toHaveValue(api.settings.api_key)
@@ -204,7 +207,7 @@ it('opens the confirmation while checking usage and ignores a result after Escap
 it('does not open an older edit request over the active delete confirmation', async () => {
   const user = userEvent.setup()
   const detail = createDeferred<ExternalKnowledgeApiResponse>()
-  vi.mocked(fetchExternalAPI).mockReturnValueOnce(detail.promise)
+  fetchExternalAPI.mockReturnValueOnce(detail.promise)
   setup()
   await user.click(edit())
   expect(fetchExternalAPI).toHaveBeenCalledTimes(1)
@@ -281,73 +284,89 @@ it('cancels deletion without changing the list', async () => {
   expect(getApis).not.toHaveBeenCalled()
 })
 
-it.each(['fetch', 'usage', 'delete'] as const)(
-  'preserves the card when the %s request fails',
-  async (operation) => {
-    const user = userEvent.setup()
-    const failure = new Error('Request failed')
-    const service =
-      operation === 'fetch'
-        ? fetchExternalAPI
-        : operation === 'usage'
-          ? checkUsageExternalAPI
-          : deleteExternalAPI
-    const request = createDeferred<never>()
-    vi.mocked(service).mockReturnValueOnce(request.promise)
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const wasOnline = onlineManager.isOnline()
-    try {
-      setup()
-      if (operation === 'usage') onlineManager.setOnline(false)
-      await user.click(operation === 'fetch' ? edit() : remove())
-      if (operation === 'usage')
-        await waitFor(() => expect(checkUsageExternalAPI).toHaveBeenCalledTimes(1))
-      if (operation === 'delete') {
-        const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', {
-          name: 'common.operation.confirm',
-        })
-        await waitFor(() => expect(confirm).toBeEnabled())
-        onlineManager.setOnline(false)
-        await user.click(confirm)
-        expect(deleteExternalAPI).toHaveBeenCalledExactlyOnceWith({
-          params: { external_knowledge_api_id: api.id },
-        })
-      }
-      await act(async () => request.reject(failure))
-      onlineManager.setOnline(wasOnline)
-      expect(screen.getByText(api.name)).toBeVisible()
-      expect(getApis).not.toHaveBeenCalled()
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-      if (operation === 'fetch') expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-      else expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-      if (operation === 'usage') {
-        expect(screen.getByRole('button', { name: 'common.operation.confirm' })).toBeDisabled()
-        await user.click(await screen.findByRole('button', { name: 'common.operation.retry' }))
-        await waitFor(() =>
-          expect(screen.getByRole('button', { name: 'common.operation.confirm' })).toBeEnabled(),
-        )
-      }
-      if (operation === 'delete') {
-        expect(await screen.findByRole('alert')).toHaveTextContent('Request failed')
-        const confirm = screen.getByRole('button', { name: 'common.operation.confirm' })
-        expect(confirm).not.toHaveAttribute('aria-disabled', 'true')
-        getApis.mockResolvedValue(listResponse([]))
-        await user.click(confirm)
-        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-        expect(deleteExternalAPI).toHaveBeenCalledTimes(2)
-      }
-    } finally {
-      onlineManager.setOnline(wasOnline)
-      consoleError.mockRestore()
-    }
-  },
-)
+function setupFailureEnvironment() {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const wasOnline = onlineManager.isOnline()
+  onTestFinished(() => {
+    onlineManager.setOnline(wasOnline)
+    consoleError.mockRestore()
+  })
+  return {
+    user: userEvent.setup(),
+    failure: new Error('Request failed'),
+    restoreOnline: () => onlineManager.setOnline(wasOnline),
+  }
+}
+
+function expectCardPreserved() {
+  expect(screen.getByText(api.name)).toBeVisible()
+  expect(getApis).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+}
+
+it('preserves the card when fetching edit details fails', async () => {
+  const { user, failure } = setupFailureEnvironment()
+  const request = createDeferred<never>()
+  fetchExternalAPI.mockReturnValueOnce(request.promise)
+  setup()
+  await user.click(edit())
+  await act(async () => request.reject(failure))
+  expectCardPreserved()
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})
+
+it('preserves the card and lets the user retry when checking usage fails', async () => {
+  const { user, failure, restoreOnline } = setupFailureEnvironment()
+  const request = createDeferred<never>()
+  vi.mocked(checkUsageExternalAPI).mockReturnValueOnce(request.promise)
+  setup()
+  onlineManager.setOnline(false)
+  await user.click(remove())
+  await waitFor(() => expect(checkUsageExternalAPI).toHaveBeenCalledTimes(1))
+  await act(async () => request.reject(failure))
+  restoreOnline()
+  expectCardPreserved()
+  expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'common.operation.confirm' })).toBeDisabled()
+  await user.click(await screen.findByRole('button', { name: 'common.operation.retry' }))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'common.operation.confirm' })).toBeEnabled(),
+  )
+})
+
+it('preserves the card and lets the user retry when deleting fails', async () => {
+  const { user, failure, restoreOnline } = setupFailureEnvironment()
+  const request = createDeferred<never>()
+  vi.mocked(deleteExternalAPI).mockReturnValueOnce(request.promise)
+  setup()
+  await user.click(remove())
+  const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', {
+    name: 'common.operation.confirm',
+  })
+  await waitFor(() => expect(confirm).toBeEnabled())
+  onlineManager.setOnline(false)
+  await user.click(confirm)
+  expect(deleteExternalAPI).toHaveBeenCalledExactlyOnceWith({
+    params: { external_knowledge_api_id: api.id },
+  })
+  await act(async () => request.reject(failure))
+  restoreOnline()
+  expectCardPreserved()
+  expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+  expect(await screen.findByRole('alert')).toHaveTextContent('Request failed')
+  const retryConfirm = screen.getByRole('button', { name: 'common.operation.confirm' })
+  expect(retryConfirm).not.toHaveAttribute('aria-disabled', 'true')
+  getApis.mockResolvedValue(listResponse([]))
+  await user.click(retryConfirm)
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  expect(deleteExternalAPI).toHaveBeenCalledTimes(2)
+})
 
 it('edits only the last selected card when detail requests resolve out of order', async () => {
   const user = userEvent.setup()
   const first = createDeferred<ExternalKnowledgeApiResponse>()
   const second = { ...api, id: 'second', name: 'Second API' }
-  vi.mocked(fetchExternalAPI).mockReturnValueOnce(first.promise).mockResolvedValueOnce(second)
+  fetchExternalAPI.mockReturnValueOnce(first.promise).mockResolvedValueOnce(second)
   setup({ apis: [api, second] })
   await user.click(edit())
   await user.click(screen.getByRole('button', { name: /common.operation.edit Second API/ }))

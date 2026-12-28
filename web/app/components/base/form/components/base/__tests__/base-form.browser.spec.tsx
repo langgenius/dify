@@ -48,6 +48,31 @@ it('omits conditional fields when supplied defaults do not match', async () => {
   await expect.element(page.getByRole('textbox', { name: 'Title' })).not.toBeInTheDocument()
 })
 
+async function applyFieldsAndVerify(
+  fields: Parameters<FormRefObject['setFields']>[0],
+  title: string,
+) {
+  const ref = createRef<FormRefObject>()
+  const saved = vi.fn()
+  await render(
+    <>
+      <BaseForm ref={ref} formSchemas={baseSchemas} />
+      <button type="button" onClick={() => ref.current?.setFields(fields)}>
+        Apply response
+      </button>
+      <button
+        type="button"
+        onClick={() => saved(ref.current?.getFormValues({ needCheckValidatedValues: false }))}
+      >
+        Read values
+      </button>
+    </>,
+  )
+  await page.getByRole('button', { name: 'Apply response' }).click()
+  await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title)
+  return { saved }
+}
+
 // setFields/getFormValues are BaseForm's public API used by credential request callers.
 it.each([
   {
@@ -80,41 +105,29 @@ it.each([
     message: 'Error only',
     title: 'Initial title',
   },
-  {
-    name: 'value without validation state',
-    fields: [{ name: 'title', value: 'Changed title' }],
-    message: undefined,
-    title: 'Changed title',
-  },
 ])(
   'applies $name through the caller and returns the displayed values',
   async ({ fields, message, title }) => {
-    const ref = createRef<FormRefObject>()
-    const saved = vi.fn()
-    await render(
-      <>
-        <BaseForm ref={ref} formSchemas={baseSchemas} />
-        <button type="button" onClick={() => ref.current?.setFields(fields)}>
-          Apply response
-        </button>
-        <button
-          type="button"
-          onClick={() => saved(ref.current?.getFormValues({ needCheckValidatedValues: false }))}
-        >
-          Read values
-        </button>
-      </>,
-    )
-    await page.getByRole('button', { name: 'Apply response' }).click()
-    await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title)
-    if (message)
-      await expect
-        .element(page.getByRole('textbox', { name: 'Title' }))
-        .toHaveAccessibleDescription(message)
+    const { saved } = await applyFieldsAndVerify(fields, title)
+    await expect
+      .element(page.getByRole('textbox', { name: 'Title' }))
+      .toHaveAccessibleDescription(message)
     await page.getByRole('button', { name: 'Read values' }).click()
     expect(saved).toHaveBeenCalledWith({ values: { kind: 'show', title }, isCheckValidated: true })
   },
 )
+
+it('applies value without validation state through the caller and returns the displayed values', async () => {
+  const { saved } = await applyFieldsAndVerify(
+    [{ name: 'title', value: 'Changed title' }],
+    'Changed title',
+  )
+  await page.getByRole('button', { name: 'Read values' }).click()
+  expect(saved).toHaveBeenCalledWith({
+    values: { kind: 'show', title: 'Changed title' },
+    isCheckValidated: true,
+  })
+})
 
 it('uses the supplied form for editing and conditional field visibility', async () => {
   function ExternalForm() {
@@ -198,5 +211,36 @@ it('preserves false and zero schema defaults in submitted values', async () => {
   expect(saved).toHaveBeenCalledWith({
     values: { enabled: false, count: 0, reason: 'Disabled by default' },
     isCheckValidated: true,
+  })
+})
+
+it('follows newer saved values until it is edited, then keeps its own and their secret', async () => {
+  const formRef = createRef<FormRefObject>()
+  const schemas: FormSchema[] = [
+    { type: FormTypeEnum.textInput, name: 'url', label: 'URL', required: true },
+    { type: FormTypeEnum.secretInput, name: 'token', label: 'Token', required: true },
+  ]
+  const { wrapper: Providers } = createConsoleQueryWrapper()
+  const form = (saved: Record<string, string>) => (
+    <Providers>
+      <BaseForm ref={formRef} formSchemas={schemas} defaultValues={saved} savedValues={saved} />
+    </Providers>
+  )
+  const screen = await renderBrowser(form({ url: 'https://stale.test', token: 'aa****aa' }))
+  const url = page.getByRole('textbox', { name: 'URL' })
+  const token = page.getByLabelText(/Token/)
+  await expect.element(url).toHaveValue('https://stale.test')
+
+  await screen.rerender(form({ url: 'https://current.test', token: 'bb****bb' }))
+  await expect.element(url).toHaveValue('https://current.test')
+  await expect.element(token).toHaveValue('bb****bb')
+
+  await token.fill('typo')
+  await token.fill('bb****bb')
+  await screen.rerender(form({ url: 'https://later.test', token: 'cc****cc' }))
+  await expect.element(url).toHaveValue('https://current.test')
+  expect(formRef.current?.getFormValues({})).toEqual({
+    isCheckValidated: true,
+    values: { url: 'https://current.test', token: '[__HIDDEN__]' },
   })
 })

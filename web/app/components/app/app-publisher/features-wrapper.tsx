@@ -2,9 +2,9 @@ import type {
   AppPublisherProps,
   AppPublisherPublishOptions,
   AppPublisherPublishParams,
-} from '@/app/components/app/app-publisher/types'
+} from './types'
 import type { ConfigurationPublishConfig } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
-import type { Features, FileUpload } from '@/app/components/base/features/types'
+import type { Features } from '@/app/components/base/features/types'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -16,7 +16,7 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { produce } from 'immer'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppPublisher } from '@/app/components/app/app-publisher'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -29,7 +29,7 @@ type Props = Omit<AppPublisherProps, 'onPublish'> & {
     params?: AppPublisherPublishParams,
     features?: Features,
     options?: AppPublisherPublishOptions,
-  ) => Promise<unknown> | unknown
+  ) => unknown
   publishedConfig: ConfigurationPublishConfig
   resetAppConfig?: () => void
 }
@@ -84,19 +84,19 @@ const FeaturesWrappedAppPublisher = (props: Props) => {
         allowed_file_upload_methods: file_upload?.allowed_file_upload_methods ||
           file_upload?.image?.transfer_methods || ['local_file', 'remote_url'],
         number_limits: file_upload?.number_limits || file_upload?.image?.number_limits || 3,
-      } as FileUpload
+      }
     })
     setFeatures(newFeatures)
     setRestoreConfirmOpen(false)
   }
 
-  const handlePublish = useCallback(
-    (params?: AppPublisherPublishParams, options?: AppPublisherPublishOptions) => {
-      if (options) return props.onPublish?.(params, features, options)
-      return props.onPublish?.(params, features)
-    },
-    [features, props],
-  )
+  const handlePublish = (
+    params?: AppPublisherPublishParams,
+    options?: AppPublisherPublishOptions,
+  ) => {
+    if (options) return props.onPublish?.(params, features, options)
+    return props.onPublish?.(params, features)
+  }
 
   return (
     <>

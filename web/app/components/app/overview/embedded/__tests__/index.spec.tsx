@@ -5,10 +5,9 @@ import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { InputVarType } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { EmbeddedDialogContent } from '../index'
 
 vi.mock('copy-to-clipboard', () => ({

@@ -1,12 +1,11 @@
-'use client'
-import type { FC } from 'react'
+import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import type { FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiDeleteBinLine } from '@remixicon/react'
+import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import SimplePieChart from '@/app/components/base/simple-pie-chart'
 import { toast } from '@/app/notifications'
@@ -14,28 +13,21 @@ import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
-type Props = Readonly<{
+type Props = {
   file: FileItem | undefined
   updateFile: (file?: FileItem) => void
-}>
-const CSVUploader: FC<Props> = ({ file, updateFile }) => {
+}
+const CSVUploader = ({ file, updateFile }: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation', 'datasetDocuments'])
   const describeRequestError = useRequestErrorDescriber()
-  const [dragging, setDragging] = useState(false)
-  const dropRef = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<HTMLDivElement>(null)
-  const fileUploader = useRef<HTMLInputElement>(null)
   const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
-  const fileUploadConfig = useMemo(
-    () => ({
-      ...fileUploadConfigResponse,
-      file_size_limit:
-        fileUploadConfigResponse?.knowledge_file_size_limit ??
-        fileUploadConfigResponse?.file_size_limit ??
-        15,
-    }),
-    [fileUploadConfigResponse],
-  )
+  const fileUploadConfig = {
+    ...fileUploadConfigResponse,
+    file_size_limit:
+      fileUploadConfigResponse?.knowledge_file_size_limit ??
+      fileUploadConfigResponse?.file_size_limit ??
+      15,
+  }
   const fileUpload = useCallback(
     async (fileItem: FileItem): Promise<FileItem> => {
       fileItem.progress = 0
@@ -84,134 +76,61 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
     },
     [t, updateFile, describeRequestError],
   )
-  const uploadFile = useCallback(
-    async (fileItem: FileItem) => {
-      await fileUpload(fileItem)
-    },
-    [fileUpload],
-  )
-  const initialUpload = useCallback(
-    (file?: File) => {
-      if (!file) return false
-      const newFile: FileItem = {
-        fileID: `file0-${Date.now()}`,
-        file,
-        progress: -1,
-      }
-      updateFile(newFile)
-      uploadFile(newFile)
-    },
-    [updateFile, uploadFile],
-  )
-  const handleDragEnter = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.target !== dragRef.current) setDragging(true)
+  const uploadFile = async (fileItem: FileItem) => {
+    await fileUpload(fileItem)
   }
-  const handleDragOver = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-  }
-  const handleDragLeave = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.target === dragRef.current) setDragging(false)
-  }
-  const handleDrop = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragging(false)
-    if (!e.dataTransfer) return
-    const files = Array.from(e.dataTransfer.files)
-    if (files.length > 1) {
-      toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
-      return
+  const initialUpload = (file?: File) => {
+    if (!file) return false
+    const newFile: FileItem = {
+      fileID: `file0-${Date.now()}`,
+      file,
+      progress: -1,
     }
-    initialUpload(files[0])
+    updateFile(newFile)
+    uploadFile(newFile)
   }
-  const selectHandle = () => {
-    if (fileUploader.current) fileUploader.current.click()
+  const isValid = (file: File) => {
+    const isValidSize = file.size <= fileUploadConfig.file_size_limit * 1024 * 1024
+    if (!isValidSize)
+      toast.error(
+        t(($) => $['stepOne.uploader.validation.size'], {
+          ns: 'datasetCreation',
+          size: fileUploadConfig.file_size_limit,
+        }),
+      )
+    return isValidSize
   }
-  const removeFile = () => {
-    if (fileUploader.current) fileUploader.current.value = ''
-    updateFile()
-  }
-  const getFileType = (currentFile: File) => {
-    if (!currentFile) return ''
-    const arr = currentFile.name.split('.')
-    return arr[arr.length - 1]
-  }
-  const isValid = useCallback(
-    (file?: File) => {
-      if (!file) return false
-      const { size } = file
-      const ext = `.${getFileType(file)}`
-      const isValidType = ext.toLowerCase() === '.csv'
-      if (!isValidType)
-        toast.error(t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }))
-      const isValidSize = size <= fileUploadConfig.file_size_limit * 1024 * 1024
-      if (!isValidSize)
-        toast.error(
-          t(($) => $['stepOne.uploader.validation.size'], {
-            ns: 'datasetCreation',
-            size: fileUploadConfig.file_size_limit,
-          }),
-        )
-      return isValidType && isValidSize
-    },
-    [fileUploadConfig, t],
-  )
-  const fileChangeHandle = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const currentFile = e.target.files?.[0]
+  const selectFile = (currentFile: File) => {
     if (!isValid(currentFile)) return
     initialUpload(currentFile)
   }
+  const rejectFiles = (rejections: FileDropRejection[]) => {
+    if (rejections.some(({ reason }) => reason === 'count'))
+      toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
+    else
+      toast.error(t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }))
+  }
   const theme = useResolvedTheme()
   const chartColor = useMemo(() => (theme === 'dark' ? '#5289ff' : '#296dff'), [theme])
-  useEffect(() => {
-    dropRef.current?.addEventListener('dragenter', handleDragEnter)
-    dropRef.current?.addEventListener('dragover', handleDragOver)
-    dropRef.current?.addEventListener('dragleave', handleDragLeave)
-    dropRef.current?.addEventListener('drop', handleDrop)
-    return () => {
-      dropRef.current?.removeEventListener('dragenter', handleDragEnter)
-      dropRef.current?.removeEventListener('dragover', handleDragOver)
-      dropRef.current?.removeEventListener('dragleave', handleDragLeave)
-      dropRef.current?.removeEventListener('drop', handleDrop)
-    }
-  }, [])
   return (
     <div className="mt-6">
-      <input
-        ref={fileUploader}
-        style={{ display: 'none' }}
-        type="file"
-        id="fileUploader"
+      <FileDrop
         accept=".csv"
-        onChange={fileChangeHandle}
-      />
-      <div ref={dropRef}>
+        onFileSelect={selectFile}
+        onFilesReject={rejectFiles}
+        className="group/csv-drop"
+      >
         {!file && (
-          <div
-            className={cn(
-              'flex h-20 items-center rounded-xl border border-dashed border-components-panel-border bg-components-panel-bg-blur text-sm font-normal',
-              dragging && 'border border-divider-subtle bg-components-panel-on-panel-item-bg-hover',
-            )}
-          >
+          <div className="flex h-20 items-center rounded-xl border border-dashed border-components-panel-border bg-components-panel-bg-blur text-sm font-normal group-data-dragging/csv-drop:border-divider-subtle group-data-dragging/csv-drop:bg-components-panel-on-panel-item-bg-hover">
             <div className="flex w-full items-center justify-center space-x-2">
               <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
               <div className="text-text-secondary">
                 {t(($) => $['list.batchModal.csvUploadTitle'], { ns: 'datasetDocuments' })}
-                <button
-                  type="button"
-                  className="inline cursor-pointer border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
-                  onClick={selectHandle}
-                >
+                <FileDropTrigger className="rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled">
                   {t(($) => $['list.batchModal.browse'], { ns: 'datasetDocuments' })}
-                </button>
+                </FileDropTrigger>
               </div>
             </div>
-            {dragging && <div ref={dragRef} className="absolute inset-s-0 top-0 size-full" />}
           </div>
         )}
         {file && (
@@ -228,7 +147,7 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
               </span>
               <span className="shrink-0 text-text-secondary">.csv</span>
             </div>
-            <div className="hidden items-center group-hover:flex">
+            <div className="flex items-center not-group-hover:not-group-focus-within:sr-only">
               {file.progress < 100 && file.progress >= 0 && (
                 <>
                   <SimplePieChart
@@ -240,23 +159,24 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
                   <div className="mx-2 h-4 w-px bg-text-secondary" />
                 </>
               )}
-              <Button onClick={selectHandle}>
+              <FileDropTrigger render={<Button />}>
                 {t(($) => $['stepOne.uploader.change'], { ns: 'datasetCreation' })}
-              </Button>
+              </FileDropTrigger>
               <div className="mx-2 h-4 w-px bg-text-secondary" />
-              <button
-                type="button"
-                className="cursor-pointer border-none bg-transparent p-2 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              <IconButton
                 aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                onClick={removeFile}
+                onClick={() => updateFile()}
               >
-                <RiDeleteBinLine className="size-4 text-text-secondary" aria-hidden="true" />
-              </button>
+                <span
+                  aria-hidden="true"
+                  className="i-ri-delete-bin-line size-4 text-text-secondary"
+                />
+              </IconButton>
             </div>
           </div>
         )}
-      </div>
+      </FileDrop>
     </div>
   )
 }
-export default React.memo(CSVUploader)
+export default CSVUploader

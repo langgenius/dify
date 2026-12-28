@@ -18,7 +18,6 @@ function LivePanel() {
         getInputVars: () => [],
         toVarInputs: () => [],
         runInputData: {},
-        runInputDataRef: { current: {} },
         setRunInputData: () => {},
         runResult: null,
       }}

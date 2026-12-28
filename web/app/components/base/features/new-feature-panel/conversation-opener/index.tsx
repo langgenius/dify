@@ -4,24 +4,19 @@ import type { InputVar } from '@/app/components/workflow/types'
 import type { PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiEditLine } from '@remixicon/react'
-import { lazy, Suspense } from 'react'
-import * as React from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
+import OpeningSettingModal from './modal'
 
-const OpeningSettingModal = lazy(
-  () => import('@/app/components/base/features/new-feature-panel/conversation-opener/modal'),
-)
-
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onChange?: OnFeaturesChange
   promptVariables?: PromptVariable[]
   workflowVariables?: InputVar[]
   onAutoAddPromptVariable?: (variable: PromptVariable[]) => void
-}>
+}
 
 const ConversationOpener = ({
   disabled,
@@ -31,7 +26,7 @@ const ConversationOpener = ({
   onAutoAddPromptVariable,
 }: Props) => {
   const { t } = useTranslation(['appDebug'])
-  const actionsRef = React.useRef<DialogActions>(null)
+  const actionsRef = useRef<DialogActions>(null)
   const opening = useFeatures((s) => s.features.opening)
   const featuresStore = useFeaturesStore()
   function changeEnabled(enabled: boolean) {
@@ -76,29 +71,27 @@ const ConversationOpener = ({
                   />
                 }
               >
-                <RiEditLine className="size-4" />
+                <span aria-hidden="true" className="i-ri-edit-line size-4" />
                 {t(($) => $['openingStatement.writeOpener'], { ns: 'appDebug' })}
               </DialogTrigger>
             </div>
           )}
         </>
       </FeatureCard>
-      <Suspense fallback={null}>
-        <DialogContent className="w-160">
-          <OpeningSettingModal
-            data={opening ?? {}}
-            promptVariables={promptVariables}
-            workflowVariables={workflowVariables}
-            onAutoAddPromptVariable={onAutoAddPromptVariable}
-            onSave={(value) => {
-              const { features, setFeatures } = featuresStore!.getState()
-              setFeatures({ ...features, opening: value })
-              onChange?.()
-              actionsRef.current?.close()
-            }}
-          />
-        </DialogContent>
-      </Suspense>
+      <DialogContent className="w-160">
+        <OpeningSettingModal
+          data={opening ?? {}}
+          promptVariables={promptVariables}
+          workflowVariables={workflowVariables}
+          onAutoAddPromptVariable={onAutoAddPromptVariable}
+          onSave={(value) => {
+            const { features, setFeatures } = featuresStore!.getState()
+            setFeatures({ ...features, opening: value })
+            onChange?.()
+            actionsRef.current?.close()
+          }}
+        />
+      </DialogContent>
     </Dialog>
   )
 }

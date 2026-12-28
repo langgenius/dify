@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 
 const HEADER_EFFECT_MAP: Record<string, ReactNode> = {
   blue: (
@@ -41,6 +41,7 @@ type OptionCardProps<T> = {
   effectColor?: string
   onClick?: (id: T) => void
   readonly?: boolean
+  headerRender?: ReactElement
 }
 const OptionCard = memo(
   ({
@@ -59,6 +60,7 @@ const OptionCard = memo(
     effectColor,
     onClick,
     readonly,
+    headerRender,
   }) => {
     const { t } = useTranslation(['datasetCreation'])
     const isActive = useMemo(() => {
@@ -104,6 +106,7 @@ const OptionCard = memo(
         <Header
           {...(enableSelect
             ? {
+                render: headerRender,
                 pressed: isActive,
                 disabled: readonly,
                 onPressedChange: () => {
@@ -116,7 +119,7 @@ const OptionCard = memo(
             'relative flex w-full rounded-t-xl p-2 text-start',
             // React Flow otherwise consumes Space before the native button can activate.
             enableSelect &&
-              'nokey cursor-pointer focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed',
+              'nokey cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed',
             className && (typeof className === 'function' ? className(isActive) : className),
           )}
         >
@@ -134,10 +137,7 @@ const OptionCard = memo(
               <span className="flex grow items-center system-sm-medium text-text-secondary">
                 {title}
                 {isRecommended && (
-                  <Badge
-                    as="span"
-                    className="ms-1 h-4 border-text-accent-secondary text-text-accent-secondary"
-                  >
+                  <Badge tone="accent" size="xs" className="ms-1">
                     {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
                   </Badge>
                 )}
