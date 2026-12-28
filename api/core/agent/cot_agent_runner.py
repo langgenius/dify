@@ -332,7 +332,11 @@ class CotAgentRunner(BaseAgentRunner, ABC):
         trace_scope: TraceScope | None,
     ) -> tuple[str, ToolInvokeMeta]:
         """
-        handle invoke action
+        Invoke a tool with an object or, for a single LLM parameter, the original string.
+
+        Missing tools and invalid inputs return an error observation without invoking
+        the tool or publishing files. Successful calls append any returned file IDs.
+
         :param action: action
         :param tool_instances: tool instances
         :param message_file_ids: message file ids
@@ -349,21 +353,22 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             return answer, ToolInvokeMeta.error_instance(answer)
 
         if isinstance(tool_call_args, str):
-            llm_parameters = [
-                parameter
-                for parameter in tool_instance.get_runtime_parameters()
-                if parameter.form == ToolParameter.ToolParameterForm.LLM
-            ]
             try:
                 parsed_args = json.loads(tool_call_args)
-            except (json.JSONDecodeError, RecursionError):
+            except (ValueError, RecursionError):
                 parsed_args = None
 
             if isinstance(parsed_args, dict):
                 tool_call_args = parsed_args
-            elif len(llm_parameters) != 1:
-                answer = "tool input must be a JSON object"
-                return answer, ToolInvokeMeta.error_instance(answer)
+            else:
+                llm_parameters = [
+                    parameter
+                    for parameter in tool_instance.get_runtime_parameters()
+                    if parameter.form == ToolParameter.ToolParameterForm.LLM
+                ]
+                if len(llm_parameters) != 1:
+                    answer = "tool input must be a JSON object"
+                    return answer, ToolInvokeMeta.error_instance(answer)
 
         # invoke tool
         with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):
