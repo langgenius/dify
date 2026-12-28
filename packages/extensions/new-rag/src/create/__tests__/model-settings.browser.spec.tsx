@@ -1,11 +1,11 @@
 import knowledgeCreate from '@dify-ext/new-rag/locales/en-US/knowledge-create.json'
 import knowledgeSettings from '@dify-ext/new-rag/locales/en-US/knowledge-settings.json'
-import knowledgeSpace from '@dify-ext/new-rag/locales/en-US/knowledge-space.json'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import common from '@/i18n/locales/en-US/common.json'
+import knowledgeSpace from '@/i18n/locales/en-US/knowledge-space.json'
 import modelProvider from '@/i18n/locales/en-US/model-provider.json'
 import { consoleQuery } from '@/service/console'
 import {

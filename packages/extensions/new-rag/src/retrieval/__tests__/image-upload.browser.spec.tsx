@@ -13,7 +13,7 @@ vi.mock('react-i18next', async (importOriginal) => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
   const { default: retrieval } =
     await import('@dify-ext/new-rag/locales/en-US/knowledge-retrieval.json')
-  const { default: space } = await import('@dify-ext/new-rag/locales/en-US/knowledge-space.json')
+  const { default: space } = await import('@/i18n/locales/en-US/knowledge-space.json')
   const { default: common } = await import('@/i18n/locales/en-US/common.json')
   const { default: custom } = await import('@/i18n/locales/en-US/custom.json')
   return {
