@@ -18,6 +18,7 @@ from core.tools.entities.tool_entities import (
     ToolProviderIdentity,
     ToolProviderType,
 )
+from core.tools.workflow_as_tool.configuration_models import WorkflowToolFeatures, WorkflowToolGraph
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
 from models.account import Account
@@ -64,15 +65,15 @@ def _workflow(
     app: App,
     account: Account | None = None,
     *,
-    graph: dict[str, object] | None = None,
-    features: dict[str, object] | None = None,
+    graph: WorkflowToolGraph | None = None,
+    features: WorkflowToolFeatures | None = None,
 ) -> Workflow:
     return make_workflow(
         tenant_id=app.tenant_id,
         app_id=app.id,
         version="1",
-        graph=graph if graph is not None else {"nodes": []},
-        features=features if features is not None else "{}",
+        graph=graph.model_dump() if graph is not None else {"nodes": []},
+        features=features.model_dump() if features is not None else "{}",
         created_by=account.id if account else str(uuid.uuid4()),
     )
 
@@ -126,8 +127,8 @@ def _persist_provider_graph(
     parameter_configuration: str = "[]",
     include_app: bool = True,
     include_workflow: bool = True,
-    graph: dict[str, object] | None = None,
-    features: dict[str, object] | None = None,
+    graph: WorkflowToolGraph | None = None,
+    features: WorkflowToolFeatures | None = None,
 ) -> tuple[WorkflowToolProvider, App, Account, Workflow]:
     account = _account()
     app = _app()
@@ -144,44 +145,48 @@ def _persist_provider_graph(
 
 
 def test_get_db_provider_tool_builds_entity(sqlite_session: Session) -> None:
-    graph: dict[str, object] = {
-        "nodes": [
-            {
-                "id": "start",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {
-                            "variable": "country",
-                            "label": "Country",
-                            "description": "Country",
-                            "type": "select",
-                            "required": True,
-                            "options": ["US", "IN"],
-                        }
-                    ],
+    graph = WorkflowToolGraph.model_validate(
+        {
+            "nodes": [
+                {
+                    "id": "start",
+                    "data": {
+                        "type": "start",
+                        "variables": [
+                            {
+                                "variable": "country",
+                                "label": "Country",
+                                "description": "Country",
+                                "type": "select",
+                                "required": True,
+                                "options": ["US", "IN"],
+                            }
+                        ],
+                    },
                 },
-            },
-            {
-                "id": "end",
-                "data": {
-                    "type": "end",
-                    "outputs": [
-                        {"variable": "json", "value_type": "string", "value_selector": ["start", "json"]},
-                        {"variable": "answer", "value_type": "string", "value_selector": ["start", "answer"]},
-                    ],
+                {
+                    "id": "end",
+                    "data": {
+                        "type": "end",
+                        "outputs": [
+                            {"variable": "json", "value_type": "string", "value_selector": ["start", "json"]},
+                            {"variable": "answer", "value_type": "string", "value_selector": ["start", "answer"]},
+                        ],
+                    },
                 },
-            },
-        ]
-    }
-    features: dict[str, object] = {
-        "file_upload": {
-            "enabled": True,
-            "allowed_file_types": ["image"],
-            "allowed_file_upload_methods": ["local_file"],
-            "number_limits": 3,
+            ]
         }
-    }
+    )
+    features = WorkflowToolFeatures.model_validate(
+        {
+            "file_upload": {
+                "enabled": True,
+                "allowed_file_types": ["image"],
+                "allowed_file_upload_methods": ["local_file"],
+                "number_limits": 3,
+            }
+        }
+    )
     db_provider, app, user, _ = _persist_provider_graph(
         sqlite_session,
         parameter_configuration=json.dumps(
