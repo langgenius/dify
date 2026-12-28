@@ -20,14 +20,10 @@ from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_k
 
 
 @pytest.mark.parametrize("mode", list(AppMode))
-@pytest.mark.parametrize("source", list(InvokeFrom))
-@pytest.mark.parametrize("actor", ["browser", "guest", "account"])
 def test_only_accepted_account_browser_webapp_executions_record_usage(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     mode: AppMode,
-    source: InvokeFrom,
-    actor: str,
     application_service_graph: ApplicationServices,
 ) -> None:
     harness = make_consumer_harness(sqlite_session_factory, monkeypatch)
@@ -38,29 +34,34 @@ def test_only_accepted_account_browser_webapp_executions_record_usage(
     monkeypatch.setattr(ext_application_services, "application_services", lambda: services)
     with base.sessions.begin() as session:
         session.execute(sa.update(App).where(App.id == base.context.app_id).values(mode=mode))
-    with base.sessions() as session:
-        app = session.get(App, base.context.app_id)
-        assert app is not None
-        if actor == "account":
-            user = session.get(Account, harness.identity.account_id)
-        else:
-            user = session.get(EndUser, base.context.end_user_id)
-            if actor == "guest":
+    retriever = make_knowledge_retriever()
+    for source in InvokeFrom:
+        for actor in ("browser", "guest", "account"):
+            with base.sessions.begin() as session:
+                session.execute(sa.delete(AccountWebApp))
+            with base.sessions() as session:
+                app = session.get(App, base.context.app_id)
+                assert app is not None
+                if actor == "account":
+                    user = session.get(Account, harness.identity.account_id)
+                else:
+                    user = session.get(EndUser, base.context.end_user_id)
+                    if actor == "guest":
+                        assert user is not None
+                        user.account_id = None
                 assert user is not None
-                user.account_id = None
-        assert user is not None
-        assert (
-            AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
-                app, user, {}, source, session=session
-            )
-            is accepted
-        )
-    with base.sessions() as session:
-        count = session.scalar(sa.select(sa.func.count()).select_from(AccountWebApp))
-        assert count == int(
-            actor == "browser" and source == InvokeFrom.WEB_APP and mode not in (AppMode.CHANNEL, AppMode.RAG_PIPELINE)
-        )
-        assert session.get_one(Account, harness.identity.account_id).be_end_user_at is None
+                assert (
+                    AppGenerateService(knowledge_retrieval=retriever).generate(app, user, {}, source, session=session)
+                    is accepted
+                )
+            with base.sessions() as session:
+                count = session.scalar(sa.select(sa.func.count()).select_from(AccountWebApp))
+                assert count == int(
+                    actor == "browser"
+                    and source == InvokeFrom.WEB_APP
+                    and mode not in (AppMode.CHANNEL, AppMode.RAG_PIPELINE)
+                ), (mode, source, actor)
+                assert session.get_one(Account, harness.identity.account_id).be_end_user_at is None
 
 
 def test_rejected_executions_do_not_record_usage(

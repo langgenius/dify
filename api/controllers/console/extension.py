@@ -19,7 +19,6 @@ from services.api_based_extension_application_service import (
     APIBasedExtensionRecord,
     APIBasedExtensionUpdate,
 )
-from services.code_based_extension_service import CodeBasedExtensionService
 
 from . import console_ns
 from .wraps import account_initialization_required, model_validate, setup_required
@@ -108,10 +107,10 @@ class CodeBasedExtensionAPI(Resource):
     @account_initialization_required
     @model_validate(CodeBasedExtensionQuery)
     def get(self, query: CodeBasedExtensionQuery):
-        return CodeBasedExtensionResponse(
-            module=query.module,
-            data=CodeBasedExtensionService.get_code_based_extension(query.module),
-        ).model_dump(mode="json")
+        # RESTX generates an operation summary from a docstring. Keep this endpoint without one.
+        # Admitted requests expose custom metadata or propagate the existing module validation error.
+        extensions = application_services().code_based_extensions.list_extensions(query.module)
+        return dump_response(CodeBasedExtensionResponse, {"module": query.module, "data": extensions})
 
 
 @console_ns.route("/api-based-extension")

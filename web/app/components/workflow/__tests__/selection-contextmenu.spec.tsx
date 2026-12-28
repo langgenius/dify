@@ -10,20 +10,21 @@ import { PipelineInputVarType } from '@/models/pipeline'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { fullWorkflowAccessControl } from '../hooks-store/store'
 import { SelectionContextmenu } from '../selection-contextmenu'
 import { useWorkflowStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import { CanvasNodesCatalogProbe } from './canvas-nodes-catalog-probe'
 import { createEdge, createNode } from './fixtures'
-import { renderWorkflowFlowComponent } from './workflow-test-env'
+import { renderWorkflowFlowComponent as renderWorkflowFlowComponentWithoutRouter } from './workflow-test-env'
+
+const renderWorkflowFlowComponent = createRouterTestRenderer(
+  renderWorkflowFlowComponentWithoutRouter,
+)
 
 const mockWorkspacePermissionKeys = vi.hoisted(() => ({
   value: ['snippets.create_and_modify'] as string[],
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
 }))
 
 // The dialog form is independently tested; keep this boundary focused on the prepared graph.

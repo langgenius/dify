@@ -188,7 +188,7 @@ it('keeps loaded contacts when the next page fails and retries that page without
   const user = userEvent.setup()
   renderDetails()
   const table = await screen.findByRole('table', { name: 'contacts.imPlatform.details.title' })
-  expect(within(table).getByText('Contact 20')).toBeVisible()
+  expect(await within(table).findByText('Contact 20')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'contacts.imPlatform.action.loadMore' }))
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -255,7 +255,7 @@ it('keeps contact matches separate from directory identities when switching resu
   const user = userEvent.setup()
   renderDetails()
   const table = await screen.findByRole('table', { name: 'contacts.imPlatform.details.title' })
-  expect(within(table).getByText('Contact 1')).toBeVisible()
+  expect(await within(table).findByText('Contact 1')).toBeVisible()
   expect(screen.getByRole('alert')).toHaveTextContent(
     'Some directory entries could not be synchronized',
   )
@@ -443,7 +443,7 @@ it('keeps an empty report available after a failed download and allows retrying'
   const download = await screen.findByRole('button', {
     name: 'contacts.imPlatform.details.downloadReport',
   })
-  expect(screen.getByText('contacts.imPlatform.details.empty')).toBeVisible()
+  expect(await screen.findByText('contacts.imPlatform.details.empty')).toBeVisible()
   await user.click(download)
 
   expect(await screen.findByRole('alert')).toHaveTextContent(

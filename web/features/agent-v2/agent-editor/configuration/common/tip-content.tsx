@@ -1,5 +1,3 @@
-'use client'
-
 import { Trans } from 'react-i18next'
 import { useDocLink } from '@/context/i18n'
 import { DocsLink } from './docs-link'

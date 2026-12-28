@@ -180,10 +180,10 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
                         aria-hidden="true"
                         className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-state-base-handle"
                       />
-                      <div className="flex h-11 items-center gap-2.5 rounded-xl bg-components-input-bg-normal px-3.5 system-sm-regular text-text-tertiary">
+                      <div className="flex h-10 items-center gap-1.5 rounded-[10px] bg-components-input-bg-normal px-3 system-md-regular text-components-input-text-placeholder">
                         <span
                           aria-hidden="true"
-                          className="i-ri-loader-4-line size-4.5 shrink-0 motion-safe:animate-spin"
+                          className="i-ri-loader-4-line size-4 shrink-0 motion-safe:animate-spin"
                         />
                         Loading navigation…
                       </div>

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { mergeCurrentPageSelectedSegmentIds } from '../use-segment-selection'
 
 describe('mergeCurrentPageSelectedSegmentIds', () => {

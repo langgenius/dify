@@ -1,4 +1,3 @@
-'use client'
 import type { TriggerLogEntity } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import dayjs from 'dayjs'

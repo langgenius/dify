@@ -1,10 +1,12 @@
-'use client'
+import type { PluginListDialogPayload } from './marketplace/list/plugin-list-dialogs'
 import type { Plugin } from './types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -12,10 +14,10 @@ import { useRenderI18nObject } from '@/hooks/use-i18n'
 import Icon from './card/base/card-icon'
 import Description from './card/base/description'
 import DownloadCount from './card/base/download-count'
-import usePluginInstallPermission from './install-plugin/hooks/use-plugin-install-permission'
-import InstallFromMarketplace from './install-plugin/install-from-marketplace'
+import { GRID_CLASS } from './marketplace/list/collection-constants'
 import { getDarkIconUrl } from './marketplace/plugin-identity-icon/asset-url'
 import { useMarketplaceDetailNavigation } from './marketplace/use-detail-navigation'
+import { usePluginAccess } from './plugin-access'
 
 type Props = {
   className?: string
@@ -23,13 +25,12 @@ type Props = {
   payload: Plugin
 }
 
+/** Belongs in `PluginListDialogs`, which owns the dialog that its install button opens. */
 const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['plugin'])
   const theme = useResolvedTheme()
-  const [isShowInstallFromMarketplace, setIsShowInstallFromMarketplace] = useState(false)
-  const hideInstallFromMarketplace = useCallback(() => setIsShowInstallFromMarketplace(false), [])
-  const { canInstallPlugin } = usePluginInstallPermission()
+  const { canInstall } = usePluginAccess()
   const { org, label } = payload
   const pluginLabel = getValueFromI18nObject(label)
   const titleId = useId()
@@ -89,15 +90,14 @@ const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
         ))}
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 rounded-xl bg-linear-to-tr from-components-panel-on-panel-item-bg to-background-gradient-mask-transparent p-4 pt-4 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
-        {canInstallPlugin && (
-          <Button
+        {canInstall && (
+          <DialogTrigger<PluginListDialogPayload>
+            payload={{ type: 'install', plugin: payload }}
             aria-label={`${t(($) => $['detailPanel.operation.install'], { ns: 'plugin' })} ${pluginLabel}`}
-            className="grow"
-            variant="primary"
-            onClick={() => setIsShowInstallFromMarketplace(true)}
+            render={<Button className="grow" variant="primary" />}
           >
             {t(($) => $['detailPanel.operation.install'], { ns: 'plugin' })}
-          </Button>
+          </DialogTrigger>
         )}
         <a
           aria-label={`${t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })} ${pluginLabel}`}
@@ -112,14 +112,50 @@ const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
           <span className="i-ri-arrow-right-up-line size-4" />
         </a>
       </div>
-      <InstallFromMarketplace
-        open={isShowInstallFromMarketplace}
-        manifest={payload}
-        uniqueIdentifier={payload.latest_package_identifier}
-        onClose={hideInstallFromMarketplace}
-        onSuccess={hideInstallFromMarketplace}
-      />
     </article>
+  )
+}
+
+type ProviderCardListSkeletonProps = {
+  cardClassName: string
+  cardContainerClassName: string
+}
+
+/** Takes the class names that the marketplace `List` and its cards are given. */
+export function ProviderCardListSkeleton({
+  cardClassName,
+  cardContainerClassName,
+}: ProviderCardListSkeletonProps) {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div
+      role="status"
+      aria-label={t(($) => $.loading, { ns: 'common' })}
+      className={cn(GRID_CLASS, cardContainerClassName)}
+    >
+      {Array.from({ length: 6 }, (_, index) => (
+        <div
+          key={index}
+          className={cn(
+            'rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-4 pb-3 shadow-xs',
+            cardClassName,
+          )}
+        >
+          <div className="flex">
+            <Skeleton className="size-10 rounded-[10px]" />
+            <div className="ms-3 w-0 grow">
+              <SkeletonText className="w-3/5 system-md-semibold" />
+              <SkeletonText className="w-2/5 system-xs-regular" />
+            </div>
+          </div>
+          <div className="mt-3">
+            <SkeletonText className="w-full system-xs-regular" />
+            <SkeletonText className="w-4/5 system-xs-regular" />
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
 

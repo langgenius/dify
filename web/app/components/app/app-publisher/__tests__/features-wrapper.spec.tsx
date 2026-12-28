@@ -2,7 +2,7 @@ import type { ReactElement } from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import {
   createCatalogModelFixture,
@@ -15,8 +15,11 @@ import {
   createModelConfigFixture,
   createPublishedConfigurationFixture,
 } from '@/test/fixtures/debug-configuration'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { Resolution, TransferMethod } from '@/types/app'
 import FeaturesWrappedAppPublisher from '../features-wrapper'
+
+const renderWorkflowComponent = createRouterTestRenderer(renderWorkflowComponentWithoutRouter)
 
 const mockOnPublish = vi.fn()
 const mockFeatures = {

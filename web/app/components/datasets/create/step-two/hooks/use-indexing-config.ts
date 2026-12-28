@@ -1,7 +1,7 @@
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { RetrievalConfig } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { checkShowMultiModalTip } from '@/app/components/datasets/settings/utils'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
@@ -103,19 +103,17 @@ export const useIndexingConfig = (options: UseIndexingConfigOptions) => {
   }
 
   // Show multimodal tip
-  const showMultiModalTip = useMemo(() => {
-    return checkShowMultiModalTip({
-      embeddingModel,
-      rerankingEnable: retrievalConfig.reranking_enable,
-      rerankModel: {
-        rerankingProviderName: retrievalConfig.reranking_model.reranking_provider_name,
-        rerankingModelName: retrievalConfig.reranking_model.reranking_model_name,
-      },
-      indexMethod: indexType,
-      embeddingModelList,
-      rerankModelList,
-    })
-  }, [embeddingModel, retrievalConfig, indexType, embeddingModelList, rerankModelList])
+  const showMultiModalTip = checkShowMultiModalTip({
+    embeddingModel,
+    rerankingEnable: retrievalConfig.reranking_enable,
+    rerankModel: {
+      rerankingProviderName: retrievalConfig.reranking_model.reranking_provider_name,
+      rerankingModelName: retrievalConfig.reranking_model.reranking_model_name,
+    },
+    indexMethod: indexType,
+    embeddingModelList,
+    rerankModelList,
+  })
 
   // Get effective indexing technique
   const getIndexingTechnique = () => initialIndexType || indexType

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { generateMailToLink, mailToSupport } from '../util'
 
 describe('generateMailToLink', () => {

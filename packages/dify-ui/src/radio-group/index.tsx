@@ -1,11 +1,12 @@
 'use client'
 
-import type * as React from 'react'
+import type { SkeletonProps } from '../skeleton'
 import { Radio as BaseRadio } from '@base-ui/react/radio'
 import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group'
 import { cn } from '../cn'
 import { checkedControlFocusClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
+import { Skeleton } from '../skeleton'
 
 type RadioGroupProps<Value = string> = BaseRadioGroup.Props<Value>
 type RadioGroupChangeEventReason = BaseRadioGroup.ChangeEventReason
@@ -98,19 +99,14 @@ function Radio<Value = string>({ className, ...props }: RadioProps<Value>) {
   )
 }
 
-type RadioSkeletonProps = React.ComponentProps<'div'>
+type RadioSkeletonProps = SkeletonProps
 
 /**
- * A loading placeholder in the shape of a radio button.
- * Renders a `<div>` element.
+ * A loading placeholder in the shape of a radio button, hidden from assistive technology.
+ * Renders a `<span>` element.
  */
 function RadioSkeleton({ className, ...props }: RadioSkeletonProps) {
-  return (
-    <div
-      className={cn('size-4 shrink-0 rounded-full bg-text-quaternary opacity-20', className)}
-      {...props}
-    />
-  )
+  return <Skeleton {...props} className={cn('size-4 rounded-full', className)} />
 }
 
 export { Radio, RadioControl, RadioGroup, RadioItem, RadioSkeleton }

@@ -1,5 +1,3 @@
-'use client'
-
 import type { McpServer } from './agents'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'

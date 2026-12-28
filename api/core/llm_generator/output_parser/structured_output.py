@@ -307,6 +307,7 @@ def _handle_prompt_based_schema(
 # offsets stay valid for characters whose lowercase form has a different length.
 _LEADING_REASONING_BLOCK = re.compile(r"\s*<think\b[^>]*>.*?</think>", re.IGNORECASE | re.DOTALL)
 _LEADING_REASONING_OPEN = re.compile(r"\s*<think\b", re.IGNORECASE)
+_MAPPING_ADAPTER: TypeAdapter[Mapping[str, Any]] = TypeAdapter(Mapping[str, Any])
 
 
 def _strip_leading_reasoning_blocks(text: str) -> str:
@@ -363,7 +364,7 @@ def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
     # to the whole text and keep the repair behaviour it had before.
     strict_text = _strip_leading_reasoning_blocks(result_text) or result_text
     try:
-        parsed = TypeAdapter(Mapping).validate_json(strict_text)
+        parsed = _MAPPING_ADAPTER.validate_json(strict_text)
         if not isinstance(parsed, dict):
             raise OutputParserError(f"Failed to parse structured output: {result_text}")
         structured_output = parsed

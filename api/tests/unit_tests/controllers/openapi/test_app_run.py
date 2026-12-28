@@ -219,8 +219,14 @@ def test_chat_payload_normalizes_conversation_id() -> None:
 @pytest.mark.parametrize(
     "token_type", [TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_EXTERNAL_SSO, TokenType.RESOURCE_ACCESS]
 )
-@pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
-@pytest.mark.parametrize("owns_task", [False, True])
+@pytest.mark.parametrize(
+    ("mode", "owns_task"),
+    [
+        (mode, owns_task)
+        for mode in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION)
+        for owns_task in (False, True)
+    ],
+)
 def test_stop_task_enforces_resolved_caller_ownership(
     app: Flask,
     account_application_services: ApplicationServices,
@@ -230,14 +236,12 @@ def test_stop_task_enforces_resolved_caller_ownership(
     mode: AppMode,
     owns_task: bool,
 ) -> None:
-    import services.app_task_service as task_module
 
     subject = _subject(token_type)
     caller = _make_account() if subject.caller_role == CreatorUserRole.ACCOUNT else EndUser(id="user-1")
     owner_id = caller.id if owns_task else "another-user"
     task_id = str(uuid.uuid4())
     redis = _StopRedis(values={f"generate_task_belong:{task_id}": f"end-user-{owner_id}".encode()})
-    monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session.get_bind()))
     monkeypatch.setattr(
         sys.modules["controllers.openapi.app_run"],
         "application_services",

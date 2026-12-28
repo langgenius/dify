@@ -6,7 +6,6 @@ import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { importedSnippetDraft } from '@/app/components/workflow/utils/imported-draft'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
-import { isNotFoundError } from '@/service/http-error'
 import {
   fetchSnippetDraftWorkflow,
   snippetPublishedWorkflowQueryOptions,
@@ -43,10 +42,11 @@ const getComparableWorkflowData = (workflow?: SnippetWorkflow | null) => {
   }
 }
 
-type DraftWorkflowState = {
+/** How the draft request of a snippet ended. Without `data` the snippet has no draft yet. */
+type SettledDraft = {
   snippetId: string
   data?: SnippetWorkflow
-  isLoaded: boolean
+  error?: Error
 }
 
 export const useSnippetInit = (snippetId: string) => {
@@ -56,10 +56,7 @@ export const useSnippetInit = (snippetId: string) => {
       input: snippetId ? { params: { snippet_id: snippetId } } : skipToken,
     }),
   )
-  const [draftWorkflowState, setDraftWorkflowState] = useState<DraftWorkflowState>({
-    snippetId: '',
-    isLoaded: false,
-  })
+  const [settledDraft, setSettledDraft] = useState<SettledDraft>()
   const defaultBlockConfigsQuery = useQuery(
     consoleQuery.snippets.bySnippetId.workflows.defaultWorkflowBlockConfigs.get.queryOptions({
       input: snippetId ? { params: { snippet_id: snippetId } } : skipToken,
@@ -100,17 +97,14 @@ export const useSnippetInit = (snippetId: string) => {
         }
 
         workflowStore.setState({ isWorkflowDataLoaded: true })
-        setDraftWorkflowState({
-          snippetId,
-          data: response,
-          isLoaded: true,
-        })
+        setSettledDraft({ snippetId, data: response })
       })
-      .catch((error: unknown) => {
-        // Keep the canvas gated on unexpected draft fetch failures and report them.
+      .catch((error: Error) => {
         // `fetchSnippetDraftWorkflow` resolves with undefined for 404, so this
         // branch represents a real initialization failure rather than "no draft".
-        if (!ignore) reportRequestError(error)
+        if (ignore) return
+        reportRequestError(error)
+        setSettledDraft({ snippetId, error })
       })
 
     return () => {
@@ -118,13 +112,19 @@ export const useSnippetInit = (snippetId: string) => {
     }
   }, [snippetId, workflowStore])
 
-  const isDraftWorkflowLoading =
-    !!snippetId && (!draftWorkflowState.isLoaded || draftWorkflowState.snippetId !== snippetId)
-  const draftWorkflow =
-    draftWorkflowState.snippetId === snippetId ? draftWorkflowState.data : undefined
+  const currentDraft = settledDraft?.snippetId === snippetId ? settledDraft : undefined
+  const isDraftWorkflowLoading = !!snippetId && !currentDraft
+  const draftWorkflow = currentDraft?.data
+  // Without the snippet or its draft there is no canvas to open.
+  const error = (snippetApiDetail.data ? null : snippetApiDetail.error) ?? currentDraft?.error
 
   const data = useMemo(() => {
-    if (snippetApiDetail.data && !publishedWorkflowQuery.isLoading && !isDraftWorkflowLoading) {
+    if (
+      snippetApiDetail.data &&
+      !publishedWorkflowQuery.isLoading &&
+      !isDraftWorkflowLoading &&
+      !error
+    ) {
       const publishedWorkflow = publishedWorkflowQuery.data
       const effectiveDraftWorkflow = draftWorkflow ?? publishedWorkflow
 
@@ -143,20 +143,19 @@ export const useSnippetInit = (snippetId: string) => {
       }
     }
 
-    if (snippetApiDetail.error && isNotFoundError(snippetApiDetail.error)) return null
-
     return undefined
   }, [
     draftWorkflow,
+    error,
     isDraftWorkflowLoading,
     publishedWorkflowQuery.data,
     publishedWorkflowQuery.isLoading,
     snippetApiDetail.data,
-    snippetApiDetail.error,
   ])
 
   return {
     data,
+    error,
     isLoading:
       snippetApiDetail.isLoading || publishedWorkflowQuery.isLoading || isDraftWorkflowLoading,
   }

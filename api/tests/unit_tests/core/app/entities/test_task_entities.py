@@ -1,5 +1,3 @@
-import json
-
 import pytest
 
 from core.app.entities.task_entities import (
@@ -13,16 +11,13 @@ from core.app.entities.task_entities import (
     NodeRetryStreamResponse,
     NodeStartStreamResponse,
     PingStreamResponse,
-    ReasoningChunkStreamResponse,
     StreamEvent,
     StreamResponse,
-    TaskStateMetadata,
     TextReplaceStreamResponse,
     WorkflowFinishStreamResponse,
     WorkflowPauseStreamResponse,
 )
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
-from graphon.model_runtime.utils.encoders import jsonable_encoder
 
 
 class TestTaskEntities:
@@ -98,44 +93,6 @@ class TestTaskEntities:
         assert payload["event"] == StreamEvent.NODE_RETRY.value
         assert payload["data"]["retry_index"] == 2
         assert payload["data"]["outputs"] is None
-
-    def test_reasoning_chunk_stream_response_shape(self) -> None:
-        response = ReasoningChunkStreamResponse(
-            task_id="task-1",
-            data=ReasoningChunkStreamResponse.Data(
-                message_id="msg-1",
-                reasoning="let me think",
-                node_id="llm",
-                is_final=False,
-            ),
-        )
-
-        payload = response.model_dump()
-
-        assert payload["event"] == StreamEvent.REASONING_CHUNK
-        assert payload["task_id"] == "task-1"
-        assert payload["data"]["message_id"] == "msg-1"
-        assert payload["data"]["reasoning"] == "let me think"
-        assert payload["data"]["node_id"] == "llm"
-        assert payload["data"]["is_final"] is False
-
-    def test_task_state_metadata_reasoning_round_trips(self) -> None:
-        # The persistence path serializes the whole metadata to message_metadata via
-        # model_dump -> jsonable_encoder -> json.dumps, then reads back with json.loads.
-        metadata = TaskStateMetadata()
-        metadata.reasoning["llm"] = "first"
-        metadata.reasoning["llm2"] = "second"
-
-        serialized = json.dumps(jsonable_encoder(metadata.model_dump()))
-        restored = json.loads(serialized)
-
-        assert restored["reasoning"] == {"llm": "first", "llm2": "second"}
-
-    def test_task_state_metadata_reasoning_defaults_empty(self) -> None:
-        # Old rows / runs without reasoning serialize to an empty dict, never null.
-        metadata = TaskStateMetadata()
-        restored = json.loads(json.dumps(jsonable_encoder(metadata.model_dump())))
-        assert restored["reasoning"] == {}
 
 
 _CONTAINER_NODE = {"id": "node", "node_id": "node", "node_type": "loop", "title": "Loop", "created_at": 1}
