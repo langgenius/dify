@@ -167,9 +167,7 @@ def test_tool_explicit_credential_cannot_fall_back_to_an_owned_record(
     assert [request.method for request in daemon.requests] == ["GET"]
 
 
-def test_tool_uses_selected_credential_when_provider_has_several(
-    harness: _Harness, daemon: _Daemon
-) -> None:
+def test_tool_uses_selected_credential_when_provider_has_several(harness: _Harness, daemon: _Daemon) -> None:
     daemon.provider = _tool_provider(credentials=True)
     _options_response(daemon)
     first = _add_tool_credentials(harness, token="first-secret", is_default=True)
@@ -185,9 +183,7 @@ def test_tool_uses_selected_credential_when_provider_has_several(
     _assert_dispatch(daemon, harness, {"token": "second-secret"})
 
 
-def test_tool_picks_up_updated_credential_after_cache_invalidation(
-    harness: _Harness, daemon: _Daemon
-) -> None:
+def test_tool_picks_up_updated_credential_after_cache_invalidation(harness: _Harness, daemon: _Daemon) -> None:
     daemon.provider = _tool_provider(credentials=True)
     _options_response(daemon)
     credential = _add_tool_credentials(harness, token="first-secret", is_default=True)
