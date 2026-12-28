@@ -1154,12 +1154,19 @@ class KnowledgeQuery(google.protobuf.message.Message):
     QUERY_FIELD_NUMBER: builtins.int
     RETRIEVAL_CONFIG_JSON_FIELD_NUMBER: builtins.int
     FILE_IDS_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
     query: builtins.str
     retrieval_config_json: builtins.bytes
+    run_id: builtins.str
+    node_id: builtins.str
     @property
     def dataset_ids(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
     @property
     def file_ids(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
@@ -1167,8 +1174,12 @@ class KnowledgeQuery(google.protobuf.message.Message):
         query: builtins.str = ...,
         retrieval_config_json: builtins.bytes = ...,
         file_ids: collections.abc.Iterable[builtins.str] | None = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+        node_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["dataset_ids", b"dataset_ids", "file_ids", b"file_ids", "query", b"query", "retrieval_config_json", b"retrieval_config_json"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["dataset_ids", b"dataset_ids", "file_ids", b"file_ids", "identity", b"identity", "node_id", b"node_id", "query", b"query", "retrieval_config_json", b"retrieval_config_json", "run_id", b"run_id"]) -> None: ...
 
 global___KnowledgeQuery = KnowledgeQuery
 
@@ -1198,12 +1209,22 @@ class KnowledgeRecord(google.protobuf.message.Message):
     CONTENT_FIELD_NUMBER: builtins.int
     SCORE_FIELD_NUMBER: builtins.int
     METADATA_JSON_FIELD_NUMBER: builtins.int
+    TITLE_FIELD_NUMBER: builtins.int
+    DATASET_NAME_FIELD_NUMBER: builtins.int
+    DOCUMENT_NAME_FIELD_NUMBER: builtins.int
+    DATA_SOURCE_TYPE_FIELD_NUMBER: builtins.int
+    SUMMARY_FIELD_NUMBER: builtins.int
     dataset_id: builtins.str
     document_id: builtins.str
     segment_id: builtins.str
     content: builtins.str
     score: builtins.float
     metadata_json: builtins.bytes
+    title: builtins.str
+    dataset_name: builtins.str
+    document_name: builtins.str
+    data_source_type: builtins.str
+    summary: builtins.str
     def __init__(
         self,
         *,
@@ -1213,10 +1234,18 @@ class KnowledgeRecord(google.protobuf.message.Message):
         content: builtins.str = ...,
         score: builtins.float | None = ...,
         metadata_json: builtins.bytes = ...,
+        title: builtins.str = ...,
+        dataset_name: builtins.str = ...,
+        document_name: builtins.str = ...,
+        data_source_type: builtins.str = ...,
+        summary: builtins.str | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["_score", b"_score", "score", b"score"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["_score", b"_score", "content", b"content", "dataset_id", b"dataset_id", "document_id", b"document_id", "metadata_json", b"metadata_json", "score", b"score", "segment_id", b"segment_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["_score", b"_score", "_summary", b"_summary", "score", b"score", "summary", b"summary"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_score", b"_score", "_summary", b"_summary", "content", b"content", "data_source_type", b"data_source_type", "dataset_id", b"dataset_id", "dataset_name", b"dataset_name", "document_id", b"document_id", "document_name", b"document_name", "metadata_json", b"metadata_json", "score", b"score", "segment_id", b"segment_id", "summary", b"summary", "title", b"title"]) -> None: ...
+    @typing.overload
     def WhichOneof(self, oneof_group: typing.Literal["_score", b"_score"]) -> typing.Literal["score"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_summary", b"_summary"]) -> typing.Literal["summary"] | None: ...
 
 global___KnowledgeRecord = KnowledgeRecord
 

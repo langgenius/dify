@@ -17,7 +17,7 @@ from flask import Flask
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app_runtime_server import build_tool_stream
+from app_runtime_server import build_search, build_tool_stream
 from configs import dify_config
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -29,6 +29,7 @@ from enums.creator import CreatorUserRole
 from extensions.application_services.app_runtime import build_runtime_server
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
+from models.dataset import AppDatasetJoin, Dataset
 from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser
 from models.tools import WorkflowToolProvider
@@ -40,11 +41,15 @@ from models.workflow import (
     WorkflowType,
 )
 from repositories.workflow.runtime_pins import pin_workflow_tools
-from services.app_runtime import ChatModel, Message, Run, StreamTool, TextTool
+from services.app_runtime import ChatModel, Message, RetrieveKnowledge, Run, StreamTool, TextTool
+from services.knowledge.entities.retrieval import Source, SourceMetadata
 from services.workflow_run_agg import WorkflowRunAgg
 from tasks.app_generate.workflow_execute_task import AppExecutionParams, _AppRunner
-from tests.helpers.unit.model_factories import make_upload_file
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+from tests.helpers.unit.model_factories import make_dataset, make_upload_file
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import (
+    RecordingKnowledgeRetriever,
+    make_knowledge_retriever,
+)
 
 _KEY = secrets.token_hex(32)
 _HEADERS = (("x-inner-api-key", _KEY),)
@@ -496,11 +501,13 @@ def test_local_application_invokes_and_reads_owned_run(
 
 @contextmanager
 def _runner(
-    sqlite_session_factory: sessionmaker[Session], stream_tool: StreamTool | None = None
+    sqlite_session_factory: sessionmaker[Session],
+    stream_tool: StreamTool | None = None,
+    retrieve: RetrieveKnowledge | None = None,
 ) -> Generator[tuple[grpc.Channel, int]]:
     """Run a real local API host and runner for an already seeded workflow, closing both on exit."""
     runner_dir = Path(__file__).resolve().parents[4] / "dify-runner"
-    server = build_runtime_server(sqlite_session_factory, _KEY, _chat, stream_tool)
+    server = build_runtime_server(sqlite_session_factory, _KEY, _chat, stream_tool, retrieve)
     port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
     process = subprocess.Popen(
@@ -587,6 +594,151 @@ def test_published_workflow_through_runner(sqlite_session_factory: sessionmaker[
         with pytest.raises(grpc.RpcError) as unsupported:
             list(application.resume_run(app.ResumeRunRequest(app_id=_APP, run_id=request.run_id)))
         assert unsupported.value.code() == grpc.StatusCode.UNIMPLEMENTED
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_standalone_knowledge_search(
+    app: Flask, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(sqlite_session_factory, chat=True)
+    dataset_id = str(uuid4())
+    with sqlite_session_factory.begin() as db:
+        workflow = db.get_one(Workflow, _REV)
+        graph = json.loads(workflow.graph)
+        graph["nodes"][2]["data"] = {
+            "type": "knowledge-retrieval",
+            "title": "Search",
+            "dataset_ids": [dataset_id],
+            "retrieval_mode": "multiple",
+            "query_variable_selector": ["s", "name"],
+            "multiple_retrieval_config": {"top_k": 3, "reranking_enable": False, "score_threshold": 0.4},
+        }
+        graph["nodes"][1]["data"]["outputs"][0]["value_selector"] = ["m", "result"]
+        workflow.graph = json.dumps(graph)
+        binding = AppDatasetJoin(app_id=_APP, dataset_id=dataset_id)
+        binding_id = binding.id
+        db.add_all(
+            [
+                binding,
+                make_dataset(
+                    dataset_id=dataset_id, tenant_id=_TENANT, provider="vendor", created_by=workflow.created_by
+                ),
+            ]
+        )
+    retriever = RecordingKnowledgeRetriever()
+    retriever.result.sources.append(
+        Source(
+            title="Guide",
+            content="使用说明",
+            summary="Intro",
+            metadata=SourceMetadata(
+                dataset_id=dataset_id,
+                dataset_name="Docs",
+                document_id="doc",
+                document_name="Guide",
+                segment_id="part",
+                score=0.9,
+                data_source_type="upload_file",
+                doc_metadata={"private": "hidden"},
+            ),
+        )
+    )
+    adapter = build_search(app, retriever)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_KNOWLEDGE_ENABLED", False)
+    with (
+        _runner(sqlite_session_factory, retrieve=adapter) as (_, port),
+        grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host,
+    ):
+        with pytest.raises(grpc.RpcError) as disabled:
+            rpc.ExecutionStateServiceStub(host).StartRun(
+                rt.StartRunRequest(run_id=str(uuid4()), identity=_identity(), inputs_json=b'{"name":"docs"}'),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        assert disabled.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_KNOWLEDGE_ENABLED", True)
+    with (
+        _runner(sqlite_session_factory, retrieve=adapter) as (channel, port),
+        grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host,
+    ):
+        application = GrpcApplication(channel, key=_KEY, timeout=15)
+        request = _local(sqlite_session_factory, str(uuid4()), "docs").request()
+        result = application.invoke(request)
+        assert result.status == "SUCCEEDED", result.error
+        (citation,) = json.loads(result.outputs_json)["answer"]
+        assert citation["content"] == "使用说明"
+        assert citation["metadata"]["dataset_id"] == dataset_id
+        assert citation["metadata"]["score"] == 0.9
+        assert b"hidden" not in result.outputs_json
+        ((search, _),) = retriever.requests
+        assert (search.tenant_id, search.app_id, search.user_id) == (_TENANT, _APP, _USER)
+        assert (search.dataset_ids, search.query, search.top_k, search.score_threshold) == (
+            [dataset_id],
+            "docs",
+            3,
+            0.4,
+        )
+        state = rpc.ExecutionStateServiceStub(host)
+        knowledge = rpc.KnowledgeServiceStub(host)
+        with pytest.raises(grpc.RpcError) as finished:
+            knowledge.RetrieveKnowledge(
+                rt.KnowledgeQuery(run_id=request.run_id, identity=_identity(), node_id="m", query="docs"),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        assert finished.value.code() == grpc.StatusCode.NOT_FOUND
+        bundle = b"".join(
+            chunk.data
+            for chunk in rpc.RevisionServiceStub(host).FetchRevisionBundle(
+                rt.FetchRevisionBundleRequest(
+                    tenant_id=_TENANT, app_id=_APP, revision_id=_REV, environment_id="default", generation=1
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        )
+        assert dataset_id.encode() not in bundle
+        assert b"multiple_retrieval_config" not in bundle
+        run_id = str(uuid4())
+        state.StartRun(
+            rt.StartRunRequest(run_id=run_id, identity=_identity(), inputs_json=request.inputs_json),
+            metadata=_HEADERS,
+            timeout=5,
+        )
+        call = rt.KnowledgeQuery(run_id=run_id, identity=_identity(), node_id="m", query="docs")
+        for forged in (
+            rt.KnowledgeQuery(query="other"),
+            rt.KnowledgeQuery(node_id="s"),
+            rt.KnowledgeQuery(dataset_ids=[dataset_id]),
+            rt.KnowledgeQuery(file_ids=["id"]),
+            rt.KnowledgeQuery(retrieval_config_json=b"{}"),
+        ):
+            invalid = rt.KnowledgeQuery()
+            invalid.CopyFrom(call)
+            invalid.MergeFrom(forged)
+            with pytest.raises(grpc.RpcError) as rejected:
+                knowledge.RetrieveKnowledge(invalid, metadata=_HEADERS, timeout=5)
+            assert rejected.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        assert len(retriever.requests) == 1
+        retriever.result.sources[0].metadata.dataset_id = str(uuid4())
+        with pytest.raises(grpc.RpcError) as unexpected_source:
+            knowledge.RetrieveKnowledge(call, metadata=_HEADERS, timeout=5)
+        assert unexpected_source.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        retriever.result.sources[0].metadata.dataset_id = dataset_id
+        with sqlite_session_factory.begin() as db:
+            db.get_one(Dataset, dataset_id).tenant_id = str(uuid4())
+        with pytest.raises(grpc.RpcError) as foreign:
+            knowledge.RetrieveKnowledge(call, metadata=_HEADERS, timeout=5)
+        assert foreign.value.code() == grpc.StatusCode.NOT_FOUND
+        with sqlite_session_factory.begin() as db:
+            db.get_one(Dataset, dataset_id).tenant_id = _TENANT
+            db.delete(db.get_one(AppDatasetJoin, binding_id))
+        with pytest.raises(grpc.RpcError) as revoked:
+            knowledge.RetrieveKnowledge(call, metadata=_HEADERS, timeout=5)
+        assert revoked.value.code() == grpc.StatusCode.NOT_FOUND
+        request.run_id = str(uuid4())
+        assert application.invoke(request).status == "FAILED"
+        assert len(retriever.requests) == 2
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")

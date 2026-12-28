@@ -361,6 +361,9 @@ message KnowledgeQuery {
   string query = 2;
   bytes retrieval_config_json = 3;
   repeated string file_ids = 4;
+  string run_id = 5;
+  RunIdentity identity = 6;
+  string node_id = 7;
 }
 
 message KnowledgeResult {
@@ -374,6 +377,11 @@ message KnowledgeRecord {
   string content = 4;
   optional double score = 5;
   bytes metadata_json = 6;
+  string title = 7;
+  string dataset_name = 8;
+  string document_name = 9;
+  string data_source_type = 10;
+  optional string summary = 11;
 }
 
 message ListMetadataRequest {

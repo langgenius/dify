@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, Protocol, Self
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 
@@ -80,6 +80,128 @@ StreamModel = Callable[[Run, ChatModel, list[Message]], Iterator[str]]
 ReadStorage = Callable[[str], Iterator[bytes]]
 
 type ToolAllowlist = frozenset[tuple[str, str, str]]
+
+
+class RetrievalSettings(BaseModel):
+    """Only bounded multi-dataset text search without reranking is admitted."""
+
+    model_config = ConfigDict(frozen=True, strict=True)
+    top_k: int = Field(ge=1, le=20)
+    score_threshold: float | None = Field(default=None, ge=0, le=1)
+    reranking_enable: Literal[False]
+    reranking_model: None = None
+    weights: None = None
+    reranking_mode: Literal["reranking_model"] = "reranking_model"
+
+
+class KnowledgeSearch(BaseModel):
+    """Host-only selectors and settings reconstructed from an admitted graph."""
+
+    model_config = ConfigDict(frozen=True)
+    node_id: str = Field(min_length=1, max_length=255)
+    query_variable_selector: tuple[str, str]
+    dataset_ids: tuple[UUID, ...] = Field(min_length=1, max_length=16)
+    multiple_retrieval_config: RetrievalSettings
+    retrieval_mode: Literal["multiple"]
+    metadata_filtering_mode: Literal["disabled"] = "disabled"
+    metadata_filtering_conditions: None = None
+    metadata_model_config: None = None
+
+    def query(self, inputs: str) -> str:
+        """Require the original nonblank text input, bounded before invoking the search adapter."""
+        value = _object.validate_json(inputs).get(self.query_variable_selector[1])
+        if not isinstance(value, str) or not value.strip() or len(value.encode()) > 16384:
+            raise ValueError("Invalid knowledge query")
+        return value
+
+
+@dataclass(frozen=True)
+class KnowledgeHit:
+    """Public text and citation fields only; host storage keys and attachments cannot be represented."""
+
+    dataset_id: str
+    document_id: str
+    segment_id: str
+    content: str
+    score: float
+    title: str
+    dataset_name: str
+    document_name: str
+    data_source_type: str
+    summary: str | None
+
+
+type RetrieveKnowledge = Callable[[Run, KnowledgeSearch, str], list[KnowledgeHit]]
+
+
+def knowledge_graph(graph: str) -> tuple[KnowledgeSearch, bytes]:
+    """Validate Start → Retrieval → End and omit dataset identities and settings from the worker DSL."""
+    try:
+        doc = json.loads(graph)
+        nodes = doc["nodes"]
+        (start,) = (n for n in nodes if n["data"]["type"] == "start")
+        (search,) = (n for n in nodes if n["data"]["type"] == "knowledge-retrieval")
+        (end,) = (n for n in nodes if n["data"]["type"] == "end")
+        s, k, e = start["id"], search["id"], end["id"]
+        data = search["data"]
+        spec = KnowledgeSearch.model_validate({**data, "node_id": k})
+        (variable,) = start["data"]["variables"]
+        outputs = end["data"]["outputs"]
+        if (
+            len(nodes) != 3
+            or len({s, k, e}) != 3
+            or len(doc["edges"]) != 2
+            or {(a["source"], a["target"]) for a in doc["edges"]} != {(s, k), (k, e)}
+            or variable["type"] not in ("text-input", "paragraph")
+            or spec.query_variable_selector != (s, variable["variable"])
+            or len(set(spec.dataset_ids)) != len(spec.dataset_ids)
+            or data.get("version", "1") != "1"
+            or data.get("query_attachment_selector")
+            or data.get("vision", {}).get("enabled")
+            or data.get("error_strategy")
+            or data.get("retry_config", {}).get("retry_enabled")
+            or not outputs
+            or any(o["value_selector"] != [k, "result"] for o in outputs)
+        ):
+            raise ValueError
+        projected = {
+            "nodes": [
+                {
+                    "id": s,
+                    "data": {
+                        "type": "start",
+                        "title": "Start",
+                        "variables": [
+                            {
+                                key: value
+                                for key, value in variable.items()
+                                if key in {"variable", "type", "label", "required", "max_length"}
+                            }
+                        ],
+                    },
+                },
+                {
+                    "id": k,
+                    "data": {
+                        "type": "knowledge-retrieval",
+                        "title": "Knowledge Retrieval",
+                        "query_variable_selector": spec.query_variable_selector,
+                    },
+                },
+                {
+                    "id": e,
+                    "data": {
+                        "type": "end",
+                        "title": "End",
+                        "outputs": [{"variable": o["variable"], "value_selector": [k, "result"]} for o in outputs],
+                    },
+                },
+            ],
+            "edges": [{"source": s, "target": k}, {"source": k, "target": e}],
+        }
+        return spec, json.dumps({"kind": "graph", "graph": projected}, sort_keys=True, allow_nan=False).encode()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UnsupportedWorkflowError("Unsupported knowledge retrieval graph") from None
 
 
 class TextTool(BaseModel):
@@ -245,6 +367,10 @@ class Publication:
 
 
 class RuntimeStore(Protocol):
+    def active_search(self, run: Run) -> tuple[KnowledgeSearch, str]:
+        """Recheck active ownership and all application dataset bindings before returning the frozen query."""
+        ...
+
     def active_tool(self, run: Run, path: tuple[str, ...]) -> tuple[TextTool, dict[str, str]]:
         """Return the allowlisted tool and bound arguments for a live standalone owner, or deny."""
         ...

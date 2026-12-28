@@ -34,6 +34,7 @@ def execute(
     bundle=None,
     read_text=None,
     tool_stream=None,
+    retrieve=None,
 ) -> None:
     inputs = json.loads(request.inputs_json or b"{}")
     if not isinstance(inputs, dict):
@@ -81,21 +82,33 @@ def execute(
         source = request.inline_dsl.decode()
         plan = dsl.inspect(source)
         graph = plan.document.graph_config
-        if not plan.loadable or not graph:
+        if not graph:
             raise ValueError("invalid workflow")
         kinds = {node["data"]["type"] for node in graph["nodes"]}
+        # Graphon's default factory cannot load the host-only retrieval node.
+        # Only the verified three-node projection uses our factory instead.
+        if not plan.loadable and not (
+            retrieve
+            and request.revision_id
+            and context.bundle_sha256
+            and len(graph["nodes"]) == 3
+            and kinds == {"start", "knowledge-retrieval", "end"}
+        ):
+            raise ValueError("invalid workflow")
         hosted = {"llm"} if invoke and request.revision_id else set()
         if tool_stream and request.revision_id and context.bundle_sha256:
             hosted.add("tool")
+        if retrieve and request.revision_id and context.bundle_sha256:
+            hosted.add("knowledge-retrieval")
         if kinds - LOCAL_NODES - hosted:
             emit("workflow_failed", error="unsupported node type")
             return
         stream_text = "llm" in kinds
-        if stream_text or "tool" in kinds:
+        if kinds & hosted:
             from dify_runner_core.node_factory import chat_engine
 
             engine = chat_engine(
-                graph, request.revision_id, inputs, invoke, tool_stream
+                graph, request.revision_id, inputs, invoke, tool_stream, retrieve
             )
         else:
             engine = dsl.loads(

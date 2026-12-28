@@ -11,9 +11,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.workflow.environment_variables import load_environment_variables
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
+from enums import WorkflowKind
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
+from models.dataset import AppDatasetJoin, Dataset
 from models.enums import AppStatus, EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser, UploadFile
 from models.workflow import (
@@ -35,6 +37,7 @@ from repositories.workflow.runtime_pins import (
     resolve_tool_graph,
 )
 from services.app_runtime import (
+    KnowledgeSearch,
     MissingPublicationError,
     NodeResult,
     Publication,
@@ -46,6 +49,7 @@ from services.app_runtime import (
     ToolAllowlist,
     UnsupportedWorkflowError,
     Upload,
+    knowledge_graph,
     text_tool,
 )
 
@@ -106,33 +110,84 @@ def _node_result(row: NodeRow) -> NodeResult:
 
 class SQLRuntimeStore:
     def __init__(
-        self, sessions: sessionmaker[Session], *, allow_tools: bool, allow_uploads: bool, read_only_tools: ToolAllowlist
+        self,
+        sessions: sessionmaker[Session],
+        *,
+        allow_tools: bool,
+        allow_uploads: bool,
+        read_only_tools: ToolAllowlist,
+        allow_knowledge: bool,
     ) -> None:
         """Bind an independent session factory; each RPC owns its transaction."""
         self._sessions = sessions
         self._allow_tools = allow_tools
         self._allow_uploads = allow_uploads
         self._read_only_tools = read_only_tools
+        self._allow_knowledge = allow_knowledge
 
-    def _publication_data(self, session: Session, workflow: Workflow) -> Publication:
+    def _check_search(self, session: Session, tenant: str, app_id: str, graph: str) -> tuple[KnowledgeSearch, bytes]:
+        """Require every published dataset to remain internal, tenant-owned and bound to the application."""
+        if not self._allow_knowledge:
+            raise UnsupportedWorkflowError("Knowledge retrieval disabled")
+        spec, dsl = knowledge_graph(graph)
+        ids = {str(uid) for uid in spec.dataset_ids}
+        bound = session.scalars(
+            select(Dataset.id)
+            .join(AppDatasetJoin, AppDatasetJoin.dataset_id == Dataset.id)
+            .join(App, App.id == AppDatasetJoin.app_id)
+            .where(
+                App.id == app_id,
+                App.tenant_id == tenant,
+                App.mode == AppMode.WORKFLOW,
+                App.enable_api.is_(True),
+                App.status == AppStatus.NORMAL,
+                Dataset.tenant_id == tenant,
+                Dataset.provider == "vendor",
+                Dataset.id.in_(ids),
+            )
+        )
+        if set(bound) != ids:
+            raise MissingPublicationError("Knowledge binding unavailable")
+        return spec, dsl
+
+    def _publication_data(self, session: Session, workflow: Workflow, inputs: str | None = None) -> Publication:
         """Project an owned publication under the same policy at fetch and admission."""
+        if any(n["data"]["type"] == "knowledge-retrieval" for n in json.loads(workflow.graph)["nodes"]):
+            if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(workflow._environment_variables or "{}"):
+                raise UnsupportedWorkflowError("Knowledge environment unsupported")
+            spec, dsl = self._check_search(session, workflow.tenant_id, workflow.app_id, workflow.graph)
+            if inputs is not None:
+                spec.query(inputs)
+            return Publication(dsl, {})
         return load_publication(session, workflow, allow_tools=self._allow_tools, allowed=self._read_only_tools)
+
+    def active_search(self, run: Run) -> tuple[KnowledgeSearch, str]:
+        """An active standalone root may search only its saved text against still-bound datasets."""
+        with self._sessions() as session:
+            row = self._active_snapshot(session, run)
+            spec, _ = self._check_search(session, row.tenant_id, row.app_id, row.graph)
+            return spec, spec.query(row.inputs)
+
+    def _active_snapshot(self, session: Session, run: Run):
+        """Read the actor-owned running publication and its saved inputs; fail on stop or missing snapshot."""
+        _require_actor(session, run.revision, run.end_user_id)
+        row = session.execute(
+            select(WorkflowRun.graph, WorkflowRun.inputs, WorkflowRun.app_id, WorkflowRun.tenant_id).where(
+                *self._owner(run),
+                WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
+                WorkflowRun.stop_requested_at.is_(None),
+                WorkflowRun.type == WorkflowType.WORKFLOW,
+                WorkflowRun.version != Workflow.VERSION_DRAFT,
+            )
+        ).one_or_none()
+        if not row or not row.graph or not row.inputs:
+            raise MissingPublicationError("Active run unavailable")
+        return row
 
     def active_tool(self, run: Run, path: tuple[str, ...]) -> tuple[TextTool, dict[str, str]]:
         """Recheck actor and running task before resolving arguments from its immutable snapshot."""
         with self._sessions() as session:
-            _require_actor(session, run.revision, run.end_user_id)
-            row = session.scalar(
-                select(WorkflowRun).where(
-                    *self._owner(run),
-                    WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
-                    WorkflowRun.stop_requested_at.is_(None),
-                    WorkflowRun.type == WorkflowType.WORKFLOW,
-                    WorkflowRun.version != Workflow.VERSION_DRAFT,
-                )
-            )
-            if not row or not row.graph or not row.inputs:
-                raise MissingPublicationError("Active run unavailable")
+            row = self._active_snapshot(session, run)
             graph, app_id, inputs = row.graph, row.app_id, row.inputs
             if path:
                 if not self._allow_tools:
@@ -351,7 +406,7 @@ class SQLRuntimeStore:
         with self._sessions.begin() as session:
             workflow = _publication(session, rev, lock=True)
             _require_actor(session, rev, run.end_user_id)
-            publication = self._publication_data(session, workflow)
+            publication = self._publication_data(session, workflow, inputs)
             uploads = (
                 self._text_uploads(session, run, set(named_uploads(workflow.graph, inputs).values()))
                 if publication.tools

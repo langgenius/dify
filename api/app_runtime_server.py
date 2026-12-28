@@ -18,13 +18,26 @@ from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
 from extensions import ext_database
 from extensions.application_services.app_runtime import build_runtime_server
+from extensions.ext_application_services import application_services
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     SystemPromptMessage,
     UserPromptMessage,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
-from services.app_runtime import ChatModel, Message, Run, StreamTool, TextTool, UnsupportedWorkflowError
+from services.app_runtime import (
+    ChatModel,
+    KnowledgeHit,
+    KnowledgeSearch,
+    Message,
+    RetrieveKnowledge,
+    Run,
+    StreamTool,
+    TextTool,
+    UnsupportedWorkflowError,
+)
+from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, RetrievalMode
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
 def main() -> None:
@@ -37,6 +50,11 @@ def main() -> None:
     _, app = create_app()
     with app.app_context():
         sessions = sessionmaker(ext_database.db.engine, expire_on_commit=False)
+        retrieve = (
+            build_search(app, application_services().knowledge.retrieval)
+            if dify_config.APP_RUNTIME_KNOWLEDGE_ENABLED
+            else None
+        )
 
     def stream_model(run: Run, model: ChatModel, messages: list[Message]) -> Iterator[str]:
         """Resolve provider credentials in the API application context of this RPC."""
@@ -59,7 +77,7 @@ def main() -> None:
                     yield content
 
     server = build_runtime_server(
-        sessions, dify_config.INNER_API_KEY or "", stream_model, build_tool_stream(app, sessions)
+        sessions, dify_config.INNER_API_KEY or "", stream_model, build_tool_stream(app, sessions), retrieve
     )
     server.add_secure_port(f"127.0.0.1:{args.port}", grpc.local_server_credentials())
     server.start()
@@ -67,6 +85,47 @@ def main() -> None:
         server.wait_for_termination()
     finally:
         server.stop(5).wait()
+
+
+def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge:
+    """Reuse the API retrieval service, including its rate limits and tenant-scoped search."""
+
+    def search(run: Run, spec: KnowledgeSearch, query: str) -> list[KnowledgeHit]:
+        """Accept only admitted settings; return text citations without files, traces or custom metadata."""
+        config = spec.multiple_retrieval_config
+        with app.app_context():
+            result = retriever.retrieve(
+                KnowledgeRetrievalRequest(
+                    tenant_id=run.revision.tenant_id,
+                    app_id=run.revision.app_id,
+                    user_id=run.end_user_id,
+                    user_from="end-user",
+                    dataset_ids=[str(uid) for uid in spec.dataset_ids],
+                    query=query,
+                    retrieval_mode=RetrievalMode.MULTIPLE,
+                    top_k=config.top_k,
+                    score_threshold=config.score_threshold or 0.0,
+                    reranking_enable=False,
+                ),
+                request_metadata={"app_id": run.revision.app_id, "app_type": "workflow"},
+            )
+            return [
+                KnowledgeHit(
+                    dataset_id=s.metadata.dataset_id,
+                    document_id=s.metadata.document_id,
+                    segment_id=s.metadata.segment_id or "",
+                    content=s.content or "",
+                    score=s.metadata.score,
+                    title=s.title,
+                    dataset_name=s.metadata.dataset_name,
+                    document_name=s.metadata.document_name,
+                    data_source_type=s.metadata.data_source_type,
+                    summary=s.summary,
+                )
+                for s in result.sources
+            ]
+
+    return search
 
 
 def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool:

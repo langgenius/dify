@@ -34,6 +34,7 @@ def run_graph(
     bundle=None,
     read_text=None,
     tool_stream=None,
+    retrieve=None,
 ) -> tuple[str, dict]:
     # The control thread remains responsive even if Graphon is blocked in a node.
     events = queue.Queue(maxsize=32)
@@ -43,7 +44,9 @@ def run_graph(
 
     def run() -> None:
         try:
-            execute(request, context, emit, invoke, bundle, read_text, tool_stream)
+            execute(
+                request, context, emit, invoke, bundle, read_text, tool_stream, retrieve
+            )
         except Exception:  # noqa: BLE001 - Graphon errors can contain user inputs and env values.
             events.put(("workflow_failed", {"error": "invalid workflow or inputs"}))
 
@@ -197,6 +200,14 @@ def handle(
                     call.run_id = request.run_id
                     return client.compute.InvokeTool(call, timeout=60)
 
+                def retrieve(call):
+                    call.identity.CopyFrom(identity)
+                    call.run_id = request.run_id
+                    try:
+                        return client.knowledge.RetrieveKnowledge(call, timeout=30)
+                    except grpc.RpcError:
+                        raise ValueError("Hosted retrieval failed") from None
+
                 def read_text(path, node_id, file_id):
                     """Use the admitted byte count and reauthorize every read against its caller path."""
                     from dify_runner_core.tool_files import MAX_TEXT_BYTES
@@ -246,6 +257,7 @@ def handle(
                         bundle,
                         read_text if client else None,
                         tool_stream if client else None,
+                        retrieve if client else None,
                     )
                 except (KeyError, ValueError, RuntimeError):
                     kind, payload = (

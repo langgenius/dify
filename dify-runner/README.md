@@ -23,7 +23,7 @@ The embedded path also uses shared Agent stream assembly and log events,
 Human Input v2 pause and completion handling, and Knowledge Retrieval v1
 selector validation, filter evaluation and result projection. The API
 resolves plugin credentials and files, commits and delivers forms, and
-authorizes knowledge searches. These three nodes still require the embedded
+authorizes knowledge searches. Agent and Human Input still require the embedded
 host. A waiting form's live presentation can carry an initiator token;
 only its session reference, node ID and title enter the pause reason.
 
@@ -146,6 +146,23 @@ provider. Enable only for static text chat workflows: multimodal prompts,
 memory, polling, structured output and usage settlement are unsupported.
 Other node types still use their existing adapters. Leave both settings
 unset for the original local execution path.
+
+### Standalone knowledge retrieval
+
+Set `APP_RUNTIME_KNOWLEDGE_ENABLED=true` on the Runtime host to admit a
+published Start → Knowledge Retrieval v1 → End graph. The default is off.
+Bind one text input directly to the query (nonblank, up to 16 KiB) and
+return the node's `result`. Use `multiple` mode, 1–16 internal datasets,
+`top_k` between 1 and 20, and `reranking_enable: false`. Attachments,
+metadata filters, environment variables and nested retrieval are unsupported.
+
+The API keeps dataset selection and settings out of the worker DSL. On
+each `RetrieveKnowledge` call it checks the active run, saved query,
+tenant, end user and current app bindings. Responses contain text and
+citation fields (including dataset IDs), capped at 1 MiB. The worker does
+not receive separate attachments or custom document metadata.
+
+### Embedded file access
 
 `APP_RUNTIME_UPLOADS_ENABLED=true` optionally routes signed upload GETs
 through `ReadFileStream` after local file access checks. The host accepts

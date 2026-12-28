@@ -20,6 +20,7 @@ from services.app_runtime import (
     Publication,
     ReadStorage,
     Result,
+    RetrieveKnowledge,
     Revision,
     Run,
     RunConflictError,
@@ -93,6 +94,7 @@ class RuntimeHost(
     rpc.RevisionServiceServicer,
     rpc.ExecutionStateServiceServicer,
     rpc.ModelServiceServicer,
+    rpc.KnowledgeServiceServicer,
     rpc.ToolAndComputeServiceServicer,
 ):
     def __init__(
@@ -103,6 +105,7 @@ class RuntimeHost(
         read_storage: ReadStorage,
         max_depth: int,
         stream_tool: StreamTool | None,
+        retrieve: RetrieveKnowledge | None,
     ) -> None:
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
@@ -111,6 +114,7 @@ class RuntimeHost(
         self._key = key
         self._stream_model = stream_model
         self._stream_tool = stream_tool
+        self._retrieve = retrieve
         self._read_storage = read_storage
         self._max_depth = max_depth
 
@@ -254,6 +258,41 @@ class RuntimeHost(
                     raise UnsupportedWorkflowError("Tool output too large")
                 yield rt.ToolEvent(event_type="text", text=text)
 
+    @override
+    def RetrieveKnowledge(self, request: rt.KnowledgeQuery, context: grpc.ServicerContext) -> rt.KnowledgeResult:
+        """Require an exact saved query; never accept dataset overrides, attachments or provider configuration."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if self._retrieve is None or request.dataset_ids or request.retrieval_config_json or request.file_ids:
+                raise UnsupportedWorkflowError("Unsupported knowledge query")
+            spec, query = self._store.active_search(run)
+            if request.node_id != spec.node_id or request.query != query:
+                raise UnsupportedWorkflowError("Knowledge query mismatch")
+            hits = self._retrieve(run, spec, query)
+            allowed = {str(uid) for uid in spec.dataset_ids}
+            if len(hits) > spec.multiple_retrieval_config.top_k or any(hit.dataset_id not in allowed for hit in hits):
+                raise UnsupportedWorkflowError("Invalid knowledge response")
+            result = rt.KnowledgeResult(
+                records=[
+                    rt.KnowledgeRecord(
+                        dataset_id=h.dataset_id,
+                        document_id=h.document_id,
+                        segment_id=h.segment_id,
+                        content=h.content,
+                        score=h.score,
+                        title=h.title,
+                        dataset_name=h.dataset_name,
+                        document_name=h.document_name,
+                        data_source_type=h.data_source_type,
+                        summary=h.summary,
+                    )
+                    for h in hits
+                ]
+            )
+            if result.ByteSize() > 1 << 20:
+                raise UnsupportedWorkflowError("Knowledge result too large")
+            return result
+
     def _authenticate(self, context: grpc.ServicerContext) -> None:
         """Require one matching service key; ignore unrelated headers."""
         headers = [value for key, value in context.invocation_metadata() if key == "x-inner-api-key"]
@@ -276,10 +315,17 @@ class RuntimeHost(
         return rt.RuntimeDescriptor(
             protocol_version="dify.runtime.v1",
             runtime_flavor="dify_api",
-            supported_services=["revision", "execution_state", "model", "tool_and_compute"],
+            supported_services=[
+                "revision",
+                "execution_state",
+                "model",
+                "tool_and_compute",
+                *(["knowledge"] if self._retrieve else []),
+            ],
             features={
                 "start_run": True,
                 "invoke_tool": self._stream_tool is not None,
+                "retrieve_knowledge": self._retrieve is not None,
                 "finish_run": True,
                 "invoke_model_stream": True,
                 "node_execution_metadata": True,

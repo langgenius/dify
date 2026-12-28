@@ -142,6 +142,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
     invoke: ModelStream
     tool_stream: ToolStream | None = None
     path: tuple[str, ...] = ()
+    retrieve: Callable[[rt.KnowledgeQuery], rt.KnowledgeResult] | None = None
 
     def _text_tool(self, payload):
         data = ToolNodeData.model_validate(payload)
@@ -157,6 +158,13 @@ class RunnerNodeFactory(SlimDslNodeFactory):
 
     def validate_node(self, node_config):
         req = self._node_request(node_config)
+        if req.node_type == "knowledge-retrieval":
+            from .nodes.host_knowledge import HostKnowledgeNode, SearchData
+
+            if self.retrieve is None:
+                raise ValueError("Missing knowledge host")
+            SearchData.model_validate(req.data_payload)
+            return HostKnowledgeNode.execution_type
         if req.node_type == "tool":
             self._text_tool(req.data_payload)
             return ToolNode.execution_type
@@ -167,6 +175,19 @@ class RunnerNodeFactory(SlimDslNodeFactory):
 
     def create_node(self, node_config):
         req = self._node_request(node_config)
+        if req.node_type == "knowledge-retrieval":
+            from .nodes.host_knowledge import HostKnowledgeNode, SearchData
+
+            if self.retrieve is None:
+                raise ValueError("Missing knowledge host")
+            return create_node(
+                node_class=HostKnowledgeNode,
+                node_id=req.node_id,
+                data=SearchData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                dependencies={"retrieve": self.retrieve},
+            )
         if req.node_type == "tool":
             if self.tool_stream is None:
                 raise ValueError("Missing host tool stream")
@@ -199,7 +220,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
         )
 
 
-def chat_engine(graph, workflow_id, inputs, invoke, tool_stream=None):
+def chat_engine(graph, workflow_id, inputs, invoke, tool_stream=None, retrieve=None):
     (root,) = [node["id"] for node in graph["nodes"] if node["data"]["type"] == "start"]
     pool = VariablePool()
     for key, value in inputs.items():
@@ -217,6 +238,7 @@ def chat_engine(graph, workflow_id, inputs, invoke, tool_stream=None):
         dependencies=[],
         invoke=invoke,
         tool_stream=tool_stream,
+        retrieve=retrieve,
     )
     return Engine(
         graph=Graph.init(graph_config=graph, node_factory=factory, root_node_id=root),
