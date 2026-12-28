@@ -486,6 +486,7 @@ class TestDataMigrationWizardCases:
     @staticmethod
     def test_wizard_database_helpers_use_the_shared_session_factory(
         sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
         wizard_api_provider: ApiToolProvider,
     ) -> None:
@@ -527,18 +528,21 @@ class TestDataMigrationWizardCases:
         monkeypatch.setattr("commands.data_migration.click.prompt", fake_prompt)
         monkeypatch.setattr("commands.data_migration.click.confirm", lambda *_args, **_kwargs: True)
 
-        assert _prompt_source_tenant().id == tenant.id
-        assert [eligible.id for eligible in _eligible_apps_for_tenant(tenant.id)] == [app.id]
+        assert _prompt_source_tenant(session_maker=sqlite_session_factory).id == tenant.id
+        assert [
+            eligible.id for eligible in _eligible_apps_for_tenant(tenant.id, session_maker=sqlite_session_factory)
+        ] == [app.id]
         selected = _prompt_additional_tools(
             tenant.id,
             {"api_tools": {}, "workflow_tools": {}, "mcp_tools": {}},
+            session_maker=sqlite_session_factory,
         )
         assert selected == {
             "api_tools": [provider.name],
             "workflow_tools": [workflow.id],
             "mcp_tools": [mcp.id],
         }
-        assert _selected_tool_labels_for_tenant(tenant.id, selected) == {
+        assert _selected_tool_labels_for_tenant(tenant.id, selected, session_maker=sqlite_session_factory) == {
             provider.name: f"{provider.name}: {provider.id}",
             workflow.id: f"{workflow.name}: {workflow.id}",
             mcp.id: f"{mcp.name}: {mcp.server_identifier}",
@@ -547,7 +551,9 @@ class TestDataMigrationWizardCases:
         assert len(prompts) == 4
 
     @staticmethod
-    def test_prompt_additional_tools_prints_final_selection_when_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_prompt_additional_tools_prints_final_selection_when_skipped(
+        monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         output_lines: list[str] = []
         confirm_prompts: list[tuple[str, dict[str, object]]] = []
 
@@ -565,6 +571,7 @@ class TestDataMigrationWizardCases:
                 "workflow_tools": {},
                 "mcp_tools": {},
             },
+            session_maker=sqlite_session_factory,
         )
 
         assert selected == {"api_tools": [], "workflow_tools": [], "mcp_tools": []}

@@ -16,7 +16,7 @@ import click
 import sqlalchemy as sa
 import yaml
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from commands.rbac import (
     migrate_dataset_permissions_to_rbac,
@@ -395,8 +395,9 @@ def _print_wizard_substep(title: str) -> None:
 def migration_data_wizard() -> None:
     """Export the selected apps, closing the tool discovery session before prompting for additional tools."""
     try:
-        tenant = _prompt_source_tenant()
-        apps = _eligible_apps_for_tenant(tenant.id)
+        session_maker = get_session_maker()
+        tenant = _prompt_source_tenant(session_maker=session_maker)
+        apps = _eligible_apps_for_tenant(tenant.id, session_maker=session_maker)
         app_ids = _prompt_app_ids(apps)
         _print_wizard_step("Referenced Tools")
         include_referenced_tools = click.confirm(
@@ -404,13 +405,13 @@ def migration_data_wizard() -> None:
             default=True,
             show_default=False,
         )
-        with session_factory.create_session() as session:
+        with session_maker() as session:
             auto_tools = _discover_auto_tools(
                 [app for app in apps if app.id in set(app_ids)], include_referenced_tools, session=session
             )
             auto_tools = _resolve_auto_tool_names(tenant.id, auto_tools, session=session)
         _print_auto_tools(auto_tools)
-        additional_tools = _prompt_additional_tools(tenant.id, auto_tools)
+        additional_tools = _prompt_additional_tools(tenant.id, auto_tools, session_maker=session_maker)
         include_secrets, create_tokens, id_strategy, conflict_strategy = _prompt_import_options()
         _print_wizard_step("Output")
         output_file, overwrite = _prompt_output_file()
@@ -434,7 +435,7 @@ def migration_data_wizard() -> None:
             app_names=[app.name for app in apps if app.id in set(app_ids)],
             auto_tools=auto_tools,
             additional_tools=additional_tools,
-            manual_labels=_selected_tool_labels_for_tenant(tenant.id, additional_tools),
+            manual_labels=_selected_tool_labels_for_tenant(tenant.id, additional_tools, session_maker=session_maker),
             include_referenced_tools=include_referenced_tools,
             include_secrets=include_secrets,
             create_tokens=create_tokens,
@@ -442,7 +443,7 @@ def migration_data_wizard() -> None:
             conflict_strategy=conflict_strategy,
             output_file=output_file,
         )
-        with session_factory.create_session() as session:
+        with session_maker() as session:
             result = MigrationExportService().export(selection, session=session)
         MigrationPackageService().save_package(result.package, output_file, overwrite=overwrite)
         click.echo(click.style(f"Output written to {output_file}", fg="green"))
@@ -491,8 +492,8 @@ def _build_options_override(
     )
 
 
-def _prompt_source_tenant() -> Tenant:
-    with session_factory.create_session() as session:
+def _prompt_source_tenant(*, session_maker: sessionmaker[Session]) -> Tenant:
+    with session_maker() as session:
         tenants = list(session.scalars(sa.select(Tenant).order_by(Tenant.name.asc())).all())
     if not tenants:
         raise MigrationDataError("No tenants found.")
@@ -508,8 +509,8 @@ def _prompt_source_tenant() -> Tenant:
     return tenants[tenant_index - 1]
 
 
-def _eligible_apps_for_tenant(tenant_id: str) -> list[App]:
-    with session_factory.create_session() as session:
+def _eligible_apps_for_tenant(tenant_id: str, *, session_maker: sessionmaker[Session]) -> list[App]:
+    with session_maker() as session:
         return list(
             session.scalars(
                 sa.select(App)
@@ -698,7 +699,9 @@ def _print_auto_tool_category(label: str, values: dict[str, str | None]) -> None
         click.echo(f"- {_format_tool_name_id(name, identifier)}")
 
 
-def _prompt_additional_tools(tenant_id: str, auto_tools: WizardToolMap) -> WizardToolSelection:
+def _prompt_additional_tools(
+    tenant_id: str, auto_tools: WizardToolMap, *, session_maker: sessionmaker[Session]
+) -> WizardToolSelection:
     selections: WizardToolSelection = {"api_tools": [], "workflow_tools": [], "mcp_tools": []}
     _print_wizard_step("Additional Tools")
     if not click.confirm(
@@ -709,7 +712,7 @@ def _prompt_additional_tools(tenant_id: str, auto_tools: WizardToolMap) -> Wizar
         _print_final_tool_selection(auto_tools, selections, {})
         return selections
     manual_labels: dict[str, str] = {}
-    with session_factory.create_session() as session:
+    with session_maker() as session:
         api_tool_options = [
             (tool.name, tool.name, tool.id)
             for tool in session.scalars(
@@ -752,9 +755,11 @@ def _prompt_additional_tools(tenant_id: str, auto_tools: WizardToolMap) -> Wizar
     return selections
 
 
-def _selected_tool_labels_for_tenant(tenant_id: str, selected_tools: WizardToolSelection) -> dict[str, str]:
+def _selected_tool_labels_for_tenant(
+    tenant_id: str, selected_tools: WizardToolSelection, *, session_maker: sessionmaker[Session]
+) -> dict[str, str]:
     labels: dict[str, str] = {}
-    with session_factory.create_session() as session:
+    with session_maker() as session:
         if selected_tools["api_tools"]:
             labels.update(
                 _selected_tool_labels(
