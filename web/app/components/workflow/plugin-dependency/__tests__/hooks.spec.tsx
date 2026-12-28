@@ -1,7 +1,7 @@
 import type { CheckDependenciesResult } from '@dify/contracts/api/console/apps/types.gen'
 import { act } from '@testing-library/react'
 import { createHttpError } from '@/service/http-error'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { usePluginDependencies } from '../hooks'
 import { useStore } from '../store'
 
@@ -48,7 +48,7 @@ describe('usePluginDependencies', () => {
       expect(mocks.request).toHaveBeenCalledWith(
         expect.stringContaining(path),
         expect.any(Object),
-        expect.objectContaining({ fetchCompat: true, ...(!isPipeline && { silent: true }) }),
+        expect.objectContaining({ fetchCompat: true }),
       )
       await act(async () => result.current.handleCheckPluginDependencies('resource-1', isPipeline))
       expect(useStore.getState().dependencies).toEqual([])

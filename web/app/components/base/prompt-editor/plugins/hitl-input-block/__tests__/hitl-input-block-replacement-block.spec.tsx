@@ -44,24 +44,24 @@ const createVariables = (): NodeOutPutVar[] => {
     {
       nodeId: 'env',
       title: 'Env',
-      vars: [{ variable: 'env.api_key', type: 'string' } as Var],
+      vars: [{ variable: 'env.api_key', type: 'string' }],
     },
     {
       nodeId: 'conversation',
       title: 'Conversation',
-      vars: [{ variable: 'conversation.user_id', type: 'number' } as Var],
+      vars: [{ variable: 'conversation.user_id', type: 'number' }],
     },
     {
       nodeId: 'rag',
       title: 'RAG',
-      vars: [{ variable: 'rag.shared.file_name', type: 'string', isRagVariable: true } as Var],
+      vars: [{ variable: 'rag.shared.file_name', type: 'string', isRagVariable: true }],
     },
     {
       nodeId: 'node-1',
       title: 'Node 1',
       vars: [
-        { variable: 'node-1.ignore_me', type: 'string', isRagVariable: false } as Var,
-        { variable: 'node-1.doc_name', type: 'string', isRagVariable: true } as Var,
+        { variable: 'node-1.ignore_me', type: 'string', isRagVariable: false },
+        { variable: 'node-1.doc_name', type: 'string', isRagVariable: true },
       ],
     },
   ]

@@ -25,7 +25,7 @@ const WorkplaceSelectorItem = memo(({ workspace }: WorkplaceSelectorItemProps) =
   const workspacePlan = workspace.plan ?? 'sandbox'
 
   return (
-    <SelectItem value={workspace.id} className="gap-2 py-1 pr-2 pl-3">
+    <SelectItem value={workspace.id} className="gap-2 py-1 ps-3 pe-2">
       <WorkspaceAvatar name={workspaceName} size="sm" />
       <SelectItemText className="system-md-regular">{workspaceName}</SelectItemText>
       <PlanBadge plan={workspacePlan} />
@@ -34,25 +34,23 @@ const WorkplaceSelectorItem = memo(({ workspace }: WorkplaceSelectorItemProps) =
 })
 WorkplaceSelectorItem.displayName = 'WorkplaceSelectorItem'
 
-export const WorkplaceSelectorContent = memo(
-  ({
-    workspaces,
-    popupClassName = 'w-[280px] transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100',
-  }: WorkplaceSelectorContentProps) => {
-    const { t } = useTranslation(['common'])
+export const WorkplaceSelectorContent = ({
+  workspaces,
+  popupClassName = 'w-70 transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100',
+}: WorkplaceSelectorContentProps) => {
+  const { t } = useTranslation(['common'])
 
-    return (
-      <SelectContent className={popupClassName}>
-        <SelectGroup>
-          <SelectGroupLabel>
-            {t(($) => $['userProfile.workspace'], { ns: 'common' })}
-          </SelectGroupLabel>
-          {workspaces.map((workspace) => (
-            <WorkplaceSelectorItem key={workspace.id} workspace={workspace} />
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    )
-  },
-)
+  return (
+    <SelectContent className={popupClassName}>
+      <SelectGroup>
+        <SelectGroupLabel>
+          {t(($) => $['userProfile.workspace'], { ns: 'common' })}
+        </SelectGroupLabel>
+        {workspaces.map((workspace) => (
+          <WorkplaceSelectorItem key={workspace.id} workspace={workspace} />
+        ))}
+      </SelectGroup>
+    </SelectContent>
+  )
+}
 WorkplaceSelectorContent.displayName = 'WorkplaceSelectorContent'

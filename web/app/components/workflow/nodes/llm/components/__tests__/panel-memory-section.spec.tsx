@@ -99,53 +99,56 @@ const renderMemory = (props: Omit<HarnessProps, 'availableNodesWithParent' | 'av
 
 const savedMemory = () => screen.getByRole('status', { name: 'Saved memory' })
 
-it.each([
-  { resourceKind: 'app' as const, expected: '{{#sys.query#}}\n\n{{#sys.files#}}' },
-  { resourceKind: 'snippet' as const, expected: '' },
-])(
-  'enables memory with the correct $resourceKind prompt and saves real editor edits',
-  async ({ resourceKind, expected }) => {
-    const user = userEvent.setup()
-    renderMemory({ resourceKind })
-    await user.click(screen.getByRole('switch'))
+async function enableAndEditMemoryPrompt(resourceKind: 'app' | 'snippet', expected: string) {
+  const user = userEvent.setup()
+  renderMemory({ resourceKind })
+  await user.click(screen.getByRole('switch'))
+  expect(savedMemory()).toHaveTextContent(
+    JSON.stringify({
+      window: { enabled: false, size: 50 },
+      query_prompt_template: expected,
+    }),
+  )
+
+  // This composition does not connect the visible "user" heading to the editor. The Lexical
+  // contenteditable is the sole editable textbox; MemoryConfig also exposes a disabled textbox.
+  const editableTextboxes = screen
+    .getAllByRole('textbox')
+    .filter((element) => element.getAttribute('contenteditable') === 'true')
+  expect(editableTextboxes).toHaveLength(1)
+  const prompt = editableTextboxes[0]!
+  await replacePromptEditorText(prompt, '')
+  await waitFor(() =>
     expect(savedMemory()).toHaveTextContent(
       JSON.stringify({
         window: { enabled: false, size: 50 },
-        query_prompt_template: expected,
+        query_prompt_template: '',
       }),
-    )
+    ),
+  )
+  await replacePromptEditorText(prompt, 'Custom prompt')
+  await waitFor(() =>
+    expect(savedMemory()).toHaveTextContent(
+      JSON.stringify({
+        window: { enabled: false, size: 50 },
+        query_prompt_template: 'Custom prompt',
+      }),
+    ),
+  )
+  return prompt
+}
 
-    // This composition does not connect the visible "user" heading to the editor. The Lexical
-    // contenteditable is the sole editable textbox; MemoryConfig also exposes a disabled textbox.
-    const editableTextboxes = screen
-      .getAllByRole('textbox')
-      .filter((element) => element.getAttribute('contenteditable') === 'true')
-    expect(editableTextboxes).toHaveLength(1)
-    const prompt = editableTextboxes[0]!
-    await replacePromptEditorText(prompt, '')
-    await waitFor(() =>
-      expect(savedMemory()).toHaveTextContent(
-        JSON.stringify({
-          window: { enabled: false, size: 50 },
-          query_prompt_template: '',
-        }),
-      ),
-    )
-    await replacePromptEditorText(prompt, 'Custom prompt')
-    await waitFor(() =>
-      expect(savedMemory()).toHaveTextContent(
-        JSON.stringify({
-          window: { enabled: false, size: 50 },
-          query_prompt_template: 'Custom prompt',
-        }),
-      ),
-    )
-    expect(prompt).toHaveTextContent('Custom prompt')
-    if (resourceKind === 'app')
-      expect(screen.getByText('workflow.nodes.llm.sysQueryInUser')).toBeVisible()
-    else expect(screen.queryByText('workflow.nodes.llm.sysQueryInUser')).not.toBeInTheDocument()
-  },
-)
+it('enables memory with the app prompt, saves editor edits, and shows sys.query hint', async () => {
+  const prompt = await enableAndEditMemoryPrompt('app', '{{#sys.query#}}\n\n{{#sys.files#}}')
+  expect(prompt).toHaveTextContent('Custom prompt')
+  expect(screen.getByText('workflow.nodes.llm.sysQueryInUser')).toBeVisible()
+})
+
+it('enables memory with the snippet prompt, saves editor edits, and omits sys.query hint', async () => {
+  const prompt = await enableAndEditMemoryPrompt('snippet', '')
+  expect(prompt).toHaveTextContent('Custom prompt')
+  expect(screen.queryByText('workflow.nodes.llm.sysQueryInUser')).not.toBeInTheDocument()
+})
 
 it('prevents memory activation when read-only', async () => {
   const user = userEvent.setup()

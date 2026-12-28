@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { BaseFieldType } from '../types'
 import { generateZodSchema } from '../utils'
 

@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createNodeTracing } from '../../../__tests__/fixtures'
 import LoopResultPanel from '../loop-result-panel'
 
@@ -31,8 +31,9 @@ it('expands and collapses loop details with the keyboard and returns to the summ
   header.focus()
   await user.keyboard('{Enter}')
   expect(header).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getByRole('textbox')).toHaveAttribute('readonly')
-  expect(JSON.parse((screen.getByRole('textbox') as HTMLTextAreaElement).value)).toEqual({
+  const editor = await screen.findByRole<HTMLTextAreaElement>('textbox')
+  expect(editor).toHaveAttribute('readonly')
+  expect(JSON.parse(editor.value)).toEqual({
     item: 'alpha',
   })
   expect(screen.getByText('Summarize item')).toBeInTheDocument()
@@ -68,8 +69,9 @@ it.each([
       />,
     )
     await user.click(screen.getByRole('button', { name: /workflow.singleRun.loop 1/ }))
-    expect(screen.getByRole('textbox')).toHaveAttribute('readonly')
-    expect(JSON.parse((screen.getByRole('textbox') as HTMLTextAreaElement).value)).toEqual({
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox')
+    expect(editor).toHaveAttribute('readonly')
+    expect(JSON.parse(editor.value)).toEqual({
       item: expected,
     })
   },

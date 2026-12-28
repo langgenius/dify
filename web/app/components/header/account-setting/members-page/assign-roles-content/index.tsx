@@ -1,4 +1,3 @@
-'use client'
 import type { Ref } from 'react'
 import type { Role } from '@/models/access-control'
 import { Button } from '@langgenius/dify-ui/button'
@@ -18,7 +17,7 @@ type AssignRolesContentProps = {
   selectedRoles: Role[]
   allowMultipleRoles?: boolean
   isSubmitting?: boolean
-  hasSubmitError?: boolean
+  submitError?: string
   searchInputRef: Ref<HTMLInputElement>
   onSubmit: (roles: Role[]) => void
 }
@@ -28,7 +27,7 @@ export const AssignRolesContent = ({
   allowMultipleRoles = true,
   searchInputRef,
   isSubmitting = false,
-  hasSubmitError = false,
+  submitError,
   onSubmit,
 }: AssignRolesContentProps) => {
   const { t } = useTranslation(['common', 'workspaceMembers'])
@@ -82,9 +81,9 @@ export const AssignRolesContent = ({
         onSelectedRolesChange={setSelected}
       />
 
-      {hasSubmitError && (
+      {submitError && (
         <p role="alert" className="px-6 pt-2 system-sm-regular text-text-destructive">
-          {t(($) => $['api.actionFailed'], { ns: 'common' })}
+          {submitError}
         </p>
       )}
       <DialogFooter>

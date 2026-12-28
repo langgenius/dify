@@ -1,9 +1,10 @@
 import type { EvaluationResourceProps } from '../../../types'
 import { useMutation } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
 import { formatFileSize } from '@/utils/format'
 import { useEvaluationActions, useEvaluationTemplateColumns } from '../../../queries'
@@ -32,37 +33,47 @@ export const useInputFieldsActions = ({
   isRunnable,
   templateFileName,
 }: UseInputFieldsActionsParams) => {
-  const { t } = useTranslation(['evaluation'])
+  const { t, i18n } = useTranslation(['evaluation'])
+  const describeRequestError = useRequestErrorDescriber()
   const resource = useEvaluationResource(resourceType, resourceId)
   const setBatchTab = useEvaluationStore((state) => state.setBatchTab)
   const setSelectedRunId = useEvaluationStore((state) => state.setSelectedRunId)
   const setUploadedFile = useEvaluationStore((state) => state.setUploadedFile)
   const setUploadedFileName = useEvaluationStore((state) => state.setUploadedFileName)
   const evaluationActions = useEvaluationActions({ resourceType, resourceId })
-  const templateConfigPayload = useMemo(() => {
-    return buildEvaluationTemplateConfigPayload(resource, resourceType, resourceId)
-  }, [resource, resourceId, resourceType])
+  const templateConfigPayload = buildEvaluationTemplateConfigPayload(
+    resource,
+    resourceType,
+    resourceId,
+  )
   const templateColumnsQuery = useEvaluationTemplateColumns(
     { resourceType, resourceId },
     templateConfigPayload,
   )
   const [isUploadPopoverOpen, setIsUploadPopoverOpen] = useState(false)
   const [uploadedFileMeta, setUploadedFileMeta] = useState<UploadedFileMeta | null>(null)
-  const uploadMutation = useMutation({
-    ...consoleQuery.files.upload.post.mutationOptions(),
-    onSuccess: (uploadedFile, input) => {
-      const file = input.body.file
-      setUploadedFile(resourceType, resourceId, {
-        id: uploadedFile.id,
-        name: uploadedFile.name || (file instanceof File ? file.name : ''),
-      })
-    },
-    onError: () => {
-      setUploadedFileMeta(null)
-      setUploadedFile(resourceType, resourceId, null)
-      toast.error(t(($) => $['batch.uploadError']))
-    },
-  })
+  const uploadMutation = useMutation(
+    consoleQuery.files.upload.post.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: (uploadedFile, input) => {
+        const file = input.body.file
+        setUploadedFile(resourceType, resourceId, {
+          id: uploadedFile.id,
+          name: uploadedFile.name || (file instanceof File ? file.name : ''),
+        })
+      },
+      onError: (error) => {
+        setUploadedFileMeta(null)
+        setUploadedFile(resourceType, resourceId, null)
+        toast.error(
+          describeRequestError(
+            error,
+            t(($) => $['batch.uploadError']),
+          ),
+        )
+      },
+    }),
+  )
 
   const isFileUploading = uploadMutation.isPending
   const isRunning = evaluationActions.isRunning
@@ -82,10 +93,15 @@ export const useInputFieldsActions = ({
 
   const handleDownloadTemplate = async () => {
     try {
-      const file = await evaluationActions.downloadTemplate(templateConfigPayload)
+      const file = await evaluationActions.downloadTemplate(i18n.language, templateConfigPayload)
       downloadBlob({ data: file, fileName: templateFileName })
-    } catch {
-      toast.error(t(($) => $['batch.templateDownloadError']))
+    } catch (error) {
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $['batch.templateDownloadError']),
+        ),
+      )
     }
   }
 
@@ -118,18 +134,17 @@ export const useInputFieldsActions = ({
       setSelectedRunId(resourceType, resourceId, run.id)
       setIsUploadPopoverOpen(false)
       setBatchTab(resourceType, resourceId, 'history')
-    } catch {
-      toast.error(t(($) => $['batch.runFailed']))
+    } catch (error) {
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $['batch.runFailed']),
+        ),
+      )
     }
   }
 
-  const handleUploadFile = (file: File | undefined) => {
-    if (!file) {
-      setUploadedFileMeta(null)
-      setUploadedFile(resourceType, resourceId, null)
-      return
-    }
-
+  const handleUploadFile = (file: File) => {
     setUploadedFileMeta({
       name: file.name,
       size: file.size,

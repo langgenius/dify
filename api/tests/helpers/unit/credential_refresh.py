@@ -8,9 +8,9 @@ from threading import Condition, Lock
 from typing import TYPE_CHECKING, Literal
 
 from services.credentials.refresh import CredentialRefreshLease, CredentialRefreshUnavailableError
-from services.data_source.credential_gateway import DatasourceProviderCredentialStore
 
 if TYPE_CHECKING:
+    from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
     from services.data_source.provider_service import DatasourceProviderService
 
 
@@ -49,7 +49,9 @@ class ThreadCredentialRefreshLock:
             assert self._condition.wait_for(lambda: len(self.keys) >= count, timeout=self.wait_seconds)
 
 
-def build_datasource_provider_service(*, credentials: DatasourceProviderCredentialStore) -> DatasourceProviderService:
+def build_datasource_provider_service(
+    *, credentials: SQLAlchemyDatasourceCredentialRepository
+) -> DatasourceProviderService:
     from core.plugin.impl.datasource import PluginDatasourceManager
     from core.plugin.impl.oauth import OAuthHandler
     from services.data_source.credential_adapters import (
@@ -69,4 +71,5 @@ def build_datasource_provider_service(*, credentials: DatasourceProviderCredenti
         ),
         refresh_lock=ThreadCredentialRefreshLock(),
         provider_manager=manager,
+        request_actor_id=lambda: "uid-1",
     )
