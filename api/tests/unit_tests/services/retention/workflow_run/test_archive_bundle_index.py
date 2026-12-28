@@ -182,3 +182,9 @@ def test_backfill_dry_run_filters_by_year_month_without_database_write(
     assert summary.bundles_upserted == 0
     assert summary.archive_bytes > 0
     assert sqlite_session.scalar(select(WorkflowRunArchiveBundle)) is None
+
+
+def test_backfill_defaults_to_the_shared_session_factory(sqlite_session_factory: sessionmaker[Session]) -> None:
+    backfill = WorkflowRunArchiveBundleIndexBackfill()
+
+    assert backfill.session_factory is sqlite_session_factory

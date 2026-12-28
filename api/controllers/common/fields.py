@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, WithJsonSchema, computed_field
+from dify_agent.protocol.knowledge_fs import KnowledgeFsCitation
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel, WithJsonSchema, computed_field
 
 from fields.base import ResponseModel
 from graphon.file import helpers as file_helpers
 from models.model import IconType
+from services.knowledge.entities.retrieval import AttachmentInfoDict
 
-type JSONValue = str | int | float | bool | None | dict[str, Any] | list[Any]
+type ShallowJSONValue = str | int | float | bool | None | dict[str, Any] | list[Any]
 type JSONObject = dict[str, Any]
 URLString = Annotated[str, WithJsonSchema({"format": "url", "type": "string"})]
 UUIDString = Annotated[str, WithJsonSchema({"format": "uuid", "type": "string"})]
@@ -157,8 +159,7 @@ class BlockingUsageResponse(ResponseModel):
 
 
 class BlockingRetrieverResourceResponse(ResponseModel):
-    model_config = ConfigDict(extra="allow")
-
+    knowledge_fs_citation: KnowledgeFsCitation | None = None
     id: UUIDString | None = None
     message_id: UUIDString | None = None
     position: int
@@ -166,14 +167,22 @@ class BlockingRetrieverResourceResponse(ResponseModel):
     dataset_name: str | None = None
     document_id: UUIDString | None = None
     document_name: str | None = None
+    document_asset_id: str | None = None
+    document_revision: int | None = None
+    document_version: int | None = None
     data_source_type: str | None = None
     segment_id: UUIDString | None = None
+    retriever_from: str | None = None
     score: FloatNumber | None = None
     hit_count: int | None = None
     word_count: int | None = None
     segment_position: int | None = None
     index_node_hash: str | None = None
     content: str | None = None
+    page: int | None = None
+    doc_metadata: dict[str, JsonValue] | None = None
+    title: str | None = None
+    files: list[AttachmentInfoDict] | None = None
     summary: str | None = None
     created_at: Int64 | None = None
 
@@ -335,8 +344,8 @@ class SimpleResultResponse(ResponseModel):
     result: str = Field(description="Operation result.")
 
 
-class GeneratedAppResponse(RootModel[JSONValue]):
-    root: JSONValue
+class GeneratedAppResponse(RootModel[ShallowJSONValue]):
+    root: ShallowJSONValue
 
 
 class EventStreamResponse(RootModel[str]):
@@ -360,7 +369,7 @@ class AudioBinaryResponse(RootModel[bytes]):
 
 
 class AudioTranscriptResponse(ResponseModel):
-    text: str
+    text: str = Field(description="Transcribed text from audio")
 
 
 class ValidationResultResponse(ResponseModel):
@@ -473,6 +482,7 @@ class Parameters(BaseModel):
     speech_to_text: FeatureToggleObject
     text_to_speech: TextToSpeechObject
     retriever_resource: FeatureToggleObject
+    show_thoughts: FeatureToggleObject = Field(default_factory=lambda: {"enabled": False})
     annotation_reply: FeatureToggleObject
     more_like_this: FeatureToggleObject
     user_input_form: UserInputFormList
@@ -505,3 +515,9 @@ class Site(BaseModel):
         if self.icon and self.icon_type == IconType.IMAGE:
             return file_helpers.get_signed_file_url(self.icon)
         return None
+
+
+class ErrorMessageResponse(ResponseModel):
+    """Legacy ``{"error": message}`` body a few endpoints return instead of the standard error body."""
+
+    error: str

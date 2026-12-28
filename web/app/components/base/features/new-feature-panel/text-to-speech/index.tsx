@@ -1,53 +1,50 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
-import VoiceSettings from '@/app/components/base/features/new-feature-panel/text-to-speech/voice-settings'
 import { FeatureEnum } from '@/app/components/base/features/types'
-import { TextToAudio } from '@/app/components/base/icons/src/vender/features'
-import { languages } from '@/i18n-config/language'
+import { contentLanguages } from '@/i18n/content-languages'
 import { TtsAutoPlay } from '@/types/app'
+import VoiceSettings from './voice-settings'
 
-type Props = Readonly<{
+type Props = {
   disabled: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 const TextToSpeech = ({ disabled, onChange }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['appDebug'])
   const textToSpeech = useFeatures((s) => s.features.text2speech) // .language .voice .autoPlay
-  const languageInfo = languages.find((i) => i.value === textToSpeech?.language)
+  const languageInfo = contentLanguages.find((i) => i.value === textToSpeech?.language)
   const [modalOpen, setModalOpen] = useState(false)
   const [isHovering, setIsHovering] = useState(false)
   const features = useFeatures((s) => s.features)
   const featuresStore = useFeaturesStore()
 
-  const handleChange = useCallback(
-    (type: FeatureEnum, enabled: boolean) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleChange = (type: FeatureEnum, enabled: boolean) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        draft[type] = {
-          ...draft[type],
-          enabled,
-        }
-      })
-      setFeatures(newFeatures)
-      if (onChange) onChange()
-    },
-    [featuresStore, onChange],
-  )
+    const newFeatures = produce(features, (draft) => {
+      draft[type] = {
+        ...draft[type],
+        enabled,
+      }
+    })
+    setFeatures(newFeatures)
+    if (onChange) onChange()
+  }
 
   return (
     <FeatureCard
       icon={
         <div className="shrink-0 rounded-lg border-[0.5px] border-divider-subtle bg-util-colors-violet-violet-600 p-1 shadow-xs">
-          <TextToAudio className="size-4 text-text-primary-on-surface" />
+          <span
+            aria-hidden
+            className="i-custom-vender-features-text-to-audio size-4 text-text-primary-on-surface"
+          />
         </div>
       }
       title={t(($) => $['feature.textToSpeech.title'], { ns: 'appDebug' })}
@@ -103,12 +100,14 @@ const TextToSpeech = ({ disabled, onChange }: Props) => {
                 open={modalOpen && !disabled}
                 onOpen={setModalOpen}
                 onChange={onChange}
-              >
-                <Button className="w-full" disabled={disabled}>
-                  <RiEqualizer2Line className="size-4" />
-                  {t(($) => $['voice.voiceSettings.title'], { ns: 'appDebug' })}
-                </Button>
-              </VoiceSettings>
+                disabled={disabled}
+                trigger={
+                  <Button className="w-full" disabled={disabled}>
+                    <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
+                    {t(($) => $['voice.voiceSettings.title'], { ns: 'appDebug' })}
+                  </Button>
+                }
+              />
             )}
           </>
         )}

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AmplitudeInitializationOptions } from './init'
 import { useEffect } from 'react'
 import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
@@ -21,10 +19,10 @@ export function AmplitudeProvider({
       return
     }
 
-    ensureAmplitudeInitialized({
-      sessionReplaySampleRate,
-    })
     setAmplitudeOptOut(false)
+    void ensureAmplitudeInitialized({ sessionReplaySampleRate }).catch((error) => {
+      console.error('Amplitude initialization failed:', error)
+    })
 
     return () => setAmplitudeOptOut(true)
   }, [active, consent, sessionReplaySampleRate])
