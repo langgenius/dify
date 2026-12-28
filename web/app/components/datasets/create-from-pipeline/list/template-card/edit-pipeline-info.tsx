@@ -1,3 +1,4 @@
+import type { ChangeEvent } from 'react'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { PipelineTemplate } from '@/models/pipeline'
 import { Button } from '@langgenius/dify-ui/button'
@@ -11,16 +12,10 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 
@@ -44,25 +39,24 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
   )
   const [description, setDescription] = useState(pipeline.description)
 
-  const handleAppNameChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAppNameChange = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value
     setName(value)
-  }, [])
+  }
 
-  const handleSelectAppIcon = useCallback((icon: IconPickerValue) => {
+  const handleSelectAppIcon = (icon: IconPickerValue) => {
     setAppIcon(icon)
-  }, [])
+  }
 
-  const handleDescriptionChange = useCallback((value: string) => {
+  const handleDescriptionChange = (value: string) => {
     setDescription(value)
-  }, [])
+  }
 
-  const queryClient = useQueryClient()
   const { mutateAsync: updatePipeline } = useMutation(
     consoleQuery.rag.pipeline.customized.templates.byTemplateId.patch.mutationOptions(),
   )
 
-  const handleSave = useCallback(async () => {
+  const handleSave = async () => {
     if (!name) {
       toast.error(t(($) => $.editPipelineInfoNameRequired, { ns: 'datasetPipeline' }))
       return
@@ -81,16 +75,11 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
       { params: { template_id: pipeline.id }, body },
       {
         onSuccess: () => {
-          queryClient.invalidateQueries({
-            queryKey: consoleQuery.rag.pipeline.templates.get.queryKey({
-              input: { query: { type: 'customized' } },
-            }),
-          })
           onClose()
         },
       },
     )
-  }, [name, appIcon, description, pipeline.id, updatePipeline, queryClient, onClose, t])
+  }
 
   return (
     <form
@@ -117,17 +106,9 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
           </Field>
           <IconPicker value={appIcon} onValueChange={handleSelectAppIcon}>
             <IconPickerTrigger
+              size="2xl"
               aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $.pipelineNameAndIcon, { ns: 'datasetPipeline' })}`}
-              className="group/edit-icon relative shrink-0 cursor-pointer rounded-2xl"
-            >
-              <IconPickerIcon size="xxl" />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 hidden items-center justify-center rounded-[inherit] bg-background-overlay-alt group-hover/edit-icon:flex group-focus-visible/edit-icon:flex"
-              >
-                <span className="i-ri-edit-line size-8 text-text-primary-on-surface" />
-              </span>
-            </IconPickerTrigger>
+            />
             <IconPickerContent />
           </IconPicker>
         </div>
@@ -153,4 +134,4 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
   )
 }
 
-export default React.memo(EditPipelineInfo)
+export default EditPipelineInfo

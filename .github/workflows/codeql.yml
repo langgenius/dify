@@ -1,0 +1,150 @@
+name: CodeQL
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+    branches: ['main']
+  schedule:
+    - cron: '32 22 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check-changes:
+    name: Check Changed Files
+    runs-on: depot-ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      include: ${{ steps.matrix.outputs.include }}
+      has-changes: ${{ steps.matrix.outputs.has-changes }}
+    steps:
+      - name: Detect changed languages
+        if: github.event_name == 'pull_request'
+        id: changes
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: some-with-excludes
+          filters: |
+            shared: &shared
+              - '.github/workflows/codeql.yml'
+              - '.github/codeql/**'
+            test-excludes: &test-excludes
+              - '!e2e/**'
+              - '!scripts/stress-test/**'
+              - '!**/test/**'
+              - '!**/tests/**'
+              - '!**/__tests__/**'
+              - '!**/__mocks__/**'
+              - '!**/test-utils/**'
+              - '!**/conftest.py'
+              - '!**/*.test.*'
+              - '!**/*.spec.*'
+              - '!**/*_test.go'
+            actions:
+              - *shared
+              - '.github/workflows/**'
+              - '.github/actions/**'
+              - *test-excludes
+            go:
+              - *shared
+              - '**/*.go'
+              - '**/go.mod'
+              - '**/go.sum'
+              - *test-excludes
+            javascript-typescript:
+              - *shared
+              - '**/*.js'
+              - '**/*.jsx'
+              - '**/*.mjs'
+              - '**/*.cjs'
+              - '**/*.ts'
+              - '**/*.tsx'
+              - '**/*.mts'
+              - '**/*.cts'
+              - '**/*.html'
+              - '**/*.htm'
+              - *test-excludes
+            python:
+              - *shared
+              - '**/*.py'
+              - *test-excludes
+
+      - name: Build analysis matrix
+        id: matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ACTIONS: ${{ steps.changes.outputs.actions }}
+          RUN_GO: ${{ steps.changes.outputs.go }}
+          RUN_JS_TS: ${{ steps.changes.outputs.javascript-typescript }}
+          RUN_PYTHON: ${{ steps.changes.outputs.python }}
+        run: |
+          entries='[]'
+          add_entry() {
+            entries=$(jq -c --arg lang "$1" --arg mode "$2" '. + [{"language": $lang, "build-mode": $mode}]' <<< "$entries")
+          }
+          if [ "$EVENT_NAME" != 'pull_request' ] || [ "$RUN_ACTIONS" = 'true' ]; then
+            add_entry 'actions' 'none'
+          fi
+          if [ "$EVENT_NAME" != 'pull_request' ] || [ "$RUN_GO" = 'true' ]; then
+            add_entry 'go' 'autobuild'
+          fi
+          if [ "$EVENT_NAME" != 'pull_request' ] || [ "$RUN_JS_TS" = 'true' ]; then
+            add_entry 'javascript-typescript' 'none'
+          fi
+          if [ "$EVENT_NAME" != 'pull_request' ] || [ "$RUN_PYTHON" = 'true' ]; then
+            add_entry 'python' 'none'
+          fi
+          has_changes='false'
+          if [ "$entries" != '[]' ]; then
+            has_changes='true'
+          fi
+          echo "include=$entries" >> "$GITHUB_OUTPUT"
+          echo "has-changes=$has_changes" >> "$GITHUB_OUTPUT"
+
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    needs: check-changes
+    if: needs.check-changes.outputs.has-changes == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.check-changes.outputs.include) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: dify-agent-runtime/go.mod
+          cache-dependency-path: dify-agent-runtime/go.sum
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

@@ -5,7 +5,6 @@ import type {
   VectorSpaceLimitationModel,
 } from '@dify/contracts/api/console/features/types.gen'
 import dayjs from 'dayjs'
-import { getDaysUntilEndOfMonth } from '@/utils/time'
 
 export type BillingQuota = {
   usage: number
@@ -21,10 +20,14 @@ const getResetInDays = (resetDate: number) => {
   return diff >= 0 ? diff : undefined
 }
 
-// Apps, members, document uploads and annotations use 0 for unlimited.
+// Normalize a quota with the getter for its field before checking it, so 0 and -1 keep their meaning.
+export const isQuotaReached = ({ usage, limit }: BillingQuota) =>
+  limit !== 'unlimited' && usage >= limit
+
+// Apps, members, document uploads and annotations use 0 for unlimited; the API enforces positive limits only.
 export const getCountQuota = ({ size, limit }: LimitationModel): BillingQuota => ({
   usage: size,
-  limit: limit === 0 ? 'unlimited' : limit,
+  limit: limit <= 0 ? 'unlimited' : limit,
 })
 
 export const getVectorSpaceQuota = ({ size, limit }: VectorSpaceLimitationModel): BillingQuota => ({
@@ -46,15 +49,10 @@ export const getTriggerEventsQuota = (quota: Quota, plan: CloudPlan): BillingQuo
   return { ...periodicQuota, resetInDays: getResetInDays(quota.reset_date) }
 }
 
-// Billing counts every app run against `api_rate_limit`; the Sandbox quota renews monthly.
-export const getAppRunsQuota = (quota: Quota, plan: CloudPlan): BillingQuota => {
+// Billing reports App Runs separately from `api_rate_limit`; only a limited quota has a reset date.
+export const getAppRunsQuota = (quota: Quota): BillingQuota => {
   const periodicQuota = getPeriodicQuota(quota)
   if (periodicQuota.limit === 'unlimited') return periodicQuota
 
-  return {
-    ...periodicQuota,
-    resetInDays:
-      getResetInDays(quota.reset_date) ??
-      (plan === 'sandbox' ? getDaysUntilEndOfMonth() : undefined),
-  }
+  return { ...periodicQuota, resetInDays: getResetInDays(quota.reset_date) }
 }

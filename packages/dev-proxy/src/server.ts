@@ -19,7 +19,12 @@ import {
   rewriteSetCookieHeadersForLocal,
   toScopedLocalCookieName,
 } from './cookies'
-import { extractSessionCookieValue, sessionImportPageResponse } from './session-import'
+import {
+  extractSessionCookieValue,
+  proxyRootResponse,
+  SESSION_IMPORT_PATH,
+  sessionImportPageResponse,
+} from './session-import'
 
 const LOCAL_DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
 const ALLOW_METHODS = 'GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS'
@@ -124,8 +129,10 @@ const createProxyRequestHeaders = (
   headers: Headers,
   targetUrl: URL,
   cookieRewrite: CookieRewriteOptions | false | undefined,
+  requestHeaders?: DevProxyRoute['requestHeaders'],
 ) => {
   const upstreamHeaders = new Headers(headers)
+  Object.entries(requestHeaders || {}).forEach(([name, value]) => upstreamHeaders.set(name, value))
   removeHopByHopHeaders(upstreamHeaders)
   upstreamHeaders.delete('host')
   upstreamHeaders.set('accept-encoding', UPSTREAM_ACCEPT_ENCODING)
@@ -212,6 +219,7 @@ const proxyRequest = async (
     context.req.raw.headers,
     targetUrl,
     route.cookieRewrite,
+    route.requestHeaders,
   )
   const requestInit: RequestInit & { duplex?: 'half' } = {
     method: context.req.method,
@@ -345,6 +353,7 @@ export const createWebSocketUpgradeHandler = (
       createHeadersFromIncomingMessage(request),
       targetUrl,
       route.cookieRewrite,
+      route.requestHeaders,
     )
     requestHeaders.set('connection', 'Upgrade')
     requestHeaders.set('upgrade', upgradeProtocol)
@@ -468,8 +477,9 @@ const registerSessionImportRoute = (
 
   const refreshUrl = buildUpstreamUrl(route.target, config.refreshPath)
 
-  app.get('/', () => sessionImportPageResponse(refreshUrl.origin))
-  app.post('/', async (context) => {
+  app.get('/', proxyRootResponse)
+  app.get(SESSION_IMPORT_PATH, () => sessionImportPageResponse(refreshUrl.origin))
+  app.post(SESSION_IMPORT_PATH, async (context) => {
     const requestOrigin = context.req.header('origin')
     if (requestOrigin && requestOrigin !== new URL(context.req.url).origin)
       return new Response('Cross-origin session import is not allowed.', { status: 403 })
@@ -496,7 +506,12 @@ const registerSessionImportRoute = (
 
     const upstreamResponse = await fetchImpl(refreshUrl, {
       method: 'POST',
-      headers: createProxyRequestHeaders(localHeaders, refreshUrl, route.cookieRewrite),
+      headers: createProxyRequestHeaders(
+        localHeaders,
+        refreshUrl,
+        route.cookieRewrite,
+        route.requestHeaders,
+      ),
       redirect: 'manual',
     })
     if (!upstreamResponse.ok)

@@ -19,6 +19,57 @@ export const zErrorResponse = z.object({
 })
 
 /**
+ * WorkspaceActivationPayload
+ */
+export const zWorkspaceActivationPayload = z.object({
+  name: z.string().min(1).max(255),
+})
+
+/**
+ * WorkspaceActivationResponse
+ */
+export const zWorkspaceActivationResponse = z.object({
+  first_workspace_created_at: z.int().nullable(),
+  workspace_id: z.string(),
+})
+
+/**
+ * AccountNotFoundError
+ *
+ * Account not found.
+ */
+export const zAccountNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('account_not_found'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * LimitExceededError
+ *
+ * Unable to create account because the licensed seats limit was exceeded
+ */
+export const zLimitExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('limit_exceeded'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * NotAllowedCreateWorkspaceError
+ *
+ * Workspace not found, please contact system admin to invite you to join in a workspace.
+ */
+export const zNotAllowedCreateWorkspaceError = zErrorResponse.and(
+  z.object({
+    code: z.literal('not_allowed_create_workspace'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * AgentSkillBindingsPayload
  */
 export const zAgentSkillBindingsPayload = z.object({
@@ -34,6 +85,18 @@ export const zInvalidRequestError = zErrorResponse.and(
   z.object({
     code: z.literal('invalid_request'),
     status: z.literal(400),
+  }),
+)
+
+/**
+ * PaidPlanRequiredError
+ *
+ * This feature requires a paid plan.
+ */
+export const zPaidPlanRequiredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('paid_plan_required'),
+    status: z.literal(403),
   }),
 )
 
@@ -109,6 +172,19 @@ export const zLegacyEndpointUpdatePayload = z.object({
 export const zEndpointUpdatePayload = z.object({
   name: z.string().min(1),
   settings: z.record(z.string(), z.unknown()),
+})
+
+/**
+ * ChannelProviderBadRequestResponse
+ *
+ * HTTP failure with only provider-supplied diagnostic identifiers.
+ */
+export const zChannelProviderBadRequestResponse = z.object({
+  code: z.string(),
+  message: z.string(),
+  provider_error_code: z.string().nullish(),
+  provider_request_id: z.string().nullish(),
+  status: z.int(),
 })
 
 /**
@@ -204,6 +280,73 @@ export const zSetContactImOverrideRequest = z.object({
 })
 
 /**
+ * WorkspaceMemberContactCountResponse
+ */
+export const zWorkspaceMemberContactCountResponse = z.object({
+  total: z.int().gte(0),
+})
+
+/**
+ * ForbiddenError
+ *
+ * You don't have the permission to access the requested resource.
+ */
+export const zForbiddenError = zErrorResponse.and(
+  z.object({
+    code: z.literal('forbidden'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AgentNotFoundError
+ *
+ * Agent not found.
+ */
+export const zAgentNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_not_found_error'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * AppNotFoundError
+ *
+ * App not found.
+ */
+export const zAppNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * LogExportResultNotFoundError
+ *
+ * The failed log export is no longer available.
+ */
+export const zLogExportResultNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_export_result_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * LogExportLimitReachedError
+ *
+ * There is already an active log export for this requester and app.
+ */
+export const zLogExportLimitReachedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_export_limit_reached'),
+    status: z.literal(429),
+  }),
+)
+
+/**
  * MemberInvitePayload
  */
 export const zMemberInvitePayload = z.object({
@@ -229,18 +372,6 @@ export const zMemberInviteErrorResponse = z.object({
 export const zInvalidRoleError = zErrorResponse.and(
   z.object({
     code: z.literal('invalid_role'),
-    status: z.literal(400),
-  }),
-)
-
-/**
- * LimitExceededError
- *
- * Unable to create account because the licensed seats limit was exceeded
- */
-export const zLimitExceededError = zErrorResponse.and(
-  z.object({
-    code: z.literal('limit_exceeded'),
     status: z.literal(400),
   }),
 )
@@ -378,18 +509,6 @@ export const zCannotOperateSelfError = zErrorResponse.and(
   z.object({
     code: z.literal('cannot_operate_self'),
     status: z.literal(400),
-  }),
-)
-
-/**
- * ForbiddenError
- *
- * You don't have the permission to access the requested resource.
- */
-export const zForbiddenError = zErrorResponse.and(
-  z.object({
-    code: z.literal('forbidden'),
-    status: z.literal(403),
   }),
 )
 
@@ -622,18 +741,6 @@ export const zNetworkAccessInvalidInputError = zErrorResponse.and(
   z.object({
     code: z.literal('network_access_invalid_input'),
     status: z.literal(400),
-  }),
-)
-
-/**
- * PaidPlanRequiredError
- *
- * This feature requires a paid plan.
- */
-export const zPaidPlanRequiredError = zErrorResponse.and(
-  z.object({
-    code: z.literal('paid_plan_required'),
-    status: z.literal(403),
   }),
 )
 
@@ -1089,6 +1196,13 @@ export const zSkillListResponse = z.object({
 })
 
 /**
+ * BinaryFileResponse
+ */
+export const zBinaryFileResponse = z.custom<Blob | File>(
+  (value) => value instanceof Blob || value instanceof File,
+)
+
+/**
  * SkillFilePreviewResponse
  */
 export const zSkillFilePreviewResponse = z.object({
@@ -1188,6 +1302,14 @@ export const zApiProviderRemoteSchemaResponse = z.object({
  */
 export const zApiToolSchemaPayload = z.object({
   schema: z.string(),
+})
+
+/**
+ * BuiltinToolProviderCreateResponse
+ */
+export const zBuiltinToolProviderCreateResponse = z.object({
+  id: z.string(),
+  result: z.string(),
 })
 
 /**
@@ -1294,6 +1416,42 @@ export const zTriggerSubscriptionBuilderUpdatePayload = z.object({
 })
 
 /**
+ * TriggerSubscriptionLimitReachedError
+ *
+ * The maximum number of trigger subscriptions for this provider has been reached.
+ */
+export const zTriggerSubscriptionLimitReachedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('trigger_subscription_limit_reached'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * TriggerSubscriptionNameConflictError
+ *
+ * A trigger subscription with this name already exists for the provider.
+ */
+export const zTriggerSubscriptionNameConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('trigger_subscription_name_conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * TriggerSubscriptionProviderError
+ *
+ * The trigger provider could not complete the subscription operation.
+ */
+export const zTriggerSubscriptionProviderError = zErrorResponse.and(
+  z.object({
+    code: z.literal('trigger_subscription_provider_error'),
+    status: z.literal(502),
+  }),
+)
+
+/**
  * TriggerSubscriptionBuilderCreatePayload
  */
 export const zTriggerSubscriptionBuilderCreatePayload = z.object({
@@ -1339,6 +1497,42 @@ export const zTriggerOauthProviderError = zErrorResponse.and(
 export const zTriggerSubscriptionVerifyPayload = z.object({
   credentials: z.record(z.string(), z.unknown()),
 })
+
+/**
+ * TriggerSubscriptionInvalidError
+ *
+ * The trigger subscription configuration or credentials are invalid.
+ */
+export const zTriggerSubscriptionInvalidError = zErrorResponse.and(
+  z.object({
+    code: z.literal('trigger_subscription_invalid'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * TriggerSubscriptionNotFoundError
+ *
+ * The trigger subscription does not exist in this workspace and provider.
+ */
+export const zTriggerSubscriptionNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('trigger_subscription_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * TriggerSubscriptionChangedError
+ *
+ * The trigger subscription changed. Reload it before trying again.
+ */
+export const zTriggerSubscriptionChangedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('trigger_subscription_changed'),
+    status: z.literal(409),
+  }),
+)
 
 /**
  * WorkspaceCustomConfigResponse
@@ -1434,6 +1628,25 @@ export const zAccountNotLinkTenantError = zErrorResponse.and(
   z.object({
     code: z.literal('account_not_link_tenant'),
     status: z.literal(403),
+  }),
+)
+
+/**
+ * PendingInvitationRevokePayload
+ */
+export const zPendingInvitationRevokePayload = z.object({
+  email: z.string(),
+})
+
+/**
+ * PendingInvitationNotFoundError
+ *
+ * No live invitation exists for this email in the workspace.
+ */
+export const zPendingInvitationNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('pending_invitation_not_found'),
+    status: z.literal(404),
   }),
 )
 
@@ -1535,6 +1748,35 @@ export const zSimpleAccountResponse = z.object({
 })
 
 /**
+ * AvailableEvaluationWorkflowResponse
+ */
+export const zAvailableEvaluationWorkflowResponse = z.object({
+  app_id: z.string(),
+  app_name: z.string(),
+  created_at: z.int(),
+  created_by: zSimpleAccountResponse.nullish(),
+  hash: z.string(),
+  id: z.string(),
+  kind: z.string(),
+  marked_comment: z.string(),
+  marked_name: z.string(),
+  type: z.string(),
+  updated_at: z.int(),
+  updated_by: zSimpleAccountResponse.nullish(),
+  version: z.string(),
+})
+
+/**
+ * AvailableEvaluationWorkflowPaginationResponse
+ */
+export const zAvailableEvaluationWorkflowPaginationResponse = z.object({
+  has_more: z.boolean(),
+  items: z.array(zAvailableEvaluationWorkflowResponse),
+  limit: z.int(),
+  page: z.int(),
+})
+
+/**
  * SnippetTagResponse
  */
 export const zSnippetTagResponse = z.object({
@@ -1610,7 +1852,7 @@ export const zImportStatus = z.enum(['completed', 'completed-with-warnings', 'fa
 /**
  * DslImportWarning
  *
- * Portable DSL reference that could not be restored in the target workspace.
+ * Something an import could not carry over as written, such as a reference missing in the target workspace.
  */
 export const zDslImportWarning = z.object({
   code: z.string(),
@@ -1632,6 +1874,22 @@ export const zSnippetImportResponse = z.object({
   warnings: z.array(zDslImportWarning),
 })
 
+/**
+ * EvaluationAssociatedTargetResponse
+ */
+export const zEvaluationAssociatedTargetResponse = z.object({
+  target_id: z.string(),
+  target_name: z.string(),
+  target_type: z.string(),
+})
+
+/**
+ * EvaluationAssociatedTargetListResponse
+ */
+export const zEvaluationAssociatedTargetListResponse = z.object({
+  items: z.array(zEvaluationAssociatedTargetResponse),
+})
+
 export const zSenderName = z.string().min(1).max(255)
 
 /**
@@ -1648,6 +1906,8 @@ export const zChannelStatus = z.enum([
  * ChannelTestResponse
  */
 export const zChannelTestResponse = z.object({
+  provider_error_code: z.string().nullish(),
+  provider_request_id: z.string().nullish(),
   status: zChannelStatus,
   status_description: z.string(),
 })
@@ -1680,6 +1940,7 @@ export const zUnchangedInput = z.object({
 export const zHumanInputContactSummary = z.object({
   avatar_url: z.string().optional().default(''),
   created_at: z.int(),
+  email: z.string().nullish(),
   id: z.string(),
   name: z.string(),
 })
@@ -1752,6 +2013,33 @@ export const zListOrganizationCandidatesResponse = z.object({
   page: z.int(),
   total: z.int(),
 })
+
+/**
+ * DebugChannel
+ *
+ * Delivery selection for editor debugging, resolved to current channel configuration.
+ */
+export const zDebugChannel = z.enum([
+  'ding_talk',
+  'email',
+  'feishu',
+  'lark',
+  'ms_teams',
+  'slack',
+  'we_com',
+])
+
+/**
+ * HumanInputTestChannelsResponse
+ */
+export const zHumanInputTestChannelsResponse = z.object({
+  channels: z.array(zDebugChannel),
+})
+
+/**
+ * LogExportStatus
+ */
+export const zLogExportStatus = z.enum(['canceled', 'failed', 'pending', 'processing', 'ready'])
 
 /**
  * MemberInviteSuccessResponse
@@ -1879,7 +2167,7 @@ export const zParserDeleteModels = z.object({
  * LoadBalancingCredentialPayload
  */
 export const zLoadBalancingCredentialPayload = z.object({
-  credentials: z.record(z.string(), z.unknown()),
+  credentials: z.record(z.string(), z.union([z.string(), z.boolean()])),
   model: z.string(),
   model_type: zModelType,
 })
@@ -2560,22 +2848,6 @@ export const zI18nObject = z.object({
 })
 
 /**
- * PluginParameterOption
- */
-export const zPluginParameterOption = z.object({
-  icon: z.string().nullish(),
-  label: zI18nObject,
-  value: z.string(),
-})
-
-/**
- * PluginDynamicOptionsResponse
- */
-export const zPluginDynamicOptionsResponse = z.object({
-  options: z.array(zPluginParameterOption),
-})
-
-/**
  * ToolLabel
  *
  * Tool label
@@ -2727,6 +2999,22 @@ export const zSwitchWorkspaceResponse = z.object({
 })
 
 /**
+ * PendingWorkspaceInvitationResponse
+ */
+export const zPendingWorkspaceInvitationResponse = z.object({
+  email: z.string(),
+  expires_at: z.iso.datetime(),
+  role: zTenantAccountRole,
+})
+
+/**
+ * PendingWorkspaceInvitationListResponse
+ */
+export const zPendingWorkspaceInvitationListResponse = z.object({
+  invitations: z.array(zPendingWorkspaceInvitationResponse),
+})
+
+/**
  * PluginDependencyType
  */
 export const zPluginDependencyType = z.enum(['github', 'marketplace', 'package'])
@@ -2803,6 +3091,15 @@ export const zAccountWithRoleResponse = z.object({
  */
 export const zAccountWithRoleListResponse = z.object({
   accounts: z.array(zAccountWithRoleResponse),
+})
+
+/**
+ * WorkspaceMemberListResponse
+ */
+export const zWorkspaceMemberListResponse = z.object({
+  accounts: z.array(zAccountWithRoleResponse),
+  pending_total: z.int().nullish(),
+  total: z.int().nullish(),
 })
 
 /**
@@ -3321,8 +3618,8 @@ export const zImSyncRunStatus = z.enum(['failed', 'queued', 'running', 'succeede
  *
  * One IM sync run snapshot.
  *
- * The latest-only UI displays ``finished_at`` as the explicit sync time. The
- * transport contract intentionally does not expose a ``started_by`` actor.
+ * The latest-only UI displays ``finished_at`` as the explicit sync time.
+ * The initiator display name is resolved from the initiating Dify Account.
  */
 export const zImSyncRun = z.object({
   channel_config_version: z.int().gte(1),
@@ -3330,6 +3627,7 @@ export const zImSyncRun = z.object({
   error_message: z.string().nullish(),
   finished_at: z.int().nullish(),
   id: z.string(),
+  initiator_display_name: z.string(),
   provider: zImProvider,
   result_counts: zImSyncRunResultCounts,
   started_at: z.int().nullish(),
@@ -3352,6 +3650,66 @@ export const zCreateImSyncRunResponse = z.object({
  */
 export const zGetLatestImSyncRunResponse = z.object({
   run: zImSyncRun,
+})
+
+/**
+ * LogExportKind
+ */
+export const zLogExportKind = z.enum(['agent', 'conversation', 'workflow'])
+
+/**
+ * LogExportResultStatus
+ *
+ * Only ready and failed task states are exposed as result notifications.
+ */
+export const zLogExportResultStatus = z.enum(['failed', 'ready'])
+
+/**
+ * LogExportResultResponse
+ */
+export const zLogExportResultResponse = z.object({
+  app_id: z.string(),
+  app_name: z.string(),
+  end: z.iso.datetime().nullable(),
+  expires_at: z.iso.datetime(),
+  kind: zLogExportKind,
+  start: z.iso.datetime().nullable(),
+  status: zLogExportResultStatus,
+  task_id: z.string(),
+})
+
+/**
+ * LogExportResultsResponse
+ */
+export const zLogExportResultsResponse = z.object({
+  has_active: z.boolean(),
+  next_offset: z.int().nullable(),
+  results: z.array(zLogExportResultResponse),
+})
+
+/**
+ * LogExportStage
+ */
+export const zLogExportStage = z.enum(['preparing', 'uploading', 'writing'])
+
+/**
+ * LogExportProgressResponse
+ *
+ * The last reported stage and CSV data-row count for the current attempt.
+ */
+export const zLogExportProgressResponse = z.object({
+  rows_written: z.int().gte(0),
+  stage: zLogExportStage,
+})
+
+/**
+ * LogExportRetryResponse
+ */
+export const zLogExportRetryResponse = z.object({
+  estimated_rows: z.int().gte(0).nullish(),
+  progress: zLogExportProgressResponse.nullish(),
+  status: zLogExportStatus,
+  task_id: z.string(),
 })
 
 /**
@@ -3791,6 +4149,36 @@ export const zPluginTasksResponse = z.object({
  */
 export const zPluginTaskResponse = z.object({
   task: zPluginInstallTask,
+})
+
+/**
+ * PluginParameterShowOnCondition
+ *
+ * YAML ``show_on`` entry: AND-joined sibling parameter visibility.
+ *
+ * The field (or select option) is shown only when every listed sibling's
+ * configured value equals the given string literal.
+ */
+export const zPluginParameterShowOnCondition = z.object({
+  value: z.string(),
+  variable: z.string(),
+})
+
+/**
+ * PluginParameterOption
+ */
+export const zPluginParameterOption = z.object({
+  icon: z.string().nullish(),
+  label: zI18nObject,
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
+  value: z.string(),
+})
+
+/**
+ * PluginDynamicOptionsResponse
+ */
+export const zPluginDynamicOptionsResponse = z.object({
+  options: z.array(zPluginParameterOption),
 })
 
 /**
@@ -4469,6 +4857,14 @@ export const zTimeoutUnit = z.enum(['day', 'hour'])
 export const zNodeType = z.string()
 
 /**
+ * DebugModeConfig
+ */
+export const zDebugModeConfig = z.object({
+  channels: z.array(zDebugChannel),
+  enabled: z.boolean().optional().default(false),
+})
+
+/**
  * MessageTemplateConfig
  */
 export const zMessageTemplateConfig = z.object({
@@ -4926,10 +5322,12 @@ export const zEndpointListResponse = z.object({
  * DefaultValueType
  */
 export const zDefaultValueType = z.enum([
+  'array[boolean]',
   'array[file]',
   'array[number]',
   'array[object]',
   'array[string]',
+  'boolean',
   'number',
   'object',
   'string',
@@ -4978,29 +5376,6 @@ export const zUserActionConfig = z.object({
     .max(20)
     .regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
   title: z.string().max(100),
-})
-
-/**
- * DebugChannel
- *
- * Delivery selection for editor debugging, resolved to current channel configuration.
- */
-export const zDebugChannel = z.enum([
-  'ding_talk',
-  'email',
-  'feishu',
-  'lark',
-  'ms_teams',
-  'slack',
-  'we_com',
-])
-
-/**
- * DebugModeConfig
- */
-export const zDebugModeConfig = z.object({
-  channels: z.array(zDebugChannel),
-  enabled: z.boolean().optional().default(false),
 })
 
 /**
@@ -5405,6 +5780,7 @@ export const zToolParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zToolParameterType,
 })
@@ -5619,6 +5995,7 @@ export const zAgentStrategyParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zAgentStrategyParameterType,
 })
@@ -6090,6 +6467,15 @@ export const zAccountWithRoleListResponseWritable = z.object({
 })
 
 /**
+ * WorkspaceMemberListResponse
+ */
+export const zWorkspaceMemberListResponseWritable = z.object({
+  accounts: z.array(zAccountWithRoleResponseWritable),
+  pending_total: z.int().nullish(),
+  total: z.int().nullish(),
+})
+
+/**
  * ResendCredentials
  */
 export const zResendCredentialsWritable = z.object({
@@ -6323,6 +6709,13 @@ export const zInteractiveSurfaceDeliveryConfigWritable = z.record(z.string(), z.
  */
 export const zGetWorkspacesResponse = zTenantListResponse
 
+export const zPostWorkspacesActivateBody = zWorkspaceActivationPayload
+
+/**
+ * Workspace ready
+ */
+export const zPostWorkspacesActivateResponse = zWorkspaceActivationResponse
+
 export const zGetWorkspacesCurrentAgentProviderByProviderNamePath = z.object({
   provider_name: z.string(),
 })
@@ -6356,6 +6749,20 @@ export const zPutWorkspacesCurrentAgentsByAgentIdSkillsPath = z.object({
  * Agent Skill bindings replaced
  */
 export const zPutWorkspacesCurrentAgentsByAgentIdSkillsResponse = zAgentSkillBindingsResponse
+
+export const zGetWorkspacesCurrentAvailableEvaluationWorkflowsQuery = z.object({
+  keyword: z.string().max(255).optional(),
+  limit: z.int().gte(1).lte(100).optional().default(10),
+  named_only: z.boolean().optional().default(false),
+  page: z.int().gte(1).lte(99999).optional().default(1),
+  user_id: z.string().optional(),
+})
+
+/**
+ * Available evaluation workflows
+ */
+export const zGetWorkspacesCurrentAvailableEvaluationWorkflowsResponse =
+  zAvailableEvaluationWorkflowPaginationResponse
 
 export const zGetWorkspacesCurrentCustomizedSnippetsQuery = z.object({
   creators: z.array(z.string()).optional(),
@@ -6561,6 +6968,16 @@ export const zPatchWorkspacesCurrentEndpointsByIdPath = z.object({
  * Endpoint updated successfully
  */
 export const zPatchWorkspacesCurrentEndpointsByIdResponse = zEndpointMutationResponse
+
+export const zGetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsPath = z.object({
+  workflow_id: z.uuid(),
+})
+
+/**
+ * Associated evaluation targets
+ */
+export const zGetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponse =
+  zEvaluationAssociatedTargetListResponse
 
 /**
  * Success
@@ -6882,6 +7299,12 @@ export const zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsQuery = z.o
 export const zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse =
   zListLatestImSyncRunResultsResponse
 
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentHumanInputV2MemberContactsCountResponse =
+  zWorkspaceMemberContactCountResponse
+
 export const zPostWorkspacesCurrentHumanInputV2NodeDataMigrationBody = zNodeDataMigrationPayload
 
 /**
@@ -6902,14 +7325,70 @@ export const zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesQuery = z.ob
 export const zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse =
   zListOrganizationCandidatesResponse
 
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentHumanInputV2TestChannelsResponse = zHumanInputTestChannelsResponse
+
+export const zGetWorkspacesCurrentLogExportsResultsQuery = z.object({
+  account_id: z.uuid(),
+  offset: z.int().gte(0).lte(2147483647).optional().default(0),
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Export results
+ */
+export const zGetWorkspacesCurrentLogExportsResultsResponse = zLogExportResultsResponse
+
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath = z.object(
+  {
+    export_kind: z.string(),
+    target_id: z.uuid(),
+    task_id: z.uuid(),
+  },
+)
+
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery =
+  z.object({
+    account_id: z.uuid(),
+    workspace_id: z.uuid(),
+  })
+
+/**
+ * Export result dismissed
+ */
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  z.void()
+
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath = z.object({
+  export_kind: z.string(),
+  target_id: z.uuid(),
+  task_id: z.uuid(),
+})
+
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery = z.object({
+  account_id: z.uuid(),
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Export retry accepted
+ */
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  zLogExportRetryResponse
+
 export const zGetWorkspacesCurrentMembersQuery = z.object({
+  keyword: z.string().max(255).optional(),
   language: z.enum(['en', 'ja', 'zh']).optional(),
+  limit: z.int().gte(1).lte(100).optional(),
+  page: z.int().gte(1).lte(2147483647).optional(),
 })
 
 /**
  * Success
  */
-export const zGetWorkspacesCurrentMembersResponse = zAccountWithRoleListResponse
+export const zGetWorkspacesCurrentMembersResponse = zWorkspaceMemberListResponse
 
 export const zPostWorkspacesCurrentMembersInviteEmailBody = zMemberInvitePayload
 
@@ -6936,6 +7415,10 @@ export const zPostWorkspacesCurrentMembersSendOwnerTransferConfirmEmailResponse 
 
 export const zDeleteWorkspacesCurrentMembersByMemberIdPath = z.object({
   member_id: z.uuid(),
+})
+
+export const zDeleteWorkspacesCurrentMembersByMemberIdQuery = z.object({
+  keep_as_platform_contact: z.boolean().optional().default(false),
 })
 
 /**
@@ -7589,6 +8072,10 @@ export const zPostWorkspacesCurrentPluginUpgradeMarketplaceBody = zParserMarketp
 export const zPostWorkspacesCurrentPluginUpgradeMarketplaceResponse =
   zPluginInstallTaskStartResponse
 
+export const zPostWorkspacesCurrentPluginUploadBundleBody = z.object({
+  bundle: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+})
+
 /**
  * Success
  */
@@ -7670,6 +8157,10 @@ export const zPutWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse = zAccess
 
 export const zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath = z.object({
   policy_id: z.uuid(),
+})
+
+export const zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery = z.object({
+  language: z.enum(['en', 'ja', 'zh']).optional(),
 })
 
 /**
@@ -8427,7 +8918,7 @@ export const zGetWorkspacesCurrentSkillsBySkillIdExportPath = z.object({
 /**
  * Draft Skill zip archive
  */
-export const zGetWorkspacesCurrentSkillsBySkillIdExportResponse = z.record(z.string(), z.unknown())
+export const zGetWorkspacesCurrentSkillsBySkillIdExportResponse = zBinaryFileResponse
 
 export const zPatchWorkspacesCurrentSkillsBySkillIdFilesBody = zSkillDraftFileOperationPayload
 
@@ -8650,7 +9141,8 @@ export const zPostWorkspacesCurrentToolProviderBuiltinByProviderAddPath = z.obje
 /**
  * Builtin provider added successfully
  */
-export const zPostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse = zSimpleResultResponse
+export const zPostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse =
+  zBuiltinToolProviderCreateResponse
 
 export const zGetWorkspacesCurrentToolProviderBuiltinByProviderCredentialInfoPath = z.object({
   provider: z.string(),
@@ -9176,3 +9668,26 @@ export const zGetWorkspacesByTenantIdModelProvidersByProviderByIconTypeByLangRes
   z.string(),
   z.unknown(),
 )
+
+export const zGetWorkspacesByWorkspaceIdMembersPendingInvitationsPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zGetWorkspacesByWorkspaceIdMembersPendingInvitationsResponse =
+  zPendingWorkspaceInvitationListResponse
+
+export const zPostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeBody =
+  zPendingInvitationRevokePayload
+
+export const zPostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokePath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Success
+ */
+export const zPostWorkspacesByWorkspaceIdMembersPendingInvitationsRevokeResponse =
+  zSimpleResultResponse

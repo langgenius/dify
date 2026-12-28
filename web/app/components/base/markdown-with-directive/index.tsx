@@ -1,10 +1,10 @@
-'use client'
 import type { AnchorHTMLAttributes, ClassAttributes, ReactNode } from 'react'
 import type { Components, StreamdownProps } from 'streamdown'
 import DOMPurify from 'dompurify'
 import remarkDirective from 'remark-directive'
 import { defaultRehypePlugins, Streamdown } from 'streamdown'
 import { visit } from 'unist-util-visit'
+import { TextLink } from '@/app/components/base/text-link'
 import { validateDirectiveProps } from './components/markdown-with-directive-schema'
 import WithIconCardItem from './components/with-icon-card-item'
 import WithIconCardList from './components/with-icon-card-list'
@@ -14,16 +14,15 @@ function WithIconCardListAdapter(props: Record<string, unknown>) {
   // Extract expected props, fallback to undefined if not present
   const { children, className } = props
   return (
-    <WithIconCardList
-      children={children as ReactNode}
-      className={typeof className === 'string' ? className : undefined}
-    />
+    <WithIconCardList className={typeof className === 'string' ? className : undefined}>
+      {children as ReactNode}
+    </WithIconCardList>
   )
 }
 
 // Adapter to map generic props to WithIconCardItemProps
 function WithIconCardItemAdapter(props: Record<string, unknown>) {
-  const { icon, className, children } = props
+  const { 'data-icon': icon, className, children } = props
   return (
     <WithIconCardItem
       icon={typeof icon === 'string' ? icon : ''}
@@ -78,7 +77,7 @@ type SanitizeSchema = {
 
 const DIRECTIVE_ALLOWED_TAGS: Record<string, AttributeDefinition[]> = {
   withiconcardlist: ['className'],
-  withiconcarditem: ['icon', 'className'],
+  withiconcarditem: ['dataIcon', 'className'],
 }
 
 function buildDirectiveRehypePlugins(): PluggableList {
@@ -216,6 +215,12 @@ function directivePlugin() {
       const attributes = normalizeDirectiveAttributes(directiveNode.attributes)
       const hProperties: Record<string, string> = { ...attributes }
 
+      // rehype-harden strips the HTML icon attribute, so carry the validated URL as data-icon.
+      if (hProperties.icon) {
+        hProperties.dataIcon = hProperties.icon
+        delete hProperties.icon
+      }
+
       if (hProperties.class) {
         hProperties.className = hProperties.class
         delete hProperties.class
@@ -234,15 +239,9 @@ const directiveComponents: Components = {
       AnchorHTMLAttributes<HTMLAnchorElement>
 
     return (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-text-accent"
-        style={{ textDecoration: 'none' }}
-      >
+      <TextLink href={href} target="_blank">
         {children}
-      </a>
+      </TextLink>
     )
   },
   withiconcardlist: WithIconCardListAdapter,

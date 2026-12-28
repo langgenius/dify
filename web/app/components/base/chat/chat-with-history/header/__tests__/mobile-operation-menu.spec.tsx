@@ -1,6 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import MobileOperationMenu from '../mobile-operation-menu'
 
@@ -38,5 +37,15 @@ describe('MobileOperationMenu Component', () => {
       expect(defaultProps.handleViewChatSettings).toHaveBeenCalledTimes(1)
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     })
+  })
+
+  it('keeps reset unavailable when personal connections require sign-in', async () => {
+    const user = userEvent.setup()
+    render(<MobileOperationMenu {...defaultProps} resetDisabled />)
+    await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+    const reset = screen.getByRole('menuitem', { name: 'share.chat.resetChat' })
+    expect(reset).toHaveAttribute('aria-disabled', 'true')
+    await user.click(reset)
+    expect(defaultProps.handleResetChat).not.toHaveBeenCalled()
   })
 })
