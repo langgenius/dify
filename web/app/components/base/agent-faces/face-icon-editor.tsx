@@ -1,9 +1,10 @@
-import type { CSSProperties, Ref } from 'react'
+import type { Ref } from 'react'
 import type { AgentFaceEntry, AgentFaceIcon, AgentFaceId } from './faces'
 import type { FaceBackgroundToken, FacePaletteAccent, FaceSurfaceId } from './palette'
+import type { FaceIconDraft } from './selection'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { useId } from 'react'
+import { useId, useImperativeHandle, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentFaceArt } from './art'
 import { formatAgentFaceIcon, getAgentFaceByIcon, getAgentFaceById } from './faces'
@@ -12,14 +13,16 @@ import {
   FACE_INK,
   FACE_PALETTES,
   FACE_SURFACES,
+  faceSurfaceVars,
   formatFaceBackground,
+  parseFaceBackground,
   resolveFaceStyle,
 } from './palette'
-import { getCuratedAgentFaces } from './selection'
+import { getCuratedAgentFaces, pickAntiCollisionAgentFace } from './selection'
 
-type FaceIconDraft = {
-  readonly icon: AgentFaceIcon
-  readonly background: FaceBackgroundToken
+export type FaceIconEditorActions = {
+  /** Shuffles to an unused face with a different accent and gray surface, pinning slot 0. */
+  shuffle: () => void
 }
 
 type FaceStyleOverride = {
@@ -27,31 +30,22 @@ type FaceStyleOverride = {
   readonly surface?: FaceSurfaceId
 }
 
-export type FaceStyles = Readonly<Partial<Record<AgentFaceId, FaceStyleOverride>>>
+type FaceStyles = Readonly<Partial<Record<AgentFaceId, FaceStyleOverride>>>
 
 type FaceIconEditorProps = {
   value: FaceIconDraft
-  /**
-   * Session-stable face ID anchored on dialog open or "Try your luck".
-   * Keeping slot pinning owned by the session (not derived from `value`) prevents the
-   * 4×5 gallery from shifting when the user clicks between grid tiles.
-   */
-  pinnedFaceId?: AgentFaceId
-  /** Accent and gray surface overrides set in this session. Other faces use their defaults. */
-  styleByFaceId: FaceStyles
-  onFaceChange: (id: AgentFaceId) => void
-  onAccentChange: (accent: FacePaletteAccent) => void
-  onSurfaceChange: (surface: FaceSurfaceId) => void
+  onValueChange: (value: FaceIconDraft) => void
+  /** Faces to avoid when shuffling via `actionsRef.current.shuffle()`. */
+  usedFaceIds?: readonly AgentFaceId[]
+  actionsRef?: Ref<FaceIconEditorActions>
   firstItemRef?: Ref<HTMLElement>
 }
 
 export function FaceIconEditor({
   value,
-  pinnedFaceId,
-  styleByFaceId,
-  onFaceChange,
-  onAccentChange,
-  onSurfaceChange,
+  onValueChange,
+  usedFaceIds,
+  actionsRef,
   firstItemRef,
 }: FaceIconEditorProps) {
   const { t } = useTranslation(['app'])
@@ -64,8 +58,38 @@ export function FaceIconEditor({
     value.background,
   )
 
+  // Session-stable slot anchor so clicking between gallery tiles never shifts the 4×5 grid.
+  const [pinnedFaceId, setPinnedFaceId] = useState<AgentFaceId>(() => selectedFace.id)
+  // Per-face style overrides chosen during this mounted session so comparing faces keeps edits.
+  const [styleByFaceId, setStyleByFaceId] = useState<FaceStyles>(() => {
+    const stored = parseFaceBackground(value.background)
+    return {
+      [selectedFace.id]: {
+        accent: stored.palette?.accent,
+        surface: stored.surface?.id,
+      },
+    }
+  })
+
+  useImperativeHandle(actionsRef, () => ({
+    shuffle: () => {
+      const next = pickAntiCollisionAgentFace({
+        usedFaceIds,
+        avoidAccents: [activePalette.accent],
+        avoidSurfaceIds: [activeSurface.id],
+        current: selectedFace,
+      })
+      setPinnedFaceId(next.face.id)
+      setStyleByFaceId((current) => ({
+        ...current,
+        [next.face.id]: { accent: next.accent, surface: next.surfaceId },
+      }))
+      onValueChange({ icon: next.icon, background: next.background })
+    },
+  }))
+
   // A pinned face outside the curated set takes the first slot, so the other tiles never move.
-  const pinnedFace = pinnedFaceId ? getAgentFaceById(pinnedFaceId) : undefined
+  const pinnedFace = getAgentFaceById(pinnedFaceId)
   const orderedFaces =
     pinnedFace && !curatedFaces.includes(pinnedFace)
       ? [pinnedFace, ...curatedFaces.slice(1)]
@@ -77,6 +101,37 @@ export function FaceIconEditor({
       override?.accent ?? face.defaultPalette.accent,
       override?.surface ?? DEFAULT_FACE_SURFACE.id,
     )
+  }
+
+  const handleFaceChange = (nextIcon: AgentFaceIcon) => {
+    const nextFace = getAgentFaceByIcon(nextIcon)
+    if (!nextFace) return
+    onValueChange({
+      icon: formatAgentFaceIcon(nextFace.id),
+      background: resolveTileBackground(nextFace),
+    })
+  }
+
+  const handleAccentChange = (accent: FacePaletteAccent) => {
+    setStyleByFaceId((current) => ({
+      ...current,
+      [selectedFace.id]: { accent, surface: activeSurface.id },
+    }))
+    onValueChange({
+      icon: value.icon,
+      background: formatFaceBackground(accent, activeSurface.id),
+    })
+  }
+
+  const handleSurfaceChange = (surface: FaceSurfaceId) => {
+    setStyleByFaceId((current) => ({
+      ...current,
+      [selectedFace.id]: { accent: activePalette.accent, surface },
+    }))
+    onValueChange({
+      icon: value.icon,
+      background: formatFaceBackground(activePalette.accent, surface),
+    })
   }
 
   const formatAccessibleName = (face: AgentFaceEntry, background?: string) => {
@@ -104,16 +159,15 @@ export function FaceIconEditor({
         <RadioGroup<AgentFaceIcon>
           aria-label={t(($) => $['iconPicker.agentFace.chooseFace'], { ns: 'app' })}
           value={value.icon}
-          onValueChange={(nextIcon) => {
-            const nextFace = getAgentFaceByIcon(nextIcon)
-            if (nextFace) onFaceChange(nextFace.id)
-          }}
+          onValueChange={handleFaceChange}
           className="grid grid-cols-4 content-start justify-items-center gap-1"
         >
           {orderedFaces.map((face) => {
             const faceIcon = formatAgentFaceIcon(face.id)
             const isSelected = value.icon === faceIcon
-            const tileBackground = resolveTileBackground(face)
+            const tileBackground = isSelected
+              ? formatFaceBackground(activePalette.accent, activeSurface.id)
+              : resolveTileBackground(face)
             return (
               <RadioItem<AgentFaceIcon>
                 key={face.id}
@@ -148,7 +202,7 @@ export function FaceIconEditor({
         <RadioGroup<FacePaletteAccent>
           aria-labelledby={accentLabelId}
           value={activePalette.accent}
-          onValueChange={onAccentChange}
+          onValueChange={handleAccentChange}
           className="grid grid-cols-[repeat(8,1.75rem)] justify-items-center gap-0.5"
         >
           {FACE_PALETTES.map((pair) => (
@@ -166,12 +220,7 @@ export function FaceIconEditor({
               <span
                 aria-hidden="true"
                 className="relative block size-5.5 overflow-hidden rounded-full ring-1 ring-black/10 forced-color-adjust-none ring-inset dark:ring-white/15"
-                style={
-                  {
-                    '--face-surface-light': activeSurface.light,
-                    '--face-surface-dark': activeSurface.dark,
-                  } as CSSProperties
-                }
+                style={faceSurfaceVars(activeSurface)}
               >
                 <svg viewBox="0 0 26 26" className="block size-full" aria-hidden="true">
                   <rect
@@ -203,7 +252,7 @@ export function FaceIconEditor({
           <RadioGroup<FaceSurfaceId>
             aria-labelledby={surfaceLabelId}
             value={activeSurface.id}
-            onValueChange={onSurfaceChange}
+            onValueChange={handleSurfaceChange}
             className="col-span-5 grid w-full grid-cols-subgrid justify-items-center gap-0.5"
           >
             {FACE_SURFACES.map((surface) => (
@@ -221,12 +270,7 @@ export function FaceIconEditor({
                 <span
                   aria-hidden="true"
                   className="block size-5.5 rounded-full bg-(--face-surface-light) ring-1 ring-black/14 forced-color-adjust-none ring-inset dark:bg-(--face-surface-dark) dark:ring-white/20"
-                  style={
-                    {
-                      '--face-surface-light': surface.light,
-                      '--face-surface-dark': surface.dark,
-                    } as CSSProperties
-                  }
+                  style={faceSurfaceVars(surface)}
                 />
               </RadioItem>
             ))}

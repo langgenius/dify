@@ -32,9 +32,7 @@ export function useAppFavicon(options: UseAppFaviconOptions) {
       } else if (icon_type !== 'emoji' || icon) {
         const emoji = resolved?.emoji ?? '🤖'
         const emojiBackground =
-          resolved?.type === 'emoji' && icon_background && !icon_background.includes('/')
-            ? icon_background
-            : appDefaultIconBackground
+          (resolved?.type === 'emoji' ? resolved.background : undefined) || appDefaultIconBackground
         href =
           'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22>' +
           `<rect width=%22100%25%22 height=%22100%25%22 fill=%22${encodeURIComponent(emojiBackground)}%22 rx=%2230%22 ry=%2230%22 />` +
