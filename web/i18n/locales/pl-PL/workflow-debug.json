@@ -18,7 +18,7 @@
   "debug.variableInspect.listening.defaultNodeName": "ten wyzwalacz",
   "debug.variableInspect.listening.defaultPluginName": "ten wtyczka wyzwalacz",
   "debug.variableInspect.listening.defaultScheduleTime": "Nie skonfigurowano",
-  "debug.variableInspect.listening.stopButton": "Stop",
+  "debug.variableInspect.listening.stopButton": "Zatrzymaj",
   "debug.variableInspect.listening.tip": "Możesz teraz symulować wywołania zdarzeń, wysyłając testowe żądania do punktu końcowego HTTP {{nodeName}} lub użyć go jako adresu URL do wywołań zwrotnych w celu debugowania zdarzeń na żywo. Wszystkie wyniki można przeglądać bezpośrednio w Inspektorze Zmiennych.",
   "debug.variableInspect.listening.tipFallback": "Oczekiwanie na nadchodzące zdarzenia wyzwalające. Wyniki pojawią się tutaj.",
   "debug.variableInspect.listening.tipPlugin": "Teraz możesz tworzyć zdarzenia w {{- pluginName}} i pobierać wyniki z tych zdarzeń w Inspektorze Zmiennych.",

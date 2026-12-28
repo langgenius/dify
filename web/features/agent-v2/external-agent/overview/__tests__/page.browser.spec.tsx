@@ -94,7 +94,7 @@ it('switches from the overview loading indicator to the app references loading s
   detailResponse.resolve(server.detail)
   await expect.element(page.getByRole('heading', { name: 'Live Reviewer' })).toBeVisible()
   await expect.element(indicator).not.toBeInTheDocument()
-  await expect.element(referencesStatus).toHaveTextContent(common.loading)
+  await expect.element(referencesStatus).toHaveAccessibleName(common.loading)
   await expect.element(loadingText).not.toBeInTheDocument()
 
   referencesResponse.resolve(createExternalAgentReferences())

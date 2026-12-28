@@ -364,7 +364,7 @@ describe('ExportImage', () => {
       await vi.advanceTimersByTimeAsync(300)
     })
     expect(screen.getByRole('dialog', { name: 'Demo App-whole-workflow.png' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     consoleErrorSpy.mockRestore()

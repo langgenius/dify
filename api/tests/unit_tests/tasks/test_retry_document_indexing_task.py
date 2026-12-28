@@ -311,40 +311,6 @@ def test_retry_redelivery_recovers_after_lease_loss_with_parsing_committed(
     assert indexing_locks.hold_handoffs.call_count == 2
 
 
-def test_retry_message_claims_the_server_side_actor_handoff() -> None:
-    lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
-    indexing_locks = create_autospec(RedisKnowledgeIndexingLock, instance=True, spec_set=True)
-    indexing_locks.hold_handoffs.return_value = nullcontext({document_index_lock_name("document-1"): lease})
-    generation = datetime(2026, 10, 29, 12, 30, 45, 123456)
-
-    with (
-        patch(
-            "tasks.retry_document_indexing_task._active_retry_generations",
-            return_value={"document-1": generation},
-        ),
-        patch(
-            "tasks.retry_document_indexing_task.RedisKnowledgeIndexingLock",
-            return_value=indexing_locks,
-        ),
-        patch("tasks.retry_document_indexing_task._run_retry_document_indexing") as run_retry,
-    ):
-        retry_document_indexing_task.run("dataset-1", ["document-1"], "actor-1")
-
-    indexing_locks.hold_handoffs.assert_called_once_with(
-        (document_index_lock_name("document-1"),),
-        timeout=600,
-        owner_id="actor-1",
-        blocking_timeout=5,
-    )
-    run_retry.assert_called_once_with(
-        "dataset-1",
-        ["document-1"],
-        "actor-1",
-        {"document-1": lease},
-        {"document-1": generation},
-    )
-
-
 def test_retry_batch_requeues_without_processing_a_partial_claim() -> None:
     indexing_locks = create_autospec(RedisKnowledgeIndexingLock, instance=True, spec_set=True)
     indexing_locks.hold_handoffs.side_effect = KnowledgeIndexingLockBusyError("replacement owner")

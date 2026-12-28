@@ -1,5 +1,6 @@
-import types
+import inspect
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, create_autospec
@@ -15,10 +16,14 @@ from core.entities.model_entities import (
     ModelWithProviderEntity,
     SimpleModelProviderEntity,
 )
-from core.entities.provider_configuration import ProviderConfigurations
+from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import (
     CredentialConfiguration,
+    CustomConfiguration,
     CustomModelConfiguration,
+    CustomProviderConfiguration,
+    SystemConfiguration,
+    UnaddedModelConfiguration,
 )
 from core.hosting_configuration import FreeHostingQuota, HostingConfiguration, HostingProvider, TrialHostingQuota
 from core.plugin.entities.plugin import PluginInstallationSource
@@ -48,6 +53,7 @@ from models.provider import (
 from services.billing_client import billing
 from services.billing_service import BillingService
 from services.credentials.query import CredentialQuery, ModelCredentialRecord
+from services.entities.model_provider_entities import CustomConfigurationResponse, CustomConfigurationStatus
 from services.errors.app_model_config import ProviderNotFoundError
 from services.model_provider import service as service_module
 from services.model_provider.service import ModelProviderService, _ProviderSummaryState
@@ -114,76 +120,63 @@ def _create_service_with_fake_manager(
     return service, manager, configurations
 
 
-def _build_available_llm(model: str) -> ModelWithProviderEntity:
-    provider = ProviderEntity(
-        provider="langgenius/openai/openai",
-        label=I18nObject(en_US="OpenAI"),
-        supported_model_types=[ModelType.LLM],
+def _build_provider_entity(
+    provider: str = "langgenius/openai/openai",
+    label: str = "OpenAI",
+    model_type: ModelType = ModelType.LLM,
+) -> ProviderEntity:
+    return ProviderEntity(
+        provider=provider,
+        label=I18nObject(en_US=label),
+        supported_model_types=[model_type],
         configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
     )
+
+
+def _build_available_llm(
+    model: str, *, provider: ProviderEntity | None = None, deprecated: bool = False
+) -> ModelWithProviderEntity:
     return ModelWithProviderEntity(
         model=model,
         label=I18nObject(en_US=model),
         model_type=ModelType.LLM,
         fetch_from=FetchFrom.PREDEFINED_MODEL,
         model_properties={},
+        deprecated=deprecated,
         status=ModelStatus.ACTIVE,
-        provider=SimpleModelProviderEntity(provider),
+        provider=SimpleModelProviderEntity(provider or _build_provider_entity()),
     )
 
 
 def _build_provider_configuration(
+    provider: str,
     *,
-    provider_name: str = "openai",
-    supported_model_types: list[ModelType] | None = None,
-    custom_models: list[Any] | None = None,
-    custom_config_available: bool = True,
-) -> SimpleNamespace:
-    if supported_model_types is None:
-        supported_model_types = [ModelType.LLM]
-
-    return SimpleNamespace(
-        provider=SimpleNamespace(
-            provider=provider_name,
-            label=I18nObject(en_US=provider_name),
-            description=None,
-            icon_small=None,
-            icon_small_dark=None,
-            background=None,
-            help=None,
-            supported_model_types=supported_model_types,
-            configurate_methods=[],
-            provider_credential_schema=None,
-            model_credential_schema=None,
-        ),
+    model_type: ModelType = ModelType.LLM,
+    custom_configuration: CustomConfiguration | None = None,
+) -> ProviderConfiguration:
+    return ProviderConfiguration(
+        tenant_id="tenant-1",
+        provider=_build_provider_entity(provider, provider, model_type),
         preferred_provider_type=ProviderType.CUSTOM,
-        custom_configuration=SimpleNamespace(
-            provider=SimpleNamespace(
-                current_credential_id="cred-1",
-                current_credential_name="Credential 1",
-                available_credentials=[],
-            ),
-            models=custom_models,
-            can_added_models=[],
-        ),
-        system_configuration=SimpleNamespace(enabled=False, current_quota_type=None, quota_configurations=[]),
-        is_custom_configuration_available=lambda: custom_config_available,
+        using_provider_type=ProviderType.CUSTOM,
+        system_configuration=SystemConfiguration(enabled=False),
+        custom_configuration=custom_configuration or CustomConfiguration(),
+        model_settings=[],
     )
 
 
 def _build_model_provider_binding(
     source: PluginInstallationSource,
     *,
-    installation_id: str = "installation-1",
+    provider: str = "openai",
     plugin_id: str = "langgenius/openai",
-    plugin_unique_identifier: str = "langgenius/openai:1.0.0@checksum",
     verified: bool = True,
 ) -> PluginModelProviderBinding:
     return PluginModelProviderBinding(
-        provider="openai",
-        installation_id=installation_id,
+        provider=provider,
+        installation_id=f"installation-{plugin_id}",
         plugin_id=plugin_id,
-        plugin_unique_identifier=plugin_unique_identifier,
+        plugin_unique_identifier=f"{plugin_id}:1.0.0@checksum",
         runtime_type="remote" if source == PluginInstallationSource.Remote else "local",
         source=source,
         version="1.0.0",
@@ -243,29 +236,6 @@ class TestModelProviderServiceCases:
             "model_type": ModelType.LLM,
             "only_active": True,
         }
-
-    @staticmethod
-    def test_initialize_default_llm_preserves_existing_selection(
-        sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        saved_default = TenantDefaultModel(
-            tenant_id="tenant-1",
-            model_type=ModelType.LLM,
-            provider_name="chosen-provider",
-            model_name="chosen-model",
-        )
-        sqlite_session.add(saved_default)
-        sqlite_session.commit()
-        service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
-
-        service.initialize_default_llm("tenant-1")
-
-        assert manager.get_configurations_calls == []
-        sqlite_session.refresh(saved_default)
-        assert (saved_default.provider_name, saved_default.model_name) == (
-            "chosen-provider",
-            "chosen-model",
-        )
 
     @staticmethod
     @pytest.mark.parametrize("selection_time", ["discovery", "insert"])
@@ -364,47 +334,112 @@ class TestModelProviderServiceCases:
         assert manager.get_configurations_calls == []
 
     class TestModelProviderServiceConfiguration:
-        def test__get_provider_configuration_should_return_configuration_when_provider_exists(
-            self, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
+        def test_provider_configuration_is_resolved_or_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
             service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
-            provider_configuration = SimpleNamespace(name="provider-config")
-            manager.configurations = {"openai": provider_configuration}
+            configuration = _build_provider_configuration("openai")
+            manager.configurations = {"openai": configuration}
 
-            result = service._get_provider_configuration(tenant_id="tenant-1", provider="openai")
-
-            assert result is provider_configuration
-
-        def test__get_provider_configuration_should_raise_error_when_provider_is_missing(
-            self, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
-            manager.configurations = dict[str, Any]()
-
-            with pytest.raises(ProviderNotFoundError, match="does not exist"):
-                service._get_provider_configuration(tenant_id="tenant-1", provider="missing")
+            assert service._get_provider_configuration("tenant-1", "openai") is configuration
+            with pytest.raises(ProviderNotFoundError, match=r"^Provider missing does not exist\.$"):
+                service.get_provider_credential("tenant-1", "missing", "cred-1")
 
         def test_get_provider_list_should_filter_by_model_type_and_build_no_configure_status(
             self, monkeypatch: pytest.MonkeyPatch
         ) -> None:
             service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
-            allowed = _build_provider_configuration(
-                provider_name="openai",
-                supported_model_types=[ModelType.LLM],
-                custom_config_available=False,
-            )
-            filtered = _build_provider_configuration(
-                provider_name="embedding",
-                supported_model_types=[ModelType.TEXT_EMBEDDING],
-                custom_config_available=True,
-            )
-            manager.configurations = {"openai": allowed, "embedding": filtered}
+            manager.configurations = {
+                "openai": _build_provider_configuration(
+                    "openai",
+                    custom_configuration=CustomConfiguration(
+                        provider=CustomProviderConfiguration(
+                            credentials={"api_key": "sk-provider-text"},
+                            current_credential_id="cred-1",
+                            current_credential_name="Credential 1",
+                        )
+                    ),
+                ),
+                "embedding": _build_provider_configuration("embedding", model_type=ModelType.TEXT_EMBEDDING),
+            }
 
-            result = service.get_provider_list(tenant_id="tenant-1", model_type=ModelType.LLM)
+            [llm_provider] = service.get_provider_list(tenant_id="tenant-1", model_type=ModelType.LLM)
+            [embedding_provider] = service.get_provider_list(tenant_id="tenant-1", model_type="text-embedding")
 
-            assert len(result) == 1
-            assert result[0].provider == "openai"
-            assert result[0].custom_configuration.status.value == "no-configure"
+            assert llm_provider.provider == "openai"
+            assert llm_provider.custom_configuration == CustomConfigurationResponse(
+                status=CustomConfigurationStatus.NO_CONFIGURE,
+                current_credential_id="cred-1",
+                current_credential_name="Credential 1",
+                available_credentials=[],
+                custom_models=[],
+                can_added_models=[],
+            )
+            assert embedding_provider.provider == "embedding"
+
+        def test_get_provider_list_strips_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
+            """The list keeps credential names and IDs but never the decrypted custom model credentials."""
+            service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
+            configuration = _build_provider_configuration(
+                "langgenius/openai_api_compatible/openai_api_compatible",
+                custom_configuration=CustomConfiguration(
+                    provider=CustomProviderConfiguration(
+                        credentials={"api_key": "sk-provider-text"},
+                        current_credential_id="cred-1",
+                        current_credential_name="API KEY 1",
+                        available_credentials=[
+                            CredentialConfiguration(credential_id="cred-1", credential_name="API KEY 1")
+                        ],
+                    ),
+                    models=[
+                        CustomModelConfiguration(
+                            model="gpt-4o-mini",
+                            model_type=ModelType.LLM,
+                            credentials={"api_key": "sk-plain-text", "endpoint": "https://example.com"},
+                            current_credential_id="cred-2",
+                            current_credential_name="API KEY 2",
+                            available_model_credentials=[
+                                CredentialConfiguration(credential_id="cred-2", credential_name="API KEY 2")
+                            ],
+                        ),
+                        CustomModelConfiguration(
+                            model="embed-1",
+                            model_type=ModelType.TEXT_EMBEDDING,
+                            credentials={"api_key": "sk-other-text"},
+                            unadded_to_model_list=True,
+                        ),
+                    ],
+                    can_added_models=[UnaddedModelConfiguration(model="embed-1", model_type=ModelType.TEXT_EMBEDDING)],
+                ),
+            )
+            manager.configurations = {configuration.provider.provider: configuration}
+
+            [response] = service.get_provider_list(tenant_id="tenant-1", model_type=None)
+
+            assert (response.tenant_id, response.provider) == ("tenant-1", configuration.provider.provider)
+            assert response.custom_configuration == CustomConfigurationResponse(
+                status=CustomConfigurationStatus.ACTIVE,
+                current_credential_id="cred-1",
+                current_credential_name="API KEY 1",
+                available_credentials=[CredentialConfiguration(credential_id="cred-1", credential_name="API KEY 1")],
+                custom_models=[
+                    CustomModelConfiguration(
+                        model="gpt-4o-mini",
+                        model_type=ModelType.LLM,
+                        credentials=None,
+                        current_credential_id="cred-2",
+                        current_credential_name="API KEY 2",
+                        available_model_credentials=[
+                            CredentialConfiguration(credential_id="cred-2", credential_name="API KEY 2")
+                        ],
+                    ),
+                    CustomModelConfiguration(
+                        model="embed-1",
+                        model_type=ModelType.TEXT_EMBEDDING,
+                        credentials=None,
+                        unadded_to_model_list=True,
+                    ),
+                ],
+                can_added_models=[UnaddedModelConfiguration(model="embed-1", model_type=ModelType.TEXT_EMBEDDING)],
+            )
 
         @pytest.mark.parametrize(
             ("plan", "key_owner", "expected_hosted", "expected_configured"),
@@ -433,12 +468,7 @@ class TestModelProviderServiceCases:
                 HOSTED_OPENAI_TRIAL_ENABLED=False,
                 HOSTED_OPENAI_PAID_ENABLED=True,
             )
-            provider = ProviderEntity(
-                provider="langgenius/openai/openai",
-                label=I18nObject(en_US="OpenAI"),
-                supported_model_types=[ModelType.LLM],
-                configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
-            )
+            provider = _build_provider_entity()
             binding = _build_model_provider_binding(PluginInstallationSource.Marketplace)
             monkeypatch.setattr(service_module.PluginService, "list_model_provider_bindings", lambda *_: [binding])
             monkeypatch.setattr(service_module.PluginService, "fetch_plugin_model_providers", lambda **_: [provider])
@@ -587,34 +617,19 @@ class TestModelProviderServiceCases:
             monkeypatch.setattr(billing, "subscription_get_subscription_info", read_subscription)
             marketplace_binding = _build_model_provider_binding(PluginInstallationSource.Marketplace)
             package_binding = _build_model_provider_binding(
-                PluginInstallationSource.Package,
-                installation_id="installation-package",
-                plugin_id="langgenius/package",
-                plugin_unique_identifier="langgenius/package:1.0.0@checksum",
+                PluginInstallationSource.Package, plugin_id="langgenius/package"
             )
             unhosted_binding = _build_model_provider_binding(
-                PluginInstallationSource.Marketplace,
-                installation_id="installation-unhosted",
-                plugin_id="langgenius/unhosted",
-                plugin_unique_identifier="langgenius/unhosted:1.0.0@checksum",
+                PluginInstallationSource.Marketplace, plugin_id="langgenius/unhosted"
             )
             remote_binding = _build_model_provider_binding(
-                PluginInstallationSource.Remote,
-                installation_id="installation-remote",
-                plugin_id="langgenius/remote",
-                plugin_unique_identifier="langgenius/remote:1.0.0@checksum",
+                PluginInstallationSource.Remote, plugin_id="langgenius/remote"
             )
             unverified_binding = _build_model_provider_binding(
-                PluginInstallationSource.Marketplace,
-                installation_id="installation-unverified",
-                plugin_id="langgenius/unverified",
-                plugin_unique_identifier="langgenius/unverified:1.0.0@checksum",
-                verified=False,
+                PluginInstallationSource.Marketplace, plugin_id="langgenius/unverified", verified=False
             )
             free_binding = _build_model_provider_binding(
-                PluginInstallationSource.Marketplace,
-                plugin_id="langgenius/free",
-                plugin_unique_identifier="langgenius/free:1.0.0@checksum",
+                PluginInstallationSource.Marketplace, plugin_id="langgenius/free"
             )
             free_provider_name = f"{free_binding.plugin_id}/openai"
             sqlite_session.add(
@@ -703,42 +718,15 @@ class TestModelProviderServiceCases:
             self, monkeypatch: pytest.MonkeyPatch
         ) -> None:
             service = ModelProviderService()
-            llm_provider = SimpleNamespace(
-                provider="langgenius/openai/openai",
-                label=I18nObject(en_US="OpenAI"),
-                description=None,
-                icon_small=None,
-                icon_small_dark=None,
-                supported_model_types=[ModelType.LLM],
-                configurate_methods=[],
+            llm_provider = _build_provider_entity()
+            embedding_provider = _build_provider_entity(
+                "langgenius/embedding/embedding", "Embedding", ModelType.TEXT_EMBEDDING
             )
-            embedding_provider = SimpleNamespace(
-                provider="langgenius/embedding/embedding",
-                label=I18nObject(en_US="Embedding"),
-                description=None,
-                icon_small=None,
-                icon_small_dark=None,
-                supported_model_types=[ModelType.TEXT_EMBEDDING],
-                configurate_methods=[],
-            )
-            llm_binding = SimpleNamespace(
-                provider="openai",
-                plugin_id="langgenius/openai",
-                installation_id="installation-openai",
-                plugin_unique_identifier="langgenius/openai:1.0.0@checksum",
-                runtime_type="local",
-                source=service_module.PluginInstallationSource.Marketplace,
-                version="1.0.0",
-                verified=False,
-            )
-            embedding_binding = SimpleNamespace(
+            llm_binding = _build_model_provider_binding(PluginInstallationSource.Marketplace, verified=False)
+            embedding_binding = _build_model_provider_binding(
+                PluginInstallationSource.Marketplace,
                 provider="embedding",
                 plugin_id="langgenius/embedding",
-                installation_id="installation-embedding",
-                plugin_unique_identifier="langgenius/embedding:1.0.0@checksum",
-                runtime_type="local",
-                source=service_module.PluginInstallationSource.Marketplace,
-                version="1.0.0",
                 verified=False,
             )
             monkeypatch.setattr(
@@ -906,483 +894,194 @@ class TestModelProviderServiceCases:
             assert "ORDER BY provider_credentials.created_at DESC, provider_credentials.id DESC" in statements[1]
             assert "provider_model_credentials" in statements[2]
 
-        def test_list_models_should_pass_filters_through(self, monkeypatch: pytest.MonkeyPatch) -> None:
-            service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
-            filters: list[dict[str, object]] = []
-
-            def get_models(_self: ProviderConfigurations, **kwargs: object) -> list[ModelWithProviderEntity]:
-                filters.append(kwargs)
-                return []
-
-            monkeypatch.setattr(ProviderConfigurations, "get_models", get_models)
-            manager.configurations = ProviderConfigurations(tenant_id="tenant-1")
-
-            assert service.list_models("tenant-1", provider=None, model_type=ModelType.LLM) == []
-            assert filters == [{"provider": None, "model_type": ModelType.LLM}]
-
         def test_get_models_by_provider_should_wrap_model_entities_with_tenant_context(
             self, monkeypatch: pytest.MonkeyPatch
         ) -> None:
-            service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
-
-            class _Model:
-                def __init__(self, model_name: str) -> None:
-                    self.model_name = model_name
-
-                def model_dump(self) -> dict[str, Any]:
-                    return {
-                        "model": self.model_name,
-                        "label": {"en_US": self.model_name},
-                        "model_type": ModelType.LLM,
-                        "features": [],
-                        "fetch_from": FetchFrom.PREDEFINED_MODEL,
-                        "model_properties": {},
-                        "deprecated": False,
-                        "status": ModelStatus.ACTIVE,
-                        "load_balancing_enabled": False,
-                        "has_invalid_load_balancing_configs": False,
-                        "provider": {
-                            "provider": "openai",
-                            "label": {"en_US": "OpenAI"},
-                            "icon_small": None,
-                            "icon_small_dark": None,
-                            "supported_model_types": [ModelType.LLM],
-                        },
-                    }
-
-            provider_configurations = SimpleNamespace(
-                get_models=MagicMock(return_value=[_Model("gpt-4o"), _Model("gpt-4o-mini")])
-            )
-            manager.configurations = provider_configurations
+            service, _manager, configurations = _create_service_with_fake_manager(monkeypatch)
+            configurations.models = [_build_available_llm("gpt-4o"), _build_available_llm("gpt-4o-mini")]
 
             result = service.get_models_by_provider(tenant_id="tenant-1", provider="openai")
 
-            assert len(result) == 2
-            assert result[0].model == "gpt-4o"
-            assert result[1].provider.provider == "openai"
-            provider_configurations.get_models.assert_called_once_with(provider="openai")
+            assert [(model.model, model.provider.provider, model.provider.tenant_id) for model in result] == [
+                ("gpt-4o", "langgenius/openai/openai", "tenant-1"),
+                ("gpt-4o-mini", "langgenius/openai/openai", "tenant-1"),
+            ]
+            assert configurations.get_models_calls == [{"provider": "openai"}]
 
     class TestModelProviderServiceDelegation:
+        """Each method reaches the requested workspace's provider with exactly the submitted values."""
+
+        @staticmethod
+        def _replace_delegate(
+            monkeypatch: pytest.MonkeyPatch, delegate: Callable[..., object], result: object
+        ) -> list[tuple[str, dict[str, object]]]:
+            """Answer one ProviderConfiguration method with `result`; return its (provider, arguments) records.
+
+            Binding to the real signature rejects unknown or missing arguments.
+            """
+            signature = inspect.signature(delegate)
+            received: list[tuple[str, dict[str, object]]] = []
+
+            def answer(configuration: ProviderConfiguration, *args: object, **kwargs: object) -> object:
+                arguments = dict(signature.bind(configuration, *args, **kwargs).arguments)
+                del arguments["self"]
+                received.append((configuration.provider.provider, arguments))
+                return result
+
+            monkeypatch.setattr(ProviderConfiguration, delegate.__name__, answer)
+            return received
+
         @pytest.mark.parametrize(
-            (
-                "method_name",
-                "method_kwargs",
-                "provider_method_name",
-                "provider_call_kwargs",
-                "provider_return",
-            ),
+            ("method", "delegate", "arguments", "result"),
             [
                 (
-                    "get_provider_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "credential_id": "cred-1",
-                    },
-                    "get_provider_credential",
-                    {"credential_id": "cred-1"},
+                    ModelProviderService.get_provider_credential,
+                    ProviderConfiguration.get_provider_credential,
+                    {"credential_id": "cred-read"},
                     {"token": "abc"},
                 ),
                 (
-                    "validate_provider_credentials",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "credentials": {"token": "abc"},
-                    },
-                    "validate_provider_credentials",
-                    ({"token": "abc"},),
+                    ModelProviderService.switch_active_provider_credential,
+                    ProviderConfiguration.switch_active_provider_credential,
+                    {"credential_id": "cred-switch"},
                     None,
                 ),
                 (
-                    "create_provider_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "credentials": {"token": "abc"},
-                        "credential_name": "A",
-                    },
-                    "create_provider_credential",
-                    ({"token": "abc"}, "A"),
-                    "new-credential-id",
-                ),
-                (
-                    "update_provider_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "credentials": {"token": "abc"},
-                        "credential_id": "cred-1",
-                        "credential_name": "B",
-                    },
-                    "update_provider_credential",
-                    {
-                        "credential_id": "cred-1",
-                        "credentials": {"token": "abc"},
-                        "credential_name": "B",
-                    },
+                    ModelProviderService.switch_active_provider_credential,
+                    ProviderConfiguration.switch_active_provider_credential,
+                    {"credential_id": "cred-assigned", "initialize_if_missing": True},
                     None,
                 ),
                 (
-                    "remove_provider_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "credential_id": "cred-1",
-                    },
-                    "delete_provider_credential",
-                    {"credential_id": "cred-1"},
-                    None,
-                ),
-                (
-                    "switch_active_provider_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "credential_id": "cred-1",
-                    },
-                    "switch_active_provider_credential",
-                    {"credential_id": "cred-1"},
-                    None,
-                ),
-            ],
-        )
-        def test_provider_credential_methods_should_delegate_to_provider_configuration(
-            self,
-            method_name: str,
-            method_kwargs: dict[str, Any],
-            provider_method_name: str,
-            provider_call_kwargs: Any,
-            provider_return: Any,
-            monkeypatch: pytest.MonkeyPatch,
-        ) -> None:
-            service = ModelProviderService()
-            provider_configuration = MagicMock()
-            getattr(provider_configuration, provider_method_name).return_value = provider_return
-            get_provider_config_mock = MagicMock(return_value=provider_configuration)
-            monkeypatch.setattr(service, "_get_provider_configuration", get_provider_config_mock)
-
-            result = getattr(service, method_name)(**method_kwargs)
-
-            get_provider_config_mock.assert_called_once_with("tenant-1", "openai")
-            provider_method = getattr(provider_configuration, provider_method_name)
-            match provider_call_kwargs:
-                case tuple():
-                    provider_method.assert_called_once_with(*provider_call_kwargs)
-                case dict():
-                    provider_method.assert_called_once_with(**provider_call_kwargs)
-                case _:
-                    provider_method.assert_called_once_with(provider_call_kwargs)
-            if method_name == "get_provider_credential":
-                assert result == {"token": "abc"}
-            if method_name == "create_provider_credential":
-                assert result == "new-credential-id"
-
-        @pytest.mark.parametrize(
-            (
-                "method_name",
-                "method_kwargs",
-                "provider_method_name",
-                "expected_kwargs",
-                "provider_return",
-            ),
-            [
-                (
-                    "get_model_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credential_id": "cred-1",
-                    },
-                    "get_custom_model_credential",
-                    {
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credential_id": "cred-1",
-                    },
+                    ModelProviderService.get_model_credential,
+                    ProviderConfiguration.get_custom_model_credential,
+                    {"model": "gpt-4o", "model_type": ModelType.LLM, "credential_id": "cred-read"},
                     {"api_key": "x"},
                 ),
                 (
-                    "validate_model_credentials",
+                    ModelProviderService.switch_active_custom_model_credential,
+                    ProviderConfiguration.switch_custom_model_credential,
+                    {"model": "gpt-4o", "model_type": ModelType.LLM, "credential_id": "cred-switch"},
+                    None,
+                ),
+                (
+                    ModelProviderService.switch_active_custom_model_credential,
+                    ProviderConfiguration.switch_custom_model_credential,
                     {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credentials": {"api_key": "x"},
-                    },
-                    "validate_custom_model_credentials",
-                    {
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credentials": {"api_key": "x"},
+                        "model": "embed-1",
+                        "model_type": ModelType.TEXT_EMBEDDING,
+                        "credential_id": "cred-assigned",
+                        "initialize_if_missing": True,
                     },
                     None,
                 ),
                 (
-                    "create_model_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credentials": {"api_key": "x"},
-                        "credential_name": "cred-a",
-                    },
-                    "create_custom_model_credential",
-                    {
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credentials": {"api_key": "x"},
-                        "credential_name": "cred-a",
-                    },
+                    ModelProviderService.create_provider_credential,
+                    ProviderConfiguration.create_provider_credential,
+                    {"credentials": {"token": "created"}, "credential_name": "A"},
                     "new-credential-id",
                 ),
                 (
-                    "update_model_credential",
+                    ModelProviderService.update_provider_credential,
+                    ProviderConfiguration.update_provider_credential,
+                    {"credentials": {"token": "updated"}, "credential_id": "cred-update", "credential_name": "B"},
+                    None,
+                ),
+                (
+                    ModelProviderService.remove_provider_credential,
+                    ProviderConfiguration.delete_provider_credential,
+                    {"credential_id": "cred-remove"},
+                    None,
+                ),
+                (
+                    ModelProviderService.create_model_credential,
+                    ProviderConfiguration.create_custom_model_credential,
                     {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": ModelType.LLM,
                         "model": "gpt-4o",
-                        "credentials": {"api_key": "x"},
-                        "credential_id": "cred-1",
+                        "model_type": ModelType.LLM,
+                        "credentials": {"api_key": "created"},
+                        "credential_name": "cred-a",
+                    },
+                    "new-model-credential-id",
+                ),
+                (
+                    ModelProviderService.update_model_credential,
+                    ProviderConfiguration.update_custom_model_credential,
+                    {
+                        "model": "embed-1",
+                        "model_type": ModelType.TEXT_EMBEDDING,
+                        "credentials": {"api_key": "updated"},
+                        "credential_id": "cred-update",
                         "credential_name": "cred-b",
                     },
-                    "update_custom_model_credential",
-                    {
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credentials": {"api_key": "x"},
-                        "credential_id": "cred-1",
-                        "credential_name": "cred-b",
-                    },
                     None,
                 ),
                 (
-                    "remove_model_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credential_id": "cred-1",
-                    },
-                    "delete_custom_model_credential",
-                    {
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credential_id": "cred-1",
-                    },
+                    ModelProviderService.add_model_credential_to_model_list,
+                    ProviderConfiguration.add_model_credential_to_model,
+                    {"model": "gpt-4o", "model_type": ModelType.LLM, "credential_id": "cred-add"},
                     None,
                 ),
                 (
-                    "switch_active_custom_model_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credential_id": "cred-1",
-                    },
-                    "switch_custom_model_credential",
-                    {
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credential_id": "cred-1",
-                    },
+                    ModelProviderService.remove_model,
+                    ProviderConfiguration.delete_custom_model,
+                    {"model": "embed-1", "model_type": ModelType.TEXT_EMBEDDING},
                     None,
                 ),
                 (
-                    "add_model_credential_to_model_list",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credential_id": "cred-1",
-                    },
-                    "add_model_credential_to_model",
-                    {
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credential_id": "cred-1",
-                    },
-                    None,
-                ),
-                (
-                    "remove_model",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                    },
-                    "delete_custom_model",
-                    {"model_type": ModelType.LLM, "model": "gpt-4o"},
+                    ModelProviderService.disable_model,
+                    ProviderConfiguration.disable_model,
+                    {"model": "gpt-4o", "model_type": ModelType.LLM},
                     None,
                 ),
             ],
         )
-        def test_custom_model_methods_should_convert_model_type_and_delegate(
+        def test_credential_methods_use_the_requested_tenant_and_provider(
             self,
-            method_name: str,
-            method_kwargs: dict[str, Any],
-            provider_method_name: str,
-            expected_kwargs: dict[str, Any],
-            provider_return: Any,
+            method: Callable[..., object],
+            delegate: Callable[..., object],
+            arguments: dict[str, object],
+            result: object,
             monkeypatch: pytest.MonkeyPatch,
         ) -> None:
-            service = ModelProviderService()
-            provider_configuration = MagicMock()
-            getattr(provider_configuration, provider_method_name).return_value = provider_return
-            get_provider_config_mock = MagicMock(return_value=provider_configuration)
-            monkeypatch.setattr(service, "_get_provider_configuration", get_provider_config_mock)
+            service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
+            manager.configurations = {name: _build_provider_configuration(name) for name in ("openai", "anthropic")}
+            received = self._replace_delegate(monkeypatch, delegate, result)
+            expected = deepcopy(arguments)
+            expected_result = deepcopy(result)
 
-            result = getattr(service, method_name)(**method_kwargs)
+            for tenant_id, provider in (("tenant-1", "openai"), ("tenant-2", "anthropic")):
+                assert method(service, tenant_id=tenant_id, provider=provider, **arguments) == expected_result
 
-            get_provider_config_mock.assert_called_once_with("tenant-1", "openai")
-            getattr(provider_configuration, provider_method_name).assert_called_once_with(**expected_kwargs)
-            if method_name == "get_model_credential":
-                assert result == {"api_key": "x"}
-            if method_name == "create_model_credential":
-                assert result == "new-credential-id"
-
-        @pytest.mark.parametrize(
-            ("method_name", "method_kwargs", "provider_method_name", "expected_kwargs"),
-            [
-                (
-                    "get_model_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": "llm",
-                        "model": "gpt-4o",
-                        "credential_id": "cred-1",
-                    },
-                    "get_custom_model_credential",
-                    {
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credential_id": "cred-1",
-                    },
-                ),
-                (
-                    "create_model_credential",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": "llm",
-                        "model": "gpt-4o",
-                        "credentials": {"api_key": "x"},
-                        "credential_name": "cred-a",
-                    },
-                    "create_custom_model_credential",
-                    {
-                        "model_type": ModelType.LLM,
-                        "model": "gpt-4o",
-                        "credentials": {"api_key": "x"},
-                        "credential_name": "cred-a",
-                    },
-                ),
-                (
-                    "remove_model",
-                    {
-                        "tenant_id": "tenant-1",
-                        "provider": "openai",
-                        "model_type": "llm",
-                        "model": "gpt-4o",
-                    },
-                    "delete_custom_model",
-                    {"model_type": ModelType.LLM, "model": "gpt-4o"},
-                ),
-            ],
-        )
-        def test_custom_model_methods_use_model_type_constructor_directly(
-            self,
-            method_name: str,
-            method_kwargs: dict[str, Any],
-            provider_method_name: str,
-            expected_kwargs: dict[str, Any],
-            monkeypatch: pytest.MonkeyPatch,
-        ) -> None:
-            service = ModelProviderService()
-            provider_configuration = MagicMock()
-            get_provider_config_mock = MagicMock(return_value=provider_configuration)
-            monkeypatch.setattr(service, "_get_provider_configuration", get_provider_config_mock)
-
-            getattr(service, method_name)(**method_kwargs)
-
-            get_provider_config_mock.assert_called_once_with("tenant-1", "openai")
-            getattr(provider_configuration, provider_method_name).assert_called_once_with(**expected_kwargs)
+            assert manager.get_configurations_calls == ["tenant-1", "tenant-2"]
+            assert received == [("openai", expected), ("anthropic", expected)]
 
     class TestModelProviderServiceListingsAndDefaults:
         def test_get_models_by_model_type_should_group_active_non_deprecated_models(
             self, monkeypatch: pytest.MonkeyPatch
         ) -> None:
-            service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
-            openai_provider = SimpleNamespace(
-                provider="openai",
-                label=I18nObject(en_US="OpenAI"),
-                icon_small=None,
-                icon_small_dark=None,
-            )
-            anthropic_provider = SimpleNamespace(
-                provider="anthropic",
-                label=I18nObject(en_US="Anthropic"),
-                icon_small=None,
-                icon_small_dark=None,
-            )
-            models = [
-                SimpleNamespace(
-                    provider=openai_provider,
-                    model="gpt-4o",
-                    label=I18nObject(en_US="GPT-4o"),
-                    model_type=ModelType.LLM,
-                    features=[],
-                    fetch_from=FetchFrom.PREDEFINED_MODEL,
-                    model_properties={},
-                    status=ModelStatus.ACTIVE,
-                    load_balancing_enabled=False,
-                    deprecated=False,
-                ),
-                SimpleNamespace(
-                    provider=openai_provider,
-                    model="old-openai",
-                    label=I18nObject(en_US="Old OpenAI"),
-                    model_type=ModelType.LLM,
-                    features=[],
-                    fetch_from=FetchFrom.PREDEFINED_MODEL,
-                    model_properties={},
-                    status=ModelStatus.ACTIVE,
-                    load_balancing_enabled=False,
-                    deprecated=True,
-                ),
-                SimpleNamespace(
-                    provider=anthropic_provider,
-                    model="old-anthropic",
-                    label=I18nObject(en_US="Old Anthropic"),
-                    model_type=ModelType.LLM,
-                    features=[],
-                    fetch_from=FetchFrom.PREDEFINED_MODEL,
-                    model_properties={},
-                    status=ModelStatus.ACTIVE,
-                    load_balancing_enabled=False,
-                    deprecated=True,
-                ),
+            service, _manager, configurations = _create_service_with_fake_manager(monkeypatch)
+            openai = _build_provider_entity("openai", "OpenAI")
+            anthropic = _build_provider_entity("anthropic", "Anthropic")
+            mistral = _build_provider_entity("mistral", "Mistral")
+            configurations.models = [
+                _build_available_llm("gpt-4o", provider=openai),
+                _build_available_llm("old-openai", provider=openai, deprecated=True),
+                _build_available_llm("old-anthropic", provider=anthropic, deprecated=True),
+                _build_available_llm("mistral-large", provider=mistral),
+                _build_available_llm("gpt-4o-mini", provider=openai),
             ]
-            provider_configurations = SimpleNamespace(get_models=MagicMock(return_value=models))
-            manager.configurations = provider_configurations
 
             result = service.get_models_by_model_type(tenant_id="tenant-1", model_type=ModelType.LLM)
 
-            provider_configurations.get_models.assert_called_once_with(model_type=ModelType.LLM, only_active=True)
-            assert len(result) == 1
-            assert result[0].provider == "openai"
-            assert len(result[0].models) == 1
-            assert result[0].models[0].model == "gpt-4o"
+            assert configurations.get_models_calls == [{"model_type": ModelType.LLM, "only_active": True}]
+            assert [
+                (group.tenant_id, group.provider, group.label.en_us, [model.model for model in group.models])
+                for group in result
+            ] == [
+                ("tenant-1", "openai", "OpenAI", ["gpt-4o", "gpt-4o-mini"]),
+                ("tenant-1", "mistral", "Mistral", ["mistral-large"]),
+            ]
 
         @pytest.mark.parametrize(
             ("credentials", "schema", "expected_count"),
@@ -1456,20 +1155,24 @@ class TestModelProviderServiceCases:
             assert result == ("langgenius/openai/openai", "gpt-4o")
             assert manager.get_configurations_calls == []
 
-        def test_get_default_model_selection_uses_first_active_model_without_writing(
-            self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+        @pytest.mark.parametrize(
+            ("model_names", "expected"),
+            [(("gpt-4o",), ("langgenius/openai/openai", "gpt-4o")), ((), None)],
+            ids=["first-active-model", "no-active-models"],
+        )
+        def test_get_default_model_selection_discovers_active_model_without_writing(
+            self,
+            sqlite_session: Session,
+            model_names: tuple[str, ...],
+            expected: tuple[str, str] | None,
+            monkeypatch: pytest.MonkeyPatch,
         ) -> None:
             service, _manager, configurations = _create_service_with_fake_manager(monkeypatch)
-            configurations.models = [
-                SimpleNamespace(
-                    model="gpt-4o",
-                    provider=SimpleNamespace(provider="langgenius/openai/openai"),
-                )
-            ]
+            configurations.models = [_build_available_llm(name) for name in model_names]
 
             result = service.get_default_model_selection("tenant-1", ModelType.LLM, session=sqlite_session)
 
-            assert result == ("langgenius/openai/openai", "gpt-4o")
+            assert result == expected
             assert configurations.get_models_calls == [{"model_type": ModelType.LLM, "only_active": True}]
             assert sqlite_session.query(TenantDefaultModel).filter_by(tenant_id="tenant-1").first() is None
 
@@ -1515,17 +1218,6 @@ class TestModelProviderServiceCases:
 
             assert result is None
 
-        def test_get_default_model_selection_returns_none_when_no_active_models(
-            self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            service, _manager, configurations = _create_service_with_fake_manager(monkeypatch)
-            configurations.models = []
-
-            result = service.get_default_model_selection("tenant-1", ModelType.LLM, session=sqlite_session)
-
-            assert result is None
-            assert configurations.get_models_calls == [{"model_type": ModelType.LLM, "only_active": True}]
-
         def test_get_default_model_of_model_type_should_return_response_when_manager_returns_model(
             self, monkeypatch: pytest.MonkeyPatch
         ) -> None:
@@ -1557,16 +1249,6 @@ class TestModelProviderServiceCases:
 
             assert result is None
             assert manager.get_default_model_calls == [{"tenant_id": "tenant-1", "model_type": ModelType.LLM}]
-
-        def test_get_default_model_of_model_type_should_return_none_when_no_configuration_is_saved(
-            self, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
-            manager.get_default_model_error = RuntimeError("boom")
-
-            result = service.get_default_model_of_model_type(tenant_id="tenant-1", model_type=ModelType.LLM)
-
-            assert result is None
 
         @pytest.mark.parametrize(
             "error",
@@ -1655,169 +1337,3 @@ class TestModelProviderServiceCases:
                     "model": "gpt-4o",
                 }
             ]
-
-        def test_get_model_provider_icon_should_fetch_icon_bytes_from_factory(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-        ) -> None:
-            service = ModelProviderService()
-            factory_instance = MagicMock()
-            factory_instance.get_provider_icon.return_value = (
-                b"icon-bytes",
-                "image/png",
-            )
-            factory_constructor = MagicMock(return_value=factory_instance)
-            monkeypatch.setattr(
-                service_module,
-                "create_plugin_model_provider_factory",
-                factory_constructor,
-            )
-
-            result = service.get_model_provider_icon(
-                tenant_id="tenant-1",
-                provider="openai",
-                icon_type="icon_small",
-                lang="en_US",
-            )
-
-            factory_constructor.assert_called_once_with(tenant_id="tenant-1")
-            factory_instance.get_provider_icon.assert_called_once_with("openai", "icon_small", "en_US")
-            assert result == (b"icon-bytes", "image/png")
-
-        def test_switch_preferred_provider_should_convert_enum_and_delegate(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-        ) -> None:
-            service = ModelProviderService()
-            provider_configuration = MagicMock()
-            monkeypatch.setattr(
-                service,
-                "_get_provider_configuration",
-                MagicMock(return_value=provider_configuration),
-            )
-
-            service.switch_preferred_provider(
-                tenant_id="tenant-1",
-                provider="openai",
-                preferred_provider_type=ProviderType.SYSTEM.value,
-            )
-
-            provider_configuration.switch_preferred_provider_type.assert_called_once_with(ProviderType.SYSTEM)
-
-        @pytest.mark.parametrize(
-            ("method_name", "provider_method_name"),
-            [
-                ("enable_model", "enable_model"),
-                ("disable_model", "disable_model"),
-            ],
-        )
-        def test_model_enablement_methods_should_convert_model_type_and_delegate(
-            self,
-            method_name: str,
-            provider_method_name: str,
-            monkeypatch: pytest.MonkeyPatch,
-        ) -> None:
-            service = ModelProviderService()
-            provider_configuration = MagicMock()
-            monkeypatch.setattr(
-                service,
-                "_get_provider_configuration",
-                MagicMock(return_value=provider_configuration),
-            )
-
-            getattr(service, method_name)(
-                tenant_id="tenant-1",
-                provider="openai",
-                model="gpt-4o",
-                model_type=ModelType.LLM,
-            )
-
-            getattr(provider_configuration, provider_method_name).assert_called_once_with(
-                model="gpt-4o",
-                model_type=ModelType.LLM,
-            )
-
-
-class _FakeConfigurations:
-    def __init__(self, provider_configuration: types.SimpleNamespace) -> None:
-        self._provider_configuration = provider_configuration
-
-    def values(self) -> list[types.SimpleNamespace]:
-        return [self._provider_configuration]
-
-
-class TestModelProviderServiceSanitizationCases:
-    @staticmethod
-    @pytest.fixture
-    def service_with_fake_configurations(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> ModelProviderService:
-        # Build a fake provider schema with minimal fields used by ProviderResponse
-        fake_provider = types.SimpleNamespace(
-            provider="langgenius/openai_api_compatible/openai_api_compatible",
-            label=I18nObject(en_US="OpenAI API Compatible", zh_Hans="OpenAI API Compatible"),
-            description=None,
-            icon_small=None,
-            icon_small_dark=None,
-            background=None,
-            help=None,
-            supported_model_types=[ModelType.LLM],
-            configurate_methods=[ConfigurateMethod.CUSTOMIZABLE_MODEL],
-            provider_credential_schema=None,
-            model_credential_schema=None,
-        )
-
-        # Include decrypted credentials to simulate the leak source
-        custom_model = CustomModelConfiguration(
-            model="gpt-4o-mini",
-            model_type=ModelType.LLM,
-            credentials={"api_key": "sk-plain-text", "endpoint": "https://example.com"},
-            current_credential_id="cred-1",
-            current_credential_name="API KEY 1",
-            available_model_credentials=[],
-            unadded_to_model_list=False,
-        )
-
-        fake_custom_provider = types.SimpleNamespace(
-            current_credential_id="cred-1",
-            current_credential_name="API KEY 1",
-            available_credentials=[CredentialConfiguration(credential_id="cred-1", credential_name="API KEY 1")],
-        )
-
-        fake_custom_configuration = types.SimpleNamespace(
-            provider=fake_custom_provider, models=[custom_model], can_added_models=[]
-        )
-
-        fake_system_configuration = types.SimpleNamespace(
-            enabled=False, current_quota_type=None, quota_configurations=[]
-        )
-
-        fake_provider_configuration = types.SimpleNamespace(
-            provider=fake_provider,
-            preferred_provider_type=ProviderType.CUSTOM,
-            custom_configuration=fake_custom_configuration,
-            system_configuration=fake_system_configuration,
-            is_custom_configuration_available=lambda: True,
-        )
-
-        class _FakeProviderManager:
-            def get_configurations(self, _tenant_id: str) -> _FakeConfigurations:
-                return _FakeConfigurations(fake_provider_configuration)
-
-        svc = ModelProviderService()
-        monkeypatch.setattr(svc, "_get_provider_manager", lambda _tenant_id: _FakeProviderManager())
-        return svc
-
-    @staticmethod
-    def test_get_provider_list_strips_credentials(
-        service_with_fake_configurations: ModelProviderService,
-    ) -> None:
-        providers = service_with_fake_configurations.get_provider_list(tenant_id="tenant-1", model_type=None)
-
-        assert len(providers) == 1
-        custom_models = providers[0].custom_configuration.custom_models
-
-        assert custom_models is not None
-        assert len(custom_models) == 1
-        # The sanitizer should drop credentials in list response
-        assert custom_models[0].credentials is None

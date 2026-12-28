@@ -3,16 +3,14 @@ import { runInNewContext } from 'node:vm'
 import { render } from '@testing-library/react'
 import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '../index'
 
-vi.mock('@/next/script', () => ({
-  default: ({
+vi.mock('@/app/components/base/script', () => ({
+  Script: ({
     id,
-    strategy,
     src,
     nonce,
     children,
   }: {
     id?: string
-    strategy?: string
     src?: string
     nonce?: string
     children?: ReactNode
@@ -23,7 +21,6 @@ vi.mock('@/next/script', () => ({
       data-inline={typeof children === 'string' ? children : ''}
       data-nonce={nonce ?? ''}
       data-src={src ?? ''}
-      data-strategy={strategy ?? ''}
     />
   ),
 }))
@@ -45,7 +42,6 @@ describe('Google Analytics scripts', () => {
     expect(scripts).toHaveLength(3)
 
     expect(scripts[0]).toHaveAttribute('data-id', 'google-consent-defaults')
-    expect(scripts[0]).toHaveAttribute('data-strategy', 'beforeInteractive')
     const scope = { dataLayer: [] as ArrayLike<unknown>[] }
     runInNewContext(scripts[0]!.getAttribute('data-inline')!, { window: scope })
     expect(Array.from(scope.dataLayer[0]!)).toEqual([
@@ -60,9 +56,7 @@ describe('Google Analytics scripts', () => {
     ])
 
     expect(scripts[1]).toHaveAttribute('data-id', 'google-analytics')
-    expect(scripts[1]).toHaveAttribute('data-strategy', 'afterInteractive')
     expect(scripts[2]).toHaveAttribute('data-id', 'google-analytics-init')
-    expect(scripts[2]).toHaveAttribute('data-strategy', 'afterInteractive')
     runInNewContext(scripts[2]!.getAttribute('data-inline')!, { window: scope })
     const analyticsId = new URL(scripts[1]!.getAttribute('data-src')!).searchParams.get('id')
     expect(analyticsId).toBeTruthy()

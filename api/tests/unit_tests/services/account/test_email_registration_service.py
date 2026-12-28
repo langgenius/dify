@@ -94,6 +94,28 @@ def boundaries(service: AccountEmailRegistrationService, mocker: MockerFixture) 
     }
 
 
+def _verified_token(email: str = "new@example.com") -> dict[str, AccountEmailRegistrationPhase | str | None]:
+    return asdict(
+        AccountEmailRegistrationToken(email=email, code="123456", phase=AccountEmailRegistrationPhase.REGISTER)
+    )
+
+
+def _register(
+    service: AccountEmailRegistrationService,
+    *,
+    token: str = "verified-token",
+    password_confirm: str = "ValidPass123!",
+) -> None:
+    service.register(
+        remote_ip="127.0.0.1",
+        token=token,
+        new_password="ValidPass123!",
+        password_confirm=password_confirm,
+        language=None,
+        timezone=None,
+    )
+
+
 def test_send_code_uses_case_fallback_account_and_existing_account_notification(
     service: AccountEmailRegistrationService,
     boundaries: dict[str, MagicMock],
@@ -215,13 +237,7 @@ def test_register_creates_account_and_logs_it_in(
     sqlite_session_factory: sessionmaker[Session],
     mocker: MockerFixture,
 ) -> None:
-    boundaries["read_token"].return_value = asdict(
-        AccountEmailRegistrationToken(
-            email="New@Example.com",
-            code="123456",
-            phase=AccountEmailRegistrationPhase.REGISTER,
-        )
-    )
+    boundaries["read_token"].return_value = _verified_token(email="New@Example.com")
     expected_tokens = AccountSessionTokens(access_token="access", refresh_token="refresh", csrf_token="csrf")
 
     def provision_account(
@@ -305,13 +321,7 @@ def test_register_uses_committed_account_when_workspace_notification_fails(
         lambda _guard: nullcontext(lambda: None),
     )
     monkeypatch.setattr("services.workspace.gateways.generate_key_pair", lambda _workspace_id: "public-key")
-    boundaries["read_token"].return_value = asdict(
-        AccountEmailRegistrationToken(
-            email="new@example.com",
-            code="123456",
-            phase=AccountEmailRegistrationPhase.REGISTER,
-        )
-    )
+    boundaries["read_token"].return_value = _verified_token()
     observed_workspace_ids: list[str] = []
 
     def fail_after_commit(
@@ -360,14 +370,7 @@ def test_register_rejects_password_mismatch_before_reading_token(
     boundaries: dict[str, MagicMock],
 ) -> None:
     with pytest.raises(EmailRegistrationPasswordMismatchError):
-        service.register(
-            remote_ip="127.0.0.1",
-            token="verified-token",
-            new_password="ValidPass123!",
-            password_confirm="DifferentPass123!",
-            language=None,
-            timezone=None,
-        )
+        _register(service, password_confirm="DifferentPass123!")
 
     boundaries["read_token"].assert_not_called()
 
@@ -384,14 +387,7 @@ def test_register_requires_verified_registration_phase(
     )
 
     with pytest.raises(InvalidEmailRegistrationTokenError):
-        service.register(
-            remote_ip="127.0.0.1",
-            token="pending-token",
-            new_password="ValidPass123!",
-            password_confirm="ValidPass123!",
-            language=None,
-            timezone=None,
-        )
+        _register(service, token="pending-token")
 
     boundaries["revoke"].assert_not_called()
     boundaries["release"].assert_called_once_with("pending-token", "claim-1")
@@ -402,25 +398,12 @@ def test_register_consumes_token_before_rejecting_existing_account(
     boundaries: dict[str, MagicMock],
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    boundaries["read_token"].return_value = asdict(
-        AccountEmailRegistrationToken(
-            email="existing@example.com",
-            code="123456",
-            phase=AccountEmailRegistrationPhase.REGISTER,
-        )
-    )
+    boundaries["read_token"].return_value = _verified_token(email="existing@example.com")
     with sqlite_session_factory.begin() as session:
         session.add(make_account(email="existing@example.com", name="Stored Account"))
 
     with pytest.raises(AccountEmailAlreadyInUseError):
-        service.register(
-            remote_ip="127.0.0.1",
-            token="verified-token",
-            new_password="ValidPass123!",
-            password_confirm="ValidPass123!",
-            language=None,
-            timezone=None,
-        )
+        _register(service)
 
     boundaries["consume"].assert_called_once_with("verified-token", "claim-1")
     boundaries["create"].assert_not_called()
@@ -430,105 +413,48 @@ def test_register_releases_claim_when_pre_persistence_lookup_fails(
     service: AccountEmailRegistrationService,
     boundaries: dict[str, MagicMock],
 ) -> None:
-    boundaries["read_token"].return_value = asdict(
-        AccountEmailRegistrationToken(
-            email="new@example.com",
-            code="123456",
-            phase=AccountEmailRegistrationPhase.REGISTER,
-        )
-    )
+    boundaries["read_token"].return_value = _verified_token()
     boundaries["find_by_email"].side_effect = RuntimeError("lookup failed")
 
     with pytest.raises(RuntimeError, match="lookup failed"):
-        service.register(
-            remote_ip="127.0.0.1",
-            token="verified-token",
-            new_password="ValidPass123!",
-            password_confirm="ValidPass123!",
-            language=None,
-            timezone=None,
-        )
+        _register(service)
 
     boundaries["release"].assert_called_once_with("verified-token", "claim-1")
     boundaries["create"].assert_not_called()
-
-
-def test_register_releases_claim_when_workspace_policy_rejects_before_persistence(
-    service: AccountEmailRegistrationService,
-    boundaries: dict[str, MagicMock],
-) -> None:
-    boundaries["read_token"].return_value = asdict(
-        AccountEmailRegistrationToken(
-            email="new@example.com",
-            code="123456",
-            phase=AccountEmailRegistrationPhase.REGISTER,
-        )
-    )
-    boundaries["create"].side_effect = EmailRegistrationWorkspaceLimitError()
-
-    with pytest.raises(EmailRegistrationWorkspaceLimitError):
-        service.register(
-            remote_ip="127.0.0.1",
-            token="verified-token",
-            new_password="ValidPass123!",
-            password_confirm="ValidPass123!",
-            language=None,
-            timezone=None,
-        )
-
-    boundaries["release"].assert_called_once_with("verified-token", "claim-1")
-    boundaries["consume"].assert_not_called()
 
 
 def test_register_keeps_claim_when_create_commit_outcome_is_unknown(
     service: AccountEmailRegistrationService,
     boundaries: dict[str, MagicMock],
 ) -> None:
-    boundaries["read_token"].return_value = asdict(
-        AccountEmailRegistrationToken(
-            email="new@example.com",
-            code="123456",
-            phase=AccountEmailRegistrationPhase.REGISTER,
-        )
-    )
+    boundaries["read_token"].return_value = _verified_token()
     boundaries["create"].side_effect = PersistenceCommitOutcomeUnknownError("commit outcome unknown")
 
     with pytest.raises(PersistenceCommitOutcomeUnknownError, match="commit outcome unknown"):
-        service.register(
-            remote_ip="127.0.0.1",
-            token="verified-token",
-            new_password="ValidPass123!",
-            password_confirm="ValidPass123!",
-            language=None,
-            timezone=None,
-        )
+        _register(service)
 
     boundaries["release"].assert_not_called()
     boundaries["consume"].assert_not_called()
 
 
-def test_register_releases_claim_when_create_rolls_back(
+@pytest.mark.parametrize(
+    "error",
+    [EmailRegistrationWorkspaceLimitError(), RuntimeError("transaction rolled back")],
+    ids=["policy-rejection", "rollback"],
+)
+def test_register_releases_claim_when_create_persists_nothing(
     service: AccountEmailRegistrationService,
     boundaries: dict[str, MagicMock],
+    error: Exception,
 ) -> None:
-    boundaries["read_token"].return_value = asdict(
-        AccountEmailRegistrationToken(
-            email="new@example.com",
-            code="123456",
-            phase=AccountEmailRegistrationPhase.REGISTER,
-        )
-    )
-    boundaries["create"].side_effect = RuntimeError("transaction rolled back")
+    boundaries["read_token"].return_value = _verified_token()
+    boundaries["create"].side_effect = error
+    original_args = error.args
 
-    with pytest.raises(RuntimeError, match="transaction rolled back"):
-        service.register(
-            remote_ip="127.0.0.1",
-            token="verified-token",
-            new_password="ValidPass123!",
-            password_confirm="ValidPass123!",
-            language=None,
-            timezone=None,
-        )
+    with pytest.raises(type(error)) as raised:
+        _register(service)
 
+    assert raised.value is error
+    assert raised.value.args == original_args
     boundaries["release"].assert_called_once_with("verified-token", "claim-1")
     boundaries["consume"].assert_not_called()
