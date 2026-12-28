@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import { throttle } from 'es-toolkit/function'
-import { useEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 export const ScrollPosition = {
   belowTheWrap: 'belowTheWrap',
@@ -16,32 +16,34 @@ type Params = {
 }
 const useStickyScroll = ({ wrapElemRef, nextToStickyELemRef }: Params) => {
   const [scrollPosition, setScrollPosition] = useState<ScrollPosition>(ScrollPosition.belowTheWrap)
-  const throttledScroll = useMemo(
-    () =>
-      throttle(() => {
-        const wrapDom = wrapElemRef.current
-        const stickyDOM = nextToStickyELemRef.current
-        if (!wrapDom || !stickyDOM) return
-        const { height: wrapHeight, top: wrapTop } = wrapDom.getBoundingClientRect()
-        const { top: nextToStickyTop } = stickyDOM.getBoundingClientRect()
-        let scrollPositionNew: ScrollPosition
+  const throttledScrollRef = useRef<(() => void) | null>(null)
 
-        if (nextToStickyTop - wrapTop >= wrapHeight) scrollPositionNew = ScrollPosition.belowTheWrap
-        else if (nextToStickyTop <= wrapTop) scrollPositionNew = ScrollPosition.aboveTheWrap
-        else scrollPositionNew = ScrollPosition.showing
+  useLayoutEffect(() => {
+    const throttledScroll = throttle(() => {
+      const wrapDom = wrapElemRef.current
+      const stickyDOM = nextToStickyELemRef.current
+      if (!wrapDom || !stickyDOM) return
+      const { height: wrapHeight, top: wrapTop } = wrapDom.getBoundingClientRect()
+      const { top: nextToStickyTop } = stickyDOM.getBoundingClientRect()
+      let scrollPositionNew: ScrollPosition
 
-        setScrollPosition(scrollPositionNew)
-      }, 100),
-    [wrapElemRef, nextToStickyELemRef],
-  )
+      if (nextToStickyTop - wrapTop >= wrapHeight) scrollPositionNew = ScrollPosition.belowTheWrap
+      else if (nextToStickyTop <= wrapTop) scrollPositionNew = ScrollPosition.aboveTheWrap
+      else scrollPositionNew = ScrollPosition.showing
 
-  useEffect(() => {
+      setScrollPosition(scrollPositionNew)
+    }, 100)
+    throttledScrollRef.current = throttledScroll
+
     return () => {
       throttledScroll.cancel()
+      throttledScrollRef.current = null
     }
-  }, [throttledScroll])
+  }, [wrapElemRef, nextToStickyELemRef])
 
-  const handleScroll: () => void = throttledScroll
+  const handleScroll = () => {
+    throttledScrollRef.current?.()
+  }
 
   return {
     handleScroll,

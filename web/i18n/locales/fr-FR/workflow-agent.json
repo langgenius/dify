@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Contactez la personne responsable de la maintenance de l’agent.",
+  "nodes.agent.checklist.incomplete": "La vérification des références aux agents n’a pas pu aboutir. Réessayez avant de publier.",
   "nodes.agent.clickToViewParameterSchema": "Cliquez pour voir le schéma des paramètres",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> contient {{original}} caractères et dépasse la limite de {{limit}} caractères par variable. L’agent a reçu uniquement les {{sent}} premiers caractères.",
   "nodes.agent.installPlugin.cancel": "Annuler",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "Une configuration ponctuelle qui n’existe que dans ce nœud",
   "nodes.agent.roster.inlineSetup.name": "Configuration inline",
   "nodes.agent.roster.inlineSetup.type": "Uniquement dans ce nœud",
+  "nodes.agent.roster.loadFailed": "Impossible de charger les détails de l’agent",
   "nodes.agent.roster.makeCopy": "Faire une copie",
   "nodes.agent.roster.openPanel": "Ouvrir les détails de {{name}}",
   "nodes.agent.roster.panelLabel": "Détails de {{name}}",
+  "nodes.agent.roster.unavailable": "Agent indisponible",
   "nodes.agent.sessionContinuity.description": "Lorsque cette option est activée, l’agent conserve son historique dans ce chat. Lorsqu’elle est désactivée, il démarre une nouvelle session pour chaque message de l’utilisateur.",
   "nodes.agent.sessionContinuity.title": "Poursuivre la session de l’agent",
   "nodes.agent.strategy.configureTip": "Veuillez configurer la stratégie agentique.",

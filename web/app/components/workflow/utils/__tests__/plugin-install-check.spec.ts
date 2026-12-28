@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TriggerWithProvider } from '../../block-selector/types'
 import type { CommonNodeType, ToolWithProvider } from '../../types'
 import { createDatasourceProvider } from '@/app/components/rag-pipeline/__tests__/datasource-fixtures'

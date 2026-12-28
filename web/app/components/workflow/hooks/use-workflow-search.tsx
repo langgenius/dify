@@ -1,5 +1,3 @@
-'use client'
-
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { CommonNodeType } from '../types'
 import type { ToolIconSources } from '../utils/tool-icon-sources'

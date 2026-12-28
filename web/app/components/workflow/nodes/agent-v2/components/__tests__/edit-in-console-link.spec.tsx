@@ -1,5 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { EditInConsoleLink } from '../edit-in-console-link'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 describe('EditInConsoleLink', () => {
   it('renders a link to the agent console without a workspace preview gate', () => {

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { vi } from 'vite-plus/test'
 import { consoleClient } from '@/service/console'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { EditWorkspaceContent } from '../index'
 
 const toastMocks = vi.hoisted(() => ({

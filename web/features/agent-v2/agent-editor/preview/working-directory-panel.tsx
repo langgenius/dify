@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   SandboxFileEntryResponse,
   SandboxReadResponse,
@@ -223,7 +221,7 @@ export function AgentWorkingDirectoryDialogContent({
   source?: AgentWorkingDirectorySource
 }) {
   return (
-    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+    <DialogContent className="h-180 w-240 overflow-hidden">
       {source && <AgentWorkingDirectoryContent source={source} />}
     </DialogContent>
   )
@@ -590,7 +588,7 @@ function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirector
             </Tabs>
           </div>
         ),
-        fileListPanelClassName: 'w-[360px]',
+        fileListPanelClassName: 'w-90',
         fileListTreeClassName: 'px-0',
         fileListTreeListClassName: 'px-1',
         fileListTitle: t(($) => $['agentDetail.configure.workingDirectory.title']),

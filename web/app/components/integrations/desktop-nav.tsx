@@ -1,18 +1,13 @@
-'use client'
-
 import type { IntegrationSection } from './routes'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRouter } from '@/next/navigation'
+import { useNavigate } from 'react-router'
 import { useIntegrationNav } from './hooks/use-integration-nav'
 import { buildIntegrationPath, toolCategoryBySection } from './routes'
 import { IntegrationSidebarNavItem } from './sidebar-nav-item'
-import {
-  integrationSidebarInactiveNavItemClassName,
-  integrationSidebarNavItemClassName,
-} from './sidebar-nav-item-styles'
+import { integrationSidebarRowVariants } from './sidebar-nav-item-styles'
 import { ToolsDisclosureIcon } from './tools-disclosure-icon'
 
 type IntegrationsDesktopNavProps = {
@@ -22,12 +17,6 @@ type IntegrationsDesktopNavProps = {
   titleId: string
 }
 
-const toolsNavItemClassName = cn(
-  integrationSidebarNavItemClassName,
-  integrationSidebarInactiveNavItemClassName,
-  'group/collapsible',
-)
-
 export function IntegrationsDesktopNav({
   onSectionChange,
   reserveInstallActionSlot,
@@ -35,7 +24,7 @@ export function IntegrationsDesktopNav({
   titleId,
 }: IntegrationsDesktopNavProps) {
   const { t } = useTranslation(['navigation'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const { providerItem, remainingItems, toolItems } = useIntegrationNav(section)
 
   const isToolSection = Boolean(toolCategoryBySection[section])
@@ -53,7 +42,7 @@ export function IntegrationsDesktopNav({
       onSectionChange('builtin')
       return
     }
-    router.push(buildIntegrationPath('builtin'))
+    void navigate(buildIntegrationPath('builtin'))
   }
 
   return (
@@ -70,8 +59,8 @@ export function IntegrationsDesktopNav({
         <Collapsible open={isToolsExpanded} onOpenChange={handleToolsOpenChange}>
           <CollapsibleTrigger
             className={cn(
-              toolsNavItemClassName,
-              'min-h-8 touch-manipulation justify-between border-none bg-transparent select-none data-panel-open:text-components-menu-item-text',
+              integrationSidebarRowVariants(),
+              'group/collapsible min-h-8 touch-manipulation justify-between border-none bg-transparent select-none data-panel-open:text-components-menu-item-text',
             )}
           >
             <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center">

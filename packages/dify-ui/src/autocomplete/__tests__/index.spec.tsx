@@ -8,11 +8,9 @@ import {
   Autocomplete,
   AutocompleteClear,
   AutocompleteEmpty,
-  AutocompleteIcon,
   AutocompleteInput,
   AutocompleteInputGroup,
   AutocompleteItem,
-  AutocompleteItemIndicator,
   AutocompleteItemText,
   AutocompleteList,
   AutocompletePopup,
@@ -59,7 +57,6 @@ const renderAutocomplete = ({
                 <AutocompleteList role="listbox" aria-label="autocomplete list" data-testid="list">
                   <AutocompleteItem value="workflow">
                     <AutocompleteItemText>Workflow</AutocompleteItemText>
-                    <AutocompleteItemIndicator />
                   </AutocompleteItem>
                   <AutocompleteItem value="dataset">
                     <AutocompleteItemText>Dataset</AutocompleteItemText>
@@ -262,62 +259,6 @@ describe('Autocomplete wrappers', () => {
         .element(screen.getByRole('button', { name: 'Trigger from label' }))
         .not.toHaveAttribute('aria-label')
     })
-
-    it('should render AutocompleteIcon with default chevron, support custom children, and react to open trigger state', async () => {
-      const screen = await renderWithSafeViewport(
-        <React.Fragment>
-          <Autocomplete items={['workflow', 'dataset']} defaultValue="">
-            <AutocompleteInputGroup>
-              <AutocompleteInput aria-label="Search suggestions" />
-              <AutocompleteTrigger aria-label="Toggle suggestions">
-                <AutocompleteIcon />
-              </AutocompleteTrigger>
-            </AutocompleteInputGroup>
-            <AutocompletePortal>
-              <AutocompletePositioner>
-                <AutocompletePopup>
-                  <AutocompleteList>
-                    <AutocompleteItem value="workflow">Workflow</AutocompleteItem>
-                  </AutocompleteList>
-                </AutocompletePopup>
-              </AutocompletePositioner>
-            </AutocompletePortal>
-          </Autocomplete>
-          <Autocomplete items={['workflow']} defaultValue="">
-            <AutocompleteInputGroup>
-              <AutocompleteInput aria-label="Custom icon search" />
-              <AutocompleteTrigger aria-label="Custom toggle">
-                <AutocompleteIcon>
-                  <span data-testid="custom-autocomplete-icon">+</span>
-                </AutocompleteIcon>
-              </AutocompleteTrigger>
-            </AutocompleteInputGroup>
-          </Autocomplete>
-        </React.Fragment>,
-      )
-
-      const trigger = screen.getByRole('button', { name: 'Toggle suggestions' })
-      const triggerElement = trigger.element()
-      const icon = triggerElement.querySelector(
-        '[data-dify-autocomplete-icon]',
-      ) as HTMLElement | null
-
-      expect(icon).not.toBeNull()
-      expect(icon).toHaveAttribute('aria-hidden', 'true')
-      expect(icon?.querySelector('.i-dify-ui-ri-arrow-down-s-line')).not.toBeNull()
-
-      const restingColor = getComputedStyle(icon!).color
-      await trigger.click()
-      await expect.poll(() => triggerElement.hasAttribute('data-popup-open')).toBe(true)
-      await expect.poll(() => getComputedStyle(icon!).color).not.toBe(restingColor)
-
-      await userEvent.keyboard('{Escape}')
-      await expect.poll(() => triggerElement.hasAttribute('data-popup-open')).toBe(false)
-
-      const customTrigger = screen.getByRole('button', { name: 'Custom toggle' }).element()
-      expect(customTrigger.querySelector('.i-dify-ui-ri-arrow-down-s-line')).toBeNull()
-      await expect.element(screen.getByTestId('custom-autocomplete-icon')).toBeVisible()
-    })
   })
 
   describe('Content and options', () => {
@@ -374,6 +315,28 @@ describe('Autocomplete wrappers', () => {
       } finally {
         await page.viewport(originalViewport.width, originalViewport.height)
       }
+    })
+
+    it('should scroll a long inline list rendered outside a popup', async () => {
+      const longOptions = Array.from({ length: 30 }, (_, index) => `Suggestion ${index + 1}`)
+      const screen = await render(
+        <Autocomplete inline open items={longOptions}>
+          <AutocompleteInputGroup>
+            <AutocompleteInput aria-label="Search suggestions" />
+          </AutocompleteInputGroup>
+          <AutocompleteList<string>>
+            {(item) => (
+              <AutocompleteItem key={item} value={item}>
+                {item}
+              </AutocompleteItem>
+            )}
+          </AutocompleteList>
+        </Autocomplete>,
+      )
+
+      const list = screen.getByRole('listbox').element()
+      expect(list.clientHeight).toBe(320)
+      expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
     })
 
     it('should use default overlay placement', async () => {
@@ -490,7 +453,6 @@ describe('Autocomplete wrappers', () => {
                       {(item) => (
                         <AutocompleteItem key={item} value={item}>
                           <AutocompleteItemText>{item}</AutocompleteItemText>
-                          <AutocompleteItemIndicator />
                         </AutocompleteItem>
                       )}
                     </AutocompleteList>

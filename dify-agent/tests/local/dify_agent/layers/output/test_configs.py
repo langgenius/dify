@@ -2,11 +2,12 @@ import asyncio
 
 import pytest
 from pydantic import JsonValue, TypeAdapter, ValidationError
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.output import ToolOutput
 
 import dify_agent.layers.output as output_exports
+from dify_agent.agent_stub.protocol import file_reference
 from dify_agent.layers.output import DifyOutputLayerConfig
 from dify_agent.layers.output.output_layer import Capability
 from dify_agent.runtime.agent_factory import create_agent
@@ -23,6 +24,33 @@ def _json_schema() -> dict[str, JsonValue]:
         },
         "required": ["title", "severity", "actions"],
         "additionalProperties": False,
+    }
+
+
+def _file_schema() -> dict[str, JsonValue]:
+    # Mirror the two branches emitted by the workflow Agent v2 request builder.
+    return {
+        "title": "AgentStubFileMapping",
+        "anyOf": [
+            {
+                "type": "object",
+                "properties": {
+                    "transfer_method": {"enum": ["tool_file"]},
+                    "reference": {
+                        "type": "string",
+                        "pattern": r"^dify-file-ref:eyJyZWNvcmRfaWQiOi[A-Za-z0-9_-]+={0,2}$",
+                    },
+                },
+                "required": ["transfer_method", "reference"],
+                "additionalProperties": False,
+            },
+            {
+                "type": "object",
+                "properties": {"transfer_method": {"enum": ["remote_url"]}, "url": {"type": "string", "minLength": 1}},
+                "required": ["transfer_method", "url"],
+                "additionalProperties": False,
+            },
+        ],
     }
 
 
@@ -309,6 +337,56 @@ def test_output_layer_runs_agent_with_keyword_named_ref_property() -> None:
     with asyncio.Runner():
         result = agent.run_sync("Return a widget with id widget-1.", deps=deps_for("output", config))
     assert result.output == {"default": {"id": "widget-1"}}
+
+
+def test_output_layer_retries_unpadded_tool_file_in_same_run() -> None:
+    config = DifyOutputLayerConfig(
+        json_schema={"type": "object", "properties": {"result_file": _file_schema()}, "required": ["result_file"]}
+    )
+    reference = file_reference("0b9e6c3a-5d2f-4c1e-9a7b-3f8e2d1c4b5a")
+    assert reference.endswith("==")
+    attempts: list[str] = []
+
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if attempts:
+            retry = next(
+                part
+                for message in messages
+                for part in message.parts
+                if isinstance(part, ToolReturnPart) and part.outcome == "retried" and part.tool_name == "final_output"
+            )
+            assert "$.result_file.reference" in retry.model_response_str()
+            assert "including padding" in retry.model_response_str()
+        attempts.append(reference if attempts else reference.rstrip("="))
+        file = {"transfer_method": "tool_file", "reference": attempts[-1]}
+        return ModelResponse(parts=[ToolCallPart("final_output", {"result_file": file})])
+
+    agent = create_agent(FunctionModel(model), toolsets=[], capabilities=[], output_type=_output(config).output_type)
+    with asyncio.Runner():
+        result = agent.run_sync("Return the uploaded file.", deps=deps_for("output", config))
+    assert attempts == [reference.rstrip("="), reference]
+    assert result.output == {"result_file": {"transfer_method": "tool_file", "reference": reference}}
+
+
+def test_output_layer_validates_only_declared_file_references() -> None:
+    config = DifyOutputLayerConfig(
+        json_schema={
+            "type": "object",
+            "properties": {"files": {"type": "array", "items": _file_schema()}, "metadata": {"type": "object"}},
+        }
+    )
+    adapter = TypeAdapter(_validated_output_type(_output(config).output_type))
+    remote = {"transfer_method": "remote_url", "url": "https://example.com/report"}
+    uploaded = {"transfer_method": "tool_file", "reference": file_reference("xy")}
+    metadata = {"transfer_method": "tool_file", "reference": "opaque"}
+    payload = {"files": [remote, uploaded], "metadata": metadata}
+    assert adapter.validate_python(payload) == payload
+
+    # Both an empty record_id and truncated JSON can match the schema pattern.
+    for reference in (file_reference(""), file_reference("xy")[:-4]):
+        with pytest.raises(ValidationError, match=r"\$\.files\[1\]\.reference") as exc:
+            adapter.validate_python({"files": [remote, {**uploaded, "reference": reference}]})
+        assert reference not in exc.value.errors()[0]["msg"]
 
 
 def test_output_layer_rejects_recursive_json_schema_during_contract_build() -> None:

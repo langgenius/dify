@@ -18,6 +18,8 @@ from controllers.common.schema import (
 )
 from controllers.console import console_ns
 from controllers.console.app.error import (
+    AppDeployUnavailableError,
+    AppInUseError,
     AppNotFoundError,
     InvalidTracingConfigError,
     TracingConfigConflictError,
@@ -91,6 +93,7 @@ from services.entities.app_entities import (
 )
 from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import ImportStatus
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from services.errors.base import NoPermissionError
 from services.knowledge.entities.knowledge_entities import (
     DataSource,
@@ -350,7 +353,18 @@ class AppListApi(AppResource):
     @console_account_admission(require_valid_enterprise_license=True)
     def get(self, context: RequestContext):
         args = query_params_from_request(AppListQuery, list_fields=APP_LIST_QUERY_ARRAY_FIELDS)
-        params = AppListParams.model_validate(args.model_dump())
+        params = AppListParams(
+            page=args.page,
+            limit=args.limit,
+            mode=args.mode,
+            sort_by=args.sort_by,
+            name=args.name,
+            openapi_visible=args.openapi_visible,
+            tag_ids=args.tag_ids,
+            creator_ids=args.creator_ids,
+            is_created_by_me=args.is_created_by_me,
+            published=args.published,
+        )
         return dump_response(
             AppPagination, application_services().apps.console.list_apps(context, params)
         ), HTTPStatus.OK
@@ -368,7 +382,14 @@ class AppListApi(AppResource):
     )
     def post(self, context: RequestContext):
         payload = validate_request(CreateAppPayload)
-        params = CreateAppParams.model_validate(payload.model_dump())
+        params = CreateAppParams(
+            name=payload.name,
+            description=payload.description,
+            mode=payload.mode,
+            icon_type=payload.icon_type,
+            icon=payload.icon,
+            icon_background=payload.icon_background,
+        )
         response = app_detail_response(application_services().apps.console.create(context, params))
         return dump_response(AppDetailWithSite, response), HTTPStatus.CREATED
 
@@ -396,7 +417,17 @@ class StarredAppListApi(AppResource):
     @console_account_admission(require_valid_enterprise_license=True)
     def get(self, context: RequestContext):
         args = query_params_from_request(StarredAppListQuery, list_fields=APP_LIST_QUERY_ARRAY_FIELDS)
-        params = StarredAppListParams.model_validate(args.model_dump())
+        params = StarredAppListParams(
+            page=args.page,
+            limit=args.limit,
+            mode=args.mode,
+            sort_by=args.sort_by,
+            name=args.name,
+            tag_ids=args.tag_ids,
+            creator_ids=args.creator_ids,
+            is_created_by_me=args.is_created_by_me,
+            published=args.published,
+        )
         return dump_response(
             AppPagination, application_services().apps.console.list_apps(context, params)
         ), HTTPStatus.OK
@@ -469,6 +500,7 @@ class AppApi(AppResource):
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(HTTPStatus.NO_CONTENT, "App deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
+    @error_responses(AppInUseError, AppDeployUnavailableError)
     @console_account_admission(
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
@@ -477,7 +509,12 @@ class AppApi(AppResource):
         ],
     )
     def delete(self, context: RequestContext, app_id: uuid.UUID):
-        application_services().apps.console.delete(context, str(app_id))
+        try:
+            application_services().apps.console.delete(context, str(app_id))
+        except AppStillDeployedError as error:
+            raise AppInUseError from error
+        except AppDeploymentCheckError as error:
+            raise AppDeployUnavailableError from error
         return "", HTTPStatus.NO_CONTENT
 
 
@@ -498,9 +535,14 @@ class AppCopyApi(AppResource):
     )
     def post(self, context: RequestContext, app_id: uuid.UUID):
         payload = validate_request(CopyAppPayload)
-        result, copied = application_services().apps.console.copy(
-            context, str(app_id), CopyAppParams.model_validate(payload.model_dump())
+        params = CopyAppParams(
+            name=payload.name,
+            description=payload.description,
+            icon_type=payload.icon_type,
+            icon=payload.icon,
+            icon_background=payload.icon_background,
         )
+        result, copied = application_services().apps.console.copy(context, str(app_id), params)
         if result.status == ImportStatus.FAILED:
             return dump_response(AppImportResponse, result), HTTPStatus.BAD_REQUEST
         if result.status == ImportStatus.PENDING:

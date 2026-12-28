@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalAgentListItem } from '../components/external-agent-list'
 import type { SceneScript } from './scene-context'
 import type { ExternalAgentGuideSceneProps } from './scene-frame'

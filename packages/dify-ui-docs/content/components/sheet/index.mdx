@@ -4,6 +4,7 @@ description: A panel that floats at a screen edge beside the page, with header, 
 ---
 
 import { SheetHeroDemo } from './demos/hero'
+import { SheetNestedDemo } from './demos/nested'
 import { SheetSwitchItemsDemo } from './demos/switch-items'
 
 <Demo preview={<SheetHeroDemo />}>
@@ -52,8 +53,6 @@ import {
 </Sheet>
 ```
 
-`SheetContent` bundles the portal, the backdrop of a modal sheet and the positioned popup.
-
 ## Examples
 
 ### Switching items while the sheet stays open
@@ -62,6 +61,14 @@ With `modal={false}`, the colors stay clickable while the sheet is open, and cho
 
 <Demo preview={<SheetSwitchItemsDemo />}>
   <include meta='title="switch-items.tsx"'>./demos/switch-items.tsx</include>
+</Demo>
+
+### Nested sheets
+
+A sheet nested in another on the same side stacks on top of it. The sheets underneath take the width of the frontmost one and step back, so their edges stay visible whatever their own widths. A dialog opened from a sheet leaves the stack in place. A modal sheet opened from a non-modal one starts a new stack, because its backdrop covers the sheet below along with the page.
+
+<Demo preview={<SheetNestedDemo />}>
+  <include meta='title="nested.tsx"'>./demos/nested.tsx</include>
 </Demo>
 
 ## Keyboard
