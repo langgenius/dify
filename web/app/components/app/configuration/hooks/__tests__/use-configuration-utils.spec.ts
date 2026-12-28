@@ -66,7 +66,7 @@ vi.mock('@/utils/completion-params', async (importOriginal) => ({
     mockFetchAndMergeValidCompletionParams(...args),
 }))
 
-vi.mock('@/app/components/app/configuration/toast', () => ({
+vi.mock('@/app/notifications', () => ({
   toast: {
     error: (...args: unknown[]) => mockToastError(...args),
     success: (...args: unknown[]) => mockToastSuccess(...args),

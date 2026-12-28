@@ -22,7 +22,7 @@ import {
   renderChanges,
   snapshotCanvas,
 } from './fragment'
-import { useEffortValue } from './preference'
+import { effortStorage } from './preference'
 import { useGraphEdit } from './use-graph-edit'
 import { useRecording } from './use-recording'
 
@@ -47,7 +47,6 @@ export function useSession({
   const direction = useDirection()
   const { graph, nodesMap, available, apply, commit, commitVariables, checkEditable } =
     useGraphEdit(tools)
-  const effort = useEffortValue() ?? 'low'
   const [phase, setPhase] = useState<Phase>('ready')
   const [activity, setActivity] = useState<ReturnType<typeof createActivity>>()
   const [origin, setOrigin] = useState<XYPosition>()
@@ -128,7 +127,7 @@ export function useSession({
           params,
           body: {
             instruction: instruction.trim(),
-            reasoning_effort: effort,
+            reasoning_effort: effortStorage.get(),
             ...(repair && { apply_error: repair }),
             ...(followingUp && {
               previous_turns: (turns.length <= 6 ? turns : [turns[0]!, ...turns.slice(-5)]).map(

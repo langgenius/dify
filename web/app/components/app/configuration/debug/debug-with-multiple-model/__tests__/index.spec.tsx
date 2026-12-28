@@ -3,10 +3,6 @@ import type { consoleClient } from '@/service/console'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import {
-  appConfigurationToastManager,
-  toast as configurationToast,
-} from '@/app/components/app/configuration/toast'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createFeaturesStore } from '@/app/components/base/features/store'
 import { toast } from '@/app/notifications'
@@ -155,7 +151,6 @@ function setup({
               checkCanSend={checkCanSend}
             />
             <AppToaster />
-            <AppToaster toastManager={appConfigurationToastManager} />
           </EventEmitterContextProvider>
         </FeaturesProvider>
       </ConfigContext>
@@ -192,7 +187,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   toast.dismiss()
-  configurationToast.dismiss()
 })
 
 it('sends one question to both configured models and keeps their streamed answers and conversations separate', async () => {
@@ -376,11 +370,12 @@ it.each([true, false])(
   },
 )
 
-it('shows a model transport error while another model continues answering', async () => {
+it('keeps another model answering when one model transport fails', async () => {
   const user = setup()
   await send(user)
+  expect(api.stream.mock.calls[0]?.[2]?.onNotifyError).toBeUndefined()
   await act(async () => {
-    api.stream.mock.calls[0]?.[2]?.onNotifyError?.('Model is unavailable')
+    api.stream.mock.calls[0]?.[2]?.onError?.('Model is unavailable')
     api.stream.mock.calls[1]?.[2]?.onData?.('The other model answered', true, {
       messageId: 'answer-2',
       conversationId: 'conversation-2',
@@ -388,6 +383,5 @@ it('shows a model transport error while another model continues answering', asyn
     })
     await api.stream.mock.calls[1]?.[2]?.onCompleted?.()
   })
-  expect(await screen.findByText('Model is unavailable')).toBeVisible()
   expect(screen.getByText('The other model answered')).toBeVisible()
 })

@@ -2,15 +2,26 @@ import type { BillingQuota } from '@/app/components/billing/quota'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import { useLocalStorage } from 'foxact/use-local-storage'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
 import { getTriggerEventsQuota } from '@/app/components/billing/quota'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
+import {
+  createLocalStorageItem,
+  createStorageItemFamily,
+  isOneOf,
+  useStorageValue,
+} from '@/utils/storage'
 import { TriggerEventsLimitDialogContent } from './index'
 
 const TRIGGER_EVENTS_LOCALSTORAGE_PREFIX = 'trigger-events-limit-dismissed'
+
+const dismissedStorage = createStorageItemFamily((storageKey: string) =>
+  createLocalStorageItem(storageKey, {
+    is: isOneOf('1'),
+    format: 'text',
+  }),
+)
 
 export function TriggerEventsLimitPrompt() {
   const currentWorkspaceId = useAtomValue(currentWorkspaceIdAtom)
@@ -22,7 +33,6 @@ export function TriggerEventsLimitPrompt() {
       }),
     }),
   )
-  const [dismissedCycles, setDismissedCycles] = useState<ReadonlySet<string>>(() => new Set())
   const resetInDays = triggerEvents?.quota.resetInDays
   const cycleTag =
     resetInDays !== undefined
@@ -39,38 +49,19 @@ export function TriggerEventsLimitPrompt() {
       ? `${TRIGGER_EVENTS_LOCALSTORAGE_PREFIX}-${currentWorkspaceId}-${triggerEvents.plan}-${triggerEvents.quota.limit}-${cycleTag}`
       : null
   return storageKey && triggerEvents ? (
-    <CycleQuotaPrompt
-      key={storageKey}
-      storageKey={storageKey}
-      quota={triggerEvents.quota}
-      dismissed={dismissedCycles.has(storageKey)}
-      onDismiss={() => setDismissedCycles((cycles) => new Set(cycles).add(storageKey))}
-    />
+    <CycleQuotaPrompt key={storageKey} storageKey={storageKey} quota={triggerEvents.quota} />
   ) : null
 }
 
-function CycleQuotaPrompt({
-  storageKey,
-  quota,
-  dismissed,
-  onDismiss,
-}: {
-  storageKey: string
-  quota: BillingQuota
-  dismissed: boolean
-  onDismiss: () => void
-}) {
-  const [persisted, persist] = useLocalStorage<string>(storageKey, '0', { raw: true })
+function CycleQuotaPrompt({ storageKey, quota }: { storageKey: string; quota: BillingQuota }) {
+  const dismissedItem = dismissedStorage(storageKey)
+  const dismissed = useStorageValue(dismissedItem) === '1'
 
   return (
     <Dialog
-      open={!dismissed && persisted !== '1'}
+      open={!dismissed}
       onOpenChange={(open) => {
-        if (!open) {
-          // Dismiss for this session even if the browser blocks storage writes.
-          onDismiss()
-          persist('1')
-        }
+        if (!open) dismissedItem.set('1')
       }}
     >
       <TriggerEventsLimitDialogContent quota={quota} />
