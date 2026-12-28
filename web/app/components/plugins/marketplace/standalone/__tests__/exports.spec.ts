@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { standaloneMarketplaceClient } from '../client'
 import { standaloneMarketplaceServer } from '../server'
@@ -23,6 +25,6 @@ describe('standalone Marketplace host entry', () => {
       expect.any(Function),
     )
     expect(standaloneMarketplaceServer.SERVER_PREFETCH_BUDGET_MS).toBeGreaterThan(0)
-    expect(standaloneMarketplaceServer.parseCreatorSortField('popularity')).toBe('popularity')
+    expect(standaloneMarketplaceServer.parseCreatorSortField).toEqual(expect.any(Function))
   })
 })

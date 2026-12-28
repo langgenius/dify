@@ -1,51 +1,73 @@
-'use client'
 import { useEffect } from 'react'
 import { validateRedirectUrl } from '@/utils/urlValidation'
 
-export const useOAuthCallback = () => {
+export type OAuthCallbackState = {
+  /** True when the callback tab/popup was opened by another window via window.open. */
+  hasOpener: boolean
+  /** Provider-supplied error code, if any. */
+  error: string | null
+  /** Provider-supplied error description, if any. */
+  errorDescription: string | null
+}
+
+export const useOAuthCallback = (): OAuthCallbackState => {
+  const hasOpener = !!window.opener
+  const urlParams = new URLSearchParams(window.location.search)
+  const error = urlParams.get('error')
+  const errorDescription = urlParams.get('error_description')
+
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search)
     const subscriptionId = urlParams.get('subscription_id')
+    const connectionId = urlParams.get('connection_id')?.trim()
     const error = urlParams.get('error')
     const errorDescription = urlParams.get('error_description')
+    const opener = window.opener
 
-    if (window.opener) {
-      // Use window.opener.origin instead of '*' for security
-      const targetOrigin = window.opener?.origin || '*'
+    if (!opener) return
 
-      if (subscriptionId) {
-        window.opener.postMessage(
-          {
-            type: 'oauth_callback',
-            success: true,
-            subscriptionId,
-          },
-          targetOrigin,
-        )
-      } else if (error) {
-        window.opener.postMessage(
-          {
-            type: 'oauth_callback',
-            success: false,
-            error,
-            errorDescription,
-          },
-          targetOrigin,
-        )
-      } else {
-        window.opener.postMessage(
-          {
-            type: 'oauth_callback',
-          },
-          targetOrigin,
-        )
-      }
-      window.close()
+    let targetOrigin: string
+    try {
+      targetOrigin = opener.origin || '*'
+    } catch {
+      // The connection popup owner validates both the callback origin and window.
+      // Other OAuth consumers do not yet own that cross-origin message contract.
+      if (!connectionId || subscriptionId || error) return
+      targetOrigin = '*'
     }
+
+    if (subscriptionId) {
+      opener.postMessage({ type: 'oauth_callback', success: true, subscriptionId }, targetOrigin)
+    } else if (error) {
+      opener.postMessage(
+        { type: 'oauth_callback', success: false, error, errorDescription },
+        targetOrigin,
+      )
+    } else if (connectionId) {
+      opener.postMessage({ type: 'oauth_callback', success: true, connectionId }, targetOrigin)
+    } else {
+      opener.postMessage({ type: 'oauth_callback' }, targetOrigin)
+    }
+    window.close()
   }, [])
+
+  return {
+    hasOpener,
+    error,
+    errorDescription,
+  }
 }
 
-export const openOAuthPopup = (url: string, callback: (data?: any) => void) => {
+type OAuthCallbackMessage = {
+  type: 'oauth_callback'
+  success?: boolean
+  subscriptionId?: string
+  connectionId?: string
+  error?: string
+  errorDescription?: string
+}
+
+export const openOAuthPopup = (url: string, callback: (data?: OAuthCallbackMessage) => void) => {
   const width = 600
   const height = 600
   const left = window.screenX + (window.outerWidth - width) / 2

@@ -1,12 +1,10 @@
-'use client'
-
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { ReactNode } from 'react'
 import type { DeploymentVersion } from '@/app/components/app/deploy/utils/version'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { EnvironmentDeploymentFlow } from '@/app/components/app/deploy/shared/environment-deployment-flow'
-import Loading from '@/app/components/base/loading'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   publisherEnvironmentDeploymentPollingAtom,
   startPublisherEnvironmentDeploymentPollingAtom,
@@ -43,7 +41,7 @@ export function PublisherEnvironmentFlow({
   onConfigurationOpenChange,
   onGoToPublish,
 }: PublisherEnvironmentFlowProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['deployments'])
   const deploymentPolling = useAtomValue(publisherEnvironmentDeploymentPollingAtom)
   const startDeploymentPolling = useSetAtom(startPublisherEnvironmentDeploymentPollingAtom)
 
@@ -52,7 +50,7 @@ export function PublisherEnvironmentFlow({
       <div aria-busy={isDeploymentLoading} className="flex min-h-40 flex-col gap-3 p-4">
         {environmentTabs}
         {isDeploymentLoading ? (
-          <Loading className="flex-1" />
+          <LoadingPlaceholder className="flex-1" />
         ) : (
           <div
             role="alert"

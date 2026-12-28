@@ -1,41 +1,11 @@
 import type { Props } from '../csv-uploader'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import * as React from 'react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import CSVUploader from '../csv-uploader'
-
-const toastMocks = vi.hoisted(() => ({
-  notify: vi.fn(),
-  dismiss: vi.fn(),
-  update: vi.fn(),
-  promise: vi.fn(),
-}))
-
-vi.mock('@langgenius/dify-ui/toast', () => ({
-  toast: {
-    success: (message: string, options?: Record<string, unknown>) =>
-      toastMocks.notify({ type: 'success', message, ...options }),
-    error: (message: string, options?: Record<string, unknown>) =>
-      toastMocks.notify({ type: 'error', message, ...options }),
-    warning: (message: string, options?: Record<string, unknown>) =>
-      toastMocks.notify({ type: 'warning', message, ...options }),
-    info: (message: string, options?: Record<string, unknown>) =>
-      toastMocks.notify({ type: 'info', message, ...options }),
-    dismiss: toastMocks.dismiss,
-    update: toastMocks.update,
-    promise: toastMocks.promise,
-  },
-}))
 
 describe('CSVUploader', () => {
   const updateFile = vi.fn()
-
-  const getDropElements = () => {
-    const title = screen.getByText('appAnnotation.batchModal.csvUploadTitle')
-    const dropZone = title.parentElement?.parentElement as HTMLDivElement | null
-    if (!dropZone || !dropZone.parentElement) throw new Error('Drop zone not found')
-    const dropContainer = dropZone.parentElement as HTMLDivElement
-    return { dropZone, dropContainer }
-  }
 
   const renderComponent = (props?: Partial<Props>) => {
     const mergedProps: Props = {
@@ -50,11 +20,12 @@ describe('CSVUploader', () => {
     vi.clearAllMocks()
   })
 
-  it('should open the file picker when clicking browse', () => {
+  it('should open the file picker when clicking browse', async () => {
+    const user = userEvent.setup()
     const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click')
     renderComponent()
 
-    fireEvent.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.browse' }))
+    await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.browse' }))
 
     expect(clickSpy).toHaveBeenCalledTimes(1)
     clickSpy.mockRestore()
@@ -63,83 +34,90 @@ describe('CSVUploader', () => {
   it('should upload the dropped file', async () => {
     const file = new File(['content'], 'input.csv', { type: 'text/csv' })
     renderComponent()
-    const { dropContainer } = getDropElements()
 
-    fireEvent.dragEnter(dropContainer)
-
-    fireEvent.drop(dropContainer, { dataTransfer: { files: [file] } })
+    fireEvent.drop(screen.getByText('appAnnotation.batchModal.csvUploadTitle'), {
+      dataTransfer: { types: ['Files'], files: [file] },
+    })
 
     await waitFor(() => expect(updateFile).toHaveBeenCalledWith(file))
-  })
-
-  it('should handle drag over and clear dragging state when leaving through the overlay', () => {
-    renderComponent()
-    const { dropZone, dropContainer } = getDropElements()
-
-    fireEvent.dragEnter(dropContainer)
-    const dragLayer = dropContainer.querySelector('.absolute') as HTMLDivElement
-
-    fireEvent.dragOver(dropContainer)
-    fireEvent.dragLeave(dragLayer)
-
-    expect(dropZone.className).not.toContain('border-components-dropzone-border-accent')
-    expect(dropZone.className).not.toContain('bg-components-dropzone-bg-accent')
-  })
-
-  it('should ignore drop events without dataTransfer', () => {
-    renderComponent()
-    const { dropContainer } = getDropElements()
-
-    fireEvent.drop(dropContainer)
-
-    expect(updateFile).not.toHaveBeenCalled()
   })
 
   it('should show an error when multiple files are dropped', async () => {
     const fileA = new File(['a'], 'a.csv', { type: 'text/csv' })
     const fileB = new File(['b'], 'b.csv', { type: 'text/csv' })
     renderComponent()
-    const { dropContainer } = getDropElements()
 
-    fireEvent.drop(dropContainer, { dataTransfer: { files: [fileA, fileB] } })
+    fireEvent.drop(screen.getByText('appAnnotation.batchModal.csvUploadTitle'), {
+      dataTransfer: { types: ['Files'], files: [fileA, fileB] },
+    })
 
-    await waitFor(() =>
-      expect(toastMocks.notify).toHaveBeenCalledWith({
-        type: 'error',
-        message: 'datasetCreation.stepOne.uploader.validation.count',
-      }),
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'datasetCreation.stepOne.uploader.validation.count',
+    )
+    expect(
+      screen.getByRole('button', { name: 'appAnnotation.batchModal.browse' }),
+    ).toHaveAccessibleDescription('datasetCreation.stepOne.uploader.validation.count')
+    expect(updateFile).not.toHaveBeenCalled()
+  })
+
+  it('should show a type error and keep the file when a non-CSV file is dropped', async () => {
+    const file = new File(['content'], 'notes.txt', { type: 'text/plain' })
+    renderComponent()
+
+    fireEvent.drop(screen.getByText('appAnnotation.batchModal.csvUploadTitle'), {
+      dataTransfer: { types: ['Files'], files: [file] },
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'datasetCreation.stepOne.uploader.validation.typeError',
     )
     expect(updateFile).not.toHaveBeenCalled()
   })
 
-  it('should propagate file selection changes through input change event', () => {
-    const file = new File(['row'], 'selected.csv', { type: 'text/csv' })
+  it('clears the error once a valid file is selected', async () => {
+    const user = userEvent.setup()
     const { container } = renderComponent()
-    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
 
-    fireEvent.change(fileInput, { target: { files: [file] } })
+    fireEvent.drop(screen.getByText('appAnnotation.batchModal.csvUploadTitle'), {
+      dataTransfer: {
+        types: ['Files'],
+        files: [new File(['x'], 'notes.txt', { type: 'text/plain' })],
+      },
+    })
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    const file = new File(['data'], 'report.csv', { type: 'text/csv' })
+    await user.upload(container.querySelector<HTMLInputElement>('input[type="file"]')!, file)
 
     expect(updateFile).toHaveBeenCalledWith(file)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('should render selected file details and allow change/removal', () => {
+  it('allows selecting the same file again after removing it', async () => {
+    const user = userEvent.setup()
     const file = new File(['data'], 'report.csv', { type: 'text/csv' })
-    const { container } = renderComponent({ file })
-    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
-
+    function ControlledUploader() {
+      const [selected, setSelected] = useState<File>()
+      return (
+        <CSVUploader
+          file={selected}
+          updateFile={(next) => {
+            updateFile(next)
+            setSelected(next)
+          }}
+        />
+      )
+    }
+    const { container } = render(<ControlledUploader />)
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    await user.upload(input, file)
     expect(screen.getByText('report')).toBeInTheDocument()
-    expect(screen.getByText('.csv')).toBeInTheDocument()
-
-    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click')
-    fireEvent.click(screen.getByText('datasetCreation.stepOne.uploader.change'))
-    expect(clickSpy).toHaveBeenCalled()
-    clickSpy.mockRestore()
-
-    const valueSetter = vi.spyOn(fileInput, 'value', 'set')
-    const removeTrigger = screen.getByRole('button', { name: /operation\.delete$/ })
-    fireEvent.click(removeTrigger)
-
-    expect(updateFile).toHaveBeenCalledWith()
-    expect(valueSetter).toHaveBeenCalledWith('')
+    await user.click(screen.getByRole('button', { name: /operation\.delete$/ }))
+    expect(screen.queryByText('report')).not.toBeInTheDocument()
+    expect(updateFile).toHaveBeenLastCalledWith(undefined)
+    await user.upload(input, file)
+    expect(screen.getByText('report')).toBeInTheDocument()
+    expect(updateFile).toHaveBeenCalledTimes(3)
+    expect(updateFile).toHaveBeenLastCalledWith(file)
   })
 })
