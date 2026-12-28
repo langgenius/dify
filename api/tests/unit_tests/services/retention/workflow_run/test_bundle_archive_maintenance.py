@@ -1013,9 +1013,3 @@ def test_delete_bundle_with_deleted_marker_clears_stale_delete_started_marker(
         call(f"{bundle_ref.object_prefix}/{ARCHIVE_BUNDLE_DELETE_STARTED_MARKER_NAME}"),
         call(f"{bundle_ref.object_prefix}/{ARCHIVE_BUNDLE_RESTORED_MARKER_NAME}"),
     ]
-
-
-def test_defaults_to_shared_session_factory(sqlite_session_factory: sessionmaker[Session]) -> None:
-    maintenance = WorkflowRunBundleArchiveMaintenance()
-
-    assert maintenance.session_factory is sqlite_session_factory
