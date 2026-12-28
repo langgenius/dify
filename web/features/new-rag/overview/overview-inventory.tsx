@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsOverviewInventoryResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'

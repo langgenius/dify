@@ -1,5 +1,3 @@
-'use client'
-
 import type { ParserCredentialCreate } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Credential, CustomModel, ModelProvider } from '../declarations'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'

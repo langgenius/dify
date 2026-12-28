@@ -1,11 +1,10 @@
-'use client'
-
 import type { KnowledgeUpgrade } from './knowledge-upgrade-context-value'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import {
   ResourceCard,
   ResourceCardDescription,
@@ -19,7 +18,6 @@ import {
 } from '@/app/components/base/resource-card'
 import DatasetCardHeader from '@/app/components/datasets/list/dataset-card/components/dataset-card-header'
 import { toast } from '@/app/notifications'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { newKnowledgeOverviewPath } from '../routes'
@@ -131,9 +129,7 @@ export function KnowledgeUpgradeCard({
   return (
     <ResourceCard interactive={false} dimmed={active || failed} highlighted={highlighted}>
       {succeeded && job.new_control_space_id ? (
-        <ResourceCardLink
-          render={<Link href={newKnowledgeOverviewPath(job.new_control_space_id)} />}
-        >
+        <ResourceCardLink render={<Link to={newKnowledgeOverviewPath(job.new_control_space_id)} />}>
           {headline}
         </ResourceCardLink>
       ) : (

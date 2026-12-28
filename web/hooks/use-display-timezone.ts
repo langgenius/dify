@@ -1,4 +1,3 @@
-'use client'
 import { useQuery } from '@tanstack/react-query'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { getBrowserTimezone } from '@/utils/browser-timezone'

@@ -1,11 +1,10 @@
-'use client'
-
 import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
 import {
   ResourceCard,
   ResourceCardActions,
@@ -23,8 +22,6 @@ import {
 } from '@/app/components/base/resource-card'
 import { toast } from '@/app/notifications'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
@@ -56,7 +53,7 @@ export function SkillCard({
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const router = useRouter()
+  const navigate = useNavigate()
   const cardRef = useRef<HTMLLIElement>(null)
   const duplicateMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.duplicate.post.mutationOptions({
@@ -90,7 +87,7 @@ export function SkillCard({
       },
       {
         onSuccess: (copiedSkill) => {
-          router.push(`/skills/${copiedSkill.id}?rename=true`)
+          void navigate(`/skills/${copiedSkill.id}?rename=true`)
         },
         onError: (error) => {
           toast.error(
@@ -111,7 +108,7 @@ export function SkillCard({
 
   return (
     <ResourceCard ref={cardRef}>
-      <ResourceCardLink render={<Link href={`/skills/${skill.id}`} />}>
+      <ResourceCardLink render={<Link to={`/skills/${skill.id}`} />}>
         <ResourceCardHeader>
           <SkillIcon />
           <ResourceCardHeading>

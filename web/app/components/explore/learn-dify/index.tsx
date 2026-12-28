@@ -1,11 +1,9 @@
-'use client'
-
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
@@ -213,4 +211,4 @@ const LearnDify = (props: LearnDifyProps) => {
   return <DismissibleLearnDify {...props} />
 }
 
-export default memo(LearnDify)
+export default LearnDify

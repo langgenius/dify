@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { ReactNode } from 'react'
 import {
@@ -13,7 +11,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRouter } from '@/next/navigation'
+import { useNavigate } from 'react-router'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { DeleteKnowledgeForm } from '../delete-knowledge-form'
@@ -55,7 +53,7 @@ export function DeleteKnowledgeSkeleton() {
 export function DeleteKnowledgeAction() {
   const { t: tCommon } = useTranslation(['common'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
+  const navigate = useNavigate()
   const space = useAtomValue(knowledgeSettingsSpaceAtom)
   const hasPendingSave = useAtomValue(knowledgeSettingsHasPendingSaveAtom)
   const deleteActionsRef = useRef<AlertDialogActions>(null)
@@ -76,7 +74,7 @@ export function DeleteKnowledgeAction() {
       {
         onSuccess: () => {
           deleteActionsRef.current?.close()
-          router.replace(newKnowledgeListPath)
+          void navigate(newKnowledgeListPath, { replace: true })
         },
       },
     )

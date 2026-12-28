@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ChatItem } from '../types'
 import type { AgentLogStreamData } from '@/types/workflow'
 import { upsertWorkflowToolActivity } from '../workflow-agent-tool-activity'

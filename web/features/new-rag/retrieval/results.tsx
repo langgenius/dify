@@ -1,5 +1,3 @@
-'use client'
-
 import type { AnchorHTMLAttributes, ComponentProps, PropsWithChildren, ReactNode } from 'react'
 import type { RetrievalEvidence } from './model'
 import type { MarkdownProps } from '@/app/components/base/markdown'
@@ -10,14 +8,13 @@ import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync } from 'jotai'
 import { createContext, use, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
 import { Markdown } from '@/app/components/base/markdown'
 import MarkdownLink from '@/app/components/base/markdown-blocks/link'
 import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
 import { TextLink } from '@/app/components/base/text-link'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
 import { toast } from '@/app/notifications'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 import { resolveLogicalDocumentCitation } from '@/service/knowledge-fs/document-citation'
 import { getErrorMessage } from '@/utils/error-message'
 import { newKnowledgeDocumentDetailPath } from '../routes'
@@ -53,7 +50,7 @@ function ScorePill({ score }: { score: number }) {
 
 function EvidenceOpenAction({ evidence }: { evidence: RetrievalEvidence }) {
   const { t } = useTranslation(['knowledgeCitation', 'dataset', 'knowledgeRetrieval'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const knowledgeSpaceId = useAtomValueRawSync(retrievalKnowledgeSpaceIdAtom)
   const [isResolving, setIsResolving] = useState(false)
   if (evidence.availability === 'unavailable') return null
@@ -68,7 +65,7 @@ function EvidenceOpenAction({ evidence }: { evidence: RetrievalEvidence }) {
 
   if (openHref) {
     return (
-      <Link href={openHref} className={actionClassName}>
+      <Link to={openHref} className={actionClassName}>
         {t(($) => $['retrievalTest.open'], { ns: 'knowledgeRetrieval' })}
         <span aria-hidden className="i-ri-arrow-right-up-line size-3.5" />
       </Link>
@@ -90,7 +87,7 @@ function EvidenceOpenAction({ evidence }: { evidence: RetrievalEvidence }) {
         toast.error(t(($) => $.documentNotFoundDescription, { ns: 'knowledgeCitation' }))
         return
       }
-      router.push(
+      void navigate(
         newKnowledgeDocumentDetailPath(knowledgeSpaceId, citation.documentId, {
           chunkId: evidence.chunkId,
           revision: citation.revision,
@@ -358,7 +355,7 @@ export function FailedResult({
       </p>
       {recovery ? (
         <Link
-          href={recovery.href}
+          to={recovery.href}
           className={cn(buttonVariants({ size: 'sm', variant: 'secondary' }), 'shrink-0')}
         >
           {recovery.label}
@@ -530,7 +527,7 @@ export function QualityActions({
             { ns: 'knowledgeRetrieval' },
           )}
         </span>
-        <TextLink render={<Link href={qualityHref} />} className="px-1 py-0.5 system-sm-semibold">
+        <TextLink render={<Link to={qualityHref} />} className="px-1 py-0.5 system-sm-semibold">
           {t(($) => $['retrievalTest.viewInQuality'], { ns: 'knowledgeRetrieval' })}
         </TextLink>
       </div>

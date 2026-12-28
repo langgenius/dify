@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasetListResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query'
 import type { ReactNode } from 'react'

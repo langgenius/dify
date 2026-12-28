@@ -506,6 +506,9 @@ class TestWorkspaceRepositoryCases:
 
         assert repository.member_workspace_ids("member") == ["w-old", "w-tie-a", "w-tie-b"]
         assert repository.member_workspace_ids("nobody") == []
+        assert repository.get_active_account_role(account_id="member", tenant_id="w-old") == TenantAccountRole.EDITOR
+        assert repository.get_active_account_role(account_id="member", tenant_id="w-archived") is None
+        assert repository.get_active_account_role(account_id="member", tenant_id="w-other") is None
 
     @staticmethod
     @pytest.mark.parametrize("status", [AccountStatus.BANNED, AccountStatus.CLOSED, AccountStatus.PENDING])
@@ -515,6 +518,7 @@ class TestWorkspaceRepositoryCases:
         repository = TestWorkspaceRepositoryCases._memberships(sqlite_session_factory, status)
 
         assert repository.member_workspace_ids("member") == []
+        assert repository.get_active_account_role(account_id="member", tenant_id="w-old") is None
 
     @staticmethod
     @pytest.fixture
@@ -632,6 +636,153 @@ class TestWorkspaceRepositoryCases:
                 )
                 is None
             )
+
+    @staticmethod
+    def test_upsert_member_activates_uninitialized_account_atomically(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        """Joining an uninitialized account activates it in the same commit."""
+        with sqlite_session_factory.begin() as session:
+            workspace = make_tenant("invite-workspace")
+            owner = make_account("owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1))
+            uninitialized = make_account(
+                "uninitialized", status=AccountStatus.UNINITIALIZED, created_at=datetime(2026, 1, 1)
+            )
+            session.add_all(
+                [
+                    workspace,
+                    owner,
+                    uninitialized,
+                    TenantAccountJoin(tenant_id=workspace.id, account_id=owner.id, role=TenantAccountRole.OWNER),
+                ]
+            )
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        result = repository.upsert_member(
+            workspace_id=workspace.id,
+            account_id=uninitialized.id,
+            role=TenantAccountRole.NORMAL,
+            actor_account_id=owner.id,
+        )
+
+        assert result.created is True
+        assert result.account_status == AccountStatus.ACTIVE.value
+        with sqlite_session_factory() as session:
+            persisted = session.get(Account, uninitialized.id)
+            assert persisted is not None
+            assert persisted.status == AccountStatus.ACTIVE
+            assert persisted.initialized_at is not None
+
+    @staticmethod
+    @pytest.mark.parametrize("status", [AccountStatus.PENDING, AccountStatus.BANNED, AccountStatus.CLOSED])
+    def test_upsert_member_preserves_non_uninitialized_account_statuses(
+        sqlite_session_factory: sessionmaker[Session],
+        status: AccountStatus,
+    ) -> None:
+        """Upserting membership leaves pending, banned, and closed lifecycles untouched."""
+        with sqlite_session_factory.begin() as session:
+            workspace = make_tenant(f"status-{status.value}")
+            owner = make_account("owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1))
+            candidate = make_account(f"candidate-{status.value}", status=status, created_at=datetime(2026, 1, 1))
+            session.add_all(
+                [
+                    workspace,
+                    owner,
+                    candidate,
+                    TenantAccountJoin(tenant_id=workspace.id, account_id=owner.id, role=TenantAccountRole.OWNER),
+                ]
+            )
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        result = repository.upsert_member(
+            workspace_id=workspace.id,
+            account_id=candidate.id,
+            role=TenantAccountRole.NORMAL,
+            actor_account_id=owner.id,
+        )
+
+        assert result.account_status == status.value
+        with sqlite_session_factory() as session:
+            persisted = session.get(Account, candidate.id)
+            assert persisted is not None
+            assert persisted.status == status
+            assert persisted.initialized_at is None
+
+    @staticmethod
+    def test_upsert_member_rolls_back_uninitialized_activation_on_owner_conflict(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        """An owner conflict must leave an uninitialized candidate account untouched."""
+        with sqlite_session_factory.begin() as session:
+            workspace = make_tenant("owner-conflict-uninitialized")
+            owner = make_account("owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1))
+            candidate = make_account("candidate", status=AccountStatus.UNINITIALIZED, created_at=datetime(2026, 1, 1))
+            session.add_all(
+                [
+                    workspace,
+                    owner,
+                    candidate,
+                    TenantAccountJoin(tenant_id=workspace.id, account_id=owner.id, role=TenantAccountRole.OWNER),
+                ]
+            )
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        with pytest.raises(WorkspaceAlreadyHasOwnerError, match="Tenant already has an owner"):
+            repository.upsert_member(
+                workspace_id=workspace.id,
+                account_id=candidate.id,
+                role=TenantAccountRole.OWNER,
+                actor_account_id=owner.id,
+            )
+
+        with sqlite_session_factory() as session:
+            persisted = session.get(Account, candidate.id)
+            assert persisted is not None
+            assert persisted.status == AccountStatus.UNINITIALIZED
+            assert persisted.initialized_at is None
+            assert (
+                session.scalar(
+                    select(TenantAccountJoin).where(
+                        TenantAccountJoin.tenant_id == workspace.id,
+                        TenantAccountJoin.account_id == candidate.id,
+                    )
+                )
+                is None
+            )
+
+    @staticmethod
+    def test_provision_only_if_no_active_workspace_activates_uninitialized_existing_member(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        """Short-circuiting provisioning still heals an uninitialized member without creating a workspace."""
+        with sqlite_session_factory.begin() as session:
+            session.add_all(
+                [
+                    make_account("owner", status=AccountStatus.UNINITIALIZED, created_at=datetime(2026, 1, 1)),
+                    make_tenant("invited"),
+                    TenantAccountJoin(tenant_id="invited", account_id="owner", role=TenantAccountRole.NORMAL),
+                ]
+            )
+
+        def prepare() -> WorkspaceCreation:
+            pytest.fail("Existing active membership must skip workspace preparation.")
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        created = repository.provision(
+            prepare,
+            owner_id="owner",
+            only_if_no_active_workspace=True,
+            before_commit=lambda: None,
+        )
+
+        assert created is None
+        assert repository.list_ids_for_account("owner") == ("invited",)
+        with sqlite_session_factory() as session:
+            persisted = session.get(Account, "owner")
+            assert persisted is not None
+            assert persisted.status == AccountStatus.ACTIVE
+            assert persisted.initialized_at is not None
+            assert persisted.first_workspace_created_at is None
 
     @staticmethod
     def test_remove_member_enforces_workspace_operator_and_owner_invariants(

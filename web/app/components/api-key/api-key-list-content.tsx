@@ -1,4 +1,3 @@
-'use client'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { ComponentProps, ReactNode, RefObject } from 'react'
 import type { ApiKeyDeleteTarget } from './api-key-table'

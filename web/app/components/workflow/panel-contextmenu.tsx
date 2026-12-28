@@ -6,7 +6,6 @@ import {
   ContextMenuSeparator,
 } from '@langgenius/dify-ui/context-menu'
 import { useAtomValue } from 'jotai'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatflowAtom } from './editor-resource/state'
 import { useHooksStore } from './hooks-store/store'
@@ -67,12 +66,12 @@ export function PanelContextmenu({
     </ContextMenuItem>
   )
 
-  const handleRunAction = useCallback(() => {
+  const handleRunAction = () => {
     if (isChatflow) handleWorkflowStartRunInChatflow()
     else handleStartWorkflowRun()
 
     onClose()
-  }, [isChatflow, handleWorkflowStartRunInChatflow, handleStartWorkflowRun, onClose])
+  }
 
   if (!isPanelContextMenu) return null
 

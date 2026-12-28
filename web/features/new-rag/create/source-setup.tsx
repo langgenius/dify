@@ -1,5 +1,3 @@
-'use client'
-
 import type { NewKnowledgeSourceDraft } from '../sources/setup/source-draft'
 import type { CrawlPreviewPage } from '../sources/source-models'
 import { Button } from '@langgenius/dify-ui/button'

@@ -6,7 +6,6 @@ view function decorated with @accepts/@returns, driven inside a request context.
 
 from collections.abc import Callable, Iterator
 from functools import wraps
-from inspect import signature
 from io import BytesIO
 from typing import Any, cast
 
@@ -144,24 +143,6 @@ def test_accepts_injects_validated_query_with_defaults_for_absent_fields(app: Fl
     assert isinstance(result, ContractQuery)
     assert result.page == 3
     assert result.limit == 20
-
-
-def test_accepts_preserves_signature_and_forwards_non_injected_arguments() -> None:
-    app = Flask(__name__)
-
-    def view(workspace_id: str, *, query: ContractQuery | None = None) -> tuple[str, ContractQuery]:
-        assert query is not None
-        return workspace_id, query
-
-    decorated = accepts(query=ContractQuery)(view)
-    assert signature(decorated) == signature(view)
-
-    with app.test_request_context("/?page=3"):
-        workspace_id, query = decorated("ws-1")
-
-    assert workspace_id == "ws-1"
-    assert query.page == 3
-    assert query.limit == 20
 
 
 class ContractListQuery(BaseModel):

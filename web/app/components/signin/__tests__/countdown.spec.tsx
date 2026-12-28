@@ -1,7 +1,5 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { hydrateRoot } from 'react-dom/client'
-import { renderToString } from 'react-dom/server'
 import Countdown from '../countdown'
 import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '../storage'
 
@@ -16,24 +14,11 @@ describe('Countdown', () => {
     vi.restoreAllMocks()
   })
 
-  it('restores the stored time after hydrating server markup', async () => {
-    vi.useRealTimers()
+  it('continues from the stored time', () => {
     localStorage.setItem(COUNT_DOWN_KEY, '30000')
-    const container = document.createElement('div')
-    container.innerHTML = renderToString(<Countdown />)
-    expect(container).toHaveTextContent('login.checkCode.didNotReceiveCode')
-    expect(container).not.toHaveTextContent('30s')
-    expect(container.querySelector('button')).toBeNull()
-
-    const onRecoverableError = vi.fn()
-    const root = hydrateRoot(container, <Countdown />, { onRecoverableError })
-
-    try {
-      await waitFor(() => expect(container).toHaveTextContent('30s'))
-      expect(onRecoverableError).not.toHaveBeenCalled()
-    } finally {
-      act(() => root.unmount())
-    }
+    render(<Countdown />)
+    expect(screen.getByText('30s')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('enables resending when the stored countdown expires', () => {

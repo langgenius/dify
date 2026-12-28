@@ -1,8 +1,4 @@
-export function isExternalHref(href: string): boolean {
-  return /^[a-z][a-z\d+\-.]*:/i.test(href) || href.startsWith('//')
-}
-
-export function normalizePathname(pathname: string): string {
+function normalizePathname(pathname: string): string {
   return pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname
 }
 
@@ -21,20 +17,6 @@ function decodePathname(pathname: string): string {
   } catch {
     return pathname
   }
-}
-
-export function normalizeInternalHref(href: string): string {
-  if (!href.startsWith('/') || href.startsWith('//')) return href
-  const suffixIndex = href.search(/[?#]/)
-  const rawPathname = (suffixIndex === -1 ? href : href.slice(0, suffixIndex)) || '/'
-  const suffix = suffixIndex === -1 ? '' : href.slice(suffixIndex)
-  return `${normalizePathname(rawPathname)}${suffix}`
-}
-
-export function withBasePath(href: string, basePath: string): string {
-  if (!basePath || !href.startsWith('/') || href.startsWith('//')) return href
-  if (href === '/') return basePath
-  return `${basePath}${href}`
 }
 
 export function tryStripBasePath(pathname: string, basePath: string): string | null {
@@ -64,6 +46,12 @@ export function getRouterPathname(pathname: string, basePath: string): string {
       : decoded,
     basePath,
   )
+}
+
+/** Splits the `*` param of a splat route into its path segments. */
+export function splitSplat(splat: string | undefined): string[] | undefined {
+  const segments = splat?.split('/').filter(Boolean)
+  return segments?.length ? segments : undefined
 }
 
 export function searchParamsToRecord(

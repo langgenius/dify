@@ -1,7 +1,4 @@
-'use client'
-
 import type { NodeTracing } from '@/types/workflow'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import NodePanel from '../node'
 
@@ -41,4 +38,4 @@ function RetryResultPanel({ list, onBack }: Props) {
     </div>
   )
 }
-export default memo(RetryResultPanel)
+export default RetryResultPanel

@@ -1,5 +1,3 @@
-'use client'
-
 import { useTranslation } from 'react-i18next'
 import { ToolDatePicker } from './tool-date-picker'
 import { parseToolDateRangeValue, stringifyToolDateRangeValue } from './tool-date-range-value'

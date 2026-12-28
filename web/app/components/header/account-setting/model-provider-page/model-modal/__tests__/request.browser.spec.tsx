@@ -2,6 +2,7 @@ import type { CredentialDialogPayload } from '../handle'
 import { onlineManager } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -51,6 +52,14 @@ const fake = setupFakeApi(() => ({
 
 const providerCredential = () =>
   ({ type: 'provider-credential', provider: createCredentialProvider() }) as const
+const credentialDialog = (screen: Screen) =>
+  screen.getByRole('dialog', {
+    name: /modelProvider\.auth\.(?:apiKeyModal\.title|addModel|addModelCredential|editModelCredential)$/,
+  })
+
+afterEach(() => {
+  toast.dismiss()
+})
 
 async function setup(payload: CredentialDialogPayload = providerCredential()) {
   const { queryClient, wrapper: Wrapper } = createConsoleQueryWrapper({
@@ -116,7 +125,7 @@ it.each([
     // Another Enter must not submit twice.
     await userEvent.keyboard('{Enter}')
     failed.reject(error())
-    const dialog = screen.getByRole('dialog', { name: /modelProvider/ })
+    const dialog = credentialDialog(screen)
     await expect.element(dialog.getByRole('alert')).toMatchTextContent(message)
     // The form is the only place that reports it.
     expect(
@@ -133,9 +142,7 @@ it.each([
     expect(onSave).not.toHaveBeenCalled()
     onlineManager.setOnline(true)
     await save.click()
-    await expect
-      .element(screen.getByRole('dialog', { name: /modelProvider/ }))
-      .not.toBeInTheDocument()
+    await expect.element(credentialDialog(screen)).not.toBeInTheDocument()
     expect(onSave).toHaveBeenCalledTimes(1)
   },
 )
@@ -158,9 +165,7 @@ it('submits the custom model and key together with Enter and focuses the first m
   await name.fill('custom-model')
   await expect.element(name).toHaveFocus()
   await userEvent.keyboard('{Enter}')
-  await expect
-    .element(screen.getByRole('dialog', { name: /modelProvider/ }))
-    .not.toBeInTheDocument()
+  await expect.element(credentialDialog(screen)).not.toBeInTheDocument()
   expect(
     fake.console.workspaces.current.modelProviders.byProvider.models.credentials.post,
   ).toHaveBeenCalledExactlyOnceWith(
@@ -188,9 +193,7 @@ it('keeps the replacement credential draft when an earlier request succeeds', as
   await save.click()
   await expect.element(save).toBeDisabled()
   modelCredentialDialog.close()
-  await expect
-    .element(screen.getByRole('dialog', { name: /modelProvider/ }))
-    .not.toBeInTheDocument()
+  await expect.element(credentialDialog(screen)).not.toBeInTheDocument()
   await screen.getByRole('button', { name: 'Open credentials' }).click()
   await key.fill('second-key')
   pending.resolve({ result: 'success' })
@@ -198,11 +201,9 @@ it('keeps the replacement credential draft when an earlier request succeeds', as
     .poll(() => onSave.mock.calls)
     .toEqual([[undefined, expect.objectContaining({ credentials: { api_key: 'first-key' } })]])
   await expect.element(key).toHaveValue('second-key')
-  await expect.element(screen.getByRole('dialog', { name: /modelProvider/ })).toBeVisible()
+  await expect.element(credentialDialog(screen)).toBeVisible()
   await userEvent.keyboard('{Escape}')
-  await expect
-    .element(screen.getByRole('dialog', { name: /modelProvider/ }))
-    .not.toBeInTheDocument()
+  await expect.element(credentialDialog(screen)).not.toBeInTheDocument()
 })
 
 it('leaves the new dialog host open when a save from the previous host completes', async () => {
@@ -261,9 +262,7 @@ it('keeps an existing credential selected when activation fails and closes after
     .toBe(1)
   await expect.element(screen.getByRole('button', { name: 'Key 1' })).toBeVisible()
   await add.click()
-  await expect
-    .element(screen.getByRole('dialog', { name: /modelProvider/ }))
-    .not.toBeInTheDocument()
+  await expect.element(credentialDialog(screen)).not.toBeInTheDocument()
   expect(
     fake.console.workspaces.current.modelProviders.byProvider.models.credentials.switch.post,
   ).toHaveBeenCalledTimes(2)
@@ -278,9 +277,7 @@ it('removes a model credential through its own endpoint and closes the dialog', 
   })
   await screen.getByRole('button', { name: 'common.operation.remove' }).click()
   await screen.getByRole('button', { name: 'common.operation.confirm' }).click()
-  await expect
-    .element(screen.getByRole('dialog', { name: /modelProvider/ }))
-    .not.toBeInTheDocument()
+  await expect.element(credentialDialog(screen)).not.toBeInTheDocument()
   expect(
     fake.console.workspaces.current.modelProviders.byProvider.models.credentials.delete,
   ).toHaveBeenCalledExactlyOnceWith({
@@ -308,9 +305,7 @@ it('keeps deletion confirmation pending, then allows retry after a failure', asy
   await expect.element(confirm).toBeEnabled()
   await confirm.click()
   await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
-  await expect
-    .element(screen.getByRole('dialog', { name: /modelProvider/ }))
-    .not.toBeInTheDocument()
+  await expect.element(credentialDialog(screen)).not.toBeInTheDocument()
   expect(
     fake.console.workspaces.current.modelProviders.byProvider.credentials.delete,
   ).toHaveBeenCalledTimes(2)
@@ -387,11 +382,9 @@ it.each<{
     await expect.element(screen.getByRole('button', { name: button })).toHaveFocus()
     await userEvent.keyboard('{Escape}')
     await expect.element(screen.getByRole('button', { name: button })).toHaveFocus()
-    await expect.element(screen.getByRole('dialog', { name: /modelProvider/ })).toBeVisible()
+    await expect.element(credentialDialog(screen)).toBeVisible()
     pending.resolve({ result: 'success' })
-    await expect
-      .element(screen.getByRole('dialog', { name: /modelProvider/ }))
-      .not.toBeInTheDocument()
+    await expect.element(credentialDialog(screen)).not.toBeInTheDocument()
     await expect.element(screen.getByRole('button', { name: 'Open credentials' })).toHaveFocus()
   },
 )

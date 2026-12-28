@@ -23,7 +23,7 @@ function resolveDefaultEnvDirs(): string[] {
 }
 
 /**
- * Loads `.env*` files in standard Next.js / Vite precedence without overwriting
+ * Loads `.env*` files in standard Vite precedence without overwriting
  * variables already present in `process.env`.
  */
 export function loadServerEnvFiles(options: LoadServerEnvOptions = {}): void {

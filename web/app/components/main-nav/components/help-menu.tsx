@@ -1,5 +1,3 @@
-'use client'
-
 import type { IconButtonProps } from '@langgenius/dify-ui/icon-button'
 import type { ReactElement, Ref } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'

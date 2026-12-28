@@ -1,4 +1,3 @@
-'use client'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 
 type MonacoEditorSkeletonProps = {

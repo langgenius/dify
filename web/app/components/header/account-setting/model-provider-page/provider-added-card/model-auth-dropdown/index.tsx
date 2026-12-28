@@ -4,10 +4,10 @@ import type { CredentialPanelState } from '../use-credential-panel-state'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { preloadModelCredentialDialog } from '../../model-modal/handle'
-import { modelProviderDetailsQueryOptions } from '../../utils'
+import { modelProviderDetailsQueryOptions } from '../../query-options'
 import { getButtonConfig } from './button-config'
 import DropdownContent from './dropdown-content'
 
@@ -82,4 +82,4 @@ function ModelAuthDropdown({
   )
 }
 
-export default memo(ModelAuthDropdown)
+export default ModelAuthDropdown

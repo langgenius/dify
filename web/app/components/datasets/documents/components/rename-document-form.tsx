@@ -1,4 +1,3 @@
-'use client'
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { Ref } from 'react'
 import { Button } from '@langgenius/dify-ui/button'

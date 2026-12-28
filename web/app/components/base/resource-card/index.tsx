@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps, Dispatch, ReactElement, SetStateAction } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
@@ -433,7 +431,7 @@ export function ResourceCardSkeleton({
         <Skeleton className="h-5 w-16 rounded-[5px]" />
       </ResourceCardTags>
       <ResourceCardFooter>
-        <SkeletonText className="w-40 system-xs-regular" />
+        <SkeletonText className="w-40" />
       </ResourceCardFooter>
     </div>
   ))

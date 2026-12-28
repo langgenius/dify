@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Annotated, get_args, get_origin
+from typing import get_args
 
 import pytest
 from pydantic import SecretStr, TypeAdapter, ValidationError
@@ -171,17 +171,6 @@ type _IMCredentialsDTO = (
 )
 
 
-def test_console_union_is_a_distinct_six_dto_transport_boundary() -> None:
-    console_value = ConsoleIMProviderCredentials.__value__
-
-    assert ConsoleIMProviderCredentials is not ProviderIMProviderCredentials
-    assert get_origin(console_value) is Annotated
-    console_union, field = get_args(console_value)
-    assert get_args(console_union) == tuple(case[0] for case in _IM_CASES)
-    assert field.discriminator == "provider"
-    assert all(dto_type is not owner_type for dto_type, owner_type, _payload in _IM_CASES)
-
-
 @pytest.mark.parametrize(("dto_type", "owner_type", "payload"), _IM_CASES)
 def test_im_provider_dto_constructs_complete_owner_credentials(
     dto_type: type[_IMCredentialsDTO],
@@ -276,15 +265,6 @@ def test_resend_api_key_uses_secret_str_and_is_absent_from_repr_and_logs(
     rendered = repr(credentials) + caplog.text
     assert "credentials=" in caplog.text
     assert _RESEND_PAYLOAD["api_key"] not in rendered
-
-
-@pytest.mark.parametrize("forbidden_field", ["event_transport_mode", "unexpected"])
-def test_provider_dto_rejects_extra_fields(forbidden_field: str) -> None:
-    payload = dict(_IM_CASES[2][2])
-    payload[forbidden_field] = "socket"
-
-    with pytest.raises(ValidationError):
-        TypeAdapter(ConsoleIMProviderCredentials).validate_python(payload)
 
 
 def test_validation_diagnostics_hide_submitted_secrets() -> None:
@@ -400,18 +380,3 @@ def test_wecom_update_does_not_validate_agent_id_format(agent_id: str) -> None:
     )
 
     assert credentials.to_owner_update().agent_id == agent_id
-
-
-def test_email_sender_settings_are_top_level_and_independent_of_credentials() -> None:
-    from controllers.console.human_input_v2.channel import EmailChannelCreatePayload
-
-    payload = {
-        "sender_email": "sender@example.com",
-        "sender_name": "Sender",
-        "credentials": {"provider": "resend", "api_key": "private-api-key"},
-    }
-    command = EmailChannelCreatePayload.model_validate(payload)
-    assert command.model_dump(mode="json")["sender_email"] == "sender@example.com"
-    assert command.model_dump(mode="json")["sender_name"] == "Sender"
-    assert "sender_email" not in command.model_dump(mode="json")["credentials"]
-    assert "sender_name" not in command.model_dump(mode="json")["credentials"]

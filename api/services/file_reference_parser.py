@@ -162,7 +162,9 @@ def referenced_candidate_ids(
     return referenced
 
 
-def trusted_upload_file_ids(payload: object, *, execution_results: object = ()) -> set[str]:
+def trusted_upload_file_ids(
+    payload: object, *, execution_results: object = (), include_opaque_references: bool = True
+) -> set[str]:
     """Extract file IDs and their validation requirements from persisted payloads.
 
     Arbitrary payload strings and UUID-looking values are intentionally ignored:
@@ -175,6 +177,7 @@ def trusted_upload_file_ids(payload: object, *, execution_results: object = ()) 
     marked as ``TextFileReferenceId`` so the writer can resolve their file kind.
     IDs found only in Markdown image links are optional ``TextLinkedUploadFileId``
     values. A stronger reference to the same ID takes precedence.
+    Snapshot writers can skip opaque locators to identify typed uploads separately.
     """
 
     file_ids: set[str] = set()
@@ -228,7 +231,8 @@ def trusted_upload_file_ids(payload: object, *, execution_results: object = ()) 
             return
         if isinstance(value, str):
             canonical_ids = text_reference_ids if in_execution_results else file_ids
-            for reference in _CANONICAL_FILE_REFERENCE_PATTERN.findall(value):
+            references = _CANONICAL_FILE_REFERENCE_PATTERN.findall(value) if include_opaque_references else ()
+            for reference in references:
                 if not is_canonical_file_reference(reference):
                     continue
                 file_id = resolve_file_record_id(reference)

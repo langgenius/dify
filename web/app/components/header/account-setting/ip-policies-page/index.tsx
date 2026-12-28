@@ -1,5 +1,3 @@
-'use client'
-
 import type { NetworkAccessGroupResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogChangeEventDetails } from '@langgenius/dify-ui/dialog'
 import type { DeletePolicyPayload, PolicyDialogPayload } from './policy-dialog-payload'
@@ -111,7 +109,7 @@ export default function IpPoliciesPage() {
   const { plan } = useAtomValue(currentWorkspaceAtom)
   const canReadPolicies = useAtomValue(canReadNetworkAccessAtom)
   const canManagePolicies = useAtomValue(canManageNetworkAccessPoliciesAtom)
-  const [_pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
+  const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const groupsQuery = consoleQuery.workspaces.current.networkAccessGroups.get.queryOptions({
     enabled: canReadPolicies,
     retry: false,
@@ -204,7 +202,7 @@ export default function IpPoliciesPage() {
           variant="primary"
           size={size}
           onClick={() => {
-            void setPricing('open')
+            if (pricing !== 'open') void setPricing('open')
           }}
         >
           {content}

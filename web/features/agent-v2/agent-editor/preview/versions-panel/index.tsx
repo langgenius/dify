@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentVersionFilter } from './filter'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'

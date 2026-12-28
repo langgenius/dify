@@ -59,6 +59,8 @@
   "dataset.create_and_management": "建立知識庫",
   "dataset.external.connect": "連接外部知識庫",
   "dataset.tag.manage": "管理知識庫標籤",
+  "ip_policy.manage": "建立、編輯和刪除 IP 策略",
+  "ip_policy.view": "檢視 IP 策略",
   "mcp.manage": "管理MCP",
   "plugin.debug": "偵錯外掛",
   "plugin.delete": "刪除外掛",

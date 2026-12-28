@@ -1,5 +1,3 @@
-'use client'
-
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -16,7 +14,9 @@ import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
+import { canViewBillingAtom } from '@/app/components/billing/permissions'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -30,7 +30,6 @@ import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
@@ -137,7 +136,7 @@ function WorkspaceCardTrigger({
         <div className="flex items-center justify-center gap-1.5 border-t border-divider-subtle py-2 ps-2 pe-2.5">
           {credits !== null && (
             <Link
-              href={creditsHref}
+              to={creditsHref}
               className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary -outline-offset-2 outline-state-accent-solid transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid"
             >
               <span className="i-custom-vender-main-nav-credits size-3 shrink-0" aria-hidden />
@@ -264,6 +263,7 @@ export function WorkspaceCard() {
   const currentWorkspace = currentWorkspaceQuery.data
   const workspaces = workspacesQuery.data?.workspaces
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const canViewBilling = useAtomValue(canViewBillingAtom)
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const isCloudEdition = deploymentEdition === 'CLOUD'
@@ -342,7 +342,7 @@ export function WorkspaceCard() {
             })}
             onOpenSettings={() => {
               setOpen(false)
-              setSettingsDestination(hasBillingPlan ? 'billing' : 'members')
+              void setSettingsDestination(hasBillingPlan && canViewBilling ? 'billing' : 'members')
             }}
             onInviteMembers={() => {
               setOpen(false)

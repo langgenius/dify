@@ -1,5 +1,3 @@
-'use client'
-
 import type { EndUserApp } from '../model'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'

@@ -1,5 +1,3 @@
-'use client'
-
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
 import { BuilderModelSelectorSkeleton } from './builder/panel'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { Features as FeaturesData } from '@/app/components/base/features/types'
 import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { Button } from '@langgenius/dify-ui/button'
@@ -7,6 +5,7 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams, useSearchParams } from 'react-router'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -18,10 +17,8 @@ import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resour
 import { useTriggerStatusStore } from '@/app/components/workflow/store/trigger-status'
 import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
 import { reportRequestError } from '@/app/query-error-toast'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { permissionContextAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { useParams, useSearchParams } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import WorkflowAppMain from './components/workflow-main'
@@ -35,11 +32,7 @@ const WorkflowAppWithAdditionalContext = () => {
   const workflowStore = useWorkflowStore()
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
 
   // Initialize trigger status at application level
   const { setTriggerStatuses } = useTriggerStatusStore()
@@ -47,15 +40,7 @@ const WorkflowAppWithAdditionalContext = () => {
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
-  const appACLCapabilities = useMemo(
-    () =>
-      getAppACLCapabilities(appDetail.permission_keys, {
-        currentUserId,
-        resourceMaintainer: appDetail.maintainer,
-        workspacePermissionKeys,
-      }),
-    [appDetail.maintainer, appDetail.permission_keys, currentUserId, workspacePermissionKeys],
-  )
+  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
   const isWorkflowMode = appDetail.mode === 'workflow'
   const { data: triggersResponse } = useQuery(
     consoleQuery.apps.byAppId.triggers.get.queryOptions({
@@ -89,7 +74,7 @@ const WorkflowAppWithAdditionalContext = () => {
     return []
   }, [data])
 
-  const searchParams = useSearchParams()
+  const [searchParams] = useSearchParams()
   const replayRunId = searchParams.get('replayRunId')
 
   useEffect(() => {
@@ -142,7 +127,7 @@ const WorkflowAppWithAdditionalContext = () => {
 }
 
 const WorkflowAppWrapper = () => {
-  const { appId } = useParams<{ appId: string }>()
+  const { appId = '' } = useParams<{ appId: string }>()
   const { t } = useTranslation(['common', 'workflow'])
   const collaboration = useQuery({
     ...consoleQuery.features.get.queryOptions(),

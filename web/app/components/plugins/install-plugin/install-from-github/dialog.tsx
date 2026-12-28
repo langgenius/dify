@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogActions, DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { UpdatePluginPayload } from '../../types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'

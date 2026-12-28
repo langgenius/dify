@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillReferenceResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -7,8 +5,8 @@ import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 
 export function SkillReferencesPanel({
@@ -202,7 +200,7 @@ function SkillReferenceItem({
     const title = reference.display_name || reference.name
     return (
       <Link
-        href={`/agents/${reference.agent_id}/configure`}
+        to={`/agents/${reference.agent_id}/configure`}
         target="_blank"
         rel="noreferrer"
         className={cn(
@@ -284,7 +282,7 @@ function SkillReferenceItem({
   if (reference.app_id) {
     return (
       <Link
-        href={`/app/${reference.app_id}/workflow`}
+        to={`/app/${reference.app_id}/workflow`}
         target="_blank"
         rel="noreferrer"
         className={cn(

@@ -283,11 +283,7 @@ export function Banner({ banners }: BannerProps) {
       getSnapshot: () => playing,
     }
   }, [api, banners.length])
-  const isPlaying = useSyncExternalStore(
-    autoplayStore.subscribe,
-    autoplayStore.getSnapshot,
-    getFalseSnapshot,
-  )
+  const isPlaying = useSyncExternalStore(autoplayStore.subscribe, autoplayStore.getSnapshot)
   const [carouselPlugins] = useState(() => [
     Carousel.Plugin.Fade(),
     Carousel.Plugin.Autoplay({

@@ -23,9 +23,12 @@ import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { createHttpError } from '@/service/http-error'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { ConnectedSourceWorkflow } from '../connected-source-workflow'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const clientMock = vi.hoisted(() => ({
   createConnection: vi.fn(),

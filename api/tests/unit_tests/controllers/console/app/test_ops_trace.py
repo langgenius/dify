@@ -462,38 +462,39 @@ def test_trace_app_config_get_configured_returns_exact_body(
         ("mlflow", {"tracking_uri": "", "experiment_id": "0", "username": None, "password": "******"}),
     ],
 )
-@pytest.mark.parametrize("activate", [False, True])
 def test_trace_app_config_write_returns_expected_response(
     app: Flask,
     tracing_configs: MagicMock,
     method_name: str,
     expected_result: object,
-    activate: bool,
     provider: str,
     config: dict[str, str | None],
 ) -> None:
-    payload = ops_trace_module.TraceConfigPayload(
-        tracing_provider=provider,
-        tracing_config=config,
-        activate=activate,
-    )
-
-    with app.test_request_context("/", method=method_name.upper()):
-        result = _original(_CONTROLLER_METHODS[method_name])(
-            ops_trace_module.TraceAppConfigApi(),
-            payload,
-            _request_context(),
-            UUID(APP_ID),
+    service_method = _service_method(tracing_configs, method_name)
+    for activate in (False, True):
+        service_method.reset_mock()
+        payload = ops_trace_module.TraceConfigPayload(
+            tracing_provider=provider,
+            tracing_config=config,
+            activate=activate,
         )
 
-    assert result == expected_result
-    _service_method(tracing_configs, method_name).assert_called_once_with(
-        context=_request_context(),
-        app_id=APP_ID,
-        tracing_provider=provider,
-        tracing_config=config,
-        activate=activate,
-    )
+        with app.test_request_context("/", method=method_name.upper()):
+            result = _original(_CONTROLLER_METHODS[method_name])(
+                ops_trace_module.TraceAppConfigApi(),
+                payload,
+                _request_context(),
+                UUID(APP_ID),
+            )
+
+        assert result == expected_result
+        service_method.assert_called_once_with(
+            context=_request_context(),
+            app_id=APP_ID,
+            tracing_provider=provider,
+            tracing_config=config,
+            activate=activate,
+        )
 
 
 def test_trace_app_config_delete_returns_exact_204_response(

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ToasterProps } from '@langgenius/dify-ui/toast'
 import { Toaster } from '@langgenius/dify-ui/toast'
 import { useTranslation } from 'react-i18next'

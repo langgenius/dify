@@ -10,13 +10,10 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderHookWithConsoleQuery,
-  renderWithConsoleQuery,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery, renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import AnnotationReply from '../index'
 import useAnnotationConfig from '../use-annotation-config'
 

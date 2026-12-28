@@ -12,7 +12,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { produce } from 'immer'
-import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import TypeSelector from '@/app/components/app/configuration/config-var/config-modal/type-select'
 import ConfigSelect from '@/app/components/app/configuration/config-var/config-select'
@@ -69,26 +69,24 @@ const InputField = ({
   const [tempPayload, setTempPayload] = useState<FormInputItem>(
     () => payload || createDefaultParagraphFormInput(),
   )
-  const fieldTypeItems = useMemo<TypeSelectItem[]>(() => {
-    return [
-      {
-        name: t(($) => $['variableConfig.paragraph'], { ns: 'appDebug' }),
-        value: InputVarType.paragraph,
-      },
-      {
-        name: t(($) => $['variableConfig.select'], { ns: 'appDebug' }),
-        value: InputVarType.select,
-      },
-      {
-        name: t(($) => $['variableConfig.single-file'], { ns: 'appDebug' }),
-        value: InputVarType.singleFile,
-      },
-      {
-        name: t(($) => $['variableConfig.multi-files'], { ns: 'appDebug' }),
-        value: InputVarType.multiFiles,
-      },
-    ]
-  }, [t])
+  const fieldTypeItems: TypeSelectItem[] = [
+    {
+      name: t(($) => $['variableConfig.paragraph'], { ns: 'appDebug' }),
+      value: InputVarType.paragraph,
+    },
+    {
+      name: t(($) => $['variableConfig.select'], { ns: 'appDebug' }),
+      value: InputVarType.select,
+    },
+    {
+      name: t(($) => $['variableConfig.single-file'], { ns: 'appDebug' }),
+      value: InputVarType.singleFile,
+    },
+    {
+      name: t(($) => $['variableConfig.multi-files'], { ns: 'appDebug' }),
+      value: InputVarType.multiFiles,
+    },
+  ]
   const paragraphPayload = useMemo<ParagraphFormInput>(() => {
     if (isParagraphFormInput(tempPayload)) return normalizeParagraphPayload(tempPayload)
 
@@ -104,9 +102,7 @@ const InputField = ({
     if (unavailableVariableNameSet.has(name)) return 'variableNameDuplicated'
     return null
   }, [tempPayload.output_variable_name, unavailableVariableNameSet])
-  const nameValid = useMemo(() => {
-    return !!tempPayload.output_variable_name.trim() && !variableNameError
-  }, [tempPayload.output_variable_name, variableNameError])
+  const nameValid = !!tempPayload.output_variable_name.trim() && !variableNameError
 
   let optionsError = ''
   if (isSelectFormInput(tempPayload) && tempPayload.option_source.type === 'constant') {
@@ -125,7 +121,7 @@ const InputField = ({
     }
   }
 
-  const handleSave = useCallback(() => {
+  const handleSave = () => {
     if (!nameValid || optionsError) return
     if (isFileListFormInput(tempPayload)) {
       const value = tempPayload.number_limits ?? 5
@@ -138,13 +134,13 @@ const InputField = ({
       }
     }
     onChange(tempPayload)
-  }, [nameValid, onChange, optionsError, tempPayload])
-  const handleTypeChange = useCallback((item: TypeSelectItem) => {
+  }
+  const handleTypeChange = (item: TypeSelectItem) => {
     setTempPayload((prev) =>
       createDefaultFormInputByType(item.value as FormInputItem['type'], prev.output_variable_name),
     )
-  }, [])
-  const handleDefaultValueChange = useCallback((key: keyof StringDefault) => {
+  }
+  const handleDefaultValueChange = (key: keyof StringDefault) => {
     return (value: ValueSelector | string) => {
       setTempPayload((prev) => {
         if (!isParagraphFormInput(prev)) return prev
@@ -162,8 +158,8 @@ const InputField = ({
         })
       })
     }
-  }, [])
-  const handleSelectOptionsChange = useCallback((options: string[]) => {
+  }
+  const handleSelectOptionsChange = (options: string[]) => {
     setTempPayload((prev) => {
       if (!isSelectFormInput(prev)) return prev
 
@@ -176,8 +172,8 @@ const InputField = ({
         },
       }
     })
-  }, [])
-  const handleSelectOptionSourceTypeChange = useCallback((isVariable: boolean) => {
+  }
+  const handleSelectOptionSourceTypeChange = (isVariable: boolean) => {
     setTempPayload((prev) => {
       if (!isSelectFormInput(prev)) return prev
 
@@ -189,8 +185,8 @@ const InputField = ({
         },
       }
     })
-  }, [])
-  const handleSelectOptionSourceSelectorChange = useCallback((selector: ValueSelector | string) => {
+  }
+  const handleSelectOptionSourceSelectorChange = (selector: ValueSelector | string) => {
     setTempPayload((prev) => {
       if (!isSelectFormInput(prev)) return prev
 
@@ -203,8 +199,8 @@ const InputField = ({
         },
       }
     })
-  }, [])
-  const handleFilePayloadChange = useCallback((payload: UploadFileSetting) => {
+  }
+  const handleFilePayloadChange = (payload: UploadFileSetting) => {
     setTempPayload((prev) => {
       if (!isFileFormInput(prev)) return prev
 
@@ -215,8 +211,8 @@ const InputField = ({
         allowed_file_upload_methods: payload.allowed_file_upload_methods,
       }
     })
-  }, [])
-  const handleFileListPayloadChange = useCallback((payload: UploadFileSetting) => {
+  }
+  const handleFileListPayloadChange = (payload: UploadFileSetting) => {
     setTempPayload((prev) => {
       if (!isFileListFormInput(prev)) return prev
 
@@ -228,7 +224,7 @@ const InputField = ({
         number_limits: payload.max_length,
       }
     })
-  }, [])
+  }
 
   // Let child React handlers commit their input before claiming the field shortcut.
   useHotkey(

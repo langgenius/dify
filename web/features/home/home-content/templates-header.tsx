@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps, ReactNode } from 'react'
 import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { noop } from 'es-toolkit/function'

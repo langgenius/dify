@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { AgentMonitoringMetric } from './metrics'
 import type { AgentMonitoringPeriod } from './time-range-picker'

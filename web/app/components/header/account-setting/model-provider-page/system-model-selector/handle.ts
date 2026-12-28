@@ -1,5 +1,3 @@
-'use client'
-
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { SystemModelSession } from './lazy-session'
 

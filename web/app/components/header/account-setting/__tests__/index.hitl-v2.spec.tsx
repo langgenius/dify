@@ -5,13 +5,13 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { ACCOUNT_SETTING_TAB } from '../constants'
 import AccountSetting from '../index'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const mockConfig = vi.hoisted(() => ({
   ENABLE_FEATURE_PREVIEW: true,
@@ -45,27 +45,10 @@ vi.mock('@/context/permission-state', async () => {
   const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
   return createPermissionStateModuleMock(() => mockConsoleState.current ?? {})
 })
-vi.mock('@/next/navigation', () => ({
-  useRouter: vi.fn(() => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    prefetch: vi.fn(),
-  })),
-  usePathname: vi.fn(() => '/'),
-  useParams: vi.fn(() => ({})),
-  useSearchParams: vi.fn(() => ({ get: vi.fn() })),
-}))
 
 vi.mock('@/features/contacts/im-platform/account-setting-page', () => ({
   ContactsImPlatformAccountSettingPage: ({ canManage }: { canManage: boolean }) =>
     canManage && <h2>Channel configuration</h2>,
-}))
-
-vi.mock('next-themes', () => ({
-  useTheme: vi.fn(() => ({
-    theme: 'system',
-    setTheme: vi.fn(),
-  })),
 }))
 
 vi.mock('@/app/components/header/account-setting/model-provider-page', () => ({
@@ -141,14 +124,8 @@ vi.mock('@/app/components/header/account-setting/data-source-page-new', () => ({
   default: () => <div data-testid="data-source-page" />,
 }))
 
-vi.mock('@/app/components/header/account-setting/permissions-page', () => ({
-  __esModule: true,
-  default: () => <div data-testid="permissions-page" />,
-}))
-
-vi.mock('@/app/components/header/account-setting/access-rules-page', () => ({
-  __esModule: true,
-  default: () => <div data-testid="access-rules-page" />,
+vi.mock('@/app/components/header/account-setting/roles-and-permissions-page', () => ({
+  RolesAndPermissionsPage: () => <div data-testid="roles-and-permissions-page" />,
 }))
 
 const baseConsoleState: ConsoleStateFixture = {

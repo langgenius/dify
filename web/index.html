@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Dify</title>
-    <link rel="icon" href="/favicon.ico" />
+    <!-- Blank until the brand is known. Without this link, browsers request `/favicon.ico`. -->
+    <link rel="icon" href="data:," />
     <script>
       ;(function () {
         var d = document.documentElement
@@ -26,6 +26,12 @@
         try {
           if (localStorage.getItem('startup-mark') === 'dify') d.dataset.startupMark = ''
         } catch {}
+        // The page for unavailable apps has the Dify brand on every deployment.
+        if ('startupMark' in d.dataset || 'appUnavailable' in d.dataset) {
+          document.title = 'Dify'
+          document.querySelector('link[rel="icon"]').href =
+            (d.dataset.basePath || '') + '/favicon.ico'
+        }
       })()
     </script>
     <style>

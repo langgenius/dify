@@ -3,7 +3,6 @@ import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import {
   LEARN_DIFY_COUNT_STORAGE_KEY,
   LEARN_DIFY_HIDDEN_STORAGE_KEY,
@@ -12,6 +11,7 @@ import explore from '@/i18n/locales/en-US/explore.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { hold, setupFakeApi } from '@/test/fake-api'
 import { createStepByStepTourService } from '@/test/fixtures/onboarding'
+import { render } from '@/test/render-with-router'
 import { HomePage } from '../page'
 import { homeRecentAppsQueryOptions } from '../queries'
 

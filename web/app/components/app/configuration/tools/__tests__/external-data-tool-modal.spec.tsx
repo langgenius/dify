@@ -6,6 +6,8 @@ import { mockEmojiData, renderWithEmoji } from '@/test/emoji-picker'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import FormContent from '../external-data-tool-modal'
 
+vi.mock('@tanstack/react-virtual')
+
 function ExternalDataToolModal(props: Omit<ComponentProps<typeof FormContent>, 'isVariableUsed'>) {
   return (
     <Dialog defaultOpen>

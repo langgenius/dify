@@ -1,5 +1,3 @@
-'use client'
-
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { Navigate } from 'react-router'

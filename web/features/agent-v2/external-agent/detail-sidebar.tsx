@@ -1,17 +1,15 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import NavLink from '@/app/components/app-sidebar/nav-link'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DetailSidebarFrame } from '@/app/components/detail-sidebar'
 import { DetailSidebarTop } from '@/app/components/detail-sidebar/top'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { ExternalAgentManageMenu } from './manage-menu'
@@ -42,7 +40,7 @@ function ExternalAgentSection({ agentId, expand }: { agentId: string; expand: bo
       input: canRead ? { params: { agent_id: agentId } } : skipToken,
     }),
   )
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const status = getHttpErrorStatus(detail.error)
   const unavailable = status === 403 || status === 404 || status === 410
   const agent =

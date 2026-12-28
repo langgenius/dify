@@ -1,4 +1,3 @@
-'use client'
 import type { AppTracePayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { ProviderConfigError } from './provider-panel'
 import type { ConfigurableTracingProvider } from './providers'

@@ -1,4 +1,3 @@
-'use client'
 import type { WorkflowGeneratePlanEventResponse } from '@dify/contracts/api/console/workflow-generate/types.gen'
 import type { BlockEnum } from '@/app/components/workflow/types'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'

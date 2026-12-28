@@ -1,5 +1,3 @@
-'use client'
-
 import type { CredentialDialogPayload } from './handle'
 import { Badge } from '@langgenius/dify-ui/badge'
 import {

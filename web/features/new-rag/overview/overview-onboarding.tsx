@@ -1,13 +1,11 @@
-'use client'
-
 import type { MouseEvent, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Progress, ProgressIndicator, ProgressTrack } from '@langgenius/dify-ui/progress'
 import { useAtomValueRawSync } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
-import Link from '@/next/link'
 import { newKnowledgeAddSourcePath, newKnowledgeDocumentsPath } from '../routes'
 import { useKnowledgeSpacePermission } from '../space/context'
 import {
@@ -145,7 +143,7 @@ function EmptyKnowledgeOnboarding() {
                 'flex h-26.25 flex-col items-center justify-center rounded-[10px] border border-divider-regular bg-components-panel-on-panel-item-bg text-center outline-hidden outline-offset-0 outline-state-accent-solid transition-colors hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-solid',
                 pendingAction !== undefined && 'pointer-events-none opacity-50',
               )}
-              href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
+              to={newKnowledgeAddSourcePath(knowledgeSpaceId)}
               tabIndex={pendingAction === undefined ? undefined : -1}
               onClick={(event) => beginNavigation('source', event)}
             >
@@ -175,7 +173,7 @@ function EmptyKnowledgeOnboarding() {
                 'flex h-26.25 flex-col items-center justify-center rounded-[10px] border border-divider-regular bg-components-panel-on-panel-item-bg text-center outline-hidden outline-offset-0 outline-state-accent-solid transition-colors hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-solid',
                 pendingAction !== undefined && 'pointer-events-none opacity-50',
               )}
-              href={`${newKnowledgeDocumentsPath(knowledgeSpaceId)}?upload=1`}
+              to={`${newKnowledgeDocumentsPath(knowledgeSpaceId)}?upload=1`}
               tabIndex={pendingAction === undefined ? undefined : -1}
               onClick={(event) => beginNavigation('upload', event)}
             >
