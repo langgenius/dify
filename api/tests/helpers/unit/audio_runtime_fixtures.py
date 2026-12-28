@@ -4,7 +4,10 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
 import pytest
+from flask import Flask
 from redis import Redis
+from sqlalchemy import Engine
+from sqlalchemy.pool import QueuePool
 
 from core.entities.model_entities import DefaultModelEntity, DefaultModelProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
@@ -26,6 +29,7 @@ from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
+from libs.stream import close_stream
 from models.provider import ProviderType
 
 PROVIDER = "langgenius/openai/openai"
@@ -64,6 +68,39 @@ class AudioRuntimeObservations:
     daemon_calls: list[dict[str, object]] = field(default_factory=list)
     runtime_calls: list[dict[str, object]] = field(default_factory=list)
     resolutions: list[tuple[str, ModelType]] = field(default_factory=list)
+
+
+def change_during_audio_parse(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, operation: str, change: Callable[[], None]
+) -> None:
+    """Commit one independent change between initial admission and application dispatch."""
+
+    def after_read[**P, R](original: Callable[P, R]) -> Callable[P, R]:
+        changed = False
+
+        def on_read(*args: P.args, **kwargs: P.kwargs) -> R:
+            nonlocal changed
+            value = original(*args, **kwargs)
+            if not changed:
+                changed = True
+                change()
+            return value
+
+        return on_read
+
+    if operation == "text-to-audio":
+        monkeypatch.setattr(app.request_class, "get_data", after_read(app.request_class.get_data))
+    else:
+        monkeypatch.setattr(app.request_class, "_load_form_data", after_read(app.request_class._load_form_data))
+
+
+def checked_audio_stream(engine: Engine) -> Iterator[bytes]:
+    """Check the pool during MIME inspection and subsequent response iteration."""
+    pool = engine.pool
+    assert isinstance(pool, QueuePool)
+    for chunk in (b"ID3" + b"x" * 64, b"tail"):
+        assert pool.checkedout() == 0
+        yield chunk
 
 
 @pytest.fixture
@@ -148,10 +185,13 @@ def audio_runtime(monkeypatch: pytest.MonkeyPatch) -> Iterator[AudioRuntimeObser
             observed.tts_calls.append({"content_text": payload["content_text"], "voice": payload["voice"]})
             response = observed.tts_responses.pop(0) if observed.tts_responses else observed.tts_result
             chunks = [response] if isinstance(response, bytes) else response
-            for chunk in chunks:
-                yield PluginTTSResultResponse(
-                    result=chunk.hex(), mime_type=chunk.mime_type if isinstance(chunk, TTSAudioChunk) else None
-                )
+            try:
+                for chunk in chunks:
+                    yield PluginTTSResultResponse(
+                        result=chunk.hex(), mime_type=chunk.mime_type if isinstance(chunk, TTSAudioChunk) else None
+                    )
+            finally:
+                close_stream(chunks)
 
     monkeypatch.setattr(ProviderManager, "get_default_model", default_model)
     monkeypatch.setattr(ProviderManager, "get_provider_model_bundle", bundle)

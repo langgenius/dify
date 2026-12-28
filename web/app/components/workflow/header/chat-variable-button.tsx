@@ -1,9 +1,8 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 
 const ChatVariableButton = ({ disabled }: { disabled: boolean }) => {
   const { t } = useTranslation(['workflow'])
@@ -55,4 +54,4 @@ const ChatVariableButton = ({ disabled }: { disabled: boolean }) => {
   )
 }
 
-export default memo(ChatVariableButton)
+export default ChatVariableButton

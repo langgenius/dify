@@ -1,7 +1,10 @@
 import type { RelatedAppResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRouterTestRenderer } from '@/test/navigation'
 import Statistics from '../statistics'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/context/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/context/i18n')>()),
@@ -33,7 +36,11 @@ it('links to knowledge integration documentation when no applications use the da
   const user = userEvent.setup()
   render(<Statistics expand documentCount={12} relatedApps={{ total: 0, data: [] }} />)
   await user.click(screen.getByRole('button', { name: 'common.datasetMenus.relatedApp' }))
-  expect(await screen.findByRole('link', { name: 'common.datasetMenus.viewDoc' })).toHaveAttribute(
+  expect(
+    await screen.findByRole('link', {
+      name: 'common.datasetMenus.viewDoc common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute(
     'href',
     'https://docs.example.com/use-dify/knowledge/integrate-knowledge-within-application',
   )

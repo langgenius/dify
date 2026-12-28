@@ -1,14 +1,11 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import GridMask from '@/app/components/base/grid-mask'
 import UpgradeBtn from '../upgrade-btn'
 import s from './style.module.css'
 import Usage from './usage'
 
-const AnnotationFull: FC = () => {
+const AnnotationFull = () => {
   const { t } = useTranslation(['billing'])
 
   return (
@@ -32,4 +29,4 @@ const AnnotationFull: FC = () => {
     </GridMask>
   )
 }
-export default React.memo(AnnotationFull)
+export default AnnotationFull

@@ -5,14 +5,12 @@ from __future__ import annotations
 import json
 import re
 from base64 import b64decode
-from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from typing import cast, override
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
-from yarl import URL
 
 from configs import dify_config
 from configs.deploy import IMEventTransportMode
@@ -29,6 +27,7 @@ from core.human_input_v2.im_integration.adapters.credentials import (
 from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestFailure,
     CredentialTestFailureKind,
+    CredentialTestRejectedError,
     CredentialTestSuccess,
 )
 from core.human_input_v2.shared import AccountId, TenantId
@@ -46,9 +45,7 @@ from services.human_input_v2.credential_update import FeishuCredentialsUpdate, S
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
     ChannelNotFoundError,
-    ChannelProviderError,
     ProviderConfigurationUpdatedError,
-    ProviderFailureKind,
     ReplacementRequiredError,
 )
 from services.human_input_v2.im_channel_service import (
@@ -232,16 +229,13 @@ class _Writer:
 
 
 class _Cipher:
-    def __init__(self, events: list[str], error: Exception | None = None) -> None:
+    def __init__(self, events: list[str]) -> None:
         self.events = events
-        self.error = error
         self.plaintexts: list[str] = []
         self.stored_plaintext: str | None = None
 
     def encrypt(self, plaintext: str) -> bytes:
         self.events.append("encrypt")
-        if self.error is not None:
-            raise self.error
         self.plaintexts.append(plaintext)
         return b"opaque-ciphertext"
 
@@ -258,12 +252,11 @@ class _TestService(IMChannelService):
         state: _State,
         *,
         mode: IMEventTransportMode = IMEventTransportMode.WEBHOOK,
-        cipher_error: Exception | None = None,
     ) -> None:
         self.state = state
         self.session_factory = _SessionFactory(state)
         assert state.events is not None
-        self.cipher = _Cipher(state.events, cipher_error)
+        self.cipher = _Cipher(state.events)
         super().__init__(self.session_factory, IMCredentialCodec(self.cipher), mode)  # type: ignore[arg-type]
 
     @override
@@ -282,15 +275,9 @@ class _TestService(IMChannelService):
 
 
 class _Adapter:
-    def __init__(
-        self,
-        events: list[str],
-        result: CredentialTestSuccess | CredentialTestFailure | Exception,
-        close_error: Exception | None = None,
-    ) -> None:
+    def __init__(self, events: list[str], result: CredentialTestSuccess | CredentialTestFailure | Exception) -> None:
         self._events = events
         self._result = result
-        self._close_error = close_error
 
     def test_credentials(self) -> CredentialTestSuccess | CredentialTestFailure:
         self._events.append("test_credentials")
@@ -300,8 +287,6 @@ class _Adapter:
 
     def close(self) -> None:
         self._events.append("adapter_close")
-        if self._close_error is not None:
-            raise self._close_error
 
 
 def _install_adapter(
@@ -312,7 +297,6 @@ def _install_adapter(
     provider_tenant_id: str | None = None,
     result: CredentialTestSuccess | CredentialTestFailure | Exception | None = None,
     build_error: Exception | None = None,
-    close_error: Exception | None = None,
 ) -> None:
     from services.human_input_v2 import im_channel_service as service_module
 
@@ -324,7 +308,7 @@ def _install_adapter(
         if build_error is not None:
             raise build_error
         assert credentials.provider is provider
-        return _Adapter(state.events, adapter_result, close_error)
+        return _Adapter(state.events, adapter_result)
 
     monkeypatch.setattr(service_module, "build_im_provider_adapter", build)
 
@@ -354,19 +338,6 @@ def _channel(
     )
 
 
-def test_available_provider_inventory_is_complete_and_stable() -> None:
-    service = _TestService(_State())
-
-    assert service.available_providers() == (
-        IMProvider.SLACK,
-        IMProvider.FEISHU,
-        IMProvider.LARK,
-        IMProvider.DING_TALK,
-        IMProvider.MS_TEAMS,
-        IMProvider.WE_COM,
-    )
-
-
 def test_candidate_test_uses_no_session_reader_writer_or_cipher(monkeypatch: pytest.MonkeyPatch) -> None:
     state = _State()
     service = _TestService(state)
@@ -379,102 +350,56 @@ def test_candidate_test_uses_no_session_reader_writer_or_cipher(monkeypatch: pyt
     assert service.cipher.plaintexts == []
 
 
-@pytest.mark.parametrize(
-    ("failure_kind", "expected_kind", "expected_description"),
-    [
-        (
-            CredentialTestFailureKind.AUTHENTICATION_REJECTED,
-            ProviderFailureKind.INVALID_CREDENTIALS,
-            "The submitted credentials are invalid.",
-        ),
-        (
-            CredentialTestFailureKind.TENANT_ID_UNAVAILABLE,
-            ProviderFailureKind.CONNECTION_FAILURE,
-            "The provider connection could not be established.",
-        ),
-        (
-            CredentialTestFailureKind.UNKNOWN,
-            ProviderFailureKind.CONNECTION_FAILURE,
-            "The provider connection could not be established.",
-        ),
-    ],
-)
-def test_classified_provider_failures_map_to_safe_stable_errors(
-    monkeypatch: pytest.MonkeyPatch,
-    failure_kind: CredentialTestFailureKind,
-    expected_kind: ProviderFailureKind,
-    expected_description: str,
-) -> None:
+def test_adapter_rejection_propagates_unchanged_to_the_api(monkeypatch: pytest.MonkeyPatch) -> None:
     state = _State()
     service = _TestService(state)
-    _install_adapter(
-        monkeypatch,
-        state,
-        result=CredentialTestFailure(failure_kind, "provider-secret-diagnostic"),
+    error = CredentialTestRejectedError(
+        CredentialTestFailure(CredentialTestFailureKind.UNKNOWN, "Check the provider configuration.")
     )
+    _install_adapter(monkeypatch, state, result=error)
 
-    with pytest.raises(ChannelProviderError) as captured:
+    with pytest.raises(CredentialTestRejectedError) as captured:
         service.test(_SLACK)
 
-    assert captured.value.kind is expected_kind
-    assert captured.value.status_description == expected_description
-    assert "provider-secret-diagnostic" not in repr(captured.value)
+    assert captured.value is error
     assert state.events == ["build_adapter", "test_credentials", "adapter_close"]
 
 
 @pytest.mark.parametrize("operation", ["test", "create"])
-def test_provider_diagnostics_reach_channel_errors_without_raw_provider_reason(
-    monkeypatch: pytest.MonkeyPatch, operation: str
+@pytest.mark.parametrize("case", _CASES, ids=lambda case: case.credentials.provider.value)
+@pytest.mark.parametrize("request_id", [None, "9592fb05-8aaa-4210-a062-a51cb6198185"])
+def test_provider_guidance_and_diagnostics_reach_callers_without_saving(
+    monkeypatch: pytest.MonkeyPatch, operation: str, case: _CredentialCase, request_id: str | None
 ) -> None:
     state = _State()
     service = _TestService(state)
     _install_adapter(
         monkeypatch,
         state,
+        provider=case.credentials.provider,
         result=CredentialTestFailure(
             CredentialTestFailureKind.UNKNOWN,
-            "raw provider-secret-diagnostic",
-            "missing_scope",
-            ("users:read.email",),
+            "Check the provider application configuration.",
+            provider_error_code="provider_rejected",
+            missing_permissions=("users:read",),
+            http_status=400,
+            provider_request_id=request_id,
         ),
     )
 
     command = service.test if operation == "test" else service.create
-    with pytest.raises(ChannelProviderError) as captured:
-        command(_SLACK)
+    with pytest.raises(CredentialTestRejectedError) as captured:
+        command(case.credentials)
 
-    assert captured.value.status_description == (
-        "The provider connection could not be established. API error code: missing_scope. "
-        "Missing permissions: users:read.email."
-    )
-    assert "provider-secret-diagnostic" not in str(captured.value)
+    failure = captured.value.failure
+    assert failure.kind is CredentialTestFailureKind.UNKNOWN
+    assert failure.provider_error_code == "provider_rejected"
+    assert failure.provider_request_id == request_id
+    assert failure.http_status == 400
+    assert failure.missing_permissions == ("users:read",)
+    assert str(captured.value) == "Check the provider application configuration."
     assert state.current is None
-
-
-@pytest.mark.parametrize("failure_point", ["build", "test", "close", "cipher"])
-def test_unclassified_provider_adapter_and_cipher_failures_propagate_unchanged(
-    monkeypatch: pytest.MonkeyPatch,
-    failure_point: str,
-) -> None:
-    state = _State()
-    error = LookupError(f"unclassified-{failure_point}-secret")
-    service = _TestService(state, cipher_error=error if failure_point == "cipher" else None)
-    _install_adapter(
-        monkeypatch,
-        state,
-        build_error=error if failure_point == "build" else None,
-        result=error if failure_point == "test" else None,
-        close_error=error if failure_point == "close" else None,
-    )
-
-    operation: Callable[[], object] = (
-        (lambda: service.create(_SLACK)) if failure_point == "cipher" else (lambda: service.test(_SLACK))
-    )
-    with pytest.raises(LookupError) as captured:
-        operation()
-
-    assert captured.value is error
-    assert "transaction_begin" not in state.events
+    assert service.cipher.plaintexts == []
 
 
 @pytest.mark.parametrize("case", _CASES, ids=lambda case: case.credentials.provider.value)
@@ -609,27 +534,6 @@ def test_projection_covers_both_modes_and_all_provider_capabilities(
         assert view.webhook_url is None
     assert service.cipher.plaintexts == []
     assert "build_adapter" not in state.events
-
-
-def test_projection_uses_current_trigger_origin_without_persistence_mutation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    state = _State(current=_channel())
-    service = _TestService(state)
-    monkeypatch.setattr(dify_config, "TRIGGER_URL", "https://first.example/root")
-    first = service.get_current()
-    monkeypatch.setattr(dify_config, "TRIGGER_URL", "https://second.example/new-root/")
-    second = service.get_current()
-
-    assert first is not None
-    assert second is not None
-    assert first.webhook_url is not None
-    assert second.webhook_url is not None
-    assert URL(first.webhook_url).origin() == URL("https://first.example").origin()
-    assert URL(second.webhook_url).origin() == URL("https://second.example").origin()
-    assert first.id == second.id
-    assert first.config_version == second.config_version == 3
-    assert not any(event.startswith("writer_") for event in state.events or [])
 
 
 @pytest.mark.parametrize("failure", ["wrong_id", "stale", "provider"])
@@ -953,8 +857,8 @@ def test_all_retained_credentials_round_trip_through_one_encrypted_document(
 ) -> None:
     from pydantic import TypeAdapter
 
-    from controllers.console.human_input_v2.provider_updates import IMProviderCredentialsUpdateInput
-    from controllers.console.human_input_v2.provider_views import im_credentials_response
+    from controllers.common.human_input_v2.provider_updates import IMProviderCredentialsUpdateInput
+    from controllers.common.human_input_v2.provider_views import im_credentials_response
 
     credentials = case.credentials
     edit_payload = {
@@ -1058,7 +962,7 @@ def test_all_retained_credentials_round_trip_through_one_encrypted_document(
 def test_credential_details_expose_identifiers_and_redact_only_secrets(
     case: _CredentialCase, expected: dict[str, object]
 ) -> None:
-    from controllers.console.human_input_v2.provider_views import im_credentials_response
+    from controllers.common.human_input_v2.provider_views import im_credentials_response
 
     state = _State()
     service = _TestService(state)

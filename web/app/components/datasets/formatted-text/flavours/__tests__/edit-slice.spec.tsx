@@ -33,7 +33,7 @@ describe('EditSlice', () => {
     const onDelete = vi.fn()
     const parentClick = vi.fn()
     render(
-      <div onClick={parentClick}>
+      <div role="presentation" onClick={parentClick}>
         <EditSlice {...defaultProps} onDelete={onDelete} />
       </div>,
     )
