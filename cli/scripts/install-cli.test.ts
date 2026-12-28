@@ -426,7 +426,7 @@ describe('install-cli.sh install location', () => {
 })
 
 describe('install-cli.sh install_binary', () => {
-  it('replaces the binary through a rename, leaving no staged file behind', () => {
+  function withTempInstall(run: (ctx: { dir: string; dest: string }) => void) {
     const dir = mkdtempSync(join(tmpdir(), 'difyctl-install-'))
     try {
       const src = join(dir, 'new')
@@ -435,20 +435,29 @@ describe('install-cli.sh install_binary', () => {
       writeFileSync(dest, 'old build')
       const r = runLib(`install_binary "${src}" "${dest}"`)
       expect(r.code).toBe(0)
+      run({ dir, dest })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  it('replaces the binary through a rename, leaving no staged file behind', () => {
+    withTempInstall(({ dir, dest }) => {
       expect(readFileSync(dest, 'utf8')).toBe('new build')
       expect(execFileSync('ls', ['-A', dir], { encoding: 'utf8' }).trim().split('\n')).toEqual([
         'bin-difyctl',
         'new',
       ])
-      // Windows filesystems have no executable bit to check.
-      if (process.platform !== 'win32') {
-        expect(
-          execFileSync('sh', ['-c', `test -x "${dest}" && echo yes`], { encoding: 'utf8' }),
-        ).toBe('yes\n')
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    })
+  })
+
+  // Windows filesystems have no executable bit to check.
+  it.skipIf(process.platform === 'win32')('marks the installed binary executable', () => {
+    withTempInstall(({ dest }) => {
+      expect(
+        execFileSync('sh', ['-c', `test -x "${dest}" && echo yes`], { encoding: 'utf8' }),
+      ).toBe('yes\n')
+    })
   })
 
   // A shared install must stay readable by other users, whatever the installer's umask.

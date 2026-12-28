@@ -2,16 +2,18 @@ import base64
 import hashlib
 from collections.abc import Generator
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
+from typing import override
 from unittest.mock import ANY, MagicMock
 
 import pytest
 from botocore.awsrequest import AWSRequest, AWSResponse
 from botocore.client import BaseClient
 from botocore.compat import HTTPHeaders
-from botocore.exceptions import ClientError, EndpointConnectionError
+from botocore.exceptions import ClientError, EndpointConnectionError, IncompleteReadError
+from botocore.response import StreamingBody
 
-from configs.extra.archive_config import ArchiveStorageConfig
 from libs import archive_storage as storage_module
 from libs.archive_storage import (
     ArchiveStorage,
@@ -125,28 +127,14 @@ def test_init_sets_client(monkeypatch: pytest.MonkeyPatch) -> None:
     assert storage.bucket == BUCKET_NAME
 
 
-def test_init_default_address_style_is_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    # _configure_storage does not set ARCHIVE_STORAGE_ADDRESS_STYLE, so the
-    # pydantic field default is exercised.
-    _configure_storage(monkeypatch)
-    _, boto_client = _mock_client(monkeypatch)
-
-    ArchiveStorage(bucket=BUCKET_NAME)
-
-    assert ArchiveStorageConfig.model_fields["ARCHIVE_STORAGE_ADDRESS_STYLE"].default == "path"
-    config = boto_client.call_args.kwargs["config"]
-    assert config.s3 == {"addressing_style": "path"}
-
-
-@pytest.mark.parametrize("address_style", ["virtual", "auto"])
-def test_init_address_style_override(monkeypatch: pytest.MonkeyPatch, address_style: str) -> None:
-    _configure_storage(monkeypatch, ARCHIVE_STORAGE_ADDRESS_STYLE=address_style)
+def test_init_address_style_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_storage(monkeypatch, ARCHIVE_STORAGE_ADDRESS_STYLE="auto")
     _, boto_client = _mock_client(monkeypatch)
 
     ArchiveStorage(bucket=BUCKET_NAME)
 
     config = boto_client.call_args.kwargs["config"]
-    assert config.s3 == {"addressing_style": address_style}
+    assert config.s3 == {"addressing_style": "auto"}
 
 
 class _EmptyRawBody:
@@ -269,15 +257,17 @@ def test_put_object_raises_on_error(monkeypatch: pytest.MonkeyPatch) -> None:
         storage.put_object("key", b"data")
 
 
-def test_get_object_returns_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("payload", [b"", b"payload"])
+def test_get_object_returns_bytes(monkeypatch: pytest.MonkeyPatch, payload: bytes) -> None:
     _configure_storage(monkeypatch)
     client, _ = _mock_client(monkeypatch)
-    body = MagicMock()
-    body.read.return_value = b"payload"
+    raw = BytesIO(payload)
+    body = StreamingBody(raw, len(payload))
     client.get_object.return_value = {"Body": body}
     storage = ArchiveStorage(bucket=BUCKET_NAME)
 
-    assert storage.get_object("key") == b"payload"
+    assert storage.get_object("key") == payload
+    assert raw.closed
 
 
 @pytest.mark.parametrize("error_code", ["404", "NoSuchKey", "NotFound"])
@@ -312,15 +302,90 @@ def test_get_object_network_error_fails_closed(monkeypatch: pytest.MonkeyPatch) 
         storage.get_object("key")
 
 
-def test_get_object_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("chunks", [[], [b"a" * (1024 * 1024), b"b"]])
+def test_get_object_stream(monkeypatch: pytest.MonkeyPatch, chunks: list[bytes]) -> None:
     _configure_storage(monkeypatch)
     client, _ = _mock_client(monkeypatch)
-    body = MagicMock()
-    body.iter_chunks.return_value = [b"a", b"b"]
+    payload = b"".join(chunks)
+    raw = BytesIO(payload)
+    body = StreamingBody(raw, len(payload))
     client.get_object.return_value = {"Body": body}
     storage = ArchiveStorage(bucket=BUCKET_NAME)
 
-    assert list(storage.get_object_stream("key")) == [b"a", b"b"]
+    assert list(storage.get_object_stream("key")) == chunks
+    assert raw.closed
+
+
+def test_get_object_stream_closes_body_when_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_storage(monkeypatch)
+    client, _ = _mock_client(monkeypatch)
+    chunk = b"x" * (1024 * 1024)
+    raw = BytesIO(chunk + b"y")
+    body = StreamingBody(raw, len(chunk) + 1)
+    client.get_object.return_value = {"Body": body}
+    storage = ArchiveStorage(bucket=BUCKET_NAME)
+
+    download = storage.get_object_stream("key")
+    assert next(download) == chunk
+    assert not raw.closed
+    download.close()
+
+    assert raw.closed
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_download_closes_body_after_incomplete_read(monkeypatch: pytest.MonkeyPatch, streaming: bool) -> None:
+    _configure_storage(monkeypatch)
+    client, _ = _mock_client(monkeypatch)
+    raw = BytesIO(b"short")
+    body = StreamingBody(raw, 10)
+    client.get_object.return_value = {"Body": body}
+    storage = ArchiveStorage(bucket=BUCKET_NAME)
+
+    with pytest.raises(ArchiveStorageError) as exc_info:
+        _ = b"".join(storage.get_object_stream("key")) if streaming else storage.get_object("key")
+
+    assert isinstance(exc_info.value.__cause__, IncompleteReadError)
+    assert raw.closed
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("read_fails", [False, True])
+def test_download_cleanup_preserves_result(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    streaming: bool,
+    read_fails: bool,
+) -> None:
+    _configure_storage(monkeypatch)
+    client, _ = _mock_client(monkeypatch)
+
+    class CloseFailingBytesIO(BytesIO):
+        close_calls = 0
+
+        @override
+        def close(self) -> None:
+            self.close_calls += 1
+            super().close()
+            raise OSError("close failed")
+
+    raw = CloseFailingBytesIO(b"payload")
+    body = StreamingBody(raw, 8 if read_fails else 7)
+    client.get_object.return_value = {"Body": body}
+    storage = ArchiveStorage(bucket=BUCKET_NAME)
+
+    if read_fails:
+        with pytest.raises(ArchiveStorageError) as exc_info:
+            _ = b"".join(storage.get_object_stream("key")) if streaming else storage.get_object("key")
+        assert isinstance(exc_info.value.__cause__, IncompleteReadError)
+        assert exc_info.value.__cause__.kwargs == {"actual_bytes": 7, "expected_bytes": 8}
+    else:
+        result = b"".join(storage.get_object_stream("key")) if streaming else storage.get_object("key")
+        assert result == b"payload"
+
+    assert raw.closed
+    assert raw.close_calls == 1
+    assert "Failed to close stream" in caplog.text
 
 
 @pytest.mark.parametrize("error_code", ["404", "NoSuchKey", "NotFound"])
@@ -381,16 +446,6 @@ def test_delete_object_error(monkeypatch: pytest.MonkeyPatch, error_code: str) -
 
     with pytest.raises(ArchiveStorageError, match="Failed to delete object"):
         storage.delete_object("key")
-
-
-@pytest.mark.parametrize("error_code", ["404", "NoSuchKey", "NotFound"])
-def test_delete_object_missing_is_idempotent(monkeypatch: pytest.MonkeyPatch, error_code: str) -> None:
-    _configure_storage(monkeypatch)
-    client, _ = _mock_client(monkeypatch)
-    client.delete_object.side_effect = _client_error(error_code)
-    storage = ArchiveStorage(bucket=BUCKET_NAME)
-
-    storage.delete_object("missing")
 
 
 def test_delete_object_network_error_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:

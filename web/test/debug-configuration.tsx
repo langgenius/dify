@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from 'react'
 import { render } from '@testing-library/react'
 import DebugConfigurationContext from '@/context/debug-configuration'
-import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
+import { createDebugConfigurationFixture } from './fixtures/debug-configuration'
 
 export function renderWithDebugConfiguration(
   ui: ReactElement,
@@ -10,9 +10,7 @@ export function renderWithDebugConfiguration(
   const value = createDebugConfigurationFixture(overrides)
   return render(ui, {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <DebugConfigurationContext.Provider value={value}>
-        {children}
-      </DebugConfigurationContext.Provider>
+      <DebugConfigurationContext value={value}>{children}</DebugConfigurationContext>
     ),
   })
 }

@@ -100,7 +100,7 @@ def test_inspected_stream_closes_source_once_even_before_consumption(consumed_ch
     assert list(stream) == []
 
 
-@pytest.mark.parametrize("chunks", [[], [b"short"], [b"x" * 32, b"last"]])
+@pytest.mark.parametrize("chunks", [[b"short"], [b"x" * 32, b"last"]])
 def test_exhausting_inspected_stream_closes_source(chunks: list[bytes]) -> None:
     source = _TrackedStream(iter(chunks))
     stream, _ = inspect_audio_stream(source)

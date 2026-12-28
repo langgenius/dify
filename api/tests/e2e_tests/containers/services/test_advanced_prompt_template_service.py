@@ -1,8 +1,5 @@
 import copy
 
-import pytest
-from sqlalchemy.orm import Session
-
 from core.prompt.prompt_templates.advanced_prompt_templates import (
     CHAT_APP_CHAT_PROMPT_CONFIG,
     CHAT_APP_COMPLETION_PROMPT_CONFIG,
@@ -15,16 +12,9 @@ from services.app.advanced_prompt_template_service import AdvancedPromptTemplate
 
 
 class TestAdvancedPromptTemplateService:
-    """Integration tests for AdvancedPromptTemplateService using testcontainers."""
+    """Exercise prompt template selection and context handling."""
 
-    @pytest.fixture
-    def mock_external_service_dependencies(self):
-        """Mock setup for external service dependencies."""
-        # This service doesn't have external dependencies, but we keep the pattern
-        # for consistency with other test files
-        return {}
-
-    def test_get_prompt_success(self, db_session_with_containers: Session, mock_external_service_dependencies):
+    def test_get_prompt_success(self) -> None:
         """
         Test successful prompt generation.
 
@@ -55,9 +45,7 @@ class TestAdvancedPromptTemplateService:
         assert "{{#histories#}}" in prompt_text
         assert "{{#query#}}" in prompt_text
 
-    def test_get_prompt_chat_app_completion_mode(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_get_prompt_chat_app_completion_mode(self) -> None:
         """
         Test prompt generation for chat app with completion mode.
 
@@ -87,9 +75,7 @@ class TestAdvancedPromptTemplateService:
         assert "{{#histories#}}" in prompt_text
         assert "{{#query#}}" in prompt_text
 
-    def test_get_prompt_chat_app_chat_mode(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_get_prompt_chat_app_chat_mode(self) -> None:
         """
         Test prompt generation for chat app with chat mode.
 
@@ -115,9 +101,7 @@ class TestAdvancedPromptTemplateService:
         assert CONTEXT in prompt_text
         assert "{{#pre_prompt#}}" in prompt_text
 
-    def test_get_prompt_completion_app_completion_mode(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_get_prompt_completion_app_completion_mode(self) -> None:
         """
         Test prompt generation for completion app with completion mode.
 
@@ -144,9 +128,7 @@ class TestAdvancedPromptTemplateService:
         assert CONTEXT in prompt_text
         assert "{{#pre_prompt#}}" in prompt_text
 
-    def test_get_prompt_completion_app_chat_mode(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_get_prompt_completion_app_chat_mode(self) -> None:
         """
         Test prompt generation for completion app with chat mode.
 
@@ -174,7 +156,7 @@ class TestAdvancedPromptTemplateService:
         assert CONTEXT in prompt_text
         assert "{{#pre_prompt#}}" in prompt_text
 
-    def test_get_prompt_no_context(self, db_session_with_containers: Session, mock_external_service_dependencies):
+    def test_get_prompt_no_context(self) -> None:
         """
         Test prompt generation without context.
 
@@ -202,9 +184,7 @@ class TestAdvancedPromptTemplateService:
         assert "{{#histories#}}" in prompt_text
         assert "{{#query#}}" in prompt_text
 
-    def test_get_prompt_unsupported_app_mode(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_get_prompt_unsupported_app_mode(self) -> None:
         """
         Test prompt generation with unsupported app mode.
 
@@ -221,9 +201,7 @@ class TestAdvancedPromptTemplateService:
         # Assert: Verify empty dict is returned
         assert result == {}
 
-    def test_get_prompt_unsupported_model_mode(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_get_prompt_unsupported_model_mode(self) -> None:
         """
         Test prompt generation with unsupported model mode.
 
@@ -240,9 +218,7 @@ class TestAdvancedPromptTemplateService:
         # Assert: Verify empty dict is returned
         assert result == {}
 
-    def test_get_completion_prompt_with_context(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_get_completion_prompt_with_context(self) -> None:
         """
         Test completion prompt generation with context.
 
@@ -271,9 +247,7 @@ class TestAdvancedPromptTemplateService:
         assert original_text in result_text
         assert result_text == CONTEXT + original_text
 
-    def test_get_completion_prompt_without_context(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_get_completion_prompt_without_context(self) -> None:
         """
         Test completion prompt generation without context.
 
@@ -300,9 +274,7 @@ class TestAdvancedPromptTemplateService:
         assert result_text == original_text
         assert CONTEXT not in result_text
 
-    def test_get_chat_prompt_with_context(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_get_chat_prompt_with_context(self) -> None:
         """
         Test chat prompt generation with context.
 
@@ -332,9 +304,7 @@ class TestAdvancedPromptTemplateService:
         assert original_text in result_text
         assert result_text == CONTEXT + original_text
 
-    def test_get_chat_prompt_without_context(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_get_chat_prompt_without_context(self) -> None:
         """
         Test chat prompt generation without context.
 
@@ -362,7 +332,7 @@ class TestAdvancedPromptTemplateService:
         assert result_text == original_text
         assert CONTEXT not in result_text
 
-    def test_get_prompt_all_app_modes(self, db_session_with_containers: Session, mock_external_service_dependencies):
+    def test_get_prompt_all_app_modes(self) -> None:
         """
         Test prompt generation for all app modes.
 
@@ -390,7 +360,7 @@ class TestAdvancedPromptTemplateService:
                 assert result is not None
                 assert result != {}
 
-    def test_get_prompt_edge_cases(self, db_session_with_containers: Session, mock_external_service_dependencies):
+    def test_get_prompt_edge_cases(self) -> None:
         """
         Test prompt generation with edge cases.
 
@@ -402,24 +372,22 @@ class TestAdvancedPromptTemplateService:
 
         # Test edge cases
         edge_cases = [
-            {"app_mode": "", "model_mode": "completion", "has_context": "true"},
-            {"app_mode": AppMode.CHAT, "model_mode": "", "has_context": "true"},
-            {
-                "app_mode": AppMode.CHAT,
-                "model_mode": "completion",
-                "has_context": "",
-            },
+            ("", "completion", "true"),
+            (AppMode.CHAT, "", "true"),
+            (AppMode.CHAT, "completion", ""),
         ]
 
-        for args in edge_cases:
+        for app_mode, model_mode, has_context in edge_cases:
             # Act: Execute the method under test
-            result = AdvancedPromptTemplateService.get_prompt(**args)
+            result = AdvancedPromptTemplateService.get_prompt(
+                app_mode=app_mode, model_mode=model_mode, has_context=has_context
+            )
 
             # Assert: Verify method handles edge cases gracefully
             # Should either return a valid result or empty dict, but not crash
             assert result is not None
 
-    def test_template_immutability(self, db_session_with_containers: Session, mock_external_service_dependencies):
+    def test_template_immutability(self) -> None:
         """
         Test that original templates are not modified.
 
@@ -451,9 +419,7 @@ class TestAdvancedPromptTemplateService:
         assert original_completion_completion == COMPLETION_APP_COMPLETION_PROMPT_CONFIG
         assert original_completion_chat == COMPLETION_APP_CHAT_PROMPT_CONFIG
 
-    def test_context_integration_consistency(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+    def test_context_integration_consistency(self) -> None:
         """
         Test consistency of context integration across different scenarios.
 
@@ -465,31 +431,17 @@ class TestAdvancedPromptTemplateService:
 
         # Test different scenarios
         test_scenarios = [
-            {
-                "app_mode": AppMode.CHAT,
-                "model_mode": "completion",
-                "has_context": "true",
-            },
-            {
-                "app_mode": AppMode.CHAT,
-                "model_mode": "chat",
-                "has_context": "true",
-            },
-            {
-                "app_mode": AppMode.COMPLETION,
-                "model_mode": "completion",
-                "has_context": "true",
-            },
-            {
-                "app_mode": AppMode.COMPLETION,
-                "model_mode": "chat",
-                "has_context": "true",
-            },
+            (AppMode.CHAT, "completion"),
+            (AppMode.CHAT, "chat"),
+            (AppMode.COMPLETION, "completion"),
+            (AppMode.COMPLETION, "chat"),
         ]
 
-        for args in test_scenarios:
+        for app_mode, model_mode in test_scenarios:
             # Act: Execute the method under test
-            result = AdvancedPromptTemplateService.get_prompt(**args)
+            result = AdvancedPromptTemplateService.get_prompt(
+                app_mode=app_mode, model_mode=model_mode, has_context="true"
+            )
 
             # Assert: Verify context integration is consistent
             assert result is not None

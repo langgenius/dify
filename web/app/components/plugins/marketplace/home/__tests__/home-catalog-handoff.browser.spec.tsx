@@ -1,6 +1,6 @@
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { render } from '@/test/render-with-router'
 import { MARKETPLACE_CONTAINER_ID } from '../../constants'
 import HomeCatalogNavigation from '../home-catalog-navigation'
 import HomeCatalogTabs from '../home-catalog-tabs'
@@ -116,10 +116,7 @@ describe('Marketplace catalog tab handoff', () => {
     await expect.element(categories).toHaveFocus()
   })
 
-  // The focused desktop link is hidden before resize handoff can capture it: https://github.com/langgenius/dify/issues/46146
-  // Skipped: the bug does not reproduce reliably in CI, so `it.fails` intermittently passes.
-  // Re-enable as `it` once the issue is fixed.
-  it.skip('keeps real catalog links keyboard-operable as the mobile header appears and disappears', async () => {
+  it('keeps real catalog links keyboard-operable as the mobile header appears and disappears', async () => {
     await page.viewport(879, 800)
     const screen = await renderCatalog()
     const plugins = screen.getByRole('link', { name: 'Plugins' })
@@ -152,13 +149,11 @@ describe('Marketplace catalog tab handoff', () => {
     await expect.element(plugins).toHaveFocus()
 
     await page.viewport(879, 800)
-    // Bound the known failure so the expected failure does not wait for the test timeout.
     await expect
       .element(
         screen
           .getByRole('group', { name: 'In-flow catalogs' })
           .getByRole('link', { name: 'Plugins' }),
-        { timeout: 1_000 },
       )
       .toHaveFocus()
     await expect.element(plugins).toHaveFocus()

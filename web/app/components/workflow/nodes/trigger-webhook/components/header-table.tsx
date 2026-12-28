@@ -1,8 +1,5 @@
-'use client'
-import type { FC } from 'react'
 import type { WebhookHeader } from '../types'
 import type { ColumnConfig, GenericTableRow } from './generic-table'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import GenericTable from './generic-table'
 
@@ -12,7 +9,7 @@ type HeaderTableProps = {
   onChange: (headers: WebhookHeader[]) => void
 }
 
-const HeaderTable: FC<HeaderTableProps> = ({ readonly = false, headers = [], onChange }) => {
+const HeaderTable = ({ readonly = false, headers = [], onChange }: HeaderTableProps) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
   // Define columns for header table - matching prototype design
@@ -30,7 +27,7 @@ const HeaderTable: FC<HeaderTableProps> = ({ readonly = false, headers = [], onC
       key: 'required',
       title: t(($) => $['nodes.triggerWebhook.required'], { ns: 'workflowIntegrations' }),
       type: 'switch',
-      width: 'w-[88px]',
+      width: 'w-22',
     },
   ]
 
@@ -73,4 +70,4 @@ const HeaderTable: FC<HeaderTableProps> = ({ readonly = false, headers = [], onC
   )
 }
 
-export default React.memo(HeaderTable)
+export default HeaderTable

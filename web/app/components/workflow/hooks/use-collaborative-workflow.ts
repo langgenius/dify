@@ -42,10 +42,10 @@ export const useCollaborativeWorkflow = () => {
       source = 'use-collaborative-workflow:setNodes',
     ) => {
       const { getNodes, setNodes: reactFlowSetNodes } = store.getState()
+      const oldNodes = getNodes()
       if (shouldBroadcast) {
-        if (!collaborationManager.canApplyLocalGraphMutation()) return
+        if (!collaborationManager.canApplyLocalGraphMutation()) return false
 
-        const oldNodes = getNodes()
         collabSetNodes(
           oldNodes.map(sanitizeNodeForBroadcast),
           newNodes.map(sanitizeNodeForBroadcast),
@@ -53,6 +53,7 @@ export const useCollaborativeWorkflow = () => {
         )
       }
       reactFlowSetNodes(newNodes)
+      return true
     },
     [store, collabSetNodes],
   )
@@ -61,12 +62,13 @@ export const useCollaborativeWorkflow = () => {
     (newEdges: Edge[], shouldBroadcast: boolean = true) => {
       const { edges, setEdges: reactFlowSetEdges } = store.getState()
       if (shouldBroadcast) {
-        if (!collaborationManager.canApplyLocalGraphMutation()) return
+        if (!collaborationManager.canApplyLocalGraphMutation()) return false
 
         collabSetEdges(edges.map(sanitizeEdgeForBroadcast), newEdges.map(sanitizeEdgeForBroadcast))
       }
 
       reactFlowSetEdges(newEdges)
+      return true
     },
     [store, collabSetEdges],
   )
@@ -76,6 +78,18 @@ export const useCollaborativeWorkflow = () => {
     return {
       nodes: state.getNodes(),
       edges: state.edges,
+      applyGraphEdit(nodes: Node[], edges: Edge[]) {
+        const accepted = collaborationManager.applyGraphEdit(
+          state.getNodes().map(sanitizeNodeForBroadcast),
+          nodes.map(sanitizeNodeForBroadcast),
+          state.edges.map(sanitizeEdgeForBroadcast),
+          edges.map(sanitizeEdgeForBroadcast),
+        )
+        if (!accepted) return false
+        state.setNodes(nodes)
+        state.setEdges(edges)
+        return true
+      },
 
       setNodes,
       setEdges,
