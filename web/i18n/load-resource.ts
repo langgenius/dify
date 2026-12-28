@@ -1,21 +1,15 @@
-import type { ResourceKey } from 'i18next'
 import type { Namespace, NamespaceInFileName } from './resources'
 import { kebabCase } from 'es-toolkit/string'
 import { normalizeLocale } from './locale'
+import { fetchNamespace } from './locale-files'
 
-type LocaleResourceModule = {
-  loadResource: (fileNamespace: string) => Promise<{ default: ResourceKey }>
-}
-
-const loadLocaleResources = (locale: string): Promise<LocaleResourceModule> => {
-  const normalized = normalizeLocale(locale)
-  return import(`./locale-resources/${normalized}.ts`)
-}
-
+/** The `default` wrapper is what `i18next-resources-to-backend` unwraps. */
 export const loadI18nResource = async (
   locale: string,
   namespace: Namespace | NamespaceInFileName,
-) => {
-  const { loadResource } = await loadLocaleResources(locale)
-  return loadResource(kebabCase(namespace))
-}
+) => ({
+  default: await fetchNamespace(
+    normalizeLocale(locale),
+    kebabCase(namespace) as NamespaceInFileName,
+  ),
+})

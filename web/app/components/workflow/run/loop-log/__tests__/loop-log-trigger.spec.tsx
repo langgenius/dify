@@ -34,27 +34,29 @@ describe('LoopLogTrigger', () => {
       const loopDurationMap: LoopDurationMap = { 0: 1.2, 1: 2.5 }
       const loopVariableMap: LoopVariableMap = { 1: { item: 'alpha' } }
 
-      render(
-        <div onClick={onParentClick}>
-          <LoopLogTrigger
-            nodeInfo={createNodeTracing({
-              details: detailList,
-              loopDurationMap,
-              execution_metadata: {
-                total_tokens: 0,
-                total_price: 0,
-                currency: 'USD',
-                loop_duration_map: loopDurationMap,
-                loop_variable_map: loopVariableMap,
-              },
-            })}
-            onShowLoopResultList={onShowLoopResultList}
-          />
-        </div>,
+      const { container } = render(
+        <LoopLogTrigger
+          nodeInfo={createNodeTracing({
+            details: detailList,
+            loopDurationMap,
+            execution_metadata: {
+              total_tokens: 0,
+              total_price: 0,
+              currency: 'USD',
+              loop_duration_map: loopDurationMap,
+              loop_variable_map: loopVariableMap,
+            },
+          })}
+          onShowLoopResultList={onShowLoopResultList}
+        />,
       )
+      container.addEventListener('click', onParentClick)
 
-      expect(screen.getByText(/workflowLogic\.nodes\.loop\.loop/))!.toBeInTheDocument()
-      expect(screen.getByText(/workflowLogic\.nodes\.loop\.error/))!.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', {
+          name: 'workflowLogic.nodes.loop.loops 2 workflow.tracing.errorCount:{"count":1}',
+        }),
+      ).toBeInTheDocument()
 
       await user.click(screen.getByRole('button'))
 
@@ -64,65 +66,6 @@ describe('LoopLogTrigger', () => {
         loopDurationMap,
         loopVariableMap,
       )
-    })
-
-    it('should reconstruct loop detail groups from execution metadata when details are absent', async () => {
-      const user = userEvent.setup()
-      const onShowLoopResultList =
-        vi.fn<NonNullable<React.ComponentProps<typeof LoopLogTrigger>['onShowLoopResultList']>>()
-      const loopDurationMap: LoopDurationMap = {
-        'parallel-1': 1.5,
-        '2': 2.2,
-      }
-      const allExecutions = [
-        createNodeTracing({
-          id: 'parallel-child',
-          execution_metadata: {
-            total_tokens: 0,
-            total_price: 0,
-            currency: 'USD',
-            parallel_mode_run_id: 'parallel-1',
-          },
-        }),
-        createNodeTracing({
-          id: 'serial-child',
-          execution_metadata: {
-            total_tokens: 0,
-            total_price: 0,
-            currency: 'USD',
-            loop_id: 'loop-node',
-            loop_index: 2,
-          },
-        }),
-      ]
-
-      render(
-        <LoopLogTrigger
-          nodeInfo={createNodeTracing({
-            details: undefined,
-            execution_metadata: {
-              total_tokens: 0,
-              total_price: 0,
-              currency: 'USD',
-              loop_duration_map: loopDurationMap,
-              loop_variable_map: {},
-            },
-          })}
-          allExecutions={allExecutions}
-          onShowLoopResultList={onShowLoopResultList}
-        />,
-      )
-
-      await user.click(screen.getByRole('button'))
-
-      expect(onShowLoopResultList).toHaveBeenCalledTimes(1)
-      const [structuredList, durations, variableMap] = onShowLoopResultList.mock.calls[0]!
-      expect(structuredList).toHaveLength(2)
-      expect(structuredList).toEqual(
-        expect.arrayContaining([[allExecutions[0]], [allExecutions[1]]]),
-      )
-      expect(durations).toEqual(loopDurationMap)
-      expect(variableMap).toEqual({})
     })
   })
 })

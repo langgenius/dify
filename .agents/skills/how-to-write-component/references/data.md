@@ -1,6 +1,6 @@
 # Component Data And Queries
 
-Read this document when a component consumes generated contracts, nullable API values, TanStack Query, mutations, prefetching, authentication, or workspace state.
+Read this document when a component consumes generated contracts, nullable API values, TanStack Query atoms, authentication, or workspace state. For client selection, reading and prefetching queries, mutations, invalidation, error reporting, and SSE streaming, follow the [`frontend-data-fetching`][frontend-data-fetching] skill.
 
 ## Generated Contracts
 
@@ -15,20 +15,14 @@ Read this document when a component consumes generated contracts, nullable API v
 
 ## Queries
 
-- Use generated options directly with `useQuery(consoleQuery.xxx.queryOptions(...))`, `marketplaceQuery`, or the equivalent generated client.
 - If query input comes from atom state, keep it in `atomWithQuery`; do not unwrap the atom in a component solely to call `useQuery`.
-- For missing required input, branch the whole generated input with `skipToken`. Add `enabled` only for an independent execution condition; do not put `skipToken` inside a placeholder payload or coerce IDs to empty strings.
 - Return generated `queryOptions()`, `infiniteOptions()`, or `mutationOptions()` directly from TanStack Query atoms. Pass supported options into the generated call instead of spreading into a parallel object.
 - For the same logical request, preserve key, input, operation, and result contracts. Reuse exact options only when
   transport, context, and cache policy are shared; imperative and observer freshness may differ. Do not extract a helper
   merely to reuse input construction.
-- Avoid pass-through service hooks that only rename generated options. Keep feature hooks for actual orchestration or shared domain behavior.
 
 ## Mutations And Cache
 
-- Use generated `mutationOptions()` directly for owner-local mutations.
-- Do not introduce deprecated `useInvalid` or `useReset` APIs.
-- Put shared invalidation, retries, and cache behavior in `createTanstackQueryUtils(...experimental_defaults...)`. In oRPC v1, caller options override defaults, including callbacks. Local callbacks may own toast, close, and navigation effects but must preserve shared cache behavior.
 - A mutation callback is not a reason to show a toast. Show one only for a result the user cannot see where they acted; a control that displays its new value, or a dialog that closes onto the updated list, is already the feedback. Do not report a failure that another layer already reports.
 - Prefer `mutate(...)`. Use `mutateAsync(...)` only when Promise composition is required, and catch awaited failures.
 - Preserve intentional empty values and current list/detail ownership when updating data. Do not add optimistic updates without a verified owner contract.
@@ -36,24 +30,18 @@ Read this document when a component consumes generated contracts, nullable API v
 ## Prefetch And Hidden Surfaces
 
 - Prefetch expensive secondary content from the trigger or menu-open event when it benefits the visible path. Do not mount hidden subscribers solely to warm the cache.
-- Use `query` or `infiniteQuery` for imperative access. `staleTime` defines cache acceptance; `select` projects the return
-  value without replacing cached query-function data. Imperative queries default to no retries when `retry` is not
-  configured, and observer-only `enabled` does not prevent an imperative call.
-- Migrate deprecated `fetchQuery`, `prefetchQuery`, `ensureQueryData`, and their infinite variants when the current `query` or `infiniteQuery` contract applies. A `staleTime` of `0` treats data as stale; a finite value accepts that freshness window; `Infinity` accepts data until invalidation; `'static'` accepts available data even after invalidation.
+- Use `query` or `infiniteQuery` for imperative access. `staleTime` defines cache acceptance (`0` treats data as stale; a finite value accepts that freshness window; `Infinity` accepts data until invalidation; `'static'` accepts available data even after invalidation). `select` projects the return value without replacing cached query-function data, imperative queries default to no retries when `retry` is not configured, and observer-only `enabled` does not prevent an imperative call.
 - `await` blocks, `return` transfers the Promise, and `void` discards its value without handling rejection. Handle
   rejection before discarding a potentially rejecting Promise; use `.catch(noop)` only for intentional silence or
-  feedback owned elsewhere. Hard server gates await the query and preserve rejection.
+  feedback owned elsewhere.
 
-## SSR, Authentication, And Workspace
+## Authentication And Workspace
 
-- Static configuration owns path-invariant routing. Request-dependent authentication, setup, role, and tenant decisions belong to SSR or runtime decision boundaries.
-- Distinguish soft SSR cache warming from authoritative decisions. Prefetched or placeholder data must not grant access or represent successful availability.
-- Treat Server Components as query prefetch-and-dehydrate owners by default. Do not render or pass an imperative query
-  result when a browser observer can revalidate the same data unless ownership and freshness explicitly prevent drift.
-- Non-blocking RSC streaming requires pending-query dehydration without redacting Next.js server errors, a
-  `HydrationBoundary` around the same-key client consumer, and Suspense when that content must be server-rendered.
+- The API enforces authentication and authorization. A check in the browser only decides what to show.
+- Placeholder data must not grant access or represent successful availability.
 - Never reuse tenant-scoped state after switching workspaces. Discard it at the switch boundary or isolate it by workspace identity.
 - Trace the current switch flow before choosing cache handling: server switch plus full reload is a tenant boundary, not ordinary CRUD invalidation. Include workspace identity in varying query keys when no full-reload boundary applies, and trace the backend contract before interchanging `workspace_id` and `tenant_id`.
 - Do not make product or authorization decisions from bootstrap defaults. Wait for authoritative data, or render an explicit loading or error state.
-- Preserve an existing client fallback until server API-unavailable behavior has an explicit owner.
 - Keep loading and Suspense behavior inside the feature that owns the request. Do not add fake global data merely to bypass that boundary.
+
+[frontend-data-fetching]: ../../frontend-data-fetching/SKILL.md

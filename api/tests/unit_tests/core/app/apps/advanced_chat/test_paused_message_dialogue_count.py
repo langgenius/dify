@@ -230,6 +230,10 @@ class _RecordingQueue:
 class _PipelineBoundary:
     queue_manager: _RecordingQueue
     start_at: float = 0.0
+    output_moderation_handler: None = None
+
+    def handle_output_moderation_when_task_finished(self, completion: str) -> str | None:
+        return None
 
 
 class _PauseResponseBoundary:
@@ -329,10 +333,10 @@ def test_resume_counts_message_written_by_pause(
             currency="USD",
             from_source=ConversationFromSource.API,
             parent_message_id=parent,
-            created_at=created,
-            updated_at=created,
         )
         message._inputs = {}
+        message.created_at = created
+        message.updated_at = created
         sqlite_session.add(message)
     sqlite_session.commit()
     factory = sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
@@ -407,7 +411,6 @@ def test_resume_counts_message_written_by_pause(
     pipeline._message_cycle_manager = MessageCycleManager(
         application_generate_entity=entity, task_state=pipeline._task_state
     )
-    monkeypatch.setattr(pipeline, "_handle_output_moderation_chunk", lambda _text: False)
     runner = WorkflowBasedAppRunner.__new__(WorkflowBasedAppRunner)
     recording_queue = _RecordingQueue()
     runner._queue_manager = cast(AppQueueManager, recording_queue)

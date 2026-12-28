@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { BLUR_COMMAND, COMMAND_PRIORITY_EDITOR, FOCUS_COMMAND } from 'lexical'
@@ -8,18 +7,15 @@ type OnBlurBlockProps = {
   onBlur?: () => void
   onFocus?: () => void
 }
-const OnBlurBlock: FC<OnBlurBlockProps> = ({ onBlur, onFocus }) => {
+const OnBlurBlock = ({ onBlur, onFocus }: OnBlurBlockProps) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
     return mergeRegister(
       editor.registerCommand(
         BLUR_COMMAND,
-        (event) => {
-          const target = event?.relatedTarget as HTMLElement
-          if (!target?.classList?.contains('var-search-input')) {
-            if (onBlur) onBlur()
-          }
+        () => {
+          onBlur?.()
           return true
         },
         COMMAND_PRIORITY_EDITOR,
@@ -27,7 +23,7 @@ const OnBlurBlock: FC<OnBlurBlockProps> = ({ onBlur, onFocus }) => {
       editor.registerCommand(
         FOCUS_COMMAND,
         () => {
-          if (onFocus) onFocus()
+          onFocus?.()
           return true
         },
         COMMAND_PRIORITY_EDITOR,

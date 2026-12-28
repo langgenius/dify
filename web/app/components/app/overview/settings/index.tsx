@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AppDetailSiteResponse,
   AppDetailWithSite,
@@ -8,6 +6,7 @@ import type {
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { Language } from '@/types/app'
+import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -29,11 +28,13 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -44,20 +45,16 @@ import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { PremiumBadgeButton } from '@/app/components/base/premium-badge'
+import { TextLink } from '@/app/components/base/text-link'
 import {
   pricingQueryParamName,
   pricingQueryParser,
 } from '@/app/components/billing/pricing/query-params'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { languages } from '@/i18n/language'
-import Link from '@/next/link'
+import { normalizeLocale } from '@/i18n/locale'
 import { consoleQuery } from '@/service/console'
 
 type SettingsDialogProps = {
@@ -66,6 +63,8 @@ type SettingsDialogProps = {
   appInfo?: SettingsAppInfo
   disabled?: boolean
   triggerLabel?: string
+  /** Offers Agent Faces for the site icon, when the web app belongs to a native Agent. */
+  enableAgentFaces?: boolean
   onSave: (params: AppSiteUpdatePayload) => Promise<boolean>
 }
 
@@ -202,15 +201,18 @@ function SettingsForm({
   canDeploy = false,
   appInfo,
   disabled,
+  enableAgentFaces,
   pending,
   onSubmit,
-}: Pick<SettingsDialogProps, 'isChat' | 'canDeploy' | 'disabled'> & {
+}: Pick<SettingsDialogProps, 'isChat' | 'canDeploy' | 'disabled' | 'enableAgentFaces'> & {
   appInfo: SettingsAppInfo
   pending: boolean
   onSubmit: (params: AppSiteUpdatePayload) => Promise<void>
 }) {
   const [inputInfo, setInputInfo] = useState(() => createInputInfo(appInfo))
-  const [language, setLanguage] = useState(appInfo.site.default_language)
+  const [language, setLanguage] = useState<Language>(() =>
+    normalizeLocale(appInfo.site.default_language),
+  )
   const { t } = useTranslation(['app', 'appOverview', 'common'])
   const [appIcon, setAppIcon] = useState<SettingsAppIconSelection>(() => createAppIcon(appInfo))
   const settingsResetKey = getSettingsResetKey(appInfo)
@@ -219,7 +221,7 @@ function SettingsForm({
   if (previousSettingsResetKey !== settingsResetKey) {
     setPreviousSettingsResetKey(settingsResetKey)
     setInputInfo(createInputInfo(appInfo))
-    setLanguage(appInfo.site.default_language)
+    setLanguage(normalizeLocale(appInfo.site.default_language))
     setAppIcon(createAppIcon(appInfo))
   }
 
@@ -297,28 +299,13 @@ function SettingsForm({
     <Form className="contents" onFormSubmit={handleFormSubmit}>
       {canDeploy && (
         <div className="px-6 py-2">
-          <div
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-            className="relative flex min-h-10 items-start gap-0.5 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-2 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[5px]"
-          >
-            <div
-              aria-hidden="true"
-              className="absolute -inset-px bg-linear-to-r from-components-badge-status-light-normal-halo to-background-gradient-mask-transparent opacity-40"
-            />
-            <div className="relative flex size-6 shrink-0 items-center justify-center p-1">
-              <span
-                aria-hidden="true"
-                className="i-ri-information-2-fill size-4 text-text-accent"
-              />
-            </div>
-            <p className="relative min-w-0 flex-1 py-1 system-xs-medium wrap-break-word text-text-primary">
+          <Alert type="info">
+            <AlertTitle>
               {t(($) => $[`${prefixSettings}.multiEnvironmentNotice`], {
                 ns: 'appOverview',
               })}
-            </p>
-          </div>
+            </AlertTitle>
+          </Alert>
         </div>
       )}
       <DialogBody className="flex flex-col gap-y-5">
@@ -352,13 +339,12 @@ function SettingsForm({
             onValueChange={setAppIcon}
           >
             <IconPickerTrigger
+              size="2xl"
               disabled={pending}
               aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-              className="shrink-0 self-center rounded-2xl"
-            >
-              <IconPickerIcon size="xxl" />
-            </IconPickerTrigger>
-            <IconPickerContent />
+              className="self-center"
+            />
+            <IconPickerContent enableAgentFaces={enableAgentFaces} />
           </IconPicker>
         </div>
 
@@ -407,7 +393,10 @@ function SettingsForm({
               {t(($) => $[`${prefixSettings}.language`], { ns: 'appOverview' })}
             </SelectLabel>
             <SelectTrigger className="w-50">
-              {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+              <SelectValue>
+                {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+              </SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {LANGUAGE_OPTIONS.map((item) => (
@@ -448,7 +437,7 @@ function SettingsForm({
             </Field>
             <Field
               name="chat_color_theme_inverted"
-              className="ml-auto flex w-50 items-center justify-between gap-2"
+              className="ms-auto flex w-50 items-center justify-between gap-2"
             >
               <FieldLabel>
                 {t(($) => $[`${prefixSettings}.chatColorThemeInverted`], {
@@ -511,7 +500,7 @@ function SettingsForm({
               inputPlaceholderField
             )}
             {canCustomizePlaceholder && (
-              <FieldDescription className="text-right">
+              <FieldDescription className="text-end">
                 {`${inputInfo.inputPlaceholder.length} / ${INPUT_PLACEHOLDER_MAX_LENGTH}`}
               </FieldDescription>
             )}
@@ -520,12 +509,12 @@ function SettingsForm({
         <Fieldset className="grid gap-1">
           <Field name="copyright_enabled" disabled={webappCopyrightEnabled !== true}>
             <div className="flex items-center gap-1">
-              <FieldsetLegend id={copyrightLegendId} className="mb-0">
+              <FieldsetLegend id={copyrightLegendId} className="py-1">
                 {t(($) => $[`${prefixSettings}.more.copyright`], { ns: 'appOverview' })}
               </FieldsetLegend>
               {showUpgrade && <SettingsUpgradeButton />}
               <Tooltip>
-                <TooltipTrigger render={<div className="ml-auto" />}>
+                <TooltipTrigger render={<div className="ms-auto" />}>
                   <Switch
                     readOnly={pending}
                     aria-labelledby={copyrightLegendId}
@@ -580,14 +569,7 @@ function SettingsForm({
               i18nKey={($) => $[`${prefixSettings}.more.privacyPolicyTip`]}
               ns="appOverview"
               components={{
-                privacyPolicyLink: (
-                  <Link
-                    href="https://dify.ai/privacy"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-text-accent underline"
-                  />
-                ),
+                privacyPolicyLink: <TextLink href="https://dify.ai/privacy" target="_blank" />,
               }}
             />
           </FieldDescription>
@@ -639,6 +621,7 @@ export function SettingsDialog({
   canDeploy,
   disabled,
   triggerLabel,
+  enableAgentFaces,
   onSave,
 }: SettingsDialogProps) {
   const { t } = useTranslation(['appOverview', 'common', 'navigation'])
@@ -695,6 +678,7 @@ export function SettingsDialog({
           isChat={isChat}
           canDeploy={canDeploy}
           disabled={disabled}
+          enableAgentFaces={enableAgentFaces}
           pending={pending}
           onSubmit={handleSave}
         />
