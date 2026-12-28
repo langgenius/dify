@@ -59,6 +59,11 @@ class ComposerConfigValidator:
             and payload.save_strategy != ComposerSaveStrategy.NODE_JOB_ONLY
         ):
             raise AgentSoulLockedError()
+        if payload.agent_soul is not None:
+            for tool in payload.agent_soul.tools.dify_tools:
+                cls._reject_plaintext_secrets(
+                    tool.runtime_parameters, path="agent_soul.tools.dify_tools.runtime_parameters"
+                )
 
     @classmethod
     def validate_save_payload(cls, payload: ComposerSavePayload) -> None:
@@ -260,6 +265,10 @@ class ComposerConfigValidator:
         stay in the publish validator so invalid runtime configs are still
         blocked before a version can be published or executed.
         """
+        if any(space.is_missing for space in agent_soul.knowledge.spaces):
+            raise InvalidComposerConfigError(
+                "knowledge_fs_rebind_required: reselect unavailable or imported Agent Knowledge Bases before publishing"
+            )
         for knowledge_set in agent_soul.knowledge.sets:
             if (
                 knowledge_set.query.mode == AgentKnowledgeQueryMode.USER_QUERY

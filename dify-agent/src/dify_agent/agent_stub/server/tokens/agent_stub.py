@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import hmac
 import json
@@ -77,6 +77,9 @@ class AgentStubPrincipal:
     session_id: str | None
     scope: list[str]
     token_id: str
+    # Server-memory-only credential bound for reverse-tunnel /difyctl requests;
+    # never encoded into direct-mode JWE AgentStubTokenClaims.
+    difyctl_token: str | None = field(default=None, repr=False)
 
 
 class AgentStubTokenCodec:

@@ -1,8 +1,6 @@
-'use client'
-
 import type { EnvVarValueSource } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { LLMEnvironmentVariableValue } from '@/app/components/workflow/types'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef } from 'react'
 
 export type EnvironmentVariableSelection = {
   customValue: string | LLMEnvironmentVariableValue
@@ -15,7 +13,7 @@ export type DeploymentConfigurationValues = {
 }
 
 export type DeploymentConfigurationValuesController = {
-  credentials: DeploymentConfigurationValues['credentials']
+  getCredential: (key: string) => string | undefined
   getEnvironmentVariableSelection: (
     workflowId: string,
     key: string,
@@ -38,28 +36,23 @@ export function useDeploymentConfigurationValues() {
     credentials: {},
     environmentVariables: {},
   })
-  const [credentials, setCredentials] = useState<DeploymentConfigurationValues['credentials']>({})
+  const getCredential = (key: string) => valuesRef.current.credentials[key]
 
-  const getEnvironmentVariableSelection = useCallback(
-    (workflowId: string, key: string) =>
-      valuesRef.current.environmentVariables[environmentVariableSelectionKey(workflowId, key)],
-    [],
-  )
-  const getValues = useCallback(() => valuesRef.current, [])
-  const setCredential = useCallback((key: string, value: string) => {
+  const getEnvironmentVariableSelection = (workflowId: string, key: string) =>
+    valuesRef.current.environmentVariables[environmentVariableSelectionKey(workflowId, key)]
+  const getValues = () => valuesRef.current
+  const setCredential = (key: string, value: string) => {
     const current = valuesRef.current
     if (current.credentials[key] === value) return
 
-    const nextCredentials = {
-      ...current.credentials,
-      [key]: value,
-    }
     valuesRef.current = {
       ...current,
-      credentials: nextCredentials,
+      credentials: {
+        ...current.credentials,
+        [key]: value,
+      },
     }
-    setCredentials(nextCredentials)
-  }, [])
+  }
   const setEnvironmentVariableSelection = useCallback(
     (workflowId: string, key: string, value: EnvironmentVariableSelection) => {
       const current = valuesRef.current
@@ -75,7 +68,7 @@ export function useDeploymentConfigurationValues() {
   )
 
   return {
-    credentials,
+    getCredential,
     getEnvironmentVariableSelection,
     getValues,
     setCredential,

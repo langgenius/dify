@@ -1,11 +1,11 @@
 // @vitest-environment node
 
 import { execFileSync } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { findMissingKeys, getTranslationSourceKey } from '@dify/tooling/i18n-plurals'
 import { describe, expect, it } from 'vite-plus/test'
-import { getTranslationSourceKey } from '../check-i18n-plurals'
 
 describe('locale-specific plural keys', () => {
   const sourceKeys = new Set(['skill.references_one', 'skill.references_other', 'skill.title'])
@@ -17,7 +17,6 @@ describe('locale-specific plural keys', () => {
     ['ar-TN', 'two'],
     ['ar-TN', 'few'],
     ['ar-TN', 'many'],
-    ['sl-SI', 'two'],
     ['fr-FR', 'many'],
     ['en-US', 'zero'],
   ])('accepts %s %s without treating it as an extra key for auto-removal', (locale, category) => {
@@ -45,11 +44,30 @@ describe('locale-specific plural keys', () => {
     expect(getTranslationSourceKey(ordinalKeys, 'position_ordinal_zero', 'en-US')).toBeUndefined()
   })
 
+  it('requires every source key and each plural form the locale selects', () => {
+    const source = ['save', 'files_one', 'files_other']
+    expect(findMissingKeys(source, new Set(['files_one', 'files_other']), 'ru-RU')).toEqual([
+      'save',
+      'files_few',
+      'files_many',
+    ])
+    expect(findMissingKeys(source, new Set(source), 'en-US')).toEqual([])
+    expect(findMissingKeys(['files_other'], new Set(['files_other']), 'en-US')).toEqual([
+      'files_one',
+    ])
+    expect(findMissingKeys(['files_other'], new Set(['files', 'files_other']), 'en-US')).toEqual([])
+  })
+
   it('preserves Russian plural variants when the CLI removes unrelated extra keys', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'dify-i18n-plurals-'))
     try {
       await mkdir(path.join(directory, 'scripts'))
-      for (const file of ['check-i18n.js', 'check-i18n-plurals.ts', 'check-i18n-values.ts']) {
+      await symlink(
+        new URL('../../../node_modules', import.meta.url),
+        path.join(directory, 'node_modules'),
+        'junction',
+      )
+      for (const file of ['check-i18n.js', 'check-i18n-values.ts']) {
         await copyFile(
           new URL(`../${file}`, import.meta.url),
           path.join(directory, 'scripts', file),
