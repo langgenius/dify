@@ -1,6 +1,6 @@
 import type { Locale } from './locale'
 import type { Namespace, NamespaceInFileName } from './resources'
-import urlPrefixes from 'virtual:i18n-locale-files'
+import urlPrefixes, { availableFileNamespaces } from 'virtual:i18n-locale-files'
 
 export type Messages = Record<string, string>
 
@@ -16,6 +16,8 @@ async function fetchJson<T>(url: string): Promise<T> {
 export const fetchLocaleBundle = (locale: Locale) =>
   fetchJson<Record<Namespace, Messages>>(`${urlPrefixes[locale]}.json`)
 
-/** A single namespace of `locale`. */
-export const fetchNamespace = (locale: Locale, fileNamespace: NamespaceInFileName) =>
-  fetchJson<Messages>(`${urlPrefixes[locale]}/${fileNamespace}.json`)
+/** A single namespace of `locale`. Returns `{}` if the namespace belongs to an extension excluded from this build. */
+export const fetchNamespace = async (locale: Locale, fileNamespace: NamespaceInFileName) => {
+  if (!availableFileNamespaces.has(fileNamespace)) return {}
+  return fetchJson<Messages>(`${urlPrefixes[locale]}/${fileNamespace}.json`)
+}

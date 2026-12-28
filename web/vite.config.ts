@@ -154,7 +154,7 @@ export default defineConfig(({ mode }) => {
         tailwindcss(),
         react({ compiler: true }),
         spaDevPlugin(projectRoot),
-        documentPlugin(projectRoot),
+        documentPlugin(projectRoot, { enabledExtensionIds }),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
       ]
     }),

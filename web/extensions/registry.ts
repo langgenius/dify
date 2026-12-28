@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import type { DifyExtensionId } from './catalog'
 import type { ExtensionSlotMap, IntegrationSectionExtension } from './types'
 import {
   activeExtensions,
@@ -6,6 +7,10 @@ import {
   useIntegrationSectionEnabledMap as useActiveIntegrationSectionEnabledMap,
   useIntegrationSectionNavEntries as useActiveIntegrationSectionNavEntries,
 } from 'virtual:dify-extensions'
+
+export function hasExtension(id: DifyExtensionId): boolean {
+  return activeExtensions.some((extension) => extension.id === id)
+}
 
 export function getExtensionSlotComponents<K extends keyof ExtensionSlotMap>(
   slot: K,

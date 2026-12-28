@@ -1,5 +1,6 @@
 import type { HtmlTagDescriptor, Plugin, Rolldown } from 'vite'
 import type { I18nPreloadKind, RouteManifestNode } from '../../app/routes/handle.ts'
+import type { DifyExtensionId } from '../../extensions/catalog.ts'
 import type { RoutePreloads } from '../../utils/document-markers.ts'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
@@ -35,7 +36,8 @@ export function collectRoutePreloads(
     if (!module) continue
     if (!module.startsWith('\0')) {
       const relativeModule = path.relative(projectRoot, module).replaceAll('\\', '/')
-      if (!relativeModule.startsWith('..')) chunkByModule.set(relativeModule, chunk)
+      if (!relativeModule.startsWith('..') || relativeModule.startsWith('../packages/extensions/'))
+        chunkByModule.set(relativeModule, chunk)
     }
   }
 
@@ -102,7 +104,10 @@ export function collectRoutePreloads(
   }
 }
 
-export function documentPlugin(projectRoot: string): Plugin {
+export function documentPlugin(
+  projectRoot: string,
+  options?: { enabledExtensionIds?: readonly DifyExtensionId[] },
+): Plugin {
   let base = '/'
   return {
     name: 'dify-document',
@@ -132,7 +137,14 @@ export function documentPlugin(projectRoot: string): Plugin {
           {
             tag: 'script',
             attrs: { type: ROUTE_PRELOADS_TYPE },
-            children: JSON.stringify(collectRoutePreloads(bundle, projectRoot, base)),
+            children: JSON.stringify(
+              collectRoutePreloads(
+                bundle,
+                projectRoot,
+                base,
+                extractRouteManifest(projectRoot, options).routes,
+              ),
+            ),
             injectTo: 'head',
           },
         ]

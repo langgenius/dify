@@ -206,7 +206,13 @@ export function i18nLocaleFilesPlugin({
         const hash = messagesByFile ? `.${getHash(toBundle(messagesByFile))}` : ''
         return [locale, `${base}${OUTPUT_DIR}/${locale}${hash}`]
       })
-      return `export default ${JSON.stringify(Object.fromEntries(urls))}\n`
+      const owners = await listNamespaceOwners()
+      const fileNamespaces = Array.from(owners.keys(), (name) => name.slice(0, -'.json'.length))
+      return [
+        `export const availableFileNamespaces = new Set(${JSON.stringify(fileNamespaces)})`,
+        `export default ${JSON.stringify(Object.fromEntries(urls))}`,
+        '',
+      ].join('\n')
     },
     configureServer(server) {
       const urlPrefix = `${base}${OUTPUT_DIR}/`

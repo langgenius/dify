@@ -6,6 +6,7 @@ import { useAtomValue } from 'jotai'
 import { motion, useReducedMotion } from 'motion/react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { hasExtension } from '@/extensions/registry'
 import { consoleQuery } from '@/service/console'
 import { canChangePlanAtom } from '../permissions'
 import { PricingFooter } from './footer'
@@ -26,6 +27,7 @@ export function PricingContent() {
   const canChangePlan = useAtomValue(canChangePlanAtom)
   const currentCloudPlan = features?.billing.subscription.plan
   const checkEducationEligibility =
+    hasExtension('education') &&
     canChangePlan &&
     currentCloudPlan === 'sandbox' &&
     features?.education.enabled === true &&

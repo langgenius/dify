@@ -6,6 +6,7 @@ import { Form } from '@langgenius/dify-ui/form'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { hasExtension } from '@/extensions/registry'
 import { BasicInformationSection } from './basic-information'
 import { DeleteKnowledgeAction } from './delete-knowledge'
 import { ExternalAccessSection } from './external-access'
@@ -25,6 +26,7 @@ import { KnowledgeSettingsViewOnlyNotice } from './view-only-notice'
 
 export function KnowledgeSettingsForm() {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSettings', 'knowledgeErrors'])
+  const fileScanAvailable = hasExtension('file-scan')
   const { t: tFileScan } = useTranslation(['fileScan'])
   const { t: tCommon } = useTranslation(['common'])
   const space = useAtomValue(knowledgeSettingsSpaceAtom)
@@ -36,7 +38,7 @@ export function KnowledgeSettingsForm() {
   const save = useSetAtom(saveKnowledgeSettingsAtom)
   const reset = useSetAtom(resetKnowledgeSettingsDraftAtom)
   const fileScan = useFileScanPolicyController({
-    active: Boolean(space),
+    active: fileScanAvailable && Boolean(space),
     product: 'knowledge-fs',
     readonly: !space?.permission_keys.includes('knowledge_space_edit'),
     resourceId: space?.control_space_id ?? '',

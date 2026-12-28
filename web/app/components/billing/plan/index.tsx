@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { UsageInfo } from '@/app/components/billing/usage-info'
+import { hasExtension } from '@/extensions/registry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { canChangePlanAtom } from '../permissions'
@@ -39,6 +40,7 @@ export function PlanLoading() {
 }
 
 export function PlanComp({ loc }: Props) {
+  const educationAvailable = hasExtension('education')
   const { t } = useTranslation(['billing', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -47,7 +49,7 @@ export function PlanComp({ loc }: Props) {
   const isCloudEdition = deploymentEdition === 'CLOUD'
   const canChangePlan = useAtomValue(canChangePlanAtom)
   const { data: features } = useSuspenseQuery(consoleQuery.features.get.queryOptions())
-  const enableEducationPlan = features.education.enabled
+  const enableEducationPlan = educationAvailable && features.education.enabled
   const { data: educationStatus } = useQuery(
     consoleQuery.account.education.get.queryOptions({
       enabled: enableEducationPlan,
