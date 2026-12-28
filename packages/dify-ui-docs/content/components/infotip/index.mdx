@@ -1,0 +1,86 @@
+---
+title: Infotip
+description: An information icon that opens a short explanation on hover, click or touch.
+---
+
+import { InfotipHeroDemo } from './demos/hero'
+import { InfotipIconVariantsDemo } from './demos/icon-variants'
+import { InfotipLinkDemo } from './demos/link'
+import { InfotipSizesDemo } from './demos/sizes'
+import { InfotipTitleDemo } from './demos/title'
+
+<Demo preview={<InfotipHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Infotip` when an information icon's primary action is opening an explanation. Use `Tooltip` when the trigger already has another primary action and only needs a visual hint.
+- `Infotip` is a popover: it opens on hover, click, touch and keyboard activation, so its content reaches every user and can hold links.
+- Name the trigger with `aria-labelledby` when a visible topic exists, otherwise with a short `aria-label`. The trigger needs its name while the popup is closed, so it never comes from the popup content.
+- Name the popup with the same short topic, through `aria-labelledby`, `aria-label` or an `InfotipTitle`. Do not copy the explanation into either name, and keep the body as normal children rather than turning it into the dialog's description.
+- An infotip inside a clickable row or card does not trigger the enclosing action.
+- Do not restyle the popup or resize the trigger; use `size`. You can constrain the popup's width, keep intentional line breaks, and place or color the trigger.
+
+## Anatomy
+
+```tsx
+import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+```
+
+```tsx
+<Infotip>
+  <InfotipTrigger aria-label="Topic" />
+  <InfotipContent>
+    <InfotipTitle />
+  </InfotipContent>
+</Infotip>
+```
+
+`InfotipTrigger` draws its own icon and takes no children. `InfotipContent` opens on the `top` side by default.
+
+## Examples
+
+### Named by a title
+
+When adjacent text states a value rather than the topic, `InfotipTitle` gives the dialog its name while the trigger carries a matching `aria-label`.
+
+<Demo preview={<InfotipTitleDemo />}>
+  <include meta='title="title.tsx"'>./demos/title.tsx</include>
+</Demo>
+
+### Links in the explanation
+
+The popup can hold interactive content. Opening it from the keyboard moves focus to the first link.
+
+<Demo preview={<InfotipLinkDemo />}>
+  <include meta='title="link.tsx"'>./demos/link.tsx</include>
+</Demo>
+
+### Icon variants
+
+`iconVariant` selects the trigger glyph: `question` for general help, `information` for factual details and `warning` for caveats.
+
+<Demo preview={<InfotipIconVariantsDemo />}>
+  <include meta='title="icon-variants.tsx"'>./demos/icon-variants.tsx</include>
+</Demo>
+
+### Sizes
+
+`sm`, `md` (the default) and `lg`. Every size keeps a 24px pointer target that extends past the icon without moving the surrounding content. An ancestor that clips overflow also clips that target.
+
+<Demo preview={<InfotipSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key              | Action                                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| `Enter`, `Space` | Opens the infotip from a focused trigger and moves focus into the popup, to its first link when it has one. |
+| `Tab`            | Moves focus past the popup's last link to the next control on the page and closes the popup.                |
+| `Escape`         | Closes the infotip and returns focus to the trigger.                                                        |
+
+## API reference
+
+<ApiReference module="infotip" />

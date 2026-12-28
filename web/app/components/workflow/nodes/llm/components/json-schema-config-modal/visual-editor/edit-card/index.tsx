@@ -1,16 +1,15 @@
-import type { FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { SchemaEnumType } from '../../../../types'
 import type { AdvancedOptionsType } from './advanced-options'
 import type { TypeItem } from './type-selector'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useUnmount } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
+import { useMittSubscription } from '@/hooks/use-mitt'
 import { ArrayType, Type } from '../../../../types'
-import { useMittContext } from '../context'
+import { useMittContext } from '../mitt-context'
 import { useVisualEditorStore } from '../store'
 import Actions from './actions'
 import { AdvancedActions } from './advanced-actions'
@@ -57,7 +56,7 @@ const MAXIMUM_DEPTH_TYPE_OPTIONS = [
   { value: ArrayType.number, text: 'array[number]' },
 ]
 
-const EditCard: FC<EditCardProps> = ({ fields, depth, path, parentPath }) => {
+const EditCard = ({ fields, depth, path, parentPath }: EditCardProps) => {
   const { t } = useTranslation(['workflowModels'])
   const [currentFields, setCurrentFields] = useState(fields)
   const [backupFields, setBackupFields] = useState<EditData | null>(null)
@@ -65,7 +64,8 @@ const EditCard: FC<EditCardProps> = ({ fields, depth, path, parentPath }) => {
   const setIsAddingNewField = useVisualEditorStore((state) => state.setIsAddingNewField)
   const advancedEditing = useVisualEditorStore((state) => state.advancedEditing)
   const setAdvancedEditing = useVisualEditorStore((state) => state.setAdvancedEditing)
-  const { emit, useSubscribe } = useMittContext()
+  const mitt = useMittContext()
+  const { emit } = mitt
   const blurWithActions = useRef(false)
   const editorRef = useRef<HTMLDivElement>(null)
 
@@ -84,131 +84,119 @@ const EditCard: FC<EditCardProps> = ({ fields, depth, path, parentPath }) => {
     return { enum: enumValue }
   }, [currentFields.type, currentFields.enum])
 
-  useSubscribe('restorePropertyName', () => {
+  useMittSubscription(mitt, 'restorePropertyName', () => {
     setCurrentFields((prev) => ({ ...prev, name: fields.name }))
   })
 
-  useSubscribe('fieldChangeSuccess', () => {
+  useMittSubscription(mitt, 'fieldChangeSuccess', () => {
     if (isAddingNewField) setIsAddingNewField(false)
     if (advancedEditing) setAdvancedEditing(false)
   })
 
-  const emitPropertyNameChange = useCallback(() => {
+  const emitPropertyNameChange = () => {
     emit('propertyNameChange', { path, parentPath, oldFields: fields, fields: currentFields })
-  }, [fields, currentFields, path, parentPath, emit])
+  }
 
-  const emitPropertyTypeChange = useCallback(
-    (type: Type | ArrayType) => {
-      emit('propertyTypeChange', {
-        path,
-        parentPath,
-        oldFields: fields,
-        fields: { ...currentFields, type },
-      })
-    },
-    [fields, currentFields, path, parentPath, emit],
-  )
+  const emitPropertyTypeChange = (type: Type | ArrayType) => {
+    emit('propertyTypeChange', {
+      path,
+      parentPath,
+      oldFields: fields,
+      fields: { ...currentFields, type },
+    })
+  }
 
-  const emitPropertyRequiredToggle = useCallback(() => {
+  const emitPropertyRequiredToggle = () => {
     emit('propertyRequiredToggle', { path, parentPath, oldFields: fields, fields: currentFields })
-  }, [emit, path, parentPath, fields, currentFields])
+  }
 
-  const emitPropertyOptionsChange = useCallback(
-    (options: Options) => {
-      emit('propertyOptionsChange', {
-        path,
-        parentPath,
-        oldFields: fields,
-        fields: { ...currentFields, ...options },
-      })
-    },
-    [emit, path, parentPath, fields, currentFields],
-  )
+  const emitPropertyOptionsChange = (options: Options) => {
+    emit('propertyOptionsChange', {
+      path,
+      parentPath,
+      oldFields: fields,
+      fields: { ...currentFields, ...options },
+    })
+  }
 
-  const emitPropertyDelete = useCallback(() => {
+  const emitPropertyDelete = () => {
     emit('propertyDelete', { path, parentPath, oldFields: fields, fields: currentFields })
-  }, [emit, path, parentPath, fields, currentFields])
+  }
 
-  const emitPropertyAdd = useCallback(() => {
+  const emitPropertyAdd = () => {
     emit('addField', { path })
-  }, [emit, path])
+  }
 
-  const emitFieldChange = useCallback(() => {
+  const emitFieldChange = () => {
     emit('fieldChange', { path, parentPath, oldFields: fields, fields: currentFields })
-  }, [emit, path, parentPath, fields, currentFields])
+  }
 
-  const handlePropertyNameChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePropertyNameChange = (e: ChangeEvent<HTMLInputElement>) => {
     // fix: when user add name contains space, the variable reference will not work
     setCurrentFields((prev) => ({ ...prev, name: e.target.value?.trim() }))
-  }, [])
+  }
 
-  const handlePropertyNameBlur = useCallback(() => {
+  const handlePropertyNameBlur = () => {
     if (isAdvancedEditing) return
     emitPropertyNameChange()
-  }, [isAdvancedEditing, emitPropertyNameChange])
+  }
 
-  const handleTypeChange = useCallback(
-    (item: TypeItem) => {
-      setCurrentFields((prev) => ({ ...prev, type: item.value }))
-      if (isAdvancedEditing) return
-      emitPropertyTypeChange(item.value)
-    },
-    [isAdvancedEditing, emitPropertyTypeChange],
-  )
+  const handleTypeChange = (item: TypeItem) => {
+    setCurrentFields((prev) => ({ ...prev, type: item.value }))
+    if (isAdvancedEditing) return
+    emitPropertyTypeChange(item.value)
+  }
 
-  const toggleRequired = useCallback(() => {
+  const toggleRequired = () => {
     setCurrentFields((prev) => ({ ...prev, required: !prev.required }))
     if (isAdvancedEditing) return
     emitPropertyRequiredToggle()
-  }, [isAdvancedEditing, emitPropertyRequiredToggle])
+  }
 
-  const handleDescriptionChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDescriptionChange = (e: ChangeEvent<HTMLInputElement>) => {
     setCurrentFields((prev) => ({ ...prev, description: e.target.value }))
-  }, [])
+  }
 
-  const handleDescriptionBlur = useCallback(() => {
+  const handleDescriptionBlur = () => {
     if (isAdvancedEditing) return
     emitPropertyOptionsChange({ description: currentFields.description, enum: currentFields.enum })
-  }, [isAdvancedEditing, emitPropertyOptionsChange, currentFields])
+  }
 
-  const handleAdvancedOptionsChange = useCallback(
-    (options: AdvancedOptionsType) => {
-      let enumValue: SchemaEnumType | undefined
-      if (options.enum === '') {
-        enumValue = undefined
-      } else {
-        const stringArray = options.enum.replace(/\s/g, '').split(',')
-        if (currentFields.type === Type.number)
-          enumValue = stringArray.map((value) => Number(value)).filter((num) => !Number.isNaN(num))
-        else enumValue = stringArray
-      }
-      setCurrentFields((prev) => ({ ...prev, enum: enumValue }))
-      if (isAdvancedEditing) return
-      emitPropertyOptionsChange({ description: currentFields.description, enum: enumValue })
-    },
-    [isAdvancedEditing, emitPropertyOptionsChange, currentFields],
-  )
+  const handleAdvancedOptionsChange = (options: AdvancedOptionsType) => {
+    let enumValue: SchemaEnumType | undefined
+    if (options.enum === '') {
+      enumValue = undefined
+    } else {
+      const stringArray = options.enum.replace(/\s/g, '').split(',')
+      if (currentFields.type === Type.number)
+        enumValue = stringArray.map((value) => Number(value)).filter((num) => !Number.isNaN(num))
+      else enumValue = stringArray
+    }
+    setCurrentFields((prev) => ({ ...prev, enum: enumValue }))
+    if (isAdvancedEditing) return
+    emitPropertyOptionsChange({ description: currentFields.description, enum: enumValue })
+  }
 
-  const handleDelete = useCallback(() => {
+  const handleDelete = () => {
     blurWithActions.current = true
     emitPropertyDelete()
-  }, [emitPropertyDelete])
+  }
 
-  const handleAdvancedEdit = useCallback(() => {
+  const handleAdvancedEdit = () => {
     setBackupFields({ ...currentFields })
     setAdvancedEditing(true)
-  }, [currentFields, setAdvancedEditing])
+  }
 
-  const handleAddChildField = useCallback(() => {
+  const handleAddChildField = () => {
     blurWithActions.current = true
     emitPropertyAdd()
-  }, [emitPropertyAdd])
+  }
 
-  const handleConfirm = useCallback(() => {
+  const handleConfirm = () => {
     emitFieldChange()
-  }, [emitFieldChange])
+  }
 
-  const handleCancel = useCallback(() => {
+  const handleCancel = () => {
     if (isAddingNewField) {
       blurWithActions.current = true
       emit('restoreSchema')
@@ -220,19 +208,25 @@ const EditCard: FC<EditCardProps> = ({ fields, depth, path, parentPath }) => {
       setBackupFields(null)
     }
     setAdvancedEditing(false)
-  }, [isAddingNewField, emit, setIsAddingNewField, setAdvancedEditing, backupFields])
+  }
 
-  useUnmount(() => {
+  const onUnmount = useEffectEvent(() => {
     if (isAdvancedEditing || blurWithActions.current) return
     emitFieldChange()
   })
+
+  useEffect(() => {
+    return () => {
+      onUnmount()
+    }
+  }, [])
 
   return (
     <div
       ref={editorRef}
       className="flex flex-col rounded-lg bg-components-panel-bg py-0.5 shadow-sm shadow-shadow-shadow-4"
     >
-      <div className="flex h-6 items-center pr-0.5 pl-1">
+      <div className="flex h-6 items-center ps-1 pe-0.5">
         <div className="flex grow items-center gap-x-1">
           <AutoWidthInput
             value={currentFields.name}

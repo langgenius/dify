@@ -1,14 +1,12 @@
-'use client'
-
 import type { KnowledgeRetrievalNodeType } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import type { LLMNodeType } from '@/app/components/workflow/nodes/llm/types'
 import type { ToolNodeType } from '@/app/components/workflow/nodes/tool/types'
 import type { CommonNodeType } from '@/app/components/workflow/types'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect } from 'react'
 import { registerRagPipelineNodeSearch } from '@/app/components/rag-pipeline/goto-anything-search'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { useNodesInteractions } from '@/app/components/workflow/hooks/use-nodes-interactions'
-import { useGetToolIcon } from '@/app/components/workflow/hooks/use-tool-icon'
+import { useGetToolIconSources } from '@/app/components/workflow/hooks/use-tool-icon'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { setupNodeSelectionListener } from '@/app/components/workflow/utils/node-navigation'
@@ -19,57 +17,55 @@ import { setupNodeSelectionListener } from '@/app/components/workflow/utils/node
 export const useRagPipelineSearch = () => {
   const nodes = useNodes()
   const { handleNodeSelect } = useNodesInteractions()
-  const getToolIcon = useGetToolIcon()
+  const getToolIconSources = useGetToolIconSources()
 
   // Process nodes to create searchable data structure
-  const searchableNodes = useMemo(() => {
-    return nodes.map((node) => {
-      const nodeData = node.data as CommonNodeType
-      const title = nodeData.title || nodeData.type || 'Untitled Node'
-      let desc = nodeData.desc || ''
+  const searchableNodes = nodes.map((node) => {
+    const nodeData = node.data as CommonNodeType
+    const title = nodeData.title || nodeData.type || 'Untitled Node'
+    let desc = nodeData.desc || ''
 
-      // Keep the original node title for consistency with workflow display
-      // Only enhance description for better search context
-      if (nodeData.type === BlockEnum.Tool) {
-        const toolData = nodeData as ToolNodeType
-        desc = toolData.tool_description || toolData.tool_label || desc
-      }
+    // Keep the original node title for consistency with workflow display
+    // Only enhance description for better search context
+    if (nodeData.type === BlockEnum.Tool) {
+      const toolData = nodeData as ToolNodeType
+      desc = toolData.tool_description || toolData.tool_label || desc
+    }
 
-      if (nodeData.type === BlockEnum.LLM) {
-        const llmData = nodeData as LLMNodeType
-        if (llmData.model?.provider && llmData.model?.name)
-          desc = `${llmData.model.name} (${llmData.model.provider}) - ${llmData.model.mode || desc}`
-      }
+    if (nodeData.type === BlockEnum.LLM) {
+      const llmData = nodeData as LLMNodeType
+      if (llmData.model?.provider && llmData.model?.name)
+        desc = `${llmData.model.name} (${llmData.model.provider}) - ${llmData.model.mode || desc}`
+    }
 
-      if (nodeData.type === BlockEnum.KnowledgeRetrieval) {
-        const knowledgeData = nodeData as KnowledgeRetrievalNodeType
-        if (knowledgeData.dataset_ids?.length)
-          desc = `Knowledge Retrieval with ${knowledgeData.dataset_ids.length} datasets - ${desc}`
-      }
+    if (nodeData.type === BlockEnum.KnowledgeRetrieval) {
+      const knowledgeData = nodeData as KnowledgeRetrievalNodeType
+      if (knowledgeData.dataset_ids?.length)
+        desc = `Knowledge Retrieval with ${knowledgeData.dataset_ids.length} datasets - ${desc}`
+    }
 
-      return {
-        id: node.id,
-        title,
-        desc,
-        type: nodeData.type,
-        blockType: nodeData.type,
-        nodeData,
-        toolIcon: getToolIcon(nodeData),
-        modelInfo:
-          nodeData.type === BlockEnum.LLM
-            ? {
-                provider: (nodeData as LLMNodeType).model?.provider,
-                name: (nodeData as LLMNodeType).model?.name,
-                mode: (nodeData as LLMNodeType).model?.mode,
-              }
-            : {
-                provider: undefined,
-                name: undefined,
-                mode: undefined,
-              },
-      }
-    })
-  }, [nodes, getToolIcon])
+    return {
+      id: node.id,
+      title,
+      desc,
+      type: nodeData.type,
+      blockType: nodeData.type,
+      nodeData,
+      toolIcons: getToolIconSources(nodeData),
+      modelInfo:
+        nodeData.type === BlockEnum.LLM
+          ? {
+              provider: (nodeData as LLMNodeType).model?.provider,
+              name: (nodeData as LLMNodeType).model?.name,
+              mode: (nodeData as LLMNodeType).model?.mode,
+            }
+          : {
+              provider: undefined,
+              name: undefined,
+              mode: undefined,
+            },
+    }
+  })
 
   // Calculate relevance score for search results
   const calculateScore = useCallback(
@@ -129,7 +125,7 @@ export const useRagPipelineSearch = () => {
                     type={node.blockType}
                     className="shrink-0"
                     size="sm"
-                    toolIcon={node.toolIcon}
+                    {...node.toolIcons}
                   />
                 ),
                 metadata: {

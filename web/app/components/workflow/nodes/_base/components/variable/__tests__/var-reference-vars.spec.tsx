@@ -1,31 +1,9 @@
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { VarType } from '@/app/components/workflow/types'
 import VarReferenceVars from '../var-reference-vars'
-
-vi.mock('../object-child-tree-panel/picker', () => ({
-  default: ({
-    onHovering,
-    onSelect,
-  }: {
-    onHovering?: (value: boolean) => void
-    onSelect?: (value: string[]) => void
-  }) => (
-    <div>
-      <button onMouseEnter={() => onHovering?.(true)} onMouseLeave={() => onHovering?.(false)}>
-        picker-panel
-      </button>
-      <button onClick={() => onSelect?.(['node-obj', 'payload', 'child'])}>pick-child</button>
-    </div>
-  ),
-}))
-
-vi.mock('../manage-input-field', () => ({
-  default: ({ onManage }: { onManage: () => void }) => (
-    <button onClick={onManage}>manage-input</button>
-  ),
-}))
 
 describe('VarReferenceVars', () => {
   let keyboardTarget: HTMLInputElement
@@ -65,7 +43,8 @@ describe('VarReferenceVars', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('should select the first visible variable by default and support arrow navigation in slash mode', () => {
+  it('should select the first visible variable by default and support arrow navigation in slash mode', async () => {
+    const user = userEvent.setup()
     const onChange = vi.fn()
 
     render(
@@ -95,12 +74,13 @@ describe('VarReferenceVars', () => {
     fireEvent.keyDown(document.body, { key: 'ArrowDown' })
     fireEvent.keyDown(keyboardTarget, { key: 'ArrowDown', isComposing: true })
     expect(firstItem).toHaveAttribute('data-selected', 'true')
-    fireEvent.keyDown(keyboardTarget, { key: 'ArrowDown' })
+    await user.click(keyboardTarget)
+    await user.keyboard('{ArrowDown}')
 
     expect(firstItem).toHaveAttribute('data-selected', 'false')
     expect(secondItem).toHaveAttribute('data-selected', 'true')
 
-    fireEvent.keyDown(keyboardTarget, { key: 'Enter' })
+    await user.keyboard('{Enter}')
 
     expect(onChange).toHaveBeenCalledWith(
       ['node-a', 'second_value'],
@@ -110,22 +90,8 @@ describe('VarReferenceVars', () => {
     )
   })
 
-  it('should call onChange when a variable item is chosen', () => {
-    const onChange = vi.fn()
-
-    render(<VarReferenceVars vars={baseVars} onChange={onChange} />)
-
-    fireEvent.click(screen.getByText('valid_name'))
-
-    expect(onChange).toHaveBeenCalledWith(
-      ['node-a', 'valid_name'],
-      expect.objectContaining({
-        variable: 'valid_name',
-      }),
-    )
-  })
-
-  it('should render empty state and manage input action', () => {
+  it('should render empty state and manage input action', async () => {
+    const user = userEvent.setup()
     const onManageInputField = vi.fn()
 
     render(
@@ -139,7 +105,7 @@ describe('VarReferenceVars', () => {
 
     expect(screen.getByText('workflow.common.noVar')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByText('manage-input'))
+    await user.click(screen.getByText('pipeline.inputField.manage'))
     expect(onManageInputField).toHaveBeenCalledTimes(1)
   })
 
@@ -196,7 +162,8 @@ describe('VarReferenceVars', () => {
     expect(screen.getByText('current_prompt')).toBeInTheDocument()
   })
 
-  it('should resolve selectors for special variables and file support', () => {
+  it('should resolve selectors for special variables and file support', async () => {
+    const user = userEvent.setup()
     const onChange = vi.fn()
 
     render(
@@ -220,10 +187,10 @@ describe('VarReferenceVars', () => {
       />,
     )
 
-    fireEvent.click(screen.getByText('API_KEY'))
-    fireEvent.click(screen.getByText('user_name'))
-    fireEvent.click(screen.getByText('current'))
-    fireEvent.click(screen.getByText('asset'))
+    await user.click(screen.getByText('API_KEY'))
+    await user.click(screen.getByText('user_name'))
+    await user.click(screen.getByText('current'))
+    await user.click(screen.getByText('asset'))
 
     expect(onChange).toHaveBeenNthCalledWith(
       1,
@@ -247,7 +214,8 @@ describe('VarReferenceVars', () => {
     )
   })
 
-  it('should resolve selectors for special variables and file support from keyboard selection', () => {
+  it('should resolve selectors for special variables and file support from keyboard selection', async () => {
+    const user = userEvent.setup()
     const onChange = vi.fn()
 
     render(
@@ -271,13 +239,14 @@ describe('VarReferenceVars', () => {
       />,
     )
 
-    fireEvent.keyDown(keyboardTarget, { key: 'Enter' })
-    fireEvent.keyDown(keyboardTarget, { key: 'ArrowDown' })
-    fireEvent.keyDown(keyboardTarget, { key: 'Enter' })
-    fireEvent.keyDown(keyboardTarget, { key: 'ArrowDown' })
-    fireEvent.keyDown(keyboardTarget, { key: 'Enter' })
-    fireEvent.keyDown(keyboardTarget, { key: 'ArrowDown' })
-    fireEvent.keyDown(keyboardTarget, { key: 'Enter' })
+    await user.click(keyboardTarget)
+    await user.keyboard('{Enter}')
+    await user.keyboard('{ArrowDown}')
+    await user.keyboard('{Enter}')
+    await user.keyboard('{ArrowDown}')
+    await user.keyboard('{Enter}')
+    await user.keyboard('{ArrowDown}')
+    await user.keyboard('{Enter}')
 
     expect(onChange).toHaveBeenNthCalledWith(
       1,
@@ -301,7 +270,8 @@ describe('VarReferenceVars', () => {
     )
   })
 
-  it('should render object vars and select them by node path', () => {
+  it('selects both object roots and nested fields using their full node path', async () => {
+    const user = userEvent.setup()
     const onChange = vi.fn()
 
     render(
@@ -325,12 +295,162 @@ describe('VarReferenceVars', () => {
       />,
     )
 
-    fireEvent.click(screen.getByText('payload'))
+    const root = screen.getByText('payload')
+    await user.click(root)
     expect(onChange).toHaveBeenCalledWith(
       ['node-obj', 'payload'],
       expect.objectContaining({
         variable: 'payload',
       }),
+    )
+    await user.hover(root)
+    await user.click(await screen.findByText('child'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['node-obj', 'payload', 'child'],
+      expect.objectContaining({ variable: 'child', type: VarType.string }),
+    )
+  })
+
+  it('passes resolved child Var metadata when selecting structured_output leaf and nested fields', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+
+    render(
+      <VarReferenceVars
+        hideSearch
+        keyboardTarget={keyboardTarget}
+        vars={createVars([
+          {
+            title: 'LLM',
+            nodeId: 'llm-1',
+            vars: [
+              {
+                variable: 'structured_output',
+                type: VarType.object,
+                children: {
+                  schema: {
+                    type: Type.object,
+                    additionalProperties: false,
+                    properties: {
+                      summary: { type: Type.string, description: 'Short summary' },
+                      tags: { type: Type.array, items: { type: Type.string } },
+                      flags: { type: Type.array, items: { type: Type.boolean } },
+                      raw_list: { type: Type.array },
+                      profile: {
+                        type: Type.object,
+                        properties: {
+                          age: { type: 'integer' as Type },
+                          active: { type: Type.boolean },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ])}
+        onChange={onChange}
+      />,
+    )
+
+    const root = screen.getByText('structured_output')
+    await user.hover(root)
+
+    await user.click(await screen.findByText('summary'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'summary'],
+      expect.objectContaining({
+        variable: 'summary',
+        type: VarType.string,
+        des: 'Short summary',
+      }),
+    )
+
+    await user.click(screen.getByText('tags'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'tags'],
+      expect.objectContaining({ variable: 'tags', type: VarType.arrayString }),
+    )
+
+    await user.click(screen.getByText('flags'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'flags'],
+      expect.objectContaining({ variable: 'flags', type: VarType.arrayBoolean }),
+    )
+
+    await user.click(screen.getByText('raw_list'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'raw_list'],
+      expect.objectContaining({ variable: 'raw_list', type: VarType.array }),
+    )
+
+    await user.click(screen.getByText('profile'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'profile'],
+      expect.objectContaining({ variable: 'profile', type: VarType.object }),
+    )
+
+    await user.click(screen.getByText('age'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'profile', 'age'],
+      expect.objectContaining({ variable: 'age', type: VarType.integer }),
+    )
+
+    await user.click(screen.getByText('active'))
+    expect(onChange).toHaveBeenLastCalledWith(
+      ['llm-1', 'structured_output', 'profile', 'active'],
+      expect.objectContaining({ variable: 'active', type: VarType.boolean }),
+    )
+  })
+
+  it('evaluates filterVar against the resolved child Var type', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+
+    render(
+      <VarReferenceVars
+        hideSearch
+        keyboardTarget={keyboardTarget}
+        vars={createVars([
+          {
+            title: 'LLM',
+            nodeId: 'llm-1',
+            vars: [
+              {
+                variable: 'structured_output',
+                type: VarType.object,
+                children: {
+                  schema: {
+                    type: Type.object,
+                    additionalProperties: false,
+                    properties: {
+                      answer: { type: Type.string },
+                      score: { type: Type.number },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ])}
+        filterVar={(variable) => variable.type === VarType.string}
+        onChange={onChange}
+      />,
+    )
+
+    const root = screen.getByText('structured_output')
+    await user.click(root)
+    expect(onChange).not.toHaveBeenCalled()
+
+    await user.hover(root)
+    await user.click(await screen.findByText('score'))
+    expect(onChange).not.toHaveBeenCalled()
+
+    await user.click(screen.getByText('answer'))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      ['llm-1', 'structured_output', 'answer'],
+      expect.objectContaining({ variable: 'answer', type: VarType.string }),
     )
   })
 
@@ -366,7 +486,52 @@ describe('VarReferenceVars', () => {
     expect(screen.queryByText('other_value')).not.toBeInTheDocument()
   })
 
-  it('should ignore file vars when file support is disabled and forward blur-sm events', () => {
+  it('keeps unsupported object containers navigable while guarding mouse, keyboard, and nested selection', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <VarReferenceVars
+        hideSearch
+        keyboardTarget={keyboardTarget}
+        vars={[
+          {
+            nodeId: 'source',
+            title: 'Source',
+            vars: [
+              {
+                variable: 'payload',
+                type: VarType.object,
+                children: [
+                  { variable: 'name', type: VarType.string },
+                  { variable: 'count', type: VarType.number },
+                ],
+              },
+            ],
+          },
+        ]}
+        filterVar={(_variable, selector) => selector.at(-1) === 'name'}
+        onChange={onChange}
+      />,
+    )
+
+    await user.click(keyboardTarget)
+    await user.keyboard('{Enter}')
+    const root = screen.getByText('payload')
+    await user.click(root)
+    expect(onChange).not.toHaveBeenCalled()
+
+    await user.hover(root)
+    await user.click(await screen.findByText('count'))
+    expect(onChange).not.toHaveBeenCalled()
+    await user.click(screen.getByText('name'))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      ['source', 'payload', 'name'],
+      expect.objectContaining({ variable: 'name', type: VarType.string }),
+    )
+  })
+
+  it('should ignore file vars when file support is disabled and notify when focus leaves the search group', async () => {
+    const user = userEvent.setup()
     const onChange = vi.fn()
     const onBlur = vi.fn()
 
@@ -384,14 +549,16 @@ describe('VarReferenceVars', () => {
       />,
     )
 
-    fireEvent.blur(screen.getByPlaceholderText('workflow.common.searchVar'))
+    await user.click(screen.getByRole('searchbox'))
+    await user.click(keyboardTarget)
     expect(onBlur).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getByText('asset'))
+    await user.click(screen.getByText('asset'))
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('should ignore file vars when file support is disabled during keyboard selection', () => {
+  it('should ignore file vars when file support is disabled during keyboard selection', async () => {
+    const user = userEvent.setup()
     const onChange = vi.fn()
 
     render(
@@ -409,7 +576,8 @@ describe('VarReferenceVars', () => {
       />,
     )
 
-    fireEvent.keyDown(keyboardTarget, { key: 'Enter' })
+    await user.click(keyboardTarget)
+    await user.keyboard('{Enter}')
 
     expect(onChange).not.toHaveBeenCalled()
   })

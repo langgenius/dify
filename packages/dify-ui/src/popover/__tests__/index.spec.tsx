@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { describe, expect, it, onTestFinished } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import {
@@ -13,12 +14,9 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '..'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../../dropdown-menu'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { Button } from '../../button'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../menu'
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
@@ -112,20 +110,20 @@ describe('Popover anatomy', () => {
   it('places the backdrop above a parent menu and below the interactive popup', async () => {
     const backdropRef = React.createRef<HTMLDivElement>()
     const screen = await renderWithSafeViewport(
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger>Actions</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem>Primary action</DropdownMenuItem>
+      <Menu modal={false}>
+        <MenuTrigger>Actions</MenuTrigger>
+        <MenuContent>
+          <MenuItem>Primary action</MenuItem>
           <Popover modal="trap-focus">
-            <DropdownMenuItem
+            <MenuItem
               closeOnClick={false}
               render={<PopoverTrigger nativeButton={false} render={<div />} />}
             >
               More options
-            </DropdownMenuItem>
+            </MenuItem>
             <PopoverPortal>
               <PopoverBackdrop ref={backdropRef} />
-              <PopoverPositioner placement="right-start">
+              <PopoverPositioner side="right" align="start">
                 <PopoverPopup>
                   <PopoverTitle>More options</PopoverTitle>
                   <input aria-label="Filter options" />
@@ -134,8 +132,8 @@ describe('Popover anatomy', () => {
               </PopoverPositioner>
             </PopoverPortal>
           </Popover>
-        </DropdownMenuContent>
-      </DropdownMenu>,
+        </MenuContent>
+      </Menu>,
     )
 
     await screen.getByRole('button', { name: 'Actions' }).click()
@@ -148,6 +146,33 @@ describe('Popover anatomy', () => {
     await input.click()
     await input.fill('Example')
     await expect.element(input).toHaveValue('Example')
+  })
+
+  it('sizes the backdrop to the viewport rather than a document taller than it', async () => {
+    const relativeBody = document.createElement('style')
+    relativeBody.textContent = 'body { position: relative }'
+    document.head.append(relativeBody)
+    onTestFinished(() => relativeBody.remove())
+    const screen = await render(
+      <div>
+        <div style={{ height: window.innerHeight * 3 }} />
+        <Popover open modal="trap-focus">
+          <PopoverTrigger>Options</PopoverTrigger>
+          <PopoverPortal>
+            <PopoverBackdrop data-testid="popover-backdrop" />
+            <PopoverPositioner>
+              <PopoverPopup>
+                <PopoverTitle>Scrolled page</PopoverTitle>
+              </PopoverPopup>
+            </PopoverPositioner>
+          </PopoverPortal>
+        </Popover>
+      </div>,
+    )
+
+    expect(document.body.scrollHeight).toBeGreaterThan(window.innerHeight)
+    const backdrop = screen.getByTestId('popover-backdrop').element()
+    expect(backdrop.getBoundingClientRect().height).toBe(window.innerHeight)
   })
 
   it('should use the default positioner placement', async () => {
@@ -177,7 +202,7 @@ describe('Popover anatomy', () => {
       <Popover open>
         <PopoverTrigger>Open</PopoverTrigger>
         <PopoverPortal>
-          <PopoverPositioner placement="top-end" data-testid="anatomy-positioner">
+          <PopoverPositioner side="top" align="end" data-testid="anatomy-positioner">
             <PopoverPopup>
               <PopoverTitle>Anatomy popover</PopoverTitle>
               <PopoverDescription>Anatomy content</PopoverDescription>
@@ -202,5 +227,40 @@ describe('Popover anatomy', () => {
     expect(popupStyle.boxShadow).toBe('none')
     expect(popupStyle.paddingTop).toBe('0px')
     expect(popupStyle.overflow).toBe('visible')
+  })
+})
+
+describe('accessibility', () => {
+  it('should have no violations in light and dark themes when open', async () => {
+    await expectA11yThemes({
+      render: () => (
+        <Popover defaultOpen>
+          <PopoverTrigger render={<Button variant="secondary" />}>Share workspace</PopoverTrigger>
+          <PopoverContent>
+            <div className="flex w-80 flex-col gap-3 p-4">
+              <div className="flex flex-col gap-1">
+                <PopoverTitle className="text-sm font-semibold text-text-primary">
+                  Share workspace
+                </PopoverTitle>
+                <PopoverDescription className="text-xs text-text-secondary">
+                  Invite collaborators by email to join this workspace.
+                </PopoverDescription>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <PopoverClose render={<Button variant="secondary" size="sm" />}>
+                  Cancel
+                </PopoverClose>
+                <PopoverClose render={<Button variant="primary" size="sm" />}>
+                  Send invite
+                </PopoverClose>
+              </div>
+            </div>
+          </PopoverContent>
+        </Popover>
+      ),
+      play: async ({ screen }) => {
+        await expect.element(screen.getByRole('dialog', { name: 'Share workspace' })).toBeVisible()
+      },
+    })
   })
 })
