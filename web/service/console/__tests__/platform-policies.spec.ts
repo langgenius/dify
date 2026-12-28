@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
 import { zWorkspaceAccessMatrix } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
@@ -41,6 +43,24 @@ const track = (value: unknown) => {
   return state
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+it.each([true, false])(
+  'refreshes available tools only for completed marketplace installs (all_installed=%s)',
+  async (allInstalled) => {
+    const { client, context } = setup()
+    const workspace = consoleQuery.workspaces.current
+    const key = workspace.tools.builtin.get.queryKey()
+    client.setQueryData(key, [])
+    const { onSuccess } = workspace.plugin.install.marketplace.post.mutationOptions()
+    await (onSuccess as Callback)(
+      { all_installed: allInstalled, task_id: allInstalled ? '' : 'task-1' },
+      { body: {} },
+      undefined,
+      context,
+    )
+    expect(client.getQueryState(key)?.isInvalidated).toBe(allInstalled)
+  },
+)
 
 describe('sign-in policies', () => {
   const signIns = [

@@ -1,8 +1,20 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import {
+  formatAgentFaceIcon,
+  getAgentFaces,
+  parseAgentFaceIcon,
+} from '@/app/components/base/agent-faces/faces'
+import {
+  formatFaceSurfaceBackground,
+  resolveFaceSurface,
+} from '@/app/components/base/agent-faces/palette'
+import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AgentScope } from '@/features/agent-v2/analytics'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { consoleQuery } from '@/service/console'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { CreateAgentDialog } from '../create-agent-dialog'
 
@@ -58,25 +70,10 @@ function Owner({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
 describe('CreateAgentDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    const unexpectedFetch = globalThis.fetch
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>((input, init) => {
-        const url =
-          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-        if (url.includes('/agent-faces/model5/'))
-          return Promise.resolve(new Response(null, { status: 404 }))
-        return unexpectedFetch(input, init)
-      }),
-    )
     mutateRequest.mockReset().mockResolvedValue({
       id: 'agent-1',
       binding: { agent_id: 'roster-agent-1', binding_type: 'roster_agent' },
     })
-  })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
   })
 
   it('creates an agent with trimmed fields and default icon, then opens its configure page', async () => {
@@ -102,18 +99,24 @@ describe('CreateAgentDialog', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
 
-    await waitFor(() =>
-      expect(mutateRequest).toHaveBeenCalledWith({
-        body: {
-          name: 'Research Agent',
-          description: 'Find and summarize market materials.',
-          role: 'Research Assistant',
-          icon_type: 'emoji',
-          icon: '🧸',
-          icon_background: '#F5F3FF',
-        },
-      }),
+    await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
+    const submittedBody = mutateRequest.mock.calls[0]?.[0]?.body as Record<string, unknown>
+    expect(submittedBody).toMatchObject({
+      name: 'Research Agent',
+      description: 'Find and summarize market materials.',
+      role: 'Research Assistant',
+      icon_type: 'emoji',
+    })
+    const parsedIcon = parseAgentFaceIcon(String(submittedBody.icon))
+    expect(parsedIcon).toBeDefined()
+    expect(formatAgentFaceIcon(parsedIcon!.face.id, parsedIcon!.palette?.id)).toBe(
+      submittedBody.icon,
     )
+    const background = String(submittedBody.icon_background)
+    const surface = resolveFaceSurface(background)
+    expect(surface).toBeDefined()
+    expect(formatFaceSurfaceBackground(surface!.id)).toBe(background)
+    expect(background).toMatch(/^#[0-9A-F]{6}$/)
 
     await waitFor(() =>
       expect(navigation.router.push).toHaveBeenCalledWith('/agents/agent-1/configure'),
@@ -125,6 +128,73 @@ describe('CreateAgentDialog', () => {
     })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(toastMock.success).not.toHaveBeenCalled()
+  })
+
+  it('gives a new agent a face that no loaded agent uses', async () => {
+    const user = userEvent.setup()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0)
+    onTestFinished(() => random.mockRestore())
+    const queryClient = createConsoleQueryClient()
+    queryClient.setQueryData(consoleQuery.agent.get.key({ type: 'infinite' }), {
+      pageParams: [1],
+      pages: [{ data: [{ icon: 'face:f000', icon_background: '#F37200' }] }],
+    })
+    render(<Owner />, { queryClient })
+
+    await user.click(screen.getByRole('button', { name: 'Create agent' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'agentRoster.roster.createDialog.title',
+    })
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'agentRoster.roster.createForm.nameLabel' }),
+      'Research Agent',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
+
+    await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
+    expect(mutateRequest.mock.calls[0]?.[0]?.body).toMatchObject({
+      icon: formatAgentFaceIcon('f001', 'yellow'),
+      icon_background: '#F4F1EA',
+    })
+  })
+
+  it('shuffles a new agent to another face that no loaded agent uses', async () => {
+    const user = userEvent.setup()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0)
+    onTestFinished(() => random.mockRestore())
+    const [, first, ...others] = getAgentFaces()
+    const [taken, free] = others.filter((face) => face.attrs.eyes !== first!.attrs.eyes)
+    const queryClient = createConsoleQueryClient()
+    queryClient.setQueryData(consoleQuery.agent.get.key({ type: 'infinite' }), {
+      pageParams: [1],
+      pages: [{ data: [{ icon: 'face:f000' }, { icon: `face:${taken!.id}` }] }],
+    })
+    queryClient.setQueryData(emojiCatalogOptions.queryKey, [])
+    render(<Owner />, { queryClient })
+
+    await user.click(screen.getByRole('button', { name: 'Create agent' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'agentRoster.roster.createDialog.title',
+    })
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'agentRoster.roster.createForm.nameLabel' }),
+      'Research Agent',
+    )
+    await user.click(
+      within(dialog).getByRole('button', { name: 'agentRoster.roster.createForm.changeIcon' }),
+    )
+    expect(await screen.findByRole('tab', { name: 'app.iconPicker.faces' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await user.click(screen.getByRole('button', { name: 'app.iconPicker.tryYourLuck' }))
+    await user.click(screen.getByRole('button', { name: 'app.iconPicker.ok' }))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
+
+    await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
+    const submitted = mutateRequest.mock.calls[0]?.[0]?.body as Record<string, unknown>
+    expect(parseAgentFaceIcon(String(submitted.icon))?.face.id).toBe(free!.id)
+    expect(String(submitted.icon_background)).toMatch(/^#[0-9A-F]{6}$/)
   })
 
   it('shows a field error when creating with an empty name', async () => {
@@ -203,18 +273,24 @@ describe('CreateAgentDialog', () => {
     )
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
 
-    await waitFor(() =>
-      expect(mutateRequest).toHaveBeenCalledWith({
-        body: {
-          name: 'Research Agent',
-          description: '',
-          role: '',
-          icon_type: 'emoji',
-          icon: '🧸',
-          icon_background: '#F5F3FF',
-        },
-      }),
+    await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
+    const submittedBody = mutateRequest.mock.calls[0]?.[0]?.body as Record<string, unknown>
+    expect(submittedBody).toMatchObject({
+      name: 'Research Agent',
+      description: '',
+      role: '',
+      icon_type: 'emoji',
+    })
+    const parsedIcon = parseAgentFaceIcon(String(submittedBody.icon))
+    expect(parsedIcon).toBeDefined()
+    expect(formatAgentFaceIcon(parsedIcon!.face.id, parsedIcon!.palette?.id)).toBe(
+      submittedBody.icon,
     )
+    const background = String(submittedBody.icon_background)
+    const surface = resolveFaceSurface(background)
+    expect(surface).toBeDefined()
+    expect(formatFaceSurfaceBackground(surface!.id)).toBe(background)
+    expect(background).toMatch(/^#[0-9A-F]{6}$/)
   })
 
   it('stays open while the agent is being created', async () => {

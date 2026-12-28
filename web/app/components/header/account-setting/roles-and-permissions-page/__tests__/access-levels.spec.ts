@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { AccessMatrixItem } from '@dify/contracts/api/console/workspaces/types.gen'
 import { createAccessPolicyFixture } from '@/test/fixtures/access-policy'
 import { getAccessLevels, getDefaultSetPermissions, getResourceAccess } from '../access-levels'

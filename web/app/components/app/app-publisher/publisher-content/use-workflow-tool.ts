@@ -93,6 +93,7 @@ export function useWorkflowTool({
     if (!hasPublishedVersion || !availableForUser) return
 
     onClosePublisher()
+    if (published) configuration.refreshDetail()
     setDrawer({ open: true, isAdd: !published })
   }
 

@@ -21,9 +21,8 @@ from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from dify_agent.agent_stub.protocol import AgentStubFileMapping
-from dify_agent.layers.agent_files import request_agent_file_download, upload_sandbox_path
+from dify_agent.layers.agent_files import file_execution_context, request_agent_file_download, upload_sandbox_path
 from dify_agent.layers.dify_plugin.configs import DifyModelModality, DifyPluginLLMLayerConfig
-from dify_agent.layers.execution_context.configs import DifyExecutionContextLayerConfig
 from dify_agent.layers.read_media.configs import DifyReadMediaLayerConfig
 from dify_agent.layers.read_media.history import attachment_marker, collapse_read_media_content
 from dify_agent.layers.read_media.mime import MAX_VISION_BYTES, VISION_MIME_TYPES, normalize_media_mime
@@ -188,10 +187,16 @@ async def _read_media(
                 media_url = mapping.url
             else:
                 media_url = f"dify-file://{mapping.transfer_method}/{mapping.reference}"
-            execution_context = DifyExecutionContextLayerConfig.model_validate(
-                deps.layers[config.execution_context]["config"]
-            )
+            execution_context = file_execution_context(deps, config.execution_context)
             metadata = await request_agent_file_download(deps.services, execution_context, mapping, for_frontend=False)
+            if (
+                urlsplit(metadata.download_uri).path == "/files/agent-call/download"
+                and metadata.allow_model_media is not True
+            ):
+                # The ordinary model-media relay has no Call file scope. Keep the
+                # fresh signed ticket out of model content and let the Sandbox read
+                # the same reference through its authorized control plane.
+                return fallback("Call-owned files require a scoped workspace download.")
             filename, size = metadata.filename, metadata.size
             mime_type = normalize_media_mime(metadata.mime_type)
             if not mime_type or mime_type == "application/octet-stream":

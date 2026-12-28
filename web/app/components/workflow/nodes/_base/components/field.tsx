@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { memo, useId, useState } from 'react'
+import { useId, useState } from 'react'
 
 type Props = {
   className?: string
@@ -99,4 +99,4 @@ const Field = ({
     </div>
   )
 }
-export default memo(Field)
+export default Field

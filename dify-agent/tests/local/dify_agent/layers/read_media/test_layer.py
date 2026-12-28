@@ -41,6 +41,7 @@ async def run_read(
     shell=None,
     shell_session=None,
     knowledge_image=None,
+    call_capability=None,
 ):
     requests = []
     next_messages = []
@@ -110,6 +111,8 @@ async def run_read(
             deps.resources.shells[shell] = shell_session
         if knowledge_image is not None:
             deps.resources.knowledge_images[knowledge_image.knowledge_ref] = knowledge_image
+        if call_capability is not None:
+            deps.layers["agent_call"] = {"config": {"capability": call_capability}, "state": {}}
         result = await Agent(FunctionModel(model), deps_type=Deps, capabilities=[Capability("read_media")]).run(
             "Inspect the media when needed",
             deps=deps,
@@ -150,6 +153,30 @@ def observations(result):
         for part in message.parts
         if isinstance(part, ToolReturnPart)
     ]
+
+
+@pytest.mark.anyio
+async def test_scoped_file_metadata_does_not_attach_a_url_to_the_model_request():
+    result, requests, messages = await run_read(
+        {"file": FILE},
+        call_capability="trusted-parent-capability",
+        shell="shell",
+        metadata={
+            "filename": "private.png",
+            "mime_type": "image/png",
+            "size": 30,
+            "download_uri": "/files/agent-call/download?ticket=private-ticket",
+        },
+    )
+    assert json.loads(requests[0].content)["agent_call_authority"] == {
+        "run_id": "read-test",
+        "capability": "trusted-parent-capability",
+    }
+    assert attachments(messages) == []
+    assert "dify-agent file download" in observations(result)[0]
+    encoded = ModelMessagesTypeAdapter.dump_json(result.all_messages())
+    assert b"private-ticket" not in encoded
+    assert b"trusted-parent-capability" not in encoded
 
 
 @pytest.mark.anyio

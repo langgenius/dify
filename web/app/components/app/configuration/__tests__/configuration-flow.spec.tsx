@@ -7,7 +7,6 @@ import userEvent from '@testing-library/user-event'
 import Cookies from 'js-cookie'
 import * as reactI18next from 'react-i18next'
 import { onTestFinished } from 'vite-plus/test'
-import ConsoleError from '@/app/(console)/error'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
@@ -15,6 +14,7 @@ import { PermissionType } from '@/app/components/plugins/types'
 import { useStore as usePluginDependenciesStore } from '@/app/components/workflow/plugin-dependency/store'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { ConsoleError } from '@/app/routes/console/console-error'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
@@ -24,11 +24,8 @@ import {
   createProviderSummaryFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-  seedAppDetail,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedAppDetail } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture, createAppModelConfigFixture } from '@/test/fixtures/app'
@@ -39,7 +36,6 @@ import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
 import { AppACLPermission } from '@/utils/permission'
 import Configuration from '../index'
-import { toast as configurationToast } from '../toast'
 
 const navigation = createTestNavigation({
   url: '/app/app-1/configuration',
@@ -281,7 +277,6 @@ beforeEach(() => {
 afterEach(() =>
   act(() => {
     toast.dismiss()
-    configurationToast.dismiss()
     resetViewportWidth()
   }),
 )

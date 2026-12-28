@@ -1053,13 +1053,17 @@ describe('SkillDetailPage builder', () => {
         name: 'skill.skillManagement.detail.markdownSourceMode',
       }),
     )
-    await user.type(getSourceEditor(), '\nAutosave in progress')
-    await waitFor(
-      () => {
-        expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledTimes(1)
-      },
-      { timeout: 2500 },
-    )
+    const sourceEditor = getSourceEditor()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(sourceEditor, {
+        target: { value: `${sourceEditor.value}\nAutosave in progress` },
+      })
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledTimes(1)
 
     await openRootCreateMenu(user)
     await user.click(await screen.findByText('skill.skillManagement.detail.createFileMenu'))

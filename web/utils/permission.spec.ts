@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 /**
  * Test suite for permission utility functions
  */
@@ -17,6 +19,7 @@ const createPermissionContext = (
 ): PermissionContext => ({
   currentUserId: null,
   workspacePermissionKeys: [],
+  appDeployEnabled: true,
   resourceAccessConfigAvailable: false,
   ...overrides,
 })

@@ -122,6 +122,8 @@ function SelectionOwner() {
 }
 
 describe('Marketplace search autocomplete', () => {
+  const advanceSearchDebounce = () => vi.advanceTimersByTimeAsync(300)
+
   beforeEach(async () => {
     await page.viewport(1280, 720)
     queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } })
@@ -139,6 +141,11 @@ describe('Marketplace search autocomplete', () => {
       },
     })
     vi.clearAllMocks()
+    onTestFinished(() => void vi.useRealTimers())
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ['setTimeout', 'clearTimeout'],
+    })
   })
 
   it('keeps the pinned catalog layout stable while the results popup opens', async () => {
@@ -179,6 +186,7 @@ describe('Marketplace search autocomplete', () => {
     const navigationTop = navigation.getBoundingClientRect().top
 
     await input.fill('open')
+    await advanceSearchDebounce()
     await expect.element(screen.getByText('No templates found')).toBeVisible()
 
     expect(scrollContainer.scrollTop).toBe(scrollTop)
@@ -214,6 +222,7 @@ describe('Marketplace search autocomplete', () => {
     const input = screen.getByRole('combobox', { name: 'Search templates' })
 
     await input.fill('open')
+    await advanceSearchDebounce()
     await expect.element(screen.getByText('No templates found')).toBeVisible()
     await userEvent.keyboard('{Enter}')
 
@@ -237,6 +246,7 @@ describe('Marketplace search autocomplete', () => {
     const input = screen.getByRole('combobox', { name: 'Search plugins or templates' })
 
     await input.fill('search')
+    await advanceSearchDebounce()
     await expect
       .element(screen.getByRole('group', { name: 'Templates' }).getByText('Legal Research Agent'))
       .toBeVisible()
@@ -273,10 +283,12 @@ describe('Marketplace search autocomplete', () => {
     const input = screen.getByRole('combobox', { name: 'Search plugins or templates' })
 
     await input.fill('google')
+    await advanceSearchDebounce()
     await expect.element(screen.getByText('Google Search')).toBeVisible()
     await input.fill('google drive')
     await expect.element(screen.getByText('Google Search')).toBeVisible()
     await expect.element(screen.getByText('Loading')).toBeVisible()
+    await advanceSearchDebounce()
     await expect
       .poll(() => fake.marketplace.searchAdvanced)
       .toHaveBeenCalledWith(
@@ -304,6 +316,7 @@ describe('Marketplace search autocomplete', () => {
     const input = screen.getByRole('combobox', { name: 'Search plugins' })
 
     await input.fill('zzzz')
+    await advanceSearchDebounce()
     await expect.element(screen.getByText('No integration found')).toBeVisible()
     await expect.element(screen.getByText('Loading')).not.toBeInTheDocument()
     await userEvent.keyboard('{Escape}')

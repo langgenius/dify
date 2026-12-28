@@ -50,6 +50,7 @@ const StatusPanel = ({
     'workflowHumanInput',
     'share',
     'agentRoster',
+    'agentV2',
   ])
   const { displayStatus, staticExternalWait, showPendingMetrics } = getRunStatusPresentation({
     status,
@@ -191,6 +192,12 @@ const StatusPanel = ({
                 <span>{t(($) => $['status.stopped'], { ns: 'appLog' })}</span>
               </>
             )}
+            {displayStatus === 'stop_unconfirmed' && (
+              <>
+                <StatusDot status="warning" />
+                <span>{t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' })}</span>
+              </>
+            )}
             {displayStatus === 'paused' && (
               <>
                 <StatusDot status="warning" />
@@ -205,7 +212,7 @@ const StatusPanel = ({
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
             {showPendingMetrics ? (
-              <SkeletonText className="w-16 system-sm-medium" />
+              <SkeletonText className="w-16" />
             ) : (
               <span>
                 {time && (displayStatus !== 'paused' || staticExternalWait)
@@ -221,7 +228,7 @@ const StatusPanel = ({
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
             {showPendingMetrics ? (
-              <SkeletonText className="w-20 system-sm-medium" />
+              <SkeletonText className="w-20" />
             ) : displayStatus === 'paused' ? (
               <span>-</span>
             ) : (
@@ -273,7 +280,7 @@ const StatusPanel = ({
                 {t(($) => $['nodes.humanInput.log.reason'], { ns: 'workflowHumanInput' })}
               </div>
               {isLoadingPausedDetails ? (
-                <SkeletonText className="w-20 system-xs-medium" />
+                <SkeletonText className="w-20" />
               ) : pausedReasons.length > 0 ? (
                 pausedReasons.map((reason) => (
                   <div className="truncate system-xs-medium text-text-secondary" key={reason}>

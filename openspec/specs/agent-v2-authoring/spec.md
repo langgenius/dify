@@ -28,6 +28,69 @@ The editor SHALL preserve changes made after a publication begins as draft edits
 - **THEN** the editor reports the failure instead of showing publication success
 - **AND** the newer edits remain in the editor and are eligible for autosave
 
+### Requirement: Configure Call agents within a Workflow node
+
+The Workflow editor SHALL show the published Call agents of a linked Agent read-only. A new inline Agent or a copy SHALL own its callable Agents and temporary Agent setting independently of the source.
+
+#### Scenario: Inspect a linked Agent
+
+- **GIVEN** a linked Agent has unpublished changes
+- **WHEN** the editor opens the Agent from the node
+- **THEN** the editor shows the published configuration and its callable Agents without controls to change them
+
+#### Scenario: Edit a copy without changing its source
+
+- **WHEN** an editor removes a callable Agent and changes the temporary Agent setting on a copy
+- **THEN** reopening the node shows the saved settings and preserves existing prompt mentions
+- **AND** the source Agent remains unchanged
+
+#### Scenario: Mention a callable Agent in a Workflow
+
+- **WHEN** the editor selects an Agent from the node's prompt suggestions
+- **THEN** the prompt contains the mention and the node includes the callable Agent once
+
+### Requirement: Recover from a failed Agent detail request
+
+The editor SHALL distinguish a transient detail request failure from an unavailable Agent or an explicit access denial.
+
+#### Scenario: Retry loading a configured Agent
+
+- **GIVEN** loading a configured Dify or external Agent fails temporarily
+- **WHEN** the user retries after service recovers
+- **THEN** the same dialog shows the published Agent Card without changing the configuration
+
+#### Scenario: Access to an Agent Card is denied
+
+- **WHEN** the editor receives an explicit access denial for a configured Agent Card
+- **THEN** the dialog indicates the lack of access without offering a network retry
+
+### Requirement: Warn about disabled Agents in the prompt
+
+The prompt editor SHALL give a disabled external Agent reference the same warning appearance as a reference missing from Call agents, with an explanation specific to its disabled state.
+
+#### Scenario: Warn about a disabled external Agent in the prompt
+
+- **GIVEN** the prompt references an external Agent that remains in Call agents
+- **WHEN** the editor learns that the Agent is disabled
+- **THEN** the reference shows a warning and hovering over it explains that the Agent is disabled
+- **AND** the warning clears when the Agent becomes available again without changing the prompt
+
+### Requirement: Identify invalid Agent references on publication
+
+The editor SHALL check prompt references before submitting a publication. If an Agent is missing from Call agents or an external Agent is disabled, the editor SHALL stop publication and show one notice with each affected Agent’s available name and reason. When the editor cannot confirm the current state, it SHALL allow the publication check to proceed and report the same failures if publication is rejected.
+
+#### Scenario: Publish with a prompt reference removed from Call agents
+
+- **GIVEN** a prompt still mentions an Agent removed from Call agents
+- **WHEN** the editor tries to publish
+- **THEN** the failure notice identifies the Agent by its prompt label and says it is missing from Call agents
+
+#### Scenario: Publish with a disabled external Agent
+
+- **GIVEN** an external Agent referenced by the prompt has been disabled
+- **WHEN** the editor tries to publish
+- **THEN** the failure notice identifies the external Agent and says it is disabled
+
 ### Requirement: Authorize Agent speech input before accessing runtime state
 
 Agent speech input SHALL use an existing runtime application and SHALL NOT create or rebind one. When resource permissions apply, running audio requires the Agent's run permission.

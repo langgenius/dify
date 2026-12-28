@@ -3,7 +3,6 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import DebugConfigurationContext from '@/context/debug-configuration'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithDebugConfiguration } from '@/test/debug-configuration'
 import {
   createDebugConfigurationFixture,
@@ -40,9 +39,9 @@ function renderInputs(
       },
     })
     return (
-      <ContextSelectorProvider context={DebugConfigurationContext} value={value}>
+      <DebugConfigurationContext value={value}>
         <ChatUserInput inputs={inputs} />
-      </ContextSelectorProvider>
+      </DebugConfigurationContext>
     )
   }
   return { ...render(<Form />), onChange }

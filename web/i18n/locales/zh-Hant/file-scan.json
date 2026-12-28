@@ -1,7 +1,7 @@
 {
   "dialog.addTitle": "新增掃描服務",
   "dialog.apiKey": "API 金鑰",
-  "dialog.apiSecret": "API Secret",
+  "dialog.apiSecret": "API 密鑰",
   "dialog.dataNotice": "檔案內容會傳送給此服務。",
   "dialog.editTitle": "編輯掃描服務",
   "dialog.endpoint": "服務位址（選填）",

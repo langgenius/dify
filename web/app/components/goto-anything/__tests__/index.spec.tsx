@@ -7,7 +7,9 @@ import { zSkillResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { detectPlatform, useHotkey } from '@tanstack/react-hotkeys'
 import {
   act,
+  configure,
   fireEvent,
+  getConfig,
   render as renderWithoutRouter,
   screen,
   waitFor,
@@ -142,6 +144,7 @@ const triggerSearchShortcut = (target: HTMLElement = document.body) =>
 
 function setup({
   datasetOperator = false,
+  enableAppDeploy = false,
   enableSkill = true,
   canInstall = true,
   canConfigureModels = true,
@@ -157,6 +160,7 @@ function setup({
     ],
     systemFeatures: {
       deployment_edition: deploymentEdition,
+      enable_app_deploy: enableAppDeploy,
       enable_marketplace: true,
       rbac_enabled: true,
       plugin_installation_permission: {
@@ -186,6 +190,31 @@ async function openSearch() {
   await waitFor(() => expect(input).toHaveFocus())
   return input
 }
+async function typeAndFlushSearch(input: HTMLElement, text: string, whileDebouncing?: () => void) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const originalAsyncWrapper = getConfig().asyncWrapper
+  // RTL's default asyncWrapper drains a timer it only advances through Jest globals;
+  // wrap each keystroke directly in act() so scope-prefix commits flush before the next character.
+  configure({
+    asyncWrapper: async (callback) => {
+      let result: unknown
+      await act(async () => {
+        result = await callback()
+      })
+      return result
+    },
+  })
+  const user = userEvent.setup({ delay: null })
+  try {
+    await user.type(input, text)
+    whileDebouncing?.()
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+  } finally {
+    configure({ asyncWrapper: originalAsyncWrapper })
+    vi.useRealTimers()
+  }
+}
 
 beforeEach(() => {
   api.apps.mockReset().mockResolvedValue(page([]))
@@ -210,9 +239,9 @@ it('switches language through the command palette without leaving the current ro
   const languageChange = createDeferred()
   api.setLocale.mockReturnValueOnce(languageChange.promise)
   const { user } = setup()
-  await user.type(await openSearch(), '/language fa-IR')
-  await user.click(await screen.findByRole('option', { name: /Farsi \(Iran\)/ }))
-  expect(api.setLocale).toHaveBeenCalledExactlyOnceWith('fa-IR')
+  await user.type(await openSearch(), '/language fr-FR')
+  await user.click(await screen.findByRole('option', { name: /Français \(France\)/ }))
+  expect(api.setLocale).toHaveBeenCalledExactlyOnceWith('fr-FR')
   await act(async () => languageChange.resolve())
   expect(testNavigation.router.push).not.toHaveBeenCalled()
 })
@@ -221,8 +250,8 @@ it('reports a failed language command', async () => {
   api.setLocale.mockRejectedValueOnce(new Error('Language resources unavailable'))
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const { user } = setup()
-  await user.type(await openSearch(), '/language fa-IR')
-  await user.click(await screen.findByRole('option', { name: /Farsi \(Iran\)/ }))
+  await user.type(await openSearch(), '/language fr-FR')
+  await user.click(await screen.findByRole('option', { name: /Français \(France\)/ }))
   await screen.findByText('common.api.actionFailed')
   expect(testNavigation.router.push).not.toHaveBeenCalled()
 })
@@ -364,7 +393,7 @@ describe('real commands', () => {
     for (const request of [api.apps, api.datasets, api.skills, api.agents, api.marketplace])
       request.mockRejectedValue(new Error('Unavailable'))
     const { user } = setup()
-    await user.type(await openSearch(), 'models')
+    await typeAndFlushSearch(await openSearch(), 'models')
     await waitFor(() => expect(api.apps).toHaveBeenCalled())
     await user.click(
       await screen.findByRole('option', {
@@ -380,7 +409,7 @@ describe('real commands', () => {
     api.apps.mockReturnValue(pending.promise)
     const { user } = setup()
     const input = await openSearch()
-    await user.type(input, 'models')
+    await typeAndFlushSearch(input, 'models')
     const command = await screen.findByRole('option', {
       name: /modelProvider.modelProvider.systemModelSettings/,
     })
@@ -463,7 +492,7 @@ describe('resource search', () => {
       publication_counts: { drafts: 0, published: 1 },
     })
     const { user } = setup()
-    await user.type(await openSearch(), 'research')
+    await typeAndFlushSearch(await openSearch(), 'research')
     await user.click(await screen.findByRole('option', { name: new RegExp(`Research ${kind}`) }))
     expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(destination)
   })
@@ -473,7 +502,7 @@ describe('resource search', () => {
       page([createDatasetFixture({ name: 'External knowledge', provider: 'external' })]),
     )
     const { user } = setup()
-    await user.type(await openSearch(), '@kb external')
+    await typeAndFlushSearch(await openSearch(), '@kb external')
     await user.click(await screen.findByRole('option', { name: /External knowledge/ }))
     expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(
       `/datasets/${TEST_DATASET_ID}/hitTesting`,
@@ -497,16 +526,32 @@ describe('resource search', () => {
         ]),
       )
       const { user } = setup({ deploymentEdition })
-      await user.type(await openSearch(), '@app access')
+      await typeAndFlushSearch(await openSearch(), '@app access')
       await user.click(await screen.findByRole('option', { name: /Access App/ }))
       expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(expectedDestination)
+    },
+  )
+
+  it.each([
+    ['workflow', false, '/apps'],
+    ['workflow', true, `/app/${TEST_APP_ID}/deploy`],
+    ['advanced-chat', false, '/apps'],
+    ['advanced-chat', true, `/app/${TEST_APP_ID}/deploy`],
+  ] as const)(
+    'resolves deploy-only %s search results with deployment enabled: %s',
+    async (mode, enableAppDeploy, destination) => {
+      api.apps.mockResolvedValue(page([{ ...app(), mode, permission_keys: ['app.acl.deploy'] }]))
+      const { user } = setup({ enableAppDeploy })
+      await typeAndFlushSearch(await openSearch(), '@app research')
+      await user.click(await screen.findByRole('option', { name: /Research app/ }))
+      expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(destination)
     },
   )
 
   it('shows only the apps themselves when the search is scoped to apps', async () => {
     api.apps.mockResolvedValue(page([{ ...app(), mode: 'workflow' }]))
     const { user } = setup()
-    await user.type(await openSearch(), '@app research')
+    await typeAndFlushSearch(await openSearch(), '@app research')
     const appOption = await screen.findByRole('option', { name: /Research app/ })
     expect(screen.getAllByRole('option')).toEqual([appOption])
     await user.click(appOption)
@@ -518,7 +563,7 @@ describe('resource search', () => {
   it('navigates the highlighted resource with the keyboard', async () => {
     api.apps.mockResolvedValue(page([app('Unique keyboard result')]))
     const { user } = setup()
-    await user.type(await openSearch(), 'unique')
+    await typeAndFlushSearch(await openSearch(), 'unique')
     await screen.findByRole('option', { name: /Unique keyboard result/ })
     await user.keyboard('{ArrowDown}{Enter}')
     expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(
@@ -529,7 +574,7 @@ describe('resource search', () => {
   it.each([{ datasetOperator: true }, { enableSkill: false }])(
     'hides and excludes skills when workspace capabilities disallow them: %j',
     async (options) => {
-      const { user } = setup(options)
+      setup(options)
       const input = await openSearch()
       expect(
         screen.getByRole('option', { name: 'app.gotoAnything.groups.apps' }),
@@ -537,7 +582,7 @@ describe('resource search', () => {
       expect(
         screen.queryByRole('option', { name: 'skill.skillManagement.title' }),
       ).not.toBeInTheDocument()
-      await user.type(input, 'research')
+      await typeAndFlushSearch(input, 'research')
       await waitFor(() => expect(api.apps).toHaveBeenCalled())
       expect(api.skills).not.toHaveBeenCalled()
     },
@@ -545,7 +590,7 @@ describe('resource search', () => {
 
   it('hides and excludes agents when the feature is disabled', async () => {
     api.agentEnabled = false
-    const { user } = setup()
+    setup()
     const input = await openSearch()
     expect(screen.getByRole('option', { name: 'app.gotoAnything.groups.apps' })).toBeInTheDocument()
     expect(
@@ -554,7 +599,7 @@ describe('resource search', () => {
     expect(
       screen.queryByRole('option', { name: 'agentRoster.roster.title' }),
     ).not.toBeInTheDocument()
-    await user.type(input, 'research')
+    await typeAndFlushSearch(input, 'research')
     await waitFor(() => expect(api.apps).toHaveBeenCalled())
     expect(api.agents).not.toHaveBeenCalled()
   })
@@ -584,7 +629,7 @@ describe('resource search', () => {
     })
     await waitFor(() => expect(pageInput).toHaveFocus())
 
-    await user.type(pageInput, 'zzz')
+    await typeAndFlushSearch(pageInput, 'zzz')
     expect(await screen.findByText('app.gotoAnything.noResults')).toBeInTheDocument()
 
     await user.clear(pageInput)
@@ -604,8 +649,8 @@ describe('resource search', () => {
   ] as const)(
     'searches only the selected %s provider with a trimmed term',
     async (scope, provider, query) => {
-      const { user } = setup()
-      await user.type(await openSearch(), `${scope} research `)
+      setup()
+      await typeAndFlushSearch(await openSearch(), `${scope} research `)
       await waitFor(() => expect(api[provider]).toHaveBeenCalledWith({ query }))
       for (const other of searchProviders.filter((name) => name !== provider))
         expect(api[other]).not.toHaveBeenCalled()
@@ -613,8 +658,8 @@ describe('resource search', () => {
   )
 
   it('turns a typed scope prefix into a token and sends only the term to that provider', async () => {
-    const { user } = setup()
-    await user.type(await openSearch(), '@app research')
+    setup()
+    await typeAndFlushSearch(await openSearch(), '@app research')
     expect(screen.getByRole('combobox', { name: 'app.gotoAnything.groups.apps' })).toHaveValue(
       'research',
     )
@@ -648,19 +693,20 @@ describe('workflow node integration', () => {
     )
     const { user } = setup()
     const input = await openSearch()
-    await user.type(input, 'stable')
+    await typeAndFlushSearch(input, 'stable')
     await screen.findByRole('option', { name: /Stable node/ })
     await waitFor(() =>
       expect(api.apps).toHaveBeenCalledWith({ query: { page: 1, name: 'stable' } }),
     )
-    await user.type(input, 'unknown')
-    expect(screen.getByRole('option', { name: /Stable node/ })).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('app.gotoAnything.searching')
+    await typeAndFlushSearch(input, 'unknown', () => {
+      expect(screen.getByRole('option', { name: /Stable node/ })).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('app.gotoAnything.searching')
+    })
     await screen.findByText('app.gotoAnything.noResults')
     expect(screen.queryByRole('option', { name: /Stable node/ })).not.toBeInTheDocument()
     api.apps.mockClear()
     await user.clear(input)
-    await user.type(input, '@node stable')
+    await typeAndFlushSearch(input, '@node stable')
     await user.click(await screen.findByRole('option', { name: /Stable node/ }))
     expect(result.current.getNode('node-42')?.data.selected).toBe(true)
     expect(api.apps).not.toHaveBeenCalled()
@@ -672,11 +718,11 @@ describe('pending and failed searches', () => {
   it('preserves results until the next response replaces them, then announces an empty result', async () => {
     const pending = createDeferred<Awaited<ReturnType<typeof api.apps>>>()
     api.apps.mockResolvedValueOnce(page([app('Stable result')])).mockReturnValue(pending.promise)
-    const { user } = setup()
+    setup()
     const input = await openSearch()
-    await user.type(input, 'stable')
+    await typeAndFlushSearch(input, 'stable')
     await screen.findByRole('option', { name: /Stable result/ })
-    await user.type(input, ' next')
+    await typeAndFlushSearch(input, ' next')
     await waitFor(() =>
       expect(api.apps).toHaveBeenCalledWith({ query: { page: 1, name: 'stable next' } }),
     )
@@ -693,7 +739,7 @@ describe('pending and failed searches', () => {
     api.apps.mockReturnValue(pending.promise)
     const { user } = setup()
     const input = await openSearch()
-    await user.type(input, 'research')
+    await typeAndFlushSearch(input, 'research')
     await waitFor(() => expect(api.apps).toHaveBeenCalled())
     await user.clear(input)
     await user.type(input, '/theme ')
@@ -713,9 +759,10 @@ describe('pending and failed searches', () => {
     await waitFor(() => expect(pageInput).toHaveFocus())
     expect(pageInput).toHaveValue('')
     await screen.findByRole('option', { name: darkTheme })
-    await user.type(pageInput, 'unknown')
-    expect(screen.getByRole('option', { name: darkTheme })).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('app.gotoAnything.searching')
+    await typeAndFlushSearch(pageInput, 'unknown', () => {
+      expect(screen.getByRole('option', { name: darkTheme })).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('app.gotoAnything.searching')
+    })
     expect(await screen.findByText('app.gotoAnything.noResults')).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: darkTheme })).not.toBeInTheDocument()
   })
@@ -723,8 +770,8 @@ describe('pending and failed searches', () => {
   it('announces a complete provider failure', async () => {
     for (const request of [api.apps, api.datasets, api.skills, api.agents, api.marketplace])
       request.mockRejectedValue(new Error('Unavailable'))
-    const { user } = setup()
-    await user.type(await openSearch(), 'zzzz')
+    setup()
+    await typeAndFlushSearch(await openSearch(), 'zzzz')
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent('app.gotoAnything.searchFailed'),
     )
@@ -735,7 +782,7 @@ describe('pending and failed searches', () => {
     api.apps.mockResolvedValue(page([app('Available result')]))
     api.marketplace.mockRejectedValue(new Error('Marketplace unavailable'))
     const { user } = setup()
-    await user.type(await openSearch(), 'available')
+    await typeAndFlushSearch(await openSearch(), 'available')
     await screen.findByRole('option', { name: /Available result/ })
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(
@@ -758,7 +805,7 @@ describe('marketplace installation', () => {
   async function openPluginInstaller() {
     api.marketplace.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
     const { user } = setup()
-    await user.type(await openSearch(), '@plugin research')
+    await typeAndFlushSearch(await openSearch(), '@plugin research')
     await user.click(await screen.findByRole('option', { name: /Research plugin/ }))
     const installer = await screen.findByRole('dialog', {
       name: 'plugin.installModal.installPlugin',
@@ -805,7 +852,7 @@ describe('marketplace installation', () => {
     api.marketplace.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
     const { user } = setup({ canInstall: false })
     const input = await openSearch()
-    await user.type(input, 'research')
+    await typeAndFlushSearch(input, 'research')
     await waitFor(() => expect(api.apps).toHaveBeenCalled())
     expect(api.marketplace).not.toHaveBeenCalled()
     await user.clear(input)

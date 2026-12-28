@@ -1,5 +1,4 @@
 import type { RefObject } from 'react'
-import { memo } from 'react'
 import ProcessDocuments from '../process-documents'
 
 type StepTwoContentProps = {
@@ -34,4 +33,4 @@ const StepTwoContent = ({
   )
 }
 
-export default memo(StepTwoContent)
+export default StepTwoContent

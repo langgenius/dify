@@ -79,13 +79,18 @@ const systemFeaturesQueryAtom = atomWithQuery<GetSystemFeaturesResponse>(() => (
   queryFn: () => new Promise<GetSystemFeaturesResponse>(() => {}),
   enabled: false,
 }))
+const resolvedFeaturesAtom = atom(
+  (get) => get(systemFeaturesQueryAtom).data ?? get(systemFeaturesAtom),
+)
+const appDeployEnabledAtom = atom((get) => get(resolvedFeaturesAtom).enable_app_deploy === true)
 const resourceAccessConfigAvailableAtom = atom((get) => {
-  const features = get(systemFeaturesQueryAtom).data ?? get(systemFeaturesAtom)
+  const features = get(resolvedFeaturesAtom)
   return Boolean(features.rbac_enabled) && features.deployment_edition !== 'CLOUD'
 })
 const permissionContextAtom = atom<PermissionContext>((get) => ({
   currentUserId: get(mockedUserProfileIdAtom) ?? get(userProfileQueryAtom).data?.profile.id ?? null,
   workspacePermissionKeys: get(workspacePermissionKeysAtom),
+  appDeployEnabled: get(appDeployEnabledAtom),
   resourceAccessConfigAvailable: get(resourceAccessConfigAvailableAtom),
 }))
 
@@ -183,6 +188,7 @@ export const createSystemFeaturesStateModuleMock = (getState: ConsoleStateFixtur
   return {
     deploymentEditionAtom,
     brandingEnabledAtom,
+    appDeployEnabledAtom,
     resourceAccessConfigAvailableAtom,
   }
 }

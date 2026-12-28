@@ -58,6 +58,24 @@ Enterprise deployments SHALL provide localized (`en`, `ja`, `zh`) permission cat
 - **WHEN** a member reads the permission catalog for the workspace or any access-controlled resource type in `en`, `ja`, or `zh`
 - **THEN** the catalog returns that scope's permission groups and labels in the requested language
 
+### Requirement: Gate RBAC management mutations on Cloud paid plans
+
+On Cloud deployments, workspaces on the free Sandbox plan SHALL NOT mutate workspace roles, resource access policies, binding locks, member role assignments, or resource access bindings, while continuing to support underlying RBAC reads and request-time authorization. Paid Cloud workspaces and non-Cloud deployments SHALL retain full RBAC management access.
+
+#### Scenario: Cloud Sandbox rejects RBAC management mutations while allowing reads
+
+- **GIVEN** a Cloud workspace on the Sandbox plan with RBAC enabled
+- **WHEN** a member attempts to create, update, delete, or copy a role or access policy, toggle a policy binding lock, replace member role assignments, or update resource access bindings or whitelists
+- **THEN** each mutation is rejected as requiring a paid plan without modifying RBAC state
+- **AND** read queries for effective permissions, roles, policies, and catalogs remain available
+- **AND** paid Cloud workspaces and Enterprise workspaces continue to complete those mutations normally
+
+#### Scenario: Cloud billing entitlement failure fails closed on RBAC management mutations
+
+- **GIVEN** a Cloud workspace where billing entitlement cannot be verified
+- **WHEN** a member attempts an RBAC management mutation
+- **THEN** the mutation is rejected as temporarily unavailable without modifying RBAC state
+
 ### Requirement: Manage resource access policies and binding locks
 
 Enterprise deployments SHALL allow members with workspace role-management permission to list (optionally filtered by access-controlled resource type), read, create, update, delete, and copy resource access policies, and to lock or unlock individual policy bindings.

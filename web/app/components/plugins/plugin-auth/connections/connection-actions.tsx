@@ -16,7 +16,7 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiKeyDialogContent } from '../authorize/api-key-dialog'
 import { useIsSavingApiKey } from '../hooks/use-credential-saving'
@@ -257,4 +257,4 @@ const ConnectionActions = ({
   )
 }
 
-export default memo(ConnectionActions)
+export default ConnectionActions

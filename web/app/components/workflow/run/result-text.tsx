@@ -67,7 +67,7 @@ const ResultText = ({
           {outputs && (
             <div className="px-4 py-2">
               {/* ThinkBlock's timer reads isResponding from ChatContext, which the run panel otherwise lacks. */}
-              <ChatContextProvider chatList={[]} isResponding={!!isRunning}>
+              <ChatContextProvider isResponding={!!isRunning}>
                 <Markdown content={outputs} />
               </ChatContextProvider>
             </div>

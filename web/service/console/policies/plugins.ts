@@ -334,8 +334,20 @@ export function workspacePluginPolicies(
         marketplace: {
           post: {
             mutationOptions: {
-              onSuccess: (response, _variables, _result, context) =>
-                recordStartedPluginTask(consoleQuery, context.client, response),
+              onSuccess: (response, _variables, _result, { client }) => {
+                // Queued installs refresh on task completion. Immediate installs have no
+                // completion event; refresh tool discovery alongside the plugin domain.
+                if (response.all_installed)
+                  void invalidateQueryKeys(client, [
+                    consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
+                    consoleQuery.workspaces.current.toolProvider.builtin.byProvider.tools.get.key(),
+                    consoleQuery.workspaces.current.toolProviders.get.key(),
+                    consoleQuery.rag.pipelines.recommendedPlugins.get.queryKey({
+                      input: { query: { type: 'tool' } },
+                    }),
+                  ])
+                return recordStartedPluginTask(consoleQuery, client, response)
+              },
             },
           },
         },

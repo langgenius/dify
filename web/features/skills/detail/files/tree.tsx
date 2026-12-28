@@ -1609,7 +1609,7 @@ export function SkillFileTree({
                   <SkillReferencesPanel
                     compact
                     embedded
-                    maxHeight="max-h-[240px]"
+                    maxHeight="max-h-60"
                     referenceCount={referenceCount}
                     skillId={skillId}
                   />

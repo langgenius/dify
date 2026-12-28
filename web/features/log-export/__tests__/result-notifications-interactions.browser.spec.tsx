@@ -17,7 +17,7 @@ import {
   retryId,
   scopeKey,
 } from './result-notifications-fixtures'
-import { captureLogExportDownloads } from './test-helpers'
+import { captureLogExportDownloads, useFakeLogExportTimers } from './test-helpers'
 
 vi.unmock('react-i18next')
 
@@ -240,6 +240,7 @@ it('supports F6 keyboard navigation into a failed toast and returns focus natura
 })
 
 it('keeps retry dialog content mounted during close transition and cancels closing while an in-dialog retry is pending', async () => {
+  const advance = useFakeLogExportTimers()
   await page.viewport(1280, 800)
   await emulateReducedMotion(false)
   const baseUiAnimations = globalThis as typeof globalThis & {
@@ -256,13 +257,15 @@ it('keeps retry dialog content mounted during close transition and cancels closi
   document.head.append(style)
   try {
     fixture.resultsByScope.set(scopeKey(currentScope), [createResult({ status: 'failed' })])
-    await renderConsole()
+    const { queryClient } = await renderConsole()
     await expect.element(failedToast()).toBeVisible()
     await failedToast().getByRole('button', { name: 'Try again' }).click()
     await expect.element(dialog().getByText('Waiting to start…')).toBeVisible()
 
     // Let the retried task fail inside the dialog, then hold a second retry to test the pending close guard.
+    await expect.poll(() => queryClient.isFetching()).toBe(0)
     fixture.finish('failed', retryId)
+    await advance()
     await expect.element(dialog().getByRole('button', { name: 'Try again' })).toBeVisible()
     const secondRetryId = v4()
     const pendingRetry = hold(resultActions().post)
@@ -285,6 +288,7 @@ it('keeps retry dialog content mounted during close transition and cancels closi
 
     // Even if a poll completes as ready while animating out, closed progress must not auto-download or consume.
     statusRead.resolve({ task_id: secondRetryId, status: 'ready', estimated_rows: 2 })
+    dialogNode.getAnimations().forEach((animation) => animation.finish())
     await expect.element(dialog()).not.toBeInTheDocument()
     expect(downloads).toHaveLength(0)
     expect(

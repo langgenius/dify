@@ -14,7 +14,7 @@ import {
   submitHumanInputForm,
 } from '@/service/share'
 import { submitHumanInputForm as submitInstalledHumanInput } from '@/service/workflow'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import { createEmbeddedChatbotContextFixture } from '@/test/fixtures/embedded-chatbot'
 import {
@@ -48,7 +48,6 @@ const { sseGet, ssePost } = vi.hoisted(() => ({
 
 const post = ssePost
 const get = sseGet
-const ContextProvider = EmbeddedChatbotContext.Provider
 
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({ trackWebAppEvent: vi.fn() }))
 const streams = await vi.hoisted(async () => {
@@ -151,9 +150,9 @@ function renderSubject(
     withChatConnections({
       state: connections,
       children: (
-        <ContextProvider value={context}>
+        <EmbeddedChatbotContext value={context}>
           <ChatWrapper />
-        </ContextProvider>
+        </EmbeddedChatbotContext>
       ),
     })
   const view = renderWithConsoleQuery(tree())

@@ -34,8 +34,8 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Preserve collector
-        run: cp web/scripts/bundle-analysis.ts "$RUNNER_TEMP/bundle-analysis.ts"
+      - name: Preserve collectors
+        run: cp web/scripts/bundle-analysis.ts web/scripts/react-compiler-report.ts "$RUNNER_TEMP/"
 
       # The pull request event's base SHA can lag behind the main commit that GitHub merged into,
       # which would attribute other changes on main to the pull request.
@@ -55,6 +55,9 @@ jobs:
 
       - name: Setup web environment
         uses: ./.github/actions/setup-web
+
+      - name: Collect React Compiler results
+        run: node "$RUNNER_TEMP/react-compiler-report.ts" collect . "$RUNNER_TEMP/bundle-size/react-compiler.json"
 
       - name: Instrument selected revision
         run: node "$RUNNER_TEMP/bundle-analysis.ts" instrument web
@@ -77,11 +80,11 @@ jobs:
           COMMIT_SHA: ${{ steps.revision.outputs.sha }}
         run: node "$RUNNER_TEMP/bundle-analysis.ts" collect web "$COMMIT_SHA" "$RUNNER_TEMP/bundle-size/summary.json"
 
-      - name: Upload size snapshot
+      - name: Upload snapshots
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-bundle-summary-${{ matrix.revision }}
-          path: ${{ runner.temp }}/bundle-size/summary.json
+          path: ${{ runner.temp }}/bundle-size
           if-no-files-found: error
           retention-days: 14
 
@@ -98,7 +101,7 @@ jobs:
           retention-days: 14
 
   report:
-    name: Compare bundle sizes
+    name: Compare bundle sizes and React Compiler results
     needs: measure
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
@@ -117,7 +120,7 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
-      - name: Download size snapshots
+      - name: Download snapshots
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: web-bundle-summary-*
@@ -132,6 +135,10 @@ jobs:
             bundle-results/web-bundle-summary-base/summary.json \
             bundle-results/web-bundle-summary-merge/summary.json \
             bundle-report.md
+          node web/scripts/react-compiler-report.ts compare \
+            bundle-results/web-bundle-summary-base/react-compiler.json \
+            bundle-results/web-bundle-summary-merge/react-compiler.json \
+            bundle-report.md
           printf '\n[Download base/merge snapshots and official Rolldown analysis reports](%s#artifacts).\n' "$RUN_URL" >> bundle-report.md
           printf '\nComparison: the tested merge commit at GITHUB_SHA vs its first parent (PR) or the merge group base (merge queue).\n' >> bundle-report.md
           cat bundle-report.md >> "$GITHUB_STEP_SUMMARY"
@@ -141,7 +148,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          SHOULD_COMMENT: ${{ steps.compare.outputs.should-comment }}
+          SHOULD_COMMENT: ${{ steps.compare.outputs.should-comment == 'true' || steps.compare.outputs.compiler-changed == 'true' }}
         with:
           script: |
             const fs = require('node:fs');
@@ -164,7 +171,7 @@ jobs:
               if (existing) {
                 await github.rest.issues.deleteComment({ owner, repo, comment_id: existing.id });
               }
-              core.info('Bundle changes are below the PR comment thresholds. See the job summary.');
+              core.info('Bundle changes are below the PR comment thresholds and React Compiler results are unchanged. See the job summary.');
               return;
             }
             if (existing) {

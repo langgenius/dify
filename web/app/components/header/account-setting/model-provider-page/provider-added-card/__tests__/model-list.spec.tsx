@@ -4,7 +4,7 @@ import { toast } from '@/app/notifications'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { ConfigurationMethodEnum } from '../../declarations'
-import { modelProviderDetailsQueryOptions } from '../../utils'
+import { modelProviderDetailsQueryOptions } from '../../query-options'
 import {
   credentials,
   dialogName,

@@ -54,61 +54,45 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
     [doSetInputs, defaultRolePrefix],
   )
 
-  const filterVar = useCallback((varPayload: Var) => {
+  const filterVar = (varPayload: Var) => {
     const stringVariableTypes: readonly VarType[] = [VarType.string]
 
     return stringVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
-  const handleInputVarChange = useCallback(
-    (newInputVar: ValueSelector | string) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.query = (newInputVar as ValueSelector) || []
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleInputVarChange = (newInputVar: ValueSelector | string) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.query = (newInputVar as ValueSelector) || []
+    })
+    setInputs(newInputs)
+  }
 
-  const handleExactParamsChange = useCallback(
-    (newParams: Param[], moreInfo?: MoreInfo) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.parameters = newParams
-      })
-      setInputs(newInputs)
+  const handleExactParamsChange = (newParams: Param[], moreInfo?: MoreInfo) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.parameters = newParams
+    })
+    setInputs(newInputs)
 
-      if (moreInfo && moreInfo?.type === ChangeType.changeVarName && moreInfo.payload) {
-        handleOutVarRenameChange(
-          id,
-          [id, moreInfo.payload.beforeKey],
-          [id, moreInfo.payload.afterKey!],
-        )
-        renameInspectVarName(id, moreInfo.payload.beforeKey, moreInfo.payload.afterKey!)
-      } else {
-        deleteNodeInspectorVars(id)
-      }
-    },
-    [
-      deleteNodeInspectorVars,
-      handleOutVarRenameChange,
-      id,
-      inputs,
-      renameInspectVarName,
-      setInputs,
-    ],
-  )
-
-  const addExtractParameter = useCallback(
-    (payload: Param) => {
-      const newInputs = produce(inputs, (draft) => {
-        if (!draft.parameters) draft.parameters = []
-        draft.parameters.push(payload)
-      })
-      setInputs(newInputs)
+    if (moreInfo && moreInfo?.type === ChangeType.changeVarName && moreInfo.payload) {
+      handleOutVarRenameChange(
+        id,
+        [id, moreInfo.payload.beforeKey],
+        [id, moreInfo.payload.afterKey!],
+      )
+      renameInspectVarName(id, moreInfo.payload.beforeKey, moreInfo.payload.afterKey!)
+    } else {
       deleteNodeInspectorVars(id)
-    },
-    [deleteNodeInspectorVars, id, inputs, setInputs],
-  )
+    }
+  }
+
+  const addExtractParameter = (payload: Param) => {
+    const newInputs = produce(inputs, (draft) => {
+      if (!draft.parameters) draft.parameters = []
+      draft.parameters.push(payload)
+    })
+    setInputs(newInputs)
+    deleteNodeInspectorVars(id)
+  }
 
   // model
   const model = inputs.model || {
@@ -206,7 +190,7 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
       return
     pendingVisionSyncModelRef.current = null
     syncVisionConfigAfterModelChanged()
-  }, [isVisionModel, model.provider, model.name, model.mode])
+  }, [model.provider, model.name, model.mode])
 
   const { currentModel: currModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: model.provider,
@@ -215,36 +199,30 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
 
   const isSupportFunctionCall = supportFunctionCall(currModel?.features)
 
-  const filterInputVar = useCallback((varPayload: Var) => {
+  const filterInputVar = (varPayload: Var) => {
     const scalarVariableTypes: readonly VarType[] = [VarType.number, VarType.string]
 
     return scalarVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
     filterVar: filterInputVar,
   })
 
-  const handleCompletionParamsChange = useCallback(
-    (newParams: Record<string, any>) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.model.completion_params = newParams
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleCompletionParamsChange = (newParams: Record<string, any>) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.model.completion_params = newParams
+    })
+    setInputs(newInputs)
+  }
 
-  const handleInstructionChange = useCallback(
-    (newInstruction: string) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.instruction = newInstruction
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleInstructionChange = (newInstruction: string) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.instruction = newInstruction
+    })
+    setInputs(newInputs)
+  }
 
   const hasSetBlockStatus = {
     history: false,
@@ -252,35 +230,26 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
     context: false,
   }
 
-  const handleMemoryChange = useCallback(
-    (newMemory?: Memory) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.memory = newMemory
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleMemoryChange = (newMemory?: Memory) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.memory = newMemory
+    })
+    setInputs(newInputs)
+  }
 
-  const handleReasoningModeChange = useCallback(
-    (newReasoningMode: ReasoningModeType) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.reasoning_mode = newReasoningMode
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleReasoningModeChange = (newReasoningMode: ReasoningModeType) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.reasoning_mode = newReasoningMode
+    })
+    setInputs(newInputs)
+  }
 
-  const handleImportFromTool = useCallback(
-    (params: Param[]) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.parameters = params
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleImportFromTool = (params: Param[]) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.parameters = params
+    })
+    setInputs(newInputs)
+  }
 
   return {
     readOnly,

@@ -236,14 +236,12 @@ def test_stop_task_enforces_resolved_caller_ownership(
     mode: AppMode,
     owns_task: bool,
 ) -> None:
-    import services.app_task_service as task_module
 
     subject = _subject(token_type)
     caller = _make_account() if subject.caller_role == CreatorUserRole.ACCOUNT else EndUser(id="user-1")
     owner_id = caller.id if owns_task else "another-user"
     task_id = str(uuid.uuid4())
     redis = _StopRedis(values={f"generate_task_belong:{task_id}": f"end-user-{owner_id}".encode()})
-    monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session.get_bind()))
     monkeypatch.setattr(
         sys.modules["controllers.openapi.app_run"],
         "application_services",

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ReasoningConfigValue } from './show-on'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
