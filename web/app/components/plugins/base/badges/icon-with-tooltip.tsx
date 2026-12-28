@@ -1,30 +1,23 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
-import { Theme } from '@/types/app'
 
 type IconWithTooltipProps = {
   className?: string
   popupContent?: string
-  theme: Theme
-  BadgeIconLight: React.ElementType
-  BadgeIconDark: React.ElementType
+  lightIconClassName: string
+  darkIconClassName: string
 }
 
-const IconWithTooltip: FC<IconWithTooltipProps> = ({
+const IconWithTooltip = ({
   className,
-  theme,
   popupContent,
-  BadgeIconLight,
-  BadgeIconDark,
-}) => {
-  const isDark = theme === Theme.dark
-  const iconClassName = cn('size-5', className)
-  const Icon = isDark ? BadgeIconDark : BadgeIconLight
+  lightIconClassName,
+  darkIconClassName,
+}: IconWithTooltipProps) => {
   const icon = (
     <span className="flex shrink-0 items-center justify-center">
-      <Icon aria-hidden={!!popupContent} className={iconClassName} />
+      <span aria-hidden className={cn(lightIconClassName, 'size-5 dark:hidden', className)} />
+      <span aria-hidden className={cn(darkIconClassName, 'size-5 not-dark:hidden', className)} />
       {popupContent && <span className="sr-only">{popupContent}</span>}
     </span>
   )
@@ -39,4 +32,4 @@ const IconWithTooltip: FC<IconWithTooltipProps> = ({
   )
 }
 
-export default React.memo(IconWithTooltip)
+export default IconWithTooltip

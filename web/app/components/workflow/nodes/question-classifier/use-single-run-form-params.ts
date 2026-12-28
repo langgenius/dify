@@ -1,9 +1,8 @@
-import type { RefObject } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { QuestionClassifierNodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, Var, Variable } from '@/app/components/workflow/types'
 import { noop } from 'es-toolkit/function'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
 import useConfigVision from '../../hooks/use-config-vision'
@@ -17,20 +16,18 @@ type Params = {
   id: string
   payload: QuestionClassifierNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, any>) => void
+  setRunInputData: Dispatch<SetStateAction<Record<string, any>>>
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
 const useSingleRunFormParams = ({
   id,
   payload,
   runInputData,
-  runInputDataRef,
   getInputVars,
   setRunInputData,
 }: Params) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow', 'workflowModels'])
   const { inputs } = useNodeCrud<QuestionClassifierNodeType>(id, payload)
 
   const model = inputs.model
@@ -41,15 +38,9 @@ const useSingleRunFormParams = ({
   })
 
   const visionFiles = runInputData['#files#']
-  const setVisionFiles = useCallback(
-    (newFiles: any[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#files#': newFiles,
-      })
-    },
-    [runInputDataRef, setRunInputData],
-  )
+  const setVisionFiles = (newFiles: unknown[]) => {
+    setRunInputData?.((previous) => ({ ...previous, '#files#': newFiles }))
+  }
 
   const varInputs = getInputVars([inputs.instruction])
 
@@ -63,20 +54,18 @@ const useSingleRunFormParams = ({
     return vars
   })()
 
-  const setInputVarValues = useCallback(
-    (newPayload: Record<string, any>) => {
-      const newVars = {
-        ...newPayload,
-        '#files#': runInputDataRef.current['#files#'],
-      }
-      setRunInputData?.(newVars)
-    },
-    [runInputDataRef, setRunInputData],
-  )
+  const setInputVarValues = (newPayload: Record<string, unknown>) => {
+    setRunInputData?.((previous) => ({
+      ...newPayload,
+      '#files#': previous['#files#'],
+    }))
+  }
 
-  const filterVisionInputVar = useCallback((varPayload: Var) => {
-    return [VarType.file, VarType.arrayFile].includes(varPayload.type)
-  }, [])
+  const filterVisionInputVar = (varPayload: Var) => {
+    const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
+
+    return fileVariableTypes.includes(varPayload.type)
+  }
   const { availableVars: availableVisionVars } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
     filterVar: filterVisionInputVar,
@@ -86,10 +75,10 @@ const useSingleRunFormParams = ({
     const forms: FormProps[] = []
 
     forms.push({
-      label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflow' })!,
+      label: t(($) => $['nodes.llm.singleRun.variable'], { ns: 'workflowModels' }),
       inputs: [
         {
-          label: t(($) => $[`${i18nPrefix}.inputVars`], { ns: 'workflow' })!,
+          label: t(($) => $[`${i18nPrefix}.inputVars`], { ns: 'workflow' }),
           variable: 'query',
           type: InputVarType.paragraph,
           required: true,
@@ -107,7 +96,7 @@ const useSingleRunFormParams = ({
       )
 
       forms.push({
-        label: t(($) => $['nodes.llm.vision'], { ns: 'workflow' })!,
+        label: t(($) => $['nodes.llm.vision'], { ns: 'workflowModels' }),
         inputs: [
           {
             label: currentVariable?.variable as any,

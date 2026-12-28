@@ -1,21 +1,30 @@
-import type { FileUpload } from '../../base/features/types'
+import type {
+  WorkflowRunDetailResponse,
+  WorkflowRunNodeExecutionResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
+import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
+import type { FileUpload } from '@/app/components/base/features/types'
 import type {
   BlockEnum,
   Node,
   NodeDefault,
-  ToolWithProvider,
   ValueSelector,
+  WorkflowPluginCatalogs,
 } from '@/app/components/workflow/types'
-import type { IOtherOptions } from '@/service/base'
-import type { SchemaTypeDefinition } from '@/service/use-common'
+import type { StreamCallbacks } from '@/service/event-stream'
 import type { EnvironmentVariablePatch } from '@/service/workflow'
-import type { FlowType } from '@/types/common'
 import type { VarInInspect } from '@/types/workflow'
 import { noop } from 'es-toolkit/function'
-import { use } from 'react'
+import { createContext, use } from 'react'
 import { useStore as useZustandStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { HooksStoreContext } from './provider'
+
+export type WorkflowRunCallbacks = StreamCallbacks & {
+  onExternalWorkflowSnapshot?: (
+    run: WorkflowRunDetailResponse,
+    executions: WorkflowRunNodeExecutionResponse[],
+  ) => void
+}
 
 export type AvailableNodesMetaData = {
   nodes: NodeDefault[]
@@ -23,7 +32,7 @@ export type AvailableNodesMetaData = {
 }
 export type SyncDraftCallback = {
   onSuccess?: () => void
-  onError?: () => void
+  onError?: (error?: unknown) => void
   onSettled?: () => void
 }
 
@@ -62,7 +71,7 @@ type CommonHooksFnMap = {
   handleBackupDraft: () => void
   handleLoadBackupDraft: () => void
   handleRestoreFromPublishedWorkflow: (...args: any[]) => void
-  handleRun: (params: any, callback?: IOtherOptions, options?: any) => void
+  handleRun: (params: any, callback?: WorkflowRunCallbacks, options?: any) => void
   handleStopRun: (...args: any[]) => void
   handleStartWorkflowRun: () => void
   handleWorkflowStartRunInWorkflow: () => void
@@ -72,25 +81,15 @@ type CommonHooksFnMap = {
   handleWorkflowTriggerPluginRunInWorkflow: (nodeId?: string) => void
   handleWorkflowRunAllTriggersInWorkflow: (nodeIds: string[]) => void
   availableNodesMetaData?: AvailableNodesMetaData
-  getWorkflowRunAndTraceUrl: (runId?: string) => { runUrl: string; traceUrl: string }
-  exportCheck?: () => Promise<void>
-  handleExportDSL?: (include?: boolean, flowId?: string) => Promise<void>
   fetchInspectVars: (params: {
     passInVars?: boolean
     vars?: VarInInspect[]
-    passedInAllPluginInfoList?: Record<string, ToolWithProvider[]>
-    passedInSchemaTypeDefinitions?: SchemaTypeDefinition[]
+    passedInAllPluginInfoList?: WorkflowPluginCatalogs
+    passedInSchemaTypeDefinitions?: SchemaDefinitionItemResponse[]
   }) => Promise<void>
-  hasNodeInspectVars: (nodeId: string) => boolean
-  hasSetInspectVar: (
-    nodeId: string,
-    name: string,
-    sysVars: VarInInspect[],
-    conversationVars: VarInInspect[],
-  ) => boolean
   fetchInspectVarValue: (
     selector: ValueSelector,
-    schemaTypeDefinitions: SchemaTypeDefinition[],
+    schemaTypeDefinitions: SchemaDefinitionItemResponse[],
   ) => Promise<void>
   editInspectVarValue: (nodeId: string, varId: string, value: any) => Promise<void>
   renameInspectVarName: (nodeId: string, oldName: string, newName: string) => Promise<void>
@@ -98,17 +97,12 @@ type CommonHooksFnMap = {
   deleteInspectVar: (nodeId: string, varId: string) => Promise<void>
   deleteNodeInspectorVars: (nodeId: string) => Promise<void>
   deleteAllInspectorVars: () => Promise<void>
-  isInspectVarEdited: (nodeId: string, name: string) => boolean
   resetToLastRunVar: (nodeId: string, varId: string) => Promise<void>
   invalidateSysVarValues: () => void
   resetConversationVar: (varId: string) => Promise<void>
   invalidateConversationVarValues: () => void
   accessControl: WorkflowAccessControl
-  configsMap?: {
-    flowId: string
-    flowType: FlowType
-    fileSettings: FileUpload
-  }
+  fileSettings?: FileUpload
 }
 
 export type Shape = {
@@ -134,15 +128,7 @@ export const createHooksStore = ({
   availableNodesMetaData = {
     nodes: [],
   },
-  getWorkflowRunAndTraceUrl = () => ({
-    runUrl: '',
-    traceUrl: '',
-  }),
-  exportCheck = async () => noop(),
-  handleExportDSL = async () => noop(),
   fetchInspectVars = async () => noop(),
-  hasNodeInspectVars = () => false,
-  hasSetInspectVar = () => false,
   fetchInspectVarValue = async () => noop(),
   editInspectVarValue = async () => noop(),
   renameInspectVarName = async () => noop(),
@@ -150,12 +136,11 @@ export const createHooksStore = ({
   deleteInspectVar = async () => noop(),
   deleteNodeInspectorVars = async () => noop(),
   deleteAllInspectorVars = async () => noop(),
-  isInspectVarEdited = () => false,
   resetToLastRunVar = async () => noop(),
   invalidateSysVarValues = noop,
   resetConversationVar = async () => noop(),
   invalidateConversationVarValues = noop,
-  configsMap,
+  fileSettings,
   accessControl = fullWorkflowAccessControl,
 }: Partial<Shape>) => {
   return createStore<Shape>((set) => ({
@@ -176,12 +161,7 @@ export const createHooksStore = ({
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
-    getWorkflowRunAndTraceUrl,
-    exportCheck,
-    handleExportDSL,
     fetchInspectVars,
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -189,15 +169,18 @@ export const createHooksStore = ({
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,
     invalidateConversationVarValues,
-    configsMap,
+    fileSettings,
     accessControl,
   }))
 }
+
+type HooksStore = ReturnType<typeof createHooksStore>
+
+export const HooksStoreContext = createContext<HooksStore | null | undefined>(null)
 
 export function useHooksStore<T>(selector: (state: Shape) => T): T {
   const store = use(HooksStoreContext)

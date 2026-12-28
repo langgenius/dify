@@ -1,7 +1,11 @@
-import type { FC } from 'react'
 import type { HttpMethod, WebhookTriggerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import {
   NumberField,
   NumberFieldControls,
@@ -13,6 +17,7 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -22,7 +27,6 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useClipboard } from 'foxact/use-clipboard'
-import * as React from 'react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -86,6 +90,7 @@ const WebhookMethodSelector = ({
     >
       <SelectTrigger aria-label={label}>
         <SelectValue>{selectedMethod?.name}</SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-26 min-w-26">
         {HTTP_METHODS.map((item) => (
@@ -99,8 +104,8 @@ const WebhookMethodSelector = ({
   )
 }
 
-const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
-  const { t } = useTranslation()
+const Panel = ({ id, data }: NodePanelProps<WebhookTriggerNodeType>) => {
+  const { t } = useTranslation(['workflowIntegrations'])
   const webhookUrlId = useId()
   const { copied: debugUrlCopied, copy: copyDebugUrl } = useClipboard({ timeout: 2000 })
   const [outputVarsCollapsed, setOutputVarsCollapsed] = useState(false)
@@ -132,14 +137,16 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
   return (
     <div className="mt-2">
       <span role="status" className="sr-only">
-        {debugUrlCopied ? t(($) => $[`${i18nPrefix}.debugUrlCopied`], { ns: 'workflow' }) : ''}
+        {debugUrlCopied
+          ? t(($) => $[`${i18nPrefix}.debugUrlCopied`], { ns: 'workflowIntegrations' })
+          : ''}
       </span>
       <div className="space-y-4 px-4 pt-2 pb-3">
         {/* Webhook URL Section */}
         <Field
           title={
             <label htmlFor={webhookUrlId}>
-              {t(($) => $[`${i18nPrefix}.webhookUrl`], { ns: 'workflow' })}
+              {t(($) => $[`${i18nPrefix}.webhookUrl`], { ns: 'workflowIntegrations' })}
             </label>
           }
         >
@@ -148,7 +155,7 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
               <div className="w-26 shrink-0">
                 <WebhookMethodSelector
                   nodeId={id}
-                  label={t(($) => $[`${i18nPrefix}.method`], { ns: 'workflow' })}
+                  label={t(($) => $[`${i18nPrefix}.method`], { ns: 'workflowIntegrations' })}
                   value={inputs.method}
                   disabled={readOnly}
                   onChange={handleMethodChange}
@@ -159,15 +166,17 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
                   id={webhookUrlId}
                   value={inputs.webhook_url || ''}
                   placeholder={t(($) => $[`${i18nPrefix}.webhookUrlPlaceholder`], {
-                    ns: 'workflow',
+                    ns: 'workflowIntegrations',
                   })}
                   readOnly
                 />
-                <InputGroupAddon align="inline-end" className="pe-2">
+                <InputGroupAddon align="inline-end">
                   <CopyFeedback
                     content={inputs.webhook_url || ''}
-                    copiedLabel={t(($) => $[`${i18nPrefix}.urlCopied`], { ns: 'workflow' })}
-                    className="size-4 rounded-sm p-0 [&>span]:size-3.5"
+                    copiedLabel={t(($) => $[`${i18nPrefix}.urlCopied`], {
+                      ns: 'workflowIntegrations',
+                    })}
+                    render={(props) => <InputGroupButton {...props} />}
                   />
                 </InputGroupAddon>
               </InputGroup>
@@ -179,7 +188,7 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
                     render={
                       <button
                         type="button"
-                        className="flex cursor-pointer gap-1.5 rounded-lg px-1 py-1.5 text-left outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                        className="flex gap-1.5 rounded-lg px-1 py-1.5 text-start outline-hidden outline-offset-0 outline-state-accent-solid transition-colors focus-visible:outline-2 focus-visible:outline-solid"
                         style={{ width: '368px', height: '38px' }}
                         onClick={() => {
                           copyDebugUrl(inputs.webhook_debug_url || '')
@@ -192,31 +201,33 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
                         />
                         <span className="flex-1" style={{ width: '352px', height: '32px' }}>
                           <span className="block text-xs/4 text-text-tertiary">
-                            {t(($) => $[`${i18nPrefix}.debugUrlTitle`], { ns: 'workflow' })}
+                            {t(($) => $[`${i18nPrefix}.debugUrlTitle`], {
+                              ns: 'workflowIntegrations',
+                            })}
                           </span>
                           <span className="block truncate text-xs/4 text-text-primary">
                             {inputs.webhook_debug_url}
                           </span>
                         </span>
                         <span className="sr-only">
-                          {t(($) => $[`${i18nPrefix}.debugUrlCopy`], { ns: 'workflow' })}
+                          {t(($) => $[`${i18nPrefix}.debugUrlCopy`], {
+                            ns: 'workflowIntegrations',
+                          })}
                         </span>
                       </button>
                     }
                   />
-                  <TooltipContent
-                    placement="bottom"
-                    sideOffset={4}
-                    className="py-1 system-xs-regular text-text-primary"
-                  >
+                  <TooltipContent side="bottom" sideOffset={4}>
                     {debugUrlCopied
-                      ? t(($) => $[`${i18nPrefix}.debugUrlCopied`], { ns: 'workflow' })
-                      : t(($) => $[`${i18nPrefix}.debugUrlCopy`], { ns: 'workflow' })}
+                      ? t(($) => $[`${i18nPrefix}.debugUrlCopied`], { ns: 'workflowIntegrations' })
+                      : t(($) => $[`${i18nPrefix}.debugUrlCopy`], { ns: 'workflowIntegrations' })}
                   </TooltipContent>
                 </Tooltip>
                 {isPrivateOrLocalAddress(inputs.webhook_debug_url) && (
                   <div className="mt-1 px-0 py-0.5 system-xs-regular text-text-warning">
-                    {t(($) => $[`${i18nPrefix}.debugUrlPrivateAddressWarning`], { ns: 'workflow' })}
+                    {t(($) => $[`${i18nPrefix}.debugUrlPrivateAddressWarning`], {
+                      ns: 'workflowIntegrations',
+                    })}
                   </div>
                 )}
               </div>
@@ -225,7 +236,7 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
         </Field>
 
         {/* Content Type */}
-        <Field title={t(($) => $[`${i18nPrefix}.contentType`], { ns: 'workflow' })}>
+        <Field title={t(($) => $[`${i18nPrefix}.contentType`], { ns: 'workflowIntegrations' })}>
           <Select
             key={`${id}-content-type-${inputs.content_type}`}
             value={selectedContentType?.value ?? null}
@@ -233,10 +244,11 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
             onValueChange={(value) => value && handleContentTypeChange(value)}
           >
             <SelectLabel className="sr-only">
-              {t(($) => $[`${i18nPrefix}.contentType`], { ns: 'workflow' })}
+              {t(($) => $[`${i18nPrefix}.contentType`], { ns: 'workflowIntegrations' })}
             </SelectLabel>
             <SelectTrigger>
               <SelectValue>{selectedContentType?.name}</SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {CONTENT_TYPES.map((item) => (
@@ -255,7 +267,9 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
           title="Query Parameters"
           parameters={inputs.params}
           onChange={handleParamsChange}
-          placeholder={t(($) => $[`${i18nPrefix}.noQueryParameters`], { ns: 'workflow' })}
+          placeholder={t(($) => $[`${i18nPrefix}.noQueryParameters`], {
+            ns: 'workflowIntegrations',
+          })}
         />
 
         {/* Header Parameters */}
@@ -267,18 +281,22 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
           title="Request Body Parameters"
           parameters={inputs.body}
           onChange={handleBodyChange}
-          placeholder={t(($) => $[`${i18nPrefix}.noBodyParameters`], { ns: 'workflow' })}
+          placeholder={t(($) => $[`${i18nPrefix}.noBodyParameters`], {
+            ns: 'workflowIntegrations',
+          })}
           contentType={inputs.content_type}
         />
 
         <Split />
 
         {/* Response Configuration */}
-        <Field title={t(($) => $[`${i18nPrefix}.responseConfiguration`], { ns: 'workflow' })}>
+        <Field
+          title={t(($) => $[`${i18nPrefix}.responseConfiguration`], { ns: 'workflowIntegrations' })}
+        >
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <label className="system-sm-medium text-text-tertiary">
-                {t(($) => $[`${i18nPrefix}.statusCode`], { ns: 'workflow' })}
+                {t(($) => $[`${i18nPrefix}.statusCode`], { ns: 'workflowIntegrations' })}
               </label>
               <NumberField
                 className="w-30"
@@ -294,7 +312,9 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
               >
                 <NumberFieldGroup>
                   <NumberFieldInput
-                    aria-label={t(($) => $[`${i18nPrefix}.statusCode`], { ns: 'workflow' })}
+                    aria-label={t(($) => $[`${i18nPrefix}.statusCode`], {
+                      ns: 'workflowIntegrations',
+                    })}
                   />
                   <NumberFieldControls>
                     <NumberFieldIncrement />
@@ -305,13 +325,13 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
             </div>
             <div>
               <label className="mb-2 block system-sm-medium text-text-tertiary">
-                {t(($) => $[`${i18nPrefix}.responseBody`], { ns: 'workflow' })}
+                {t(($) => $[`${i18nPrefix}.responseBody`], { ns: 'workflowIntegrations' })}
               </label>
               <ParagraphInput
                 value={inputs.response_body}
                 onChange={handleResponseBodyChange}
                 placeholder={t(($) => $[`${i18nPrefix}.responseBodyPlaceholder`], {
-                  ns: 'workflow',
+                  ns: 'workflowIntegrations',
                 })}
                 disabled={readOnly}
               />
