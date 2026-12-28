@@ -521,26 +521,28 @@ class TestStreamEvents:
 
     def test_finished_message_survives_expiring_caller_session(
         self,
-        sqlite_engine: Engine,
         sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
         stored_message: _StoreMessage,
         created_messages: Signal,
     ) -> None:
         stored_message()
         observed_ids: list[str] = []
 
-        def observe(message: Message, **kwargs: object) -> None:
-            _ = kwargs
+        def observe(message: Message, *, application_generate_entity: EasyUIAppGenerateEntity) -> None:
+            _ = application_generate_entity
             observed_ids.append(message.id)
 
         created_messages.connect(observe)
+        sqlite_session_factory.configure(expire_on_commit=True)
         try:
             responses = _stream(
-                _make_pipeline(session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=True)),
+                _make_pipeline(session_factory=sqlite_session_factory),
                 _llm("hi"),
                 _end("hi"),
             )
         finally:
+            sqlite_session_factory.configure(expire_on_commit=False)
             created_messages.disconnect(observe)
 
         assert isinstance(responses[-1], MessageEndStreamResponse)
