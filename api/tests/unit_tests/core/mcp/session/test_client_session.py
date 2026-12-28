@@ -1,586 +1,701 @@
+import logging
 import queue
-from unittest.mock import MagicMock
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import pytest
-from pydantic import AnyUrl
+from pydantic import AnyUrl, FileUrl
 
+from configs import dify_config
 from core.mcp import types
-from core.mcp.session.base_session import RequestResponder, SessionMessage
+from core.mcp.entities import RequestContext
+from core.mcp.session.base_session import RequestResponder
 from core.mcp.session.client_session import (
     ClientSession,
-    _default_list_roots_callback,
-    _default_logging_callback,
+    ListRootsFnT,
+    SamplingFnT,
     _default_message_handler,
-    _default_sampling_callback,
 )
+
+# A request without a response waits forever, so every test is bounded.
+# Waiting on after a read timeout is a suspected defect, not a promise.
+pytestmark = pytest.mark.timeout(15)
+
+Streams = tuple[queue.Queue[types.SessionMessage | Exception], queue.Queue[types.SessionMessage]]
+
+INITIALIZE_RESULT: dict[str, object] = {
+    "protocolVersion": types.LATEST_PROTOCOL_VERSION,
+    "capabilities": {},
+    "serverInfo": {"name": "mock-server", "version": "0.1.0"},
+}
+
+IncomingMessage = RequestResponder[types.ServerRequest, types.ClientResult] | types.ServerNotification | Exception
 
 
 @pytest.fixture
-def streams():
+def streams() -> Streams:
     return queue.Queue(), queue.Queue()
 
 
-def test_client_session_init(streams):
+def _message(payload: dict[str, Any]) -> types.SessionMessage:
+    return types.SessionMessage(message=types.JSONRPCMessage.model_validate({"jsonrpc": "2.0", **payload}))
+
+
+def _written(streams: Streams) -> list[dict[str, Any] | None]:
+    """Return everything written so far; None is the end-of-stream marker."""
+    return [None if message is None else message.message.root.model_dump() for message in streams[1].queue]
+
+
+def _responses(streams: Streams) -> list[dict[str, Any]]:
+    """Return the messages written so far, without the end-of-stream marker.
+
+    Leaving the session writes the marker while the receive loop may still be answering, so its position varies.
+    """
+    return [message for message in _written(streams) if message is not None]
+
+
+def _answer(streams: Streams, result: dict[str, Any]) -> dict[str, Any]:
+    """Answer the next request as the server would and return the request."""
     read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    assert session._client_info.name == "Dify"
-    assert session._sampling_callback == _default_sampling_callback
-    assert session._list_roots_callback == _default_list_roots_callback
-    assert session._logging_callback == _default_logging_callback
-    assert session._message_handler == _default_message_handler
+    request = write_stream.get(timeout=5).message.root
+    assert isinstance(request, types.JSONRPCRequest)
+    read_stream.put(_message({"id": request.id, "result": result}))
+    return request.model_dump()
 
 
-def test_client_session_init_custom(streams):
-    read_stream, write_stream = streams
-    sampling_cb = MagicMock()
-    list_roots_cb = MagicMock()
-    logging_cb = MagicMock()
-    msg_handler = MagicMock()
-    client_info = types.Implementation(name="Custom", version="1.0")
-
-    session = ClientSession(
-        read_stream,
-        write_stream,
-        sampling_callback=sampling_cb,
-        list_roots_callback=list_roots_cb,
-        logging_callback=logging_cb,
-        message_handler=msg_handler,
-        client_info=client_info,
-    )
-
-    assert session._client_info == client_info
-    assert session._sampling_callback == sampling_cb
-    assert session._list_roots_callback == list_roots_cb
-    assert session._logging_callback == logging_cb
-    assert session._message_handler == msg_handler
+def _custom_sampling_callback(
+    context: RequestContext["ClientSession", object],
+    params: types.CreateMessageRequestParams,
+) -> types.CreateMessageResult | types.ErrorData:
+    del context, params
+    return types.ErrorData(code=types.INVALID_REQUEST, message="not supported")
 
 
-def test_initialize_success(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    expected_result = types.InitializeResult(
-        protocolVersion=types.LATEST_PROTOCOL_VERSION,
-        capabilities=types.ServerCapabilities(),
-        serverInfo=types.Implementation(name="test-server", version="1.0"),
-    )
-
-    def mock_server():
-        # Handle initialize request
-        msg = write_stream.get(timeout=2)
-        req_id = msg.message.root.id
-
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result=expected_result.model_dump())
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-        # Expect initialized notification
-        notif = write_stream.get(timeout=2)
-        assert notif.message.root.method == "notifications/initialized"
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        result = session.initialize()
-        assert result.protocolVersion == types.LATEST_PROTOCOL_VERSION
-        assert result.serverInfo.name == "test-server"
-
-    t.join(timeout=1)
+def _custom_list_roots_callback(
+    context: RequestContext["ClientSession", object],
+) -> types.ListRootsResult | types.ErrorData:
+    del context
+    return types.ErrorData(code=types.INVALID_REQUEST, message="not supported")
 
 
-def test_initialize_custom_capabilities(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(
-        read_stream, write_stream, sampling_callback=lambda c, p: None, list_roots_callback=lambda c: None
-    )
+class TestInitialize:
+    @staticmethod
+    def test_handshake(streams: Streams) -> None:
+        server_result = {**INITIALIZE_RESULT, "instructions": "The server instructions."}
 
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        params = msg.message.root.params
-        # Check that capabilities are set because we provided custom callbacks
-        assert params["capabilities"]["sampling"] is not None
-        assert params["capabilities"]["roots"]["listChanged"] is True
+        with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams) as session:
+            answered = server.submit(_answer, streams, server_result)
+            result = session.initialize()
+            request = answered.result(timeout=5)
 
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(
-            jsonrpc="2.0",
-            id=req_id,
-            result={
+        # Without custom callbacks no capability is announced.
+        assert request == {
+            "jsonrpc": "2.0",
+            "id": 0,
+            "method": "initialize",
+            "params": {
                 "protocolVersion": types.LATEST_PROTOCOL_VERSION,
                 "capabilities": {},
-                "serverInfo": {"name": "test", "version": "1.0"},
+                "clientInfo": {"name": "Dify", "version": dify_config.project.version},
             },
+        }
+        assert result == types.InitializeResult(
+            protocolVersion=types.LATEST_PROTOCOL_VERSION,
+            capabilities=types.ServerCapabilities(),
+            serverInfo=types.Implementation(name="mock-server", version="0.1.0"),
+            instructions="The server instructions.",
         )
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-        write_stream.get(timeout=2)  # initialized notif
+        assert _responses(streams) == [
+            {"jsonrpc": "2.0", "method": "notifications/initialized", "params": None},
+        ]
 
-    import threading
+    @staticmethod
+    @pytest.mark.parametrize(("name", "version"), [("test-client", "1.2.3"), ("Custom", "1.0")])
+    def test_custom_client_info(streams: Streams, name: str, version: str) -> None:
+        client_info = types.Implementation(name=name, version=version)
 
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        session.initialize()
-    t.join(timeout=1)
-
-
-def test_initialize_unsupported_version(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(
-            jsonrpc="2.0",
-            id=req_id,
-            result={
-                "protocolVersion": "0.0.1",  # Unsupported
-                "capabilities": {},
-                "serverInfo": {"name": "test", "version": "1.0"},
-            },
-        )
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        with pytest.raises(RuntimeError, match="Unsupported protocol version"):
+        with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams, client_info=client_info) as session:
+            answered = server.submit(_answer, streams, INITIALIZE_RESULT)
             session.initialize()
-    t.join(timeout=1)
-
-
-def test_send_ping(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "ping"
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        session.send_ping()
-    t.join(timeout=1)
-
-
-def test_send_progress_notification(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    session.send_progress_notification(progress_token="token", progress=50.0, total=100.0)
-
-    msg = write_stream.get_nowait()
-    assert msg.message.root.method == "notifications/progress"
-    assert msg.message.root.params["progressToken"] == "token"
-    assert msg.message.root.params["progress"] == 50.0
-    assert msg.message.root.params["total"] == 100.0
-
-
-def test_set_logging_level(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "logging/setLevel"
-        assert msg.message.root.params["level"] == "debug"
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        session.set_logging_level("debug")
-    t.join(timeout=1)
-
-
-def test_list_resources(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "resources/list"
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"resources": []})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        result = session.list_resources()
-        assert result.resources == []
-    t.join(timeout=1)
-
-
-def test_list_resource_templates(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "resources/templates/list"
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"resourceTemplates": []})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        result = session.list_resource_templates()
-        assert result.resourceTemplates == []
-    t.join(timeout=1)
-
-
-def test_read_resource(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-    uri = AnyUrl("file:///test")
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "resources/read"
-        assert msg.message.root.params["uri"] == str(uri)
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"contents": []})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        result = session.read_resource(uri)
-        assert result.contents == []
-    t.join(timeout=1)
-
-
-def test_subscribe_resource(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-    uri = AnyUrl("file:///test")
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "resources/subscribe"
-        assert msg.message.root.params["uri"] == str(uri)
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        session.subscribe_resource(uri)
-    t.join(timeout=1)
-
-
-def test_unsubscribe_resource(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-    uri = AnyUrl("file:///test")
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "resources/unsubscribe"
-        assert msg.message.root.params["uri"] == str(uri)
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        session.unsubscribe_resource(uri)
-    t.join(timeout=1)
-
-
-def test_call_tool(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "tools/call"
-        assert msg.message.root.params["name"] == "test-tool"
-        assert msg.message.root.params["arguments"] == {"arg": 1}
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"content": [], "isError": False})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        result = session.call_tool("test-tool", arguments={"arg": 1})
-        assert result.isError is False
-    t.join(timeout=1)
-
-
-def test_list_prompts(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "prompts/list"
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"prompts": []})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        result = session.list_prompts()
-        assert result.prompts == []
-    t.join(timeout=1)
-
-
-def test_get_prompt(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "prompts/get"
-        assert msg.message.root.params["name"] == "test-prompt"
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"messages": []})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        result = session.get_prompt("test-prompt")
-        assert result.messages == []
-    t.join(timeout=1)
-
-
-def test_complete(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-    ref = types.PromptReference(type="ref/prompt", name="test")
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "completion/complete"
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"completion": {"values": [], "hasMore": False}})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        result = session.complete(ref, argument={"name": "val", "value": "x"})
-        assert result.completion.hasMore is False
-    t.join(timeout=1)
-
-
-def test_list_tools(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    def mock_server():
-        msg = write_stream.get(timeout=2)
-        assert msg.message.root.method == "tools/list"
-        req_id = msg.message.root.id
-        resp = types.JSONRPCResponse(jsonrpc="2.0", id=req_id, result={"tools": []})
-        read_stream.put(SessionMessage(message=types.JSONRPCMessage(resp)))
-
-    import threading
-
-    t = threading.Thread(target=mock_server, daemon=True)
-    t.start()
-
-    with session:
-        result = session.list_tools()
-        assert result.tools == []
-    t.join(timeout=1)
-
-
-def test_send_roots_list_changed(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    session.send_roots_list_changed()
-
-    msg = write_stream.get_nowait()
-    assert msg.message.root.method == "notifications/roots/list_changed"
-
-
-def test_received_request_sampling(streams):
-    read_stream, write_stream = streams
-    sampling_cb = MagicMock(
-        return_value=types.CreateMessageResult(
-            role="assistant", content=types.TextContent(type="text", text="hello"), model="gpt-4"
+            request = answered.result(timeout=5)
+
+        assert request["params"]["clientInfo"] == {"name": name, "version": version}
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("sampling_callback", "list_roots_callback", "capabilities"),
+        [
+            pytest.param(_custom_sampling_callback, None, {"sampling": {}}, id="sampling"),
+            pytest.param(None, _custom_list_roots_callback, {"roots": {"listChanged": True}}, id="roots"),
+            pytest.param(
+                _custom_sampling_callback,
+                _custom_list_roots_callback,
+                {"sampling": {}, "roots": {"listChanged": True}},
+                id="both",
+            ),
+        ],
+    )
+    def test_capabilities_follow_custom_callbacks(
+        streams: Streams,
+        sampling_callback: SamplingFnT | None,
+        list_roots_callback: ListRootsFnT | None,
+        capabilities: dict[str, Any],
+    ) -> None:
+        with (
+            ThreadPoolExecutor(max_workers=1) as server,
+            ClientSession(
+                *streams, sampling_callback=sampling_callback, list_roots_callback=list_roots_callback
+            ) as session,
+        ):
+            answered = server.submit(_answer, streams, INITIALIZE_RESULT)
+            session.initialize()
+            request = answered.result(timeout=5)
+
+        assert request["params"]["capabilities"] == capabilities
+
+    @staticmethod
+    def test_all_customizations_together(streams: Streams) -> None:
+        logged: list[types.LoggingMessageNotificationParams] = []
+        handled: list[IncomingMessage] = []
+
+        def log(params: types.LoggingMessageNotificationParams) -> None:
+            logged.append(params)
+
+        def handle(message: IncomingMessage) -> None:
+            handled.append(message)
+
+        with (
+            ThreadPoolExecutor(max_workers=1) as server,
+            ClientSession(
+                *streams,
+                sampling_callback=_custom_sampling_callback,
+                list_roots_callback=_custom_list_roots_callback,
+                logging_callback=log,
+                message_handler=handle,
+                client_info=types.Implementation(name="Custom", version="1.0"),
+            ) as session,
+        ):
+            answered = server.submit(_answer, streams, INITIALIZE_RESULT)
+            session.initialize()
+            request = answered.result(timeout=5)
+            params: dict[str, object] = {"messages": [], "maxTokens": 100}
+            streams[0].put(_message({"id": 1, "method": "sampling/createMessage", "params": params}))
+            streams[0].put(_message({"id": 2, "method": "roots/list"}))
+            streams[0].put(_message({"method": "notifications/message", "params": {"level": "info", "data": "x"}}))
+
+        assert request["params"] == {
+            "protocolVersion": types.LATEST_PROTOCOL_VERSION,
+            "capabilities": {"sampling": {}, "roots": {"listChanged": True}},
+            "clientInfo": {"name": "Custom", "version": "1.0"},
+        }
+        error = {"code": -32600, "message": "not supported", "data": None}
+        assert _responses(streams) == [
+            {"jsonrpc": "2.0", "method": "notifications/initialized", "params": None},
+            {"jsonrpc": "2.0", "id": 1, "error": error},
+            {"jsonrpc": "2.0", "id": 2, "error": error},
+        ]
+        assert logged == [types.LoggingMessageNotificationParams(level="info", data="x")]
+        assert len(handled) == 1
+        assert isinstance(handled[0], types.ServerNotification)
+
+    @staticmethod
+    def test_server_result_with_null_fields(streams: Streams) -> None:
+        expected = types.InitializeResult(
+            protocolVersion=types.LATEST_PROTOCOL_VERSION,
+            capabilities=types.ServerCapabilities(),
+            serverInfo=types.Implementation(name="test-server", version="1.0"),
         )
+
+        with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams) as session:
+            # Optional fields are sent as null instead of being left out.
+            server.submit(_answer, streams, expected.model_dump(by_alias=True))
+            assert session.initialize() == expected
+
+    @staticmethod
+    @pytest.mark.parametrize("version", ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"])
+    def test_supported_server_version(streams: Streams, version: str) -> None:
+        with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams) as session:
+            server.submit(_answer, streams, {**INITIALIZE_RESULT, "protocolVersion": version})
+            assert session.initialize().protocolVersion == version
+
+    @staticmethod
+    @pytest.mark.parametrize("version", ["99.99.99", "0.0.1"])
+    def test_unsupported_server_version(streams: Streams, version: str) -> None:
+        with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams) as session:
+            server.submit(_answer, streams, {**INITIALIZE_RESULT, "protocolVersion": version})
+            with pytest.raises(RuntimeError) as exc:
+                session.initialize()
+
+        assert str(exc.value) == f"Unsupported protocol version from the server: {version}"
+        # The handshake is not completed.
+        assert _written(streams) == [None]
+
+
+FILE_URI = AnyUrl("file:///test")
+DOCS_URI = AnyUrl("https://docs.test/guide")
+
+
+@pytest.mark.parametrize(
+    ("call", "method", "params", "result_type", "payload"),
+    [
+        pytest.param(lambda s: s.send_ping(), "ping", None, types.EmptyResult, {}, id="ping"),
+        pytest.param(
+            lambda s: s.set_logging_level("debug"),
+            "logging/setLevel",
+            {"level": "debug"},
+            types.EmptyResult,
+            {},
+            id="logging-debug",
+        ),
+        pytest.param(
+            lambda s: s.set_logging_level("error"),
+            "logging/setLevel",
+            {"level": "error"},
+            types.EmptyResult,
+            {},
+            id="logging-error",
+        ),
+        pytest.param(
+            lambda s: s.list_resources(),
+            "resources/list",
+            None,
+            types.ListResourcesResult,
+            {"resources": [{"name": "readme", "uri": "file:///readme"}]},
+            id="list-resources",
+        ),
+        pytest.param(
+            lambda s: s.list_resources(),
+            "resources/list",
+            None,
+            types.ListResourcesResult,
+            {"resources": []},
+            id="list-resources-empty",
+        ),
+        pytest.param(
+            lambda s: s.list_resource_templates(),
+            "resources/templates/list",
+            None,
+            types.ListResourceTemplatesResult,
+            {"resourceTemplates": [{"name": "file", "uriTemplate": "file:///{path}"}]},
+            id="list-resource-templates",
+        ),
+        pytest.param(
+            lambda s: s.list_resource_templates(),
+            "resources/templates/list",
+            None,
+            types.ListResourceTemplatesResult,
+            {"resourceTemplates": []},
+            id="list-resource-templates-empty",
+        ),
+        pytest.param(
+            lambda s: s.read_resource(FILE_URI),
+            "resources/read",
+            {"uri": "file:///test"},
+            types.ReadResourceResult,
+            {"contents": [{"uri": "file:///test", "text": "content"}]},
+            id="read-resource",
+        ),
+        pytest.param(
+            lambda s: s.read_resource(DOCS_URI),
+            "resources/read",
+            {"uri": "https://docs.test/guide"},
+            types.ReadResourceResult,
+            {"contents": []},
+            id="read-resource-empty",
+        ),
+        pytest.param(
+            lambda s: s.subscribe_resource(FILE_URI),
+            "resources/subscribe",
+            {"uri": "file:///test"},
+            types.EmptyResult,
+            {},
+            id="subscribe-file",
+        ),
+        pytest.param(
+            lambda s: s.subscribe_resource(DOCS_URI),
+            "resources/subscribe",
+            {"uri": "https://docs.test/guide"},
+            types.EmptyResult,
+            {},
+            id="subscribe-https",
+        ),
+        pytest.param(
+            lambda s: s.unsubscribe_resource(FILE_URI),
+            "resources/unsubscribe",
+            {"uri": "file:///test"},
+            types.EmptyResult,
+            {},
+            id="unsubscribe-file",
+        ),
+        pytest.param(
+            lambda s: s.unsubscribe_resource(DOCS_URI),
+            "resources/unsubscribe",
+            {"uri": "https://docs.test/guide"},
+            types.EmptyResult,
+            {},
+            id="unsubscribe-https",
+        ),
+        pytest.param(
+            lambda s: s.call_tool("test-tool", arguments={"arg": 1}),
+            "tools/call",
+            {"name": "test-tool", "arguments": {"arg": 1}},
+            types.CallToolResult,
+            {"content": [], "isError": False},
+            id="call-tool",
+        ),
+        pytest.param(
+            lambda s: s.call_tool("broken-tool"),
+            "tools/call",
+            {"name": "broken-tool"},
+            types.CallToolResult,
+            {"content": [{"type": "text", "text": "failed"}], "isError": True},
+            id="call-tool-error",
+        ),
+        pytest.param(
+            lambda s: s.list_prompts(),
+            "prompts/list",
+            None,
+            types.ListPromptsResult,
+            {"prompts": [{"name": "greeting"}]},
+            id="list-prompts",
+        ),
+        pytest.param(
+            lambda s: s.list_prompts(),
+            "prompts/list",
+            None,
+            types.ListPromptsResult,
+            {"prompts": []},
+            id="list-prompts-empty",
+        ),
+        pytest.param(
+            lambda s: s.get_prompt("test-prompt"),
+            "prompts/get",
+            {"name": "test-prompt"},
+            types.GetPromptResult,
+            {"messages": []},
+            id="get-prompt",
+        ),
+        pytest.param(
+            lambda s: s.get_prompt("greeting", arguments={"who": "Ada"}),
+            "prompts/get",
+            {"name": "greeting", "arguments": {"who": "Ada"}},
+            types.GetPromptResult,
+            {"messages": [{"role": "user", "content": {"type": "text", "text": "Hello Ada"}}]},
+            id="get-prompt-arguments",
+        ),
+        pytest.param(
+            lambda s: s.complete(
+                types.PromptReference(type="ref/prompt", name="test"), argument={"name": "val", "value": "x"}
+            ),
+            "completion/complete",
+            {"ref": {"type": "ref/prompt", "name": "test"}, "argument": {"name": "val", "value": "x"}},
+            types.CompleteResult,
+            {"completion": {"values": [], "hasMore": False}},
+            id="complete-prompt",
+        ),
+        pytest.param(
+            lambda s: s.complete(
+                types.ResourceTemplateReference(type="ref/resource", uri="file:///{path}"),
+                argument={"name": "path", "value": "re"},
+            ),
+            "completion/complete",
+            {"ref": {"type": "ref/resource", "uri": "file:///{path}"}, "argument": {"name": "path", "value": "re"}},
+            types.CompleteResult,
+            {"completion": {"values": ["readme"], "hasMore": True}},
+            id="complete-resource",
+        ),
+        pytest.param(
+            lambda s: s.list_tools(),
+            "tools/list",
+            None,
+            types.ListToolsResult,
+            {"tools": []},
+            id="list-tools",
+        ),
+        pytest.param(
+            lambda s: s.list_tools(cursor="page-2"),
+            "tools/list",
+            {"cursor": "page-2"},
+            types.ListToolsResult,
+            {"tools": [{"name": "search", "inputSchema": {"type": "object"}}], "nextCursor": "page-3"},
+            id="list-tools-cursor",
+        ),
+        pytest.param(
+            lambda s: s.list_tools(cursor=""),
+            "tools/list",
+            {"cursor": ""},
+            types.ListToolsResult,
+            {"tools": []},
+            id="list-tools-empty-cursor",
+        ),
+    ],
+)
+def test_client_request(
+    streams: Streams,
+    call: Callable[[ClientSession], types.Result],
+    method: str,
+    params: dict[str, Any] | None,
+    result_type: type[types.Result],
+    payload: dict[str, Any],
+) -> None:
+    with ThreadPoolExecutor(max_workers=1) as server, ClientSession(*streams) as session:
+        answered = server.submit(_answer, streams, payload)
+        result = call(session)
+        request = answered.result(timeout=5)
+
+    assert request == {"jsonrpc": "2.0", "id": 0, "method": method, "params": params}
+    assert type(result) is result_type
+    assert result.model_dump(by_alias=True, mode="json", exclude_none=True) == payload
+
+
+@pytest.mark.parametrize(
+    ("token", "progress", "total", "params"),
+    [
+        pytest.param(
+            "token", 50.0, 100.0, {"progressToken": "token", "progress": 50.0, "total": 100.0}, id="with-total"
+        ),
+        pytest.param(7, 0.25, None, {"progressToken": 7, "progress": 0.25}, id="without-total"),
+    ],
+)
+def test_send_progress_notification(
+    streams: Streams, token: str | int, progress: float, total: float | None, params: dict[str, Any]
+) -> None:
+    ClientSession(*streams).send_progress_notification(progress_token=token, progress=progress, total=total)
+
+    assert _written(streams) == [{"jsonrpc": "2.0", "method": "notifications/progress", "params": params}]
+
+
+def test_send_roots_list_changed(streams: Streams) -> None:
+    ClientSession(*streams).send_roots_list_changed()
+
+    assert _written(streams) == [{"jsonrpc": "2.0", "method": "notifications/roots/list_changed", "params": None}]
+
+
+class TestServerRequests:
+    """Requests from the server go through the receive loop and are answered there."""
+
+    SAMPLING_PARAMS = {
+        "messages": [{"role": "user", "content": {"type": "text", "text": "hi"}}],
+        "maxTokens": 100,
+        "_meta": {"progressToken": "tok"},
+    }
+
+    @staticmethod
+    def test_sampling_callback(streams: Streams) -> None:
+        replies = [
+            types.CreateMessageResult(
+                role="assistant", content=types.TextContent(type="text", text="hello"), model="gpt-4"
+            ),
+        ]
+
+        def sample(
+            context: RequestContext[ClientSession, object], params: types.CreateMessageRequestParams
+        ) -> types.CreateMessageResult | types.ErrorData:
+            # A failed check stops the receive loop, and leaving the session raises it again.
+            assert context.request_id == 5
+            assert context.meta == types.RequestParams.Meta(progressToken="tok")
+            assert context.session is session
+            assert context.lifespan_context is None
+            assert params == types.CreateMessageRequestParams(
+                messages=[types.SamplingMessage(role="user", content=types.TextContent(type="text", text="hi"))],
+                maxTokens=100,
+                _meta=types.RequestParams.Meta(progressToken="tok"),
+            )
+            return replies.pop()
+
+        with ClientSession(*streams, sampling_callback=sample) as session:
+            params = TestServerRequests.SAMPLING_PARAMS
+            streams[0].put(_message({"id": 5, "method": "sampling/createMessage", "params": params}))
+
+        assert _responses(streams) == [
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "result": {
+                    "role": "assistant",
+                    "content": {"type": "text", "text": "hello"},
+                    "model": "gpt-4",
+                },
+            },
+        ]
+
+    @staticmethod
+    def test_sampling_callback_with_minimal_request(streams: Streams) -> None:
+        replies = [
+            types.CreateMessageResult(role="user", content=types.TextContent(type="text", text="short"), model="small"),
+        ]
+
+        def sample(
+            context: RequestContext[ClientSession, object], params: types.CreateMessageRequestParams
+        ) -> types.CreateMessageResult | types.ErrorData:
+            assert context == RequestContext(request_id=1, meta=None, session=session, lifespan_context=None)
+            assert params == types.CreateMessageRequestParams(messages=[], maxTokens=7)
+            return replies.pop()
+
+        with ClientSession(*streams, sampling_callback=sample) as session:
+            request_params: dict[str, object] = {"messages": [], "maxTokens": 7}
+            streams[0].put(_message({"id": 1, "method": "sampling/createMessage", "params": request_params}))
+
+        result = {"role": "user", "content": {"type": "text", "text": "short"}, "model": "small"}
+        assert _responses(streams) == [{"jsonrpc": "2.0", "id": 1, "result": result}]
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("roots", "expected"),
+        [
+            pytest.param([], [], id="empty"),
+            pytest.param(
+                [types.Root(uri=FileUrl("file:///workspace"), name="workspace")],
+                [{"uri": "file:///workspace", "name": "workspace"}],
+                id="one",
+            ),
+        ],
     )
-    session = ClientSession(read_stream, write_stream, sampling_callback=sampling_cb)
+    def test_list_roots_callback(streams: Streams, roots: list[types.Root], expected: list[dict[str, str]]) -> None:
+        replies = [types.ListRootsResult(roots=roots)]
 
-    req = types.ServerRequest(
-        root=types.CreateMessageRequest(
-            method="sampling/createMessage", params=types.CreateMessageRequestParams(messages=[], maxTokens=100)
-        )
-    )
+        def list_roots(context: RequestContext[ClientSession, object]) -> types.ListRootsResult | types.ErrorData:
+            assert context == RequestContext(request_id="roots-1", meta=None, session=session, lifespan_context=None)
+            return replies.pop()
 
-    responder = RequestResponder(request_id=1, request_meta=None, request=req, session=session, on_complete=MagicMock())
+        with ClientSession(*streams, list_roots_callback=list_roots) as session:
+            streams[0].put(_message({"id": "roots-1", "method": "roots/list"}))
 
-    session._received_request(responder)
+        assert _responses(streams) == [{"jsonrpc": "2.0", "id": "roots-1", "result": {"roots": expected}}]
 
-    msg = write_stream.get_nowait()
-    assert msg.message.root.result["model"] == "gpt-4"
-    sampling_cb.assert_called_once()
+    @staticmethod
+    def test_default_callbacks(streams: Streams) -> None:
+        """Unsupported requests get an error, ping an empty result, and none reaches the message handler."""
+        handled: list[IncomingMessage] = []
 
+        def handle(message: IncomingMessage) -> None:
+            handled.append(message)
 
-def test_received_request_list_roots(streams):
-    read_stream, write_stream = streams
-    list_roots_cb = MagicMock(return_value=types.ListRootsResult(roots=[]))
-    session = ClientSession(read_stream, write_stream, list_roots_callback=list_roots_cb)
+        with ClientSession(*streams, message_handler=handle) as session:
+            params = TestServerRequests.SAMPLING_PARAMS
+            streams[0].put(_message({"id": 1, "method": "sampling/createMessage", "params": params}))
+            streams[0].put(_message({"id": 2, "method": "roots/list"}))
+            streams[0].put(_message({"id": "ping-3", "method": "ping"}))
 
-    req = types.ServerRequest(root=types.ListRootsRequest(method="roots/list"))
-
-    responder = RequestResponder(request_id=1, request_meta=None, request=req, session=session, on_complete=MagicMock())
-
-    session._received_request(responder)
-
-    msg = write_stream.get_nowait()
-    assert msg.message.root.result["roots"] == []
-    list_roots_cb.assert_called_once()
-
-
-def test_received_request_ping(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-
-    req = types.ServerRequest(root=types.PingRequest(method="ping"))
-
-    responder = RequestResponder(request_id=1, request_meta=None, request=req, session=session, on_complete=MagicMock())
-
-    session._received_request(responder)
-
-    msg = write_stream.get_nowait()
-    assert msg.message.root.result == {}
+        assert _responses(streams) == [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "error": {"code": -32600, "message": "Sampling not supported", "data": None},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "error": {"code": -32600, "message": "List roots not supported", "data": None},
+            },
+            {"jsonrpc": "2.0", "id": "ping-3", "result": {}},
+        ]
+        assert handled == []
+        assert session._in_flight == {}
 
 
-def test_handle_incoming(streams):
-    read_stream, write_stream = streams
-    msg_handler = MagicMock()
-    session = ClientSession(read_stream, write_stream, message_handler=msg_handler)
+class TestIncomingMessages:
+    LOG_INFO = {"method": "notifications/message", "params": {"level": "info", "data": {"msg": "test"}}}
+    LOG_ERROR = {"method": "notifications/message", "params": {"level": "error", "data": "disk full"}}
+    RESOURCES_CHANGED = {"method": "notifications/resources/list_changed"}
 
-    item = MagicMock()
-    session._handle_incoming(item)
-    msg_handler.assert_called_once_with(item)
+    @staticmethod
+    def test_custom_handlers(streams: Streams) -> None:
+        logged: list[types.LoggingMessageNotificationParams] = []
+        handled: list[IncomingMessage] = []
+        error = ValueError("broken transport")
 
+        def log(params: types.LoggingMessageNotificationParams) -> None:
+            logged.append(params)
 
-def test_received_notification_logging(streams):
-    read_stream, write_stream = streams
-    logging_cb = MagicMock()
-    session = ClientSession(read_stream, write_stream, logging_callback=logging_cb)
+        def handle(message: IncomingMessage) -> None:
+            handled.append(message)
 
-    notif = types.ServerNotification(
-        root=types.LoggingMessageNotification(
-            method="notifications/message",
-            params=types.LoggingMessageNotificationParams(level="info", data={"msg": "test"}),
-        )
-    )
+        with ClientSession(*streams, logging_callback=log, message_handler=handle):
+            streams[0].put(_message(TestIncomingMessages.LOG_INFO))
+            streams[0].put(_message(TestIncomingMessages.LOG_ERROR))
+            streams[0].put(_message(TestIncomingMessages.RESOURCES_CHANGED))
+            streams[0].put(error)
 
-    session._received_notification(notif)
-    logging_cb.assert_called_once()
-    assert logging_cb.call_args[0][0].level == "info"
+        # Only log messages reach the logging callback; the handler gets everything in order.
+        assert logged == [
+            types.LoggingMessageNotificationParams(level="info", data={"msg": "test"}),
+            types.LoggingMessageNotificationParams(level="error", data="disk full"),
+        ]
+        assert len(handled) == 4
+        roots = [message.root for message in handled if isinstance(message, types.ServerNotification)]
+        assert [type(root) for root in roots] == [
+            types.LoggingMessageNotification,
+            types.LoggingMessageNotification,
+            types.ResourceListChangedNotification,
+        ]
+        assert [root.params for root in roots] == [*logged, None]
+        assert handled[3] is error
 
+    @staticmethod
+    def test_only_logging_callback(streams: Streams) -> None:
+        logged: list[types.LoggingMessageNotificationParams] = []
 
-def test_default_message_handler(streams):
-    # Exception case
-    with pytest.raises(ValueError, match="test error"):
-        _default_message_handler(Exception("test error"))
+        def log(params: types.LoggingMessageNotificationParams) -> None:
+            logged.append(params)
 
-    # Notification case - should do nothing
-    _default_message_handler(types.ServerNotification(root=types.ToolListChangedNotification()))
+        with ClientSession(*streams, logging_callback=log):
+            streams[0].put(_message(TestIncomingMessages.LOG_INFO))
 
-    # RequestResponder case - should do nothing
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
-    with RequestResponder(
-        request_id=1,
-        request_meta=None,
-        request=types.ServerRequest(root=types.PingRequest()),
-        session=session,
-        on_complete=lambda _responder: None,
-    ) as responder:
-        _default_message_handler(responder)
-        assert not responder.completed
+        assert logged == [types.LoggingMessageNotificationParams(level="info", data={"msg": "test"})]
 
+    @staticmethod
+    def test_only_message_handler(streams: Streams) -> None:
+        handled: list[IncomingMessage] = []
+        error = ValueError("broken transport")
 
-def test_default_sampling_callback():
-    ctx = MagicMock()
-    params = MagicMock()
-    res = _default_sampling_callback(ctx, params)
-    assert res.code == types.INVALID_REQUEST
-    assert "not supported" in res.message
+        def handle(message: IncomingMessage) -> None:
+            handled.append(message)
 
+        with ClientSession(*streams, message_handler=handle):
+            streams[0].put(error)
 
-def test_default_list_roots_callback():
-    ctx = MagicMock()
-    res = _default_list_roots_callback(ctx)
-    assert res.code == types.INVALID_REQUEST
-    assert "not supported" in res.message
+        assert handled == [error]
 
+    @staticmethod
+    def test_default_handlers_ignore_notifications(streams: Streams, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level(logging.WARNING, logger="core.mcp.session.base_session"):
+            with ClientSession(*streams):
+                streams[0].put(_message(TestIncomingMessages.LOG_INFO))
+                streams[0].put(_message(TestIncomingMessages.RESOURCES_CHANGED))
 
-def test_default_logging_callback():
-    params = MagicMock()
-    _default_logging_callback(params)  # Should do nothing
+        assert _written(streams) == [None]
+        # A failing callback or handler would only be logged.
+        assert "Failed to validate notification" not in caplog.text
 
+    @staticmethod
+    def test_default_message_handler(streams: Streams) -> None:
+        # Exception case
+        with pytest.raises(ValueError, match="test error"):
+            _default_message_handler(Exception("test error"))
 
-def test_received_notification_unknown(streams):
-    read_stream, write_stream = streams
-    session = ClientSession(read_stream, write_stream)
+        # Notification case - should do nothing
+        _default_message_handler(types.ServerNotification(root=types.ToolListChangedNotification()))
 
-    # Use a notification type that is NOT LoggingMessageNotification
-    notif = types.ServerNotification(
-        root=types.ResourceListChangedNotification(method="notifications/resources/list_changed")
-    )
+        # RequestResponder case - should do nothing
+        read_stream, write_stream = streams
+        session = ClientSession(read_stream, write_stream)
+        with RequestResponder(
+            request_id=1,
+            request_meta=None,
+            request=types.ServerRequest(root=types.PingRequest()),
+            session=session,
+            on_complete=lambda _responder: None,
+        ) as responder:
+            _default_message_handler(responder)
+            assert not responder.completed
 
-    session._received_notification(notif)
-    # Should just pass (case _:)
+    @staticmethod
+    def test_default_message_handler_stops_session_on_exception(streams: Streams) -> None:
+        streams[0].put(Exception("test error"))
+        session = ClientSession(*streams)
+        session.__enter__()
+
+        with pytest.raises(ValueError, match="test error"):
+            session.__exit__(None, None, None)

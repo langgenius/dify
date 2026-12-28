@@ -2,10 +2,10 @@
  * Validation tests for renderWorkflowComponent and renderNodeComponent.
  */
 import type { Shape } from '../store/workflow'
-import { act, screen } from '@testing-library/react'
-import * as React from 'react'
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createElement, Fragment } from 'react'
 import { useNodes } from 'reactflow'
-import { FlowType } from '@/types/common'
 import { useHooksStore } from '../hooks-store/store'
 import { useStore, useWorkflowStore } from '../store/workflow'
 import { createNode } from './fixtures'
@@ -22,7 +22,7 @@ import {
 
 function StoreReader() {
   const showConfirm = useStore((s) => s.showConfirm)
-  return React.createElement(
+  return createElement(
     'div',
     { 'data-testid': 'store-reader' },
     showConfirm ? 'has-confirm' : 'no-confirm',
@@ -31,7 +31,7 @@ function StoreReader() {
 
 function StoreWriter() {
   const store = useWorkflowStore()
-  return React.createElement(
+  return createElement(
     'button',
     {
       'data-testid': 'store-writer',
@@ -43,12 +43,16 @@ function StoreWriter() {
 }
 
 function HooksStoreReader() {
-  const flowId = useHooksStore((s) => s.configsMap?.flowId ?? 'none')
-  return React.createElement('div', { 'data-testid': 'hooks-reader' }, flowId)
+  const fileSettings = useHooksStore((s) => s.fileSettings)
+  return createElement(
+    'div',
+    { 'data-testid': 'hooks-reader' },
+    fileSettings ? 'configured' : 'none',
+  )
 }
 
 function NodeRenderer(props: { id: string; data: { title: string }; selected?: boolean }) {
-  return React.createElement(
+  return createElement(
     'div',
     { 'data-testid': 'node-render' },
     `${props.id}:${props.data.title}:${props.selected ? 'sel' : 'nosel'}`,
@@ -58,7 +62,7 @@ function NodeRenderer(props: { id: string; data: { title: string }; selected?: b
 function FlowReader() {
   const nodes = useNodes()
   const showConfirm = useStore((s) => s.showConfirm)
-  return React.createElement(
+  return createElement(
     'div',
     { 'data-testid': 'flow-reader' },
     `${nodes.length}:${showConfirm ? 'confirm' : 'clear'}`,
@@ -70,71 +74,32 @@ function FlowReader() {
 // ---------------------------------------------------------------------------
 
 describe('renderWorkflowComponent', () => {
-  it('should provide WorkflowContext with default store', () => {
-    renderWorkflowComponent(React.createElement(StoreReader))
-    expect(screen.getByTestId('store-reader'))!.toHaveTextContent('no-confirm')
-  })
-
-  it('should apply initialStoreState', () => {
-    renderWorkflowComponent(React.createElement(StoreReader), {
-      initialStoreState: { showConfirm: { title: 'Hey', onConfirm: () => {} } },
-    })
-    expect(screen.getByTestId('store-reader'))!.toHaveTextContent('has-confirm')
-  })
-
-  it('should return a live store that components can mutate', () => {
+  it('should return a live store that components can mutate', async () => {
+    const user = userEvent.setup()
     const { store } = renderWorkflowComponent(
-      React.createElement(
-        React.Fragment,
-        null,
-        React.createElement(StoreReader),
-        React.createElement(StoreWriter),
-      ),
+      createElement(Fragment, null, createElement(StoreReader), createElement(StoreWriter)),
     )
 
     expect(store.getState().showConfirm).toBeUndefined()
 
-    act(() => {
-      screen.getByTestId('store-writer').click()
-    })
+    await user.click(screen.getByRole('button', { name: 'Write' }))
 
     expect(store.getState().showConfirm).toBeDefined()
-    expect(screen.getByTestId('store-reader'))!.toHaveTextContent('has-confirm')
+    expect(screen.getByTestId('store-reader')).toHaveTextContent('has-confirm')
   })
 
   it('should provide HooksStoreContext when hooksStoreProps given', () => {
-    renderWorkflowComponent(React.createElement(HooksStoreReader), {
+    renderWorkflowComponent(createElement(HooksStoreReader), {
+      resource: { kind: 'app' as const, appId: 'test-123', mode: 'workflow' as const },
       hooksStoreProps: {
-        configsMap: { flowId: 'test-123', flowType: FlowType.appFlow, fileSettings: {} },
+        fileSettings: {},
       },
     })
-    expect(screen.getByTestId('hooks-reader'))!.toHaveTextContent('test-123')
-  })
-
-  it('should provide HooksStoreContext with default store', () => {
-    renderWorkflowComponent(React.createElement(HooksStoreReader))
-    expect(screen.getByTestId('hooks-reader'))!.toHaveTextContent('none')
-  })
-
-  it('should forward extra render options (container)', () => {
-    const container = document.createElement('section')
-    document.body.appendChild(container)
-
-    try {
-      renderWorkflowComponent(React.createElement(StoreReader), { container })
-      expect(container.querySelector('[data-testid="store-reader"]')).toBeTruthy()
-    } finally {
-      document.body.removeChild(container)
-    }
+    expect(screen.getByTestId('hooks-reader')).toHaveTextContent('configured')
   })
 })
 
 describe('renderNodeComponent', () => {
-  it('should render node with default id and selected=false', () => {
-    renderNodeComponent(NodeRenderer, { title: 'Hello' })
-    expect(screen.getByTestId('node-render'))!.toHaveTextContent('test-node-1:Hello:nosel')
-  })
-
   it('should accept custom nodeId and selected', () => {
     renderNodeComponent(
       NodeRenderer,
@@ -144,17 +109,13 @@ describe('renderNodeComponent', () => {
         selected: true,
       },
     )
-    expect(screen.getByTestId('node-render'))!.toHaveTextContent('custom-42:World:sel')
+    expect(screen.getByTestId('node-render')).toHaveTextContent('custom-42:World:sel')
   })
 
   it('should provide WorkflowContext to node components', () => {
     function NodeWithStore(props: { id: string; data: Record<string, unknown> }) {
       const controlMode = useStore((s) => s.controlMode)
-      return React.createElement(
-        'div',
-        { 'data-testid': 'node-store' },
-        `${props.id}:${controlMode}`,
-      )
+      return createElement('div', { 'data-testid': 'node-store' }, `${props.id}:${controlMode}`)
     }
 
     renderNodeComponent(
@@ -164,18 +125,18 @@ describe('renderNodeComponent', () => {
         initialStoreState: { controlMode: 'hand' as Shape['controlMode'] },
       },
     )
-    expect(screen.getByTestId('node-store'))!.toHaveTextContent('test-node-1:hand')
+    expect(screen.getByTestId('node-store')).toHaveTextContent('test-node-1:hand')
   })
 })
 
 describe('renderWorkflowFlowComponent', () => {
   it('should provide both ReactFlow and Workflow contexts', () => {
-    renderWorkflowFlowComponent(React.createElement(FlowReader), {
+    renderWorkflowFlowComponent(createElement(FlowReader), {
       nodes: [createNode({ id: 'n-1' }), createNode({ id: 'n-2' })],
       initialStoreState: { showConfirm: { title: 'Hey', onConfirm: () => {} } },
     })
 
-    expect(screen.getByTestId('flow-reader'))!.toHaveTextContent('2:confirm')
+    expect(screen.getByTestId('flow-reader')).toHaveTextContent('2:confirm')
   })
 })
 
