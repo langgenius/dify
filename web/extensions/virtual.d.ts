@@ -21,6 +21,12 @@ declare module 'virtual:dify-extensions' {
   }>
 }
 
+declare module 'virtual:dify-extension-routes' {
+  import type { RouteObject } from 'react-router'
+  import type { RouteMountPoint } from '@/extensions/types'
+  export const extensionRoutesByMount: Partial<Record<RouteMountPoint, readonly RouteObject[]>>
+}
+
 declare module 'virtual:dify-extension-policies' {
   import type { ConsolePolicies, ConsoleQuery } from '@/service/console/policies/types'
   export type ExtensionPolicyFactory = (query: ConsoleQuery) => Partial<ConsolePolicies>

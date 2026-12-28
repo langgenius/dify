@@ -76,6 +76,16 @@ export const handwrittenApiScope = {
   ],
 }
 
+const extensionPackageRestrictedImports: RestrictedImportOptions = {
+  patterns: [
+    {
+      group: ['@dify-ext/*', '**/packages/extensions/*'],
+      message:
+        'Core web code must not import @dify-ext/* directly. Register and consume capabilities through web/extensions/registry.ts or <ExtensionSlot />.',
+    },
+  ],
+}
+
 /** Restricted import baseline enforced across `web/` TypeScript files. */
 export const webBaseRestrictedImports: RestrictedImportOptions = {
   paths: [
@@ -149,7 +159,16 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
         'Do not import low-level service/fetch helpers directly. Use generated service clients or feature-specific service modules instead.',
     },
     ...retiredServiceImports,
+    ...extensionPackageRestrictedImports.patterns!,
   ],
+}
+
+/** Same as `webBaseRestrictedImports` without the `@dify-ext/*` restriction, for extension host and transitional files. */
+export const webExtensionHostRestrictedImports: RestrictedImportOptions = {
+  paths: webBaseRestrictedImports.paths,
+  patterns: webBaseRestrictedImports.patterns!.filter(
+    (pattern) => !extensionPackageRestrictedImports.patterns!.includes(pattern),
+  ),
 }
 
 /** Disallow importing `next-themes` in `web/`. */

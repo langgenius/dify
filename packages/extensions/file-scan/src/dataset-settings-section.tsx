@@ -4,9 +4,13 @@ import type {
 } from '@dify/web-sdk/extensions'
 import type { FileScanPolicyController } from './use-file-scan-policy'
 import { toast } from '@dify/web-sdk/notifications'
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileScanSetting } from './file-scan-setting'
 import { useFileScanPolicyController } from './use-file-scan-policy'
+
+const LazyFileScanSetting = lazy(() =>
+  import('./file-scan-setting').then((m) => ({ default: m.FileScanSetting })),
+)
 
 type DatasetFileScanController = DatasetSettingsSectionController & {
   raw: FileScanPolicyController
@@ -51,7 +55,11 @@ function useDatasetFileScanController({
 
 function DatasetFileScanSection({ controller }: { controller: DatasetSettingsSectionController }) {
   const { raw } = controller as DatasetFileScanController
-  return <FileScanSetting controller={raw} />
+  return (
+    <Suspense fallback={null}>
+      <LazyFileScanSetting controller={raw} />
+    </Suspense>
+  )
 }
 
 export const fileScanDatasetSettingsSection: DatasetSettingsSectionExtension = {

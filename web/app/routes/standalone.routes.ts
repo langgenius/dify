@@ -1,6 +1,6 @@
 import type { RouteObject } from 'react-router'
 import type { RouteHandle } from './handle'
-import { getExtensionRoutes } from '@/extensions/registry'
+import { getExtensionRoutes } from '@/extensions/routes'
 import { ExploreAppsRedirect } from './standalone/explore-apps-redirect'
 import { accountLoader, translationsLoader } from './startup-loaders'
 import { routeTitle } from './title'

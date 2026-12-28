@@ -6,12 +6,16 @@ import { EXTENSION_PACKAGES } from '../../extensions/catalog.ts'
 
 const EXTENSIONS_VIRTUAL_ID = 'virtual:dify-extensions'
 const EXTENSIONS_RESOLVED_ID = `\0${EXTENSIONS_VIRTUAL_ID}`
+const ROUTES_VIRTUAL_ID = 'virtual:dify-extension-routes'
+const ROUTES_RESOLVED_ID = `\0${ROUTES_VIRTUAL_ID}`
 const POLICIES_VIRTUAL_ID = 'virtual:dify-extension-policies'
 const POLICIES_RESOLVED_ID = `\0${POLICIES_VIRTUAL_ID}`
 
 /**
  * Generates build-time virtual modules for the extensions enabled by `DIFY_EXTENSIONS`:
- * - `virtual:dify-extensions`: UI/route/slot extensions + unrolled static composite hooks
+ * - `virtual:dify-extensions`: UI/slot/section extensions + unrolled static composite hooks
+ * - `virtual:dify-extension-routes`: lazy route definitions only (loaded by `router.ts` without
+ *   pulling extension UI into the initial `index.html` entry chunk)
  * - `virtual:dify-extension-policies`: UI-free console query policies
  */
 export function extensionsPlugin(
@@ -22,9 +26,39 @@ export function extensionsPlugin(
     name: 'dify-extensions',
     resolveId(id) {
       if (id === EXTENSIONS_VIRTUAL_ID) return EXTENSIONS_RESOLVED_ID
+      if (id === ROUTES_VIRTUAL_ID) return ROUTES_RESOLVED_ID
       if (id === POLICIES_VIRTUAL_ID) return POLICIES_RESOLVED_ID
     },
     load(id) {
+      if (id === ROUTES_RESOLVED_ID) {
+        const routeIds = enabledExtensionIds.filter((extId) => EXTENSION_PACKAGES[extId].routesFile)
+        if (routeIds.length === 0) {
+          return 'export const extensionRoutesByMount = {}\n'
+        }
+        const imports = routeIds.map((extId, index) => {
+          const entry = normalizePath(path.join(repoRoot, EXTENSION_PACKAGES[extId].routesFile!))
+          return `import * as routes_${index} from '${entry}'`
+        })
+        const standaloneExpr = routeIds
+          .map((_, index) => `...(routes_${index}.standaloneRoutes ?? [])`)
+          .join(', ')
+        const consoleExpr = routeIds
+          .map((_, index) => `...(routes_${index}.consoleRoutes ?? [])`)
+          .join(', ')
+        const consoleDatasetsExpr = routeIds
+          .map((_, index) => `...(routes_${index}.consoleDatasetsRoutes ?? [])`)
+          .join(', ')
+        return [
+          ...imports,
+          'export const extensionRoutesByMount = {',
+          `  standalone: [${standaloneExpr}],`,
+          `  console: [${consoleExpr}],`,
+          `  'console.datasets': [${consoleDatasetsExpr}],`,
+          '}',
+          '',
+        ].join('\n')
+      }
+
       if (id === EXTENSIONS_RESOLVED_ID) {
         if (enabledExtensionIds.length === 0) {
           return [

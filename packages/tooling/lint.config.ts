@@ -28,6 +28,7 @@ import {
   restrictImports,
   restrictProperties,
   webBaseRestrictedImports,
+  webExtensionHostRestrictedImports,
   webServiceAndStorageOverrides,
 } from './lint/restrictions.ts'
 import { stylingContractRules, tailwindOverrides } from './lint/styling-contracts.ts'
@@ -210,29 +211,20 @@ export const lintConfig = {
       },
     },
     {
-      // Extension boundary: CE code must not import @dify-ext/* packages directly; use web/extensions/registry.ts.
-      files: ['web/**/*.{ts,cts,mts,tsx}'],
-      excludeFiles: [
-        'web/extensions/**',
-        'web/plugins/vite/**',
-        'web/features/new-rag/**',
-        'web/**/__tests__/**',
+      // Allow extension host modules, Vite plugins, tests, and transitional new-rag files to reference @dify-ext/*.
+      files: [
+        'web/extensions/**/*.{ts,cts,mts,tsx}',
+        'web/plugins/vite/**/*.{ts,cts,mts,tsx}',
+        'web/features/new-rag/**/*.{ts,cts,mts,tsx}',
+        'web/**/__tests__/**/*.{ts,cts,mts,tsx}',
         'web/**/*.spec.{ts,tsx}',
         'web/**/*.test.{ts,tsx}',
       ],
       rules: {
-        'no-restricted-imports': [
-          'error',
-          {
-            patterns: [
-              {
-                group: ['@dify-ext/*', '**/packages/extensions/*'],
-                message:
-                  'CE code must not import @dify-ext/* directly. Register and consume capabilities through web/extensions/registry.ts or <ExtensionSlot />.',
-              },
-            ],
-          },
-        ],
+        'no-restricted-imports': restrictImports(
+          webExtensionHostRestrictedImports,
+          nextThemesRestrictedImport,
+        ),
       },
     },
     {
@@ -244,8 +236,9 @@ export const lintConfig = {
         'packages/extensions/**/*.test.{ts,tsx}',
       ],
       rules: {
-        'no-restricted-imports': [
-          'error',
+        'no-restricted-imports': restrictImports(
+          webExtensionHostRestrictedImports,
+          nextThemesRestrictedImport,
           {
             patterns: [
               {
@@ -255,7 +248,7 @@ export const lintConfig = {
               },
             ],
           },
-        ],
+        ),
       },
     },
     {

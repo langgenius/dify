@@ -1,7 +1,22 @@
-import type { IntegrationSectionExtension } from '@dify/web-sdk/extensions'
+import type {
+  IntegrationSectionExtension,
+  IntegrationSectionLayoutRenderer,
+} from '@dify/web-sdk/extensions'
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFileScanEnabled } from './provider-types'
-import { FileScanProvidersPage } from './scanner-page'
+
+const LazyFileScanProvidersPage = lazy(() =>
+  import('./scanner-page').then((m) => ({ default: m.FileScanProvidersPage })),
+)
+
+function FileScanProvidersPageBoundary({ layout }: { layout: IntegrationSectionLayoutRenderer }) {
+  return (
+    <Suspense fallback={null}>
+      <LazyFileScanProvidersPage layout={layout} />
+    </Suspense>
+  )
+}
 
 function useFileScanNavEntry() {
   const { t } = useTranslation(['fileScan'])
@@ -28,5 +43,5 @@ export const fileScanIntegrationSection: IntegrationSectionExtension = {
   pathSegment: 'file-scan',
   useEnabled: useFileScanEnabled,
   useNavEntry: useFileScanNavEntry,
-  Component: FileScanProvidersPage,
+  Component: FileScanProvidersPageBoundary,
 }
