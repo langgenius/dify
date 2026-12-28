@@ -300,9 +300,7 @@ class EnterpriseOtelTrace:
         """Query node executions from the DB and emit child spans under the workflow run."""
         from collections.abc import Mapping as MappingABC
 
-        from sqlalchemy.orm import sessionmaker
-
-        from extensions.ext_database import db
+        from core.db.session_factory import get_session_maker
         from graphon.enums import WorkflowNodeExecutionMetadataKey
         from repositories.workflow.factory import WorkflowRepositoryFactory
 
@@ -310,9 +308,7 @@ class EnterpriseOtelTrace:
         tenant_id, app_id, user_id = self._context_ids(workflow_info, metadata)
 
         try:
-            repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
-                sessionmaker(bind=db.engine, expire_on_commit=False)
-            )
+            repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(get_session_maker())
             rows = repository.get_executions_by_workflow_run(
                 tenant_id=tenant_id or "",
                 app_id=app_id or "",
