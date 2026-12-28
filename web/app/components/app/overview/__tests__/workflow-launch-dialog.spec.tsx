@@ -45,7 +45,10 @@ describe('WorkflowLaunchDialog', () => {
         '_blank',
       )
     })
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ reason: 'imperative-action' }),
+    )
   })
 
   it('resets hidden values when the controlled dialog is reopened', async () => {
@@ -72,6 +75,7 @@ describe('WorkflowLaunchDialog', () => {
         onOpenChange={vi.fn()}
       />,
     )
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     rerender(
       <WorkflowLaunchDialog
         hiddenVariables={hiddenVariables}
@@ -85,7 +89,7 @@ describe('WorkflowLaunchDialog', () => {
   })
 
   it('renders nothing when there are no hidden variables', () => {
-    const { container } = render(
+    render(
       <WorkflowLaunchDialog
         hiddenVariables={[]}
         open
@@ -94,6 +98,6 @@ describe('WorkflowLaunchDialog', () => {
       />,
     )
 
-    expect(container).toBeEmptyDOMElement()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

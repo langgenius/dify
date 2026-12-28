@@ -1,7 +1,6 @@
 {
   "appCard.try": "Details",
   "appCustomize.nameRequired": "App-Name ist erforderlich",
-  "appCustomize.subTitle": "App-Symbol & Name",
   "appCustomize.title": "App aus {{name}} erstellen",
   "apps.allCategories": "Alle",
   "apps.description": "Sofort nutzbare Vorlagen aus der Community und vom Dify-Team.",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "Anheften",
   "sidebar.action.rename": "Umbenennen",
   "sidebar.action.unpin": "Lösen",
-  "sidebar.webApps": "Web-Apps",
   "tryApp.agentConfiguration": "Agent-Konfiguration",
   "tryApp.category": "Kategorie",
   "tryApp.createFromSampleApp": "Aus dieser Beispiel-App erstellen",
@@ -43,5 +41,5 @@
   "tryApp.retrying": "Erneuter Versuch…",
   "tryApp.tabHeader.detail": "Orchestrierungsdetails",
   "tryApp.tabHeader.try": "Ausprobieren",
-  "tryApp.tryInfo": "Dies ist eine Beispiel-App. Sie können bis zu 5 Nachrichten ausprobieren. Um sie weiter zu nutzen, klicken Sie auf \"Aus dieser Beispiel-App erstellen\" und richten Sie sie ein!"
+  "tryApp.tryInfo": "Dies ist eine Beispiel-App mit einer begrenzten Anzahl an Testnachrichten. Um sie weiter zu nutzen, klicken Sie auf \"Aus dieser Beispiel-App erstellen\" und richten Sie sie ein!"
 }
