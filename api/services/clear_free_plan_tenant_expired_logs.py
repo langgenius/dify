@@ -52,6 +52,17 @@ every use site to ``object``.
 """
 
 
+_MESSAGE_RELATED_TABLES: tuple[tuple[type[Any], str], ...] = (
+    (MessageFeedback, "message_feedbacks"),
+    (MessageFile, "message_files"),
+    (MessageAnnotation, "message_annotations"),
+    (MessageChain, "message_chains"),
+    (MessageAgentThought, "message_agent_thoughts"),
+    (AppAnnotationHitHistory, "app_annotation_hit_histories"),
+    (SavedMessage, "saved_messages"),
+)
+
+
 @dataclass(slots=True)
 class _RelatedTableBackup:
     model: type[Any]
@@ -91,19 +102,9 @@ class ClearFreePlanTenantExpiredLogs:
         if not batch_message_ids:
             return []
 
-        related_tables: list[tuple[type[Any], str]] = [
-            (MessageFeedback, "message_feedbacks"),
-            (MessageFile, "message_files"),
-            (MessageAnnotation, "message_annotations"),
-            (MessageChain, "message_chains"),
-            (MessageAgentThought, "message_agent_thoughts"),
-            (AppAnnotationHitHistory, "app_annotation_hit_histories"),
-            (SavedMessage, "saved_messages"),
-        ]
-
         serializer = serialize_record if serialize_record is not None else cls._serialize_related_record
         backups: list[_RelatedTableBackup] = []
-        for model, table_name in related_tables:
+        for model, table_name in _MESSAGE_RELATED_TABLES:
             records = session.scalars(
                 select(model).where(
                     model.message_id.in_(batch_message_ids),  # type: ignore
@@ -125,6 +126,20 @@ class ClearFreePlanTenantExpiredLogs:
                 _RelatedTableBackup(model=model, table_name=table_name, record_ids=record_ids, payload=payload)
             )
         return backups
+
+    @staticmethod
+    def _has_remaining_message_related_records(session: Session, batch_message_ids: list[str]) -> bool:
+        for model, _table_name in _MESSAGE_RELATED_TABLES:
+            record = session.scalars(
+                select(model)
+                .where(
+                    model.message_id.in_(batch_message_ids),  # type: ignore
+                )
+                .limit(1)
+            ).first()
+            if record is not None:
+                return True
+        return False
 
     @staticmethod
     def _save_message_related_backups(
@@ -195,7 +210,6 @@ class ClearFreePlanTenantExpiredLogs:
                         ),
                     ).encode("utf-8")
                     message_ids = [message.id for message in messages]
-                    related_backups = cls._collect_message_related_backups(session, message_ids)
 
                 storage_service.save(
                     f"free_plan_tenant_expired_logs/"
@@ -203,14 +217,24 @@ class ClearFreePlanTenantExpiredLogs:
                     f"-{time.time()}.json",
                     message_payload,
                 )
-                cls._save_message_related_backups(tenant_id, related_backups, storage_service)
 
-                with session_factory() as session, session.begin():
-                    session.autoflush = False
-                    session.execute(
-                        delete(Message).where(Message.id.in_(message_ids)).execution_options(synchronize_session=False)
-                    )
-                    cls._delete_message_related_backups(session, tenant_id, related_backups)
+                while True:
+                    with session_factory() as session:
+                        related_backups = cls._collect_message_related_backups(session, message_ids)
+                    cls._save_message_related_backups(tenant_id, related_backups, storage_service)
+
+                    with session_factory() as session, session.begin():
+                        session.autoflush = False
+                        cls._delete_message_related_backups(session, tenant_id, related_backups)
+                        if cls._has_remaining_message_related_records(session, message_ids):
+                            continue
+                        session.execute(
+                            delete(Message)
+                            .where(Message.id.in_(message_ids))
+                            .execution_options(synchronize_session=False)
+                        )
+
+                    break
 
                 click.echo(click.style(f"[{now()}] Processed {len(message_ids)} messages for tenant {tenant_id} "))
 

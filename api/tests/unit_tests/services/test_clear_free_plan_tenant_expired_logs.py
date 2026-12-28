@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import NoReturn, override
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, func, select
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql import Executable, Select
@@ -504,6 +504,61 @@ def test_process_tenant_processes_and_persists_all_batches(
         assert verification_session.get(Conversation, "conversation-other") is not None
         assert verification_session.get(WorkflowAppLog, "log-recent") is not None
         assert verification_session.get(WorkflowAppLog, "log-other") is not None
+
+
+def test_process_tenant_backs_up_related_records_created_during_upload(
+    sqlite_session: Session,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    flask_app = service_module.Flask("test-app")
+    old = REAL_DATETIME(2023, 4, 3, 10, 0, 0) - datetime.timedelta(days=30)
+    sqlite_session.add_all(
+        [
+            _create_app("app-1", "tenant-1"),
+            _create_conversation("conversation-1", "app-1", updated_at=old),
+            _create_message("message-1", "app-1", "conversation-1", created_at=old),
+        ]
+    )
+    sqlite_session.commit()
+
+    class _ConcurrentFeedbackStorage(Storage):
+        def __init__(self) -> None:
+            self.saved: list[tuple[str, bytes]] = []
+            self.added = False
+
+        @override
+        def save(self, filename: str, data: bytes) -> None:
+            self.saved.append((filename, data))
+            if "/messages/" in filename and not self.added:
+                with Session(sqlite_engine) as concurrent_session, concurrent_session.begin():
+                    concurrent_session.add(
+                        MessageFeedback(
+                            app_id="app-1",
+                            conversation_id="conversation-1",
+                            message_id="message-1",
+                            rating=FeedbackRating.LIKE,
+                            from_source=FeedbackFromSource.USER,
+                        )
+                    )
+                self.added = True
+
+    storage = _ConcurrentFeedbackStorage()
+
+    ClearFreePlanTenantExpiredLogs.process_tenant(
+        flask_app,
+        "tenant-1",
+        days=7,
+        batch=10,
+        session_factory=sqlite_session_factory,
+        storage_service=storage,
+        now=lambda: REAL_DATETIME(2023, 4, 3, 10, 0, 0),
+    )
+
+    assert any("/message_feedbacks/" in filename for filename, _data in storage.saved)
+    with Session(sqlite_engine) as verification_session:
+        assert verification_session.get(Message, "message-1") is None
+        assert verification_session.scalar(select(func.count()).select_from(MessageFeedback)) == 0
 
 
 def test_serialize_record_falls_back_to_table_columns() -> None:
