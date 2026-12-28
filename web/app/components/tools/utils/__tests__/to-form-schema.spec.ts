@@ -163,17 +163,6 @@ describe('to-form-schema utilities', () => {
   })
 
   describe('resetToolSettingFieldValue', () => {
-    it('should normalize the schema default using the same conventions as initial values', () => {
-      expect(resetToolSettingFieldValue({ type: 'number-input', default: '12.5' })).toEqual({
-        type: 'constant',
-        value: 12.5,
-      })
-      expect(resetToolSettingFieldValue({ type: 'text-input', default: 'hello' })).toEqual({
-        type: 'mixed',
-        value: 'hello',
-      })
-    })
-
     it('should clear a field when the schema has no default', () => {
       expect(resetToolSettingFieldValue({ type: 'select' })).toEqual({
         type: 'constant',

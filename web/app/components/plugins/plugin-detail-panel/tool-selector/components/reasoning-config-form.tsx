@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useCallback, useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -25,7 +25,6 @@ import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-se
 import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/model-selector'
 import { ToolDatePicker } from '@/app/components/tools/parameters/tool-date-picker'
 import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date-range-picker'
-import { applyResetOnChange } from '@/app/components/tools/utils/reset-on-change'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import FormInputBoolean from '@/app/components/workflow/nodes/_base/components/form-input-boolean'
 import FormInputTypeSwitch from '@/app/components/workflow/nodes/_base/components/form-input-type-switch'
@@ -35,11 +34,9 @@ import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
 import { isReasoningConfigShowOnSatisfied } from '../utils/show-on'
 import {
-  coerceReasoningScalarDefault,
   createPickerProps,
   getFieldFlags,
   getFieldTitle,
-  getVarKindType,
   mergeReasoningValue,
   resetReasoningConfigEntry,
   resolveTargetVarType,
@@ -84,24 +81,6 @@ export function ReasoningConfigForm({
   const { t } = useTranslation(['plugin', 'tools', 'workflowAgent'])
   const language = useLanguage()
 
-  const handleChange = useCallback(
-    (nextValue: ReasoningConfigValue) => {
-      onChange(
-        applyResetOnChange({
-          schemas,
-          previousValue: value,
-          nextValue,
-          getResetValue: (schema, previousEntry) =>
-            resetReasoningConfigEntry(
-              schema,
-              previousEntry as ReasoningConfigValue[string] | undefined,
-            ),
-        }),
-      )
-    },
-    [onChange, schemas, value],
-  )
-
   const visibleSchemas = schemas.filter((s) => isReasoningConfigShowOnSatisfied(s.show_on, value))
 
   const schemasVarsKey = schemas.map((s) => s.variable).join('\0')
@@ -119,53 +98,43 @@ export function ReasoningConfigForm({
       const nowVisible = currentVisible.has(variable)
       if (wasVisible && !nowVisible) {
         patch ??= { ...value }
-        const prevEntry = value[variable]
-        patch[variable] = {
-          auto: prevEntry?.auto ?? 0,
-          value:
-            prevEntry?.auto === 1
-              ? null
-              : {
-                  type: getVarKindType(s.type),
-                  value: coerceReasoningScalarDefault(s),
-                },
-        }
+        patch[variable] = resetReasoningConfigEntry(s, value[variable])
       }
     }
-    if (patch) handleChange(patch)
-  }, [visibleSchemas, schemas, schemasVarsKey, value, handleChange])
+    if (patch) onChange(patch)
+  }, [visibleSchemas, schemas, schemasVarsKey, value, onChange])
 
   const handleAutomatic = (key: string, val: boolean, type: string) => {
-    handleChange(updateInputAutoState(value, key, val, type))
+    onChange(updateInputAutoState(value, key, val, type))
   }
 
   const handleTypeChange = (variable: string, defaultValue: unknown) => {
     return (newType: VarKindType) => {
-      handleChange(updateVariableTypeValue(value, variable, newType, defaultValue))
+      onChange(updateVariableTypeValue(value, variable, newType, defaultValue))
     }
   }
 
   const handleValueChange = (variable: string, varType: string) => {
     return (newValue: unknown) => {
-      handleChange(updateReasoningValue(value, variable, varType, newValue))
+      onChange(updateReasoningValue(value, variable, varType, newValue))
     }
   }
 
   const handleAppChange = (variable: string) => {
     return (app: { app_id: string; inputs: Record<string, unknown>; files?: unknown[] }) => {
-      handleChange(updateReasoningValue(value, variable, FormTypeEnum.appSelector, app))
+      onChange(updateReasoningValue(value, variable, FormTypeEnum.appSelector, app))
     }
   }
 
   const handleModelChange = (variable: string) => {
     return (model: Record<string, unknown>) => {
-      handleChange(mergeReasoningValue(value, variable, model))
+      onChange(mergeReasoningValue(value, variable, model))
     }
   }
 
   const handleVariableSelectorChange = (variable: string) => {
     return (newValue: ValueSelector | string) => {
-      handleChange(updateVariableSelectorValue(value, variable, newValue))
+      onChange(updateVariableSelectorValue(value, variable, newValue))
     }
   }
 

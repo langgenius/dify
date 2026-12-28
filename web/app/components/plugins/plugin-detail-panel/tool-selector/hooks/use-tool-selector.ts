@@ -7,16 +7,19 @@ import { useMemo, useState } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import { applyToolConfigChange } from '@/app/components/tools/utils/reset-on-change'
 import {
   generateFormValue,
   getPlainValue,
   getStructureValue,
+  resetToolSettingFieldValue,
   toolParametersToFormSchemas,
 } from '@/app/components/tools/utils/to-form-schema'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { consoleQuery } from '@/service/console'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { matchesProviderReference } from '@/utils/provider-reference'
+import { resetReasoningConfigEntry } from '../components/reasoning-config-form.helpers'
 import { usePluginInstalledCheck } from './use-plugin-installed-check'
 
 export type TabType = 'settings' | 'params'
@@ -192,22 +195,32 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
     })
   }
 
-  const handleSettingsFormChange = (v: ResourceVarInputs) => {
+  const settingsValue = getPlainValue((value?.settings || {}) as Record<string, { value: unknown }>)
+  const handleFormChange = (change: {
+    settings?: ResourceVarInputs
+    parameters?: ReasoningConfigValue
+  }) => {
     if (!value) return
-    const newValue = getStructureValue(v)
+    const parameters = (value.parameters ?? {}) as ReasoningConfigValue
+    const next = applyToolConfigChange<unknown>(
+      [...settingsFormSchemas, ...paramsFormSchemas],
+      { settings: settingsValue, parameters },
+      change,
+      (schema) =>
+        schema.form === 'llm'
+          ? resetReasoningConfigEntry(schema, parameters[schema.variable])
+          : resetToolSettingFieldValue(schema),
+    )
     onSelect({
       ...value,
-      settings: newValue,
+      ...(next.settings !== settingsValue && { settings: getStructureValue(next.settings) }),
+      ...(next.parameters !== parameters && { parameters: next.parameters }),
     })
   }
 
-  const handleParamsFormChange = (v: ReasoningConfigValue) => {
-    if (!value) return
-    onSelect({
-      ...value,
-      parameters: v,
-    })
-  }
+  const handleSettingsFormChange = (settings: ResourceVarInputs) => handleFormChange({ settings })
+  const handleParamsFormChange = (parameters: ReasoningConfigValue) =>
+    handleFormChange({ parameters })
 
   const handleEnabledChange = (state: boolean) => {
     if (!value) return
@@ -232,10 +245,6 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
       console.error('Failed to invalidate installed plugin list cache', error)
     }
   }
-
-  const settingsValue: ResourceVarInputs = getPlainValue(
-    (value?.settings || {}) as Record<string, { value: unknown }>,
-  ) as ResourceVarInputs
 
   return {
     isShow,

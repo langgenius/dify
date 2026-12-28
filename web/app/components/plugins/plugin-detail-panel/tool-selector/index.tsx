@@ -213,6 +213,7 @@ function ToolSelector({
 
           <ToolSettingsPanel
             value={value}
+            currentTool={currentTool}
             currentProvider={currentProvider}
             nodeId={nodeId}
             currType={currType}

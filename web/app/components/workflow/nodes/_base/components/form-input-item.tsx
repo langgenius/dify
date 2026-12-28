@@ -1,6 +1,5 @@
 import type { ResourceVarInputs } from '../types'
 import type { FormInputSchema } from './form-input-item.helpers'
-import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Event, Tool } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import type { ToolWithProvider, ValueSelector, Var } from '@/app/components/workflow/types'
@@ -16,8 +15,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
@@ -28,7 +27,7 @@ import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
 import { VarType } from '@/app/components/workflow/types'
-import { pluginDynamicOptionsMutationOptions } from '@/service/plugin-list-queries'
+import { toolDynamicOptionsQueryOptions } from '@/service/plugin-list-queries'
 import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
 import { VarKindType } from '../types'
 import FormInputBoolean from './form-input-boolean'
@@ -36,7 +35,6 @@ import {
   filterVisibleOptions,
   getCheckboxListOptions,
   getCheckboxListValue,
-  getDynamicOptionsResetKey,
   getFilterVar,
   getFormInputState,
   getSelectedLabels,
@@ -55,6 +53,7 @@ type Props = {
   nodeId: string
   schema: FormInputSchema
   value: ResourceVarInputs
+  siblingValues?: Record<string, unknown>
   onChange: (value: ResourceVarInputs) => void
   currentTool?: Tool | Event
   currentProvider?: ToolWithProvider | TriggerWithProvider
@@ -81,6 +80,7 @@ const FormInputItem = ({
   nodeId,
   schema,
   value,
+  siblingValues,
   onChange,
   currentTool,
   currentProvider,
@@ -92,12 +92,6 @@ const FormInputItem = ({
   disableVariableInsertion = false,
 }: Props) => {
   const language = useLanguage()
-  const [toolOptionsResult, setToolOptionsResult] = useState<{
-    resetKey: string
-    options: FormOption[]
-  } | null>(null)
-  const [isLoadingToolsOptions, setIsLoadingToolsOptions] = useState(false)
-
   const formState = getFormInputState(schema, value[schema.variable])
 
   const {
@@ -123,11 +117,6 @@ const FormInputItem = ({
     variable,
   } = formState
   const varInput = value[variable]
-  const dynamicOptionsResetKey = useMemo(
-    () => getDynamicOptionsResetKey(value, schema.reset_on_change),
-    [schema.reset_on_change, value],
-  )
-
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
     filterVar: (varPayload: Var) => {
@@ -137,103 +126,35 @@ const FormInputItem = ({
     },
   })
 
-  // Fetch dynamic options hook for tools
-  const { mutateAsync: fetchDynamicOptions } = useMutation(pluginDynamicOptionsMutationOptions())
-
-  // Fetch dynamic options hook for triggers
-  const { data: triggerDynamicOptions, isLoading: isTriggerOptionsLoading } = useQuery({
-    ...triggerPluginDynamicOptionsQueryOptions(
-      {
-        plugin_id: currentProvider?.plugin_id || '',
-        provider: currentProvider?.name || '',
-        action: currentTool?.name || '',
-        parameter: variable || '',
-        extra: extraParams,
-        credential_id: currentProvider?.credential_id || '',
-      },
-      !staticSchema &&
-        isDynamicSelect &&
-        providerType === PluginCategoryEnum.trigger &&
-        !!currentTool &&
-        !!currentProvider,
+  const canFetchOptions = !staticSchema && isDynamicSelect && !!currentTool && !!currentProvider
+  const request = {
+    plugin_id: currentProvider?.plugin_id || '',
+    provider: currentProvider?.name || '',
+    action: currentTool?.name || '',
+    parameter: variable || '',
+  }
+  const isTrigger = providerType === PluginCategoryEnum.trigger
+  const canFetchToolOptions = canFetchOptions && providerType === PluginCategoryEnum.tool
+  const toolQuery = useQuery(
+    toolDynamicOptionsQueryOptions(
+      canFetchToolOptions ? { ...request, provider_type: 'tool', ...extraParams } : undefined,
+      canFetchToolOptions && schema.reset_on_change?.length
+        ? Object.fromEntries(
+            schema.reset_on_change.map((key) => [key, value[key] ?? siblingValues?.[key]]),
+          )
+        : undefined,
     ),
-    // This select has no error slot, so the query cache reports a failure, as it does for the
-    // tool options mutation above.
+  )
+  const triggerQuery = useQuery({
+    ...triggerPluginDynamicOptionsQueryOptions(
+      { ...request, extra: extraParams, credential_id: currentProvider?.credential_id || '' },
+      canFetchOptions && isTrigger,
+    ),
+    // This select has no error slot, so the query cache reports a failure.
     meta: undefined,
   })
-
-  // Computed values for dynamic options (unified for triggers and tools)
-  const triggerOptions = triggerDynamicOptions?.options
-  const toolsOptions =
-    toolOptionsResult?.resetKey === dynamicOptionsResetKey ? toolOptionsResult.options : null
-  const dynamicOptions =
-    providerType === PluginCategoryEnum.trigger ? (triggerOptions ?? toolsOptions) : toolsOptions
-  const isLoadingOptions =
-    providerType === PluginCategoryEnum.trigger
-      ? isTriggerOptionsLoading || isLoadingToolsOptions
-      : isLoadingToolsOptions
-
-  const pluginId = currentProvider?.plugin_id || ''
-  const providerName = currentProvider?.name || ''
-  const toolName = currentTool?.name || ''
-  const hasCurrentTool = Boolean(currentTool)
-  const hasCurrentProvider = Boolean(currentProvider)
-
-  // Fetch dynamic options for tools only (triggers use hook directly)
-  useEffect(() => {
-    let ignoreResult = false
-
-    const fetchPanelDynamicOptions = async () => {
-      if (
-        !staticSchema &&
-        isDynamicSelect &&
-        hasCurrentTool &&
-        hasCurrentProvider &&
-        providerType === PluginCategoryEnum.tool
-      ) {
-        setToolOptionsResult(null)
-        setIsLoadingToolsOptions(true)
-        try {
-          const data = await fetchDynamicOptions({
-            plugin_id: pluginId,
-            provider: providerName,
-            action: toolName,
-            parameter: variable || '',
-            provider_type: providerType,
-            extra: extraParams,
-          })
-          if (!ignoreResult)
-            setToolOptionsResult({ resetKey: dynamicOptionsResetKey, options: data.options })
-        } catch (error) {
-          if (!ignoreResult) {
-            console.error('Failed to fetch dynamic options:', error)
-            setToolOptionsResult({ resetKey: dynamicOptionsResetKey, options: [] })
-          }
-        } finally {
-          if (!ignoreResult) setIsLoadingToolsOptions(false)
-        }
-      }
-    }
-
-    void fetchPanelDynamicOptions()
-
-    return () => {
-      ignoreResult = true
-    }
-  }, [
-    staticSchema,
-    isDynamicSelect,
-    hasCurrentTool,
-    hasCurrentProvider,
-    pluginId,
-    providerName,
-    toolName,
-    variable,
-    extraParams,
-    providerType,
-    dynamicOptionsResetKey,
-    fetchDynamicOptions,
-  ])
+  const dynamicOptions = isTrigger ? triggerQuery.data?.options : toolQuery.data
+  const isLoadingOptions = isTrigger ? triggerQuery.isLoading : toolQuery.isFetching
 
   const handleTypeChange = (newType: string) => {
     if (newType === VarKindType.variable) {

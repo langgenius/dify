@@ -2,6 +2,7 @@ import type { ToolValue } from '@/app/components/workflow/block-selector/types'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CollectionType } from '@/app/components/tools/types'
+import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
@@ -102,6 +103,69 @@ describe('useToolSelector', () => {
     expect(result.current.paramsFormSchemas[0]).toEqual(
       expect.objectContaining({ variable: 'param1', type: 'text-input', required: true }),
     )
+  })
+
+  it('resets across selector tabs in one update and preserves multiline text and automatic mode', () => {
+    const lines = 'first line\nsecond line'
+    const provider = mockTools[0]!
+    const tool = provider.tools![0]!
+    const [text, number] = mockToolParams
+    seedToolProviders(queryClient, {
+      builtInTools: [
+        createToolProviderFixture({
+          ...provider,
+          tools: [
+            {
+              ...tool,
+              parameters: [
+                { ...number!, name: 'source', default: '1', reset_on_change: ['dependent'] },
+                {
+                  ...number!,
+                  name: 'dependent',
+                  form: 'llm',
+                  default: '7',
+                  reset_on_change: ['source'],
+                },
+                { ...text!, name: 'prompt', default: lines, reset_on_change: ['dependent'] },
+                { ...text!, name: 'automatic', default: 'ignored', reset_on_change: ['source'] },
+              ],
+            },
+          ],
+        }),
+      ],
+      customTools: [],
+      workflowTools: [],
+      mcpTools: [],
+    })
+    const constant = (value: number) => ({ type: VarKindType.constant, value })
+    const manual = (value: number) => ({ auto: 0 as const, value: constant(value) })
+    const automatic = { auto: 1 as const, value: null }
+    const prompt = (value: string) => ({
+      auto: 0 as const,
+      value: { type: VarKindType.mixed, value },
+    })
+    const value = {
+      ...toolValue,
+      settings: { source: { value: constant(2) } },
+      parameters: { dependent: manual(9), prompt: prompt('edited'), automatic },
+    }
+    const { result } = renderHook(() => useToolSelector({ value, onSelect: mockOnSelect }), {
+      wrapper: queryClientWrapper,
+    })
+
+    act(() => result.current.handleSettingsFormChange({ source: constant(3) }))
+    expect(mockOnSelect).toHaveBeenCalledExactlyOnceWith({
+      ...value,
+      settings: { source: { value: constant(3) } },
+      parameters: { dependent: manual(7), prompt: prompt(lines), automatic },
+    })
+
+    act(() => result.current.handleParamsFormChange({ ...value.parameters, dependent: manual(8) }))
+    expect(mockOnSelect).toHaveBeenLastCalledWith({
+      ...value,
+      settings: { source: { value: constant(1) } },
+      parameters: { dependent: manual(8), prompt: prompt(lines), automatic },
+    })
   })
 
   it.each([

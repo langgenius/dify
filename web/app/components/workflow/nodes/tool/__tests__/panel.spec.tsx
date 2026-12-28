@@ -27,17 +27,32 @@ const createNodeData = (overrides: Partial<ToolNodeType> = {}): ToolNodeType => 
   ...overrides,
 })
 
+const countParameter = {
+  name: 'count',
+  form: 'llm',
+  type: 'number',
+  label: { en_US: 'count' },
+  required: false,
+} as const
+const limitParameter = {
+  name: 'limit',
+  form: 'form',
+  type: 'number',
+  label: { en_US: 'limit' },
+  required: false,
+} as const
+const sizeParameter = { ...limitParameter, name: 'size', label: { en_US: 'size' }, default: '4' }
+
 const createTool = (output_schema: ToolApiEntity['output_schema'] = {}): ToolApiEntity => ({
   name: 'google_search',
   author: 'Dify',
   label: { en_US: 'Google Search' },
   description: { en_US: 'Search' },
-  parameters: [
-    { name: 'count', form: 'llm', type: 'number', label: { en_US: 'count' }, required: false },
-    { name: 'limit', form: 'form', type: 'number', label: { en_US: 'limit' }, required: false },
-  ],
+  parameters: [countParameter, limitParameter],
   output_schema,
 })
+const constant = (value: number) => ({ type: VarKindType.constant, value })
+
 const renderPanel = ({
   tool = createTool(),
   authorized = true,
@@ -99,6 +114,61 @@ describe('ToolPanel', () => {
     )
     expect(screen.queryByRole('textbox', { name: 'limit' })).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'count' })).toHaveValue('3')
+  })
+
+  it('resets dependents in both directions across settings and inputs without overwriting the edit', async () => {
+    const user = userEvent.setup()
+    const tool = createTool()
+    tool.parameters = [
+      { ...countParameter, default: '7', reset_on_change: ['limit'] },
+      { ...limitParameter, default: '5', reset_on_change: ['count'] },
+      {
+        ...sizeParameter,
+        reset_on_change: ['limit'],
+      },
+    ]
+    const { data } = renderPanel({
+      tool,
+      nodeData: { tool_configurations: { limit: constant(10), size: constant(8) } },
+    })
+    const limit = screen.getByRole<HTMLInputElement>('textbox', { name: 'limit' })
+    await user.click(limit)
+    limit.select()
+    await user.paste('3')
+    expect(data().tool_configurations).toEqual({ limit: constant(3), size: constant(4) })
+    expect(data().tool_parameters).toEqual({ count: constant(7) })
+
+    const count = screen.getByRole<HTMLInputElement>('textbox', { name: 'count' })
+    await user.click(count)
+    count.select()
+    await user.paste('9')
+    expect(data().tool_parameters).toEqual({ count: constant(9) })
+    expect(data().tool_configurations).toEqual({ limit: constant(5), size: constant(4) })
+  })
+
+  it('propagates a visibility reset to a dependent input', async () => {
+    const user = userEvent.setup()
+    const tool = createTool()
+    tool.parameters = [
+      { ...countParameter, default: '7', reset_on_change: ['size'] },
+      limitParameter,
+      {
+        ...sizeParameter,
+        show_on: [{ variable: 'limit', value: '10' }],
+      },
+    ]
+    const { data } = renderPanel({
+      tool,
+      nodeData: { tool_configurations: { limit: constant(10), size: constant(8) } },
+    })
+    expect(screen.getByRole('textbox', { name: 'size' })).toBeInTheDocument()
+    const limit = screen.getByRole<HTMLInputElement>('textbox', { name: 'limit' })
+    await user.click(limit)
+    limit.select()
+    await user.paste('3')
+    expect(screen.queryByRole('textbox', { name: 'size' })).not.toBeInTheDocument()
+    expect(data().tool_configurations).toEqual({ limit: constant(3), size: constant(4) })
+    expect(data().tool_parameters).toEqual({ count: constant(7) })
   })
 
   it('hides editable forms when authorization is required and keeps output variables visible', async () => {

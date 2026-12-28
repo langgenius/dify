@@ -1,3 +1,4 @@
+import type { ToolFormSchema } from './to-form-schema'
 import equal from 'fast-deep-equal'
 
 type ResettableSchema = {
@@ -12,7 +13,7 @@ type ApplyResetOnChangeOptions<
   schemas: Schema[]
   previousValue: Value
   nextValue: Value
-  getResetValue: (schema: Schema, previousValue: unknown) => unknown
+  getResetValue: (schema: Schema) => unknown
 }
 
 const getChangedVariables = (
@@ -56,7 +57,7 @@ export const applyResetOnChange = <
         return
 
       resetVariables.add(schema.variable)
-      const resetValue = getResetValue(schema, result[schema.variable])
+      const resetValue = getResetValue(schema)
       if (equal(result[schema.variable], resetValue)) return
 
       if (result === nextValue) result = { ...nextValue }
@@ -67,4 +68,39 @@ export const applyResetOnChange = <
   }
 
   return result as Value
+}
+
+type ToolConfig<T> = {
+  settings: Record<string, T>
+  parameters: Record<string, T>
+}
+
+// Dependencies can cross sections in either direction. Resolve the whole graph once,
+// then update only the entries that reset, preserving the other section when untouched.
+export function applyToolConfigChange<T>(
+  schemas: ToolFormSchema[],
+  previous: ToolConfig<T>,
+  change: Partial<ToolConfig<T>>,
+  getResetValue: (schema: ToolFormSchema) => T,
+): ToolConfig<T> {
+  const next = { ...previous, ...change }
+  if (!schemas.some((schema) => schema.reset_on_change.length)) return next
+
+  const nextValue = { ...next.settings, ...next.parameters }
+  const result = applyResetOnChange({
+    schemas,
+    previousValue: { ...previous.settings, ...previous.parameters },
+    nextValue,
+    getResetValue,
+  })
+  if (result === nextValue) return next
+
+  const updated: Partial<ToolConfig<T>> = {}
+  for (const { variable, form } of schemas) {
+    if (result[variable] === nextValue[variable]) continue
+    const section = form === 'llm' ? 'parameters' : 'settings'
+    const entries = (updated[section] ??= { ...next[section] })
+    entries[variable] = result[variable]!
+  }
+  return { ...next, ...updated }
 }
