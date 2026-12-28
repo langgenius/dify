@@ -9,6 +9,7 @@ from controllers.common.errors import (
     InvalidArgumentError,
     NotFoundError,
     UnauthorizedError,
+    register_moderation_error_handlers,
     register_permission_error_handler,
 )
 from libs.external_api import ExternalApi
@@ -24,6 +25,7 @@ api = ExternalApi(
     register_default_root=False,
 )
 register_permission_error_handler(api)
+register_moderation_error_handlers(api)
 # ``invalid_param`` is what the surface's ValueError handler already emits on any operation;
 # ``not_found``, ``unauthorized`` and ``internal_server_error`` are the codes Werkzeug's own
 # exceptions already produce on every operation.
@@ -59,6 +61,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     )
     from .dataset.rag_pipeline import rag_pipeline_workflow
     from .end_user import end_user
+    from .knowledge_fs import resources as knowledge_fs_resources
     from .workspace import models
 
     return (
@@ -82,6 +85,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         segment,
         rag_pipeline_workflow,
         end_user,
+        knowledge_fs_resources,
         models,
     )
 
@@ -107,6 +111,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     segment,
     rag_pipeline_workflow,
     end_user,
+    knowledge_fs_resources,
     models,
 ) = _register_controllers()
 
@@ -124,6 +129,7 @@ __all__ = [
     "hit_testing",
     "human_input_form",
     "index",
+    "knowledge_fs_resources",
     "message",
     "metadata",
     "models",

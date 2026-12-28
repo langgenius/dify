@@ -7,10 +7,8 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { contactSalesUrl } from '@/app/components/billing/config'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutPricing,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutPricing } from '@/test/console/render'
 import CustomPage from '../index'
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
@@ -66,7 +64,9 @@ describe('CustomPage', () => {
 
       render(<CustomPage />)
 
-      expect(screen.getByText('custom.upgradeTip.title')).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { level: 4, name: 'custom.upgradeTip.title' }),
+      ).toBeInTheDocument()
       expect(screen.queryByText('custom.customize.contactUs')).not.toBeInTheDocument()
 
       await user.click(screen.getByRole('button', { name: 'billing.upgradeBtn.encourageShort' }))
@@ -85,7 +85,9 @@ describe('CustomPage', () => {
 
         render(<CustomPage />)
 
-        const contactLink = screen.getByRole('link', { name: 'custom.customize.contactUs' })
+        const contactLink = screen.getByRole('link', {
+          name: 'custom.customize.contactUs common.operation.opensInNewTab',
+        })
         expect(screen.queryByText('custom.upgradeTip.title')).not.toBeInTheDocument()
         expect(contactLink).toHaveAttribute('href', contactSalesUrl)
         expect(contactLink).toHaveAttribute('target', '_blank')

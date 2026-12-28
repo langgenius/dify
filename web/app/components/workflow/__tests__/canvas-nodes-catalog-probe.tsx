@@ -1,7 +1,7 @@
-import type { AvailableNodesMetaData } from '../hooks-store'
+import type { AvailableNodesMetaData } from '../hooks-store/store'
 import { use, useLayoutEffect } from 'react'
 import { useNodes } from 'reactflow'
-import { HooksStoreContext } from '../hooks-store'
+import { HooksStoreContext } from '../hooks-store/store'
 import { useWorkflowNodeCatalog } from '../node-catalog'
 
 export const CANVAS_NODES_STATUS_NAME = 'Canvas nodes'

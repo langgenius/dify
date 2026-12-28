@@ -1,15 +1,13 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
 import type { AccessPointStatus } from '@/app/components/base/access-point/status'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
 import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import { useDocLink } from '@/context/i18n'
-import Link from '@/next/link'
 import { useAccessPointStatusLabel } from './use-access-point-status-label'
 import { getAppApiReferencePath } from './utils'
 
@@ -61,7 +59,7 @@ export function ServiceApiCardView({
           {apiKeyAction}
           {available && apiReferenceUrl ? (
             <Link
-              href={apiReferenceUrl}
+              to={apiReferenceUrl}
               target="_blank"
               rel="noopener noreferrer"
               className={cn(buttonVariants({ variant: 'secondary' }), 'flex items-center gap-1')}

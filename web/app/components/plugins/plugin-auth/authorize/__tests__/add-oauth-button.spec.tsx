@@ -3,7 +3,9 @@ import type { FormSchema } from '@/app/components/base/form/types'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { FormTypeEnum } from '@/app/components/base/form/types'
+import { renderWithConsoleQuery } from '@/test/console/render'
+import { createDeferred } from '@/test/deferred'
 import { AuthCategory } from '../../types'
 import AddOAuthButton from '../add-oauth-button'
 
@@ -13,6 +15,7 @@ const mockGetPluginOAuthUrl = vi
 const mockOpenOAuthPopup = vi.fn()
 const mockWriteText = vi.fn()
 const mockSaveClient = vi.fn()
+const mockClientSchema = vi.fn()
 
 vi.mock('@/hooks/use-i18n', () => ({
   useRenderI18nObject: () => (obj: Record<string, string> | string) =>
@@ -25,17 +28,18 @@ vi.mock('@/hooks/use-oauth', () => ({
 
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
-  get: (url: string, options?: { params?: { visibility?: string } }) => {
-    if (url.endsWith('/oauth/client-schema'))
-      return Promise.resolve({
-        schema: [],
-        is_oauth_custom_client_enabled: false,
-        is_system_oauth_params_exists: true,
-        client_params: {},
-      })
-    return mockGetPluginOAuthUrl(url, options)
+  request: async (url: string, _init: RequestInit, options: { request: Request }) => {
+    const target = new URL(url)
+    const path = target.pathname.replace('/console/api', '')
+    if (path.endsWith('/oauth/client-schema')) return mockClientSchema()
+    if (options.request.method === 'POST')
+      return Response.json(await mockSaveClient(path, { body: await options.request.json() }))
+    return Response.json(
+      await mockGetPluginOAuthUrl(path, {
+        params: { visibility: target.searchParams.get('visibility') ?? undefined },
+      }),
+    )
   },
-  post: (...args: unknown[]) => mockSaveClient(...args),
 }))
 vi.mock('@/app/notifications', () => ({ toast: { success: vi.fn() } }))
 
@@ -58,6 +62,9 @@ describe('AddOAuthButton', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockSaveClient.mockResolvedValue({ result: 'success' })
+    mockClientSchema
+      .mockReset()
+      .mockImplementation(() => Response.json({ ...configuredOAuthData, redirect_uri: '' }))
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText: mockWriteText },
@@ -208,10 +215,7 @@ describe('AddOAuthButton', () => {
   })
 
   it('should skip visibility picker for categories without backend visibility support', async () => {
-    // Trigger / model OAuth endpoints don't yet accept a visibility value on
-    // the backend — the picker would let users select "Only me" while the
-    // credential silently defaults to all_team_members. Tool and datasource
-    // are both wired end-to-end so they DO get the picker.
+    // This shared hook has no endpoint for trigger/model OAuth.
     const triggerPayload = { category: AuthCategory.trigger, provider: 'test-trigger' }
     renderWithAccountProfile(
       <AddOAuthButton
@@ -223,9 +227,8 @@ describe('AddOAuthButton', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Use OAuth' }))
 
-    await waitFor(() => {
-      expect(mockGetPluginOAuthUrl).toHaveBeenCalledWith('', { params: { visibility: undefined } })
-    })
+    expect(mockGetPluginOAuthUrl).not.toHaveBeenCalled()
+    expect(mockOpenOAuthPopup).not.toHaveBeenCalled()
     // No pre-OAuth visibility modal should ever appear for unsupported categories.
     expect(screen.queryByText('plugin.auth.authorize')).not.toBeInTheDocument()
   })
@@ -306,7 +309,7 @@ describe('AddOAuthButton', () => {
       />,
     )
 
-    await user.click(screen.getByText('plugin.auth.setupOAuth'))
+    await user.click(screen.getByText('plugin.auth.common.configureClient'))
     await user.click(
       within(screen.getByRole('dialog', { name: 'plugin.auth.oauthClientSettings' })).getByRole(
         'button',
@@ -390,5 +393,106 @@ describe('AddOAuthButton', () => {
         },
       },
     )
+  })
+
+  it('does not call an unknown client unconfigured while it loads or after it failed', async () => {
+    const user = userEvent.setup()
+    const pending = createDeferred<Response>()
+    mockClientSchema.mockReturnValueOnce(pending.promise)
+    renderWithAccountProfile(<AddOAuthButton pluginPayload={basePayload} buttonText="Use OAuth" />)
+    await waitFor(() => expect(mockClientSchema).toHaveBeenCalledOnce())
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+
+    pending.reject(new Error('Client schema failed'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+    expect(
+      screen.queryByRole('button', { name: 'plugin.auth.common.configureClient' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    expect(await screen.findByRole('button', { name: 'Use OAuth' })).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('discards a cancelled client draft before the settings open again', async () => {
+    const user = userEvent.setup()
+    renderWithAccountProfile(
+      <AddOAuthButton
+        pluginPayload={basePayload}
+        oAuthData={{
+          schema: [
+            {
+              name: 'client_id',
+              label: 'Client ID',
+              type: FormTypeEnum.textInput,
+              required: true,
+            },
+          ],
+        }}
+      />,
+    )
+    const configure = screen.getByRole('button', { name: 'plugin.auth.common.configureClient' })
+    await user.click(configure)
+    await user.type(await screen.findByRole('textbox', { name: /Client ID/ }), 'cancelled-id')
+    await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(configure)
+    expect(await screen.findByRole('textbox', { name: /Client ID/ })).toHaveValue('')
+  })
+
+  const systemClientWithSavedSecret = {
+    schema: [
+      {
+        name: 'client_secret',
+        label: 'Client secret',
+        type: FormTypeEnum.secretInput,
+        required: true,
+      },
+    ],
+    is_oauth_custom_client_enabled: false,
+    is_system_oauth_params_exists: true,
+    client_params: { client_secret: 'ab****yz' },
+  }
+  const openSettings = async (user: ReturnType<typeof userEvent.setup>) => {
+    renderWithAccountProfile(
+      <AddOAuthButton pluginPayload={basePayload} oAuthData={systemClientWithSavedSecret} />,
+    )
+    await user.click(screen.getByRole('button', { name: 'plugin.auth.oauthClientSettings' }))
+    return screen.findByRole('dialog', { name: 'plugin.auth.oauthClientSettings' })
+  }
+
+  it('keeps the saved secret when saving the system client without showing the custom one', async () => {
+    const user = userEvent.setup()
+    const dialog = await openSettings(user)
+    expect(within(dialog).queryByLabelText(/Client secret/)).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'plugin.auth.saveOnly' }))
+    await waitFor(() =>
+      expect(mockSaveClient).toHaveBeenCalledExactlyOnceWith(
+        '/workspaces/current/tool-provider/builtin/test-provider/oauth/custom-client',
+        {
+          body: {
+            client_params: { client_secret: '[__HIDDEN__]' },
+            enable_oauth_custom_client: false,
+          },
+        },
+      ),
+    )
+  })
+
+  it('stays open on Escape and Close while a save is pending', async () => {
+    const user = userEvent.setup()
+    const pending = createDeferred<{ result: string }>()
+    mockSaveClient.mockReturnValueOnce(pending.promise)
+    const dialog = await openSettings(user)
+    await user.click(within(dialog).getByRole('button', { name: 'plugin.auth.saveOnly' }))
+    await waitFor(() => expect(mockSaveClient).toHaveBeenCalledOnce())
+    await user.keyboard('{Escape}')
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
+    expect(dialog).toBeInTheDocument()
+    expect(dialog).not.toHaveAttribute('data-closed')
+
+    pending.resolve({ result: 'success' })
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
   })
 })

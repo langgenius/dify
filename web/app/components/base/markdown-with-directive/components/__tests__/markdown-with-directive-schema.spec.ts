@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { validateDirectiveProps } from '../markdown-with-directive-schema'
 
 describe('markdown-with-directive-schema', () => {
@@ -12,6 +14,12 @@ describe('markdown-with-directive-schema', () => {
   it('accepts a card item with an HTTPS icon', () => {
     expect(
       validateDirectiveProps('withiconcarditem', { icon: 'https://example.com/icon.png' }),
+    ).toBe(true)
+  })
+
+  it('accepts an icon URL with surrounding whitespace', () => {
+    expect(
+      validateDirectiveProps('withiconcarditem', { icon: '  https://example.com/icon.png  ' }),
     ).toBe(true)
   })
 

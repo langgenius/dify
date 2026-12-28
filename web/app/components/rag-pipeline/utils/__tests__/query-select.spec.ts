@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { ChunkingMode } from '@/models/datasets'
@@ -86,6 +88,10 @@ describe('pipeline query selectors', () => {
         rag_pipeline_variables: [],
       }),
     ).toEqual([graphNode])
+  })
+
+  it('returns no nodes when the pipeline has no published workflow', () => {
+    expect(selectPublishedPipelineNodes(null)).toEqual([])
   })
 
   it('should drop variables of unsupported types and unknown upload settings', () => {

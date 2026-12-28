@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplacePlugin, MarketplaceTemplate } from '@dify/contracts/marketplace'
 import {
   Autocomplete,
@@ -26,15 +24,14 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useState } from 'react'
 import { useTranslation } from '#i18n'
-import { MARKETPLACE_API_PREFIX } from '@/config'
+import { getMarketplaceTemplateIconUrl } from '@/features/marketplace/api'
+import { getPluginDetailPath, getTemplateDetailPath } from '@/features/marketplace/links'
 import { renderI18nObject } from '@/i18n/metadata'
 import { marketplaceQuery } from '@/service/marketplace'
 import { markMarketplaceSiteSearch } from '@/utils/marketplace-site-track'
-import {
-  getPluginDetailLinkInMarketplace,
-  getPluginIconInMarketplace,
-  getTemplateDetailLinkInMarketplace,
-} from '../utils'
+import { getPluginIconInMarketplace } from '../plugin-card-adapter'
+import PluginIdentityIcon from '../plugin-identity-icon'
+import { getDarkIconUrl } from '../plugin-identity-icon/asset-url'
 
 type MarketplaceSearchScope = 'all' | 'plugins' | 'templates'
 
@@ -74,14 +71,12 @@ const getPluginText = (
   locale: string,
 ) => {
   if (typeof value === 'string') return value
-  return renderI18nObject((value ?? {}) as Record<string, string>, locale)
+  return renderI18nObject(value ?? {}, locale)
 }
 
 const toTemplateSuggestion = (template: MarketplaceTemplate): MarketplaceSuggestion => ({
   description: template.overview,
-  iconUrl: template.icon_file_key
-    ? `${MARKETPLACE_API_PREFIX}/templates/${template.id}/icon`
-    : undefined,
+  iconUrl: template.icon_file_key ? getMarketplaceTemplateIconUrl(template.id) : undefined,
   id: `template:${template.id}`,
   kind: 'template',
   label: template.template_name,
@@ -128,19 +123,29 @@ function MarketplaceSuggestionList({
               <AutocompleteItem
                 key={item.id}
                 value={item}
-                className="items-start gap-1 py-1 pr-1 pl-3"
+                className="items-start gap-1 py-1 ps-3 pe-1"
                 onClick={() => onSelect(item.selection)}
               >
                 <span className="flex shrink-0 items-start py-1">
-                  {item.iconUrl ? (
+                  {item.selection.kind === 'plugin' ? (
+                    <PluginIdentityIcon
+                      size={28}
+                      src={item.iconUrl}
+                      darkSrc={
+                        item.iconUrl
+                          ? getDarkIconUrl(item.iconUrl, item.selection.plugin.icon_dark)
+                          : undefined
+                      }
+                      category={
+                        item.selection.plugin.type === 'bundle'
+                          ? 'bundle'
+                          : item.selection.plugin.category
+                      }
+                    />
+                  ) : item.iconUrl ? (
                     <img
                       alt=""
-                      className={cn(
-                        'shrink-0 object-contain',
-                        item.kind === 'template'
-                          ? 'size-8 rounded-lg border-[0.5px] border-divider-regular'
-                          : 'size-7 rounded-lg',
-                      )}
+                      className="size-8 shrink-0 rounded-lg border-[0.5px] border-divider-regular object-contain"
                       src={item.iconUrl}
                       onError={({ currentTarget }) => {
                         currentTarget.style.display = 'none'
@@ -149,12 +154,7 @@ function MarketplaceSuggestionList({
                   ) : (
                     <span
                       aria-hidden
-                      className={cn(
-                        'flex shrink-0 items-center justify-center text-text-tertiary',
-                        item.kind === 'template'
-                          ? 'i-ri-layout-grid-line size-8 rounded-lg border-[0.5px] border-divider-regular text-base'
-                          : 'i-ri-puzzle-2-line size-7 rounded-lg text-base',
-                      )}
+                      className="i-ri-layout-grid-line flex size-8 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-divider-regular text-base text-text-tertiary"
                     />
                   )}
                 </span>
@@ -204,8 +204,8 @@ export function MarketplaceSearchAutocomplete({
 
     window.location.assign(
       selection.kind === 'plugin'
-        ? getPluginDetailLinkInMarketplace(selection.plugin)
-        : getTemplateDetailLinkInMarketplace(selection.template),
+        ? getPluginDetailPath(selection.plugin)
+        : getTemplateDetailPath(selection.template),
     )
   }
   const debouncedSearch = useDebouncedValue(value.trim(), 300)
@@ -318,21 +318,15 @@ export function MarketplaceSearchAutocomplete({
       }}
       value={value}
     >
-      <AutocompleteInputGroup size="large">
+      <AutocompleteInputGroup size="lg">
         <span
           aria-hidden
           className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
         />
-        <AutocompleteInput
-          aria-label={placeholder}
-          placeholder={placeholder}
-          size="large"
-          type="text"
-        />
+        <AutocompleteInput aria-label={placeholder} placeholder={placeholder} type="text" />
         {!!value && (
           <AutocompleteClear
             aria-label={tPlugin(($) => $.clearSearch, { ns: 'plugin', label: placeholder })}
-            size="large"
           />
         )}
       </AutocompleteInputGroup>

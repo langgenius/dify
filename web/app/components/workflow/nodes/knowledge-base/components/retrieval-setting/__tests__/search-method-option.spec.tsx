@@ -4,14 +4,16 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { RerankingModeEnum as HybridSearchModeEnum, WeightedScoreEnum } from '@/models/datasets'
 import {
   createCatalogModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
-import { HybridSearchModeEnum, RetrievalSearchMethodEnum, WeightedScoreEnum } from '../../../types'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 import { SearchMethodOption } from '../search-method-option'
 
 const render = createNuqsTestRenderer((ui) => {
@@ -135,7 +137,7 @@ describe('SearchMethodOption', () => {
 
     renderSearchMethodOption(fullTextProps)
 
-    expect(screen.getByText('Full-text title'))!.toBeInTheDocument()
+    expect(screen.getByText('Full-text title')).toBeInTheDocument()
 
     await user.click(screen.getByText('Full-text title'))
 
@@ -167,10 +169,10 @@ describe('SearchMethodOption', () => {
 
     renderSearchMethodOption(hybridProps)
 
-    expect(screen.getByText('Weighted mode'))!.toBeInTheDocument()
-    expect(screen.getByText('Rerank mode'))!.toBeInTheDocument()
-    expect(screen.getByTitle('dataset.weightedScore.semantic'))!.toBeVisible()
-    expect(screen.getByTitle('dataset.weightedScore.keyword'))!.toBeVisible()
+    expect(screen.getByText('Weighted mode')).toBeInTheDocument()
+    expect(screen.getByText('Rerank mode')).toBeInTheDocument()
+    expect(screen.getByTitle('dataset.weightedScore.semantic')).toBeVisible()
+    expect(screen.getByTitle('dataset.weightedScore.keyword')).toBeVisible()
     expect(
       screen.queryByText('modelProvider.modelProvider.rerankModel.key'),
     ).not.toBeInTheDocument()
@@ -220,7 +222,7 @@ describe('SearchMethodOption', () => {
     expect(screen.queryByText('dataset.weightedScore.semantic')).not.toBeInTheDocument()
     expect(
       screen.getByText('datasetSettings.form.retrievalSetting.multiModalTip'),
-    )!.toBeInTheDocument()
+    ).toBeInTheDocument()
   })
 
   it('should hide the score-threshold control for keyword search', async () => {

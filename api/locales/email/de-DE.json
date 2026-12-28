@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "Anmeldecode für {application_title}",
+    "logo_alt": "Dify-Logo",
+    "title": "Dein Anmeldecode für {application_title}",
+    "description": "Kopiere diesen Code und füge ihn ein. Er ist nur 5 Minuten lang gültig.",
+    "tips": "Wenn du keine Anmeldung angefordert hast, kannst du diese E-Mail einfach ignorieren."
+  },
+  "invite_member": {
+    "subject": "Einladung zum Arbeitsbereich in {application_title}",
+    "logo_alt": "Dify-Logo",
+    "greeting": "Hallo {to},",
+    "invitation": "{inviter_name} lädt dich ein, unserem Arbeitsbereich in {application_title} beizutreten. Die Plattform wurde speziell für die Entwicklung von LLM-Anwendungen konzipiert. In {application_title} kannst du KI-Anwendungen erkunden und gemeinsam mit anderen entwickeln und betreiben.",
+    "instructions": "Klicke auf die Schaltfläche unten, um dich bei {application_title} anzumelden und dem Arbeitsbereich beizutreten.",
+    "button": "Jetzt anmelden",
+    "fallback": "Wenn die Schaltfläche nicht funktioniert, kopiere diesen Link und füge ihn in deinen Browser ein:",
+    "signoff": "Viele Grüße",
+    "team": "Das {application_title}-Team"
+  },
+  "reset_password": {
+    "subject": "Passwort für {application_title} festlegen",
+    "logo_alt": "Dify-Logo",
+    "title": "Lege dein Passwort für {application_title} fest",
+    "description": "Kopiere diesen Code und füge ihn ein. Er ist nur 5 Minuten lang gültig.",
+    "tips": "Wenn du das nicht angefordert hast, kannst du diese E-Mail einfach ignorieren."
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "Passwort für {application_title} zurücksetzen",
+    "logo_alt": "Dify-Logo",
+    "title": "Diese E-Mail-Adresse ist nicht registriert",
+    "greeting": "Hallo,",
+    "description": "Du hast versucht, dein Passwort zurückzusetzen. Diese E-Mail-Adresse ist jedoch keinem Konto zugeordnet.",
+    "sign_up_prompt": "Registriere dich hier:",
+    "sign_up_button": "Registrieren",
+    "tips": "Wenn du diese Aktion nicht angefordert hast, kannst du diese E-Mail einfach ignorieren.",
+    "footer": "Diese E-Mail wurde automatisch versendet. Bitte antworte nicht darauf."
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "Passwort für {application_title} zurücksetzen",
+    "logo_alt": "Dify-Logo",
+    "title": "Diese E-Mail-Adresse ist nicht registriert",
+    "greeting": "Hallo,",
+    "description": "Du hast versucht, dein Passwort zurückzusetzen. Diese E-Mail-Adresse ist jedoch keinem Konto zugeordnet.",
+    "tips": "Wenn du diese Aktion nicht angefordert hast, kannst du diese E-Mail einfach ignorieren.",
+    "footer": "Diese E-Mail wurde automatisch versendet. Bitte antworte nicht darauf."
+  },
+  "email_register": {
+    "subject": "Konto bei {application_title} erstellen",
+    "logo_alt": "Dify-Logo",
+    "title": "Registrierungscode für {application_title}",
+    "description": "Dein Registrierungscode für {application_title}",
+    "branded_description": "Dein Registrierungscode",
+    "validity": "Kopiere diesen Code und füge ihn ein. Er ist nur 5 Minuten lang gültig.",
+    "tips": "Wenn du diesen Code nicht angefordert hast, kannst du diese E-Mail einfach ignorieren.",
+    "branded_tips": "Wenn du diesen Code nicht angefordert hast, kannst du diese E-Mail einfach ignorieren."
+  },
+  "email_register_when_account_exist": {
+    "subject": "Konto bei {application_title} erstellen",
+    "logo_alt": "Dify-Logo",
+    "title": "Für diese E-Mail-Adresse gibt es bereits ein Konto",
+    "greeting": "Hallo {account_name},",
+    "description": "Du hast versucht, ein Konto zu erstellen. Diese E-Mail-Adresse ist aber bereits registriert. Melde dich hier an:",
+    "button": "Anmelden",
+    "fallback": "Wenn die Schaltfläche nicht funktioniert, kopiere diesen Link und füge ihn in deinen Browser ein:",
+    "reset_prompt": "Wenn du dein Passwort vergessen hast, kannst du es hier zurücksetzen:",
+    "reset_button": "Passwort zurücksetzen",
+    "tips": "Wenn du diese Aktion nicht angefordert hast, kannst du diese E-Mail einfach ignorieren.",
+    "footer": "Diese E-Mail wurde automatisch versendet. Bitte antworte nicht darauf."
+  },
+  "change_email_old": {
+    "subject": "Bestätige deine aktuelle E-Mail-Adresse",
+    "logo_alt": "Dify-Logo",
+    "title": "Bestätige die Änderung deiner E-Mail-Adresse",
+    "details": "Wir haben eine Anfrage erhalten, die mit deinem Konto bei {application_title} verknüpfte E-Mail-Adresse zu ändern.\nVerwende zur Bestätigung den folgenden Bestätigungscode.",
+    "branded_details": "Wir haben eine Anfrage erhalten, die mit deinem Konto verknüpfte E-Mail-Adresse zu ändern.\nVerwende zur Bestätigung den folgenden Bestätigungscode.",
+    "validity": "Dieser Code ist nur 5 Minuten lang gültig:",
+    "tips": "Wenn du diese Änderung nicht angefordert hast, ignoriere diese E-Mail oder kontaktiere umgehend den Support."
+  },
+  "change_email_new": {
+    "subject": "Bestätige deine neue E-Mail-Adresse",
+    "logo_alt": "Dify-Logo",
+    "title": "Bestätige deine neue E-Mail-Adresse",
+    "details": "Du änderst gerade die E-Mail-Adresse für dein Konto bei {application_title}.\nVerwende zur Bestätigung den folgenden Bestätigungscode.",
+    "branded_details": "Du änderst gerade die E-Mail-Adresse für dein Konto.\nVerwende zur Bestätigung den folgenden Bestätigungscode.",
+    "validity": "Dieser Code ist nur 5 Minuten lang gültig:",
+    "tips": "Wenn du diese Änderung nicht angefordert hast, ignoriere diese E-Mail oder kontaktiere umgehend den Support."
+  },
+  "change_email_completed": {
+    "subject": "Deine E-Mail-Adresse für die Anmeldung wurde geändert",
+    "logo_alt": "Dify-Logo",
+    "title": "Deine E-Mail-Adresse für die Anmeldung wurde geändert",
+    "description": "Du kannst dich jetzt mit deiner neuen E-Mail-Adresse bei {application_title} anmelden:",
+    "support_prefix": "Wenn du diese Änderung nicht vorgenommen hast, schreibe an ",
+    "support_suffix": ".",
+    "branded_tips": "Wenn du diese Änderung nicht vorgenommen hast, ignoriere diese E-Mail oder kontaktiere umgehend den Support."
+  },
+  "owner_transfer_confirm": {
+    "subject": "Bestätige die Übertragung des Arbeitsbereichs",
+    "title": "Bestätige die Übertragung des Arbeitsbereichs",
+    "logo_alt": "Dify-Logo",
+    "request": "Wir haben eine Anfrage erhalten, die Inhaberschaft deines Arbeitsbereichs „{WorkspaceName}“ zu übertragen.",
+    "instructions": "Verwende zur Bestätigung den folgenden Bestätigungscode.",
+    "expiration": "Dieser Code ist nur 5 Minuten lang gültig:",
+    "warning": "Bitte beachte:",
+    "immediate": "Die Übertragung wird mit der Bestätigung sofort wirksam und kann nicht rückgängig gemacht werden.",
+    "permissions": "Nach der Übertragung hast du keine Eigentümerrechte mehr für diesen Arbeitsbereich. Die Person, an die du den Arbeitsbereich überträgst, übernimmt die Eigentümerrolle.",
+    "unexpected_request": "Wenn du diese Änderung nicht angefordert hast, ignoriere diese E-Mail oder kontaktiere umgehend den Support."
+  },
+  "owner_transfer_old_notify": {
+    "subject": "Die Inhaberschaft des Arbeitsbereichs wurde übertragen",
+    "logo_alt": "Dify-Logo",
+    "ownership": "Du hast die Inhaberschaft des Arbeitsbereichs „{WorkspaceName}“ erfolgreich an {NewOwnerEmail} übertragen.",
+    "permissions": "Du hast keine Eigentümerrechte mehr für diesen Arbeitsbereich.",
+    "support": "Wenn du die Übertragung nicht veranlasst hast oder Bedenken hast, wende dich umgehend an support@dify.ai.",
+    "branded_support": "Wenn du die Übertragung nicht veranlasst hast oder Bedenken hast, wende dich umgehend an den Support."
+  },
+  "owner_transfer_new_notify": {
+    "subject": "Du hast die Inhaberschaft von {WorkspaceName} übernommen",
+    "logo_alt": "Dify-Logo",
+    "ownership": "Dir wurde die Inhaberschaft des Arbeitsbereichs „{WorkspaceName}“ übertragen.",
+    "permissions": "Damit hast du jetzt sämtliche Verwaltungsrechte für diesen Arbeitsbereich.",
+    "support": "Bei Fragen wende dich bitte an support@dify.ai.",
+    "branded_support": "Bei Fragen wende dich bitte an den Support."
+  },
+  "account_deletion_success": {
+    "subject": "Dein Dify.AI-Konto wurde gelöscht",
+    "logo_alt": "Dify-Logo",
+    "confirmation": "Wir bestätigen, dass dein Dify.AI-Konto wie gewünscht gelöscht wurde. Du hast keinen Zugriff mehr darauf und kannst dich mit deinen bisherigen Zugangsdaten nicht mehr anmelden. Wenn du Dify.AI künftig wieder nutzen möchtest, musst du nach Ablauf von 30 Tagen ein neues Konto erstellen. Danke für deine Zeit bei Dify.AI. Wir bedauern, dass du gehst. Bei Fragen oder Bedenken zur Löschung hilft dir unser Support gerne weiter.",
+    "thanks": "Danke, dass du Teil der Dify.AI-Community warst.",
+    "signoff": "Viele Grüße",
+    "team": "Das Dify.AI-Team"
+  },
+  "account_deletion_verification": {
+    "subject": "Löschung deines Dify.AI-Kontos bestätigen",
+    "logo_alt": "Dify-Logo",
+    "instructions": "Wir haben eine Anfrage zur Löschung deines Dify-Kontos erhalten. Verwende zum Schutz deines Kontos und zur Bestätigung den folgenden Bestätigungscode:",
+    "steps_title": "So schließt du die Kontolöschung ab:",
+    "step_return": "Kehre auf unserer Website zur Seite für die Kontolöschung zurück.",
+    "step_enter": "Gib den oben angezeigten Bestätigungscode ein.",
+    "step_confirm": "Klicke auf „Löschung bestätigen“.",
+    "warning": "Bitte beachte:",
+    "expiration": "Der Code ist 5 Minuten lang gültig.",
+    "workspaces": "Alle Arbeitsbereiche, deren Inhaberschaft bei dir liegt, werden zur endgültigen Löschung vorgemerkt.",
+    "user_data": "Alle deine Benutzerdaten werden zur endgültigen Löschung vorgemerkt."
+  },
+  "workflow_comment_mention": {
+    "subject": "Du wurdest in einem Workflow-Kommentar erwähnt",
+    "logo_alt": "Dify-Logo",
+    "greeting": "Hallo {mentioned_name},",
+    "mention": "{commenter_name} hat dich in {app_name} erwähnt.",
+    "reply": "[link]{application_title} öffnen[/link], um auf den Kommentar zu antworten."
+  },
+  "log_export_ready": {
+    "subject": "Ihr Protokollexport ist fertig",
+    "logo_alt": "Dify-Logo",
+    "ready": "Ihr CSV-Export steht zum Download bereit.",
+    "app_ready": "Ihr CSV-Export für „{app_name}“ steht zum Download bereit.",
+    "button": "CSV herunterladen",
+    "expiration": "Verfügbar bis {expires_at}."
+  },
+  "document_clean_notify": {
+    "subject": "Dify: Automatische Deaktivierung von Dokumenten in Wissensdatenbanken",
+    "logo_alt": "Dify-Logo",
+    "document_title": "Benachrichtigung zu deaktivierten Dokumenten",
+    "heading": "Einige Dokumente in deiner Wissensdatenbank wurden deaktiviert",
+    "greeting": "Hallo {userName},",
+    "reason": "Wir bitten um Entschuldigung für die Unannehmlichkeiten. Damit deine Wissensdatenbanken leistungsfähig bleiben, haben wir Dokumente deaktiviert, die in den letzten 30 Tagen weder aktualisiert noch geöffnet wurden:",
+    "knowledge_detail": "Wissensdatenbank {{dataset_name}} – Anzahl der Dokumente: {{document_count}}",
+    "reenable_hint": "Du kannst die Dokumente jederzeit wieder aktivieren.",
+    "button": "In Dify wieder aktivieren",
+    "signoff": "Viele Grüße",
+    "team": "Das Dify-Team"
+  },
+  "queue_monitor_alert": {
+    "subject": "Warnung: Zu viele ausstehende Aufgaben in der Dataset-Warteschlange",
+    "logo_alt": "Dify-Logo",
+    "title": "Warnung der Warteschlangenüberwachung",
+    "summary": "Das System hat einen ungewöhnlichen Zustand einer Warteschlange festgestellt, der deine Aufmerksamkeit erfordert:",
+    "alert_title": "Warnung zu Aufgaben in der Warteschlange",
+    "alert_detail": "Warteschlange „{queue_name}“ – Ausstehende Aufgaben: {queue_length} (Schwellenwert: {threshold})",
+    "steps_title": "Empfohlene Maßnahmen:",
+    "step_check": "Prüfe im System-Dashboard, ob die Warteschlange abgearbeitet wird.",
+    "step_verify": "Prüfe, ob es Engpässe bei der Verarbeitung gibt.",
+    "step_scale": "Erwäge bei Bedarf, weitere Worker bereitzustellen.",
+    "additional": "Weitere Informationen:",
+    "timestamp": "Zeitpunkt der Warnung: {alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "Bestätige das Absenden deines Freigabeformulars",
+    "instructions": "Verwende diesen Bestätigungscode, um dein Freigabeformular abzusenden:",
+    "expiration": "Dieser Code läuft in 10 Minuten ab."
+  }
+}

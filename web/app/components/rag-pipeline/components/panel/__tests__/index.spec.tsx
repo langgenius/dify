@@ -1,17 +1,17 @@
+import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Shape } from '@/app/components/workflow/store/workflow'
-import type { FetchWorkflowDraftPageResponse, FetchWorkflowDraftResponse } from '@/types/workflow'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createRagPipelineSliceSlice } from '@/app/components/rag-pipeline/store'
 import { createNode, createWorkflowRunningData } from '@/app/components/workflow/__tests__/fixtures'
 import DatasetsDetailProvider from '@/app/components/workflow/datasets-detail-store/provider'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
-import { AppToastHost } from '@/app/notifications/host'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { DatasourceType } from '@/models/pipeline'
@@ -22,29 +22,29 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { renderWorkflowEditor } from '@/test/workflow-editor'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { renderWorkflowEditor as renderWorkflowEditorWithoutRouter } from '@/test/workflow-editor'
 import RagPipelinePanel from '../index'
 
+const navigation = createTestNavigation({
+  url: '/datasets/dataset-1',
+  params: { datasetId: 'dataset-1' },
+})
+const renderWorkflowEditor = createRouterTestRenderer(renderWorkflowEditorWithoutRouter, navigation)
+
 const api = vi.hoisted(() => ({
-  history: vi.fn<(url: string, options?: unknown) => Promise<FetchWorkflowDraftPageResponse>>(),
+  history:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.rag.pipelines.byPipelineId.workflows.get
+    >(),
   update:
     vi.fn<
-      (
-        url: string,
-        options: { body: { marked_name: string; marked_comment: string } },
-      ) => Promise<ReturnType<typeof createWorkflowResponseFixture>>
+      typeof import('@/service/console').consoleClient.rag.pipelines.byPipelineId.workflows.byWorkflowId.patch
     >(),
-  remove: vi.fn<(url: string) => Promise<void>>(),
-}))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  get: api.history,
-  patch: api.update,
-  del: api.remove,
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ datasetId: 'dataset-1' }),
+  remove:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.rag.pipelines.byPipelineId.workflows.byWorkflowId.delete
+    >(),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -53,6 +53,9 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'rag.pipelines.byPipelineId.workflows.get': api.history,
+      'rag.pipelines.byPipelineId.workflows.byWorkflowId.patch': api.update,
+      'rag.pipelines.byPipelineId.workflows.byWorkflowId.delete': api.remove,
       'rag.pipelines.byPipelineId.workflows.draft.preProcessing.parameters.get': async () => ({
         variables: [],
       }),
@@ -63,9 +66,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-const version = (
-  overrides: Partial<FetchWorkflowDraftResponse> = {},
-): FetchWorkflowDraftResponse => ({
+const version = (overrides: Partial<WorkflowResponse> = {}): WorkflowResponse => ({
   ...createWorkflowResponseFixture(),
   id: 'release-1',
   version: '2026-06-01T00:00:00Z',
@@ -78,7 +79,7 @@ const version = (
   updated_by: { id: 'user-1', name: 'Alice', email: 'alice@example.com' },
   ...overrides,
 })
-let versions: FetchWorkflowDraftResponse[]
+let versions: WorkflowResponse[]
 const nodes = [
   createNode({
     id: 'local',
@@ -140,8 +141,7 @@ function setup(initialStoreState: Partial<Shape> = {}) {
     <NuqsTestingAdapter>
       <FeaturesProvider>
         <EventEmitterContextProvider>
-          {/* oxlint-disable-next-line eslint-react/no-context-provider -- This use-context-selector context requires its Provider. */}
-          <DatasetDetailContext.Provider
+          <DatasetDetailContext
             value={{
               dataset: createDatasetFixture({ id: 'dataset-1', pipeline_id: 'pipeline-1' }),
             }}
@@ -149,9 +149,9 @@ function setup(initialStoreState: Partial<Shape> = {}) {
             <DatasetsDetailProvider nodes={nodes}>
               <OpenPanels />
               <RagPipelinePanel />
-              <AppToastHost timeout={0} />
+              <AppToaster timeout={0} />
             </DatasetsDetailProvider>
-          </DatasetDetailContext.Provider>
+          </DatasetDetailContext>
         </EventEmitterContextProvider>
       </FeaturesProvider>
     </NuqsTestingAdapter>,
@@ -172,13 +172,20 @@ beforeEach(() => {
   originalUrl = window.location.href
   window.history.replaceState({}, '', '/datasets/dataset-1/pipeline')
   versions = [version()]
-  api.history.mockReset().mockImplementation(async (url) => {
-    if (url !== '/rag/pipelines/pipeline-1/workflows') throw new Error(`Unexpected GET: ${url}`)
-    return { items: versions, page: 1, limit: 10, total: versions.length, has_more: false }
+  api.history.mockReset().mockImplementation(async ({ params }) => {
+    if (params.pipeline_id !== 'pipeline-1')
+      throw new Error(`Unexpected pipeline: ${params.pipeline_id}`)
+    return { items: versions, page: 1, limit: 10, has_more: false }
   })
-  api.update.mockReset().mockImplementation(async (_url, { body }) => {
-    versions = [version(body)]
-    return createWorkflowResponseFixture({ ...body, id: 'release-1' })
+  api.update.mockReset().mockImplementation(async ({ body }) => {
+    versions = [
+      version({ marked_name: body.marked_name ?? '', marked_comment: body.marked_comment ?? '' }),
+    ]
+    return createWorkflowResponseFixture({
+      marked_name: body.marked_name ?? '',
+      marked_comment: body.marked_comment ?? '',
+      id: 'release-1',
+    })
   })
   api.remove.mockReset().mockImplementation(async () => {
     versions = []
@@ -192,9 +199,12 @@ afterEach(() => {
 it('loads, edits and deletes versions belonging to this pipeline', async () => {
   const { user } = setup({ showWorkflowVersionHistoryPanel: true })
   expect(await screen.findByText('First release')).toBeVisible()
-  expect(api.history).toHaveBeenCalledWith('/rag/pipelines/pipeline-1/workflows', {
-    params: { page: 1, limit: 10, user_id: '', named_only: false },
-  })
+  expect(api.history).toHaveBeenCalledWith(
+    expect.objectContaining({
+      params: { pipeline_id: 'pipeline-1' },
+      query: { page: 1, limit: 10, user_id: undefined, named_only: false },
+    }),
+  )
   await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
   await user.click(
     await screen.findByRole('menuitem', { name: 'workflowHistory.versionHistory.editVersionInfo' }),
@@ -209,20 +219,18 @@ it('loads, edits and deletes versions belonging to this pipeline', async () => {
   await user.type(title, 'Pipeline v2')
   await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
   expect(await screen.findByText('Pipeline v2')).toBeVisible()
-  expect(api.update).toHaveBeenCalledExactlyOnceWith(
-    '/rag/pipelines/pipeline-1/workflows/release-1',
-    {
-      body: { marked_name: 'Pipeline v2', marked_comment: '' },
-    },
-  )
+  expect(api.update).toHaveBeenCalledExactlyOnceWith({
+    params: { pipeline_id: 'pipeline-1', workflow_id: 'release-1' },
+    body: { marked_name: 'Pipeline v2', marked_comment: '' },
+  })
   await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
   await user.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
   const confirm = await screen.findByRole('alertdialog')
   await user.click(within(confirm).getByRole('button', { name: 'common.operation.delete' }))
   await waitFor(() =>
-    expect(api.remove).toHaveBeenCalledExactlyOnceWith(
-      '/rag/pipelines/pipeline-1/workflows/release-1',
-    ),
+    expect(api.remove).toHaveBeenCalledExactlyOnceWith({
+      params: { pipeline_id: 'pipeline-1', workflow_id: 'release-1' },
+    }),
   )
   await waitFor(() => expect(screen.queryByText('Pipeline v2')).not.toBeInTheDocument())
 })
@@ -236,7 +244,8 @@ it('closes input preview with its owner and reopens the editable input panel', a
   expect(
     await screen.findByText('datasetPipeline.inputFieldPanel.preview.stepOneTitle'),
   ).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+  const inputPanel = screen.getByRole('region', { name: 'datasetPipeline.inputFieldPanel.title' })
+  await user.click(within(inputPanel).getByRole('button', { name: 'common.operation.close' }))
   await waitFor(() =>
     expect(screen.queryByText('datasetPipeline.inputFieldPanel.title')).not.toBeInTheDocument(),
   )

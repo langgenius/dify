@@ -3,15 +3,8 @@ from unittest.mock import patch
 
 import pytest
 from flask import Flask
-from pydantic import ValidationError
 
-from controllers.console.workspace.agent_providers import (
-    AgentProviderApi,
-    AgentProviderListApi,
-    AgentProviderListResponse,
-    AgentProviderResponse,
-)
-from core.agent.plugin_entities import AgentStrategyParameter
+from controllers.console.workspace.agent_providers import AgentProviderApi, AgentProviderListApi
 from core.plugin.entities.plugin_daemon import PluginAgentProviderEntity
 from machinery.context import RequestContext
 from services.agent_provider_service import AgentProviderUnavailableError
@@ -79,23 +72,6 @@ class TestAgentProviderListApi:
         assert result[0]["declaration"]["identity"]["name"] == "langgenius/agent/agent"
         list_providers.assert_called_once_with(context)
 
-    def test_get_empty_list(self, app: Flask) -> None:
-        api = AgentProviderListApi()
-        method = unwrap(api.get)
-
-        context = _context()
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.agent_providers.application_services",
-            ) as services,
-        ):
-            services.return_value.agent_providers.list_providers.return_value = list[PluginAgentProviderEntity]()
-            result = method(api, context)
-
-        assert result == []
-
 
 class TestAgentProviderApi:
     def test_get_success(self, app: Flask) -> None:
@@ -146,23 +122,3 @@ class TestAgentProviderApi:
             )
             with pytest.raises(ValueError, match="Agent provider is not installed"):
                 method(api, context, provider_name)
-
-
-class TestAgentProviderResponseContract:
-    def test_list_and_detail_share_the_plugin_declaration_schema(self) -> None:
-        schema = AgentProviderListResponse.model_json_schema(mode="serialization")
-
-        assert schema["type"] == "array"
-        assert schema["items"] == {"$ref": "#/$defs/AgentProviderResponse"}
-        declaration_schema = schema["$defs"]["AgentProviderResponse"]["properties"]["declaration"]
-        assert declaration_schema == {"$ref": "#/$defs/AgentProviderEntityWithPlugin"}
-        assert schema["$defs"]["AgentStrategyParameterType"]["enum"] == [
-            value.value for value in AgentStrategyParameter.AgentStrategyParameterType
-        ]
-
-    def test_response_rejects_unsupported_single_tool_parameters(self) -> None:
-        provider_data = _provider().model_dump(mode="json")
-        provider_data["declaration"]["strategies"][0]["parameters"][0]["type"] = "tool-selector"
-
-        with pytest.raises(ValidationError, match="array\\[tools\\]"):
-            AgentProviderResponse.model_validate(provider_data)

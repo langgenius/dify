@@ -27,6 +27,7 @@ export type SimpleDataResponse = {
 }
 
 export type RagPipelineDatasetImportPayload = {
+  icon_info?: RagPipelineIconInfo | null
   yaml_content: string
 }
 
@@ -38,11 +39,6 @@ export type RagPipelineImportResponse = {
   imported_dsl_version: string
   pipeline_id?: string | null
   status: ImportStatus
-}
-
-export type DatasetNameDuplicateError = ErrorResponse & {
-  code: 'dataset_name_duplicate'
-  status: 409
 }
 
 export type DatasetDetailResponse = {
@@ -148,6 +144,11 @@ export type RagPipelineTransformResponse = {
   status: string
 }
 
+export type DatasetConcurrentUpdateError = ErrorResponse & {
+  code: 'dataset_concurrent_update'
+  status: 409
+}
+
 export type WorkflowRunPaginationResponse = {
   data: Array<WorkflowRunForListResponse>
   has_more: boolean
@@ -188,9 +189,7 @@ export type WorkflowPaginationResponse = {
   page: number
 }
 
-export type DefaultBlockConfigsResponse = Array<{
-  [key: string]: unknown
-}>
+export type DefaultBlockConfigsResponse = Array<DefaultBlockConfigItemResponse>
 
 export type DefaultBlockConfigResponse = {
   [key: string]: unknown
@@ -358,10 +357,22 @@ export type WorkflowDraftVariableResponse = {
   visible: boolean
 }
 
-export type WorkflowDraftVariablePatchPayload = {
+export type WorkflowDraftVariableUpdatePayload = {
   name?: string | null
   value?: unknown | null
 }
+
+export type ConflictError = ErrorResponse & {
+  code: 'conflict'
+  status: 409
+}
+
+export type SecretVariableResetUnsupportedError = ErrorResponse & {
+  code: 'secret_variable_reset_unsupported'
+  status: 409
+}
+
+export type RagPipelinePublishedWorkflowResponse = WorkflowResponse | null
 
 export type RagPipelineWorkflowPublishResponse = {
   created_at: number
@@ -395,6 +406,13 @@ export type RagPipelinePublishedRunResponse = PipelineGenerateResponse | Workflo
 export type WorkflowUpdatePayload = {
   marked_comment?: string | null
   marked_name?: string | null
+}
+
+export type RagPipelineIconInfo = {
+  icon: string
+  icon_background?: string | null
+  icon_type?: string | null
+  icon_url?: string | null
 }
 
 export type ImportStatus = 'completed' | 'completed-with-warnings' | 'failed' | 'pending'
@@ -544,6 +562,13 @@ export type SimpleEndUser = {
   id: string
   is_anonymous: boolean
   session_id?: string | null
+  type: string
+}
+
+export type DefaultBlockConfigItemResponse = {
+  config: {
+    [key: string]: unknown
+  }
   type: string
 }
 
@@ -833,6 +858,7 @@ export type ToolParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }
@@ -903,6 +929,7 @@ export type DatasourceParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: DatasourceParameterType
 }
@@ -935,7 +962,13 @@ export type ToolParameterForm = 'form' | 'llm' | 'schema'
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
+}
+
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
 }
 
 export type PluginParameterTemplate = {
@@ -983,6 +1016,7 @@ export type DeleteRagPipelineCustomizedTemplatesByTemplateIdData = {
 }
 
 export type DeleteRagPipelineCustomizedTemplatesByTemplateIdErrors = {
+  404: ErrorResponse
   default: ErrorResponse
 }
 
@@ -1006,6 +1040,7 @@ export type PatchRagPipelineCustomizedTemplatesByTemplateIdData = {
 }
 
 export type PatchRagPipelineCustomizedTemplatesByTemplateIdErrors = {
+  404: ErrorResponse
   default: ErrorResponse
 }
 
@@ -1051,7 +1086,7 @@ export type PostRagPipelineDatasetData = {
 }
 
 export type PostRagPipelineDatasetErrors = {
-  409: DatasetNameDuplicateError | ErrorResponse
+  400: RagPipelineImportResponse | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1262,6 +1297,7 @@ export type PostRagPipelinesTransformDatasetsByDatasetIdData = {
 
 export type PostRagPipelinesTransformDatasetsByDatasetIdErrors = {
   404: ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1286,6 +1322,7 @@ export type PostRagPipelinesByPipelineIdCustomizedPublishData = {
 
 export type PostRagPipelinesByPipelineIdCustomizedPublishErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1983,7 +2020,7 @@ export type GetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdRespon
   GetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResponses[keyof GetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResponses]
 
 export type PatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdData = {
-  body: WorkflowDraftVariablePatchPayload
+  body: WorkflowDraftVariableUpdatePayload
   path: {
     pipeline_id: string
     variable_id: string
@@ -1994,6 +2031,7 @@ export type PatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdData
 
 export type PatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: ConflictError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2019,6 +2057,7 @@ export type PutRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResetD
 
 export type PutRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResetErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: SecretVariableResetUnsupportedError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2051,7 +2090,7 @@ export type GetRagPipelinesByPipelineIdWorkflowsPublishError =
   GetRagPipelinesByPipelineIdWorkflowsPublishErrors[keyof GetRagPipelinesByPipelineIdWorkflowsPublishErrors]
 
 export type GetRagPipelinesByPipelineIdWorkflowsPublishResponses = {
-  200: WorkflowResponse
+  200: RagPipelinePublishedWorkflowResponse
 }
 
 export type GetRagPipelinesByPipelineIdWorkflowsPublishResponse =
@@ -2068,6 +2107,7 @@ export type PostRagPipelinesByPipelineIdWorkflowsPublishData = {
 
 export type PostRagPipelinesByPipelineIdWorkflowsPublishErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
