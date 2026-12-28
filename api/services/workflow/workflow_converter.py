@@ -28,6 +28,9 @@ from models import Account
 from models.api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from models.model import App, AppMode, AppModelConfig, IconType, load_annotation_reply_config
 from models.workflow import Workflow, WorkflowType
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from services.file_reference_parser import trusted_upload_file_ids
 
 
 class _NodeType(TypedDict):
@@ -107,6 +110,13 @@ class WorkflowConverter:
         new_app.created_by = account.id
         new_app.maintainer = account.id
         new_app.updated_by = account.id
+        lock_and_validate_owned_upload_files_in_session(
+            session,
+            tenant_id=new_app.tenant_id,
+            upload_file_ids=tuple(
+                sorted(trusted_upload_file_ids({"icon_type": new_app.icon_type, "icon": new_app.icon}))
+            ),
+        )
         session.add(new_app)
         session.flush()
 
@@ -224,15 +234,20 @@ class WorkflowConverter:
         workflow = Workflow(
             tenant_id=app_model.tenant_id,
             app_id=app_model.id,
-            type=WorkflowType.from_app_mode(new_app_mode).value,
+            type=WorkflowType.from_app_mode(new_app_mode),
             version=Workflow.VERSION_DRAFT,
             graph=json.dumps(graph),
-            features=json.dumps(features),
+            _features=json.dumps(features),
             created_by=account_id,
-            environment_variables=[],
-            conversation_variables=[],
+            _environment_variables=[],
+            _conversation_variables=[],
         )
 
+        lock_new_workflow_upload_file_references(
+            session,
+            tenant_id=app_model.tenant_id,
+            current_payloads=(workflow.graph, workflow._conversation_variables),
+        )
         session.add(workflow)
         session.commit()
 
@@ -476,8 +491,6 @@ class WorkflowConverter:
                 prompt_transform = SimplePromptTransform()
                 prompt_template_config = prompt_transform.get_prompt_template(
                     app_mode=original_app_mode,
-                    provider=model_config.provider,
-                    model=model_config.model,
                     pre_prompt=prompt_template.simple_prompt_template,
                     has_context=knowledge_retrieval_node is not None,
                     query_in_prompt=False,
@@ -517,8 +530,6 @@ class WorkflowConverter:
                 prompt_transform = SimplePromptTransform()
                 prompt_template_config = prompt_transform.get_prompt_template(
                     app_mode=original_app_mode,
-                    provider=model_config.provider,
-                    model=model_config.model,
                     pre_prompt=prompt_template.simple_prompt_template,
                     has_context=knowledge_retrieval_node is not None,
                     query_in_prompt=False,
