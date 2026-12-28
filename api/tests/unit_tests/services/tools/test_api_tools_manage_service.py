@@ -4,6 +4,8 @@ from unittest.mock import Mock
 import pytest
 from sqlalchemy.orm import Session
 
+from core.helper.provider_cache import NoOpProviderCredentialCache
+from core.helper.provider_encryption import ProviderConfigEncrypter
 from core.tools.entities.tool_entities import ApiProviderSchemaType
 from models.account import Account
 from models.tools import ApiToolProvider
@@ -105,9 +107,11 @@ def test_list_api_tools_reads_providers_and_users_through_session_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user, _ = _persist_api_provider(sqlite_session, name="listed-provider")
-    fake_encrypter = Mock()
-    fake_encrypter.decrypt.return_value = {"auth_type": "none"}
-    fake_encrypter.mask_plugin_credentials.return_value = {"auth_type": "none"}
+    fake_encrypter = ProviderConfigEncrypter(
+        tenant_id="tenant-1",
+        config=[],
+        provider_config_cache=NoOpProviderCredentialCache(),
+    )
 
     monkeypatch.setattr(
         "services.tools.api_tools_manage_service.ToolLabelManager.get_tool_labels",
