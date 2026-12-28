@@ -249,7 +249,6 @@ export default defineConfig(({ mode }) => {
               'dayjs/plugin/timezone',
               'dayjs/plugin/utc',
               'es-toolkit/function',
-              'foxact/use-local-storage',
               'jotai/react/utils',
               'nuqs/adapters/react-router/v8',
               'react-dom/client',

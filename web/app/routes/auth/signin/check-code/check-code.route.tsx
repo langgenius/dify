@@ -11,7 +11,7 @@ import { useLocale } from '#i18n'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Countdown from '@/app/components/signin/countdown'
-import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
+import { startVerificationCodeCountdown } from '@/app/components/signin/storage'
 import { TURNSTILE_SITE_KEY } from '@/config'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -52,9 +52,7 @@ export function Component() {
   const turnstileActionsRef = useRef<TurnstileActions>(null)
   const isResendingRef = useRef(false)
   const [showResendTurnstile, setShowResendTurnstile] = useState(false)
-  const [countdownGeneration, setCountdownGeneration] = useState(0)
   const locale = useLocale()
-  const setCountdownLeftTime = useSetCountdownLeftTime()
   const turnstileSiteKey = TURNSTILE_SITE_KEY.trim()
   const isTurnstileRequired = systemFeatures.deployment_edition === 'CLOUD'
   const shouldRenderTurnstile = isTurnstileRequired && Boolean(turnstileSiteKey)
@@ -121,8 +119,7 @@ export function Component() {
         },
       })
       if (ret.result === 'success') {
-        setCountdownLeftTime(`${COUNT_DOWN_TIME_MS}`)
-        setCountdownGeneration((value) => value + 1)
+        startVerificationCodeCountdown()
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(ret.data))
         void navigate(`/signin/check-code?${params.toString()}`, { replace: true })
@@ -224,7 +221,6 @@ export function Component() {
           {t(($) => $['checkCode.verify'], { ns: 'login' })}
         </Button>
         <Countdown
-          key={countdownGeneration}
           onResend={handleResend}
           resendDisabled={
             loading ||

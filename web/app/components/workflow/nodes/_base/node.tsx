@@ -3,7 +3,7 @@ import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { cloneElement, useMemo, useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
@@ -42,15 +42,8 @@ import {
 } from './node.helpers'
 import useNodeResizeObserver from './use-node-resize-observer'
 
-type NodeChildProps = {
-  id: string
-  data: NodeProps['data']
-}
-
-type BaseNodeProps = {
-  children: ReactElement<Partial<NodeChildProps>>
-  id: NodeProps['id']
-  data: NodeProps['data']
+type BaseNodeProps = NodeProps & {
+  children: ReactElement
 }
 
 const BaseNode = ({ id, data, children }: BaseNodeProps) => {
@@ -244,10 +237,7 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
             />
           </div>
         </div>
-        <NodeBody
-          data={data}
-          child={cloneElement(children, { id, data } satisfies Partial<NodeChildProps>)}
-        />
+        <NodeBody data={data} child={children} />
         {hasRetryNode(data.type) && <RetryOnNode id={id} data={data} />}
         {hasErrorHandleNode(data.type) && <ErrorHandleOnNode id={id} data={data} />}
         <NodeDescription data={data} />

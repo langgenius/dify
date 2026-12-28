@@ -31,7 +31,7 @@ import { HotkeysProvider } from '../hotkeys-provider'
 import { AppToaster } from '../notifications/app-toaster'
 import { TanStackQueryProvider } from '../query-provider'
 import { QueryStateProvider } from '../query-state-provider'
-import { useSetStartupMark } from '../startup-mark-storage'
+import { startupMarkStorage } from '../startup-mark-storage'
 import { RouteAnnouncer } from './announcer'
 import { getMatchedRouteTitle } from './handle'
 import { RootHydrateFallback } from './helpers'
@@ -120,10 +120,9 @@ function DocumentBrandingSync() {
   }, [])
 
   const brandingEnabled = systemFeatures?.branding.enabled
-  const setStartupMark = useSetStartupMark()
   useEffect(() => {
-    if (brandingEnabled !== undefined) setStartupMark(brandingEnabled ? 'none' : 'dify')
-  }, [brandingEnabled, setStartupMark])
+    if (brandingEnabled !== undefined) startupMarkStorage.set(brandingEnabled ? 'none' : 'dify')
+  }, [brandingEnabled])
 
   useEffect(() => {
     if (iconHref) syncFaviconLinks(iconHref, includeAppleIcon)

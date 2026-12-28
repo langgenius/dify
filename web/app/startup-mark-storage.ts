@@ -1,8 +1,7 @@
-import { createLocalStorageState } from 'foxact/create-local-storage-state'
+import { createLocalStorageItem, isOneOf } from '@/utils/storage'
 
 /** `index.html` reads this before the app starts, to know whether it may show the Dify mark. */
-const [, , useSetStartupMark] = createLocalStorageState<string>('startup-mark', 'none', {
-  raw: true,
+export const startupMarkStorage = createLocalStorageItem('startup-mark', {
+  is: isOneOf('dify', 'none'),
+  format: 'text',
 })
-
-export { useSetStartupMark }
