@@ -3,7 +3,7 @@ import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { hold, installFakeApi, networkError } from '@/test/fake-api'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { RetrievalTestPage } from '../page'
 

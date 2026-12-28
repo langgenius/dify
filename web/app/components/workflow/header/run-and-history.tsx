@@ -12,7 +12,7 @@ import Checklist from './checklist'
 import RunMode from './run-mode'
 import ViewHistory from './view-history'
 
-const PreviewMode = memo(({ disabled }: { disabled: boolean }) => {
+const PreviewMode = ({ disabled }: { disabled: boolean }) => {
   const { t } = useTranslation(['workflow'])
   const { handleWorkflowStartRunInChatflow } = useWorkflowStartRun()
   const warning = useStore((s) => (s.showDebugAndPreviewPanel ? undefined : s.checklistItems[0]))
@@ -21,7 +21,7 @@ const PreviewMode = memo(({ disabled }: { disabled: boolean }) => {
 
   const previewButton = (
     <Button
-      size="small"
+      size="sm"
       variant="ghost-accent"
       className="h-7 px-2.5 system-sm-medium select-none"
       disabled={disabled || showValidationHint}
@@ -45,7 +45,7 @@ const PreviewMode = memo(({ disabled }: { disabled: boolean }) => {
       </TooltipContent>
     </Tooltip>
   )
-})
+}
 
 export type RunAndHistoryProps = {
   showRunButton?: boolean

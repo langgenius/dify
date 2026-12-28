@@ -2,6 +2,9 @@ import type {
   SelectActions,
   SelectChangeEventDetails,
   SelectChangeEventReason,
+  SelectFilterProviderChangeEventDetails,
+  SelectFilterProviderChangeEventReason,
+  SelectHighlightEventDetails,
   SelectIconProps,
   SelectOpenChangeEventDetails,
   SelectProps,
@@ -9,15 +12,24 @@ import type {
 import {
   Select,
   SelectContent,
+  SelectEmpty,
+  SelectFilterProvider,
   SelectGroup,
   SelectGroupLabel,
   SelectIcon,
+  SelectInput,
+  SelectInputGroup,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
   SelectTrigger,
   SelectValue,
+  useSelectFilter,
 } from '@langgenius/dify-ui/select'
 import * as React from 'react'
 import { expectTypeOf } from 'vite-plus/test'
@@ -54,7 +66,7 @@ export function selectSingleModeTypeContract(
       }}
     >
       <SelectLabel>Region</SelectLabel>
-      <SelectTrigger ref={triggerRef} size="medium">
+      <SelectTrigger ref={triggerRef} size="md">
         <SelectValue<Region>>
           {(selected) => {
             expectTypeOf(selected).toEqualTypeOf<Region | null>()
@@ -81,7 +93,7 @@ export function selectSingleModeTypeContract(
         expectTypeOf(value).toEqualTypeOf<Region | null>()
       }}
     >
-      <SelectTrigger size="small">
+      <SelectTrigger size="sm">
         <SelectValue<Region>
           className={(state) => {
             expectTypeOf(state.value).toEqualTypeOf<Region | null>()
@@ -159,7 +171,7 @@ export function selectMultipleModeTypeContract(
         expectTypeOf(details).toEqualTypeOf<SelectChangeEventDetails>()
       }}
     >
-      <SelectTrigger size="large">
+      <SelectTrigger size="lg">
         <SelectValue<Region, true>>
           {(selected) => {
             expectTypeOf(selected).toEqualTypeOf<readonly Region[] | null>()
@@ -277,10 +289,7 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
         details.preventUnmountOnClose()
       }}
     >
-      <SelectTrigger
-        size="medium"
-        className={(state) => (state.open ? 'text-text-accent' : undefined)}
-      >
+      <SelectTrigger size="md" className={(state) => (state.open ? 'text-text-accent' : undefined)}>
         <SelectValue<ModelOption> />
         <SelectIcon />
       </SelectTrigger>
@@ -351,8 +360,8 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
   // @ts-expect-error SelectTrigger size does not accept null.
   const nullTriggerSize = <SelectTrigger size={null} />
 
-  // @ts-expect-error SelectTrigger size only accepts small, medium, or large.
-  const invalidTriggerSize = <SelectTrigger size="sm" />
+  // @ts-expect-error SelectTrigger size only accepts sm, md, or lg.
+  const invalidTriggerSize = <SelectTrigger size="xl" />
 
   // @ts-expect-error SelectItemIndicator owns its check icon and rejects children.
   const indicatorWithChildren = <SelectItemIndicator>*</SelectItemIndicator>
@@ -381,4 +390,48 @@ export function selectItemsAndPartsTypeContract(selectedModel: ModelOption) {
     iconProps,
     emptyContent,
   }
+}
+
+export function SelectFilterTypeContract({ regions }: { regions: Region[] }) {
+  const { contains } = useSelectFilter()
+  return (
+    <SelectFilterProvider
+      filter={(text, query) => contains(text, query)}
+      onValueChange={(query, details) => {
+        expectTypeOf(query).toEqualTypeOf<string>()
+        expectTypeOf(details).toEqualTypeOf<SelectFilterProviderChangeEventDetails>()
+        expectTypeOf(details.reason).toEqualTypeOf<SelectFilterProviderChangeEventReason>()
+        expectTypeOf(details.isItemPress).toEqualTypeOf<boolean | undefined>()
+      }}
+    >
+      <Select<Region, true>
+        multiple
+        onItemHighlighted={(value, details) => {
+          expectTypeOf(value).toEqualTypeOf<Region | undefined>()
+          expectTypeOf(details).toEqualTypeOf<SelectHighlightEventDetails>()
+        }}
+      >
+        <SelectTrigger>
+          <SelectValue placeholder="Choose regions" />
+        </SelectTrigger>
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup>
+              <SelectInputGroup>
+                <SelectInput aria-label="Filter regions" />
+              </SelectInputGroup>
+              <SelectEmpty>No regions match</SelectEmpty>
+              <SelectList>
+                {regions.map((region) => (
+                  <SelectItem<Region> key={region} value={region}>
+                    <SelectItemText>{region}</SelectItemText>
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
+  )
 }

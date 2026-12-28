@@ -14,7 +14,7 @@ import {
 import { useId, useMemo, useRef, useState } from 'react'
 import { resolveDatasourceIcon } from '@/app/components/rag-pipeline/utils/datasource-icon'
 import Empty from '@/app/components/tools/provider/empty'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { renderI18nObject } from '@/i18n/metadata'
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
@@ -57,7 +57,7 @@ function DatasourceAction({
         render={
           <Button
             variant="ghost"
-            size="medium"
+            size="md"
             aria-describedby={description ? descriptionId : undefined}
             className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:-outline-offset-2 disabled:cursor-default"
             onClick={() => onSelect(provider, datasource)}

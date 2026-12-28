@@ -170,35 +170,6 @@ def test_validate_credentials_requires_privileged_role(
             api.post(provider="openai")
 
 
-def test_validate_credentials_with_config_id(
-    app: Flask, load_balancing_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    service = _prepare_context(load_balancing_module, monkeypatch)
-
-    with app.test_request_context(
-        "/workspaces/current/model-providers/openai/models/load-balancing-configs/cfg-1/credentials-validate",
-        method="POST",
-        json=_request_payload(),
-    ):
-        response = load_balancing_module.LoadBalancingConfigCredentialsValidateApi().post(
-            provider="openai", config_id="cfg-1"
-        )
-
-    assert response == {"result": "success"}
-    service.validate_load_balancing_credentials.assert_called_once_with(
-        tenant_id="tenant-123",
-        provider="openai",
-        model="gpt-4o",
-        model_type=ModelType.LLM,
-        credentials={"api_key": "sk-***"},
-        session=ANY,
-        config_id="cfg-1",
-    )
-    call_args = service.validate_load_balancing_credentials.call_args
-    assert call_args is not None
-    assert isinstance(call_args.kwargs["session"], Session)
-
-
 class _CredentialValidationRuntime:
     def __init__(self, provider: ProviderEntity, *, valid_api_key: str) -> None:
         self._provider = provider

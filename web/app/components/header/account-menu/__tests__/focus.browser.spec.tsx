@@ -2,7 +2,6 @@ import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { DirectionProvider } from '@langgenius/dify-ui/direction-provider'
 import { useQueryState } from 'nuqs'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import {
   settingsQueryParamName,
   settingsQueryParser,
@@ -11,6 +10,7 @@ import AccountSection from '@/app/components/main-nav/components/account-section
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import AccountMenu from '../index'
 
 // The menu journeys never sign out; any request they make fails the test.

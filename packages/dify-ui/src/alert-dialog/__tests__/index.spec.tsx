@@ -5,6 +5,8 @@ import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
+import { Dialog, DialogPopup, DialogPortal, DialogTitle } from '../../dialog'
+import { Drawer, DrawerPopup, DrawerPortal, DrawerTitle, DrawerViewport } from '../../drawer'
 import { Field, FieldLabel } from '../../field'
 import { Input } from '../../input'
 import {
@@ -50,33 +52,118 @@ describe('AlertDialog wrapper', () => {
 
       expect(() => screen.getByRole('button', { name: 'Close' }).element()).toThrow()
     })
+  })
 
-    it('should apply backdrop props to a nested alert dialog backdrop', async () => {
+  describe('Nesting', () => {
+    it('should render the backdrop of an alert dialog opened from a non-modal drawer', async () => {
+      const screen = await render(
+        <Drawer open modal={false} swipeDirection="right">
+          <DrawerPortal>
+            <DrawerViewport>
+              <DrawerPopup>
+                <DrawerTitle>Plugin details</DrawerTitle>
+                <AlertDialog open>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Remove endpoint?</AlertDialogTitle>
+                    </AlertDialogHeader>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </DrawerPopup>
+            </DrawerViewport>
+          </DrawerPortal>
+        </Drawer>,
+      )
+
+      await expect
+        .element(screen.getByRole('alertdialog', { name: 'Remove endpoint?' }))
+        .toBeVisible()
+      // The drawer's viewport is presentational too, so count painted backdrops only.
+      await expect
+        .poll(
+          () =>
+            document.querySelectorAll('[role="presentation"][data-open].bg-background-overlay')
+              .length,
+        )
+        .toBe(1)
+    })
+
+    it('should render the backdrop of an alert dialog opened from a non-modal dialog', async () => {
+      const screen = await render(
+        <Dialog open modal={false}>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Inspector</DialogTitle>
+              <AlertDialog open>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Delete endpoint?</AlertDialogTitle>
+                  </AlertDialogHeader>
+                </AlertDialogContent>
+              </AlertDialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect
+        .element(screen.getByRole('alertdialog', { name: 'Delete endpoint?' }))
+        .toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
+    })
+  })
+
+  describe('Nesting in modal surfaces', () => {
+    it('should render the backdrop of an alert dialog opened from a modal DialogPopup', async () => {
+      const screen = await render(
+        <Dialog open>
+          <DialogPortal>
+            <DialogPopup>
+              <DialogTitle>Settings</DialogTitle>
+              <AlertDialog open>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Delete key?</AlertDialogTitle>
+                  </AlertDialogHeader>
+                </AlertDialogContent>
+              </AlertDialog>
+            </DialogPopup>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await expect.element(screen.getByRole('alertdialog', { name: 'Delete key?' })).toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
+    })
+
+    it('should share its backdrop with a dialog opened from its content', async () => {
       const screen = await render(
         <AlertDialog open>
           <AlertDialogContent>
-            <AlertDialogTitle>Parent confirmation</AlertDialogTitle>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete key?</AlertDialogTitle>
+            </AlertDialogHeader>
             <AlertDialog open>
-              <AlertDialogContent
-                backdropProps={{
-                  className: 'bg-transparent',
-                  forceRender: true,
-                  id: 'nested-alert-dialog-backdrop',
-                }}
-              >
-                <AlertDialogTitle>Nested confirmation</AlertDialogTitle>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Apps still use it</AlertDialogTitle>
+                </AlertDialogHeader>
               </AlertDialogContent>
             </AlertDialog>
           </AlertDialogContent>
         </AlertDialog>,
       )
 
-      const backdrop = document.querySelector('#nested-alert-dialog-backdrop')
-      expect(backdrop).toBeInstanceOf(HTMLElement)
-      expect(getComputedStyle(backdrop as HTMLElement).backgroundColor).toBe('rgba(0, 0, 0, 0)')
       await expect
-        .element(screen.getByRole('alertdialog', { name: 'Nested confirmation' }))
-        .not.toHaveAttribute('id', 'nested-alert-dialog-backdrop')
+        .element(screen.getByRole('alertdialog', { name: 'Apps still use it' }))
+        .toBeVisible()
+      await expect
+        .poll(() => document.querySelectorAll('[role="presentation"][data-open]').length)
+        .toBe(1)
     })
   })
 

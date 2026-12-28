@@ -3,6 +3,7 @@ import type { DefaultModelResponse } from '@dify/contracts/api/console/workspace
 import type { APIRequestContext, Browser, BrowserContext, Download, Page } from '@playwright/test'
 import type { AuthSessionMetadata } from '../../fixtures/auth.ts'
 import type { ConsoleClient } from '../../support/api/console-client.ts'
+import type { ContainerAnswerStreamingScenario } from '../../support/container-answer-streaming.ts'
 import { setWorldConstructor, World } from '@cucumber/cucumber'
 import { request } from '@playwright/test'
 import { authStatePath, readAuthSessionMetadata } from '../../fixtures/auth.ts'
@@ -119,6 +120,7 @@ export class DifyWorld extends World {
     renamedName?: string
     invitedEmail?: string
   } = {}
+  containerAnswerStreaming: ContainerAnswerStreamingScenario | undefined
 
   constructor(options: IWorldOptions) {
     super(options)
@@ -128,6 +130,7 @@ export class DifyWorld extends World {
   resetScenarioState() {
     this.workspace = {}
     this.appPackage = undefined
+    this.containerAnswerStreaming = undefined
     this.workflowPreview = undefined
     this.consoleErrors = []
     this.pageErrors = []
