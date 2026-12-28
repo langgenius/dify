@@ -163,9 +163,7 @@ def _delegated_model_failure_type(exc: ModelAPIError) -> RunFailureType | None:
     return None
 
 
-def _run_failed_error_payload(
-    exc: Exception, *, agent_call_child: bool = False
-) -> tuple[str, RunFailureType | None]:
+def _run_failed_error_payload(exc: Exception, *, agent_call_child: bool = False) -> tuple[str, RunFailureType | None]:
     """Return diagnostic text and a stable category for a runtime exception.
 
     Direct runs classify only mapped ``ModelHTTPError`` ``body["error_type"]``

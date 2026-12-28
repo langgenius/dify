@@ -552,7 +552,11 @@ async def test_runtime_failure_classification_preserves_diagnostics(
             RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
             RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
         ),
-        (httpx.Response(404, json={"code": "model_not_found"}), RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR, None),
+        (
+            httpx.Response(404, json={"code": "model_not_found"}),
+            RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR,
+            None,
+        ),
         (httpx.Response(404, json={"code": "app_not_found"}), None, None),
         (httpx.Response(502), RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR, None),
         (httpx.Response(503, text="timeout"), RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR, None),
