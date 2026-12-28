@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from commands import storage as storage_commands
@@ -61,11 +60,7 @@ def test_storage_orphan_cleanup_rechecks_current_database_owners() -> None:
     assert fake_storage.deleted == ["upload_files/orphan"]
 
 
-def test_clear_orphaned_file_records_uses_registered_upload_owners(
-    sqlite_session: Session,
-    sqlite_engine: Engine,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_clear_orphaned_file_records_uses_registered_upload_owners(sqlite_session: Session) -> None:
     direct_upload = make_upload_file(file_id="direct-upload", tenant_id="tenant-1", key="uploads/direct.json")
     canonical_upload = make_upload_file(
         file_id="canonical-upload",
@@ -162,7 +157,6 @@ def test_clear_orphaned_file_records_uses_registered_upload_owners(
     canonical_upload_id = canonical_upload.id
     orphaned_upload_id = orphaned_upload.id
     tool_file_id = tool_file.id
-    monkeypatch.setattr(type(storage_commands.db), "engine", property(lambda _db: sqlite_engine))
 
     result = CliRunner().invoke(storage_commands.clear_orphaned_file_records, ["--force"])
 
@@ -176,7 +170,6 @@ def test_clear_orphaned_file_records_uses_registered_upload_owners(
 
 def test_storage_orphan_cleanup_keeps_registered_tool_file(
     sqlite_session: Session,
-    sqlite_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tool_file = ToolFile(
@@ -191,7 +184,6 @@ def test_storage_orphan_cleanup_keeps_registered_tool_file(
     sqlite_session.add(tool_file)
     sqlite_session.commit()
     fake_storage = _Storage([[], [tool_file.file_key, "tools/orphan.zip"], []])
-    monkeypatch.setattr(type(storage_commands.db), "engine", property(lambda _db: sqlite_engine))
     monkeypatch.setattr(storage_commands, "storage", fake_storage)
 
     result = CliRunner().invoke(

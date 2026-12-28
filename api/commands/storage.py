@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from extensions.ext_database import db
+from core.db.session_factory import get_session_maker, session_factory
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
@@ -73,12 +73,12 @@ def _delete_orphaned_upload_files(
     return tuple(deleted_ids)
 
 
-def _registered_storage_keys() -> set[str]:
+def _registered_storage_keys(session_factory: sessionmaker[Session]) -> set[str]:
     """Read the current storage keys that still have a database owner."""
     keys: set[str] = set()
     for table, key_column in _STORAGE_FILE_TABLES:
         click.echo(click.style(f"- Listing files from table {table}", fg="white"))
-        with db.engine.begin() as connection:
+        with session_factory() as connection, connection.begin():
             rows = connection.execute(sa.text(f"SELECT {key_column} FROM {table}"))
             keys.update(str(row[0]) for row in rows if row[0] is not None)
     return keys
@@ -143,7 +143,7 @@ def clear_orphaned_file_records(force: bool):
             "WHERE m.id IS NULL"
         )
         orphaned_message_files = []
-        with db.engine.begin() as conn:
+        with session_factory.create_session() as conn, conn.begin():
             rs = conn.execute(sa.text(query))
             for i in rs:
                 orphaned_message_files.append({"id": str(i[0]), "message_id": str(i[1])})
@@ -164,7 +164,7 @@ def clear_orphaned_file_records(force: bool):
 
             click.echo(click.style("- Deleting orphaned message_files records", fg="white"))
             query = "DELETE FROM message_files WHERE id IN :ids"
-            with db.engine.begin() as conn:
+            with session_factory.create_session() as conn, conn.begin():
                 conn.execute(sa.text(query), {"ids": tuple(record["id"] for record in orphaned_message_files)})
             click.echo(
                 click.style(f"Removed {len(orphaned_message_files)} orphaned message_files records.", fg="green")
@@ -178,7 +178,7 @@ def clear_orphaned_file_records(force: bool):
     # reclamation. This covers opaque canonical references and direct owner rows
     # such as WorkflowNodeExecutionOffload.file_id without a second table list.
     try:
-        upload_sessions = sessionmaker(bind=db.engine, expire_on_commit=False)
+        upload_sessions = get_session_maker()
         orphaned_uploads = _find_orphaned_upload_files(upload_sessions)
         orphaned_upload_ids = tuple(
             candidate.id for candidates in orphaned_uploads.values() for candidate in candidates
@@ -270,10 +270,11 @@ def remove_orphaned_files_on_storage(force: bool, writers_stopped: bool) -> None
 
     # start the cleanup process
     click.echo(click.style("Starting orphaned files cleanup.", fg="white"))
+    sessions = get_session_maker()
 
     # fetch file id and keys from each table
     try:
-        all_files_in_tables = _registered_storage_keys()
+        all_files_in_tables = _registered_storage_keys(sessions)
         click.echo(click.style(f"Found {len(all_files_in_tables)} files in tables.", fg="white"))
     except Exception as e:
         click.echo(click.style(f"Error fetching keys: {str(e)}", fg="red"))
@@ -308,7 +309,7 @@ def remove_orphaned_files_on_storage(force: bool, writers_stopped: bool) -> None
     # have no UploadFile row to lock. Refresh owners at the last possible point
     # so an object registered during the scan is never deleted from this run.
     try:
-        current_registered_files = _registered_storage_keys()
+        current_registered_files = _registered_storage_keys(sessions)
     except Exception as error:
         raise click.ClickException(f"Could not recheck current storage owners: {error}") from error
     newly_referenced = set(orphaned_files) & current_registered_files
@@ -394,7 +395,7 @@ def file_usage(
     file_key_map = {}
     for files_table in files_tables:
         query = f"SELECT {files_table['id_column']}, {files_table['key_column']} FROM {files_table['table']}"
-        with db.engine.begin() as conn:
+        with session_factory.create_session() as conn, conn.begin():
             rs = conn.execute(sa.text(query))
             for row in rs:
                 file_key_map[str(row[0])] = f"{files_table['table']}:{row[1]}"
@@ -443,7 +444,7 @@ def file_usage(
                     f"SELECT {ids_table['pk_column']}, {ids_table['column']} "
                     f"FROM {ids_table['table']} WHERE {ids_table['column']} IS NOT NULL"
                 )
-                with db.engine.begin() as conn:
+                with session_factory.create_session() as conn, conn.begin():
                     rs = conn.execute(sa.text(query))
                     for row in rs:
                         record_id = str(row[0])
@@ -477,7 +478,7 @@ def file_usage(
                     f"SELECT {ids_table['pk_column']}, {column_cast} "
                     f"FROM {ids_table['table']} WHERE {ids_table['column']} IS NOT NULL"
                 )
-                with db.engine.begin() as conn:
+                with session_factory.create_session() as conn, conn.begin():
                     rs = conn.execute(sa.text(query))
                     for row in rs:
                         record_id = str(row[0])
@@ -756,7 +757,7 @@ def migrate_oss(
             try:
                 source_storage_type = StorageType.LOCAL if is_source_local else StorageType.OPENDAL
                 updated = _update_upload_file_storage_types(
-                    sessionmaker(bind=db.engine),
+                    get_session_maker(),
                     source_storage_type=source_storage_type,
                     target_storage_type=StorageType(dify_config.STORAGE_TYPE),
                     keys=copied_upload_file_keys,

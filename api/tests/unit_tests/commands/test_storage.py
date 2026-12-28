@@ -13,11 +13,7 @@ from models.model import UploadFile
 from tests.helpers.unit.model_factories import make_upload_file
 
 
-def test_clear_orphaned_file_records_keeps_files_used_as_segment_attachments(
-    sqlite_session: Session,
-    sqlite_engine: Engine,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_clear_orphaned_file_records_keeps_files_used_as_segment_attachments(sqlite_session: Session) -> None:
     retained_upload = make_upload_file(
         file_id="0198a6b2-6e4c-7c3a-9d1e-2f3b4c5d6e7f",
         tenant_id="tenant-1",
@@ -40,7 +36,6 @@ def test_clear_orphaned_file_records_keeps_files_used_as_segment_attachments(
     retained_upload_id = retained_upload.id
     orphaned_upload_id = orphaned_upload.id
     binding_id = binding.id
-    monkeypatch.setattr(type(storage.db), "engine", property(lambda _db: sqlite_engine))
 
     result = CliRunner().invoke(storage.clear_orphaned_file_records, ["--force"])
 
