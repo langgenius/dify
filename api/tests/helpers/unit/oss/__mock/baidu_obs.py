@@ -12,7 +12,6 @@ from tests.helpers.unit.oss.__mock.base import (
     get_example_bucket,
     get_example_data,
     get_example_filename,
-    get_example_filepath,
 )
 
 
@@ -21,7 +20,6 @@ class MockBaiduObsClass:
         self.bucket_name = get_example_bucket()
         self.key = get_example_filename()
         self.content = get_example_data()
-        self.filepath = get_example_filepath()
 
     def put_object(self, bucket_name: str, key: str, data: bytes, content_length: int, content_md5: bytes) -> None:
         assert bucket_name == self.bucket_name
@@ -36,20 +34,6 @@ class MockBaiduObsClass:
         assert key == self.key
         return SimpleNamespace(data=BytesIO(self.content))
 
-    def get_object_to_file(self, bucket_name: str, key: str, file_name: str) -> None:
-        assert bucket_name == self.bucket_name
-        assert key == self.key
-        assert file_name == self.filepath
-
-    def get_object_meta_data(self, bucket_name: str, key: str) -> SimpleNamespace:
-        assert bucket_name == self.bucket_name
-        assert key == self.key
-        return SimpleNamespace(status=200)
-
-    def delete_object(self, bucket_name: str, key: str) -> None:
-        assert bucket_name == self.bucket_name
-        assert key == self.key
-
 
 MOCK = os.getenv("MOCK_SWITCH", "false").lower() == "true"
 
@@ -60,9 +44,6 @@ def setup_baidu_obs_mock(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
         monkeypatch.setattr(BosClient, "__init__", MockBaiduObsClass.__init__)
         monkeypatch.setattr(BosClient, "put_object", MockBaiduObsClass.put_object)
         monkeypatch.setattr(BosClient, "get_object", MockBaiduObsClass.get_object)
-        monkeypatch.setattr(BosClient, "get_object_to_file", MockBaiduObsClass.get_object_to_file)
-        monkeypatch.setattr(BosClient, "get_object_meta_data", MockBaiduObsClass.get_object_meta_data)
-        monkeypatch.setattr(BosClient, "delete_object", MockBaiduObsClass.delete_object)
 
     yield
 

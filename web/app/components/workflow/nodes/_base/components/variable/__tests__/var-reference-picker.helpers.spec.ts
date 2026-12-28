@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { CredentialFormSchema } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type {
   CommonNodeType,

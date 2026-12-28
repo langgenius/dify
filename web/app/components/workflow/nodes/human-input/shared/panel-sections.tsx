@@ -188,7 +188,9 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
     const index = actionFocusRef.current
     if (index === undefined) return
     actionFocusRef.current = undefined
-    const input = actionsRef.current?.children[index]?.querySelector<HTMLInputElement>('input')
+    const input = inputs.user_actions[index]
+      ? actionsRef.current?.children[index]?.querySelector<HTMLInputElement>('input')
+      : undefined
     if (input) input.focus()
     else addActionRef.current?.focus()
   }, [inputs.user_actions])

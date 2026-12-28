@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Qualität",
   "retrievalTest.queryImages": "Abfragebilder",
   "retrievalTest.queryPlaceholder": "Abfrage eingeben, um den Abruf zu testen…",
+  "retrievalTest.recordCount": "Gefundene Abschnitte ({{count}})",
   "retrievalTest.recordSummary": "{{count}} Abschnitte in {{duration}}",
   "retrievalTest.records": "Verlauf",
   "retrievalTest.removeImage": "{{name}} entfernen",

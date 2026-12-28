@@ -1,6 +1,6 @@
-from collections.abc import Mapping, Sequence
+import json
+from collections.abc import Mapping
 from typing import override
-from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy.orm import Session
@@ -22,8 +22,8 @@ from core.plugin.plugin_service import PluginService
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import File, FileTransferMethod, FileType, FileUploadConfig, ImageConfig
 from graphon.model_runtime.entities.message_entities import (
+    AssistantPromptMessage,
     ImagePromptMessageContent,
-    PromptMessage,
     PromptMessageTool,
     SystemPromptMessage,
     TextPromptMessageContent,
@@ -72,8 +72,8 @@ def _generate_entity(*, file_upload_config: FileUploadConfig | None = None) -> A
     )
 
 
-def _image_file() -> File:
-    return File(type=FileType.IMAGE, transfer_method=FileTransferMethod.LOCAL_FILE, reference="file1")
+def _file(file_type: FileType) -> File:
+    return File(type=file_type, transfer_method=FileTransferMethod.LOCAL_FILE, reference="file1")
 
 
 def _tool(*, name: str) -> PromptMessageTool:
@@ -153,15 +153,14 @@ class TestOrganizeSystemPrompt:
         runner.app_config = _app_config(
             agent=_agent(prompt=AgentPromptEntity(first_prompt=first_prompt, next_iteration="next")),
         )
+        tools: list[dict[str, object]] = [
+            {"name": "tool1", "description": "tool1", "parameters": {}},
+            {"name": "tool2", "description": "tool2", "parameters": {}},
+        ]
 
-        result = runner._organize_system_prompt()
-
-        assert isinstance(result, SystemPromptMessage)
-        assert isinstance(result.content, str)
-        assert "test_instruction" in result.content
-        assert "tool1" in result.content
-        assert "tool2" in result.content
-        assert "tool1, tool2" in result.content
+        assert runner._organize_system_prompt() == SystemPromptMessage(
+            content=f"Instruction: test_instruction, Tools: {json.dumps(tools)}, Names: tool1, tool2"
+        )
 
     def test_organize_system_prompt_missing_agent(self, runner: CotChatAgentRunner) -> None:
         runner.app_config = _app_config(agent=None)
@@ -175,144 +174,127 @@ class TestOrganizeSystemPrompt:
 
 
 class TestOrganizeUserQuery:
-    @pytest.mark.parametrize("files", [None, pytest.param([], id="empty_list")])
-    def test_organize_user_query_no_files(self, runner: CotChatAgentRunner, files: list[File] | None) -> None:
-        runner.files = files or []
-        result = runner._organize_user_query("query", [])
-        assert len(result) == 1
-        assert result[0].content == "query"
+    def test_organize_user_query_no_files(self, runner: CotChatAgentRunner) -> None:
+        runner.files = []
+        assert runner._organize_user_query("query", []) == [UserPromptMessage(content="query")]
 
-    @patch("core.agent.cot_chat_agent_runner.UserPromptMessage")
-    @patch("core.agent.cot_chat_agent_runner.file_manager.to_prompt_message_content")
-    def test_organize_user_query_with_image_file_default_config(
-        self, mock_to_prompt: MagicMock, mock_user_prompt: MagicMock, runner: CotChatAgentRunner
+    @pytest.mark.parametrize(
+        ("file_upload_config", "expected_detail"),
+        [
+            pytest.param(None, ImagePromptMessageContent.DETAIL.LOW, id="default-detail"),
+            pytest.param(
+                FileUploadConfig(image_config=ImageConfig(detail=ImagePromptMessageContent.DETAIL.HIGH)),
+                ImagePromptMessageContent.DETAIL.HIGH,
+                id="configured-detail",
+            ),
+        ],
+    )
+    def test_organize_user_query_with_image_file(
+        self,
+        runner: CotChatAgentRunner,
+        monkeypatch: pytest.MonkeyPatch,
+        file_upload_config: FileUploadConfig | None,
+        expected_detail: ImagePromptMessageContent.DETAIL,
     ) -> None:
-        mock_content = ImagePromptMessageContent(
-            url="http://test",
-            format="png",
-            mime_type="image/png",
+        image = _file(FileType.IMAGE)
+
+        def to_prompt_message_content(
+            file: File, *, image_detail_config: ImagePromptMessageContent.DETAIL
+        ) -> ImagePromptMessageContent:
+            assert file == image
+            return ImagePromptMessageContent(
+                url=f"http://test/{file.reference}", format="png", mime_type="image/png", detail=image_detail_config
+            )
+
+        monkeypatch.setattr(
+            "core.agent.cot_chat_agent_runner.file_manager.to_prompt_message_content", to_prompt_message_content
         )
-        mock_to_prompt.return_value = mock_content
-        mock_user_prompt.side_effect = lambda content: MagicMock(content=content)
+        runner.files = [image]
+        runner.application_generate_entity = _generate_entity(file_upload_config=file_upload_config)
 
-        image_file = _image_file()
-        runner.files = [image_file]
-        runner.application_generate_entity = _generate_entity(file_upload_config=None)
-
-        result = runner._organize_user_query("query", [])
-        assert len(result) == 1
-        assert isinstance(result[0].content, list)
-        assert mock_content in result[0].content
-        mock_to_prompt.assert_called_once_with(
-            image_file,
-            image_detail_config=ImagePromptMessageContent.DETAIL.LOW,
-        )
-
-    @patch("core.agent.cot_chat_agent_runner.UserPromptMessage")
-    @patch("core.agent.cot_chat_agent_runner.file_manager.to_prompt_message_content")
-    def test_organize_user_query_with_image_file_high_detail(
-        self, mock_to_prompt: MagicMock, mock_user_prompt: MagicMock, runner: CotChatAgentRunner
-    ) -> None:
-        mock_content = ImagePromptMessageContent(
-            url="http://test",
-            format="png",
-            mime_type="image/png",
-        )
-        mock_to_prompt.return_value = mock_content
-        mock_user_prompt.side_effect = lambda content: MagicMock(content=content)
-
-        image_file = _image_file()
-        runner.files = [image_file]
-
-        image_config = ImageConfig(detail=ImagePromptMessageContent.DETAIL.HIGH)
-        runner.application_generate_entity = _generate_entity(
-            file_upload_config=FileUploadConfig(image_config=image_config),
-        )
-
-        result = runner._organize_user_query("query", [])
-        assert len(result) == 1
-        assert isinstance(result[0].content, list)
-        assert mock_content in result[0].content
-        mock_to_prompt.assert_called_once_with(
-            image_file,
-            image_detail_config=ImagePromptMessageContent.DETAIL.HIGH,
-        )
-
-    @patch("core.agent.cot_chat_agent_runner.file_manager.to_prompt_message_content")
-    def test_organize_user_query_with_text_file_no_config(
-        self, mock_to_prompt: MagicMock, runner: CotChatAgentRunner
-    ) -> None:
-        mock_to_prompt.return_value = TextPromptMessageContent(data="file_content")
-        runner.files = [File(type=FileType.DOCUMENT, transfer_method=FileTransferMethod.LOCAL_FILE, reference="file1")]
-        runner.application_generate_entity = _generate_entity(file_upload_config=None)
-
-        result = runner._organize_user_query("query", [])
-        assert len(result) == 1
-        assert isinstance(result[0].content, list)
-
-
-class TestOrganizePromptMessages:
-    def _prepare(self, runner: CotChatAgentRunner) -> None:
-        runner.app_config = _app_config(
-            agent=_agent(prompt=AgentPromptEntity(first_prompt="{{instruction}}", next_iteration="next")),
-        )
-        runner._instruction = "test_instruction"
-        runner._init_react_state("user query")
-
-    @staticmethod
-    def _text_contents(messages: Sequence[PromptMessage]) -> list[str]:
-        return [message.content for message in messages if isinstance(message.content, str)]
-
-    def test_no_scratchpad(self, runner: CotChatAgentRunner) -> None:
-        self._prepare(runner)
-
-        result = runner._organize_prompt_messages()
-
-        assert [type(message) for message in result] == [SystemPromptMessage, UserPromptMessage]
-        assert self._text_contents(result) == ["test_instruction", "user query"]
-        assert runner._historic_prompt_messages == []
-
-    def test_with_final_scratchpad(self, runner: CotChatAgentRunner) -> None:
-        self._prepare(runner)
-
-        runner._agent_scratchpad = [AgentScratchpadUnit(agent_response="done")]
-
-        result = runner._organize_prompt_messages()
-        combined = "".join(self._text_contents(result))
-        assert "Final Answer: done" in combined
-        assert isinstance(result[-1], UserPromptMessage)
-        assert result[-1].content == "continue"
-
-    def test_with_thought_action_observation(self, runner: CotChatAgentRunner) -> None:
-        self._prepare(runner)
-
-        runner._agent_scratchpad = [
-            AgentScratchpadUnit(
-                thought="thinking",
-                action_str="action",
-                observation="observe",
-                action=AgentScratchpadUnit.Action(action_name="tool", action_input={}),
+        assert runner._organize_user_query("query", []) == [
+            UserPromptMessage(
+                content=[
+                    ImagePromptMessageContent(
+                        url="http://test/file1", format="png", mime_type="image/png", detail=expected_detail
+                    ),
+                    TextPromptMessageContent(data="query"),
+                ]
             )
         ]
 
-        result = runner._organize_prompt_messages()
-        combined = "".join(self._text_contents(result))
-        assert "Thought: thinking" in combined
-        assert "Action: action" in combined
-        assert "Observation: observe" in combined
+    def test_organize_user_query_with_text_file_no_config(
+        self, runner: CotChatAgentRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        document = _file(FileType.DOCUMENT)
 
-    def test_multiple_units_mixed(self, runner: CotChatAgentRunner) -> None:
-        self._prepare(runner)
+        def to_prompt_message_content(
+            file: File, *, image_detail_config: ImagePromptMessageContent.DETAIL
+        ) -> TextPromptMessageContent:
+            assert file == document
+            return TextPromptMessageContent(data=f"{file.type} {file.reference} {image_detail_config}")
 
-        runner._agent_scratchpad = [
-            AgentScratchpadUnit(
-                thought="t1",
-                action=AgentScratchpadUnit.Action(action_name="tool", action_input={}),
-            ),
-            AgentScratchpadUnit(agent_response="done"),
+        monkeypatch.setattr(
+            "core.agent.cot_chat_agent_runner.file_manager.to_prompt_message_content", to_prompt_message_content
+        )
+        runner.files = [document]
+        runner.application_generate_entity = _generate_entity(file_upload_config=None)
+
+        assert runner._organize_user_query("query", []) == [
+            UserPromptMessage(
+                content=[
+                    TextPromptMessageContent(data="document file1 low"),
+                    TextPromptMessageContent(data="query"),
+                ]
+            )
         ]
 
-        result = runner._organize_prompt_messages()
-        combined = "".join(self._text_contents(result))
-        assert "Thought: t1" in combined
-        assert "Final Answer: done" in combined
+
+class TestOrganizePromptMessages:
+    def test_no_scratchpad(self, runner: CotChatAgentRunner) -> None:
+        assert runner._organize_prompt_messages() == [
+            SystemPromptMessage(content="test_instruction"),
+            UserPromptMessage(content="user query"),
+        ]
+        assert runner._historic_prompt_messages == []
+
+    @pytest.mark.parametrize(
+        ("scratchpad", "expected"),
+        [
+            pytest.param([AgentScratchpadUnit(agent_response="done")], "Final Answer: done", id="final"),
+            pytest.param(
+                [
+                    AgentScratchpadUnit(
+                        thought="thinking",
+                        action_str="action",
+                        observation="observe",
+                        action=AgentScratchpadUnit.Action(action_name="tool", action_input={}),
+                    )
+                ],
+                "Thought: thinking\n\nAction: action\n\nObservation: observe\n\n",
+                id="thought-action-observation",
+            ),
+            pytest.param(
+                [
+                    AgentScratchpadUnit(
+                        thought="t1",
+                        action=AgentScratchpadUnit.Action(action_name="tool", action_input={}),
+                    ),
+                    AgentScratchpadUnit(agent_response="done"),
+                ],
+                "Thought: t1\n\nFinal Answer: done",
+                id="thought-then-final",
+            ),
+        ],
+    )
+    def test_with_scratchpad(
+        self, runner: CotChatAgentRunner, scratchpad: list[AgentScratchpadUnit], expected: str
+    ) -> None:
+        runner._agent_scratchpad = scratchpad
+
+        assert runner._organize_prompt_messages() == [
+            SystemPromptMessage(content="test_instruction"),
+            UserPromptMessage(content="user query"),
+            AssistantPromptMessage(content=expected),
+            UserPromptMessage(content="continue"),
+        ]

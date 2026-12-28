@@ -1,4 +1,5 @@
 import io
+import json
 import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -9,7 +10,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from flask import Flask
+from flask import Flask, Response, request
 from flask_restx import Resource
 from pydantic import ValidationError
 from sqlalchemy import Engine, event, select
@@ -17,21 +18,27 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from controllers.console import api as console_api
+from controllers.console import bp as console_bp
+from controllers.console import flask_admission, wraps
 from controllers.console.app import app as app_module
 from controllers.console.app import app_import as console
 from controllers.console.app import app_import as controller
 from controllers.console.app import app_import as import_module
-from controllers.console.app.error import AppNotFoundError, DraftWorkflowNotSync
+from controllers.console.app.error import AppImportListModeMismatchHttpError, AppNotFoundError, DraftWorkflowNotSync
 from controllers.inner_api.app import dsl as inner
 from controllers.openapi import app_dsl as openapi
 from controllers.openapi._errors import OpenApiErrorFormatter
 from controllers.openapi._models import AppDslImportPayload
+from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from core.rbac import RBACPermission
 from enums import DeploymentEdition
 from extensions.ext_redis import redis_client
 from libs.external_api import ExternalApi
+from libs.login import AccountWithTenant
 from machinery.context import RequestContext
-from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.model import App, AppMode
 from services import app_import_source
 from services.agent.errors import InvalidRosterAgentPackageError
@@ -41,15 +48,23 @@ from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import AppPackageService, PreparedAppPackage
 from services.billing_client import transport
 from services.enterprise.enterprise_service import EnterpriseService
-from services.entities.dsl_entities import AppImportPackage, AppImportParams, DslImportWarning, Import, ImportStatus
+from services.entities.dsl_entities import (
+    AppImportPackage,
+    AppImportParams,
+    DslImportWarning,
+    Import,
+    ImportStatus,
+)
 from services.entities.feature_entities import FeatureModel, LimitationModel
-from services.errors.app import DraftChangedError
+from services.errors.app import AppImportListModeMismatchError, DraftChangedError
 from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAgentPackageSource, RecommendedAppPackageService
 from services.system_feature_service import SystemFeatureService
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.controllers.error_contract import violation
+from tests.helpers.unit.rbac_fakes import RBACDomain
 from tests.unit_tests.controllers.conftest import ControllerTestServices
 
 """Console imports finalize persistence before publishing permissions and access settings."""
@@ -96,8 +111,10 @@ class TestAppImportApiCases:
 
     @staticmethod
     @pytest.mark.usefixtures("app_query_services")
-    @pytest.mark.parametrize("confirm", [False, True])
-    @pytest.mark.parametrize("overwrite", [False, True])
+    @pytest.mark.parametrize(
+        ("confirm", "overwrite"),
+        [(confirm, overwrite) for confirm in (False, True) for overwrite in (False, True)],
+    )
     @pytest.mark.parametrize("status", list(ImportStatus))
     def test_import_transaction_and_response_contract(
         app: Flask,
@@ -273,6 +290,35 @@ class TestAppImportApiCases:
         assert exc_info.value.code == 409
 
     @staticmethod
+    def test_list_mode_mismatch_is_a_documented_bad_request(
+        app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def mismatched(*_args: object, **_kwargs: object) -> Never:
+            raise AppImportListModeMismatchError(list_mode="all", app_mode=AppMode.AGENT)
+
+        monkeypatch.setattr(app_query_services.apps.console, "import_app", mismatched)
+        context = RequestContext("request", None, "actor", "workspace")
+        console_app = Flask(__name__)
+        console_app.extensions["application_services"] = app.extensions["application_services"]
+        console_app.register_blueprint(console_bp)
+        with console_app.test_request_context(
+            "/console/api/apps/imports", method="POST", json={"mode": "yaml-content", "list_mode": "all"}
+        ):
+            import_api = controller.AppImportApi()
+            with pytest.raises(AppImportListModeMismatchHttpError) as exc_info:
+                unwrap(import_api.post)(import_api, context)
+            served = Response(json.dumps(exc_info.value.data), status=400, mimetype="application/json")
+            assert request.url_rule is not None
+            assert violation(console_api, served) is None
+
+        assert exc_info.value.data == {
+            "code": "app_import_list_mode_mismatch",
+            "message": "An app of type 'agent' is not listed in mode 'all'.",
+            "status": 400,
+            "details": {"list_mode": "all", "app_mode": "agent"},
+        }
+
+    @staticmethod
     def test_import_response_schema_hides_creation_marker() -> None:
         assert "app_created" not in controller.console_ns.models[Import.__name__].__schema__["properties"]
 
@@ -323,7 +369,7 @@ class Imports:
     warnings: list[DslImportWarning] = field(default_factory=list)
 
     def dsl(
-        self, context: RequestContext, params: AppImportParams, *, package: AppImportPackage | None = None
+        self, context: RequestContext, params: AppImportParams, *, package: AppImportPackage | None, **_options: object
     ) -> Import:
         assert context == self.context
         self.dsl_calls.append(params)
@@ -378,7 +424,7 @@ class TestRosterPackageRoutesCases:
         result = Imports(RequestContext("request", None, actor, tenant))
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
-        monkeypatch.setattr(transfers, "import_dsl", result.dsl)
+        monkeypatch.setattr(transfers, "_import", result.dsl)
         monkeypatch.setattr(transfers._agent_importer, "import_package", result.agent)
         monkeypatch.setattr("services.app.console_gateway.SystemFeatureService.is_webapp_auth_enabled", lambda: False)
         return result
@@ -465,7 +511,7 @@ class TestRosterPackageRoutesCases:
         config_overrides(DEPLOYMENT_EDITION="CLOUD")
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
-        monkeypatch.setattr(transfers, "import_dsl", AppTransferGateway.import_dsl.__get__(transfers))
+        monkeypatch.setattr(transfers, "_import", AppTransferGateway._import.__get__(transfers))
         features = FeatureModel(apps=LimitationModel(size=1, limit=1))
         monkeypatch.setattr("services.app_dsl_service.FeatureService.get_features", lambda *_a, **_k: features)
         _mock_download(monkeypatch, b"app: {mode: workflow}" if is_yaml else _roster_archive().getvalue())
@@ -540,6 +586,17 @@ class TestRosterPackageRoutesCases:
         assert imports.agent_calls == []
 
     @staticmethod
+    def test_json_list_mode_reaches_the_import(app: Flask, imports: Imports) -> None:
+        _post(app, imports, json={"mode": "yaml-content", "yaml_content": "app: {}", "list_mode": "agent"})
+        assert [params.list_mode for params in imports.dsl_calls] == ["agent"]
+
+    @staticmethod
+    def test_all_list_mode_rejects_an_uploaded_agent_package_before_importing(app: Flask, imports: Imports) -> None:
+        with pytest.raises(AppImportListModeMismatchHttpError):
+            _post(app, imports, data={"list_mode": "all", "file": (_roster_archive(), "agent.ifpkg")})
+        assert imports.agent_calls == []
+
+    @staticmethod
     @pytest.mark.parametrize("from_url", [False, True])
     def test_package_import_rejects_overwrite(
         app: Flask, imports: Imports, monkeypatch: pytest.MonkeyPatch, from_url: bool
@@ -554,8 +611,10 @@ class TestRosterPackageRoutesCases:
             _post(app, imports, **kwargs)
 
     @staticmethod
-    @pytest.mark.parametrize("from_url", [False, True])
-    @pytest.mark.parametrize("app_id", [None, "existing"])
+    @pytest.mark.parametrize(
+        ("from_url", "app_id"),
+        [(from_url, app_id) for from_url in (False, True) for app_id in (None, "existing")],
+    )
     @pytest.mark.parametrize("status", [ImportStatus.COMPLETED, ImportStatus.PENDING, ImportStatus.FAILED])
     def test_ordinary_package_import_uses_dsl_permissions_and_confirmation(
         app: Flask,
@@ -802,7 +861,7 @@ class TestRosterPackageRoutesCases:
         config_overrides(RBAC_ENABLED=not quota, DEPLOYMENT_EDITION="CLOUD" if quota else "COMMUNITY")
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
-        monkeypatch.setattr(transfers, "import_dsl", AppTransferGateway.import_dsl.__get__(transfers))
+        monkeypatch.setattr(transfers, "_import", AppTransferGateway._import.__get__(transfers))
         monkeypatch.setattr(
             "services.app.console_gateway.rbac_service.RBACService.CheckAccess.check", lambda *_a, **_k: False
         )
@@ -923,3 +982,259 @@ class TestAppImportQuotaCases:
         assert response.status_code == (403 if failure == "quota_exhausted" else 500)
         assert "Private" not in response.get_data(as_text=True)
         assert sqlite_session.scalar(select(App.id).where(App.tenant_id == tenant.id)) is None
+
+
+@dataclass(frozen=True)
+class _CheckDependenciesServices:
+    apps: object
+    rbac: object
+
+
+_CHECK_DEPS_HTTP_APP: Flask | None = None
+
+
+def _get_check_deps_http_app() -> Flask:
+    global _CHECK_DEPS_HTTP_APP
+    if _CHECK_DEPS_HTTP_APP is None:
+        http_app = Flask(__name__)
+        http_app.config["TESTING"] = True
+        api = ExternalApi(http_app)
+        api.add_resource(controller.AppImportCheckDependenciesApi, "/apps/imports/<string:app_id>/check-dependencies")
+        _CHECK_DEPS_HTTP_APP = http_app
+    return _CHECK_DEPS_HTTP_APP
+
+
+class TestAppImportCheckDependenciesRBACCases:
+    """check-dependencies enforces PlainApp and AgentBehindApp RBAC checks with owner bypass."""
+
+    @staticmethod
+    def _configure_http_app(
+        *,
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        tenant_id: str,
+        account_id: str,
+        role: TenantAccountRole = TenantAccountRole.EDITOR,
+    ) -> Flask:
+        from controllers.common.rbac import locators
+
+        config_overrides(RBAC_ENABLED=True, LOGIN_DISABLED=True, DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+        account = Account(name="Caller", email="caller@example.com", status=AccountStatus.ACTIVE)
+        account.id = account_id
+        account.role = role
+
+        def current_account() -> AccountWithTenant:
+            return AccountWithTenant(account, tenant_id)
+
+        monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
+        monkeypatch.setattr(flask_admission, "current_account_with_tenant", current_account)
+        monkeypatch.setattr(wraps, "current_account_with_tenant", current_account)
+        monkeypatch.setattr(flask_admission, "get_request_id", lambda: "request-id")
+        monkeypatch.setattr(flask_admission, "get_trace_id", lambda: None)
+
+        services = _CheckDependenciesServices(apps=app_query_services.apps, rbac=rbac_domain.rbac)
+        monkeypatch.setattr(locators, "application_services", lambda: services)
+
+        http_app = _get_check_deps_http_app()
+        monkeypatch.setitem(http_app.extensions, "application_services", services)
+        return http_app
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("caller_id", "rbac_allowed", "expected_status", "expect_rbac_call"),
+        [
+            ("agent-creator", False, 200, False),
+            ("other-member", True, 200, True),
+            ("other-member", False, 403, True),
+            ("app-maintainer", False, 403, True),
+        ],
+    )
+    def test_agent_check_dependencies_enforces_agent_rbac_and_returns_missing_plugins(
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        caller_id: str,
+        rbac_allowed: bool,
+        expected_status: int,
+        expect_rbac_call: bool,
+    ) -> None:
+        tenant_id, app_id, agent_id = str(uuid4()), str(uuid4()), str(uuid4())
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                App(
+                    id=app_id,
+                    tenant_id=tenant_id,
+                    name="Imported Agent",
+                    mode=AppMode.AGENT,
+                    enable_site=False,
+                    enable_api=False,
+                    maintainer="app-maintainer",
+                )
+            )
+            session.add(
+                Agent(
+                    id=agent_id,
+                    tenant_id=tenant_id,
+                    name="Imported Agent",
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.IMPORTED,
+                    app_id=app_id,
+                    backing_app_id=app_id,
+                    created_by="agent-creator",
+                    status=AgentStatus.ACTIVE,
+                )
+            )
+        missing_plugin = PluginDependency(
+            type=PluginDependencyType.Marketplace,
+            value=PluginDependency.Marketplace(marketplace_plugin_unique_identifier="langgenius/openai:1.0.0@digest"),
+        )
+        cached_payload = json.dumps({"dependencies": [missing_plugin.model_dump(mode="json")]})
+        monkeypatch.setattr(redis_client, "get", lambda _key: cached_payload)
+        monkeypatch.setattr(
+            DependenciesAnalysisService,
+            "get_leaked_dependencies",
+            lambda *, tenant_id, dependencies: list(dependencies),
+        )
+        rbac_domain.transport.response = {"allowed": rbac_allowed}
+        http_app = TestAppImportCheckDependenciesRBACCases._configure_http_app(
+            app_query_services=app_query_services,
+            rbac_domain=rbac_domain,
+            monkeypatch=monkeypatch,
+            config_overrides=config_overrides,
+            tenant_id=tenant_id,
+            account_id=caller_id,
+        )
+
+        response = http_app.test_client().get(f"/apps/imports/{app_id}/check-dependencies")
+
+        assert response.status_code == expected_status
+        if expected_status == 200:
+            assert response.get_json() == {"leaked_dependencies": [missing_plugin.model_dump(mode="json")]}
+        if expect_rbac_call:
+            assert rbac_domain.transport.only_request.json == {
+                "tenant_id": tenant_id,
+                "account_id": caller_id,
+                "scene": "agent_preview",
+                "resource_type": "agent",
+                "resource_id": agent_id,
+            }
+        else:
+            assert rbac_domain.transport.requests == []
+
+    @staticmethod
+    def test_workflow_only_agent_backing_app_remains_not_found(
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        tenant_id, app_id, agent_id = str(uuid4()), str(uuid4()), str(uuid4())
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                App(
+                    id=app_id,
+                    tenant_id=tenant_id,
+                    name="Hidden Agent App",
+                    mode=AppMode.AGENT,
+                    enable_site=False,
+                    enable_api=False,
+                    maintainer="agent-creator",
+                )
+            )
+            session.add(
+                Agent(
+                    id=agent_id,
+                    tenant_id=tenant_id,
+                    name="Inline Agent",
+                    scope=AgentScope.WORKFLOW_ONLY,
+                    source=AgentSource.WORKFLOW,
+                    app_id=str(uuid4()),
+                    backing_app_id=app_id,
+                    created_by="agent-creator",
+                    status=AgentStatus.ACTIVE,
+                )
+            )
+        rbac_domain.transport.response = {"allowed": True}
+        http_app = TestAppImportCheckDependenciesRBACCases._configure_http_app(
+            app_query_services=app_query_services,
+            rbac_domain=rbac_domain,
+            monkeypatch=monkeypatch,
+            config_overrides=config_overrides,
+            tenant_id=tenant_id,
+            account_id="agent-creator",
+        )
+
+        response = http_app.test_client().get(f"/apps/imports/{app_id}/check-dependencies")
+
+        assert response.status_code == 404
+        assert rbac_domain.transport.requests == []
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("caller_id", "rbac_allowed", "expected_status", "expect_rbac_call"),
+        [
+            ("app-maintainer", False, 200, False),
+            ("other-member", True, 200, True),
+            ("other-member", False, 403, True),
+        ],
+    )
+    def test_plain_app_check_dependencies_preserves_app_view_layout_rbac(
+        app_query_services: ControllerTestServices,
+        rbac_domain: RBACDomain,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        caller_id: str,
+        rbac_allowed: bool,
+        expected_status: int,
+        expect_rbac_call: bool,
+    ) -> None:
+        tenant_id, app_id = str(uuid4()), str(uuid4())
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                App(
+                    id=app_id,
+                    tenant_id=tenant_id,
+                    name="Imported Workflow",
+                    mode=AppMode.WORKFLOW,
+                    enable_site=True,
+                    enable_api=True,
+                    maintainer="app-maintainer",
+                )
+            )
+        monkeypatch.setattr(redis_client, "get", lambda _key: '{"dependencies":[]}')
+        monkeypatch.setattr(
+            DependenciesAnalysisService,
+            "get_leaked_dependencies",
+            lambda *, tenant_id, dependencies: list(dependencies),
+        )
+        rbac_domain.transport.response = {"allowed": rbac_allowed}
+        http_app = TestAppImportCheckDependenciesRBACCases._configure_http_app(
+            app_query_services=app_query_services,
+            rbac_domain=rbac_domain,
+            monkeypatch=monkeypatch,
+            config_overrides=config_overrides,
+            tenant_id=tenant_id,
+            account_id=caller_id,
+        )
+
+        response = http_app.test_client().get(f"/apps/imports/{app_id}/check-dependencies")
+
+        assert response.status_code == expected_status
+        if expected_status == 200:
+            assert response.get_json() == {"leaked_dependencies": []}
+        if expect_rbac_call:
+            assert rbac_domain.transport.only_request.json == {
+                "tenant_id": tenant_id,
+                "account_id": caller_id,
+                "scene": "app_view_layout",
+                "resource_type": "app",
+                "resource_id": app_id,
+            }
+        else:
+            assert rbac_domain.transport.requests == []

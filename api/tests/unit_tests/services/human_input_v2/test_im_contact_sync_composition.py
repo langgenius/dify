@@ -214,6 +214,18 @@ def test_application_composition_wires_commands_queries_and_worker(sqlite_engine
     assert "controllers" not in composition.__dict__
 
 
+def test_builders_default_to_the_shared_session_factory() -> None:
+    sync_service = composition.build_im_sync_service()
+    worker = composition.build_im_contact_sync_worker()
+    application = composition.build_im_contact_sync_application()
+
+    assert isinstance(sync_service, IMSyncService)
+    assert isinstance(worker, IMContactSyncWorker)
+    assert isinstance(application.sync_service, IMSyncService)
+    assert isinstance(application.binding_service, ContactIMBindingService)
+    assert isinstance(application.worker, IMContactSyncWorker)
+
+
 def _seed_run(
     sessions: sessionmaker[Session],
     channel: IMChannel,
