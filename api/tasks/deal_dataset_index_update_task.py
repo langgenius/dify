@@ -5,14 +5,16 @@ import click
 from celery import shared_task  # type: ignore
 from sqlalchemy import select, update
 
+from configs import dify_config
 from core.db.session_factory import session_factory
+from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.index_processor.constant.doc_type import DocType
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.rag.models.document import AttachmentDocument, ChildDocument, Document
 from models.dataset import Dataset, DocumentSegment
 from models.dataset import Document as DatasetDocument
-from repositories.knowledge.dataset_read_repository import get_dataset_doc_form
+from repositories.knowledge.dataset_read_repository import get_dataset_doc_form, resolve_dataset_vector_type
 from repositories.knowledge.segment_query_repository import get_segment_attachment_files, get_segment_child_chunks
 from services.knowledge.datasets.contracts import DatasetIndexAction
 
@@ -32,8 +34,10 @@ def deal_dataset_index_update_task(dataset_id: str, action: str):
 
     Both load the enabled segments of every completed, enabled and unarchived document, after
     marking those documents ``indexing``. Each of them then ends ``completed``, or ``error`` with
-    the message when its own load failed. A missing dataset or any other failure is logged and
-    ends the task; documents already marked ``indexing`` then stay ``indexing``.
+    the message when its own load failed. A dataset that is Economical again when the task starts
+    gets no vectors. A missing dataset or any other failure is logged and ends the task;
+    documents already marked ``indexing`` then stay ``indexing``. No database connection is held
+    while vectors are embedded and written.
 
     Usage: deal_dataset_index_update_task.delay(dataset_id, action)
     """
@@ -85,9 +89,10 @@ def deal_dataset_index_update_task(dataset_id: str, action: str):
                                 )
                                 .order_by(DocumentSegment.position.asc())
                             ).all()
-                            if segments:
+                            if segments and dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
                                 documents = []
                                 multimodal_documents = []
+                                upload_file_keys: dict[str, str] = {}
                                 for segment in segments:
                                     document = Document(
                                         page_content=segment.content,
@@ -116,6 +121,7 @@ def deal_dataset_index_update_task(dataset_id: str, action: str):
                                             document.children = child_documents
                                     if dataset.is_multimodal:
                                         for attachment in get_segment_attachment_files(segment, session=session):
+                                            upload_file_keys[attachment.id] = attachment.key
                                             multimodal_documents.append(
                                                 AttachmentDocument(
                                                     page_content=attachment.name,
@@ -130,13 +136,24 @@ def deal_dataset_index_update_task(dataset_id: str, action: str):
                                             )
                                     documents.append(document)
                                 # save vector index
-                                index_processor.load(
+                                # Opening the store, embedding and writing can wait for the network, so end the
+                                # read transaction first. Commit again after opening: that saves a missing
+                                # index_struct and ends the transaction in which Qdrant reads its collection.
+                                vector_type = resolve_dataset_vector_type(
                                     dataset,
-                                    documents,
-                                    multimodal_documents=multimodal_documents,
-                                    with_keywords=False,
                                     session=session,
+                                    vector_store=dify_config.VECTOR_STORE,
+                                    whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
                                 )
+                                session.commit()
+                                vector = Vector(dataset, session=session, vector_type=vector_type)
+                                session.commit()
+                                if index_type == IndexStructureType.PARENT_CHILD_INDEX:
+                                    for parent in documents:
+                                        vector.create([child.to_document() for child in parent.children or []])
+                                else:
+                                    vector.create(documents)
+                                vector.create_multimodal(multimodal_documents, upload_file_keys=upload_file_keys)
                             session.execute(
                                 update(DatasetDocument)
                                 .where(DatasetDocument.id == dataset_document.id)
