@@ -26,7 +26,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.entities.rerank_entities import RerankResult
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
-from graphon.variables import ArrayFileSegment, FileSegment, StringSegment
+from graphon.variables import ArrayAnySegment, ArrayFileSegment, FileSegment, NoneSegment, StringSegment
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from graphon.variables.template_resolution import convert_template
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
@@ -276,7 +276,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         }
 
     def _resolve_query(self) -> str:
-        """Read a string query without mutating the pool; absent text returns an empty string.
+        """Read a string query without mutating the pool; absent or null text returns an empty string.
 
         Unsupported types (including secret variables) and queries exceeding 16,000 characters
         raise a configuration error.
@@ -285,7 +285,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         if not selector:
             return ""
         variable = self.runtime_state.variable_pool.get(selector)
-        if variable is None:
+        if variable is None or isinstance(variable, NoneSegment):
             return ""
         if not isinstance(variable, StringSegment):
             raise KnowledgeFSRetrievalConfigurationError("Agent Knowledge Base query variable must be a string")
@@ -300,10 +300,21 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         self,
         run_context: DifyRunContext,
     ) -> tuple[list[KnowledgeFSRetrievalQueryImageReference], list[dict[str, object]]]:
+        """Read query images without mutating the pool; absent, null, or empty inputs return no images.
+
+        Non-file types (including non-empty non-file arrays and secret variables) raise a
+        configuration error.
+        """
         selector = self._node_data.query_attachment_selector
         if not selector:
             return [], []
         variable = self.runtime_state.variable_pool.get(selector)
+        if (
+            variable is None
+            or isinstance(variable, NoneSegment)
+            or (isinstance(variable, ArrayAnySegment) and not variable.value)
+        ):
+            return [], []
         if isinstance(variable, FileSegment):
             files = [variable.value]
         elif isinstance(variable, ArrayFileSegment):
