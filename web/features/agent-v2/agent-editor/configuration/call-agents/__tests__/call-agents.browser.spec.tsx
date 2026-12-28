@@ -2,6 +2,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
 import { hold, networkError } from '@/test/fake-api'
+import { connectExternalAgent } from '../../../__tests__/external-agent-connection'
 import {
   candidates,
   deletedAgent,
@@ -165,9 +166,11 @@ it('keeps the selected source and search term when loading the next page of agen
     name: 'Market research',
   }
   const list = fake.console.agent.byAgentId.composer.callAgents.get
-  list
-    .mockReturnValueOnce({ items: [publishedAgent], has_more: true, can_connect_external: true })
-    .mockReturnValueOnce({ items: [next], has_more: false, can_connect_external: true })
+  list.mockImplementation(({ query }) => ({
+    items: query?.page === 2 ? [next] : [publishedAgent],
+    has_more: query?.keyword === 'research' && query.page === 1,
+    can_connect_external: true,
+  }))
   const search = picker.getByRole('searchbox')
   await search.fill('research')
   await vi.advanceTimersByTimeAsync(300)
@@ -411,6 +414,34 @@ it('does not infer permission to connect from the workspace capability', async (
   next.resolve({ items: [externalAgent], has_more: false, can_connect_external: false })
   await expect.element(picker.getByText(externalAgent.name)).toBeVisible()
   await expect.element(connect).not.toBeInTheDocument()
+})
+
+it('adds the new external agent after connecting from Add agent', async () => {
+  fake.console.agent.byAgentId.composer.callAgents.get.mockReturnValueOnce({
+    items: [publishedAgent],
+    has_more: false,
+    can_connect_external: true,
+  })
+  const { add, picker, onAdd, onReplace } = await setup()
+  await add.click()
+  await connectExternalAgent(picker)
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(externalAgent.target)
+  expect(onReplace).not.toHaveBeenCalled()
+})
+
+it('replaces only the chosen agent after connecting from Select agent', async () => {
+  fake.console.agent.byAgentId.composer.callAgents.get.mockReturnValueOnce({
+    items: [publishedAgent],
+    has_more: false,
+    can_connect_external: true,
+  })
+  const { picker, onAdd, onReplace } = await setup(candidates)
+  const row = page.getByRole('listitem').filter({ hasText: publishedAgent.name })
+  await row.hover()
+  await row.getByRole('button', { name: 'Select agent', exact: true }).click()
+  await connectExternalAgent(picker)
+  expect(onReplace).toHaveBeenCalledExactlyOnceWith(candidates[0], externalAgent.target)
+  expect(onAdd).not.toHaveBeenCalled()
 })
 
 it('opens the connection dialog from the picker and restores its anchor when the dialog closes', async () => {

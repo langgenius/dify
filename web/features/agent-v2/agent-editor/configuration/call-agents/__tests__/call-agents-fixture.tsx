@@ -31,6 +31,7 @@ import { networkError, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createTestNavigation } from '@/test/navigation'
 import { AgentCallAgents } from '..'
+import { externalAgentConnection } from '../../../__tests__/external-agent-connection'
 
 export const publishedAgent: CallTargetListItem = {
   target: { id: '11111111-1111-4111-8111-111111111112', kind: 'dify' },
@@ -189,6 +190,7 @@ export function setupCallAgentsApi() {
         },
       },
       externalAgents: {
+        ...externalAgentConnection(externalAgent.target.id),
         capabilities: { get: () => createExternalAgentCapabilities() },
         byAgentId: {
           get: ({ params }) => {
