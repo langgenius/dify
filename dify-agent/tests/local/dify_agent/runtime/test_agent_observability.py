@@ -11,16 +11,26 @@ import httpx
 import logfire
 import pytest
 from opentelemetry import context as otel_context
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, get_current_span, set_span_in_context
+from opentelemetry.trace import (
+    NonRecordingSpan,
+    NoOpTracerProvider,
+    SpanContext,
+    TraceFlags,
+    get_current_span,
+    set_span_in_context,
+)
 from pydantic_ai import Agent, Tool
 from pydantic_ai.models.instrumented import InstrumentationSettings
 from pydantic_ai.models.test import TestModel
 
 import dify_agent.server.observability as server_observability
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
+from pydantic_ai.toolsets import FunctionToolset
+
 from dify_agent.runtime.agent_factory import DIFY_AGENT_RUN_NAME, create_agent
 from dify_agent.runtime.observability import (
     DIFY_TENANT_ID_ATTRIBUTE,
@@ -37,7 +47,7 @@ _AGENT_RUN_SPAN_NAME = f"invoke_agent {DIFY_AGENT_RUN_NAME}"
 @pytest.fixture(autouse=True)
 def isolate_environment(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(os, "environ", dict(os.environ))
+    # OpenTelemetry imports os.environ directly, so mutate it in place to keep its identity.
     for key in tuple(os.environ):
         if key.startswith(("OTEL_", "LOGFIRE_")):
             monkeypatch.delenv(key)
@@ -80,7 +90,9 @@ def test_create_agent_instrument_disabled_survives_global_instrument_all() -> No
     try:
         Agent.instrument_all(InstrumentationSettings(tracer_provider=platform_provider))
 
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[])
+        agent = create_agent(
+            TestModel(custom_output_text="done"), toolsets=[FunctionToolset(tools=[])], capabilities=[]
+        )
         assert agent.instrument is False
 
         _ = agent.run_sync("test-only input")
@@ -99,7 +111,11 @@ def test_agent_observability_runs_agent_spans_to_business_exporter_only() -> Non
     try:
         Agent.instrument_all(InstrumentationSettings(tracer_provider=platform_provider))
         observability = AgentObservability(client=client)
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(_static_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"),
+            toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+            capabilities=[],
+        )
         observability.instrument(agent)
 
         _ = agent.run_sync("test-only input")
@@ -125,7 +141,11 @@ def test_agent_observability_excludes_content_by_default() -> None:
     client = _local_client(exporter)
     try:
         observability = AgentObservability(client=client, include_content=False)
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(_static_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"),
+            toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+            capabilities=[],
+        )
         observability.instrument(agent)
 
         _ = agent.run_sync("content-sentinel-input-1")
@@ -145,7 +165,11 @@ def test_agent_observability_includes_content_when_opted_in() -> None:
     client = _local_client(exporter)
     try:
         observability = AgentObservability(client=client, include_content=True)
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(_static_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"),
+            toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+            capabilities=[],
+        )
         observability.instrument(agent)
 
         _ = agent.run_sync("content-sentinel-input-2")
@@ -166,7 +190,11 @@ def test_business_agent_root_detaches_from_platform_parent_span() -> None:
     business_client = _local_client(business_exporter)
     try:
         observability = AgentObservability(client=business_client)
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(_static_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"),
+            toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+            capabilities=[],
+        )
         observability.instrument(agent)
 
         with platform_client.span("platform-incoming-request"):
@@ -178,6 +206,11 @@ def test_business_agent_root_detaches_from_platform_parent_span() -> None:
             span for span in platform_exporter.get_finished_spans() if span.name == "platform-incoming-request"
         )
         agent_root = next(span for span in business_exporter.get_finished_spans() if span.name == _AGENT_RUN_SPAN_NAME)
+        platform_instance_id = platform_root.resource.attributes.get("service.instance.id")
+        assert platform_instance_id is not None
+        assert platform_instance_id == agent_root.resource.attributes.get("service.instance.id")
+        assert platform_root.resource == agent_root.resource
+        assert platform_root.resource is not agent_root.resource
         assert agent_root.parent is None
         assert agent_root.context is not None
         assert agent_root.context.trace_id != platform_root.context.trace_id
@@ -194,7 +227,9 @@ def test_agent_shutdown_does_not_stop_platform_pipeline() -> None:
     try:
         Agent.instrument_all(InstrumentationSettings(tracer_provider=platform_client.config.get_tracer_provider()))
         observability = AgentObservability(client=business_client)
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[])
+        agent = create_agent(
+            TestModel(custom_output_text="done"), toolsets=[FunctionToolset(tools=[])], capabilities=[]
+        )
         observability.instrument(agent)
         _ = agent.run_sync("test-only input")
         assert business_client.force_flush(timeout_millis=10000)
@@ -234,7 +269,11 @@ def test_business_descendants_stay_in_business_trace_and_caller_context_restored
     business_client = _local_client(business_exporter)
     try:
         observability = AgentObservability(client=business_client)
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(_static_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"),
+            toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+            capabilities=[],
+        )
         observability.instrument(agent)
 
         with platform_client.span("platform-incoming-request") as platform_span:
@@ -278,7 +317,9 @@ def test_platform_httpx_client_span_detaches_from_business_parent() -> None:
             return http.get("http://test-only.local/ping").text
 
         observability = AgentObservability(client=business_client)
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(net_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"), toolsets=[FunctionToolset(tools=[Tool(net_tool)])], capabilities=[]
+        )
         observability.instrument(agent)
 
         with platform_client.span("platform-incoming-request"):
@@ -397,6 +438,126 @@ def test_isolated_tracer_remote_and_same_instance_parent_policy(method: str, sam
         platform_client.shutdown(timeout_millis=5000)
 
 
+@pytest.mark.parametrize("method", ["start_span", "start_as_current_span"])
+@pytest.mark.parametrize("preserve_external_parent", [True, False])
+def test_isolated_tracer_handles_logfire_wrapped_nonrecording_parent(
+    method: str, preserve_external_parent: bool
+) -> None:
+    exporter = InMemorySpanExporter()
+    client = _local_client(exporter)
+    remote = NonRecordingSpan(SpanContext(trace_id=0xABCD, span_id=0x1234, is_remote=True, trace_flags=TraceFlags(0)))
+    parent = (
+        client.config.get_tracer_provider()
+        .get_tracer("sampled-out")
+        .start_span("sampled-out-parent", context=set_span_in_context(remote))
+    )
+    token = otel_context.attach(set_span_in_context(parent))
+    try:
+        # Logfire's real wrapper is a ReadableSpan even when its underlying OTel
+        # span was not sampled and therefore has no SDK resource.
+        assert isinstance(parent, ReadableSpan)
+        assert isinstance(parent.span, NonRecordingSpan)
+        assert parent.get_span_context().is_valid
+        tracer = IsolatedTracerProvider(client, preserve_external_parent=preserve_external_parent).get_tracer("child")
+        if method == "start_span":
+            child = tracer.start_span("child")
+            child.end()
+        else:
+            with tracer.start_as_current_span("child") as child:
+                assert get_current_span().get_span_context() == child.get_span_context()
+        assert get_current_span() is parent
+        assert client.force_flush(timeout_millis=10000)
+
+        if preserve_external_parent:
+            assert child.get_span_context().trace_id == remote.get_span_context().trace_id
+            assert not child.get_span_context().trace_flags.sampled
+            assert not exporter.get_finished_spans()
+        else:
+            span = _spans_by_name(exporter, "child")[0]
+            assert span.parent is None
+            assert span.context.trace_id != remote.get_span_context().trace_id
+    finally:
+        otel_context.detach(token)
+        parent.end()
+        client.shutdown(timeout_millis=5000)
+
+
+def test_isolated_tracer_tracks_proxy_provider_reassignment() -> None:
+    old_exporter = InMemorySpanExporter()
+    new_exporter = InMemorySpanExporter()
+    client = _local_client(old_exporter)
+    proxy_provider = client.config.get_tracer_provider()
+    old_provider = proxy_provider.provider
+    assert isinstance(old_provider, TracerProvider)
+    new_provider = TracerProvider(resource=Resource(dict(old_provider.resource.attributes)))
+    new_provider.add_span_processor(SimpleSpanProcessor(new_exporter))
+    try:
+        old_tracer = old_provider.get_tracer("old-scope")
+        tracer = IsolatedTracerProvider(client).get_tracer("test-scope")
+        proxy_provider.set_provider(new_provider)
+
+        with client.span("new-provider-parent"):
+            with tracer.start_as_current_span("child-under-new-provider"):
+                pass
+
+        with old_tracer.start_as_current_span("old-provider-parent"):
+            with tracer.start_as_current_span("child-under-old-provider"):
+                pass
+
+        old_provider.force_flush()
+        assert client.force_flush(timeout_millis=10000)
+
+        old_parent = _spans_by_name(old_exporter, "old-provider-parent")[0]
+        new_parent = _spans_by_name(new_exporter, "new-provider-parent")[0]
+        child_under_new = _spans_by_name(new_exporter, "child-under-new-provider")[0]
+        child_under_old = _spans_by_name(new_exporter, "child-under-old-provider")[0]
+
+        assert new_parent.resource == old_parent.resource
+        assert new_parent.resource is not old_parent.resource
+        assert child_under_new.parent is not None
+        assert child_under_new.parent.span_id == new_parent.context.span_id
+        assert child_under_new.context.trace_id == new_parent.context.trace_id
+        assert child_under_old.parent is None
+        assert child_under_old.context.trace_id != old_parent.context.trace_id
+    finally:
+        if proxy_provider.provider is not new_provider:
+            new_provider.shutdown()
+        old_provider.shutdown()
+        client.shutdown(timeout_millis=5000)
+
+
+def test_isolated_tracer_detaches_when_client_provider_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform_exporter = InMemorySpanExporter()
+    platform_provider = _platform_provider(platform_exporter)
+    business_exporter = InMemorySpanExporter()
+    business_client = _local_client(business_exporter)
+    try:
+        # Acquire a recording delegate before switching get_tracer_provider() to
+        # NoOpTracerProvider so detachment is observable on an exported span.
+        recording_tracer = IsolatedTracerProvider(business_client, preserve_external_parent=True).get_tracer(
+            "recording-scope"
+        )
+        monkeypatch.setattr(business_client.config, "get_tracer_provider", NoOpTracerProvider)
+        noop_tracer = IsolatedTracerProvider(business_client, preserve_external_parent=True).get_tracer("noop-scope")
+
+        with platform_provider.get_tracer("platform").start_as_current_span("platform-parent"):
+            with recording_tracer.start_as_current_span("detached-child"):
+                pass
+            with noop_tracer.start_as_current_span("noop-child") as noop_span:
+                assert not noop_span.get_span_context().is_valid
+
+        platform_provider.force_flush()
+        assert business_client.force_flush(timeout_millis=10000)
+
+        platform_parent = _spans_by_name(platform_exporter, "platform-parent")[0]
+        detached_child = _spans_by_name(business_exporter, "detached-child")[0]
+        assert detached_child.parent is None
+        assert detached_child.context.trace_id != platform_parent.context.trace_id
+    finally:
+        business_client.shutdown(timeout_millis=5000)
+        platform_provider.shutdown()
+
+
 def test_concurrent_agent_runs_have_independent_business_roots() -> None:
     platform_exporter = InMemorySpanExporter()
     platform_client = _local_client(platform_exporter)
@@ -406,7 +567,11 @@ def test_concurrent_agent_runs_have_independent_business_roots() -> None:
         observability = AgentObservability(client=business_client)
         agents = []
         for index in range(2):
-            agent = create_agent(TestModel(custom_output_text=f"done-{index}"), tools=[Tool(_static_tool)])
+            agent = create_agent(
+                TestModel(custom_output_text=f"done-{index}"),
+                toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+                capabilities=[],
+            )
             observability.instrument(agent)
             agents.append(agent)
 
@@ -494,7 +659,9 @@ def test_shared_trace_context_mode_links_business_run_to_platform_parent() -> No
             return http.get("http://test-only.local/ping").text
 
         observability = AgentObservability(client=business_client, trace_context_mode="shared")
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(net_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"), toolsets=[FunctionToolset(tools=[Tool(net_tool)])], capabilities=[]
+        )
         observability.instrument(agent)
 
         with platform_client.span("shared-platform-root"):
@@ -546,7 +713,11 @@ def test_shared_mode_agent_pipeline_respects_remote_parent_sampling(monkeypatch:
     observability_instance = server_observability.configure_agent_observability(settings)
     assert observability_instance is not None
     try:
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(_static_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"),
+            toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+            capabilities=[],
+        )
         observability_instance.instrument(agent)
 
         unsampled = set_span_in_context(
@@ -654,7 +825,11 @@ def test_agent_observability_stamps_dify_context_on_every_run_span(trace_context
             client=client,
             trace_context_mode=cast(Literal["isolated", "shared"], trace_context_mode),
         )
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(_static_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"),
+            toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+            capabilities=[],
+        )
         observability.instrument(agent, execution_context=_workflow_execution_context())
 
         _ = agent.run_sync("test-only input")
@@ -677,7 +852,11 @@ def test_agent_observability_omits_dify_attributes_without_an_execution_context(
     client = _local_client(exporter)
     try:
         observability = AgentObservability(client=client)
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(_static_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"),
+            toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+            capabilities=[],
+        )
         observability.instrument(agent)
 
         _ = agent.run_sync("test-only input")
@@ -700,7 +879,11 @@ def test_dify_attributes_do_not_break_isolated_parent_policy() -> None:
     business_client = _local_client(business_exporter)
     try:
         observability = AgentObservability(client=business_client)
-        agent = create_agent(TestModel(custom_output_text="done"), tools=[Tool(_static_tool)])
+        agent = create_agent(
+            TestModel(custom_output_text="done"),
+            toolsets=[FunctionToolset(tools=[Tool(_static_tool)])],
+            capabilities=[],
+        )
         observability.instrument(agent, execution_context=_workflow_execution_context())
 
         with platform_client.span("platform-incoming-request"):

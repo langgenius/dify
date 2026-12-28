@@ -1,9 +1,11 @@
+import contextlib
 import json
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Generator, Mapping, Sequence
 from typing import Any, TypedDict
 
+from dify_trace_sdk.emitter import TraceScope
 from sqlalchemy.orm import Session
 
 from core.agent.base_agent_runner import BaseAgentRunner
@@ -14,7 +16,6 @@ from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.entities.queue_entities import QueueAgentThoughtEvent, QueueMessageEndEvent, QueueMessageFileEvent
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_context import use_credit_usage_metadata
-from core.ops.ops_trace_manager import TraceQueueManager
 from core.prompt.agent_history_prompt_transform import AgentHistoryPromptTransform
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import ToolInvokeMeta
@@ -27,6 +28,7 @@ from graphon.model_runtime.entities.message_entities import (
     ToolPromptMessage,
     UserPromptMessage,
 )
+from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
 from models.model import Message
 
 logger = logging.getLogger(__name__)
@@ -37,6 +39,14 @@ class ActionDict(TypedDict):
 
     action: str
     action_input: dict[str, Any] | str
+
+
+class CotAgentRequestMetadata(TypedDict):
+    """Credit-usage metadata attached to a CoT agent model request."""
+
+    app_id: str
+    app_type: CreditUsageAppType
+    created_by: CreditUsageCreatedBy
 
 
 class CotAgentRunner(BaseAgentRunner, ABC):
@@ -63,7 +73,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
         self._repack_app_generate_entity(app_generate_entity)
         self._init_react_state(query)
 
-        trace_manager = app_generate_entity.trace_manager
+        trace_scope = app_generate_entity.trace_scope
 
         # check model mode
         if "Observation" not in app_generate_entity.model_conf.stop:
@@ -137,7 +147,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             session.close()
 
             # invoke model
-            request_metadata: dict[str, object] = {
+            request_metadata: CotAgentRequestMetadata = {
                 "app_id": self.app_config.app_id,
                 "app_type": CreditUsageAppType.AGENT,
                 "created_by": CreditUsageCreatedBy.APP,
@@ -154,7 +164,8 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             )
 
             usage_dict: dict[str, LLMUsage | None] = {}
-            react_chunks = CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict)
+            result = LLMResultAccumulator()
+            react_chunks = CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict, result=result)
             scratchpad = AgentScratchpadUnit(
                 agent_response="",
                 thought="",
@@ -246,7 +257,13 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                         action=scratchpad.action,
                         tool_instances=tool_instances,
                         message_file_ids=message_file_ids,
-                        trace_manager=trace_manager,
+                        trace_scope=trace_scope,
+                    )
+                    self._current_thoughts.extend(
+                        (
+                            result.to_result(model=model_instance.model_name, prompt_messages=prompt_messages).message,
+                            UserPromptMessage(content=f"Observation: {tool_invoke_response}\n\ncontinue"),
+                        )
                     )
                     scratchpad.observation = tool_invoke_response
                     scratchpad.agent_response = tool_invoke_response
@@ -313,14 +330,14 @@ class CotAgentRunner(BaseAgentRunner, ABC):
         action: AgentScratchpadUnit.Action,
         tool_instances: Mapping[str, Tool],
         message_file_ids: list[str],
-        trace_manager: TraceQueueManager | None = None,
+        trace_scope: TraceScope | None,
     ) -> tuple[str, ToolInvokeMeta]:
         """
         handle invoke action
         :param action: action
         :param tool_instances: tool instances
         :param message_file_ids: message file ids
-        :param trace_manager: trace manager
+        :param trace_scope: where the tool call is reported, if anywhere
         :return: observation, meta
         """
         # action is tool call, invoke tool
@@ -333,10 +350,8 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             return answer, ToolInvokeMeta.error_instance(answer)
 
         if isinstance(tool_call_args, str):
-            try:
+            with contextlib.suppress(json.JSONDecodeError):
                 tool_call_args = json.loads(tool_call_args)
-            except json.JSONDecodeError:
-                pass
 
         # invoke tool
         with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):
@@ -349,7 +364,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                 message=self.message,
                 invoke_from=self.application_generate_entity.invoke_from,
                 agent_tool_callback=self.agent_callback,
-                trace_manager=trace_manager,
+                trace_scope=trace_scope,
             )
         session.commit()
         session.close()
@@ -389,6 +404,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
         """
         self._query = query
         self._agent_scratchpad = []
+        self._current_thoughts = []
         self._historic_prompt_messages = self._organize_historic_prompt_messages()
 
     @abstractmethod
