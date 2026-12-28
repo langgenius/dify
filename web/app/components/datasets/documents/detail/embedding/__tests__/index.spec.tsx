@@ -7,32 +7,35 @@ import type { DocumentContextValue } from '../../context'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { ProcessMode } from '@/models/datasets'
-import * as datasetsService from '@/service/datasets'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createErrorToastCaches } from '@/app/query-error-toast'
+import { IndexingType, ProcessMode } from '@/models/datasets'
+import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { RETRIEVE_METHOD } from '@/types/app'
-import { IndexingType } from '../../../../create/step-two'
 import { DocumentContext } from '../../context'
 import EmbeddingDetail from '../index'
 
-const { mockToast } = vi.hoisted(() => {
-  const mockToast = Object.assign(vi.fn(), {
-    success: vi.fn(),
-    error: vi.fn(),
-    warning: vi.fn(),
-    info: vi.fn(),
-    dismiss: vi.fn(),
-    update: vi.fn(),
-    promise: vi.fn(),
+const { mockFetchIndexingStatus, mockPauseDocIndexing, mockResumeDocIndexing, mockToast } =
+  vi.hoisted(() => {
+    const mockToast = Object.assign(vi.fn(), {
+      success: vi.fn(),
+      error: vi.fn(),
+      warning: vi.fn(),
+      info: vi.fn(),
+      dismiss: vi.fn(),
+      update: vi.fn(),
+      promise: vi.fn(),
+    })
+    return {
+      mockFetchIndexingStatus: vi.fn(),
+      mockPauseDocIndexing: vi.fn(),
+      mockResumeDocIndexing: vi.fn(),
+      mockToast,
+    }
   })
-  return { mockToast }
-})
 
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  fetchIndexingStatus: vi.fn(),
-}))
 const mockProcessRule = (overrides: Partial<ProcessRuleResponse> = {}): ProcessRuleResponse => ({
   mode: ProcessMode.general,
   rules: {
@@ -51,6 +54,12 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.processRule.get': () => mockProcessRule(),
+      'datasets.byDatasetId.documents.byDocumentId.indexingStatus.get': (input) =>
+        mockFetchIndexingStatus(input),
+      'datasets.byDatasetId.documents.byDocumentId.processing.pause.patch': (input) =>
+        mockPauseDocIndexing(input),
+      'datasets.byDatasetId.documents.byDocumentId.processing.resume.patch': (input) =>
+        mockResumeDocIndexing(input),
     }),
   }
 })
@@ -58,15 +67,24 @@ vi.mock('@/app/notifications', () => ({
   toast: mockToast,
 }))
 
-const mockFetchIndexingStatus = vi.mocked(datasetsService.fetchIndexingStatus)
-
 const indexingActions = [
-  { action: 'pause', initialStatus: 'indexing', nextStatus: 'paused' },
-  { action: 'resume', initialStatus: 'paused', nextStatus: 'indexing' },
+  {
+    action: 'pause',
+    initialStatus: 'indexing',
+    nextStatus: 'paused',
+    mockRequest: mockPauseDocIndexing,
+  },
+  {
+    action: 'resume',
+    initialStatus: 'paused',
+    nextStatus: 'indexing',
+    mockRequest: mockResumeDocIndexing,
+  },
 ] as const
 
 const createConsoleQueryClient = () => {
   const queryClient = new QueryClient({
+    ...createErrorToastCaches(),
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
       mutations: { retry: false },
@@ -82,9 +100,7 @@ const createWrapper = (
   const queryClient = createConsoleQueryClient()
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <>
-        <DocumentContext.Provider value={contextValue}>{children}</DocumentContext.Provider>
-      </>
+      <DocumentContext value={contextValue}>{children}</DocumentContext>
     </QueryClientProvider>
   )
 }
@@ -118,10 +134,6 @@ describe('EmbeddingDetail', () => {
     vi.clearAllMocks()
   })
 
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
   describe('Rendering', () => {
     it('should render with provided datasetId and documentId props', async () => {
       mockFetchIndexingStatus.mockResolvedValue(mockIndexingStatus())
@@ -132,8 +144,7 @@ describe('EmbeddingDetail', () => {
 
       await waitFor(() => {
         expect(mockFetchIndexingStatus).toHaveBeenCalledWith({
-          datasetId: 'custom-ds',
-          documentId: 'custom-doc',
+          params: { dataset_id: 'custom-ds', document_id: 'custom-doc' },
         })
       })
     })
@@ -145,20 +156,36 @@ describe('EmbeddingDetail', () => {
 
       await waitFor(() => {
         expect(mockFetchIndexingStatus).toHaveBeenCalledWith({
-          datasetId: 'ds1',
-          documentId: 'doc1',
+          params: { dataset_id: 'ds1', document_id: 'doc1' },
         })
       })
     })
   })
 
+  it.each([
+    { indexing_status: 'indexing', isLoading: true },
+    { indexing_status: 'paused', isLoading: false },
+    { indexing_status: 'error', isLoading: false },
+  ] as const)(
+    'shows placeholders for the coming chunks only while they are on their way when $indexing_status',
+    async ({ indexing_status, isLoading }) => {
+      mockFetchIndexingStatus.mockResolvedValue(mockIndexingStatus({ indexing_status }))
+      const { container } = render(<EmbeddingDetail {...defaultProps} />, {
+        wrapper: createWrapper(),
+      })
+
+      await screen.findByText(/50\s*\/\s*100/)
+      expect(container.querySelector('[data-dify-skeleton]') !== null).toBe(isLoading)
+    },
+  )
+
   describe('Pause/Resume Actions', () => {
     it.each(indexingActions)(
       'shows the updated status without a success toast after $action',
-      async ({ action, initialStatus, nextStatus }) => {
+      async ({ action, initialStatus, nextStatus, mockRequest }) => {
         const user = userEvent.setup()
-        const response = createDeferred<Response>()
-        const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(response.promise)
+        const response = createDeferred<{ result: string }>()
+        mockRequest.mockReturnValueOnce(response.promise)
         mockFetchIndexingStatus.mockResolvedValue(
           mockIndexingStatus({ indexing_status: initialStatus }),
         )
@@ -168,19 +195,16 @@ describe('EmbeddingDetail', () => {
         const button = await screen.findByRole('button', { name: new RegExp(action, 'i') })
         await user.click(button)
         await waitFor(() => expect(button).toBeDisabled())
-        await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
-        const [request] = fetch.mock.calls[0]!
-        expect(request).toBeInstanceOf(Request)
-        if (!(request instanceof Request)) throw new TypeError('Expected a Request')
-        expect(request.method).toBe('PATCH')
-        expect(new URL(request.url).pathname).toContain(
-          `/datasets/ds1/documents/doc1/processing/${action}`,
-        )
+        expect(mockRequest).toHaveBeenCalledWith({
+          params: { dataset_id: 'ds1', document_id: 'doc1' },
+        })
 
         mockFetchIndexingStatus.mockResolvedValue(
           mockIndexingStatus({ indexing_status: nextStatus }),
         )
-        response.resolve(Response.json({ result: 'success' }))
+        await act(async () => {
+          response.resolve({ result: 'success' })
+        })
 
         const status = nextStatus === 'indexing' ? 'processing' : nextStatus
         expect(
@@ -192,11 +216,10 @@ describe('EmbeddingDetail', () => {
 
     it.each(indexingActions)(
       'reports a failed $action once and keeps the previous status',
-      async ({ action, initialStatus }) => {
+      async ({ action, initialStatus, mockRequest }) => {
         const user = userEvent.setup()
-        const response = createDeferred<Response>()
-        vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(response.promise)
-        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const response = createDeferred<{ result: string }>()
+        mockRequest.mockReturnValueOnce(response.promise)
         mockFetchIndexingStatus.mockResolvedValue(
           mockIndexingStatus({ indexing_status: initialStatus }),
         )
@@ -207,9 +230,14 @@ describe('EmbeddingDetail', () => {
         await user.click(button)
         await waitFor(() => expect(button).toBeDisabled())
         const message = `Cannot ${action} this document`
-        response.resolve(
-          Response.json({ code: 'invalid_param', message, status: 400 }, { status: 400 }),
-        )
+        await act(async () => {
+          response.reject(
+            createHttpError(
+              { status: 400, statusText: '', headers: new Headers() },
+              { code: 'invalid_param', message, status: 400 },
+            ),
+          )
+        })
 
         await waitFor(() => expect(button).toBeEnabled())
         const status = initialStatus === 'indexing' ? 'processing' : initialStatus
@@ -237,7 +265,9 @@ describe('EmbeddingDetail', () => {
     expect(detailUpdate).not.toHaveBeenCalled()
     act(() =>
       queryClient.setQueryData(
-        ['embedding', 'indexing-status', 'ds1', 'doc1'],
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.indexingStatus.get.queryKey({
+          input: { params: { dataset_id: 'ds1', document_id: 'doc1' } },
+        }),
         mockIndexingStatus({ indexing_status: 'completed' }),
       ),
     )

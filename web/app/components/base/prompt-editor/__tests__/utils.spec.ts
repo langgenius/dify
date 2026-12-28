@@ -1,14 +1,17 @@
-import type { ParagraphNode, SerializedTextNode, TextNode as TextNodeType } from 'lexical'
-import type { MenuTextMatch } from '../types'
-import { $createParagraphNode, $getRoot, $setSelection, createEditor, TextNode } from 'lexical'
+// @vitest-environment node
+
+import type { SerializedTextNode } from 'lexical'
+import {
+  $createParagraphNode,
+  $getRoot,
+  $isParagraphNode,
+  $isTextNode,
+  createEditor,
+  TextNode,
+} from 'lexical'
 import { $createCustomTextNode, CustomTextNode } from '../plugins/custom-text/node'
 import { $createQueryBlockNode, QueryBlockNode } from '../plugins/query-block/node'
-import {
-  $splitNodeContainingQuery,
-  decoratorTransform,
-  registerLexicalTextEntity,
-  textToEditorState,
-} from '../utils'
+import { decoratorTransform, registerLexicalTextEntity, textToEditorState } from '../utils'
 
 class MentionNode extends TextNode {
   static override getType() {
@@ -52,10 +55,21 @@ const matchQuery = (text: string) => {
   return start < 0 ? null : { start, end: start + '{{#query#}}'.length }
 }
 
+function $getParagraph() {
+  const paragraph = $getRoot().getFirstChildOrThrow()
+  if (!$isParagraphNode(paragraph)) throw new Error('Expected a paragraph node')
+  return paragraph
+}
+
+function $getFirstTextNode() {
+  const node = $getParagraph().getFirstChildOrThrow()
+  if (!$isTextNode(node)) throw new Error('Expected a text node')
+  return node
+}
+
 function readChildren(editor: ReturnType<typeof createTestEditor>) {
   return editor.getEditorState().read(() =>
-    $getRoot()
-      .getFirstChildOrThrow<ParagraphNode>()
+    $getParagraph()
       .getChildren()
       .map((node) => ({
         type: node.getType(),
@@ -92,8 +106,8 @@ describe('prompt editor text transforms', () => {
       { type: 'custom-text', text: '!' },
     ])
     editor.getEditorState().read(() => {
-      const nodes = $getRoot().getFirstChildOrThrow<ParagraphNode>().getChildren<TextNodeType>()
-      expect(nodes.every((node) => node.hasFormat('bold'))).toBe(true)
+      const nodes = $getParagraph().getChildren()
+      expect(nodes.every((node) => $isTextNode(node) && node.hasFormat('bold'))).toBe(true)
     })
   })
 
@@ -115,22 +129,14 @@ describe('prompt editor text transforms', () => {
     )
     editor.update(
       () => {
-        $getRoot()
-          .getFirstChildOrThrow<ParagraphNode>()
-          .getFirstChildOrThrow<TextNodeType>()
-          .setTextContent('alice')
+        $getFirstTextNode().setTextContent('alice')
       },
       { discrete: true },
     )
 
     expect(readChildren(editor)).toEqual([{ type: 'custom-text', text: 'alice' }])
     editor.getEditorState().read(() => {
-      expect(
-        $getRoot()
-          .getFirstChildOrThrow<ParagraphNode>()
-          .getFirstChildOrThrow<TextNodeType>()
-          .hasFormat('italic'),
-      ).toBe(true)
+      expect($getFirstTextNode().hasFormat('italic')).toBe(true)
     })
   })
 
@@ -219,56 +225,6 @@ describe('prompt editor text transforms', () => {
       { type: 'custom-text', text: ' after' },
     ])
   })
-})
-
-describe('$splitNodeContainingQuery', () => {
-  const match: MenuTextMatch = { leadOffset: 0, matchingString: 'abc', replaceableString: '@abc' }
-
-  it.each(['@abc tail', 'Hello @abc tail'])(
-    'isolates the query before the cursor in %s',
-    (text) => {
-      const editor = createTestEditor()
-      editor.update(
-        () => {
-          const node = $createCustomTextNode(text)
-          const paragraph = $createParagraphNode().append(node)
-          $getRoot().append(paragraph)
-          const cursor = text.indexOf(' tail')
-          node.select(cursor, cursor)
-
-          const query = $splitNodeContainingQuery(match)
-
-          expect(query?.getTextContent()).toBe('@abc')
-          expect(query?.getNextSibling()?.getTextContent()).toBe(' tail')
-          expect(paragraph.getTextContent()).toBe(text)
-        },
-        { discrete: true },
-      )
-    },
-  )
-
-  it.each(['none', 'expanded', 'element', 'token', 'too-short'] as const)(
-    'does not split an ineligible %s selection',
-    (selection) => {
-      const editor = createTestEditor()
-      editor.update(
-        () => {
-          const node = $createCustomTextNode(selection === 'too-short' ? '@' : '@abc')
-          const paragraph = $createParagraphNode().append(node)
-          $getRoot().append(paragraph)
-          node.selectEnd()
-          if (selection === 'none') $setSelection(null)
-          if (selection === 'expanded') node.select(0, 4)
-          if (selection === 'element') paragraph.select(0, 0)
-          if (selection === 'token') node.setMode('token')
-
-          expect($splitNodeContainingQuery(match)).toBeNull()
-          expect(paragraph.getChildren()).toEqual([node])
-        },
-        { discrete: true },
-      )
-    },
-  )
 })
 
 describe('textToEditorState', () => {

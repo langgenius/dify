@@ -9,10 +9,14 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import WorkflowGeneratorModal from '../index'
 import { useWorkflowGeneratorStore } from '../store'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const render = createNuqsTestRenderer((ui) => {
   const queryClient = createConsoleQueryClient()
@@ -35,7 +39,20 @@ const render = createNuqsTestRenderer((ui) => {
   )
   queryClient.setQueryDefaults(
     consoleQuery.workspaces.current.modelProviders.byProvider.models.parameterRules.get.key(),
-    { initialData: { data: [] } },
+    {
+      initialData: {
+        data: [
+          {
+            name: 'temperature',
+            label: { en_US: 'Temperature' },
+            type: 'float',
+            default: 0.7,
+            min: 0,
+            max: 2,
+          },
+        ],
+      },
+    },
   )
   return renderWithConsoleQuery(ui, { queryClient })
 })
@@ -45,23 +62,25 @@ const mockGenerateWorkflowStream = vi.fn()
 const mockFetchSuggestions = vi.fn().mockResolvedValue({ suggestions: [] })
 const mockFetchWorkflowDraft = vi.fn()
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}))
-
 vi.mock('@/app/components/workflow/workflow-preview', () => ({
   default: () => <div>workflow preview</div>,
 }))
 
 vi.mock('@/service/workflow-generator', () => ({
-  fetchWorkflowInstructionSuggestions: (...args: unknown[]) => mockFetchSuggestions(...args),
   generateWorkflow: (...args: unknown[]) => mockGenerateWorkflow(...args),
   generateWorkflowStream: (...args: unknown[]) => mockGenerateWorkflowStream(...args),
 }))
 
-vi.mock('@/service/workflow', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/workflow')>()),
-  fetchWorkflowDraft: (...args: unknown[]) => mockFetchWorkflowDraft(...args),
+vi.mock('@/service/base', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/base')>()),
+  request: async (url: string, _init: RequestInit, { request }: { request: Request }) => {
+    const pathname = new URL(url).pathname
+    if (request.method === 'GET' && pathname.endsWith('/workflows/draft'))
+      return Response.json(await mockFetchWorkflowDraft(pathname))
+    if (request.method === 'POST' && pathname.endsWith('/workflow-generate/suggestions'))
+      return Response.json(await mockFetchSuggestions())
+    throw new Error(`Unexpected request: ${request.method} ${url}`)
+  },
 }))
 
 describe('WorkflowGeneratorModal', () => {
@@ -69,8 +88,7 @@ describe('WorkflowGeneratorModal', () => {
     vi.resetAllMocks()
     mockFetchSuggestions.mockResolvedValue({ suggestions: [] })
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith('workflow-gen-workflow-') || key === 'workflow-gen-suggestions-workflow')
-        sessionStorage.removeItem(key)
+      if (key.startsWith('workflow-gen-workflow-')) sessionStorage.removeItem(key)
     }
     useWorkflowGeneratorStore.setState({
       isOpen: true,
@@ -80,6 +98,41 @@ describe('WorkflowGeneratorModal', () => {
       currentAppMode: null,
       initialInstruction: '',
       autoMode: false,
+    })
+  })
+
+  describe('Model', () => {
+    beforeEach(() => localStorage.removeItem('workflow-gen-model'))
+
+    it('generates with the workspace default model without storing it', async () => {
+      const user = userEvent.setup()
+      render(<WorkflowGeneratorModal />)
+
+      await user.type(
+        screen.getByRole('textbox', { name: /workflowGenerator\.instruction/i }),
+        'Summarize a URL',
+      )
+      await user.click(screen.getByRole('button', { name: /workflowGenerator\.generate/i }))
+
+      await waitFor(() => expect(mockGenerateWorkflowStream).toHaveBeenCalledOnce())
+      expect(mockGenerateWorkflowStream.mock.calls[0]![0]).toMatchObject({
+        model_config: { name: 'gpt-4o' },
+      })
+      expect(localStorage.getItem('workflow-gen-model')).toBeNull()
+    })
+
+    it('stores the default model with its parameters when only a parameter changes', async () => {
+      const user = userEvent.setup()
+      render(<WorkflowGeneratorModal />)
+
+      await user.click(screen.getByRole('button', { name: /modelProvider.modelSettings/ }))
+      await user.click(screen.getByRole('switch', { name: 'Temperature' }))
+
+      expect(JSON.parse(localStorage.getItem('workflow-gen-model')!)).toMatchObject({
+        name: 'gpt-4o',
+        provider: expect.stringMatching(/.+/),
+        completion_params: { temperature: 0.7 },
+      })
     })
   })
 
@@ -169,7 +222,9 @@ describe('WorkflowGeneratorModal', () => {
         'EMPTY_PLAN',
         'GRAPH_CYCLE',
         'INSTRUCTION_TOO_LONG',
+        'INVALID_BRANCH_HANDLE',
         'INVALID_CONTAINER',
+        'INVALID_HTTP_BODY',
         'INVALID_JSON',
         'INVALID_SCHEMA',
         'MISSING_START',
@@ -209,8 +264,10 @@ describe('WorkflowGeneratorModal', () => {
               })
         await user.click(action)
 
+        const messageCode =
+          code === 'INVALID_BRANCH_HANDLE' || code === 'INVALID_HTTP_BODY' ? 'INVALID_SCHEMA' : code
         expect(
-          await screen.findByText(new RegExp(`workflowGenerator\\.errors\\.${code}`, 'i')),
+          await screen.findByText(new RegExp(`workflowGenerator\\.errors\\.${messageCode}`, 'i')),
         ).toBeInTheDocument()
       }
     })
@@ -226,6 +283,7 @@ describe('WorkflowGeneratorModal', () => {
             type: 'custom',
             position: { x: 0, y: 0 },
             data: { type: 'start', title: 'Start' },
+            width: 240,
           },
         ],
         edges: [],
@@ -258,6 +316,9 @@ describe('WorkflowGeneratorModal', () => {
       await user.click(generateButton)
 
       await waitFor(() => {
+        expect(mockFetchWorkflowDraft).toHaveBeenCalledWith(
+          '/console/api/apps/app-1/workflows/draft',
+        )
         expect(mockGenerateWorkflowStream).toHaveBeenCalledWith(
           expect.objectContaining({ current_graph: currentGraph }),
           expect.any(Object),

@@ -6,7 +6,7 @@ import { ErrorCode } from '@/errors/codes'
 import { definePlugin } from '@/kernel/plugin'
 import { ENV, env } from '@/plugins/env'
 import { io } from '@/plugins/io'
-import { localFile } from '@/store/local-file'
+import { localFile, REMOVE } from '@/store/local-file'
 import { STORAGE_MODES } from '@/store/store'
 
 export const LOGIN_FILE_NAME = 'login.yml'
@@ -22,6 +22,8 @@ const LOGIN_SCHEMA = z.object({
     .default(null),
   workspace_id: z.string().nullable().default(null),
   insecure: z.boolean().default(false),
+  // The config dir's installation id at login; null for a login saved before device ids.
+  device_id: z.string().nullable().default(null),
 })
 
 type LoginDoc = z.infer<typeof LOGIN_SCHEMA>
@@ -33,6 +35,7 @@ export type Login = Readonly<{
   workspaceId: string | null
   tokenStorage: StorageMode
   insecure: boolean
+  deviceId: string | null
 }>
 
 export type SessionService = {
@@ -52,6 +55,7 @@ function loginToDoc(login: Login): LoginDoc {
     workspace_id: login.workspaceId,
     token_storage: login.tokenStorage,
     insecure: login.insecure,
+    device_id: login.deviceId,
   }
 }
 
@@ -63,6 +67,7 @@ function docToLogin(doc: LoginDoc): Login {
     workspaceId: doc.workspace_id,
     tokenStorage: doc.token_storage,
     insecure: doc.insecure,
+    deviceId: doc.device_id,
   }
 }
 
@@ -87,16 +92,13 @@ export const session = definePlugin({
           workspaceId: envWorkspaceId ?? null,
           tokenStorage: 'file',
           insecure: false,
+          deviceId: null,
         }
       : null
 
-    // Read once: a broken file warns on its first read only.
-    let saved: Login | null | undefined
     async function readLogin(): Promise<Login | null> {
-      if (saved !== undefined) return saved
       const doc = await file.read()
-      saved = doc === null ? null : docToLogin(doc)
-      return saved
+      return doc === null ? null : docToLogin(doc)
     }
 
     const current = async (): Promise<Login | null> => envLogin ?? readLogin()
@@ -116,13 +118,11 @@ export const session = definePlugin({
             message: 'cannot save a login while DIFY_SERVER/DIFY_TOKEN are set',
           })
         }
-        await file.write(loginToDoc(login))
-        saved = login
+        await file.update(() => loginToDoc(login))
       },
       clear: async () => {
         if (fromEnv) return
-        await file.remove()
-        saved = null
+        await file.update(() => REMOVE)
       },
       workspaceId: async () => {
         if (envWorkspaceId !== undefined) return envWorkspaceId

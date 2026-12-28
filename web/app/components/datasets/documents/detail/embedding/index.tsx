@@ -1,14 +1,19 @@
-import type { FC } from 'react'
-import type { IndexingType } from '../../../create/step-two'
+import type { IndexingType } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo } from 'react'
 import { consoleQuery } from '@/service/console'
 import { useDocumentContext } from '../context'
-import { ProgressBar, RuleDetail, SegmentProgress, StatusHeader } from './components'
-import { useEmbeddingStatus, usePauseIndexing, useResumeIndexing } from './hooks'
-import EmbeddingSkeleton from './skeleton'
+import ProgressBar from './components/progress-bar'
+import RuleDetail from './components/rule-detail'
+import SegmentProgress from './components/segment-progress'
+import StatusHeader from './components/status-header'
+import {
+  useEmbeddingStatus,
+  usePauseIndexing,
+  useResumeIndexing,
+} from './hooks/use-embedding-status'
+import { EmbeddingSkeleton } from './skeleton'
 
 type EmbeddingDetailProps = {
   datasetId?: string
@@ -17,15 +22,14 @@ type EmbeddingDetailProps = {
   retrievalMethod?: RETRIEVE_METHOD
   detailUpdate: VoidFunction
 }
-const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
+const EmbeddingDetail = ({
   datasetId: dstId,
   documentId: docId,
   detailUpdate,
   indexingType,
   retrievalMethod,
-}) => {
-  const contextDatasetId = useDocumentContext((s) => s.datasetId)
-  const contextDocumentId = useDocumentContext((s) => s.documentId)
+}: EmbeddingDetailProps) => {
+  const { datasetId: contextDatasetId, documentId: contextDocumentId } = useDocumentContext()
   const datasetId = dstId ?? contextDatasetId
   const documentId = docId ?? contextDocumentId
   const {
@@ -36,7 +40,7 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
     isError,
     percent,
     resetStatus,
-    refetch,
+    invalidate,
   } = useEmbeddingStatus({
     datasetId,
     documentId,
@@ -59,16 +63,16 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
     datasetId,
     documentId,
     onSuccess: () => {
-      refetch()
+      invalidate()
       detailUpdate()
     },
   })
-  const handlePause = useCallback(() => {
+  const handlePause = () => {
     pauseMutation.mutate()
-  }, [pauseMutation])
-  const handleResume = useCallback(() => {
+  }
+  const handleResume = () => {
     resumeMutation.mutate()
-  }, [resumeMutation])
+  }
   return (
     <>
       <div className="flex flex-col gap-y-2 px-16 py-12">
@@ -100,8 +104,8 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
           retrievalMethod={retrievalMethod}
         />
       </div>
-      <EmbeddingSkeleton />
+      {!isPaused && !isError && <EmbeddingSkeleton />}
     </>
   )
 }
-export default React.memo(EmbeddingDetail)
+export default memo(EmbeddingDetail)

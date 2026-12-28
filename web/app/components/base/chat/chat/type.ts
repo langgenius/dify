@@ -1,3 +1,8 @@
+import type {
+  AgentToolActivity,
+  ConsoleCallLogDetail,
+  KnowledgeFsCitation,
+} from '@dify/contracts/api/console/agent/types.gen'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { TypeWithI18N } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { InputVarType } from '@/app/components/workflow/types'
@@ -27,14 +32,17 @@ export type ToolInfoInThought = {
 }
 
 export type ThoughtItem = {
+  task_id?: string
   id: string
   tool: string // plugin or dataset. May has multi.
   thought: string
   answer?: string
   tool_input: string
+  tool_activity?: AgentToolActivity | null
   tool_labels?: { [key: string]: TypeWithI18N }
   message_id: string
   conversation_id: string
+  created_at?: number | null
   observation: string
   position: number
   files?: string[]
@@ -47,17 +55,25 @@ type AgentResponsePart =
       thought: ThoughtItem
     }
   | {
+      type: 'agent_call'
+      callId: string
+    }
+  | {
       type: 'message'
       content: string
     }
 
 export type CitationItem = {
+  knowledge_fs_citation?: KnowledgeFsCitation | null
   content: string
   data_source_type: string
   dataset_name: string
   dataset_id: string
+  document_asset_id?: string | null
   document_id: string
   document_name: string
+  document_revision?: number | null
+  document_version?: number | null
   hit_count: number
   index_node_hash: string
   segment_id: string
@@ -77,13 +93,14 @@ type SubmittedHumanInputExtraContent = {
   type: 'human_input'
   submitted: true
   form_definition?: HumanInputFormData
-  form_submission_data: HumanInputFilledFormData
+  form_submission_data: Omit<HumanInputFilledFormData, 'form_id'>
   workflow_run_id?: string
 }
 
 export type ExtraContent = PendingHumanInputExtraContent | SubmittedHumanInputExtraContent
 
 export type IChatItem = {
+  isError?: boolean
   id: string
   content: string
   citation?: CitationItem[]
@@ -113,6 +130,7 @@ export type IChatItem = {
   suggestedQuestions?: string[]
   log?: { role: string; text: string; files?: FileEntity[] }[]
   agent_thoughts?: ThoughtItem[]
+  agent_calls?: ConsoleCallLogDetail[]
   agent_response_parts?: AgentResponsePart[]
   // for LLM reasoning (chain-of-thought) in "separated" mode, keyed by LLM node id
   reasoningContent?: Record<string, string>

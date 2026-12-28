@@ -1,21 +1,29 @@
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createInstance } from 'i18next'
+import * as reactI18next from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
+import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { openOAuthPopup } from '@/hooks/use-oauth'
+import requestErrors from '@/i18n/locales/zh-Hans/request-errors.json'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
-import Card from '../card'
+import { Card } from '../card'
 
-const { mockPost, mockGetPluginOAuthUrl } = vi.hoisted(() => ({
-  mockPost: vi.fn(),
+const { mockRequest, mockGetPluginOAuthUrl } = vi.hoisted(() => ({
+  mockRequest: vi.fn(),
   mockGetPluginOAuthUrl: vi.fn(),
 }))
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
-  post: (...args: unknown[]) => mockPost(...args),
+  request: (...args: unknown[]) => mockRequest(...args),
 }))
 vi.mock('@/hooks/use-oauth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-oauth')>()),
@@ -62,13 +70,20 @@ const oauthItem: DatasourceProviderAuthResponse = {
   credentials_list: [{ ...item.credentials_list[0]!, type: CredentialTypeEnum.OAUTH2 }],
 }
 const providerId = 'test-plugin-id/test-name'
-const endpoint = `/auth/plugin/datasource/${providerId}`
+const endpoint = `/console/api/auth/plugin/datasource/${encodeURIComponent(providerId)}`
+
+async function expectCommand(path: string, { body }: { body: unknown }) {
+  expect(mockRequest).toHaveBeenCalledOnce()
+  const request = mockRequest.mock.calls[0]![2].request as Request
+  expect(new URL(request.url).pathname).toBe(path)
+  expect(request.method).toBe('POST')
+  await expect(request.clone().json()).resolves.toEqual(body)
+}
 const renderCard = (
   data = item,
   permissions = ['credential.use', 'credential.create', 'credential.manage'],
-  disabled = false,
 ) => {
-  const queryClient = createConsoleQueryClient()
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   const affectedKeys = [
     consoleQuery.auth.plugin.datasource.list.get.queryKey(),
     consoleQuery.auth.plugin.datasource.defaultList.get.queryKey(),
@@ -88,21 +103,15 @@ const renderCard = (
     { result: [] },
   )
   queryClient.setQueryData(consoleQuery.rag.pipelines.datasourcePlugins.get.queryKey(), [])
-  const unrelatedKeys = [
-    consoleQuery.account.profile.get.queryKey(),
-    consoleQuery.auth.plugin.datasource.byProviderId.get.queryKey({
-      input: { params: { provider_id: 'other-plugin/other-provider' } },
-    }),
-  ] as const
-  queryClient.setQueryData(unrelatedKeys[1], { result: [] })
-  const view = renderWithConsoleQuery(<Card item={data} disabled={disabled} />, {
+  const view = renderWithConsoleQuery(<Card item={data} />, {
     queryClient,
     workspacePermissionKeys: permissions,
   })
   const expectInvalidated = () => {
     for (const key of affectedKeys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-    for (const key of unrelatedKeys)
-      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+    expect(
+      queryClient.getQueryState(consoleQuery.account.profile.get.queryKey())?.isInvalidated,
+    ).toBe(false)
   }
   const expectFresh = () => {
     for (const key of affectedKeys)
@@ -120,16 +129,16 @@ const chooseAction = async (user: ReturnType<typeof userEvent.setup>, name: stri
 describe('Datasource Card', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockPost.mockReset().mockResolvedValue({ result: 'success' })
+    mockRequest.mockReset().mockImplementation(async () => Response.json({ result: 'success' }))
     mockGetPluginOAuthUrl
       .mockReset()
       .mockResolvedValue({ authorization_url: 'https://oauth.example/authorize' })
   })
 
   it('identifies the provider and existing default credential', () => {
-    renderCard()
+    const { container } = renderCard()
     expect(screen.getByRole('heading', { name: 'Test Label' })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Test Label' })).toHaveAttribute('src', 'test-icon-url')
+    expect(container.querySelector('img')).toHaveAttribute('src', 'test-icon-url')
     expect(screen.getByText('1.2.0')).toBeInTheDocument()
     expect(screen.getByText('Credential 1')).toBeInTheDocument()
     expect(screen.getByText('plugin.auth.default')).toBeInTheDocument()
@@ -143,8 +152,8 @@ describe('Datasource Card', () => {
 
   it('edits an actual API-key form and invalidates datasource caches after success', async () => {
     const user = userEvent.setup()
-    const pending = createDeferred<{ result: string }>()
-    mockPost.mockReturnValueOnce(pending.promise)
+    const pending = createDeferred<Response>()
+    mockRequest.mockReturnValueOnce(pending.promise)
     const { expectFresh, expectInvalidated } = renderCard()
     await chooseAction(user, 'common.operation.edit')
     const dialog = await screen.findByRole('dialog', { name: 'plugin.auth.useApiAuth' })
@@ -154,14 +163,74 @@ describe('Datasource Card', () => {
     await user.type(keyInput, 'new-key')
     const save = within(dialog).getByRole('button', { name: 'common.operation.save' })
     await user.click(save)
-    expect(mockPost).toHaveBeenCalledExactlyOnceWith(`${endpoint}/update`, {
-      body: { credential_id: 'c1', name: 'Credential 1', credentials: { apiKey: 'new-key' } },
-    })
+    await waitFor(() =>
+      expectCommand(`${endpoint}/update`, {
+        body: { credential_id: 'c1', name: 'Credential 1', credentials: { apiKey: 'new-key' } },
+      }),
+    )
     expect(save).toBeDisabled()
     expectFresh()
-    await act(async () => pending.resolve({ result: 'success' }))
+    await act(async () => pending.resolve(Response.json({ result: 'success' })))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expectInvalidated()
+  })
+
+  it('shows a localized toast when credential validation fails through the Console API', async () => {
+    const i18n = createInstance()
+    await i18n.init({
+      lng: 'zh-Hans',
+      resources: { 'zh-Hans': { requestErrors } },
+      keySeparator: false,
+    })
+    const getI18n = vi.spyOn(reactI18next, 'getI18n').mockReturnValue(i18n)
+    const rawMessage = 'Traceback (most recent call last): internal plugin failure'
+    const { request } = await vi.importActual<typeof import('@/service/base')>('@/service/base')
+    mockRequest.mockImplementationOnce(request)
+    const fetchResponse = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json(
+        {
+          code: 'data_source_credential_validation_failed',
+          message: rawMessage,
+          status: 400,
+          details: { request_id: 'a1b2c3d4e5', provider_message: 'API key is invalid' },
+        },
+        { status: 400 },
+      ),
+    )
+
+    try {
+      const user = userEvent.setup()
+      renderWithConsoleQuery(
+        <>
+          <Card item={item} />
+          <AppToaster timeout={0} />
+        </>,
+        {
+          queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
+          workspacePermissionKeys: ['credential.use', 'credential.manage'],
+        },
+      )
+
+      await chooseAction(user, 'common.operation.edit')
+      const dialog = await screen.findByRole('dialog', { name: 'plugin.auth.useApiAuth' })
+      const keyInput = within(dialog).getByDisplayValue('key1')
+      await user.clear(keyInput)
+      await user.type(keyInput, 'new-key')
+      await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
+
+      expect(
+        await screen.findByText('无法验证数据源凭据。 API key is invalid （请求 ID：a1b2c3d4e5）'),
+      ).toBeInTheDocument()
+      await expectCommand(`${endpoint}/update`, {
+        body: { credential_id: 'c1', name: 'Credential 1', credentials: { apiKey: 'new-key' } },
+      })
+      expect(screen.queryByText(rawMessage)).not.toBeInTheDocument()
+      expect(dialog).toBeInTheDocument()
+    } finally {
+      fetchResponse.mockRestore()
+      getI18n.mockRestore()
+      act(() => toast.dismiss())
+    }
   })
 
   it('cancels editing without sending a credential update', async () => {
@@ -170,28 +239,28 @@ describe('Datasource Card', () => {
     await chooseAction(user, 'common.operation.edit')
     await user.click(await screen.findByRole('button', { name: 'common.operation.cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(mockPost).not.toHaveBeenCalled()
+    expect(mockRequest).not.toHaveBeenCalled()
     expectFresh()
   })
 
   it('requires delete confirmation and waits for completion before invalidating', async () => {
     const user = userEvent.setup()
-    const pending = createDeferred<{ result: string }>()
-    mockPost.mockReturnValueOnce(pending.promise)
+    const pending = createDeferred<Response>()
+    mockRequest.mockReturnValueOnce(pending.promise)
     const { expectFresh, expectInvalidated } = renderCard()
     await chooseAction(user, 'common.operation.remove')
     await user.click(await screen.findByRole('button', { name: 'common.operation.cancel' }))
-    expect(mockPost).not.toHaveBeenCalled()
+    expect(mockRequest).not.toHaveBeenCalled()
     await chooseAction(user, 'common.operation.remove')
     const confirm = await screen.findByRole('button', { name: 'common.operation.confirm' })
     await user.click(confirm)
     await user.click(confirm)
-    expect(confirm).toBeDisabled()
-    expect(mockPost).toHaveBeenCalledExactlyOnceWith(`${endpoint}/delete`, {
+    expect(confirm).toHaveAttribute('aria-disabled', 'true')
+    await expectCommand(`${endpoint}/delete`, {
       body: { credential_id: 'c1' },
     })
     expectFresh()
-    await act(async () => pending.resolve({ result: 'success' }))
+    await act(async () => pending.resolve(Response.json({ result: 'success' })))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expectInvalidated()
   })
@@ -201,7 +270,7 @@ describe('Datasource Card', () => {
     const { expectInvalidated } = renderCard(oauthItem, ['credential.use'])
     await chooseAction(user, 'plugin.auth.setDefault')
     await waitFor(() =>
-      expect(mockPost).toHaveBeenCalledExactlyOnceWith(`${endpoint}/default`, {
+      expectCommand(`${endpoint}/default`, {
         body: { id: 'c1' },
       }),
     )
@@ -218,7 +287,7 @@ describe('Datasource Card', () => {
     }
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(mockGetPluginOAuthUrl).not.toHaveBeenCalled()
-    expect(mockPost).toHaveBeenCalledTimes(1)
+    expect(mockRequest).toHaveBeenCalledTimes(1)
   })
 
   it('blocks credential operations without use or manage permission', async () => {
@@ -236,7 +305,7 @@ describe('Datasource Card', () => {
     }
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(mockPost).not.toHaveBeenCalled()
+    expect(mockRequest).not.toHaveBeenCalled()
   })
 
   it('renames OAuth credentials through the inline editor', async () => {
@@ -251,7 +320,7 @@ describe('Datasource Card', () => {
     await user.type(input, 'New Name')
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
     await waitFor(() =>
-      expect(mockPost).toHaveBeenCalledExactlyOnceWith(`${endpoint}/update`, {
+      expectCommand(`${endpoint}/update`, {
         body: { credential_id: 'c1', name: 'New Name' },
       }),
     )
@@ -291,18 +360,17 @@ describe('Datasource Card', () => {
     const user = userEvent.setup()
     const { expectInvalidated } = renderCard({ ...item, credentials_list: [] })
     await user.click(screen.getByRole('button', { name: 'common.dataSource.configure Test Label' }))
-    await user.click(await screen.findByRole('button', { name: 'plugin.auth.addApi' }))
+    await user.click(await screen.findByRole('button', { name: 'plugin.auth.common.addApiKey' }))
     const dialog = await screen.findByRole('dialog', { name: 'plugin.auth.useApiAuth' })
     const inputs = within(dialog).getAllByRole('textbox')
     await user.type(inputs[0]!, 'New key')
     await user.type(inputs[1]!, 'secret')
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
     await waitFor(() =>
-      expect(mockPost).toHaveBeenCalledExactlyOnceWith(endpoint, {
+      expectCommand(endpoint, {
         body: expect.objectContaining({
           name: 'New key',
           credentials: { apiKey: 'secret' },
-          type: CredentialTypeEnum.API_KEY,
         }),
       }),
     )
@@ -313,10 +381,12 @@ describe('Datasource Card', () => {
     const user = userEvent.setup()
     renderCard(item, ['credential.use'])
     await user.click(screen.getByRole('button', { name: 'common.dataSource.configure Test Label' }))
-    const add = await screen.findByRole('button', { name: 'plugin.auth.addApi' })
+    const add = await screen.findByRole('button', { name: 'plugin.auth.common.addApiKey' })
     expect(add).toBeDisabled()
     await user.click(add)
-    expect(screen.queryByRole('dialog', { name: 'plugin.auth.addApi' })).not.toBeInTheDocument()
-    expect(mockPost).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('dialog', { name: 'plugin.auth.common.addApiKey' }),
+    ).not.toBeInTheDocument()
+    expect(mockRequest).not.toHaveBeenCalled()
   })
 })
