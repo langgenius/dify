@@ -27,7 +27,12 @@ export function useAppFavicon(options: UseAppFaviconOptions) {
       if (resolved?.type === 'image') {
         href = resolved.src
       } else if (resolved?.type === 'face') {
-        href = `data:image/svg+xml,${encodeURIComponent(renderAgentFaceSvg(resolved.face, icon_background))}`
+        href = `data:image/svg+xml,${encodeURIComponent(
+          renderAgentFaceSvg(resolved.face, {
+            palette: resolved.palette,
+            background: icon_background,
+          }),
+        )}`
         type = 'image/svg+xml'
       } else if (icon_type !== 'emoji' || icon) {
         const emoji = resolved?.emoji ?? '🤖'
