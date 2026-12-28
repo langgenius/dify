@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./assets/public/*.svg": "./assets/public/*.svg",
     "./custom-public": {
       "types": "./custom-public/index.d.ts",
       "import": "./custom-public/index.mjs"
@@ -24,12 +25,11 @@
   "scripts": {
     "check:dimensions": "node ./scripts/check-icon-dimensions.ts",
     "generate": "node ./scripts/generate-collections.ts",
-    "type-check": "tsc"
+    "type-check": "tsrs --noEmit"
   },
   "devDependencies": {
     "@dify/tsconfig": "workspace:*",
     "@types/node": "catalog:",
-    "@typescript/native": "catalog:",
     "iconify-import-svg": "catalog:"
   }
 }

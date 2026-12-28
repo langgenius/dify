@@ -6,9 +6,10 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
-from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentScope, AgentStatus
-from models.enums import ApiTokenType, AppStatus
+from models.agent import Agent, AgentScope
+from models.enums import ApiTokenType
 from models.model import ApiToken, App, AppMode
+from repositories.agent.agent_app_queries import active_app_backed_agent_filter, find_roster_agent_app_id
 from services.app.api_key_service import AppApiKeyAccessState, AppApiKeyStore
 from services.auth.api_key_contracts import (
     ApiKeyLimitExceededError,
@@ -25,20 +26,7 @@ class AppApiKeyRepository(AppApiKeyStore):
     @override
     def resolve_agent_app_id(self, workspace_id: str, agent_id: str) -> str:
         with self._session_factory() as session:
-            app_id = session.scalar(
-                select(App.id)
-                .join(Agent, Agent.app_id == App.id)
-                .where(
-                    App.tenant_id == workspace_id,
-                    App.mode == AppMode.AGENT,
-                    App.status == AppStatus.NORMAL,
-                    Agent.tenant_id == workspace_id,
-                    Agent.id == agent_id,
-                    Agent.scope == AgentScope.ROSTER,
-                    Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                    Agent.status == AgentStatus.ACTIVE,
-                )
-            )
+            app_id = find_roster_agent_app_id(session, tenant_id=workspace_id, agent_id=agent_id)
             if app_id is None:
                 raise ApiKeyResourceNotFoundError("Agent not found.")
             return app_id
@@ -52,11 +40,8 @@ class AppApiKeyRepository(AppApiKeyStore):
             published = session.scalar(
                 select(Agent.id)
                 .where(
-                    Agent.tenant_id == workspace_id,
+                    active_app_backed_agent_filter(workspace_id),
                     Agent.app_id == app_id,
-                    Agent.scope == AgentScope.ROSTER,
-                    Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                    Agent.status == AgentStatus.ACTIVE,
                     workflow_callable_active_snapshot_filter(),
                 )
                 .limit(1)
@@ -104,6 +89,10 @@ class AppApiKeyRepository(AppApiKeyStore):
         if for_update:
             query = query.with_for_update()
         app = session.scalar(query)
+        if app is not None:
+            binding = app.agent_app_binding_with_session(session=session, include_archived=True)
+            if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
+                app = None
         if app is None:
             raise ApiKeyResourceNotFoundError("App not found.")
         return app
