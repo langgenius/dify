@@ -1,174 +1,77 @@
+import type { ComponentProps } from 'react'
 import type { FileEntity } from '../../types'
-import { fireEvent, render } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
 import ImageItem from '../image-item'
 
-const createMockFile = (overrides: Partial<FileEntity> = {}): FileEntity =>
-  ({
-    id: 'test-id',
-    name: 'test.png',
-    progress: 100,
-    base64Url: 'data:image/png;base64,test',
-    sourceUrl: 'https://example.com/test.png',
-    size: 1024,
-    ...overrides,
-  }) as FileEntity
+const file: FileEntity = {
+  id: 'image-1',
+  name: 'photo.png',
+  size: 10,
+  extension: 'png',
+  mimeType: 'image/png',
+  progress: 50,
+  base64Url: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+}
 
-describe('ImageItem (image-uploader-in-chunk)', () => {
-  describe('Rendering', () => {
-    it('should render image preview', () => {
-      const file = createMockFile()
-      const { container } = render(<ImageItem file={file} />)
-      // FileImageRender component should be present
-      expect(container.querySelector('.group\\/file-image')).toBeInTheDocument()
-    })
-  })
+function PreviewableItem(props: ComponentProps<typeof ImageItem>) {
+  const { id, name, base64Url = '' } = props.file
+  return (
+    <Lightbox items={[{ value: id, src: base64Url, name }]}>
+      <ImageItem {...props} />
+      <LightboxContent />
+    </Lightbox>
+  )
+}
 
-  describe('Props', () => {
-    it('should show delete button when showDeleteAction is true', () => {
-      const file = createMockFile()
-      const { container } = render(<ImageItem file={file} showDeleteAction onRemove={() => {}} />)
-      // Delete button has RiCloseLine icon
-      const deleteButton = container.querySelector('button')
-      expect(deleteButton).toBeInTheDocument()
-    })
+it('shows pending upload progress until the server assigns an uploaded ID', () => {
+  const { rerender } = render(<PreviewableItem file={file} />)
+  expect(screen.getByRole('progressbar', { name: 'custom.uploading' })).toHaveAttribute(
+    'aria-valuenow',
+    '50',
+  )
+  rerender(<PreviewableItem file={{ ...file, progress: 100, uploadedId: 'uploaded-1' }} />)
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+})
 
-    it('should not show delete button when showDeleteAction is false', () => {
-      const file = createMockFile()
-      const { container } = render(<ImageItem file={file} showDeleteAction={false} />)
-      const deleteButton = container.querySelector('button')
-      expect(deleteButton).not.toBeInTheDocument()
-    })
-  })
+it('retries a failed upload with keyboard or click without opening its preview', async () => {
+  const user = userEvent.setup()
+  const onReUpload = vi.fn()
+  render(<PreviewableItem file={{ ...file, progress: -1 }} onReUpload={onReUpload} />)
 
-  describe('Progress States', () => {
-    it('should show progress indicator when progress is between 0 and 99', () => {
-      const file = createMockFile({ progress: 50, uploadedId: undefined })
-      const { container } = render(<ImageItem file={file} />)
-      // Progress circle should be visible
-      expect(container.querySelector('.bg-background-overlay-alt')).toBeInTheDocument()
-    })
+  const retryButton = screen.getByRole('button', { name: 'common.operation.retry' })
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'common.operation.view photo.png' })).toHaveFocus()
+  await user.tab()
+  expect(retryButton).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(onReUpload).toHaveBeenCalledExactlyOnceWith('image-1')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
 
-    it('should not show progress indicator when upload is complete', () => {
-      const file = createMockFile({ progress: 100, uploadedId: 'uploaded-123' })
-      const { container } = render(<ImageItem file={file} />)
-      expect(container.querySelector('.bg-background-overlay-alt')).not.toBeInTheDocument()
-    })
+it('opens preview and removes an image via keyboard activation', async () => {
+  const user = userEvent.setup()
+  const onRemove = vi.fn()
+  render(
+    <PreviewableItem
+      file={{ ...file, progress: 100, uploadedId: 'uploaded-1' }}
+      showDeleteAction
 
-    it('should show retry button when progress is -1 (error)', () => {
-      const file = createMockFile({ progress: -1 })
-      const { container } = render(<ImageItem file={file} />)
-      // Error state shows destructive overlay
-      expect(container.querySelector('.bg-background-overlay-destructive')).toBeInTheDocument()
-    })
-  })
+      onRemove={onRemove}
+    />,
+  )
 
-  describe('User Interactions', () => {
-    it('should call onPreview when image is clicked', () => {
-      const onPreview = vi.fn()
-      const file = createMockFile()
-      const { container } = render(<ImageItem file={file} onPreview={onPreview} />)
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'common.operation.view photo.png' })).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('dialog', { name: 'photo.png' })).toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-      const imageContainer = container.querySelector('.group\\/file-image')
-      if (imageContainer) {
-        fireEvent.click(imageContainer)
-        expect(onPreview).toHaveBeenCalledWith('test-id')
-      }
-    })
-
-    it('should call onRemove when delete button is clicked', () => {
-      const onRemove = vi.fn()
-      const file = createMockFile()
-      const { container } = render(<ImageItem file={file} showDeleteAction onRemove={onRemove} />)
-
-      const deleteButton = container.querySelector('button')
-      if (deleteButton) {
-        fireEvent.click(deleteButton)
-        expect(onRemove).toHaveBeenCalledWith('test-id')
-      }
-    })
-
-    it('should call onReUpload when error overlay is clicked', () => {
-      const onReUpload = vi.fn()
-      const file = createMockFile({ progress: -1 })
-      const { container } = render(<ImageItem file={file} onReUpload={onReUpload} />)
-
-      const errorOverlay = container.querySelector('.bg-background-overlay-destructive')
-      if (errorOverlay) {
-        fireEvent.click(errorOverlay)
-        expect(onReUpload).toHaveBeenCalledWith('test-id')
-      }
-    })
-
-    it('should stop event propagation on delete button click', () => {
-      const onRemove = vi.fn()
-      const onPreview = vi.fn()
-      const file = createMockFile()
-      const { container } = render(
-        <ImageItem file={file} showDeleteAction onRemove={onRemove} onPreview={onPreview} />,
-      )
-
-      const deleteButton = container.querySelector('button')
-      if (deleteButton) {
-        fireEvent.click(deleteButton)
-        expect(onRemove).toHaveBeenCalled()
-        expect(onPreview).not.toHaveBeenCalled()
-      }
-    })
-
-    it('should stop event propagation on retry click', () => {
-      const onReUpload = vi.fn()
-      const onPreview = vi.fn()
-      const file = createMockFile({ progress: -1 })
-      const { container } = render(
-        <ImageItem file={file} onReUpload={onReUpload} onPreview={onPreview} />,
-      )
-
-      const errorOverlay = container.querySelector('.bg-background-overlay-destructive')
-      if (errorOverlay) {
-        fireEvent.click(errorOverlay)
-        expect(onReUpload).toHaveBeenCalled()
-        // onPreview should not be called due to stopPropagation
-      }
-    })
-  })
-
-  describe('Edge Cases', () => {
-    it('should handle missing onPreview callback', () => {
-      const file = createMockFile()
-      const { container } = render(<ImageItem file={file} />)
-
-      const imageContainer = container.querySelector('.group\\/file-image')
-      expect(() => {
-        if (imageContainer) fireEvent.click(imageContainer)
-      }).not.toThrow()
-    })
-
-    it('should handle missing onRemove callback', () => {
-      const file = createMockFile()
-      const { container } = render(<ImageItem file={file} showDeleteAction />)
-
-      const deleteButton = container.querySelector('button')
-      expect(() => {
-        if (deleteButton) fireEvent.click(deleteButton)
-      }).not.toThrow()
-    })
-
-    it('should handle missing onReUpload callback', () => {
-      const file = createMockFile({ progress: -1 })
-      const { container } = render(<ImageItem file={file} />)
-
-      const errorOverlay = container.querySelector('.bg-background-overlay-destructive')
-      expect(() => {
-        if (errorOverlay) fireEvent.click(errorOverlay)
-      }).not.toThrow()
-    })
-
-    it('should handle progress of 0', () => {
-      const file = createMockFile({ progress: 0 })
-      const { container } = render(<ImageItem file={file} />)
-      // Progress overlay should be visible at 0%
-      expect(container.querySelector('.bg-background-overlay-alt')).toBeInTheDocument()
-    })
-  })
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'common.operation.remove' })).toHaveFocus()
+  await user.keyboard(' ')
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith('image-1')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

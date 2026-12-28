@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import Placeholder from './placeholder'
 
@@ -27,7 +27,7 @@ const MixedVariableTextInput = ({
   onManageInputField,
   disableVariableInsertion = false,
 }: MixedVariableTextInputProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const controlPromptEditorRerenderKey = useStore((s) => s.controlPromptEditorRerenderKey)
 
   return (
@@ -38,7 +38,6 @@ const MixedVariableTextInput = ({
         'hover:border-components-input-border-hover hover:bg-components-input-bg-hover',
         'focus-within:border-components-input-border-active focus-within:bg-components-input-bg-active focus-within:shadow-xs',
       )}
-      className="caret:text-text-accent"
       editable={!readOnly}
       value={value}
       workflowVariableBlock={{
@@ -61,6 +60,7 @@ const MixedVariableTextInput = ({
         onManageInputField,
       }}
       placeholder={<Placeholder disableVariableInsertion={disableVariableInsertion} />}
+      placeholderClassName="truncate"
       onChange={onChange}
     />
   )
