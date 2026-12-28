@@ -14,8 +14,8 @@ from controllers.web.error import (
     WebAppAuthRequiredError,
     WebAppNotFoundError,
 )
-from core.logging.context import set_identity_context
 from extensions.ext_application_services import application_services
+from extensions.otel.instrumentation import bind_authenticated_context
 from libs.passport import PassportService
 from libs.token import extract_webapp_cookie_token, extract_webapp_passport
 from models.model import App, EndUser
@@ -27,6 +27,13 @@ from services.web_passport_gateways import resolve_web_app_auth_type
 from services.webapp_access_query_service import WebAppAccessAppNotFoundError, WebAppAccessUnavailableError
 
 
+def set_web_identity(end_user: EndUser, *, app_id: str | None = None) -> None:
+    """Bind an admitted WebApp user, using the resolved app when available."""
+    bind_authenticated_context(
+        tenant_id=end_user.tenant_id, user_id=end_user.id, user_type="enduser", app_id=app_id or end_user.app_id
+    )
+
+
 def validate_jwt_token[**P, R](
     view: Callable[Concatenate[App, EndUser, P], R] | None = None,
 ) -> Callable[P, R] | Callable[[Callable[Concatenate[App, EndUser, P], R]], Callable[P, R]]:
@@ -34,11 +41,7 @@ def validate_jwt_token[**P, R](
         @wraps(view)
         def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
             app_model, end_user = decode_jwt_token()
-            set_identity_context(
-                tenant_id=end_user.tenant_id,
-                user_id=end_user.id,
-                user_type=end_user.type or "end_user",
-            )
+            set_web_identity(end_user, app_id=app_model.id)
             return view(app_model, end_user, *args, **kwargs)
 
         return decorated

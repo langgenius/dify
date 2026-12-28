@@ -22,6 +22,7 @@ from controllers.service_api.schema import (
 )
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
+from extensions.otel.instrumentation import bind_authenticated_context
 from libs.login import current_user
 from models import Account, Tenant, TenantAccountJoin, TenantStatus
 from models.model import ApiToken, EndUser
@@ -166,6 +167,9 @@ def validate_app_token[**P, R](
                     account.set_current_tenant_with_session(tenant_model, session=db.session())
                     current_app.login_manager._update_request_context_with_user(account)  # type: ignore
                     user_logged_in.send(current_app._get_current_object(), user=current_user)  # type: ignore
+                    bind_authenticated_context(
+                        tenant_id=app_model.tenant_id, app_id=app_model.id, user_id=account.id, user_type="account"
+                    )
                 else:
                     raise Unauthorized("Tenant owner account not found or tenant is not active.")
                 _release_request_session_connection()
@@ -234,6 +238,7 @@ def resolve_service_api_end_user(*, tenant_id: str, app_id: str, fetch_user_arg:
     end_user = services.app_scoped_end_users.commands.get_or_create_end_user(tenant_id, app_id, user_id)
     current_app.login_manager._update_request_context_with_user(end_user)  # type: ignore
     user_logged_in.send(current_app._get_current_object(), user=end_user)  # type: ignore
+    bind_authenticated_context(tenant_id=tenant_id, app_id=app_id, user_id=end_user.id, user_type="enduser")
     return end_user
 
 
