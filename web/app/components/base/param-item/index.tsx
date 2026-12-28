@@ -1,5 +1,3 @@
-'use client'
-import type { FC } from 'react'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import {
@@ -21,7 +19,7 @@ import {
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useId } from 'react'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   id: string
   name: string
@@ -36,9 +34,9 @@ type Props = Readonly<{
   disabled?: boolean
   hasSwitch?: boolean
   onSwitchChange?: (key: string, enable: boolean) => void
-}>
+}
 
-const ParamItem: FC<Props> = ({
+const ParamItem = ({
   className,
   id,
   name,
@@ -53,7 +51,7 @@ const ParamItem: FC<Props> = ({
   disabled = false,
   hasSwitch,
   onSwitchChange,
-}) => {
+}: Props) => {
   const labelId = useId()
   return (
     <Fieldset className={className}>
@@ -64,7 +62,7 @@ const ParamItem: FC<Props> = ({
             <Switch
               aria-labelledby={labelId}
               size="md"
-              className="mr-2"
+              className="me-2"
               checked={enable}
               disabled={disabled}
               onCheckedChange={async (val) => {
@@ -72,7 +70,7 @@ const ParamItem: FC<Props> = ({
               }}
             />
           )}
-          <span id={labelId} className="mr-1 system-sm-semibold text-text-secondary">
+          <span id={labelId} className="me-1 system-sm-semibold text-text-secondary">
             {name}
           </span>
           {!noTooltip && tip && (
@@ -93,7 +91,9 @@ const ParamItem: FC<Props> = ({
             max={max}
             step={step}
             value={value}
-            onValueChange={(nextValue) => onChange(id, nextValue ?? min)}
+            onValueChange={(nextValue) => {
+              if (nextValue !== null) onChange(id, nextValue)
+            }}
           >
             <NumberFieldGroup>
               <NumberFieldInput aria-label={name} className="w-18" />
