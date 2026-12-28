@@ -2,6 +2,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -9,25 +10,25 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
 import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { InputVarType } from '@/app/components/workflow/types'
 import { useChatWithHistoryContext } from '../context'
 
-type Props = Readonly<{
+type Props = {
   showTip?: boolean
-}>
+}
 
 const InputsFormContent = ({ showTip }: Props) => {
   const { t } = useTranslation(['share', 'workflow'])
   const baseId = useId()
   const {
     appParams,
+    clearChatList,
     inputsForms,
     currentConversationId,
     currentConversationInputs,
@@ -37,6 +38,19 @@ const InputsFormContent = ({ showTip }: Props) => {
     handleNewConversationInputsChange,
   } = useChatWithHistoryContext()
   const inputsFormValue = currentConversationId ? currentConversationInputs : newConversationInputs
+  const fileInputsFormValue = currentConversationId
+    ? inputsFormValue
+    : {
+        ...Object.fromEntries(
+          inputsForms
+            .filter(
+              (form) =>
+                form.type === InputVarType.singleFile || form.type === InputVarType.multiFiles,
+            )
+            .map((form) => [form.variable, form.default]),
+        ),
+        ...inputsFormValue,
+      }
 
   const handleFormChange = useCallback(
     (variable: string, value: any) => {
@@ -116,11 +130,9 @@ const InputsFormContent = ({ showTip }: Props) => {
               value={(inputsFormValue?.[form.variable] ?? form.default ?? '') || null}
               onValueChange={(value) => value && handleFormChange(form.variable, value)}
             >
-              <SelectTrigger
-                aria-labelledby={`${baseId}-${form.variable}-label`}
-                className="w-full"
-              >
+              <SelectTrigger aria-labelledby={`${baseId}-${form.variable}-label`}>
                 <SelectValue placeholder={form.label} />
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 {form.options.map((option: string) => (
@@ -132,10 +144,15 @@ const InputsFormContent = ({ showTip }: Props) => {
               </SelectContent>
             </Select>
           )}
-          {form.type === InputVarType.singleFile && (
+          {!clearChatList && form.type === InputVarType.singleFile && (
             <FileUploaderInAttachmentWrapper
-              value={inputsFormValue?.[form.variable] ? [inputsFormValue?.[form.variable]] : []}
-              onChange={(files) => handleFormChange(form.variable, files[0])}
+              key={currentConversationId}
+              value={
+                fileInputsFormValue?.[form.variable] ? [fileInputsFormValue[form.variable]] : []
+              }
+              onChange={(files) =>
+                handleFormChange(form.variable, files[0] ?? (form.required ? undefined : ''))
+              }
               fileConfig={{
                 allowed_file_types: form.allowed_file_types,
                 allowed_file_extensions: form.allowed_file_extensions,
@@ -145,9 +162,10 @@ const InputsFormContent = ({ showTip }: Props) => {
               }}
             />
           )}
-          {form.type === InputVarType.multiFiles && (
+          {!clearChatList && form.type === InputVarType.multiFiles && (
             <FileUploaderInAttachmentWrapper
-              value={inputsFormValue?.[form.variable] || []}
+              key={currentConversationId}
+              value={fileInputsFormValue?.[form.variable] || []}
               onChange={(files) => handleFormChange(form.variable, files)}
               fileConfig={{
                 allowed_file_types: form.allowed_file_types,

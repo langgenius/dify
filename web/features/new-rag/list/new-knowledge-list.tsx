@@ -1,39 +1,42 @@
-'use client'
-
 import type { KnowledgeUpgrade } from '../upgrade/knowledge-upgrade-context-value'
+import {
+  AlertDialog,
+  AlertDialogContent,
+  createAlertDialogHandle,
+} from '@langgenius/dify-ui/alert-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+} from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { createParser, parseAsString, useQueryState } from 'nuqs'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { ResourceCardGrid } from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { SearchInput } from '@/app/components/base/search-input'
 import { CreatorFilter } from '@/app/components/datasets/creator-filter'
 import { creatorIdsParser } from '@/app/components/datasets/creator-filter-query'
-import ExternalAPIPanel from '@/app/components/datasets/external-api/external-api-panel'
-import { ServiceApi } from '@/app/components/datasets/extra-info/service-api'
-import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
-import { TagFilter } from '@/features/tag-management/components/tag-filter'
-import { TagManagementModal } from '@/features/tag-management/components/tag-management-modal'
-import Link from '@/next/link'
+import { TagFilter } from '@/features/tag-management/tag-filter'
+import { TagManagementDialog } from '@/features/tag-management/tag-management-dialog'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { hasPermission } from '@/utils/permission'
+import { DeleteKnowledgeForm } from '../delete-knowledge-form'
 import { KnowledgeUpgradeCard } from '../upgrade/knowledge-upgrade-card'
 import { useKnowledgeUpgrade } from '../upgrade/knowledge-upgrade-context-value'
 import { matchesKnowledgeUpgradeFilters } from '../upgrade/knowledge-upgrade-filters'
 import { KnowledgeSpaceCard } from './knowledge-space-card'
-import { KnowledgeViewSwitcher } from './knowledge-view-switcher'
-import {
-  KNOWLEDGE_SPACE_GRID_CLASS_NAME,
-  NewKnowledgeEmptyState,
-  NewKnowledgeLoadingState,
-  NewKnowledgePageState,
-} from './states'
+import { NewKnowledgeEmptyState, NewKnowledgeLoadingState, NewKnowledgePageState } from './states'
 
 const PAGE_SIZE = 30
 const UPGRADE_DATASET_BATCH_SIZE = 50
@@ -86,20 +89,24 @@ function isUnavailableError(error: unknown) {
   return status === 404 || status === 503
 }
 
-export function NewKnowledgeList({
-  view,
-  onViewChange,
-}: {
-  view: 'classic' | 'agent'
-  onViewChange: (value: 'classic' | 'agent') => void
-}) {
+export function NewKnowledgeList() {
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const { t: tCommon } = useTranslation(['common'])
-  const queryClient = useQueryClient()
-  const docLink = useDocLink()
-  const { data: apiBaseInfo } = useQuery(consoleQuery.datasets.apiBaseInfo.get.queryOptions())
-  const [showExternalApiPanel, setShowExternalApiPanel] = useState(false)
-  const [showTagManagementModal, setShowTagManagementModal] = useState(false)
+  const listRef = useRef<HTMLElement>(null)
+  const [deleteDialog] = useState(() =>
+    createAlertDialogHandle<{
+      id: string
+      name: string
+      adjacentFocusTargets: HTMLElement[]
+      fallbackFocus: { current: HTMLElement | null }
+    }>(),
+  )
+  const deletion = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
   const [highlightedControlSpaceId, setHighlightedControlSpaceId] = useState<string>()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const uploadAvailable = useAtomValue(knowledgeFsUploadEnabledAtom)
@@ -108,7 +115,7 @@ export function NewKnowledgeList({
   const canConnect = hasPermission(workspacePermissionKeys, 'dataset.external.connect')
   const createLabel = tCommon(($) => $['operation.create'])
   const [searchValue, setSearchValue] = useQueryState('query', searchParser)
-  const debouncedSearchValue = useDebounce(searchValue.trim(), { wait: 300 })
+  const debouncedSearchValue = useDebouncedValue(searchValue.trim(), 300)
   const [creatorIds, setCreatorIds] = useQueryState('creator_ids', creatorIdsParser)
   const [tagIds, setTagIds] = useQueryState('tag_ids', tagIdsParser)
   const knowledgeSpacesQuery = useInfiniteQuery(
@@ -124,6 +131,7 @@ export function NewKnowledgeList({
       }),
       getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
       initialPageParam: 1,
+      placeholderData: keepPreviousData,
     }),
   )
   const upgradeJobsQuery = useQuery(consoleQuery.datasets.knowledgeFsUpgradeJobs.get.queryOptions())
@@ -241,81 +249,50 @@ export function NewKnowledgeList({
 
   return (
     <section
+      ref={listRef}
+      tabIndex={-1}
       aria-label={t(($) => $.new)}
-      className="relative flex grow flex-col overflow-y-auto bg-background-body"
+      className="relative flex grow flex-col overflow-y-auto bg-background-body focus-visible:outline-2 focus-visible:outline-state-accent-solid"
     >
-      <header className="sticky top-0 z-10 flex flex-col gap-3.5 bg-background-body px-4 pt-4 pb-2 sm:px-8">
-        <div className="flex min-h-6 flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="text-[18px]/[21.6px] font-semibold text-text-primary">
-              {t(($) => $.knowledge, { ns: 'dataset' })}
-            </h1>
-            <KnowledgeViewSwitcher value={view} onChange={onViewChange} />
-          </div>
-          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
-            {canConnect && (
-              <Button
-                variant="ghost"
-                size="small"
-                className="overflow-hidden text-text-tertiary"
-                onClick={() => setShowExternalApiPanel(true)}
-              >
-                <span
-                  aria-hidden
-                  className="i-custom-vender-solid-development-api-connection-mod size-3.5 shrink-0"
-                />
-                <span className="system-xs-medium">
-                  {t(($) => $.externalAPIPanelTitle, { ns: 'dataset' })}
-                </span>
-              </Button>
-            )}
-            <ServiceApi
-              apiBaseUrl={apiBaseInfo?.api_base_url ?? ''}
-              apiReferenceUrl={docLink(
-                // @ts-expect-error Agent Knowledge Base API guide not yet in the generated doc paths.
-                '/api-reference/guides/knowledge-base',
-              )}
-            />
-          </div>
+      <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-background-body px-4 pt-3.5 pb-2 sm:px-8">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <TagFilter
+            type="knowledge"
+            value={tagIds}
+            onChange={(nextTagIds) => void setTagIds(nextTagIds)}
+            onOpenTagManagement={() => setShowTagManagementDialog(true)}
+            showLeadingIcon={false}
+            triggerClassName="min-w-0"
+          />
+          <CreatorFilter
+            value={creatorIds}
+            onChange={(nextCreatorIds) => void setCreatorIds(nextCreatorIds)}
+          />
+          <SearchInput
+            className="w-full min-w-0 sm:w-50"
+            value={searchValue}
+            onValueChange={(value) => void setSearchValue(value || null)}
+          />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <TagFilter
-              type="knowledge"
-              value={tagIds}
-              onChange={(nextTagIds) => void setTagIds(nextTagIds)}
-              onOpenTagManagement={() => setShowTagManagementModal(true)}
-              showLeadingIcon={false}
-              triggerClassName="min-w-0"
-            />
-            <CreatorFilter
-              value={creatorIds}
-              onChange={(nextCreatorIds) => void setCreatorIds(nextCreatorIds)}
-            />
-            <SearchInput
-              className="w-full min-w-0 sm:w-50"
-              value={searchValue}
-              onValueChange={(value) => void setSearchValue(value || null)}
-            />
-          </div>
+        <div className="flex items-center gap-2">
           {canCreate && (
-            <div className="flex items-center gap-1">
-              <Link
-                href="/datasets/new/create"
-                className={cn(
-                  buttonVariants({ variant: 'primary', size: 'medium' }),
-                  'w-24 gap-0.5 overflow-hidden p-2!',
-                )}
-              >
-                <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
-                <span className="pl-1">{createLabel}</span>
-              </Link>
-            </div>
+            <Link
+              to="/datasets/new/create"
+              className={cn(
+                buttonVariants({ variant: 'primary', size: 'md' }),
+                'w-24 gap-0.5 overflow-hidden p-2!',
+              )}
+            >
+              <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
+              <span className="ps-1">{createLabel}</span>
+            </Link>
           )}
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col">
-        {knowledgeSpacesQuery.isPending || (upgradeRecoveryPending && !hasVisibleKnowledge) ? (
+        {knowledgeSpacesQuery.isPending ||
+        (knowledgeSpacesQuery.isPlaceholderData && !hasVisibleKnowledge) ||
+        (upgradeRecoveryPending && !hasVisibleKnowledge) ? (
           <div className="px-4 pt-2 pb-8 sm:px-8">
             <NewKnowledgeLoadingState />
           </div>
@@ -386,11 +363,11 @@ export function NewKnowledgeList({
                 </Button>
               </div>
             )}
-            <ul
-              // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-              // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
-              role="list"
-              className={KNOWLEDGE_SPACE_GRID_CLASS_NAME}
+            <ResourceCardGrid
+              aria-busy={knowledgeSpacesQuery.isPlaceholderData || undefined}
+              className={
+                knowledgeSpacesQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined
+              }
               aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
             >
               {pendingUpgradeCards.map((upgrade) => (
@@ -406,11 +383,20 @@ export function NewKnowledgeList({
                 <KnowledgeSpaceCard
                   key={knowledgeSpace.control_space_id}
                   knowledgeSpace={knowledgeSpace}
+                  onDelete={(item) =>
+                    deleteDialog.openWithPayload({
+                      id: knowledgeSpace.control_space_id,
+                      name:
+                        knowledgeSpace.technical_summary?.name ?? knowledgeSpace.control_space_id,
+                      adjacentFocusTargets: getAdjacentResourceCardEntries(item),
+                      fallbackFocus: { current: null },
+                    })
+                  }
                   highlighted={highlightedControlSpaceId === knowledgeSpace.control_space_id}
-                  onOpenTagManagement={() => setShowTagManagementModal(true)}
+                  onOpenTagManagement={() => setShowTagManagementDialog(true)}
                 />
               ))}
-            </ul>
+            </ResourceCardGrid>
             {knowledgeSpacesQuery.isFetchNextPageError ? (
               <div className="mt-6 flex items-center justify-center gap-3" role="alert">
                 <span>{t(($) => $.errorDescription)}</span>
@@ -431,22 +417,60 @@ export function NewKnowledgeList({
           </div>
         )}
       </div>
-      <TagManagementModal
-        type="knowledge"
-        show={showTagManagementModal}
-        onClose={() => setShowTagManagementModal(false)}
-        onTagsChange={() => {
-          void queryClient.invalidateQueries({
-            queryKey: consoleQuery.knowledgeFs.spaces.get.key(),
-          })
+      <AlertDialog
+        handle={deleteDialog}
+        onOpenChange={(open, details) => {
+          if (!open && deletion.isPending && details.reason !== 'imperative-action')
+            details.cancel()
         }}
+        onOpenChangeComplete={(open) => {
+          if (!open) deletion.reset()
+        }}
+      >
+        {({ payload }) => (
+          <AlertDialogContent
+            finalFocus={() => {
+              const fallback = payload?.fallbackFocus.current
+              if (!fallback) return true
+              const target =
+                payload.adjacentFocusTargets.find((element) => element.isConnected) ?? fallback
+              target.focus({ preventScroll: true })
+              return false
+            }}
+          >
+            {payload && (
+              <DeleteKnowledgeForm
+                knowledgeName={payload.name}
+                isPending={deletion.isPending}
+                error={
+                  deletion.error
+                    ? getHttpErrorStatus(deletion.error) !== undefined
+                      ? deletion.error.message
+                      : tCommon(($) => $['api.actionFailed'])
+                    : undefined
+                }
+                onSubmit={() => {
+                  if (deletion.isPending) return
+                  deletion.mutate(
+                    { params: { control_space_id: payload.id } },
+                    {
+                      onSuccess: () => {
+                        payload.fallbackFocus.current = listRef.current
+                        deleteDialog.close()
+                      },
+                    },
+                  )
+                }}
+              />
+            )}
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
+      <TagManagementDialog
+        type="knowledge"
+        show={showTagManagementDialog}
+        onClose={() => setShowTagManagementDialog(false)}
       />
-      {showExternalApiPanel && canConnect && (
-        <ExternalAPIPanel
-          canManageExternalKnowledgeApi={canConnect}
-          onClose={() => setShowExternalApiPanel(false)}
-        />
-      )}
     </section>
   )
 }

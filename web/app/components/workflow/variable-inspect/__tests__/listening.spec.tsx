@@ -14,7 +14,7 @@ vi.mock('copy-to-clipboard', () => ({
 }))
 
 vi.mock('../../hooks/use-tool-icon', () => ({
-  useGetToolIcon: () => () => 'tool-icon',
+  useGetToolIconSources: () => () => ({ toolIcon: 'tool-icon' }),
 }))
 
 function ListeningPanel(props: ComponentProps<typeof Listening>) {

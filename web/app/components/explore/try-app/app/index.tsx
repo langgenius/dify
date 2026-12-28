@@ -1,15 +1,13 @@
-'use client'
 import type { TrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
 import type { AppData } from '@/models/share'
-import { memo } from 'react'
 import { FileUploadContext } from '@/app/components/base/file-uploader/upload-context'
 import Chat from './chat'
 import TextGeneration from './text-generation'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   appDetail: TrialAppDetailResponse
-}>
+}
 
 function TryApp({ appId, appDetail }: Props) {
   const mode = appDetail?.mode
@@ -19,7 +17,6 @@ function TryApp({ appId, appDetail }: Props) {
   return (
     <FileUploadContext
       value={{
-        localUploadUrl: `/trial-apps/${appId}/files/upload`,
         trialAppId: appId,
       }}
     >
@@ -43,4 +40,4 @@ function TryApp({ appId, appDetail }: Props) {
     </FileUploadContext>
   )
 }
-export default memo(TryApp)
+export default TryApp

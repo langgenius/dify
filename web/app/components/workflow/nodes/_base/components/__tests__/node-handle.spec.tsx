@@ -1,5 +1,5 @@
 import type { NodeProps } from 'reactflow'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import type { CommonNodeType, Edge } from '@/app/components/workflow/types'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -17,22 +17,13 @@ import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import { NodeSourceHandle, NodeTargetHandle } from '../node-handle'
 
-vi.mock('@/service/use-plugins', () => ({
-  useFeaturedToolsRecommendations: () => ({ plugins: [], isLoading: false }),
-  useFeaturedTriggersRecommendations: () => ({ plugins: [], isLoading: false }),
-}))
-
-vi.mock('@/service/use-triggers', () => ({
-  useAllTriggerPlugins: () => ({ data: [] }),
-  useInvalidateAllTriggerPlugins: () => vi.fn(),
-}))
-
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.triggers.get': async () => [],
       'workspaces.current.tools.builtin.get': async () => [],
       'workspaces.current.tools.api.get': async () => [],
       'workspaces.current.tools.workflow.get': async () => [],
@@ -80,7 +71,7 @@ function CanvasEdgesProbe() {
 const getCanvasNodeIds = () =>
   screen
     .getByLabelText(CANVAS_NODES_STATUS_NAME, { selector: 'output' })
-    .textContent!.split(',')
+    .textContent.split(',')
     .filter(Boolean)
     .map((nodeId) => nodeId.replace(/\*$/, ''))
 

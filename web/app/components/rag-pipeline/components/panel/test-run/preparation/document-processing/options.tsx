@@ -48,13 +48,9 @@ const Options = ({
       }}
     >
       <div className="flex flex-col gap-3 px-4 pt-3 pb-6">
-        {configurations.map((config, index) => {
-          const FieldComponent = BaseField({
-            initialData,
-            config,
-          })
-          return <FieldComponent key={index} form={form} />
-        })}
+        {configurations.map((config) => (
+          <BaseField key={config.variable} form={form} config={config} />
+        ))}
       </div>
       <form.AppForm>
         <form.Actions CustomActions={CustomActions} />

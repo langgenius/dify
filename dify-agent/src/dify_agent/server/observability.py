@@ -23,6 +23,7 @@ import os
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from threading import RLock
 from typing import Any, Literal
 
@@ -31,6 +32,8 @@ from fastapi import FastAPI, Request, WebSocket
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON, ParentBased
+from opentelemetry.trace import Span, Status, StatusCode, Tracer, TracerProvider
+from opentelemetry.util.types import Attributes, AttributeValue
 
 from dify_agent.runtime.application_trace_exporter import ApplicationBatchSpanProcessor, JSONSpanExporter
 from dify_agent.runtime.observability import AgentObservability, ApplicationAgentObservability, IsolatedTracerProvider
@@ -56,6 +59,54 @@ def _isolated_agent_environment() -> Iterator[None]:
                 if key.startswith(("OTEL_", "LOGFIRE_")):
                     del os.environ[key]
             os.environ.update(inherited)
+
+
+_HTTP_HEADER_PREFIXES = ("http.request.header.", "http.response.header.")
+
+
+def _without_headers(attributes: Attributes) -> dict[str, AttributeValue]:
+    return {key: value for key, value in (attributes or {}).items() if not key.startswith(_HTTP_HEADER_PREFIXES)}
+
+
+@dataclass(frozen=True)
+class _HTTPXSpan:
+    """Filter response headers added after the request span starts."""
+
+    delegate: Span
+
+    def set_attributes(self, attributes: Attributes) -> None:
+        self.delegate.set_attributes(_without_headers(attributes))
+
+    def set_attribute(self, key: str, value: AttributeValue) -> None:
+        if not key.startswith(_HTTP_HEADER_PREFIXES):
+            self.delegate.set_attribute(key, value)
+
+    def is_recording(self) -> bool:
+        return self.delegate.is_recording()
+
+    def set_status(self, status: Status | StatusCode, description: str | None = None) -> None:
+        self.delegate.set_status(status, description)
+
+
+@dataclass(frozen=True)
+class _HTTPXTracer:
+    delegate: Tracer
+
+    @contextmanager
+    def start_as_current_span(self, name: str, *, attributes: Attributes = None, **kwargs: Any) -> Iterator[_HTTPXSpan]:
+        # Both instrumentors supply request headers before even the first request hook.
+        with self.delegate.start_as_current_span(name, attributes=_without_headers(attributes), **kwargs) as span:
+            yield _HTTPXSpan(span)
+
+
+@dataclass(frozen=True)
+class _HTTPXTracerProvider:
+    """Enforce the no-header contract for httpx and httpx2 without changing process-wide OTEL settings."""
+
+    delegate: TracerProvider
+
+    def get_tracer(self, *args: Any, **kwargs: Any) -> _HTTPXTracer:
+        return _HTTPXTracer(self.delegate.get_tracer(*args, **kwargs))
 
 
 def _platform_request_attributes(_request: Request | WebSocket, _attributes: dict[str, Any]) -> None:
@@ -104,7 +155,7 @@ def configure_server_observability(app: FastAPI, *, settings: ServerSettings | N
                 capture_headers=False,
                 capture_request_body=False,
                 capture_response_body=False,
-                tracer_provider=tracer_provider,
+                tracer_provider=_HTTPXTracerProvider(tracer_provider),
             )
             platform.instrument_redis(capture_statement=False, tracer_provider=tracer_provider)
             _global_instrumentation_ready = True
