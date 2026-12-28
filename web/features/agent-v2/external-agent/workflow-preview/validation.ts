@@ -2,7 +2,7 @@ import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/type
 import type { ExternalAgentOverview } from '../model'
 import type { ExternalAgentWorkflowPreviewNodeData } from './types'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
-import { matchNotSystemVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { matchNotSystemVars } from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
 import { VarType } from '@/app/components/workflow/types'
 import { isNotFoundError } from '@/service/http-error'
 import { asRecord } from '../model'

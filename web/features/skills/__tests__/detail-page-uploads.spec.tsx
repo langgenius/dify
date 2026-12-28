@@ -228,7 +228,14 @@ describe('SkillDetailPage uploads', () => {
         },
       ],
     })
-    mocks.uploadSkillFile.mockImplementation(() => new Promise(() => undefined))
+    mocks.uploadSkillFile.mockImplementation(
+      (_file, options) =>
+        new Promise((_resolve, reject) => {
+          options!.signal!.addEventListener('abort', () =>
+            reject(new DOMException('signal is aborted without reason', 'AbortError')),
+          )
+        }),
+    )
     renderSkillDetailPage()
 
     const folder = await waitFor(() => getFileTreeItem('references'))
@@ -246,6 +253,9 @@ describe('SkillDetailPage uploads', () => {
     const signal = mocks.uploadSkillFile.mock.calls[0]![1]!.signal!
     expect(signal.aborted).toBe(true)
     expect(mocks.saveDraftFileMutationFn).not.toHaveBeenCalled()
+    // The panel still offers the cancelled file for a retry; cancelling is not a failed upload.
+    expect(await screen.findByRole('button', { name: /viewUploadErrors/ })).toBeInTheDocument()
+    expect(mocks.toastError).not.toHaveBeenCalled()
   })
 
   it('retries failed file uploads from the upload status panel', async () => {

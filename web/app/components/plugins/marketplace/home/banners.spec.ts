@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { marketplaceClient } from '@/service/marketplace'

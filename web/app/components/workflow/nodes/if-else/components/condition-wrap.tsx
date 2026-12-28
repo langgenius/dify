@@ -1,4 +1,3 @@
-'use client'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
 import type {
   CaseItem,
@@ -16,7 +15,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { noop } from 'es-toolkit/function'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -83,15 +82,12 @@ const ConditionWrap = ({
     onChange: (items) => handleSortCase(items.map((item) => ({ ...item, id: item.case_id }))),
     disabled: readOnly || isSubVariable,
   })
-  const sortableCases = useMemo(
-    () => keyboardSort.items.map((item) => ({ ...item, id: item.case_id })),
-    [keyboardSort.items],
-  )
+  const sortableCases = keyboardSort.items.map((item) => ({ ...item, id: item.case_id }))
   const casesLength = cases.length
 
-  const filterNumberVar = useCallback((varPayload: Var) => {
+  const filterNumberVar = (varPayload: Var) => {
     return varPayload.type === VarType.number
-  }, [])
+  }
 
   const subVarOptions = SUB_VARIABLES.map((item) => ({
     name: item,
@@ -192,7 +188,7 @@ const ConditionWrap = ({
                   <Menu disabled={readOnly}>
                     <MenuTrigger
                       render={
-                        <Button size="small" disabled={readOnly}>
+                        <Button size="sm" disabled={readOnly}>
                           <span aria-hidden="true" className="i-ri-add-line size-3.5" />
                           {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
                         </Button>
@@ -223,7 +219,7 @@ const ConditionWrap = ({
                 {((index === 0 && casesLength > 1) || index > 0) && (
                   <Button
                     className="hover:bg-components-button-destructive-ghost-bg-hover hover:text-components-button-destructive-ghost-text"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     disabled={readOnly}
                     onClick={() => handleRemoveCase?.(item.case_id)}
@@ -242,7 +238,7 @@ const ConditionWrap = ({
       </ReactSortable>
       {isSubVariable && casesLength === 0 && (
         <Button
-          size="small"
+          size="sm"
           disabled={readOnly}
           onClick={() => handleAddSubVariableCondition?.(caseId!, conditionId!)}
         >

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppModelConfigPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { DebugWithSingleModelRefType } from './debug-with-single-model'
 import type { ModelAndParameter } from './types'
@@ -24,7 +22,6 @@ import { produce, setAutoFreeze } from 'immer'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptValuePanel from '@/app/components/app/configuration/prompt-value-panel'
-import { toast } from '@/app/components/app/configuration/toast'
 import TextGeneration from '@/app/components/app/text-generate/item'
 import AgentLogModal from '@/app/components/base/agent-log-modal'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -34,6 +31,7 @@ import {
   ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { toast } from '@/app/notifications'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -312,7 +310,6 @@ const Debug = ({
       onError() {
         setIsResponding(false)
       },
-      onNotifyError: (message) => toast.error(message),
     })
   }
 
@@ -393,7 +390,7 @@ const Debug = ({
 
   useEffect(() => {
     handleVisionConfigInMultipleModel()
-  }, [multipleModelConfigs, mode, handleVisionConfigInMultipleModel])
+  }, [handleVisionConfigInMultipleModel])
 
   const [selectedLogItem, setSelectedLogItem] = useState<IChatItem>()
   const [logModalWidth, setLogModalWidth] = useState(0)

@@ -87,7 +87,7 @@ export function ExternalAgentCaptureRow({ source }: { source: ExternalAgentCaptu
                   <p className="system-xs-medium">{provider}</p>
                   <p className="flex items-center gap-1.5">
                     <StatusDot
-                      size="small"
+                      size="sm"
                       status={
                         target.status === 'content_included'
                           ? 'success'
@@ -117,7 +117,7 @@ export function ExternalAgentCaptureRow({ source }: { source: ExternalAgentCaptu
         )}
         <Button
           variant="ghost"
-          size="small"
+          size="sm"
           loading={capture.isFetching}
           onClick={() => {
             void capture.refetch()

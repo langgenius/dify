@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getCloudAnalyticsScope } from '../request-boundary'
 
 const baseRequest = {

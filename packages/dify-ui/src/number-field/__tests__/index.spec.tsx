@@ -166,11 +166,11 @@ describe('NumberField wrapper', () => {
           <span id="increment-label">Increment from label</span>
           <span id="decrement-label">Decrement from label</span>
           <NumberField defaultValue={8}>
-            <NumberFieldGroup size="medium">
-              <NumberFieldInput aria-label="Amount" size="medium" />
+            <NumberFieldGroup size="md">
+              <NumberFieldInput aria-label="Amount" />
               <NumberFieldControls>
-                <NumberFieldIncrement aria-labelledby="increment-label" size="medium" />
-                <NumberFieldDecrement aria-labelledby="decrement-label" size="medium" />
+                <NumberFieldIncrement aria-labelledby="increment-label" />
+                <NumberFieldDecrement aria-labelledby="decrement-label" />
               </NumberFieldControls>
             </NumberFieldGroup>
           </NumberField>
@@ -184,6 +184,65 @@ describe('NumberField wrapper', () => {
         .element(screen.getByRole('button', { name: 'Decrement from label' }))
         .not.toHaveAttribute('aria-label')
     })
+  })
+
+  describe('Group size propagation', () => {
+    it.each([
+      {
+        size: 'sm' as const,
+        height: 24,
+        controlsWidth: 20,
+        unitGap: 5,
+        unitEnd: 7,
+        inputFont: '12px',
+      },
+      {
+        size: 'md' as const,
+        height: 32,
+        controlsWidth: 24,
+        unitGap: 6,
+        unitEnd: 10,
+        inputFont: '13px',
+      },
+      {
+        size: 'lg' as const,
+        height: 36,
+        controlsWidth: 24,
+        unitGap: 8,
+        unitEnd: 14,
+        inputFont: '14px',
+      },
+    ])(
+      'should be $height px tall with $controlsWidth px steppers and a $unitGap px unit gap at size $size',
+      async ({ size, height, controlsWidth, unitGap, unitEnd, inputFont }) => {
+        const screen = await render(
+          <NumberField defaultValue={8}>
+            <NumberFieldGroup size={size} data-testid="group">
+              <NumberFieldInput aria-label="Amount" />
+              <NumberFieldUnit data-testid="unit">ms</NumberFieldUnit>
+              <NumberFieldControls data-testid="controls">
+                <NumberFieldIncrement />
+                <NumberFieldDecrement />
+              </NumberFieldControls>
+            </NumberFieldGroup>
+          </NumberField>,
+        )
+
+        expect(screen.getByTestId('group').element().getBoundingClientRect().height).toBe(height)
+        expect(screen.getByTestId('controls').element().getBoundingClientRect().width).toBe(
+          controlsWidth,
+        )
+        const input = screen.getByRole('textbox', { name: 'Amount' }).element()
+        const unit = screen.getByTestId('unit').element()
+        const inputTextEnd =
+          input.getBoundingClientRect().right -
+          Number.parseFloat(getComputedStyle(input).paddingRight)
+        expect(unit.getBoundingClientRect().left - inputTextEnd).toBe(unitGap)
+        expect(Number.parseFloat(getComputedStyle(unit).paddingRight)).toBe(unitEnd)
+        expect(getComputedStyle(input).fontSize).toBe(inputFont)
+        expect(getComputedStyle(unit).fontSize).toBe('13px')
+      },
+    )
   })
 })
 
@@ -259,12 +318,12 @@ describe('accessibility', () => {
           <Field name="maxTokens">
             <FieldLabel>Max tokens</FieldLabel>
             <NumberField defaultValue={512} min={1} max={4000} step={32}>
-              <NumberFieldGroup size="large">
-                <NumberFieldInput size="large" />
-                <NumberFieldUnit size="large">tokens</NumberFieldUnit>
+              <NumberFieldGroup size="lg">
+                <NumberFieldInput />
+                <NumberFieldUnit>tokens</NumberFieldUnit>
                 <NumberFieldControls>
-                  <NumberFieldIncrement size="large" />
-                  <NumberFieldDecrement size="large" />
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
                 </NumberFieldControls>
               </NumberFieldGroup>
             </NumberField>
