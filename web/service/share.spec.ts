@@ -1,7 +1,7 @@
 import type { Parameters as AppParameters } from '@dify/contracts/api/console/trial-apps/types.gen'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { selectAppParameters } from '@/service/console/app-parameters-select'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
+import { selectAppParameters } from './console/app-parameters-select'
 import { createHttpError } from './http-error'
 
 const request = vi.hoisted(() => vi.fn<typeof import('./base').request>())
@@ -19,7 +19,6 @@ vi.mock('./webapp-auth', () => ({
 const {
   AppSourceType,
   fetchAccessToken,
-  getUserCanAccess,
   stopChatMessageResponding,
   stopWorkflowMessage,
   pinConversation,
@@ -132,30 +131,6 @@ describe('fetchAccessToken', () => {
     })
 
     expect(request).toHaveBeenCalledTimes(2)
-  })
-})
-
-describe('getUserCanAccess', () => {
-  beforeEach(() => {
-    request.mockReset()
-    window.history.replaceState({}, '', '/chat/shared-app')
-  })
-
-  afterEach(() => window.history.replaceState({}, '', '/'))
-
-  it.each([true, false])('preserves the installed app permission result (%s)', async (allowed) => {
-    request.mockResolvedValueOnce(Response.json({ result: allowed }))
-    await expect(getUserCanAccess('app & special', true)).resolves.toEqual({ result: allowed })
-    const url = new URL(request.mock.calls[0]![0])
-    expect(url.pathname).toBe('/console/api/enterprise/webapp/permission')
-    expect(url.searchParams.get('appId')).toBe('app & special')
-    expect(request.mock.calls[0]?.[2]?.request?.method).toBe('GET')
-  })
-
-  it('keeps public app access checks on the public transport', async () => {
-    request.mockResolvedValueOnce(Response.json({ result: false }))
-    await expect(getUserCanAccess('shared-app', false)).resolves.toEqual({ result: false })
-    expect(publicRequestCalls()).toEqual([['/webapp/permission?appId=shared-app', 'GET']])
   })
 })
 
@@ -604,6 +579,13 @@ describe('textToAudioStream', () => {
       expectedBody: { streaming: true, message_id: 'message-1', text: '' },
     },
     {
+      source: AppSourceType.installedApp,
+      url: '/agent/agent-1/text-to-audio',
+      expectedPath: '/console/api/agent/agent-1/text-to-audio',
+      isPublicAPI: false,
+      expectedBody: { streaming: true, message_id: 'message-1', text: '' },
+    },
+    {
       source: AppSourceType.tryApp,
       url: '/trial-apps/trial-1/text-to-audio',
       expectedPath: '/console/api/trial-apps/trial-1/text-to-audio',
@@ -627,6 +609,19 @@ describe('textToAudioStream', () => {
       await expect(options?.request?.json()).resolves.toEqual(expectedBody)
     },
   )
+
+  it.each([
+    [AppSourceType.webApp, '/text-to-audio'],
+    [AppSourceType.installedApp, '/apps/app-1/text-to-audio'],
+    [AppSourceType.installedApp, '/agent/agent-1/text-to-audio'],
+    [AppSourceType.installedApp, '/installed-apps/installed-1/text-to-audio'],
+    [AppSourceType.tryApp, '/trial-apps/trial-1/text-to-audio'],
+  ] as const)('returns no audio for a JSON null from %s %s', async (source, url) => {
+    request.mockResolvedValueOnce(
+      new Response('null', { headers: { 'content-type': 'application/json; charset=utf-8' } }),
+    )
+    await expect(textToAudioStream(url, source, { streaming: true })).resolves.toBeNull()
+  })
 
   it('rejects unsupported text-to-audio endpoints without making a request', async () => {
     await expect(

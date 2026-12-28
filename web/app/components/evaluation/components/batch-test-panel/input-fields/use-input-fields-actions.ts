@@ -1,6 +1,6 @@
 import type { EvaluationResourceProps } from '../../../types'
 import { useMutation } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -33,7 +33,7 @@ export const useInputFieldsActions = ({
   isRunnable,
   templateFileName,
 }: UseInputFieldsActionsParams) => {
-  const { t } = useTranslation(['evaluation'])
+  const { t, i18n } = useTranslation(['evaluation'])
   const describeRequestError = useRequestErrorDescriber()
   const resource = useEvaluationResource(resourceType, resourceId)
   const setBatchTab = useEvaluationStore((state) => state.setBatchTab)
@@ -41,9 +41,11 @@ export const useInputFieldsActions = ({
   const setUploadedFile = useEvaluationStore((state) => state.setUploadedFile)
   const setUploadedFileName = useEvaluationStore((state) => state.setUploadedFileName)
   const evaluationActions = useEvaluationActions({ resourceType, resourceId })
-  const templateConfigPayload = useMemo(() => {
-    return buildEvaluationTemplateConfigPayload(resource, resourceType, resourceId)
-  }, [resource, resourceId, resourceType])
+  const templateConfigPayload = buildEvaluationTemplateConfigPayload(
+    resource,
+    resourceType,
+    resourceId,
+  )
   const templateColumnsQuery = useEvaluationTemplateColumns(
     { resourceType, resourceId },
     templateConfigPayload,
@@ -91,7 +93,7 @@ export const useInputFieldsActions = ({
 
   const handleDownloadTemplate = async () => {
     try {
-      const file = await evaluationActions.downloadTemplate(templateConfigPayload)
+      const file = await evaluationActions.downloadTemplate(i18n.language, templateConfigPayload)
       downloadBlob({ data: file, fileName: templateFileName })
     } catch (error) {
       toast.error(

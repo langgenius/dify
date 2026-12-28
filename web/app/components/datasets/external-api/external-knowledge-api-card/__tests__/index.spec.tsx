@@ -3,17 +3,17 @@ import { onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { fetchExternalAPI } from '@/service/datasets'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConfigurationModals } from '@/test/configuration-modals'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import ExternalAPIPanel from '../../external-api-panel'
 
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  fetchExternalAPI: vi.fn(),
-}))
+const fetchExternalAPI = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.get
+  >(),
+)
 const { getApis, updateExternalAPI, deleteExternalAPI, checkUsageExternalAPI } = vi.hoisted(() => ({
   getApis: vi.fn(),
   updateExternalAPI: vi.fn(),
@@ -28,6 +28,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch': updateExternalAPI,
+      'datasets.externalKnowledgeApi.byExternalKnowledgeApiId.get': fetchExternalAPI,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.externalKnowledgeApi.get': getApis,
@@ -73,7 +74,7 @@ const remove = () =>
   })
 
 beforeEach(() => {
-  vi.mocked(fetchExternalAPI).mockReset().mockResolvedValue(api)
+  fetchExternalAPI.mockReset().mockResolvedValue(api)
   vi.mocked(updateExternalAPI).mockReset().mockResolvedValue(api)
   deleteExternalAPI.mockReset().mockResolvedValue({ result: 'success' })
   checkUsageExternalAPI.mockReset().mockResolvedValue({ is_using: false, count: 0 })
@@ -106,14 +107,16 @@ it('hides management actions without permission', () => {
 
 it('loads API details and bindings into the real edit dialog', async () => {
   const user = userEvent.setup()
-  vi.mocked(fetchExternalAPI).mockResolvedValue({
+  fetchExternalAPI.mockResolvedValue({
     ...api,
     dataset_bindings: [{ id: 'ds-1', name: 'Dataset 1' }],
   })
   setup()
   await user.click(edit())
   const dialog = await screen.findByRole('dialog', { name: 'dataset.editExternalAPIFormTitle' })
-  expect(fetchExternalAPI).toHaveBeenCalledWith({ apiTemplateId: api.id })
+  expect(fetchExternalAPI).toHaveBeenCalledWith({
+    params: { external_knowledge_api_id: api.id },
+  })
   expect(await within(dialog).findByLabelText(/Name/)).toHaveValue(api.name)
   expect(within(dialog).getByLabelText(/API Endpoint/)).toHaveValue(api.settings.endpoint)
   expect(within(dialog).getByLabelText(/API Key/)).toHaveValue(api.settings.api_key)
@@ -204,7 +207,7 @@ it('opens the confirmation while checking usage and ignores a result after Escap
 it('does not open an older edit request over the active delete confirmation', async () => {
   const user = userEvent.setup()
   const detail = createDeferred<ExternalKnowledgeApiResponse>()
-  vi.mocked(fetchExternalAPI).mockReturnValueOnce(detail.promise)
+  fetchExternalAPI.mockReturnValueOnce(detail.promise)
   setup()
   await user.click(edit())
   expect(fetchExternalAPI).toHaveBeenCalledTimes(1)
@@ -304,7 +307,7 @@ function expectCardPreserved() {
 it('preserves the card when fetching edit details fails', async () => {
   const { user, failure } = setupFailureEnvironment()
   const request = createDeferred<never>()
-  vi.mocked(fetchExternalAPI).mockReturnValueOnce(request.promise)
+  fetchExternalAPI.mockReturnValueOnce(request.promise)
   setup()
   await user.click(edit())
   await act(async () => request.reject(failure))
@@ -363,7 +366,7 @@ it('edits only the last selected card when detail requests resolve out of order'
   const user = userEvent.setup()
   const first = createDeferred<ExternalKnowledgeApiResponse>()
   const second = { ...api, id: 'second', name: 'Second API' }
-  vi.mocked(fetchExternalAPI).mockReturnValueOnce(first.promise).mockResolvedValueOnce(second)
+  fetchExternalAPI.mockReturnValueOnce(first.promise).mockResolvedValueOnce(second)
   setup({ apis: [api, second] })
   await user.click(edit())
   await user.click(screen.getByRole('button', { name: /common.operation.edit Second API/ }))

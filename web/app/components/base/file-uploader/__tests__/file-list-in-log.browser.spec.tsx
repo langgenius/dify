@@ -61,7 +61,7 @@ it('reveals mixed log attachments with native hover and keyboard disclosure, the
   await expect.element(collapse).toHaveFocus()
   await userEvent.keyboard('{Enter}')
   await expect.element(page.getByText('documents')).not.toBeInTheDocument()
-  await expect.element(disclosure).toBeVisible()
+  await expect.element(disclosure).toHaveFocus()
 
   await view.rerender(
     <div>
@@ -70,4 +70,18 @@ it('reveals mixed log attachments with native hover and keyboard disclosure, the
     </div>,
   )
   await expect.element(disclosure).not.toBeInTheDocument()
+})
+
+it('keeps keyboard focus on Detail when expanding a log file from its thumbnail', async () => {
+  await render(
+    <FileListInLog expandOnIconClick fileList={[{ varName: 'documents', list: [createFile()] }]} />,
+  )
+  await userEvent.tab()
+  await expect.element(page.getByRole('button', { name: 'test.txt' })).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(page.getByText('documents')).toBeVisible()
+  const disclosure = page.getByRole('button', { name: 'appLog.runDetail.fileListDetail' })
+  await expect.element(disclosure).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(page.getByText('documents')).not.toBeInTheDocument()
 })

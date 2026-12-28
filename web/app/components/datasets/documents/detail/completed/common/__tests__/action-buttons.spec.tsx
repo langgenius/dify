@@ -120,9 +120,7 @@ describe('ActionButtons', () => {
   }) {
     const handleRegeneration = vi.fn()
     render(
-      <DocumentContext.Provider
-        value={{ docForm: ChunkingMode.parentChild, parentMode: 'paragraph' }}
-      >
+      <DocumentContext value={{ docForm: ChunkingMode.parentChild, parentMode: 'paragraph' }}>
         <Editor
           {...props}
           handleSave={vi.fn()}
@@ -130,7 +128,7 @@ describe('ActionButtons', () => {
           handleRegeneration={handleRegeneration}
           loading={false}
         />
-      </DocumentContext.Provider>,
+      </DocumentContext>,
     )
     return handleRegeneration
   }

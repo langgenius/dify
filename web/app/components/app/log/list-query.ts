@@ -1,5 +1,5 @@
+import type { LogExportIdentityLabel } from '@dify/contracts/api/console/apps/types.gen'
 import type { QueryParam } from './log-filters'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { APP_PAGE_LIMIT } from '@/config'
 import { consoleQuery } from '@/service/console'
@@ -13,7 +13,7 @@ export const defaultLogQueryParams: QueryParam = {
 
 export const logsStateCache = new Map<
   string,
-  { queryParams: QueryParam; limit: number; identityOptionsBeforeFilter: LogIdentity[] }
+  { queryParams: QueryParam; limit: number; identityOptionsBeforeFilter: LogExportIdentityLabel[] }
 >()
 
 export function buildAppLogQuery({

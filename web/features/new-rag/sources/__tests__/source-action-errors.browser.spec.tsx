@@ -16,6 +16,7 @@ afterEach(() => {
 })
 
 describe('Source sync quota failures', () => {
+  // spec: knowledge-sources/sync-request-is-rejected
   it.each([
     ['sync', 'DOCUMENT_COUNT_QUOTA_EXCEEDED', 'configuration', 413, 'documentCountQuotaExceeded'],
     [

@@ -103,20 +103,6 @@ def test_normalized_highly_compressible_skill_passes_reinspection() -> None:
         assert archive.read("data.bin") == payload
 
 
-def test_inspect_reports_uncompressed_size_without_rebuilding(monkeypatch: pytest.MonkeyPatch) -> None:
-    members = {"SKILL.md": _SKILL_MD.encode(), "scripts/run.py": b"print('hi')\n"}
-
-    def fail_if_called(*_args: object, **_kwargs: object) -> bytes:
-        raise AssertionError("inspection must not rebuild the archive")
-
-    monkeypatch.setattr(SkillPackageService, "_build_normalized_archive", fail_if_called)
-
-    inspection = SkillPackageService().inspect(content=_zip(members), filename="skill.zip")
-
-    assert inspection.name == "pdf-toolkit"
-    assert inspection.uncompressed_size == sum(len(content) for content in members.values())
-
-
 @pytest.mark.parametrize("prefix", ["", "pdf-toolkit/"])
 @pytest.mark.parametrize("crlf", [False, True])
 def test_inspection_and_normalization_keep_distinct_size_meanings(prefix: str, crlf: bool) -> None:
@@ -289,14 +275,6 @@ def test_validate_and_normalize_rejects_too_many_entries(monkeypatch: pytest.Mon
     with pytest.raises(SkillPackageError) as exc_info:
         _normalize({"SKILL.md": _SKILL_MD.encode(), "assets/": b""})
     assert exc_info.value.code == "too_many_entries"
-
-
-def test_validate_and_normalize_rejects_archive_too_large_uncompressed(monkeypatch: pytest.MonkeyPatch) -> None:
-    apply_config_overrides(monkeypatch, SKILL_PACKAGE_MAX_UNCOMPRESSED_BYTES=32)
-
-    with pytest.raises(SkillPackageError) as exc_info:
-        _normalize({"SKILL.md": _SKILL_MD.encode(), "scripts/run.py": b"x" * 33})
-    assert exc_info.value.code == "archive_too_large"
 
 
 def test_validate_and_normalize_rejects_archive_too_large_uploaded_bytes(monkeypatch: pytest.MonkeyPatch) -> None:

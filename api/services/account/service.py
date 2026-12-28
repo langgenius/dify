@@ -43,7 +43,15 @@ class AccountLifecycleStore(Protocol):
 
     def create(self, creation: AccountCreation) -> AccountSnapshot: ...
 
-    def prepare_session(self, account_id: str, preparation: AccountSessionPreparation) -> bool: ...
+    def prepare_session(self, account_id: str, preparation: AccountSessionPreparation) -> bool:
+        """Record login metadata and conditionally activate pending or uninitialized accounts.
+
+        Locks the account row so conditional status transitions cannot race with
+        concurrent updates. Returns ``False`` if the account does not exist;
+        otherwise updates login timestamps/IP and applies only the status
+        transitions explicitly requested in ``preparation``.
+        """
+        ...
 
     def get_credentials(self, account_id: str) -> AccountCredentials | None: ...
 
@@ -300,6 +308,10 @@ class InstallationTelemetry(Protocol):
     def report(self) -> None: ...
 
 
+class InstallationCredentialKeys(Protocol):
+    def provision(self) -> str: ...
+
+
 class AccountSetupProvisioner:
     def __init__(
         self,
@@ -308,11 +320,13 @@ class AccountSetupProvisioner:
         workspaces: AccountWorkspaceProvisioner,
         installation: InstallationStore,
         telemetry: InstallationTelemetry,
+        credential_keys: InstallationCredentialKeys,
     ) -> None:
         self._accounts = accounts
         self._workspaces = workspaces
         self._installation = installation
         self._telemetry = telemetry
+        self._credential_keys = credential_keys
 
     def provision(self, setup: SetupInput) -> None:
         # Persist caller-owned identities so compensation can reconcile commits
@@ -343,4 +357,7 @@ class AccountSetupProvisioner:
                 workspace_id=workspace_id,
             )
             raise ValueError(f"Setup failed: {exc}") from exc
+        # Keep the committed installation identity on KMS/storage failure. An
+        # explicit provisioning retry must recover the same external key.
+        self._credential_keys.provision()
         self._telemetry.report()

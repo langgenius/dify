@@ -3,7 +3,7 @@ import type { HumanInputMigrationBlocker } from './types'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import { Collapsible, CollapsiblePanel } from '@langgenius/dify-ui/collapsible'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useStoreApi } from 'reactflow'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
@@ -70,12 +70,9 @@ const ActiveHumanInputMigrationProvider = ({
   const { nodesMap } = useNodesMetaData()
   const canvasDialogId = useId()
   const [dialogOwner, setDialogOwner] = useState<string | null>(null)
-  const releaseDialogOwner = useCallback(
-    (ownerId: string) => {
-      setDialogOwner((current) => (current === ownerId ? canvasDialogId : current))
-    },
-    [canvasDialogId],
-  )
+  const releaseDialogOwner = (ownerId: string) => {
+    setDialogOwner((current) => (current === ownerId ? canvasDialogId : current))
+  }
   const canApplyRef = useRef(canEdit)
   useEffect(() => {
     canApplyRef.current = canEdit
@@ -83,21 +80,18 @@ const ActiveHumanInputMigrationProvider = ({
       canApplyRef.current = false
     }
   }, [canEdit])
-  const policy = useMemo(() => getHumanInputCreationPolicy(nodes, canEdit), [canEdit, nodes])
+  const policy = getHumanInputCreationPolicy(nodes, canEdit)
   const legacyNodeCount = useMemo(
     () => nodes.filter((node) => isLegacyHumanInputNodeData(node.data)).length,
     [nodes],
   )
   const helpLink = nodesMap?.[BlockEnum.HumanInputV2]?.metaData.helpLinkUri
 
-  const migrationApi = useMemo(() => createHumanInputMigrationApi(), [])
+  const migrationApi = createHumanInputMigrationApi()
 
-  const replaceGraph = useCallback(
-    (graph: { nodes: Node[]; edges: Edge[] }, source: string) => {
-      collaborativeWorkflow.setNodes(graph.nodes, true, source)
-    },
-    [collaborativeWorkflow],
-  )
+  const replaceGraph = (graph: { nodes: Node[]; edges: Edge[] }, source: string) => {
+    collaborativeWorkflow.setNodes(graph.nodes, true, source)
+  }
 
   const migration = useMutation({
     // The dialog shows migration failures.
@@ -123,14 +117,11 @@ const ActiveHumanInputMigrationProvider = ({
     },
   })
   const { reset, mutate, isPending: pending, context: submittedNodeCount } = migration
-  const openMigrationDialog = useCallback(
-    (ownerId: string) => {
-      if (!canEdit || !policy.hasLegacyHumanInput) return
-      reset()
-      setDialogOwner(ownerId)
-    },
-    [canEdit, policy.hasLegacyHumanInput, reset],
-  )
+  const openMigrationDialog = (ownerId: string) => {
+    if (!canEdit || !policy.hasLegacyHumanInput) return
+    reset()
+    setDialogOwner(ownerId)
+  }
   const result = migration.data
   const error = migration.isError
     ? describeRequestError(
@@ -161,43 +152,27 @@ const ActiveHumanInputMigrationProvider = ({
           ? t(($) => $['nodes.humanInputMigration.error.sync'], { ns: 'workflow' })
           : undefined
 
-  const contextValue = useMemo(
-    () => ({
-      policy,
-      canEdit,
-      pending,
-      helpLink,
-      openMigrationDialog,
-      releaseDialogOwner,
-      dialog: {
-        ownerId: policy.hasLegacyHumanInput || pending ? dialogOwner : null,
-        nodeCount: pending ? (submittedNodeCount ?? legacyNodeCount) : legacyNodeCount,
-        error,
-        onOpenChange(open: boolean) {
-          if (pending || open) return
-          setDialogOwner(null)
-          reset()
-        },
-        onConfirm() {
-          if (canEdit && !pending) mutate()
-        },
-      },
-    }),
-    [
-      canEdit,
-      dialogOwner,
+  const contextValue = {
+    policy,
+    canEdit,
+    pending,
+    helpLink,
+    openMigrationDialog,
+    releaseDialogOwner,
+    dialog: {
+      ownerId: policy.hasLegacyHumanInput || pending ? dialogOwner : null,
+      nodeCount: pending ? (submittedNodeCount ?? legacyNodeCount) : legacyNodeCount,
       error,
-      helpLink,
-      legacyNodeCount,
-      mutate,
-      openMigrationDialog,
-      releaseDialogOwner,
-      pending,
-      submittedNodeCount,
-      policy,
-      reset,
-    ],
-  )
+      onOpenChange(open: boolean) {
+        if (pending || open) return
+        setDialogOwner(null)
+        reset()
+      },
+      onConfirm() {
+        if (canEdit && !pending) mutate()
+      },
+    },
+  }
 
   return (
     <HumanInputMigrationContext value={contextValue}>

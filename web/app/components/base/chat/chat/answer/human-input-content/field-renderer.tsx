@@ -2,6 +2,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -13,7 +14,6 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import { useTranslation } from 'react-i18next'
 import {
@@ -45,13 +45,13 @@ import {
 
 export type HumanInputFieldValue = string | FileEntity | FileEntity[] | null
 
-type Props = Readonly<{
+type Props = {
   field: FormInputItem
   label?: string
   labelId?: string
   value?: HumanInputFieldValue
   onChange: (value: HumanInputFieldValue) => void
-}>
+}
 
 const HumanInputFieldRenderer = ({ field, label, labelId, value, onChange }: Props) => {
   const { t } = useTranslation(['common'])
@@ -61,7 +61,7 @@ const HumanInputFieldRenderer = ({ field, label, labelId, value, onChange }: Pro
     return (
       <Textarea
         aria-label={label ?? field.output_variable_name}
-        className="h-26 sm:text-xs"
+        className="h-26"
         value={typeof value === 'string' ? value : ''}
         onValueChange={(nextValue) => onChange(nextValue)}
         data-testid="content-item-textarea"
@@ -83,12 +83,9 @@ const HumanInputFieldRenderer = ({ field, label, labelId, value, onChange }: Pro
           onChange(nextValue)
         }}
       >
-        <SelectTrigger
-          size="large"
-          className="w-full"
-          aria-label={label ?? field.output_variable_name}
-        >
+        <SelectTrigger size="lg" aria-label={label ?? field.output_variable_name}>
           <SelectValue />
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>
@@ -186,4 +183,4 @@ const HumanInputFieldRenderer = ({ field, label, labelId, value, onChange }: Pro
   return null
 }
 
-export default React.memo(HumanInputFieldRenderer)
+export default HumanInputFieldRenderer

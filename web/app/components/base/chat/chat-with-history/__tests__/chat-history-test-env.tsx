@@ -6,7 +6,8 @@ import { useWebAppStore } from '@/context/web-app-context'
 import { AppSourceType } from '@/service/share'
 import { shareQueryKeys } from '@/service/share-queries'
 import { resolveWebAppAddress } from '@/service/webapp-address'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import { CONVERSATION_ID_INFO, TAB_CONVERSATION_ID_INFO } from '../../constants'
 import { ChatWithHistoryContext } from '../context'
@@ -75,9 +76,9 @@ export function createChatHistoryTestEnvironment({
   }) {
     const value = useChatWithHistory()
     return (
-      <ChatWithHistoryContext.Provider value={{ ...value, isBelowSm: false, ...displayProps }}>
+      <ChatWithHistoryContext value={{ ...value, isBelowSm: false, ...displayProps }}>
         {children}
-      </ChatWithHistoryContext.Provider>
+      </ChatWithHistoryContext>
     )
   }
   return {

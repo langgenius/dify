@@ -11,6 +11,20 @@ type RestrictedImportOptions = {
   patterns?: RestrictedImportPattern[]
 }
 
+// Retired thin wrappers must not come back under the same names. Only `service/<name>` paths
+// match, so `./plugins` inside `service/console/policies` is unaffected.
+const retiredServiceImports: RestrictedImportPattern[] = ['datasets', 'tools', 'plugins'].map(
+  (name) => ({
+    group: [
+      `@/service/${name}`,
+      `@/service/${name}/*`,
+      `**/service/${name}`,
+      `**/service/${name}/*`,
+    ],
+    message: `Do not import the retired service/${name} module. Use consoleQuery / consoleClient (or marketplaceQuery for marketplace data) from the generated service clients instead.`,
+  }),
+)
+
 const handwrittenApiMessage =
   'Use generated consoleClient/consoleQuery APIs. New special transports need a scoped lint exception with a concrete reason.'
 
@@ -66,35 +80,48 @@ export const handwrittenApiScope = {
 export const webBaseRestrictedImports: RestrictedImportOptions = {
   paths: [
     {
-      name: 'next',
-      message: 'Import Next APIs from the corresponding @/next module instead of next.',
+      name: '@langgenius/dify-ui/drawer',
+      message:
+        'Use @langgenius/dify-ui/sheet for side panels. Reserve @langgenius/dify-ui/drawer for gesture-driven bottom sheets or mobile drawers, and add an inline suppression with a reason when gestures are required.',
     },
     {
-      name: 'ahooks',
-      importNames: ['useLocalStorageState'],
-      message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
+      name: 'es-toolkit',
+      message:
+        'Import from an es-toolkit category subpath (for example, `es-toolkit/array`, `es-toolkit/function`, `es-toolkit/object`, `es-toolkit/predicate`, `es-toolkit/string`) instead of the `es-toolkit` root barrel.',
+    },
+    {
+      name: 'es-toolkit/compat',
+      message:
+        'Import individual functions from `es-toolkit/compat/<fn>` (for example, `es-toolkit/compat/debounce` or `es-toolkit/compat/get`) instead of the `es-toolkit/compat` root barrel.',
+    },
+    ...[
+      'foxact/create-local-storage-state',
+      'foxact/create-session-storage-state',
+      'foxact/create-storage-hook',
+      'foxact/create-storage-state-factory',
+      'foxact/use-local-storage',
+      'foxact/use-session-storage',
+    ].map((name) => ({
+      name,
+      message:
+        'foxact writes its default value to storage on mount. Use createLocalStorageItem or createSessionStorageItem from @/utils/storage.',
+    })),
+    {
+      name: 'next',
+      message: 'web is a Vite SPA. Use react-router and React APIs instead of Next.js.',
+    },
+    {
+      name: 'react',
+      importNames: ['FC', 'FunctionComponent', 'VFC', 'SFC'],
+      message:
+        'Do not use React.FC or FunctionComponent. Type component props directly on the parameter.',
     },
   ],
   patterns: [
     {
-      group: ['next/image'],
-      message: 'Do not import next/image. Use native img tags instead.',
-    },
-    {
-      group: ['next/font', 'next/font/*'],
-      message: 'Do not import next/font. Use the project font styles instead.',
-    },
-    {
-      // next/dynamic must be imported directly for compiler-generated preload metadata.
-      group: [
-        'next/*',
-        '!next/dynamic',
-        '!next/font',
-        '!next/font/*',
-        '!next/image',
-        '!next/image/*',
-      ],
-      message: 'Import Next APIs from the corresponding @/next/* module instead of next/*.',
+      group: ['next/*'],
+      message:
+        'web is a Vite SPA. Use react-router for navigation and links, React.lazy for code splitting, and @/app/components/base/script for scripts.',
     },
     {
       group: ['@base-ui/react', '@base-ui/react/*'],
@@ -107,6 +134,11 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
         'Do not import Floating UI directly in web. Use @langgenius/dify-ui/* primitives instead.',
     },
     {
+      group: ['@heroicons/react', '@heroicons/react/*'],
+      message:
+        'Do not import @heroicons/react. Use Remixicon Tailwind CSS icon classes (i-ri-*) instead.',
+    },
+    {
       group: ['@/service/base', '@/service/base/*', '**/service/base', '**/service/base/*'],
       message:
         'Do not import legacy service/base fetch helpers. Use generated service clients or feature-specific service modules instead.',
@@ -116,10 +148,11 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       message:
         'Do not import low-level service/fetch helpers directly. Use generated service clients or feature-specific service modules instead.',
     },
+    ...retiredServiceImports,
   ],
 }
 
-/** Disallow importing `next-themes` directly outside `@/features/theme`. */
+/** Disallow importing `next-themes` in `web/`. */
 export const nextThemesRestrictedImport: RestrictedImportOptions = {
   paths: [
     {
@@ -236,7 +269,7 @@ const storageRestrictedGlobals: RestrictedGlobal[] = [
   {
     name: 'localStorage',
     message:
-      'Do not use localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
+      'Do not use localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
 ]
 
@@ -271,13 +304,13 @@ const storageRestrictedProperties: RestrictedProperty[] = [
     object: 'window',
     property: 'localStorage',
     message:
-      'Do not use window.localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
+      'Do not use window.localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
   {
     object: 'globalThis',
     property: 'localStorage',
     message:
-      'Do not use globalThis.localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
+      'Do not use globalThis.localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
 ]
 
@@ -293,31 +326,8 @@ const difyUiTestRestrictedProperties: RestrictedProperty[] = [
 export const restrictProperties = (...lists: readonly RestrictedProperty[][]) =>
   ['error', ...defaultRestrictedProperties, ...lists.flat()] satisfies RuleEntry
 
-/** Package-level boundary overrides for `openapi-content-mapper`, `bin/`, and `cli/src/`. */
+/** Package-level boundary overrides for `bin/` and `cli/src/`. */
 export const nodePackageBoundaryOverrides = [
-  {
-    // Integration and test `.mjs` files intentionally exercise built `dist/` artifacts
-    // under Node's built-in `node:test` runner rather than Vitest or source files.
-    files: ['packages/openapi-content-mapper/{test,integration}/**/*.mjs'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [nodeModulesRestrictedImportPattern],
-        },
-      ],
-      'node-js/no-restricted-require': [
-        'error',
-        [
-          {
-            name: nodeModulesRestrictedRequirePatterns,
-            message: nodeModulesRestrictedImportPattern.message,
-          },
-        ],
-      ],
-      'vitest/no-import-node-test': 'off',
-    },
-  },
   {
     files: ['**/bin/**/*', '**/bin.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
     rules: {
@@ -370,6 +380,7 @@ export const difyUiTestRestrictionsOverride = {
     'packages/dify-ui/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui/test-utils/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
@@ -395,8 +406,11 @@ export const handwrittenApiPreThemeOverrides = [
         nextThemesRestrictedImport,
         { patterns: [rawHttpImports] },
       ),
+      'dify/no-handwritten-skeleton': 'error',
+      'dify/no-manual-query-key-concat': 'error',
       'dify/no-module-scope-clock': 'error',
       'dify/no-mutation-policy-bypass': 'error',
+      'dify/prefer-keep-previous-data-for-key': 'error',
       'dify/prefer-fieldset': 'error',
       'dify/prefer-text-link': 'error',
     },
@@ -429,21 +443,6 @@ export const handwrittenApiPreThemeOverrides = [
         serviceRelativeRestrictedImports,
         { patterns: [rawHttpImports] },
       ),
-    },
-  },
-  {
-    files: ['web/features/theme/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': restrictImports(webBaseRestrictedImports),
-    },
-  },
-  {
-    ...handwrittenApiScope,
-    files: ['web/features/theme/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': restrictImports(webBaseRestrictedImports, {
-        patterns: [rawHttpImports],
-      }),
     },
   },
 ] satisfies OxlintOverride[]

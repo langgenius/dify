@@ -2,7 +2,7 @@ import type { ValueSelector } from '../../../types'
 import type { Condition } from '../types'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import VariableLabelInNode from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-node'
 import { FILE_TYPE_OPTIONS, TRANSFER_METHOD } from '../../constants'
 import { ComparisonOperator } from '../types'
@@ -24,7 +24,7 @@ const ConditionValue = ({ condition }: ConditionValueProps) => {
   const operatorName = isComparisonOperatorNeedTranslate(operator)
     ? t(($) => $[`nodes.ifElse.comparisonOperator.${operator}`], { ns: 'workflowLogic' })
     : operator
-  const formatValue = useCallback((c: Condition) => {
+  const formatValue = (c: Condition) => {
     const notHasValue = comparisonOperatorNotRequireValue(c.comparison_operator)
     if (notHasValue) return ''
 
@@ -35,14 +35,14 @@ const ConditionValue = ({ condition }: ConditionValueProps) => {
 
       return `{{${arr.slice(1).join('.')}}}`
     })
-  }, [])
+  }
 
-  const isSelect = useCallback((c: Condition) => {
+  const isSelect = (c: Condition) => {
     return (
       c.comparison_operator === ComparisonOperator.in ||
       c.comparison_operator === ComparisonOperator.notIn
     )
-  }, [])
+  }
 
   const selectName = useCallback(
     (c: Condition) => {

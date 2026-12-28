@@ -1,8 +1,9 @@
+import type { ReactElement } from 'react'
 import type { MetaData, PluginCategoryEnum } from '../../types'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConfigurationModals as render } from '@/test/configuration-modals'
+import { renderWithConfigurationModals } from '@/test/configuration-modals'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
 import Action from '../action'
@@ -28,19 +29,23 @@ vi.mock('../../install-plugin/hooks/use-refresh-plugin-list', () => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+    }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.upload.github.post': requests.uploadGitHub,
       'workspaces.current.plugin.upgrade.github.post': requests.updateFromGitHub,
     }),
   }
 })
-vi.mock('@/service/use-plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/use-plugins')>()),
-  useInvalidateInstalledPluginList: () => requests.invalidate,
+vi.mock('@/service/plugin-refresh', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/plugin-refresh')>()),
+  invalidateInstalledPluginList: requests.invalidate,
 }))
 
 type ActionProps = {
@@ -57,7 +62,7 @@ type ActionProps = {
 
 const createActionProps = (overrides: Partial<ActionProps> = {}): ActionProps => ({
   author: 'test-author',
-  pluginUniqueIdentifier: 'test-author/test-plugin@1.0.0',
+  pluginUniqueIdentifier: 'test-author/test-plugin:1.0.0@hash',
   pluginName: 'test-plugin',
   category: 'tool',
   isShowFetchNewVersion: false,
@@ -71,6 +76,12 @@ const createActionProps = (overrides: Partial<ActionProps> = {}): ActionProps =>
   },
   ...overrides,
 })
+
+const render = (ui: ReactElement) =>
+  renderWithConfigurationModals(ui, {
+    features: { plugin_github_install_enabled: true },
+    workspacePermissionKeys: ['plugin.install'],
+  })
 
 const deleteButton = () => screen.getByRole('button', { name: 'plugin.action.delete' })
 const updateButton = () => screen.getByRole('button', { name: 'plugin.action.checkForUpdates' })
@@ -123,7 +134,7 @@ describe('installed plugin actions', () => {
       { tag_name: '1.0.0', assets: [] },
     ])
     requests.uploadGitHub.mockResolvedValue({
-      unique_identifier: 'test-author/test-plugin@2.0.0',
+      unique_identifier: 'test-author/test-plugin:2.0.0@hash',
       manifest: createPluginDeclarationFixture({ version: '2.0.0' }),
     })
     const pending = createDeferred<{ all_installed: boolean; task_id: string }>()
@@ -145,7 +156,9 @@ describe('installed plugin actions', () => {
     )
     await user.click(await screen.findByRole('option', { name: 'test-plugin.difypkg' }))
     await user.click(screen.getByRole('button', { name: 'plugin.installModal.next' }))
-    await user.click(await screen.findByRole('button', { name: 'plugin.installModal.install' }))
+    const install = await screen.findByRole('button', { name: 'plugin.installModal.install' })
+    await waitFor(() => expect(install).toBeEnabled())
+    await user.click(install)
     expect(requests.uploadGitHub).toHaveBeenCalledExactlyOnceWith({
       body: {
         repo: 'test-author/test-plugin',
@@ -158,14 +171,14 @@ describe('installed plugin actions', () => {
         repo: 'test-author/test-plugin',
         version: '2.0.0',
         package: 'test-plugin.difypkg',
-        original_plugin_unique_identifier: 'test-author/test-plugin@1.0.0',
-        new_plugin_unique_identifier: 'test-author/test-plugin@2.0.0',
+        original_plugin_unique_identifier: 'test-author/test-plugin:1.0.0@hash',
+        new_plugin_unique_identifier: 'test-author/test-plugin:2.0.0@hash',
       },
     })
     expect(requests.invalidate).not.toHaveBeenCalled()
     pending.resolve({ all_installed: true, task_id: '' })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(requests.invalidate).toHaveBeenCalledExactlyOnceWith('tool')
+    expect(requests.invalidate).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'tool')
   })
 
   it('falls back to plugin identity for incomplete repository metadata and reports an up-to-date version', async () => {

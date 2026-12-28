@@ -10,9 +10,17 @@ describe('WorkflowKindChangeDialog', () => {
   })
 
   it.each([
-    { targetKind: 'evaluation' as const, title: /^workflow\.common\.switchToEvaluationWorkflow$/ },
-    { targetKind: 'standard' as const, title: /^workflow\.common\.switchToStandardWorkflow$/ },
-  ])('confirms switching to a $targetKind workflow', async ({ targetKind, title }) => {
+    {
+      targetKind: 'evaluation' as const,
+      title: /^workflow\.common\.switchToEvaluationWorkflow$/,
+      description: 'workflow.common.switchToEvaluationWorkflowDescription',
+    },
+    {
+      targetKind: 'standard' as const,
+      title: /^workflow\.common\.switchToStandardWorkflow$/,
+      description: 'workflow.common.switchToStandardWorkflowDescription',
+    },
+  ])('confirms switching to a $targetKind workflow', async ({ targetKind, title, description }) => {
     const user = userEvent.setup()
     const onConfirm = vi.fn()
 
@@ -21,6 +29,7 @@ describe('WorkflowKindChangeDialog', () => {
     )
 
     const dialog = screen.getByRole('alertdialog', { name: title })
+    expect(dialog).toHaveAccessibleDescription(description)
     await user.click(within(dialog).getByRole('button', { name: /operation\.confirm/ }))
 
     expect(onConfirm).toHaveBeenCalledWith(targetKind)

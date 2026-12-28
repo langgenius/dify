@@ -1,10 +1,8 @@
-'use client'
-import type { FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { OutputVar } from '../../../code/types'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { produce } from 'immer'
-import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
@@ -12,15 +10,15 @@ import { checkKey, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 import RemoveButton from '../remove-button'
 import VarTypePicker from './var-type-picker'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   outputs: OutputVar
   outputKeyOrders: string[]
   onChange: (payload: OutputVar, changedIndex?: number, newKey?: string) => void
   onRemove: (index: number) => void
-}>
+}
 
-const OutputVarList: FC<Props> = ({ readonly, outputs, outputKeyOrders, onChange, onRemove }) => {
+const OutputVarList = ({ readonly, outputs, outputKeyOrders, onChange, onRemove }: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow'])
 
   const list = outputKeyOrders.map((key) => {
@@ -39,7 +37,7 @@ const OutputVarList: FC<Props> = ({ readonly, outputs, outputKeyOrders, onChange
 
   const handleVarNameChange = useCallback(
     (index: number) => {
-      return (e: React.ChangeEvent<HTMLInputElement>) => {
+      return (e: ChangeEvent<HTMLInputElement>) => {
         const oldKey = list[index]!.variable
 
         replaceSpaceWithUnderscoreInVarNameInput(e.target)
@@ -76,27 +74,21 @@ const OutputVarList: FC<Props> = ({ readonly, outputs, outputKeyOrders, onChange
     [list, onChange, outputs],
   )
 
-  const handleVarTypeChange = useCallback(
-    (index: number) => {
-      return (value: VarType) => {
-        const key = list[index]!.variable
-        const newOutputs = produce(outputs, (draft) => {
-          draft[key]!.type = value
-        })
-        onChange(newOutputs)
-      }
-    },
-    [list, onChange, outputs],
-  )
+  const handleVarTypeChange = (index: number) => {
+    return (value: VarType) => {
+      const key = list[index]!.variable
+      const newOutputs = produce(outputs, (draft) => {
+        draft[key]!.type = value
+      })
+      onChange(newOutputs)
+    }
+  }
 
-  const handleVarRemove = useCallback(
-    (index: number) => {
-      return () => {
-        onRemove(index)
-      }
-    },
-    [onRemove],
-  )
+  const handleVarRemove = (index: number) => {
+    return () => {
+      onRemove(index)
+    }
+  }
 
   return (
     <div className="space-y-2">
@@ -138,4 +130,4 @@ const OutputVarList: FC<Props> = ({ readonly, outputs, outputKeyOrders, onChange
     </div>
   )
 }
-export default React.memo(OutputVarList)
+export default OutputVarList

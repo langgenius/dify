@@ -153,7 +153,7 @@ def test_alembic_offline_upgrade_and_downgrade_stamp_revision(
     app.config["SQLALCHEMY_DATABASE_URI"] = database_uri
     database = SQLAlchemy(app)
     Migrate(app, database)
-    monkeypatch.setattr("logging.config.fileConfig", lambda _filename: None)
+    monkeypatch.setattr("logging.config.fileConfig", lambda *_args, **_kwargs: None)
     with app.app_context():
         command.upgrade(config, "b9d3f7a5c102:d7e9a1c3f502", sql=True)
         command.downgrade(config, "d7e9a1c3f502:b9d3f7a5c102", sql=True)
