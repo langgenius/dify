@@ -1,7 +1,7 @@
 import json
 import logging
 import math
-from typing import Any, cast, override
+from typing import Any, Protocol, cast, override
 from urllib.parse import urlparse
 
 from elasticsearch import ConnectionError as ElasticsearchConnectionError
@@ -71,10 +71,25 @@ class ElasticSearchConfig(BaseModel):
         return values
 
 
+class ElasticsearchClientFactory(Protocol):
+    """Build a connected SDK client for the supplied vector configuration."""
+
+    def __call__(self, config: ElasticSearchConfig, /) -> Elasticsearch: ...
+
+
 class ElasticSearchVector(BaseVector):
-    def __init__(self, index_name: str, config: ElasticSearchConfig, attributes: list):
+    def __init__(
+        self,
+        index_name: str,
+        config: ElasticSearchConfig,
+        attributes: list,
+        *,
+        client_factory: ElasticsearchClientFactory | None = None,
+    ) -> None:
+        """Normalize the index name and check the server version, using the configured connection by default."""
         super().__init__(index_name.lower())
-        self._client = self._init_client(config)
+        create_client = self._init_client if client_factory is None else client_factory
+        self._client: Elasticsearch = create_client(config)
         self._version = self._get_version()
         self._check_version()
         self._attributes = attributes

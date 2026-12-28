@@ -46,7 +46,7 @@
   "studio.accessControl.description": "Controlați accesul la această aplicație aplicând o politică IP.",
   "studio.accessControl.downgradeDescription": "Controlul accesului este disponibil în planurile Professional și Team.",
   "studio.accessControl.downgradeTitle": "Această aplicație nu mai este protejată",
-  "studio.accessControl.emptyPoliciesReadOnly": "Cere proprietarului sau unui administrator al spațiului de lucru să creeze o politică IP.",
+  "studio.accessControl.emptyPoliciesReadOnly": "Cere unui membru al spațiului de lucru care poate gestiona politicile IP să creeze una.",
   "studio.accessControl.emptyPoliciesTitle": "Nu există încă politici IP în acest spațiu de lucru",
   "studio.accessControl.entryLabel": "Controlul accesului",
   "studio.accessControl.ipPolicy": "Politică IP",

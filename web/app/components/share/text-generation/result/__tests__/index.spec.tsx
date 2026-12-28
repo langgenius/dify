@@ -1,13 +1,20 @@
 import type { PromptConfig } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
-import type { IOtherOptions } from '@/service/base'
+import type { StreamCallbacks } from '@/service/event-stream'
 import type { VisionSettings } from '@/types/app'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { TEXT_GENERATION_TIMEOUT_MS } from '@/config'
 import { AppSourceType } from '@/service/share'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { Resolution, TransferMethod } from '@/types/app'
 import Result from '../index'
+
+const navigation = createTestNavigation({
+  url: '/completion/app-123',
+  params: { token: 'app-123' },
+})
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const {
   notifyMock,
@@ -59,11 +66,6 @@ vi.mock('@/service/share', async () => {
       stopChatMessageRespondingMock(...args),
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'app-123' }),
-  usePathname: () => '/completion/app-123',
-}))
 
 const promptConfig: PromptConfig = {
   prompt_template: 'template',
@@ -176,7 +178,6 @@ describe('Result', () => {
         'task-1',
         AppSourceType.webApp,
         'app-1',
-        { silent: true },
       )
     })
 
@@ -191,7 +192,7 @@ describe('Result', () => {
   })
 
   it('should render workflow results after workflow completion', async () => {
-    let workflowHandlers: IOtherOptions | null = null
+    let workflowHandlers: StreamCallbacks | null = null
     sendWorkflowMessageMock.mockImplementation(async (_data, handlers) => {
       workflowHandlers = handlers
     })
@@ -252,7 +253,7 @@ describe('Result', () => {
 
   it('should finish a timed-out workflow and show a translated warning', async () => {
     vi.useFakeTimers()
-    let workflowHandlers: IOtherOptions | null = null
+    let workflowHandlers: StreamCallbacks | null = null
     sendWorkflowMessageMock.mockImplementation(async (_data, handlers) => {
       workflowHandlers = handlers
     })

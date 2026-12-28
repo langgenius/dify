@@ -1,25 +1,29 @@
-'use client'
-import type { FC } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
+import type { WorkflowLogRun } from './subagent-calls/context'
 import type { WorkflowRunInfo } from './workflow-tool-tracing-context'
 import type { NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { use, useCallback, useState } from 'react'
+import { use, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import formatNodeList from '@/app/components/workflow/run/utils/format-log'
 import { BlockEnum } from '../types'
-import { getHoveredParallelId } from './get-hovered-parallel-id'
-import { useLogs } from './hooks'
-import NodePanel from './node'
+import { AgentInputTruncationContext } from './agent-input-truncation-context'
+import { useCollapsedNodes, useLogs } from './hooks'
 import SpecialResultPanel from './special-result-panel'
+import { WorkflowSubagentCallsContext } from './subagent-calls/context'
+import { WorkflowSubagentCallsProvider } from './subagent-calls/provider'
+import { ToolCallsPanel } from './tool-calls/tool-calls-panel'
+import TracingList from './tracing-list'
+import formatNodeList from './utils/format-log'
 import { getIterationDurationMap, getIterationResultList } from './utils/format-log/iteration'
 import WorkflowToolTracing from './workflow-tool-tracing'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
-type TracingPanelProps = {
+export type TracingPanelProps = {
   list: NodeTracing[]
   externalTraceRun?: ExternalTraceRun
+  workflowLogRun?: WorkflowLogRun
+  workflowDraftAppId?: string
+  previewTracing?: NodeTracing[]
   className?: string
   hideNodeInfo?: boolean
   hideNodeProcessDetail?: boolean
@@ -34,15 +38,36 @@ function findExecution(nodes: NodeTracing[], id: string): NodeTracing | undefine
   }
 }
 
-const TracingPanel: FC<TracingPanelProps> = ({
+const TracingPanel = ({
   list,
   externalTraceRun,
+  workflowLogRun,
+  workflowDraftAppId,
+  previewTracing,
   className,
   hideNodeInfo = false,
   hideNodeProcessDetail = false,
   workflowRun,
-}) => {
+}: TracingPanelProps) => {
+  // Debugger turns are excluded from published logs. Use only the selected message's
+  // snapshots, keyed by execution (one canvas node may run many times).
+  const previewExecutions =
+    previewTracing &&
+    new Map(
+      previewTracing
+        .filter((node) => node.subagentCalls?.length)
+        .map((node) => [node.node_execution_id ?? node.id, node]),
+    )
   const parentTracing = use(WorkflowToolTracingContext)
+  const resolveParentNodeTitle = use(AgentInputTruncationContext)
+  const resolveNodeTitle = useMemo(() => {
+    if (!resolveParentNodeTitle) return undefined
+    const titles = new Map<string, string>()
+    for (const { node_id, title } of list) {
+      if (title) titles.set(node_id, title)
+    }
+    return (nodeId: string) => titles.get(nodeId) ?? resolveParentNodeTitle(nodeId)
+  }, [list, resolveParentNodeTitle])
   const currentWorkflowRun = workflowRun ?? parentTracing?.workflowRun
   const [workflowTool, setWorkflowTool] = useState<NodeTracing | null>(null)
   const { t } = useTranslation(['workflow'])
@@ -51,121 +76,25 @@ const TracingPanel: FC<TracingPanelProps> = ({
   const container = containerId ? findExecution(treeNodes, containerId) : undefined
   const iteration = container?.node_type === BlockEnum.Iteration ? container : undefined
   const loop = container?.node_type === BlockEnum.Loop ? container : undefined
-  const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(() => new Set())
-  const [hoveredParallel, setHoveredParallel] = useState<string | null>(null)
-
-  const toggleCollapse = (id: string) => {
-    setCollapsedNodes((prev) => {
-      const newSet = new Set(prev)
-      if (newSet.has(id)) newSet.delete(id)
-      else newSet.add(id)
-
-      return newSet
-    })
-  }
-
-  const handleParallelMouseEnter = useCallback((id: string) => {
-    setHoveredParallel(id)
-  }, [])
-
-  const handleParallelMouseLeave = useCallback((e: React.MouseEvent) => {
-    setHoveredParallel(getHoveredParallelId(e.relatedTarget))
-  }, [])
+  const toolCallsNode = container && !iteration && !loop ? container : undefined
+  // Keep parallel collapse state above TracingList so it survives unmounting during detail navigation.
+  const { collapsedNodes, toggleCollapse } = useCollapsedNodes()
 
   const logs = useLogs()
 
-  const renderNode = (node: NodeTracing) => {
-    const isParallelFirstNode = !!node.parallelDetail?.isParallelStartNode
-    if (isParallelFirstNode) {
-      const parallelDetail = node.parallelDetail!
-      const isCollapsed = collapsedNodes.has(node.id)
-      const isHovered = hoveredParallel === node.id
-      return (
-        <div
-          key={node.id}
-          className="relative ms-4 mb-2"
-          data-parallel-id={node.id}
-          onMouseEnter={() => handleParallelMouseEnter(node.id)}
-          onMouseLeave={handleParallelMouseLeave}
-        >
-          <div className="mb-1 flex items-center">
-            <button
-              type="button"
-              aria-controls={`${node.id}-children`}
-              aria-expanded={!isCollapsed}
-              aria-label={parallelDetail.parallelTitle}
-              onClick={() => toggleCollapse(node.id)}
-              className={cn(
-                'me-2 transition-colors',
-                isHovered
-                  ? 'rounded-sm border-components-button-primary-border bg-components-button-primary-bg text-text-primary-on-surface'
-                  : 'text-text-secondary hover:text-text-primary',
-              )}
-            >
-              {isHovered ? (
-                <span aria-hidden className="i-ri-arrow-down-s-line size-3" />
-              ) : (
-                <span aria-hidden className="i-ri-menu-4-line size-3 text-text-tertiary" />
-              )}
-            </button>
-            <div className="flex items-center system-xs-semibold-uppercase text-text-secondary">
-              <span>{parallelDetail.parallelTitle}</span>
-            </div>
-            <div
-              className="mx-2 h-px grow bg-divider-subtle"
-              style={{
-                background:
-                  'linear-gradient(to right, rgba(16, 24, 40, 0.08), rgba(255, 255, 255, 0)',
-              }}
-            ></div>
-          </div>
-          <div id={`${node.id}-children`} hidden={isCollapsed} className="relative ps-2">
-            <div
-              className={cn(
-                'absolute inset-s-1.25 top-0 bottom-0 w-0.5',
-                isHovered ? 'bg-text-accent-secondary' : 'bg-divider-subtle',
-              )}
-            ></div>
-            {parallelDetail.children!.map(renderNode)}
-          </div>
-        </div>
-      )
-    } else {
-      const isHovered = hoveredParallel === node.id
-      return (
-        <div key={node.id}>
-          <div
-            className={cn(
-              '-mb-1.5 ps-4 system-2xs-medium-uppercase',
-              isHovered ? 'text-text-tertiary' : 'text-text-quaternary',
-            )}
-          >
-            {node?.parallelDetail?.branchTitle}
-          </div>
-          <NodePanel
-            nodeInfo={node!}
-            allExecutions={list}
-            externalTraceRun={externalTraceRun}
-            onShowIterationDetail={() => setContainerId(node.id)}
-            onShowLoopDetail={() => setContainerId(node.id)}
-            onShowRetryDetail={logs.handleShowRetryResultList}
-            onShowAgentOrToolLog={logs.handleShowAgentOrToolLog}
-            hideInfo={hideNodeInfo}
-            hideProcessDetail={hideNodeProcessDetail}
-          />
-        </div>
-      )
-    }
-  }
-
   const content =
     workflowTool && currentWorkflowRun ? (
-      <WorkflowToolTracing
-        key={workflowTool.id}
-        node={workflowTool}
-        workflowRun={currentWorkflowRun}
-        onBack={() => setWorkflowTool(null)}
-      />
+      <WorkflowSubagentCallsContext value={null}>
+        <WorkflowToolTracing
+          key={workflowTool.id}
+          node={workflowTool}
+          workflowRun={currentWorkflowRun}
+          onBack={() => setWorkflowTool(null)}
+          renderTracingPanel={renderTracingPanel}
+        />
+      </WorkflowSubagentCallsContext>
+    ) : toolCallsNode ? (
+      <ToolCallsPanel nodeInfo={toolCallsNode} onBack={() => setContainerId(null)} />
     ) : container || logs.showSpecialResultPanel ? (
       <SpecialResultPanel
         {...logs}
@@ -179,16 +108,31 @@ const TracingPanel: FC<TracingPanelProps> = ({
         loopResultList={loop?.details}
         loopResultDurationMap={loop?.loopDurationMap || loop?.execution_metadata?.loop_duration_map}
         loopResultVariableMap={loop?.execution_metadata?.loop_variable_map}
+        renderTracingPanel={renderTracingPanel}
       />
     ) : (
       <div
+        role="presentation"
         className={cn('py-2', className)}
         onClick={(e) => {
           e.stopPropagation()
           e.nativeEvent.stopImmediatePropagation()
         }}
       >
-        {treeNodes.map(renderNode)}
+        <TracingList
+          list={list}
+          treeNodes={treeNodes}
+          externalTraceRun={externalTraceRun}
+          hideNodeInfo={hideNodeInfo}
+          hideNodeProcessDetail={hideNodeProcessDetail}
+          collapsedNodes={collapsedNodes}
+          onToggleCollapse={toggleCollapse}
+          onShowIterationDetail={setContainerId}
+          onShowLoopDetail={setContainerId}
+          onShowRetryDetail={logs.handleShowRetryResultList}
+          onShowToolCalls={setContainerId}
+          onShowAgentOrToolLog={logs.handleShowAgentOrToolLog}
+        />
       </div>
     )
 
@@ -200,9 +144,29 @@ const TracingPanel: FC<TracingPanelProps> = ({
           : null
       }
     >
-      {content}
+      <AgentInputTruncationContext value={resolveNodeTitle}>
+        {workflowLogRun ? (
+          <WorkflowSubagentCallsProvider {...workflowLogRun}>
+            {content}
+          </WorkflowSubagentCallsProvider>
+        ) : previewExecutions ? (
+          <WorkflowSubagentCallsContext value={{ kind: 'preview', executions: previewExecutions }}>
+            {content}
+          </WorkflowSubagentCallsContext>
+        ) : workflowDraftAppId ? (
+          <WorkflowSubagentCallsContext value={{ kind: 'draft', appId: workflowDraftAppId }}>
+            {content}
+          </WorkflowSubagentCallsContext>
+        ) : (
+          content
+        )}
+      </AgentInputTruncationContext>
     </WorkflowToolTracingContext>
   )
+}
+
+function renderTracingPanel(props: TracingPanelProps) {
+  return <TracingPanel {...props} />
 }
 
 export default TracingPanel

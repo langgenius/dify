@@ -7,7 +7,7 @@ import ThinkBlock from '../think-block'
 function ThinkingSession() {
   const [responding, setResponding] = useState(true)
   return (
-    <ChatContextProvider chatList={[]} isResponding={responding}>
+    <ChatContextProvider isResponding={responding}>
       <ThinkBlock data-think>
         <p>Reasoning in progress</p>
       </ThinkBlock>
@@ -60,7 +60,7 @@ it('freezes elapsed time after the public stop action and keeps the completed th
 
 it('removes a nested completion marker and presents the finished thought as a disclosure', async () => {
   const screen = await render(
-    <ChatContextProvider chatList={[]} isResponding>
+    <ChatContextProvider isResponding>
       <ThinkBlock data-think>
         <span>Nested conclusion[ENDTHINKFLAG]</span>
       </ThinkBlock>
