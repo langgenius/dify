@@ -4,8 +4,8 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import delete, or_, select
-from sqlalchemy.orm import sessionmaker
 
+from core.db.session_factory import session_factory
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
@@ -18,7 +18,6 @@ from core.tools.entities.tool_entities import (
 from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
-from extensions.ext_database import db
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from models.model import App
 from models.tools import WorkflowToolProvider
@@ -72,7 +71,7 @@ class WorkflowToolManageService:
     ):
         # check if the name is unique
         existing_workflow_tool_provider: WorkflowToolProvider | None = None
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             # query if the name or app_id exists
             existing_workflow_tool_provider = _session.scalar(
                 select(WorkflowToolProvider)
@@ -89,7 +88,7 @@ class WorkflowToolManageService:
             raise ValueError(f"Tool with name {name} or app_id {workflow_app_id} already exists")
 
         # Serialize conversion with publication, which locks the same App row.
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             app = _session.scalar(
                 select(App).where(App.id == workflow_app_id, App.tenant_id == tenant_id).with_for_update()
             )
@@ -158,7 +157,7 @@ class WorkflowToolManageService:
         """
 
         existing_workflow_tool_provider: WorkflowToolProvider | None = None
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             # query if the name exists for other tools
             existing_workflow_tool_provider = _session.scalar(
                 select(WorkflowToolProvider)
@@ -176,7 +175,7 @@ class WorkflowToolManageService:
 
         # query the workflow tool provider
         workflow_tool_provider: WorkflowToolProvider | None = None
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             workflow_tool_provider = _session.scalar(
                 select(WorkflowToolProvider)
                 .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == workflow_tool_id)
@@ -187,7 +186,7 @@ class WorkflowToolManageService:
         if workflow_tool_provider is None:
             raise ValueError(f"Tool {workflow_tool_id} not found")
 
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             app = _session.scalar(
                 select(App).where(App.id == workflow_tool_provider.app_id, App.tenant_id == tenant_id).with_for_update()
             )
@@ -236,7 +235,7 @@ class WorkflowToolManageService:
         """
 
         providers: list[WorkflowToolProvider] = []
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             providers = list(
                 _session.scalars(select(WorkflowToolProvider).where(WorkflowToolProvider.tenant_id == tenant_id)).all()
             )
@@ -285,7 +284,7 @@ class WorkflowToolManageService:
         :param workflow_tool_id: the workflow tool id
         """
 
-        with sessionmaker(db.engine).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             _ = _session.execute(
                 delete(WorkflowToolProvider).where(
                     WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == workflow_tool_id
@@ -306,7 +305,7 @@ class WorkflowToolManageService:
         """
 
         tool_provider: WorkflowToolProvider | None = None
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             tool_provider = _session.scalar(
                 select(WorkflowToolProvider)
                 .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == workflow_tool_id)
@@ -326,7 +325,7 @@ class WorkflowToolManageService:
         :return: the tool
         """
 
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             tool_provider: WorkflowToolProvider | None = _session.scalar(
                 select(WorkflowToolProvider)
                 .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.app_id == workflow_app_id)
@@ -348,7 +347,7 @@ class WorkflowToolManageService:
 
         workflow_app: App | None = None
         workflow: Workflow | None = None
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             workflow_app = _session.scalar(
                 select(App).where(App.id == db_tool.app_id, App.tenant_id == db_tool.tenant_id).limit(1)
             )
@@ -400,7 +399,7 @@ class WorkflowToolManageService:
         """
 
         provider: WorkflowToolProvider | None = None
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
+        with session_factory.create_session() as _session, _session.begin():
             provider = _session.scalar(
                 select(WorkflowToolProvider)
                 .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == workflow_tool_id)
