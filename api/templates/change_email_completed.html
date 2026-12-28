@@ -1,0 +1,13 @@
+{% extends "_base_email.html" %}
+{% block content %}
+      <h1 class="title">{{ copy.title }}</h1>
+      <p class="text">{{ copy.description }}</p>
+      <div class="code-box">
+        <span class="code-email" dir="ltr">{{ email }}</span>
+      </div>
+      {% if branding_enabled %}
+      <p class="tips">{{ copy.branded_tips }}</p>
+      {% else %}
+      <p class="tips">{{ copy.support_prefix }}<a class="link" dir="ltr" href="mailto:support@dify.ai">support@dify.ai</a>{{ copy.support_suffix }}</p>
+      {% endif %}
+{% endblock %}

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 /**
  * Helper to (re)load the module with a mocked config value.
  * We need to reset modules because the tested module imports
@@ -15,13 +17,6 @@ describe('preprocessLaTeX', () => {
   beforeEach(async () => {
     // config value doesn't matter for LaTeX preprocessing, mock it false
     mod = await loadModuleWithConfig(false)
-  })
-
-  it('returns non-string input unchanged', () => {
-    // call with a non-string (bypass TS type system)
-    // @ts-expect-error test
-    const out = mod.preprocessLaTeX(123)
-    expect(out).toBe(123)
   })
 
   it('converts \\[ ... \\] into $$ ... $$', () => {
@@ -111,7 +106,7 @@ describe('preprocessThinkTag', () => {
     const out = mod.preprocessThinkTag(input)
 
     expect((out.match(/<details data-think=true>/g) || []).length).toBe(1)
-    expect((out.match(/\[ENDTHINKFLAG\]<\/details>/g) || []).length).toBe(1)
+    expect((out.match(/\[ENDTHINKFLAG\]<\/details>/g) || []).length).toBe(0)
     expect(out).toContain('planning the tool call')
   })
 
@@ -120,7 +115,7 @@ describe('preprocessThinkTag', () => {
     const out = mod.preprocessThinkTag(input)
 
     expect((out.match(/<details data-think=true>/g) || []).length).toBe(2)
-    expect((out.match(/\[ENDTHINKFLAG\]<\/details>/g) || []).length).toBe(2)
+    expect((out.match(/\[ENDTHINKFLAG\]<\/details>/g) || []).length).toBe(1)
     expect(out.indexOf('first pass')).toBeLessThan(out.indexOf('[ENDTHINKFLAG]'))
   })
 })

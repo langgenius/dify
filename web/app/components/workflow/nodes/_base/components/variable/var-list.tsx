@@ -1,13 +1,11 @@
-'use client'
-import type { FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { ValueSelector, Var, Variable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -17,7 +15,7 @@ import { checkKeys, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var
 import RemoveButton from '../remove-button'
 import VarReferencePicker from './var-reference-picker'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   readonly: boolean
   list: Variable[]
@@ -27,9 +25,9 @@ type Props = Readonly<{
   onlyLeafNodeVar?: boolean
   filterVar?: (payload: Var, valueSelector: ValueSelector) => boolean
   isSupportFileVar?: boolean
-}>
+}
 
-const VarList: FC<Props> = ({
+const VarList = ({
   nodeId,
   readonly,
   list,
@@ -39,7 +37,7 @@ const VarList: FC<Props> = ({
   onlyLeafNodeVar,
   filterVar,
   isSupportFileVar = true,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow'])
   const variableNameLabel = t(($) => $['common.variableNamePlaceholder'], { ns: 'workflow' })
 
@@ -50,17 +48,15 @@ const VarList: FC<Props> = ({
     getItemLabel: (item) => item.variable,
   })
 
-  const listWithIds = useMemo(
-    () =>
-      keyboardSort.items.map((item, index) => ({
-        id: index,
-        variable: { ...item },
-      })),
-    [keyboardSort.items],
-  )
+  const listWithIds = keyboardSort.items.map((item, index) => ({
+    id: index,
+    variable: { ...item },
+  }))
 
-  const { run: validateVarInput } = useDebounceFn(
-    (list: Variable[], newKey: string) => {
+  const validateTimeout = useTimeout()
+
+  const validateVarInput = (otherVars: Variable[], newKey: string) => {
+    validateTimeout.start(500, () => {
       const result = checkKeys([newKey], true)
       if (!result.isValid) {
         toast.error(
@@ -71,77 +67,67 @@ const VarList: FC<Props> = ({
         )
         return
       }
-      if (list.some((item) => item.variable?.trim() === newKey.trim())) {
+      if (otherVars.some((item) => item.variable?.trim() === newKey.trim())) {
         toast.error(t(($) => $['varKeyError.keyAlreadyExists'], { ns: 'appDebug', key: newKey }))
       }
-    },
-    { wait: 500 },
-  )
+    })
+  }
 
-  const handleVarNameChange = useCallback(
-    (index: number) => {
-      return (e: React.ChangeEvent<HTMLInputElement>) => {
-        replaceSpaceWithUnderscoreInVarNameInput(e.target)
+  const handleVarNameChange = (index: number) => {
+    return (e: ChangeEvent<HTMLInputElement>) => {
+      replaceSpaceWithUnderscoreInVarNameInput(e.target)
 
-        const newKey = e.target.value
+      const newKey = e.target.value
 
-        validateVarInput(
-          list.filter((_, itemIndex) => itemIndex !== index),
-          newKey,
-        )
+      validateVarInput(
+        list.filter((_, itemIndex) => itemIndex !== index),
+        newKey,
+      )
 
-        onVarNameChange?.(list[index]!.variable, newKey)
-        const newList = produce(list, (draft) => {
-          draft[index]!.variable = newKey
-        })
-        onChange(newList)
-      }
-    },
-    [list, onVarNameChange, onChange, validateVarInput],
-  )
+      onVarNameChange?.(list[index]!.variable, newKey)
+      const newList = produce(list, (draft) => {
+        draft[index]!.variable = newKey
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleVarReferenceChange = useCallback(
-    (index: number) => {
-      return (value: ValueSelector | string, varKindType: VarKindType, varInfo?: Var) => {
-        const newList = produce(list, (draft) => {
-          if (!isSupportConstantValue || varKindType === VarKindType.variable) {
-            draft[index]!.value_selector = value as ValueSelector
-            draft[index]!.value_type = varInfo?.type
-            if (isSupportConstantValue) draft[index]!.variable_type = VarKindType.variable
+  const handleVarReferenceChange = (index: number) => {
+    return (value: ValueSelector | string, varKindType: VarKindType, varInfo?: Var) => {
+      const newList = produce(list, (draft) => {
+        if (!isSupportConstantValue || varKindType === VarKindType.variable) {
+          draft[index]!.value_selector = value as ValueSelector
+          draft[index]!.value_type = varInfo?.type
+          if (isSupportConstantValue) draft[index]!.variable_type = VarKindType.variable
 
-            if (!draft[index]!.variable) {
-              const variables = draft.map((v) => v.variable)
-              let newVarName = value[value.length - 1]!
-              let count = 1
-              while (variables.includes(newVarName!)) {
-                newVarName = `${value[value.length - 1]}_${count}`
-                count++
-              }
-              draft[index]!.variable = newVarName
+          if (!draft[index]!.variable) {
+            const variables = draft.map((v) => v.variable)
+            let newVarName = value[value.length - 1]!
+            let count = 1
+            while (variables.includes(newVarName)) {
+              newVarName = `${value[value.length - 1]}_${count}`
+              count++
             }
-          } else {
-            draft[index]!.variable_type = VarKindType.constant
-            draft[index]!.value_selector = value as ValueSelector
-            draft[index]!.value = value as string
+            draft[index]!.variable = newVarName
           }
-        })
-        onChange(newList)
-      }
-    },
-    [isSupportConstantValue, list, onChange],
-  )
+        } else {
+          draft[index]!.variable_type = VarKindType.constant
+          draft[index]!.value_selector = value as ValueSelector
+          draft[index]!.value = value as string
+        }
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleVarRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newList = produce(list, (draft) => {
-          draft.splice(index, 1)
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleVarRemove = (index: number) => {
+    return () => {
+      const newList = produce(list, (draft) => {
+        draft.splice(index, 1)
+      })
+      onChange(newList)
+    }
+  }
 
   const varCount = list.length
 
@@ -177,7 +163,7 @@ const VarList: FC<Props> = ({
               {canDrag && (
                 <IconButton
                   {...keyboardSort.getHandleProps(index)}
-                  className="handle pointer-events-none absolute top-1 -left-6 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100"
+                  className="handle pointer-events-none absolute -inset-s-6 top-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100"
                 >
                   <span aria-hidden="true" className="i-ri-draggable size-3" />
                 </IconButton>
@@ -217,4 +203,4 @@ const VarList: FC<Props> = ({
     </>
   )
 }
-export default React.memo(VarList)
+export default memo(VarList)

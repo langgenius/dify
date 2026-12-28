@@ -20,7 +20,7 @@ export class VariableValueBlockNode extends TextNode {
       'inline-flex',
       'items-center',
       'px-0.5',
-      'h-[22px]',
+      'h-5.5',
       'text-text-accent',
       'rounded-[5px]',
       'align-middle',
@@ -39,13 +39,13 @@ export class VariableValueBlockNode extends TextNode {
 
   override exportJSON(): SerializedTextNode {
     return {
+      ...super.exportJSON(),
       detail: this.getDetail(),
       format: this.getFormat(),
       mode: this.getMode(),
       style: this.getStyle(),
       text: this.getTextContent(),
       type: 'variable-value-block',
-      version: 1,
     }
   }
 
