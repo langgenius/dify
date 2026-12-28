@@ -16,16 +16,10 @@ function getVersionFromMarketplaceIdentifier(identifier: string): string | undef
 }
 
 export const ChecklistPluginGroup = memo(({ items }: { items: ChecklistItem[] }) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow', 'workflowAgent'])
 
-  const identifiers = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          items.map((i) => i.pluginUniqueIdentifier).filter((id): id is string => Boolean(id)),
-        ),
-      ),
-    [items],
+  const identifiers = Array.from(
+    new Set(items.map((i) => i.pluginUniqueIdentifier).filter((id): id is string => Boolean(id))),
   )
 
   const dependencies = useMemo<Dependency[]>(() => {
@@ -60,20 +54,26 @@ export const ChecklistPluginGroup = memo(({ items }: { items: ChecklistItem[] })
           render={
             <Button
               variant="secondary"
-              size="small"
+              size="sm"
               onClick={handleInstallAll}
               disabled={dependencies.length === 0}
             />
           }
         >
-          {t(($) => $['nodes.agent.pluginInstaller.install'], { ns: 'workflow' })}
+          {t(($) => $['nodes.agent.pluginInstaller.install'], { ns: 'workflowAgent' })}
         </PopoverClose>
       </div>
       <div className="p-1">
         {items.map((item) => (
           <div key={item.id} className="flex items-center gap-2 rounded-lg px-1">
             <ItemIndicator />
-            <BlockIcon type={item.type as BlockEnum} size="xs" toolIcon={item.toolIcon} />
+            <BlockIcon
+              type={item.type as BlockEnum}
+              size="xs"
+              toolIcon={item.toolIcon}
+              toolIconDark={item.toolIconDark}
+              toolProviderType={item.toolProviderType}
+            />
             <span className="min-w-0 grow truncate text-xs/4 text-text-warning">{item.title}</span>
           </div>
         ))}

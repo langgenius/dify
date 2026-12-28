@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import cast
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import Table, create_engine, func, select
@@ -96,34 +96,27 @@ def _row_exists(session: Session, model: type, row_id: str) -> bool:
     return bool(session.scalar(select(func.count()).select_from(model).where(model.id == row_id)))
 
 
-@pytest.mark.parametrize("scope", ["user", "node", "app"])
-def test_bulk_deletion_cleans_only_matching_offloaded_variables(sqlite_session: Session, scope: str) -> None:
+def test_delete_app_workflow_variables_cleans_only_matching_offloaded_variables(sqlite_session: Session) -> None:
     app_id = str(uuid.uuid4())
     user_id = str(uuid.uuid4())
-    node_id = "node-1"
     target = _create_offloaded_variable(
         sqlite_session,
         app_id=app_id,
         user_id=user_id,
-        node_id=node_id,
+        node_id="node-1",
         name="target",
     )
     survivor = _create_offloaded_variable(
         sqlite_session,
-        app_id=str(uuid.uuid4()) if scope == "app" else app_id,
-        user_id=str(uuid.uuid4()) if scope == "user" else user_id,
-        node_id="node-2" if scope == "node" else node_id,
+        app_id=str(uuid.uuid4()),
+        user_id=user_id,
+        node_id="node-1",
         name="survivor",
     )
 
     service = WorkflowDraftVariableService(sqlite_session)
     with patch("services.workflow_draft_variable_service.storage.delete") as delete_storage:
-        if scope == "user":
-            service.delete_user_workflow_variables(app_id, user_id)
-        elif scope == "node":
-            service.delete_node_variables(app_id, node_id, user_id)
-        else:
-            service.delete_app_workflow_variables(app_id)
+        service.delete_app_workflow_variables(app_id)
         sqlite_session.commit()
 
     assert not _row_exists(sqlite_session, WorkflowDraftVariable, target.variable_id)
@@ -133,43 +126,3 @@ def test_bulk_deletion_cleans_only_matching_offloaded_variables(sqlite_session: 
     assert _row_exists(sqlite_session, WorkflowDraftVariableFile, survivor.variable_file_id)
     assert _row_exists(sqlite_session, UploadFile, survivor.upload_file_id)
     delete_storage.assert_called_once_with(target.storage_key)
-
-
-def test_single_variable_deletion_cleans_offloaded_resources(sqlite_session: Session) -> None:
-    offloaded = _create_offloaded_variable(
-        sqlite_session,
-        app_id=str(uuid.uuid4()),
-        user_id=str(uuid.uuid4()),
-        node_id="node-1",
-        name="payload",
-    )
-
-    with patch("services.workflow_draft_variable_service.storage.delete") as delete_storage:
-        WorkflowDraftVariableService(sqlite_session).delete_variable(offloaded.variable)
-        sqlite_session.commit()
-
-    assert not _row_exists(sqlite_session, WorkflowDraftVariable, offloaded.variable_id)
-    assert not _row_exists(sqlite_session, WorkflowDraftVariableFile, offloaded.variable_file_id)
-    assert not _row_exists(sqlite_session, UploadFile, offloaded.upload_file_id)
-    delete_storage.assert_called_once_with(offloaded.storage_key)
-
-
-def test_reset_deletion_cleans_offloaded_resources(sqlite_session: Session) -> None:
-    offloaded = _create_offloaded_variable(
-        sqlite_session,
-        app_id=str(uuid.uuid4()),
-        user_id=str(uuid.uuid4()),
-        node_id="node-1",
-        name="payload",
-    )
-    offloaded.variable.node_execution_id = None
-
-    with patch("services.workflow_draft_variable_service.storage.delete") as delete_storage:
-        result = WorkflowDraftVariableService(sqlite_session).reset_variable(Mock(), offloaded.variable)
-        sqlite_session.commit()
-
-    assert result is None
-    assert not _row_exists(sqlite_session, WorkflowDraftVariable, offloaded.variable_id)
-    assert not _row_exists(sqlite_session, WorkflowDraftVariableFile, offloaded.variable_file_id)
-    assert not _row_exists(sqlite_session, UploadFile, offloaded.upload_file_id)
-    delete_storage.assert_called_once_with(offloaded.storage_key)

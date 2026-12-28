@@ -1,78 +1,49 @@
-import type { UseQueryResult } from '@tanstack/react-query'
-/**
- * Logs Container Component Tests
- *
- * Tests the main Logs container component which:
- * - Fetches workflow logs via TanStack Query
- * - Manages query parameters (status, period, keyword)
- * - Handles pagination
- * - Renders Filter, List, and Empty states
- *
- * Note: Individual component tests are in their respective spec files:
- * - filter.spec.tsx
- * - list.spec.tsx
- * - detail.spec.tsx
- * - trigger-by-display.spec.tsx
- */
-import type { MockedFunction } from 'vite-plus/test'
-import type { CloudSandboxPlanState } from '../../log/cloud-sandbox-retention'
+import type {
+  AppDetailWithSite,
+  AppMode,
+  GetAppsByAppIdWorkflowAppLogsData,
+  WorkflowAppLogPaginationResponse,
+  WorkflowAppLogPartialResponse,
+  WorkflowRunForLogResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { ILogsProps } from '../index'
-import type { WorkflowAppLogDetail, WorkflowLogsResponse, WorkflowRunDetail } from '@/models/log'
-import type { App, AppIconType, AppModeEnum } from '@/types/app'
-import { screen, waitFor } from '@testing-library/react'
+import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
+import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { APP_PAGE_LIMIT } from '@/config'
 import { WorkflowRunTriggeredFrom } from '@/models/log'
-import * as useLogModule from '@/service/use-log'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
+import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import { TIME_PERIOD_MAPPING } from '../filter'
 import Logs from '../index'
 
-// ============================================================================
-// Mocks
-// ============================================================================
+const render = createRouterTestRenderer(renderWithoutRouter)
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
 
 const mockPlanState = vi.hoisted(() => ({
   value: 'unrestricted' as CloudSandboxPlanState,
 }))
 
-vi.mock('@/service/use-log')
+type WorkflowLogsInput = {
+  params: { app_id: string }
+  query?: GetAppsByAppIdWorkflowAppLogsData['query']
+}
 
-vi.mock('../../log/cloud-sandbox-retention', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../log/cloud-sandbox-retention')>()
+const mockedUseWorkflowLogs =
+  vi.fn<(input: WorkflowLogsInput) => Promise<WorkflowAppLogPaginationResponse>>()
+
+vi.mock('@/features/logs/filters/cloud-sandbox-retention', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/logs/filters/cloud-sandbox-retention')>()
   return {
     ...actual,
     useCloudSandboxPlanStatus: () => mockPlanState.value,
   }
 })
-
-vi.mock('ahooks', () => ({
-  useDebounce: <T,>(value: T) => value,
-  useDebounceFn: (fn: (value: string) => void) => ({ run: fn }),
-  useBoolean: (initial: boolean) => {
-    const setters = {
-      setTrue: vi.fn(),
-      setFalse: vi.fn(),
-      toggle: vi.fn(),
-    }
-    return [initial, setters] as const
-  },
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-  }),
-}))
-
-vi.mock('@/next/link', () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
-}))
 
 vi.mock('../../log/retention-upgrade-notice', () => ({
   RetentionUpgradeNotice: () => <div>retention-upgrade-notice</div>,
@@ -93,25 +64,6 @@ vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: (...args: unknown[]) => mockTrackEvent(...args),
 }))
 
-vi.mock('@/hooks/use-theme', () => ({
-  default: () => {
-    return { theme: 'light' }
-  },
-}))
-
-// Mock WorkflowContextProvider
-vi.mock('@/app/components/workflow/context', () => ({
-  WorkflowContextProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}))
-
-const mockedUseWorkflowLogs = useLogModule.useWorkflowLogs as MockedFunction<
-  typeof useLogModule.useWorkflowLogs
->
-
-// ============================================================================
-// Test Utilities
-// ============================================================================
-
 const renderWithQueryClient = (ui: React.ReactElement) => {
   const { wrapper: QueryWrapper } = createConsoleQueryWrapper()
   const { wrapper: NuqsWrapper } = createNuqsTestWrapper()
@@ -124,89 +76,23 @@ const renderWithQueryClient = (ui: React.ReactElement) => {
   return render(ui, { wrapper })
 }
 
-// ============================================================================
-// Mock Return Value Factory
-// ============================================================================
+const createMockApp = (overrides: Partial<AppDetailWithSite> = {}): AppDetailWithSite =>
+  createAppDetailFixture({
+    id: 'test-app-id',
+    name: 'Test App',
+    mode: 'workflow',
+    site: createAppSiteFixture({ access_token: 'token', app_base_url: 'https://example.com' }),
+    ...overrides,
+  })
 
-const createMockQueryResult = <T,>(
-  overrides: { data?: T; isLoading?: boolean; error?: Error | null } = {},
-): UseQueryResult<T, Error> => {
-  const isLoading = overrides.isLoading ?? false
-  const error = overrides.error ?? null
-  const data = overrides.data
-
-  return {
-    data,
-    isLoading,
-    error,
-    refetch: vi.fn(),
-    isError: !!error,
-    isPending: isLoading,
-    isSuccess: !isLoading && !error && data !== undefined,
-    isFetching: isLoading,
-    isRefetching: false,
-    isLoadingError: false,
-    isRefetchError: false,
-    isInitialLoading: isLoading,
-    isPaused: false,
-    isEnabled: true,
-    status: isLoading ? 'pending' : error ? 'error' : 'success',
-    fetchStatus: isLoading ? 'fetching' : 'idle',
-    dataUpdatedAt: Date.now(),
-    errorUpdatedAt: 0,
-    failureCount: 0,
-    failureReason: null,
-    errorUpdateCount: 0,
-    isFetched: !isLoading,
-    isFetchedAfterMount: !isLoading,
-    isPlaceholderData: false,
-    isStale: false,
-    promise: Promise.resolve(data as T),
-  } as UseQueryResult<T, Error>
-}
-
-// ============================================================================
-// Test Data Factories
-// ============================================================================
-
-const createMockApp = (overrides: Partial<App> = {}): App => ({
-  id: 'test-app-id',
-  name: 'Test App',
-  description: 'Test app description',
-  author_name: 'Test Author',
-  icon_type: 'emoji' as AppIconType,
-  icon: '🚀',
-  icon_background: '#FFEAD5',
-  icon_url: null,
-  use_icon_as_answer_icon: false,
-  mode: 'workflow' as AppModeEnum,
-  enable_site: true,
-  enable_api: true,
-  api_rpm: 60,
-  api_rph: 3600,
-  is_demo: false,
-  model_config: {} as App['model_config'],
-  app_model_config: {} as App['app_model_config'],
-  created_at: Date.now(),
-  updated_at: Date.now(),
-  site: {
-    access_token: 'token',
-    app_base_url: 'https://example.com',
-  } as App['site'],
-  api_base_url: 'https://api.example.com',
-  tags: [],
-  access_mode: 'public_access' as App['access_mode'],
-  ...overrides,
-})
-
-const createMockWorkflowRun = (overrides: Partial<WorkflowRunDetail> = {}): WorkflowRunDetail => ({
+const createMockWorkflowRun = (
+  overrides: Partial<WorkflowRunForLogResponse> = {},
+): WorkflowRunForLogResponse => ({
   id: 'run-1',
   version: '1.0.0',
   status: 'succeeded',
   elapsed_time: 1.234,
   total_tokens: 100,
-  total_price: 0.001,
-  currency: 'USD',
   total_steps: 5,
   finished_at: Date.now(),
   triggered_from: WorkflowRunTriggeredFrom.APP_RUN,
@@ -214,8 +100,8 @@ const createMockWorkflowRun = (overrides: Partial<WorkflowRunDetail> = {}): Work
 })
 
 const createMockWorkflowLog = (
-  overrides: Partial<WorkflowAppLogDetail> = {},
-): WorkflowAppLogDetail => ({
+  overrides: Partial<WorkflowAppLogPartialResponse> = {},
+): WorkflowAppLogPartialResponse => ({
   id: 'log-1',
   workflow_run: createMockWorkflowRun(),
   created_from: 'web-app',
@@ -230,9 +116,9 @@ const createMockWorkflowLog = (
 })
 
 const createMockLogsResponse = (
-  data: WorkflowAppLogDetail[] = [],
+  data: WorkflowAppLogPartialResponse[] = [],
   total = data.length,
-): WorkflowLogsResponse => ({
+): WorkflowAppLogPaginationResponse => ({
   data,
   has_more: data.length < total,
   limit: APP_PAGE_LIMIT,
@@ -240,23 +126,10 @@ const createMockLogsResponse = (
   page: 1,
 })
 
-// ============================================================================
-// Type-safe Mock Helper
-// ============================================================================
-
-type WorkflowLogsParams = {
-  appId: string
-  params?: Record<string, string | number | boolean | undefined>
+const getMockCallParams = () => {
+  const input = mockedUseWorkflowLogs.mock.calls.at(-1)?.[0]
+  return input && { appId: input.params.app_id, params: input.query }
 }
-
-const getMockCallParams = (): WorkflowLogsParams | undefined => {
-  const lastCall = mockedUseWorkflowLogs.mock.calls.at(-1)
-  return lastCall?.[0]
-}
-
-// ============================================================================
-// Tests
-// ============================================================================
 
 describe('Logs Container', () => {
   const defaultProps: ILogsProps = {
@@ -268,117 +141,50 @@ describe('Logs Container', () => {
     mockPlanState.value = 'unrestricted'
   })
 
-  // --------------------------------------------------------------------------
-  // Rendering Tests (REQUIRED)
-  // --------------------------------------------------------------------------
-  describe('Rendering', () => {
-    it('should render title and subtitle', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
-
-      // Act
-      renderWithQueryClient(<Logs {...defaultProps} />)
-
-      // Assert
-      expect(screen.getByText('appLog.workflowTitle')).toBeInTheDocument()
-      expect(screen.getByText('appLog.workflowSubtitle')).toBeInTheDocument()
-    })
-
-    it('should render Filter component', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
-
-      // Act
-      renderWithQueryClient(<Logs {...defaultProps} />)
-
-      // Assert
-      expect(screen.getByPlaceholderText('common.operation.search')).toBeInTheDocument()
-      expect(screen.getByText('retention-upgrade-notice')).toBeInTheDocument()
-    })
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
-  // --------------------------------------------------------------------------
-  // Loading State Tests
-  // --------------------------------------------------------------------------
   describe('Loading State', () => {
-    it('should show loading spinner when data is undefined', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: undefined,
-          isLoading: true,
-        }),
-      )
+    it('keeps the workflow header visible while logs load', () => {
+      mockedUseWorkflowLogs.mockReturnValue(new Promise(() => {}))
 
-      // Act
-      const { container } = renderWithQueryClient(<Logs {...defaultProps} />)
+      renderWithQueryClient(<Logs {...defaultProps} />)
 
-      // Assert
-      expect(container.querySelector('.spin-animation')).toBeInTheDocument()
-    })
-
-    it('should not show loading spinner when data is available', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([createMockWorkflowLog()], 1),
-        }),
-      )
-
-      // Act
-      const { container } = renderWithQueryClient(<Logs {...defaultProps} />)
-
-      // Assert
-      expect(container.querySelector('.spin-animation')).not.toBeInTheDocument()
+      const table = within(screen.getByRole('table'))
+      expect(
+        table.getByRole('columnheader', { name: 'appLog.table.header.startTime' }),
+      ).toBeVisible()
+      expect(table.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
     })
   })
 
-  // --------------------------------------------------------------------------
-  // Empty State Tests
-  // --------------------------------------------------------------------------
   describe('Empty State', () => {
-    it('should render empty element when total is 0', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
+    it('shows the empty state under the workflow header when there are no logs', async () => {
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
-      // Act
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      // Assert
-      expect(screen.getByText('appLog.table.empty.element.title')).toBeInTheDocument()
-      expect(screen.queryByRole('table')).not.toBeInTheDocument()
+      const table = within(screen.getByRole('table'))
+      expect(await table.findByText('appLog.table.empty.element.title')).toBeVisible()
+      expect(
+        table.getByRole('columnheader', { name: 'appLog.table.header.startTime' }),
+      ).toBeVisible()
+      expect(table.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
     })
   })
 
-  // --------------------------------------------------------------------------
-  // Data Fetching Tests
-  // --------------------------------------------------------------------------
   describe('Data Fetching', () => {
-    it('should call useWorkflowLogs with correct appId and default params', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
+    it('should call useWorkflowLogs with correct appId and default params', async () => {
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
-      // Act
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      // Assert
+      await waitFor(() => expect(mockedUseWorkflowLogs).toHaveBeenCalled())
       const callArg = getMockCallParams()
+      expect(callArg?.params).toHaveProperty('created_at__after')
+      expect(callArg?.params).toHaveProperty('created_at__before')
+      expect(callArg?.params).not.toHaveProperty('status')
       expect(callArg).toMatchObject({
         appId: defaultProps.appDetail.id,
         params: expect.objectContaining({
@@ -388,61 +194,26 @@ describe('Logs Container', () => {
         }),
       })
     })
-
-    it('should include date filters for non-allTime periods', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
-
-      // Act
-      renderWithQueryClient(<Logs {...defaultProps} />)
-
-      // Assert
-      const callArg = getMockCallParams()
-      expect(callArg?.params).toHaveProperty('created_at__after')
-      expect(callArg?.params).toHaveProperty('created_at__before')
-    })
-
-    it('should not include status param when status is all', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
-
-      // Act
-      renderWithQueryClient(<Logs {...defaultProps} />)
-
-      // Assert
-      const callArg = getMockCallParams()
-      expect(callArg?.params).not.toHaveProperty('status')
-    })
   })
 
-  // --------------------------------------------------------------------------
-  // Filter Integration Tests
-  // --------------------------------------------------------------------------
   describe('Filter Integration', () => {
     it('should update query when selecting status filter', async () => {
-      // Arrange
-      const user = userEvent.setup()
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      // Act
-      await user.click(screen.getByText('All'))
-      await user.click(await screen.findByText('Success'))
+      await user.click(
+        screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' }),
+      )
+      await user.click(await screen.findByText('appLog.status.succeeded'))
+      await act(async () => vi.advanceTimersByTimeAsync(500))
 
-      // Assert
       await waitFor(() => {
         const lastCall = getMockCallParams()
         expect(lastCall?.params).toMatchObject({
@@ -452,21 +223,20 @@ describe('Logs Container', () => {
     })
 
     it('should update query when selecting period filter', async () => {
-      // Arrange
-      const user = userEvent.setup()
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      // Act
       await user.click(screen.getByText('appLog.filter.period.last7days'))
       await user.click(await screen.findByText('appLog.filter.period.allTime'))
+      await act(async () => vi.advanceTimersByTimeAsync(500))
 
-      // Assert
       await waitFor(() => {
         const lastCall = getMockCallParams()
         expect(lastCall?.params).not.toHaveProperty('created_at__after')
@@ -474,45 +244,92 @@ describe('Logs Container', () => {
       })
     })
 
+    it('should start each period on the current date after the page stays open past midnight', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      try {
+        const user = userEvent.setup({ delay: null })
+        mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
+        renderWithQueryClient(<Logs {...defaultProps} />)
+        const selectPeriod = async (current: string, next: string) => {
+          await user.click(
+            screen.getByRole('combobox', { name: `appLog.filter.period.${current}` }),
+          )
+          await user.click(await screen.findByText(`appLog.filter.period.${next}`))
+          await act(async () => vi.advanceTimersByTimeAsync(500))
+        }
+        const expectStart = (date: string) =>
+          waitFor(() =>
+            expect(getMockCallParams()?.params?.created_at__after).toBe(`${date}T00:00:00Z`),
+          )
+
+        // The page has been open since earlier days; each request uses the date of the request.
+        vi.setSystemTime(new Date('2026-12-01T09:00:00Z'))
+        await selectPeriod('last7days', 'monthToDate')
+        await expectStart('2026-12-01')
+        await selectPeriod('monthToDate', 'quarterToDate')
+        await expectStart('2026-10-01')
+        await selectPeriod('quarterToDate', 'last3months')
+        await expectStart('2026-09-01')
+
+        vi.setSystemTime(new Date('2027-01-01T09:00:00Z'))
+        await selectPeriod('last3months', 'yearToDate')
+        await expectStart('2027-01-01')
+
+        // Twelve months before February 29 is the last day of the shorter February.
+        vi.setSystemTime(new Date('2028-02-29T09:00:00Z'))
+        await selectPeriod('yearToDate', 'last12months')
+        await expectStart('2027-02-28')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('should query the last 30 days when a Sandbox user selects the longest period', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
       mockPlanState.value = 'sandbox'
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
       await user.click(screen.getByText('appLog.filter.period.last7days'))
       await user.click(await screen.findByText('appLog.filter.period.last30days'))
+      await act(async () => vi.advanceTimersByTimeAsync(500))
 
       expect(
         screen.getByRole('combobox', { name: 'appLog.filter.period.last30days' }),
       ).toBeInTheDocument()
-      const params = getMockCallParams()?.params
-      expect(
-        dayjs(String(params?.created_at__before)).diff(String(params?.created_at__after), 'day'),
-      ).toBe(30)
+      await waitFor(() => {
+        const params = getMockCallParams()?.params
+        expect(
+          dayjs(String(params?.created_at__before)).diff(String(params?.created_at__after), 'day'),
+        ).toBe(30)
+      })
     })
 
     it('should update query when typing keyword', async () => {
-      // Arrange
-      const user = userEvent.setup()
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([], 0))
 
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      // Act
       const searchInput = screen.getByPlaceholderText('common.operation.search')
       await user.type(searchInput, 'test-keyword')
+      await act(async () => vi.advanceTimersByTimeAsync(500))
 
-      // Assert
       await waitFor(() => {
         const lastCall = getMockCallParams()
         expect(lastCall?.params).toMatchObject({
@@ -522,156 +339,204 @@ describe('Logs Container', () => {
     })
   })
 
-  // --------------------------------------------------------------------------
-  // Pagination Tests
-  // --------------------------------------------------------------------------
   describe('Pagination', () => {
-    it('should not render pagination when total is less than limit', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([createMockWorkflowLog()], 1),
-        }),
-      )
+    it('hides pagination when all ten logs fit on the smallest page', async () => {
+      const logs = Array.from({ length: 10 }, (_, i) => createMockWorkflowLog({ id: `log-${i}` }))
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse(logs))
 
-      // Act
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      // Assert
-      expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+      await screen.findAllByText('Test User')
+      expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument()
     })
 
-    it('should render pagination when total exceeds limit', () => {
-      // Arrange
-      const logs = Array.from({ length: APP_PAGE_LIMIT }, (_, i) =>
-        createMockWorkflowLog({ id: `log-${i}` }),
-      )
+    it('requests page one directly when increasing the page size on the last page', async () => {
+      const user = userEvent.setup({ delay: null })
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([createMockWorkflowLog()], 40))
 
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse(logs, APP_PAGE_LIMIT + 10),
-        }),
-      )
-
-      // Act
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      // Assert
-      expect(screen.getByRole('table')).toBeInTheDocument()
+      await user.click(await screen.findByRole('button', { name: 'Go to page 4' }))
+      await user.click(screen.getByRole('radio', { name: '50' }))
+      expect(mockedUseWorkflowLogs.mock.calls.map(([input]) => input.query)).toMatchObject([
+        { page: 1, limit: 10 },
+        { page: 4, limit: 10 },
+        { page: 1, limit: 50 },
+      ])
+
+      await user.click(screen.getByRole('radio', { name: '10' }))
+      expect(screen.getByRole('button', { name: 'Go to page 4' })).toBeInTheDocument()
     })
-  })
 
-  // --------------------------------------------------------------------------
-  // List Rendering Tests
-  // --------------------------------------------------------------------------
-  describe('List Rendering', () => {
-    it('should render List component when data is available', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([createMockWorkflowLog()], 1),
+    it('keeps previous logs visible and blocks pagination until the new page arrives', async () => {
+      const user = userEvent.setup({ delay: null })
+      const page1Logs = [
+        createMockWorkflowLog({
+          id: 'wf-log-1',
+          workflow_run: createMockWorkflowRun({ total_tokens: 111 }),
         }),
-      )
+      ]
+      let resolvePage2!: (value: ReturnType<typeof createMockLogsResponse>) => void
+      const page2Deferred = new Promise<ReturnType<typeof createMockLogsResponse>>((resolve) => {
+        resolvePage2 = resolve
+      })
 
-      // Act
+      mockedUseWorkflowLogs
+        .mockResolvedValueOnce(createMockLogsResponse(page1Logs, 30))
+        .mockReturnValueOnce(page2Deferred)
+        .mockResolvedValueOnce(createMockLogsResponse(page1Logs, APP_PAGE_LIMIT + 5))
+
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      // Assert
-      expect(screen.getByRole('table')).toBeInTheDocument()
+      expect(await screen.findByText('111')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+      await waitFor(() => expect(getMockCallParams()?.params?.page).toBe(2))
+
+      expect(screen.getByText('111')).toBeInTheDocument()
+      expect(
+        within(screen.getByRole('rowgroup', { busy: true })).getAllByRole('row', { hidden: true }),
+      ).toHaveLength(1)
+      const pagination = screen.getByRole('navigation', { name: 'Pagination' })
+      const pageSize = within(pagination).getByRole('radio', { name: '50' })
+      await user.click(within(pagination).getByRole('button', { name: 'Go to page 3' }))
+      await user.click(pageSize)
+      expect(mockedUseWorkflowLogs).toHaveBeenCalledTimes(2)
+      expect(pagination).toHaveAttribute('aria-busy', 'true')
+
+      resolvePage2(
+        createMockLogsResponse(
+          [
+            createMockWorkflowLog({
+              id: 'wf-log-2',
+              workflow_run: createMockWorkflowRun({ total_tokens: 222 }),
+            }),
+          ],
+          APP_PAGE_LIMIT + 5,
+        ),
+      )
+
+      expect(await screen.findByText('222')).toBeInTheDocument()
+      expect(screen.queryByText('111')).not.toBeInTheDocument()
+      expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
+      expect(pagination).not.toHaveAttribute('aria-busy')
+      await user.click(pageSize)
+      expect(getMockCallParams()?.params).toMatchObject({ page: 1, limit: 50 })
     })
 
-    it('should display log data in table', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse(
+    it('shows loading instead of the empty state while a filter that follows an empty one loads', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        shouldAdvanceTime: true,
+        advanceTimeDelta: 1,
+      })
+      const user = userEvent.setup({ delay: null })
+      let resolveSucceeded!: (value: ReturnType<typeof createMockLogsResponse>) => void
+      mockedUseWorkflowLogs
+        .mockResolvedValueOnce(createMockLogsResponse([], 0))
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveSucceeded = resolve
+          }),
+        )
+
+      renderWithQueryClient(<Logs {...defaultProps} />)
+      expect(await screen.findByText('appLog.table.empty.element.title')).toBeInTheDocument()
+
+      await user.click(
+        screen.getByRole('combobox', { name: 'appLog.table.header.status appLog.status.all' }),
+      )
+      await user.click(await screen.findByText('appLog.status.succeeded'))
+      await act(async () => vi.advanceTimersByTimeAsync(500))
+      await waitFor(() => expect(getMockCallParams()?.params?.status).toBe('succeeded'))
+
+      expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
+      expect(screen.queryByText('appLog.table.empty.element.title')).not.toBeInTheDocument()
+
+      resolveSucceeded(
+        createMockLogsResponse([
+          createMockWorkflowLog({ workflow_run: createMockWorkflowRun({ total_tokens: 333 }) }),
+        ]),
+      )
+      expect(await screen.findByText('333')).toBeInTheDocument()
+    })
+
+    it('does not retain previous app workflow logs when switching appDetail.id', async () => {
+      mockedUseWorkflowLogs
+        .mockResolvedValueOnce(
+          createMockLogsResponse(
             [
               createMockWorkflowLog({
-                workflow_run: createMockWorkflowRun({
-                  status: 'succeeded',
-                  total_tokens: 500,
-                }),
+                id: 'wf-app-1',
+                workflow_run: createMockWorkflowRun({ total_tokens: 777 }),
               }),
             ],
             1,
           ),
-        }),
+        )
+        .mockReturnValueOnce(new Promise(() => {}))
+
+      const { rerender } = renderWithQueryClient(
+        <Logs appDetail={createMockApp({ id: 'wf-app-one' })} />,
+      )
+      expect(await screen.findByText('777')).toBeInTheDocument()
+
+      rerender(<Logs appDetail={createMockApp({ id: 'wf-app-two' })} />)
+
+      await waitFor(() => expect(screen.queryByText('777')).not.toBeInTheDocument())
+      expect(screen.getByRole('rowgroup', { busy: true })).toBeInTheDocument()
+    })
+  })
+
+  describe('List Rendering', () => {
+    it('shows the logs documentation link alongside the workflow results', async () => {
+      mockedUseWorkflowLogs.mockResolvedValue(
+        createMockLogsResponse(
+          [
+            createMockWorkflowLog({
+              workflow_run: createMockWorkflowRun({
+                status: 'succeeded',
+                total_tokens: 500,
+              }),
+            }),
+          ],
+          1,
+        ),
       )
 
-      // Act
       renderWithQueryClient(<Logs {...defaultProps} />)
 
-      // Assert
-      expect(screen.getByText('Success')).toBeInTheDocument()
-      expect(screen.getByText('500')).toBeInTheDocument()
-    })
-  })
-
-  // --------------------------------------------------------------------------
-  // TIME_PERIOD_MAPPING Export Tests
-  // --------------------------------------------------------------------------
-  describe('TIME_PERIOD_MAPPING', () => {
-    it('should export TIME_PERIOD_MAPPING with correct values', () => {
-      expect(TIME_PERIOD_MAPPING['1']).toEqual({ value: 0, name: 'today' })
-      expect(TIME_PERIOD_MAPPING['2']).toEqual({ value: 7, name: 'last7days' })
-      expect(TIME_PERIOD_MAPPING['9']).toEqual({ value: -1, name: 'allTime' })
-      expect(Object.keys(TIME_PERIOD_MAPPING)).toHaveLength(9)
-    })
-  })
-
-  // --------------------------------------------------------------------------
-  // Edge Cases (REQUIRED)
-  // --------------------------------------------------------------------------
-  describe('Edge Cases', () => {
-    it('should handle different app modes', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([createMockWorkflowLog()], 1),
-        }),
+      expect(await screen.findByText('appLog.status.succeeded')).toBeInTheDocument()
+      expect(await screen.findByText('500')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: /common\.operation\.learnMore/ })).toHaveAttribute(
+        'href',
+        expect.stringMatching(/\/use-dify\/monitor\/logs$/),
       )
+      expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
+    })
+  })
 
-      const chatApp = createMockApp({ mode: 'advanced-chat' as AppModeEnum })
+  describe('Edge Cases', () => {
+    it('should handle different app modes', async () => {
+      mockedUseWorkflowLogs.mockResolvedValue(createMockLogsResponse([createMockWorkflowLog()], 1))
 
-      // Act
+      const chatApp = createMockApp({ mode: 'advanced-chat' as AppMode })
+
       renderWithQueryClient(<Logs appDetail={chatApp} />)
 
-      // Assert
+      await screen.findByText('Test User')
       expect(screen.queryByText('appLog.table.header.triggered_from')).not.toBeInTheDocument()
     })
-
-    it('should handle error state from useWorkflowLogs', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: undefined,
-          error: new Error('Failed to fetch'),
-        }),
-      )
-
-      // Act
-      const { container } = renderWithQueryClient(<Logs {...defaultProps} />)
-
-      // Assert - should show loading state when data is undefined
-      expect(container.querySelector('.spin-animation')).toBeInTheDocument()
-    })
-
-    it('should handle app with different ID', () => {
-      // Arrange
-      mockedUseWorkflowLogs.mockReturnValue(
-        createMockQueryResult<WorkflowLogsResponse>({
-          data: createMockLogsResponse([], 0),
-        }),
-      )
-
-      const customApp = createMockApp({ id: 'custom-app-123' })
-
-      // Act
-      renderWithQueryClient(<Logs appDetail={customApp} />)
-
-      // Assert
-      const callArg = getMockCallParams()
-      expect(callArg?.appId).toBe('custom-app-123')
-    })
   })
+})
+
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.workflowAppLogs.get': (input) => mockedUseWorkflowLogs(input),
+    }),
+  }
 })

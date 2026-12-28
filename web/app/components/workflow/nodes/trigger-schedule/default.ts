@@ -2,13 +2,13 @@ import type { TFunction } from 'i18next'
 import type { NodeDefault } from '../../types'
 import type { ScheduleTriggerNodeType } from './types'
 import { BlockEnum } from '../../types'
-import { genNodeMetaData } from '../../utils'
+import { genNodeMetaData } from '../../utils/gen-node-meta-data'
 import { getDefaultScheduleConfig } from './constants'
 import { isValidCronExpression } from './utils/cron-parser'
 import { getNextExecutionTimes } from './utils/execution-time-calculator'
 
 const isValidTimeFormat = (time: string): boolean => {
-  const timeRegex = /^(0?\d|1[0-2]):[0-5]\d (AM|PM)$/
+  const timeRegex = /^(?:0?\d|1[0-2]):[0-5]\d (?:AM|PM)$/
   if (!timeRegex.test(time)) return false
 
   const [timePart, period] = time.split(' ')
@@ -25,14 +25,20 @@ const isValidTimeFormat = (time: string): boolean => {
   )
 }
 
-const validateHourlyConfig = (config: any, t: TFunction<'workflow'>): string => {
+const validateHourlyConfig = (
+  config: NonNullable<ScheduleTriggerNodeType['visual_config']>,
+  t: TFunction<['workflow']>,
+): string => {
   if (config.on_minute === undefined || config.on_minute < 0 || config.on_minute > 59)
     return t(($) => $['nodes.triggerSchedule.invalidOnMinute'], { ns: 'workflow' })
 
   return ''
 }
 
-const validateDailyConfig = (config: any, t: TFunction<'workflow'>): string => {
+const validateDailyConfig = (
+  config: NonNullable<ScheduleTriggerNodeType['visual_config']>,
+  t: TFunction<['workflow']>,
+): string => {
   const i18nPrefix = 'errorMsg'
 
   if (!config.time)
@@ -47,7 +53,10 @@ const validateDailyConfig = (config: any, t: TFunction<'workflow'>): string => {
   return ''
 }
 
-const validateWeeklyConfig = (config: any, t: TFunction<'workflow'>): string => {
+const validateWeeklyConfig = (
+  config: NonNullable<ScheduleTriggerNodeType['visual_config']>,
+  t: TFunction<['workflow']>,
+): string => {
   const dailyError = validateDailyConfig(config, t)
   if (dailyError) return dailyError
 
@@ -68,7 +77,10 @@ const validateWeeklyConfig = (config: any, t: TFunction<'workflow'>): string => 
   return ''
 }
 
-const validateMonthlyConfig = (config: any, t: TFunction<'workflow'>): string => {
+const validateMonthlyConfig = (
+  config: NonNullable<ScheduleTriggerNodeType['visual_config']>,
+  t: TFunction<['workflow']>,
+): string => {
   const dailyError = validateDailyConfig(config, t)
   if (dailyError) return dailyError
 
@@ -99,7 +111,7 @@ const validateMonthlyConfig = (config: any, t: TFunction<'workflow'>): string =>
 
 const validateVisualConfig = (
   payload: ScheduleTriggerNodeType,
-  t: TFunction<'workflow'>,
+  t: TFunction<['workflow']>,
 ): string => {
   const i18nPrefix = 'errorMsg'
   const { visual_config } = payload
@@ -136,8 +148,8 @@ const nodeDefault: NodeDefault<ScheduleTriggerNodeType> = {
   defaultValue: {
     ...getDefaultScheduleConfig(),
     cron_expression: '',
-  } as ScheduleTriggerNodeType,
-  checkValid(payload: ScheduleTriggerNodeType, t: TFunction<'workflow'>) {
+  },
+  checkValid(payload: ScheduleTriggerNodeType, t: TFunction<['workflow']>) {
     const i18nPrefix = 'errorMsg'
     let errorMessages = ''
     if (!errorMessages && !payload.mode)
@@ -149,8 +161,8 @@ const nodeDefault: NodeDefault<ScheduleTriggerNodeType> = {
     // Validate timezone format if provided (timezone will be auto-filled by use-config.ts if undefined)
     if (!errorMessages && payload.timezone) {
       try {
-        // oxlint-disable-next-line no-new
-        new Intl.DateTimeFormat(undefined, { timeZone: payload.timezone })
+        // Per ECMA-402, calling Intl.DateTimeFormat without `new` validates timeZone and throws RangeError on invalid values.
+        Intl.DateTimeFormat(undefined, { timeZone: payload.timezone })
       } catch {
         errorMessages = t(($) => $['nodes.triggerSchedule.invalidTimezone'], { ns: 'workflow' })
       }

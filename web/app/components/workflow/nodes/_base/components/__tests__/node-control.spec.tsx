@@ -1,179 +1,212 @@
-import type React from 'react'
 import type { CommonNodeType } from '../../../../types'
-import { fireEvent, screen } from '@testing-library/react'
-import { renderWorkflowComponent } from '../../../../__tests__/workflow-test-env'
-import { fullWorkflowAccessControl } from '../../../../hooks-store'
+import type { ToolNodeType } from '@/app/components/workflow/nodes/tool/types'
+import { act, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useEffect } from 'react'
+import { useNodes, useStoreApi } from 'reactflow'
+import { CollectionType } from '@/app/components/tools/types'
+import { consoleQuery } from '@/service/console'
+import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
+import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
+import { seedToolProviders } from '@/test/console/tool-providers'
+import { renderWorkflowFlowComponent } from '../../../../__tests__/workflow-test-env'
+import { fullWorkflowAccessControl } from '../../../../hooks-store/store'
 import { BlockEnum, NodeRunningStatus } from '../../../../types'
 import NodeControl from '../node-control'
 
-const { mockHandleNodeSelect, mockCanRunBySingle, mockUseNodesReadOnly } = vi.hoisted(() => ({
-  mockHandleNodeSelect: vi.fn(),
-  mockCanRunBySingle: vi.fn(() => true),
-  mockUseNodesReadOnly: vi.fn(() => false),
-}))
+function SelectedNode() {
+  const selected = useNodes<CommonNodeType>().find((node) => node.data.selected)
+  return <output aria-label="Selected node">{selected?.id}</output>
+}
 
-let mockPluginInstallLocked = false
-
-vi.mock('../../../../hooks/use-nodes-interactions', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../../hooks/use-nodes-interactions')>()
-  return {
-    ...actual,
-    useNodesInteractions: () => ({
-      handleNodeSelect: mockHandleNodeSelect,
-    }),
-  }
-})
-
-vi.mock('../../../../hooks/use-workflow', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../../hooks/use-workflow')>()
-  return {
-    ...actual,
-    useNodesReadOnly: mockUseNodesReadOnly,
-  }
-})
-
-vi.mock('../../../../utils', async () => {
-  const actual = await vi.importActual<typeof import('../../../../utils')>('../../../../utils')
-  return {
-    ...actual,
-    canRunBySingle: mockCanRunBySingle,
-  }
-})
-
-vi.mock('@/app/components/workflow/node-actions-menu', () => ({
-  NodeActionsDropdown: ({ onOpenChange }: { onOpenChange: (open: boolean) => void }) => (
-    <>
-      <button type="button" onClick={() => onOpenChange(true)}>
-        open panel
-      </button>
-      <button type="button" onClick={() => onOpenChange(false)}>
-        close panel
-      </button>
-    </>
-  ),
-}))
-
-function NodeControlHarness({
-  id,
-  data,
+function GraphNodeControl({
+  pluginInstallLocked,
+  onGraphReady,
 }: {
-  id: string
-  data: CommonNodeType
-  selected?: boolean
+  pluginInstallLocked: boolean
+  onGraphReady: (graph: ReturnType<typeof useStoreApi>) => void
 }) {
-  return <NodeControl id={id} data={data} pluginInstallLocked={mockPluginInstallLocked} />
+  const graph = useStoreApi()
+  const node = useNodes<CommonNodeType>().find((node) => node.id === 'node-1')
+  useEffect(() => onGraphReady(graph), [graph, onGraphReady])
+  return node ? (
+    <NodeControl id={node.id} data={node.data} pluginInstallLocked={pluginInstallLocked} />
+  ) : null
 }
 
-function renderNodeControl(ui: React.ReactElement, accessControl = fullWorkflowAccessControl) {
-  return renderWorkflowComponent(ui, {
-    hooksStoreProps: {
-      accessControl,
+const renderControl = ({
+  data = {},
+  canRun = true,
+  readonly = false,
+  pluginInstallLocked = false,
+  tools = [],
+}: {
+  data?: Partial<CommonNodeType> & Partial<ToolNodeType>
+  canRun?: boolean
+  readonly?: boolean
+  pluginInstallLocked?: boolean
+  tools?: ReturnType<typeof createToolProviderFixture>[]
+} = {}) => {
+  const { queryClient } = createConsoleQueryWrapper()
+  seedAppDslVersion(queryClient)
+  seedToolProviders(queryClient, { builtInTools: tools, customTools: [], workflowTools: [] })
+  queryClient.setQueryData(
+    consoleQuery.workspaces.current.defaultModel.get.queryKey({
+      input: { query: { model_type: 'llm' } },
+    }),
+    { data: null },
+  )
+  const payload: CommonNodeType = { type: BlockEnum.Code, title: 'Code', desc: '', ...data }
+  let graph: ReturnType<typeof useStoreApi>
+  const rendered = renderWorkflowFlowComponent(
+    <>
+      <GraphNodeControl
+        pluginInstallLocked={pluginInstallLocked}
+        onGraphReady={(state) => {
+          graph = state
+        }}
+      />
+      <SelectedNode />
+    </>,
+    {
+      queryClient,
+      nodes: [{ id: 'node-1', position: { x: 0, y: 0 }, data: payload }],
+      initialStoreState: { canvasReadOnly: readonly },
+      hooksStoreProps: { accessControl: { ...fullWorkflowAccessControl, canRun } },
     },
-  })
+  )
+  return {
+    ...rendered,
+    updateNodeData: (data: Partial<ToolNodeType>) => {
+      const { getNodes, setNodes } = graph.getState()
+      setNodes(
+        getNodes().map((node) =>
+          node.id === 'node-1' ? { ...node, data: { ...node.data, ...data } } : node,
+        ),
+      )
+    },
+  }
 }
-
-const makeData = (overrides: Partial<CommonNodeType> = {}): CommonNodeType => ({
-  type: BlockEnum.Code,
-  title: 'Node',
-  desc: '',
-  selected: false,
-  _singleRunningStatus: undefined,
-  isInIteration: false,
-  isInLoop: false,
-  ...overrides,
-})
 
 describe('NodeControl', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockPluginInstallLocked = false
-    mockCanRunBySingle.mockReturnValue(true)
-    mockUseNodesReadOnly.mockReturnValue(false)
-  })
-
-  // Run/stop behavior should be driven by the workflow store, not CSS classes.
-  describe('Single Run Actions', () => {
-    it('should trigger a single run through the workflow store', () => {
-      const { store } = renderNodeControl(<NodeControlHarness id="node-1" data={makeData()} />)
-
-      fireEvent.click(screen.getByRole('button', { name: 'workflow.panel.runThisStep' }))
-
+  it.each([
+    { status: undefined, label: 'workflow.panel.runThisStep', action: 'run' },
+    {
+      status: NodeRunningStatus.Running,
+      label: 'workflowDebug.debug.variableInspect.trigger.stop',
+      action: 'stop',
+    },
+  ])(
+    'selects the node and requests $action using real workflow permissions',
+    async ({ status, label, action }) => {
+      const user = userEvent.setup()
+      const { store } = renderControl({ data: { _singleRunningStatus: status } })
+      await user.click(screen.getByRole('button', { name: label }))
       expect(store.getState().initShowLastRunTab).toBe(true)
-      expect(store.getState().pendingSingleRun).toEqual({ nodeId: 'node-1', action: 'run' })
-      expect(mockHandleNodeSelect).toHaveBeenCalledWith('node-1')
-    })
+      expect(store.getState().pendingSingleRun).toEqual({ nodeId: 'node-1', action })
+      expect(screen.getByRole('status', { name: 'Selected node' })).toHaveTextContent('node-1')
+    },
+  )
 
-    it('should trigger stop when the node is already single-running', () => {
-      const { store } = renderNodeControl(
-        <NodeControlHarness
-          id="node-2"
-          data={makeData({
-            selected: true,
-            _singleRunningStatus: NodeRunningStatus.Running,
-          })}
-        />,
-      )
-
-      fireEvent.click(
-        screen.getByRole('button', { name: 'workflow.debug.variableInspect.trigger.stop' }),
-      )
-
-      expect(store.getState().pendingSingleRun).toEqual({ nodeId: 'node-2', action: 'stop' })
-      expect(mockHandleNodeSelect).toHaveBeenCalledWith('node-2')
-    })
+  it.each([
+    { reason: 'read-only canvas', readonly: true },
+    { reason: 'missing run permission', canRun: false },
+    { reason: 'unsupported node type', data: { type: BlockEnum.End } },
+  ])('hides execution controls for $reason', (options) => {
+    renderControl(options)
+    expect(
+      screen.queryByRole('button', { name: 'workflow.panel.runThisStep' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'common.operation.more' })).toBeInTheDocument()
   })
 
-  // Capability gating should hide the run control while leaving panel actions available.
-  describe('Availability', () => {
-    it('should keep the panel operator available when the plugin is install-locked', () => {
-      mockPluginInstallLocked = true
+  it('allows opening node actions while plugin installation is locked', async () => {
+    const user = userEvent.setup()
+    renderControl({ pluginInstallLocked: true, data: { selected: true } })
+    await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+    expect(await screen.findByRole('menu')).toBeVisible()
+  })
 
-      renderNodeControl(
-        <NodeControlHarness
-          id="node-3"
-          data={makeData({
-            selected: true,
-          })}
-        />,
-      )
-
-      expect(screen.getByRole('button', { name: 'open panel' })).toBeInTheDocument()
+  it('blocks App user runs until the graph contains a saved test credential', async () => {
+    const user = userEvent.setup()
+    const provider = createToolProviderFixture({
+      id: 'provider-id',
+      name: 'test-provider',
+      allow_delete: true,
+      is_team_authorization: false,
     })
-
-    it('should hide the run control when single-node execution is not supported', () => {
-      mockCanRunBySingle.mockReturnValue(false)
-
-      renderNodeControl(<NodeControlHarness id="node-4" data={makeData()} />)
-
-      expect(
-        screen.queryByRole('button', { name: 'workflow.panel.runThisStep' }),
-      ).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'open panel' })).toBeInTheDocument()
+    const { store, updateNodeData } = renderControl({
+      tools: [provider],
+      data: {
+        type: BlockEnum.Tool,
+        provider_type: CollectionType.builtIn,
+        provider_id: provider.id,
+        provider_name: provider.name,
+        tool_name: 'test-tool',
+        tool_label: 'Test tool',
+        tool_parameters: {},
+        tool_configurations: {},
+        credential_source: 'end_user',
+        end_user_auth: {
+          allowed_credential_types: ['api-key'],
+          purpose: 'Connect app users',
+        },
+      },
     })
-
-    it('should hide the run control when workflow run permission is missing', () => {
-      renderNodeControl(<NodeControlHarness id="node-5" data={makeData()} />, {
-        canEdit: false,
-        canRun: false,
-        canImportExportDSL: false,
-        canReleaseAndVersion: false,
+    // A cached inactive-tab draft cannot authorize a run without a persisted credential.
+    act(() => {
+      store.getState().setNodeAppUserAuthDraft('node-1', provider.name, provider.id, {
+        oauthEnabled: false,
+        apiKeyEnabled: true,
+        description: 'Cached purpose',
+        testCredentialId: 'cached-test-key',
       })
-
-      expect(
-        screen.queryByRole('button', { name: 'workflow.panel.runThisStep' }),
-      ).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'open panel' })).toBeInTheDocument()
     })
+    const run = screen.getByRole('button', { name: 'workflow.panel.runThisStep' })
+    expect(run).toHaveAttribute('aria-disabled', 'true')
+    await user.click(run)
+    expect(store.getState().pendingSingleRun).toBeUndefined()
+    expect(store.getState().initShowLastRunTab).toBe(false)
+    expect(screen.getByRole('status', { name: 'Selected node' })).toBeEmptyDOMElement()
 
-    it('should hide the run control when nodes are read-only', () => {
-      mockUseNodesReadOnly.mockReturnValue(true)
+    await user.keyboard('{Escape}')
+    act(() => updateNodeData({ test_credential_id: 'saved-test-key' }))
+    expect(screen.getByRole('button', { name: 'workflow.panel.runThisStep' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.panel.runThisStep' }))
+    expect(store.getState().pendingSingleRun).toEqual({ nodeId: 'node-1', action: 'run' })
+    expect(screen.getByRole('status', { name: 'Selected node' })).toHaveTextContent('node-1')
+  })
 
-      renderNodeControl(<NodeControlHarness id="node-6" data={makeData()} />)
-
-      expect(
-        screen.queryByRole('button', { name: 'workflow.panel.runThisStep' }),
-      ).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'open panel' })).toBeInTheDocument()
+  it('keeps stop available when App user test connections have been removed', async () => {
+    const user = userEvent.setup()
+    const provider = createToolProviderFixture({
+      id: 'provider-id',
+      name: 'test-provider',
+      allow_delete: true,
+      is_team_authorization: false,
     })
+    const { store } = renderControl({
+      tools: [provider],
+      data: {
+        type: BlockEnum.Tool,
+        provider_type: CollectionType.builtIn,
+        provider_id: provider.id,
+        credential_source: 'end_user',
+        end_user_auth: {
+          allowed_credential_types: ['api-key'],
+          purpose: 'Connect app users',
+        },
+        _singleRunningStatus: NodeRunningStatus.Running,
+      },
+    })
+    const stop = screen.getByRole('button', {
+      name: 'workflowDebug.debug.variableInspect.trigger.stop',
+    })
+    expect(stop).not.toHaveAttribute('aria-disabled', 'true')
+    await user.click(stop)
+    expect(store.getState().pendingSingleRun).toEqual({ nodeId: 'node-1', action: 'stop' })
   })
 })
