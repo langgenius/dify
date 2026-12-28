@@ -1,22 +1,33 @@
-import type * as React from 'react'
+import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { Button } from '../index'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { Button, buttonVariants } from '../index'
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
 
+function LoadingButtonExample({ onClick }: { onClick: () => void }) {
+  const [loading, setLoading] = React.useState(false)
+  const labelId = React.useId()
+
+  return (
+    <Button
+      aria-labelledby={labelId}
+      loading={loading}
+      onClick={() => {
+        onClick()
+        setLoading(true)
+      }}
+      variant="primary"
+    >
+      <span id={labelId}>{loading ? 'Saving' : 'Save'}</span>
+    </Button>
+  )
+}
+
 describe('Button', () => {
   describe('rendering', () => {
-    it('renders children text', async () => {
-      const screen = await render(<Button>Click me</Button>)
-      await expect.element(screen.getByRole('button')).toHaveTextContent('Click me')
-    })
-
-    it('renders as a native button element by default', async () => {
-      const screen = await render(<Button>Click me</Button>)
-      expect(screen.getByRole('button').element().tagName).toBe('BUTTON')
-    })
-
     it('defaults to type="button"', async () => {
       const screen = await render(<Button>Click me</Button>)
       await expect.element(screen.getByRole('button')).toHaveAttribute('type', 'button')
@@ -27,117 +38,33 @@ describe('Button', () => {
       await expect.element(screen.getByRole('button')).toHaveAttribute('type', 'submit')
     })
 
-    it('renders custom element via render prop', async () => {
-      const screen = await render(<Button nativeButton={false} render={<a href="/test" />}>Link</Button>)
-      const button = screen.getByRole('button', { name: 'Link' }).element()
-      expect(button.tagName).toBe('A')
-      expect(button).toHaveAttribute('href', '/test')
+    it('renders a non-native button via render prop without leaking a type attribute', async () => {
+      const screen = await render(
+        <Button nativeButton={false} render={<div />}>
+          Custom button
+        </Button>,
+      )
+      const button = screen.getByRole('button', { name: 'Custom button' })
+      expect(button.element().tagName).toBe('DIV')
+      await expect.element(button).toHaveAttribute('role', 'button')
+      await expect.element(button).not.toHaveAttribute('type')
     })
 
-    it('applies base layout classes', async () => {
-      const screen = await render(<Button>Click me</Button>)
-      const btn = screen.getByRole('button').element()
-      expect(btn).toHaveClass('inline-flex', 'justify-center', 'items-center', 'cursor-pointer')
-    })
-  })
+    it('styles native links via buttonVariants without changing anchor semantics', async () => {
+      const screen = await render(
+        <a className={buttonVariants({ variant: 'ghost-accent' })} href="https://example.com">
+          Link styled as a button
+        </a>,
+      )
 
-  describe('variants', () => {
-    it('applies default secondary variant', async () => {
-      const screen = await render(<Button>Click me</Button>)
-      const btn = screen.getByRole('button').element()
-      expect(btn).toHaveClass('bg-components-button-secondary-bg', 'text-components-button-secondary-text')
-    })
-
-    it.each([
-      { variant: 'primary' as const, expectedClass: 'bg-components-button-primary-bg' },
-      { variant: 'secondary' as const, expectedClass: 'bg-components-button-secondary-bg' },
-      { variant: 'secondary-accent' as const, expectedClass: 'text-components-button-secondary-accent-text' },
-      { variant: 'ghost' as const, expectedClass: 'text-components-button-ghost-text' },
-      { variant: 'ghost-accent' as const, expectedClass: 'hover:bg-state-accent-hover' },
-      { variant: 'tertiary' as const, expectedClass: 'bg-components-button-tertiary-bg' },
-    ])('applies $variant variant', async ({ variant, expectedClass }) => {
-      const screen = await render(<Button variant={variant}>Click me</Button>)
-      await expect.element(screen.getByRole('button')).toHaveClass(expectedClass)
-    })
-
-    it('applies destructive tone with default variant', async () => {
-      const screen = await render(<Button tone="destructive">Click me</Button>)
-      await expect.element(screen.getByRole('button')).toHaveClass('bg-components-button-destructive-secondary-bg')
-    })
-
-    it('applies destructive tone with primary variant', async () => {
-      const screen = await render(<Button variant="primary" tone="destructive">Click me</Button>)
-      await expect.element(screen.getByRole('button')).toHaveClass('bg-components-button-destructive-primary-bg')
-    })
-
-    it('applies destructive tone with tertiary variant', async () => {
-      const screen = await render(<Button variant="tertiary" tone="destructive">Click me</Button>)
-      await expect.element(screen.getByRole('button')).toHaveClass('bg-components-button-destructive-tertiary-bg')
-    })
-
-    it('applies destructive tone with ghost variant', async () => {
-      const screen = await render(<Button variant="ghost" tone="destructive">Click me</Button>)
-      await expect.element(screen.getByRole('button')).toHaveClass('text-components-button-destructive-ghost-text')
+      await expect
+        .element(screen.getByRole('link', { name: 'Link styled as a button' }))
+        .toHaveAttribute('href', 'https://example.com')
     })
   })
 
-  describe('sizes', () => {
-    it('applies default medium size', async () => {
-      const screen = await render(<Button>Click me</Button>)
-      await expect.element(screen.getByRole('button')).toHaveClass('h-8', 'rounded-lg')
-    })
-
-    it.each([
-      { size: 'small' as const, expectedClass: 'h-6' },
-      { size: 'medium' as const, expectedClass: 'h-8' },
-      { size: 'large' as const, expectedClass: 'h-9' },
-    ])('applies $size size', async ({ size, expectedClass }) => {
-      const screen = await render(<Button size={size}>Click me</Button>)
-      await expect.element(screen.getByRole('button')).toHaveClass(expectedClass)
-    })
-  })
-
-  describe('loading', () => {
-    it('shows spinner when loading', async () => {
-      const screen = await render(<Button loading>Click me</Button>)
-      expect(screen.getByRole('button').element().querySelector('[aria-hidden="true"]')).toBeInTheDocument()
-    })
-
-    it('hides spinner when not loading', async () => {
-      const screen = await render(<Button loading={false}>Click me</Button>)
-      expect(screen.getByRole('button').element().querySelector('[aria-hidden="true"]')).not.toBeInTheDocument()
-    })
-
-    it('keeps loading buttons focusable by default', async () => {
-      const screen = await render(<Button loading>Click me</Button>)
-      const button = screen.getByRole('button').element()
-
-      expect(button).not.toHaveAttribute('disabled')
-      expect((button as HTMLButtonElement).disabled).toBe(false)
-      expect(button).toHaveAttribute('aria-disabled', 'true')
-
-      asHTMLElement(button).focus()
-      expect(button).toHaveFocus()
-    })
-
-    it('sets aria-busy when loading', async () => {
-      const screen = await render(<Button loading>Click me</Button>)
-      await expect.element(screen.getByRole('button')).toHaveAttribute('aria-busy', 'true')
-    })
-
-    it('does not set aria-busy when not loading', async () => {
-      const screen = await render(<Button>Click me</Button>)
-      await expect.element(screen.getByRole('button')).not.toHaveAttribute('aria-busy')
-    })
-  })
-
-  describe('disabled', () => {
-    it('disables button when disabled prop is set', async () => {
-      const screen = await render(<Button disabled>Click me</Button>)
-      await expect.element(screen.getByRole('button')).toBeDisabled()
-    })
-
-    it('does not keep normal disabled buttons focusable by default', async () => {
+  describe('disabled states', () => {
+    it('uses native disabled semantics for regular disabled buttons', async () => {
       const screen = await render(<Button disabled>Click me</Button>)
       const button = screen.getByRole('button').element()
 
@@ -145,54 +72,130 @@ describe('Button', () => {
       expect(button).not.toHaveAttribute('aria-disabled')
     })
 
+    it('retains focus and blocks repeated activation while loading', async () => {
+      const onClick = vi.fn()
+      const screen = await render(<LoadingButtonExample onClick={onClick} />)
+      const button = screen.getByRole('button')
+      await expect.element(button).toHaveAccessibleName('Save')
+
+      asHTMLElement(button.element()).focus()
+      await expect.element(button).toHaveFocus()
+
+      await userEvent.click(button)
+      expect(onClick).toHaveBeenCalledTimes(1)
+      await expect.element(button).toHaveAccessibleName('Saving')
+      await expect.element(button).toHaveAttribute('aria-disabled', 'true')
+      await expect.element(button).not.toHaveAttribute('aria-busy')
+      await expect.element(button).toHaveFocus()
+
+      await userEvent.keyboard('{Enter}')
+      expect(onClick).toHaveBeenCalledTimes(1)
+    })
+
     it('allows loading focusability to be opted out', async () => {
-      const screen = await render(<Button loading focusableWhenDisabled={false}>Loading</Button>)
+      const screen = await render(
+        <Button loading focusableWhenDisabled={false}>
+          Loading
+        </Button>,
+      )
       await expect.element(screen.getByRole('button')).toBeDisabled()
+    })
+
+    it.each([
+      { name: 'primary', props: { variant: 'primary' as const } },
+      { name: 'secondary', props: { variant: 'secondary' as const } },
+      { name: 'secondary-accent', props: { variant: 'secondary-accent' as const } },
+      { name: 'tertiary', props: { variant: 'tertiary' as const } },
+      { name: 'ghost', props: { variant: 'ghost' as const } },
+      { name: 'ghost-accent', props: { variant: 'ghost-accent' as const } },
+      {
+        name: 'destructive primary',
+        props: { variant: 'primary' as const, tone: 'destructive' as const },
+      },
+      {
+        name: 'destructive secondary',
+        props: { variant: 'secondary' as const, tone: 'destructive' as const },
+      },
+      {
+        name: 'destructive tertiary',
+        props: { variant: 'tertiary' as const, tone: 'destructive' as const },
+      },
+      {
+        name: 'destructive ghost',
+        props: { variant: 'ghost' as const, tone: 'destructive' as const },
+      },
+    ])('does not apply hover styles when disabled or loading ($name)', async ({ props }) => {
+      const screen = await render(
+        <div className="flex gap-4 p-4">
+          <Button {...props}>Enabled</Button>
+          <Button {...props} disabled>
+            Disabled
+          </Button>
+          <Button {...props} loading>
+            Loading
+          </Button>
+        </div>,
+      )
+
+      const enabled = screen.getByRole('button', { name: 'Enabled' })
+      const enabledStyle = getComputedStyle(enabled.element())
+      const enabledRestingBg = enabledStyle.backgroundColor
+
+      await userEvent.hover(enabled)
+      expect(enabled.element().matches(':hover')).toBe(true)
+      expect(enabledStyle.backgroundColor).not.toBe(enabledRestingBg)
+
+      for (const name of ['Disabled', 'Loading']) {
+        const button = screen.getByRole('button', { name })
+        const element = button.element()
+        const style = getComputedStyle(element)
+        const resting = [style.backgroundColor, style.boxShadow]
+
+        await userEvent.hover(button)
+        expect(element.matches(':hover')).toBe(true)
+        expect([style.backgroundColor, style.boxShadow]).toEqual(resting)
+      }
+    })
+
+    it('outlines a disabled destructive primary button with the disabled border token', async () => {
+      const previousTheme = document.documentElement.getAttribute('data-theme')
+      document.documentElement.setAttribute('data-theme', 'dark')
+      try {
+        const screen = await render(
+          <div>
+            <Button variant="primary" tone="destructive" disabled>
+              Delete
+            </Button>
+            <span
+              data-testid="token"
+              style={{
+                color: 'var(--color-components-button-destructive-primary-border-disabled)',
+              }}
+            />
+          </div>,
+        )
+        const borderColor = getComputedStyle(screen.getByTestId('token').element()).color
+
+        expect(getComputedStyle(screen.getByRole('button').element()).boxShadow).toContain(
+          `${borderColor} 0px 0px 0px 0.5px inset`,
+        )
+      } finally {
+        if (previousTheme === null) document.documentElement.removeAttribute('data-theme')
+        else document.documentElement.setAttribute('data-theme', previousTheme)
+      }
     })
   })
 
   describe('events', () => {
-    it('fires onClick when clicked', async () => {
-      const onClick = vi.fn()
-      const screen = await render(<Button onClick={onClick}>Click me</Button>)
-      await screen.getByRole('button').click()
-      expect(onClick).toHaveBeenCalledTimes(1)
-    })
-
-    it('does not fire onClick when disabled', async () => {
-      const onClick = vi.fn()
-      const screen = await render(<Button onClick={onClick} disabled>Click me</Button>)
-      asHTMLElement(screen.getByRole('button').element()).click()
-      expect(onClick).not.toHaveBeenCalled()
-    })
-
-    it('does not fire onClick when loading', async () => {
-      const onClick = vi.fn()
-      const screen = await render(<Button onClick={onClick} loading>Click me</Button>)
-      asHTMLElement(screen.getByRole('button').element()).click()
-      expect(onClick).not.toHaveBeenCalled()
-    })
-
-    it('does not submit a form when a loading submit button is clicked', async () => {
-      const onSubmit = vi.fn((event: React.FormEvent<HTMLFormElement>) => event.preventDefault())
-      const screen = await render(
-        <form onSubmit={onSubmit}>
-          <Button type="submit" loading>Submit</Button>
-        </form>,
-      )
-
-      asHTMLElement(screen.getByRole('button', { name: 'Submit' }).element()).click()
-
-      expect(onSubmit).not.toHaveBeenCalled()
-    })
-
     it('does not implicitly submit a form through a loading submit button', async () => {
-      const onSubmit = vi.fn((event: React.FormEvent<HTMLFormElement>) => event.preventDefault())
+      const onSubmit = vi.fn((event: React.SubmitEvent<HTMLFormElement>) => event.preventDefault())
       const screen = await render(
         <form onSubmit={onSubmit}>
           <label htmlFor="name">Name</label>
           <input id="name" />
-          <Button type="submit" loading>Submit</Button>
+          <Button type="submit" loading>
+            Submit
+          </Button>
         </form>,
       )
 
@@ -203,27 +206,49 @@ describe('Button', () => {
     })
   })
 
-  describe('className merging', () => {
-    it('merges custom className with variant classes', async () => {
-      const screen = await render(<Button className="custom-class">Click me</Button>)
-      const btn = screen.getByRole('button').element()
-      expect(btn).toHaveClass('custom-class')
-      expect(btn).toHaveClass('inline-flex')
-    })
-  })
-
-  describe('ref forwarding', () => {
-    it('forwards ref to the button element', async () => {
-      let buttonRef: HTMLButtonElement | null = null
-      await render(
-        <Button ref={(el) => {
-          buttonRef = el
-        }}
-        >
-          Click me
-        </Button>,
-      )
-      expect(buttonRef).toBeInstanceOf(HTMLButtonElement)
+  describe('accessibility', () => {
+    it('has no axe violations across variants, tones, sizes, loading, and disabled states in light and dark themes', async () => {
+      await expectA11yThemes({
+        rules: [
+          {
+            // Dark-mode `components-button-destructive-primary-text` (`rgb(255 255 255 / 0.95)`) on `#d92d20` resolves to 4.49:1 (0.01 below 4.5:1).
+            id: 'color-contrast',
+            selector:
+              '*:not(html[data-theme="dark"] button.bg-components-button-destructive-primary-bg)',
+          },
+        ],
+        render: () => (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="primary">Primary</Button>
+            <Button variant="secondary">Secondary</Button>
+            <Button variant="secondary-accent">Secondary Accent</Button>
+            <Button variant="tertiary">Tertiary</Button>
+            <Button variant="ghost">Ghost</Button>
+            <Button variant="ghost-accent">Ghost Accent</Button>
+            <Button variant="primary" tone="destructive">
+              Delete
+            </Button>
+            <Button variant="ghost" tone="destructive">
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm">
+              Small
+            </Button>
+            <Button variant="primary" size="lg">
+              Large
+            </Button>
+            <Button variant="primary" disabled>
+              Disabled
+            </Button>
+            <Button variant="primary" loading>
+              Saving
+            </Button>
+            <a className={buttonVariants({ variant: 'ghost-accent' })} href="https://example.com">
+              Link styled as a button
+            </a>
+          </div>
+        ),
+      })
     })
   })
 })

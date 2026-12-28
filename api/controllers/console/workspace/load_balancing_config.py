@@ -1,11 +1,14 @@
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 
 from controllers.common.schema import register_response_schema_models, register_schema_models
+from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.wraps import (
     account_initialization_required,
+    model_validate,
     setup_required,
     with_current_tenant_id,
     with_current_user,
@@ -21,7 +24,7 @@ from services.model_load_balancing_service import ModelLoadBalancingService
 class LoadBalancingCredentialPayload(BaseModel):
     model: str
     model_type: ModelType
-    credentials: dict[str, object]
+    credentials: dict[str, str | bool]
 
 
 class LoadBalancingCredentialValidateResponse(ResponseModel):
@@ -48,13 +51,20 @@ class LoadBalancingCredentialsValidateApi(Resource):
     @account_initialization_required
     @with_current_user
     @with_current_tenant_id
-    def post(self, current_tenant_id: str, current_user: Account, provider: str):
+    @model_validate(LoadBalancingCredentialPayload)
+    @with_session(write=False)
+    def post(
+        self,
+        session: Session,
+        req_data: LoadBalancingCredentialPayload,
+        current_tenant_id: str,
+        current_user: Account,
+        provider: str,
+    ):
         if not TenantAccountRole.is_privileged_role(current_user.current_role):
             raise Forbidden()
 
         tenant_id = current_tenant_id
-
-        payload = LoadBalancingCredentialPayload.model_validate(console_ns.payload or {})
 
         # validate model load balancing credentials
         model_load_balancing_service = ModelLoadBalancingService()
@@ -66,9 +76,10 @@ class LoadBalancingCredentialsValidateApi(Resource):
             model_load_balancing_service.validate_load_balancing_credentials(
                 tenant_id=tenant_id,
                 provider=provider,
-                model=payload.model,
-                model_type=payload.model_type,
-                credentials=payload.credentials,
+                model=req_data.model,
+                model_type=req_data.model_type,
+                credentials=req_data.credentials,
+                session=session,
             )
         except CredentialsValidateFailedError as ex:
             result = False
@@ -86,6 +97,15 @@ class LoadBalancingCredentialsValidateApi(Resource):
     "/workspaces/current/model-providers/<path:provider>/models/load-balancing-configs/<string:config_id>/credentials-validate"
 )
 class LoadBalancingConfigCredentialsValidateApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        model_load_balancing_service: ModelLoadBalancingService | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._model_load_balancing_service = model_load_balancing_service
+
     @console_ns.expect(console_ns.models[LoadBalancingCredentialPayload.__name__])
     @console_ns.response(
         200,
@@ -97,16 +117,24 @@ class LoadBalancingConfigCredentialsValidateApi(Resource):
     @account_initialization_required
     @with_current_user
     @with_current_tenant_id
-    def post(self, current_tenant_id: str, current_user: Account, provider: str, config_id: str):
+    @model_validate(LoadBalancingCredentialPayload)
+    @with_session(write=False)
+    def post(
+        self,
+        session: Session,
+        req_data: LoadBalancingCredentialPayload,
+        current_tenant_id: str,
+        current_user: Account,
+        provider: str,
+        config_id: str,
+    ):
         if not TenantAccountRole.is_privileged_role(current_user.current_role):
             raise Forbidden()
 
         tenant_id = current_tenant_id
 
-        payload = LoadBalancingCredentialPayload.model_validate(console_ns.payload or {})
-
         # validate model load balancing config credentials
-        model_load_balancing_service = ModelLoadBalancingService()
+        model_load_balancing_service = self._model_load_balancing_service or ModelLoadBalancingService()
 
         result = True
         error = ""
@@ -115,9 +143,10 @@ class LoadBalancingConfigCredentialsValidateApi(Resource):
             model_load_balancing_service.validate_load_balancing_credentials(
                 tenant_id=tenant_id,
                 provider=provider,
-                model=payload.model,
-                model_type=payload.model_type,
-                credentials=payload.credentials,
+                model=req_data.model,
+                model_type=req_data.model_type,
+                credentials=req_data.credentials,
+                session=session,
                 config_id=config_id,
             )
         except CredentialsValidateFailedError as ex:

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import Any, override
+
+from sqlalchemy.orm import Session
 
 from core.plugin.impl.tool import PluginToolManager
 from core.plugin.utils.converter import convert_parameters_to_plugin_format
@@ -19,6 +21,8 @@ class PluginTool(Tool):
         self.icon = icon
         self.plugin_unique_identifier = plugin_unique_identifier
         self.runtime_parameters: list[ToolParameter] | None = None
+        # Bound only on a runtime instance, never on provider definitions or parameter lookups.
+        self.before_connection_invoke: Callable[[], None] | None = None
 
     @override
     def tool_provider_type(self) -> ToolProviderType:
@@ -27,15 +31,19 @@ class PluginTool(Tool):
     @override
     def _invoke(
         self,
+        session: Session,
         user_id: str,
         tool_parameters: dict[str, Any],
         conversation_id: str | None = None,
         app_id: str | None = None,
         message_id: str | None = None,
-    ) -> Generator[ToolInvokeMessage, None, None]:
-        manager = PluginToolManager()
+    ) -> Generator[ToolInvokeMessage]:
+        """Fence bound Connection use after parameter conversion and before provider dispatch."""
+        manager = PluginToolManager(plugin_unique_identifier=self.plugin_unique_identifier)
 
         tool_parameters = convert_parameters_to_plugin_format(tool_parameters)
+        if self.before_connection_invoke is not None:
+            self.before_connection_invoke()
 
         yield from manager.invoke(
             tenant_id=self.tenant_id,
@@ -76,7 +84,7 @@ class PluginTool(Tool):
         if self.runtime_parameters is not None:
             return self.runtime_parameters
 
-        manager = PluginToolManager()
+        manager = PluginToolManager(plugin_unique_identifier=self.plugin_unique_identifier)
         self.runtime_parameters = manager.get_runtime_parameters(
             tenant_id=self.tenant_id,
             user_id="",

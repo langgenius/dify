@@ -1,3 +1,4 @@
+import type { SelectorParam, TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import type { ChatVarType } from '../type'
 import type { ConversationVariable } from '@/app/components/workflow/types'
@@ -10,12 +11,17 @@ import {
   arrayStringPlaceholder,
   objectPlaceholder,
 } from '../utils'
-import { DEFAULT_OBJECT_VALUE } from './object-value-item'
 
 export type ObjectValueItem = {
   key: string
   type: ChatVarType
   value: string | number | undefined
+}
+
+export const DEFAULT_OBJECT_VALUE: ObjectValueItem = {
+  key: '',
+  type: ChatVarTypeEnum.String,
+  value: undefined,
 }
 
 export type ToastPayload = {
@@ -30,6 +36,18 @@ export type ToastPayload = {
 }
 
 export const MAX_DESCRIPTION_LENGTH = 255
+
+export type ChatVariableTranslator = TFunction<['appDebug', 'workflow']>
+
+type VariableNameErrorKey = Exclude<ReturnType<typeof checkKeys>['errorMessageKey'], ''>
+
+const variableNameErrorSelectors: Record<VariableNameErrorKey, SelectorParam<'appDebug'>> = {
+  canNoBeEmpty: ($) => $['varKeyError.canNoBeEmpty'],
+  keyAlreadyExists: ($) => $['varKeyError.keyAlreadyExists'],
+  notStartWithNumber: ($) => $['varKeyError.notStartWithNumber'],
+  notValid: ($) => $['varKeyError.notValid'],
+  tooLong: ($) => $['varKeyError.tooLong'],
+}
 
 export const typeList = [
   ChatVarTypeEnum.String,
@@ -46,14 +64,10 @@ export const getEditorMinHeight = (type: ChatVarType) =>
   type === ChatVarTypeEnum.ArrayObject ? '240px' : '120px'
 
 export const getPlaceholderByType = (type: ChatVarType) => {
-  if (type === ChatVarTypeEnum.ArrayString)
-    return arrayStringPlaceholder
-  if (type === ChatVarTypeEnum.ArrayNumber)
-    return arrayNumberPlaceholder
-  if (type === ChatVarTypeEnum.ArrayObject)
-    return arrayObjectPlaceholder
-  if (type === ChatVarTypeEnum.ArrayBoolean)
-    return arrayBoolPlaceholder
+  if (type === ChatVarTypeEnum.ArrayString) return arrayStringPlaceholder
+  if (type === ChatVarTypeEnum.ArrayNumber) return arrayNumberPlaceholder
+  if (type === ChatVarTypeEnum.ArrayObject) return arrayObjectPlaceholder
+  if (type === ChatVarTypeEnum.ArrayBoolean) return arrayBoolPlaceholder
   return objectPlaceholder
 }
 
@@ -73,8 +87,7 @@ export const buildObjectValueItems = (chatVar?: ConversationVariable): ObjectVal
 
 export const formatObjectValueFromList = (list: ObjectValueItem[]) => {
   return list.reduce<Record<string, string | number | null>>((acc, curr) => {
-    if (curr.key)
-      acc[curr.key] = curr.value === '' || curr.value === undefined ? null : curr.value
+    if (curr.key) acc[curr.key] = curr.value === '' || curr.value === undefined ? null : curr.value
     return acc
   }, {})
 }
@@ -91,7 +104,7 @@ export const formatChatVariableValue = ({
   value: unknown
 }) => {
   const compactArrayValue = (items: unknown[]) =>
-    items.filter(item => item !== null && item !== undefined && item !== '')
+    items.filter((item) => item !== null && item !== undefined && item !== '')
   switch (type) {
     case ChatVarTypeEnum.String:
       return value || ''
@@ -117,13 +130,16 @@ export const validateVariableName = ({
 }: {
   name: string
   notify: (props: ToastPayload) => void
-  t: (key: string, options?: Record<string, unknown>) => string
+  t: ChatVariableTranslator
 }) => {
   const { isValid, errorMessageKey } = checkKeys([name], false)
   if (!isValid) {
     notify({
       type: 'error',
-      message: t(`varKeyError.${errorMessageKey}`, { ns: 'appDebug', key: t('env.modal.name', { ns: 'workflow' }) }),
+      message: t(variableNameErrorSelectors[errorMessageKey], {
+        ns: 'appDebug',
+        key: t(($) => $['env.modal.name'], { ns: 'workflow' }),
+      }),
     })
     return false
   }
@@ -144,31 +160,30 @@ export const getTypeChangeState = (nextType: ChatVarType) => {
   }
 }
 
-export const parseEditorContent = ({
-  content,
-  type,
-}: {
-  content: string
-  type: ChatVarType
-}) => {
+export const parseEditorContent = ({ content, type }: { content: string; type: ChatVarType }) => {
   const parsed = JSON.parse(content)
-  if (type !== ChatVarTypeEnum.ArrayBoolean)
-    return parsed
+  if (type !== ChatVarTypeEnum.ArrayBoolean) return parsed
 
   if (!Array.isArray(parsed))
     throw new TypeError('ArrayBoolean editor content must be a JSON array')
   return parsed
     .map((item: string | boolean) => {
-      if (item === 'True' || item === 'true' || item === true)
-        return true
-      if (item === 'False' || item === 'false' || item === false)
-        return false
+      if (item === 'True' || item === 'true' || item === true) return true
+      if (item === 'False' || item === 'false' || item === false) return false
       return undefined
     })
     .filter((item?: boolean) => item !== undefined)
 }
 
-export const getEditorToggleLabelKey = (type: ChatVarType, editInJSON: boolean) => {
+export type EditorToggleLabelKey =
+  | 'chatVariable.modal.editInForm'
+  | 'chatVariable.modal.editInJSON'
+  | 'chatVariable.modal.oneByOne'
+
+export const getEditorToggleLabelKey = (
+  type: ChatVarType,
+  editInJSON: boolean,
+): EditorToggleLabelKey => {
   if (type === ChatVarTypeEnum.Object)
     return editInJSON ? 'chatVariable.modal.editInForm' : 'chatVariable.modal.editInJSON'
 

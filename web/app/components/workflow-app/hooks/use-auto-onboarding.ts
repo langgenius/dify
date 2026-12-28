@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowAppStore as useWorkflowStore } from '@/app/components/workflow-app/store/workflow'
 
 export const useAutoOnboarding = () => {
   const store = useStoreApi()
@@ -18,12 +18,10 @@ export const useAutoOnboarding = () => {
       setShouldAutoOpenStartNodeSelector,
     } = workflowStore.getState()
 
-    if (!isWorkflowDataLoaded)
-      return
+    if (!isWorkflowDataLoaded) return
 
     // Skip if already showing onboarding or it's the initial workflow creation
-    if (showOnboarding || notInitialWorkflow)
-      return
+    if (showOnboarding || notInitialWorkflow) return
 
     const nodes = getNodes()
 
@@ -39,7 +37,7 @@ export const useAutoOnboarding = () => {
     }
   }, [store, workflowStore])
 
-  const handleOnboardingClose = useCallback(() => {
+  const handleOnboardingClose = () => {
     const {
       setShowOnboarding,
       setHasShownOnboarding,
@@ -49,11 +47,9 @@ export const useAutoOnboarding = () => {
     } = workflowStore.getState()
     setShowOnboarding?.(false)
     setHasShownOnboarding?.(true)
-    if (hasSelectedStartNode)
-      setHasSelectedStartNode?.(false)
-    else
-      setShouldAutoOpenStartNodeSelector?.(false)
-  }, [workflowStore])
+    if (hasSelectedStartNode) setHasSelectedStartNode?.(false)
+    else setShouldAutoOpenStartNodeSelector?.(false)
+  }
 
   // Check on mount and when nodes change
   useEffect(() => {

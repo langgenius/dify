@@ -1,17 +1,21 @@
+import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { PipelineGenerateResponse } from '@dify/contracts/api/console/rag/types.gen'
 import type { StoreApi } from 'zustand'
 import type { DataSourceShape } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import type { Datasource } from '@/app/components/rag-pipeline/components/panel/test-run/types'
-import type { DataSourceNotionPageMap, NotionPage } from '@/models/common'
-import type { CrawlResultItem, DocumentItem, CustomFile as File, FileIndexingEstimateResponse } from '@/models/datasets'
-import type {
-  OnlineDriveFile,
-  PublishedPipelineRunPreviewResponse,
-  PublishedPipelineRunResponse,
-} from '@/models/pipeline'
-import { useCallback, useRef } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import type { NotionPage } from '@/models/common'
+import type { CrawlResultItem, DocumentItem, CustomFile as File } from '@/models/datasets'
+import type { OnlineDriveFile } from '@/models/pipeline'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useRef } from 'react'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
+import {
+  isPipelineProcessingRun,
+  selectPreviewRunEstimate,
+} from '@/app/components/rag-pipeline/utils/query-select'
 import { DatasourceType } from '@/models/pipeline'
-import { useRunPublishedPipeline } from '@/service/use-pipeline'
+import { consoleQuery } from '@/service/console'
+import { onlineDocumentsQueryOptions } from '../data-source/online-documents/query'
 import {
   buildLocalFileDatasourceInfo,
   buildOnlineDocumentDatasourceInfo,
@@ -24,12 +28,10 @@ type DatasourceActionsParams = {
   datasourceType: string | undefined
   pipelineId: string | undefined
   dataSourceStore: StoreApi<DataSourceShape>
-  setEstimateData: (data: FileIndexingEstimateResponse | undefined) => void
+  setEstimateData: (data: IndexingEstimateResponse | undefined) => void
   setBatchId: (id: string) => void
-  setDocuments: (docs: PublishedPipelineRunResponse['documents']) => void
+  setDocuments: (docs: PipelineGenerateResponse['documents']) => void
   handleNextStep: () => void
-  PagesMapAndSelectedPagesId: DataSourceNotionPageMap
-  currentWorkspacePages: { page_id: string }[] | undefined
   clearOnlineDocumentData: () => void
   clearWebsiteCrawlData: () => void
   clearOnlineDriveData: () => void
@@ -49,21 +51,26 @@ export const useDatasourceActions = ({
   setBatchId,
   setDocuments,
   handleNextStep,
-  PagesMapAndSelectedPagesId,
-  currentWorkspacePages,
   clearOnlineDocumentData,
   clearWebsiteCrawlData,
   clearOnlineDriveData,
   setDatasource,
   canProcess = true,
 }: DatasourceActionsParams) => {
+  const queryClient = useQueryClient()
   const isPreview = useRef(false)
   const formRef = useRef<{ submit: () => void } | null>(null)
 
-  const { mutateAsync: runPublishedPipeline, isIdle, isPending } = useRunPublishedPipeline()
+  const {
+    mutateAsync: runPublishedPipeline,
+    isIdle,
+    isPending,
+  } = useMutation(
+    consoleQuery.rag.pipelines.byPipelineId.workflows.published.run.post.mutationOptions(),
+  )
 
   // Build datasource info for preview (single item)
-  const buildPreviewDatasourceInfo = useCallback(() => {
+  const buildPreviewDatasourceInfo = () => {
     const {
       previewLocalFileRef,
       previewOnlineDocumentRef,
@@ -76,39 +83,38 @@ export const useDatasourceActions = ({
     const datasourceInfoList: Record<string, unknown>[] = []
 
     if (datasourceType === DatasourceType.localFile && previewLocalFileRef.current) {
-      datasourceInfoList.push(buildLocalFileDatasourceInfo(
-        previewLocalFileRef.current as File,
-        currentCredentialId,
-      ))
+      datasourceInfoList.push(
+        buildLocalFileDatasourceInfo(previewLocalFileRef.current as File, currentCredentialId),
+      )
     }
 
     if (datasourceType === DatasourceType.onlineDocument && previewOnlineDocumentRef.current) {
-      datasourceInfoList.push(buildOnlineDocumentDatasourceInfo(
-        previewOnlineDocumentRef.current,
-        currentCredentialId,
-      ))
+      datasourceInfoList.push(
+        buildOnlineDocumentDatasourceInfo(previewOnlineDocumentRef.current, currentCredentialId),
+      )
     }
 
     if (datasourceType === DatasourceType.websiteCrawl && previewWebsitePageRef.current) {
-      datasourceInfoList.push(buildWebsiteCrawlDatasourceInfo(
-        previewWebsitePageRef.current,
-        currentCredentialId,
-      ))
+      datasourceInfoList.push(
+        buildWebsiteCrawlDatasourceInfo(previewWebsitePageRef.current, currentCredentialId),
+      )
     }
 
     if (datasourceType === DatasourceType.onlineDrive && previewOnlineDriveFileRef.current) {
-      datasourceInfoList.push(buildOnlineDriveDatasourceInfo(
-        previewOnlineDriveFileRef.current,
-        bucket,
-        currentCredentialId,
-      ))
+      datasourceInfoList.push(
+        buildOnlineDriveDatasourceInfo(
+          previewOnlineDriveFileRef.current,
+          bucket,
+          currentCredentialId,
+        ),
+      )
     }
 
     return datasourceInfoList
-  }, [dataSourceStore, datasourceType])
+  }
 
   // Build datasource info for processing (all items)
-  const buildProcessDatasourceInfo = useCallback(() => {
+  const buildProcessDatasourceInfo = () => {
     const {
       currentCredentialId,
       localFileList,
@@ -141,143 +147,158 @@ export const useDatasourceActions = ({
 
     if (datasourceType === DatasourceType.onlineDrive) {
       selectedFileIds.forEach((id) => {
-        const file = onlineDriveFileList.find(f => f.id === id)
+        const file = onlineDriveFileList.find((f) => f.id === id)
         if (file)
           datasourceInfoList.push(buildOnlineDriveDatasourceInfo(file, bucket, currentCredentialId))
       })
     }
 
     return datasourceInfoList
-  }, [dataSourceStore, datasourceType])
+  }
 
   // Handle chunk preview
-  const handlePreviewChunks = useCallback(async (data: Record<string, unknown>) => {
-    if (!datasource || !pipelineId)
-      return
+  const handlePreviewChunks = async (data: Record<string, unknown>) => {
+    if (!datasource || !pipelineId) return
 
     const datasourceInfoList = buildPreviewDatasourceInfo()
-    await runPublishedPipeline({
-      pipeline_id: pipelineId,
-      inputs: data,
-      start_node_id: datasource.nodeId,
-      datasource_type: datasourceType as DatasourceType,
-      datasource_info_list: datasourceInfoList,
-      is_preview: true,
-    }, {
-      onSuccess: (res) => {
-        setEstimateData((res as PublishedPipelineRunPreviewResponse).data.outputs)
+    await runPublishedPipeline(
+      {
+        params: { pipeline_id: pipelineId },
+        body: {
+          inputs: data,
+          start_node_id: datasource.nodeId,
+          datasource_type: datasourceType as DatasourceType,
+          datasource_info_list: datasourceInfoList,
+          is_preview: true,
+          response_mode: 'blocking',
+        },
       },
-    })
-  }, [datasource, pipelineId, datasourceType, buildPreviewDatasourceInfo, runPublishedPipeline, setEstimateData])
+      {
+        onSuccess: (res) => {
+          if (!isPipelineProcessingRun(res)) setEstimateData(selectPreviewRunEstimate(res))
+        },
+      },
+    )
+  }
 
   // Handle document processing
-  const handleProcess = useCallback(async (data: Record<string, unknown>) => {
-    if (!canProcess)
-      return
+  const handleProcess = async (data: Record<string, unknown>) => {
+    if (!canProcess) return
 
-    if (!datasource || !pipelineId)
-      return
+    if (!datasource || !pipelineId) return
 
     const datasourceInfoList = buildProcessDatasourceInfo()
-    await runPublishedPipeline({
-      pipeline_id: pipelineId,
-      inputs: data,
-      start_node_id: datasource.nodeId,
-      datasource_type: datasourceType as DatasourceType,
-      datasource_info_list: datasourceInfoList,
-      is_preview: false,
-    }, {
-      onSuccess: (res) => {
-        setBatchId((res as PublishedPipelineRunResponse).batch || '')
-        setDocuments((res as PublishedPipelineRunResponse).documents || [])
-        handleNextStep()
-        trackEvent('dataset_document_added', {
-          data_source_type: datasourceType,
-          indexing_technique: 'pipeline',
-        })
+    await runPublishedPipeline(
+      {
+        params: { pipeline_id: pipelineId },
+        body: {
+          inputs: data,
+          start_node_id: datasource.nodeId,
+          datasource_type: datasourceType as DatasourceType,
+          datasource_info_list: datasourceInfoList,
+          is_preview: false,
+          response_mode: 'blocking',
+        },
       },
-    })
-  }, [canProcess, datasource, pipelineId, datasourceType, buildProcessDatasourceInfo, runPublishedPipeline, setBatchId, setDocuments, handleNextStep])
+      {
+        onSuccess: (res) => {
+          if (!isPipelineProcessingRun(res)) return
+          setBatchId(res.batch)
+          setDocuments(res.documents)
+          handleNextStep()
+          trackEvent('dataset_document_added', {
+            data_source_type: datasourceType,
+            indexing_technique: 'pipeline',
+          })
+        },
+      },
+    )
+  }
 
   // Form submission handlers
-  const onClickProcess = useCallback(() => {
-    if (!canProcess)
-      return
+  const onClickProcess = () => {
+    if (!canProcess) return
 
     isPreview.current = false
     formRef.current?.submit()
-  }, [canProcess])
+  }
 
-  const onClickPreview = useCallback(() => {
+  const onClickPreview = () => {
     isPreview.current = true
     formRef.current?.submit()
-  }, [])
+  }
 
-  const handleSubmit = useCallback((data: Record<string, unknown>) => {
-    if (isPreview.current)
-      handlePreviewChunks(data)
-    else
-      handleProcess(data)
-  }, [handlePreviewChunks, handleProcess])
+  const handleSubmit = (data: Record<string, unknown>) => {
+    if (isPreview.current) handlePreviewChunks(data)
+    else handleProcess(data)
+  }
 
   // Preview change handlers
-  const handlePreviewFileChange = useCallback((file: DocumentItem) => {
+  const handlePreviewFileChange = (file: DocumentItem) => {
     const { previewLocalFileRef } = dataSourceStore.getState()
     previewLocalFileRef.current = file
     onClickPreview()
-  }, [dataSourceStore, onClickPreview])
+  }
 
-  const handlePreviewOnlineDocumentChange = useCallback((page: NotionPage) => {
+  const handlePreviewOnlineDocumentChange = (page: NotionPage) => {
     const { previewOnlineDocumentRef } = dataSourceStore.getState()
     previewOnlineDocumentRef.current = page
     onClickPreview()
-  }, [dataSourceStore, onClickPreview])
+  }
 
-  const handlePreviewWebsiteChange = useCallback((website: CrawlResultItem) => {
+  const handlePreviewWebsiteChange = (website: CrawlResultItem) => {
     const { previewWebsitePageRef } = dataSourceStore.getState()
     previewWebsitePageRef.current = website
     onClickPreview()
-  }, [dataSourceStore, onClickPreview])
+  }
 
-  const handlePreviewOnlineDriveFileChange = useCallback((file: OnlineDriveFile) => {
+  const handlePreviewOnlineDriveFileChange = (file: OnlineDriveFile) => {
     const { previewOnlineDriveFileRef } = dataSourceStore.getState()
     previewOnlineDriveFileRef.current = file
     onClickPreview()
-  }, [dataSourceStore, onClickPreview])
+  }
 
   // Select all handler
-  const handleSelectAll = useCallback((checked: boolean) => {
+  const handleSelectAll = (checked: boolean) => {
     const {
+      currentCredentialId,
       onlineDriveFileList,
       setOnlineDocuments,
       setSelectedFileIds,
       setSelectedPagesId,
     } = dataSourceStore.getState()
 
-    if (datasourceType === DatasourceType.onlineDocument) {
-      const allIds = currentWorkspacePages?.map(page => page.page_id) || []
-      if (checked) {
-        const selectedPages = Array.from(allIds).map(pageId => PagesMapAndSelectedPagesId[pageId]!)
-        setOnlineDocuments(selectedPages)
-        setSelectedPagesId(new Set(allIds))
-      }
-      else {
+    if (datasourceType === DatasourceType.onlineDocument && datasource) {
+      const workspace = queryClient.getQueryData(
+        onlineDocumentsQueryOptions({
+          pipelineId,
+          nodeId: datasource.nodeId,
+          isInPipeline: false,
+          parameters: datasource.nodeData.datasource_parameters,
+          credentialId: currentCredentialId,
+        }).queryKey,
+      )?.[0]
+      if (checked && workspace) {
+        const { pages, workspace_id } = workspace
+        setOnlineDocuments(pages.map((page) => ({ ...page, workspace_id })))
+        setSelectedPagesId(new Set(pages.map((page) => page.page_id)))
+      } else {
         setOnlineDocuments([])
         setSelectedPagesId(new Set())
       }
     }
 
     if (datasourceType === DatasourceType.onlineDrive) {
-      const allKeys = onlineDriveFileList.filter(item => item.type !== 'bucket').map(file => file.id)
-      if (checked)
-        setSelectedFileIds(allKeys)
-      else
-        setSelectedFileIds([])
+      const allKeys = onlineDriveFileList
+        .filter((item) => item.type !== 'bucket')
+        .map((file) => file.id)
+      if (checked) setSelectedFileIds(allKeys)
+      else setSelectedFileIds([])
     }
-  }, [PagesMapAndSelectedPagesId, currentWorkspacePages, dataSourceStore, datasourceType])
+  }
 
   // Clear datasource data based on type
-  const clearDataSourceData = useCallback((dataSource: Datasource) => {
+  const clearDataSourceData = (dataSource: Datasource) => {
     const providerType = dataSource.nodeData.provider_type
     const clearFunctions: Record<string, () => void> = {
       [DatasourceType.onlineDocument]: clearOnlineDocumentData,
@@ -286,27 +307,23 @@ export const useDatasourceActions = ({
       [DatasourceType.localFile]: () => {},
     }
     clearFunctions[providerType]?.()
-  }, [clearOnlineDocumentData, clearOnlineDriveData, clearWebsiteCrawlData])
+  }
 
   // Switch datasource handler
-  const handleSwitchDataSource = useCallback((dataSource: Datasource) => {
-    const {
-      setCurrentCredentialId,
-      currentNodeIdRef,
-    } = dataSourceStore.getState()
+  const handleSwitchDataSource = (dataSource: Datasource) => {
+    const { setCurrentCredentialId, currentNodeIdRef } = dataSourceStore.getState()
     clearDataSourceData(dataSource)
     setCurrentCredentialId('')
     currentNodeIdRef.current = dataSource.nodeId
     setDatasource(dataSource)
-  }, [clearDataSourceData, dataSourceStore, setDatasource])
+  }
 
   // Credential change handler
-  const handleCredentialChange = useCallback((credentialId: string) => {
+  const handleCredentialChange = (credentialId: string) => {
     const { setCurrentCredentialId } = dataSourceStore.getState()
-    if (datasource)
-      clearDataSourceData(datasource)
+    if (datasource) clearDataSourceData(datasource)
     setCurrentCredentialId(credentialId)
-  }, [clearDataSourceData, dataSourceStore, datasource])
+  }
 
   return {
     isPreview,

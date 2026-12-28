@@ -1,10 +1,3 @@
-"""
-Unit tests for PipelineRunner behavior.
-Asserts correct event handling, error propagation, and user invocation logic.
-Primary collaborators: PipelineRunner, InvokeFrom, GraphRunFailedEvent, UserFrom, and mocked dependencies.
-Cross-references: core.app.apps.pipeline.pipeline_runner, core.app.entities.app_invoke_entities.
-"""
-
 """Unit tests for PipelineRunner behavior.
 
 This module validates core control-flow outcomes for
@@ -12,31 +5,117 @@ This module validates core control-flow outcomes for
 initialization guards, invoke-source to user-source resolution, and failed-run
 event handling. Invariants asserted here include strict graph-config
 validation, correct ``InvokeFrom`` to ``UserFrom`` mapping, and publishing
-error paths driven by ``GraphRunFailedEvent`` through mocked collaborators.
+error paths driven by ``GraphRunFailedEvent`` through real document persistence.
 Primary collaborators include ``PipelineRunner``,
 ``core.app.entities.app_invoke_entities.InvokeFrom``, ``GraphRunFailedEvent``,
-``UserFrom``, and patched DB/runtime dependencies used by the runner.
+``UserFrom``, and real ORM, graph, and runtime dependencies used by the runner.
 """
 
-from types import SimpleNamespace
-from unittest.mock import MagicMock
+import json
+from collections.abc import Generator, Mapping
+from unittest.mock import create_autospec
 
 import pytest
-from pytest_mock import MockerFixture
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
-import core.app.apps.pipeline.pipeline_runner as module
+from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
+from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
 from core.app.apps.pipeline.pipeline_runner import PipelineRunner
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from graphon.graph_events import GraphRunFailedEvent
+from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity, UserFrom
+from core.app.entities.queue_entities import AppQueueEvent, QueueWorkflowFailedEvent
+from core.workflow.node_runtime import resolve_dify_run_context
+from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
+from core.workflow.workflow_entry import WorkflowEntry
+from graphon.engine_events import EngineEvent, GraphRunFailedEvent
+from graphon.graph import Graph
+from graphon.runtime import RuntimeState, VariablePool
+from graphon.variable_loader import DUMMY_VARIABLE_LOADER
+from models.dataset import Dataset, Document, Pipeline
+from models.enums import DocumentCreatedFrom
+from models.model import AppMode, EndUser
+from models.workflow import Workflow, WorkflowType
+from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from services.file_adapters import build_file_service
+from tests.helpers.unit.model_factories import make_dataset, make_document, make_end_user, make_workflow
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
-def _build_app_generate_entity() -> SimpleNamespace:
-    app_config = SimpleNamespace(app_id="pipe", workflow_id="wf", tenant_id="tenant")
-    return SimpleNamespace(
+def _pipeline(*, tenant_id: str = "tenant", pipeline_id: str = "pipe") -> Pipeline:
+    pipeline = Pipeline(tenant_id=tenant_id, name="Pipeline", description="")
+    pipeline.id = pipeline_id
+    pipeline.workflow_id = "wf"
+    return pipeline
+
+
+def _dataset(*, tenant_id: str = "tenant", dataset_id: str = "ds", pipeline_id: str = "pipe") -> Dataset:
+    return make_dataset(
+        dataset_id=dataset_id,
+        tenant_id=tenant_id,
+        description="",
+        created_by="user",
+        pipeline_id=pipeline_id,
+    )
+
+
+def _workflow(
+    *, tenant_id: str = "tenant", pipeline_id: str = "pipe", graph: Mapping[str, object] | None = None
+) -> Workflow:
+    return make_workflow(
+        tenant_id=tenant_id,
+        app_id=pipeline_id,
+        workflow_type=WorkflowType.RAG_PIPELINE,
+        version="v1",
+        graph=graph,
+        created_by="user",
+    )
+
+
+def _end_user() -> EndUser:
+    return make_end_user(end_user_id="user", tenant_id="tenant", app_id="pipe", name="User", session_id="sess")
+
+
+def _document(*, document_id: str = "doc", dataset_id: str = "ds", tenant_id: str = "tenant") -> Document:
+    return make_document(
+        document_id=document_id,
+        tenant_id=tenant_id,
+        dataset_id=dataset_id,
+        batch="batch",
+        created_from=DocumentCreatedFrom.API,
+        created_by="user",
+    )
+
+
+def _persist_scope(
+    session: Session,
+    *,
+    pipeline: Pipeline | None = None,
+    dataset: Dataset | None = None,
+    workflow: Workflow | None = None,
+    end_user: EndUser | None = None,
+    documents: tuple[Document, ...] = (),
+) -> tuple[Pipeline, Dataset, Workflow]:
+    pipeline = pipeline or _pipeline()
+    dataset = dataset or _dataset(tenant_id=pipeline.tenant_id, pipeline_id=pipeline.id)
+    workflow = workflow or _workflow(tenant_id=pipeline.tenant_id, pipeline_id=pipeline.id)
+    workflow.id = "wf"
+    session.add_all([pipeline, dataset, workflow, *(documents or ()), *([end_user] if end_user else [])])
+    session.commit()
+    return pipeline, dataset, workflow
+
+
+def _build_app_generate_entity() -> RagPipelineGenerateEntity:
+    app_config = PipelineConfig(app_id="pipe", workflow_id="wf", tenant_id="tenant", app_mode=AppMode.RAG_PIPELINE)
+    return RagPipelineGenerateEntity(
+        user_from=UserFrom.END_USER,
+        task_id="task",
+        stream=True,
         app_config=app_config,
+        pipeline_config=app_config,
         invoke_from=InvokeFrom.WEB_APP,
         user_id="user",
-        trace_manager=MagicMock(),
+        trace_scope=None,
         inputs={"input1": "v1"},
         files=[],
         workflow_execution_id="run",
@@ -53,233 +132,352 @@ def _build_app_generate_entity() -> SimpleNamespace:
     )
 
 
-@pytest.fixture
-def runner():
-    app_generate_entity = _build_app_generate_entity()
-    queue_manager = MagicMock()
-    variable_loader = MagicMock()
-    workflow = MagicMock()
-    workflow_execution_repository = MagicMock()
-    workflow_node_execution_repository = MagicMock()
+@pytest.fixture(autouse=True)
+def isolate_queue_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("core.app.apps.base_app_queue_manager.redis_client.setex", lambda *_args, **_kwargs: True)
 
+
+def _build_runner(
+    app_generate_entity: RagPipelineGenerateEntity, sqlite_engine: Engine, workflow: Workflow
+) -> PipelineRunner:
+    sessions = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     return PipelineRunner(
         application_generate_entity=app_generate_entity,
-        queue_manager=queue_manager,
-        variable_loader=variable_loader,
+        queue_manager=PipelineQueueManager(
+            task_id=app_generate_entity.task_id,
+            user_id=app_generate_entity.user_id,
+            invoke_from=app_generate_entity.invoke_from,
+            app_mode=AppMode.RAG_PIPELINE,
+        ),
+        variable_loader=DUMMY_VARIABLE_LOADER,
         workflow=workflow,
         system_user_id="sys",
-        workflow_execution_repository=workflow_execution_repository,
-        workflow_node_execution_repository=workflow_node_execution_repository,
+        documents=SQLAlchemyDocumentRepository(session_factory=sessions),
+        knowledge_retrieval=make_knowledge_retriever(),
+        summary_index_service=create_autospec(SummaryIndexServiceProtocol, instance=True, spec_set=True),
+        files=build_file_service(session_factory=sessions),
     )
 
 
-def test_get_app_id(runner):
+@pytest.fixture
+def runner(sqlite_engine: Engine) -> PipelineRunner:
+    return _build_runner(_build_app_generate_entity(), sqlite_engine, _workflow())
+
+
+def test_get_app_id(runner: PipelineRunner) -> None:
     assert runner._get_app_id() == "pipe"
 
 
-def test_get_workflow_returns_workflow(mocker, runner):
-    pipeline = MagicMock(tenant_id="tenant", id="pipe")
-    workflow = MagicMock(id="wf")
+@pytest.mark.parametrize(
+    ("graph", "message"),
+    [
+        ({}, "nodes or edges not found in workflow graph"),
+        ({"nodes": []}, "nodes or edges not found in workflow graph"),
+        ({"edges": []}, "nodes or edges not found in workflow graph"),
+        ({"nodes": "bad", "edges": []}, "nodes in workflow graph must be a list"),
+        ({"nodes": [], "edges": "bad"}, "edges in workflow graph must be a list"),
+        ({"nodes": [], "edges": []}, "Unable to determine default root node ID from workflow graph"),
+    ],
+)
+def test_init_rag_pipeline_graph_invalid_config(
+    runner: PipelineRunner, graph: Mapping[str, str | list[str]], message: str
+) -> None:
+    workflow = _workflow(graph=graph)
 
-    mocker.patch.object(module.db, "session", MagicMock(scalar=MagicMock(return_value=workflow)))
-
-    result = runner.get_workflow(pipeline=pipeline, workflow_id="wf")
-
-    assert result == workflow
-
-
-def test_init_rag_pipeline_graph_invalid_config(mocker, runner):
-    workflow = MagicMock(id="wf", tenant_id="tenant", graph_dict={})
-
-    with pytest.raises(ValueError):
-        runner._init_rag_pipeline_graph(workflow=workflow, graph_runtime_state=MagicMock())
-
-    workflow.graph_dict = {"nodes": "bad", "edges": []}
-    with pytest.raises(ValueError):
-        runner._init_rag_pipeline_graph(workflow=workflow, graph_runtime_state=MagicMock())
-
-    workflow.graph_dict = {"nodes": [], "edges": "bad"}
-    with pytest.raises(ValueError):
-        runner._init_rag_pipeline_graph(workflow=workflow, graph_runtime_state=MagicMock())
+    with pytest.raises(ValueError, match=message):
+        runner._init_rag_pipeline_graph(
+            workflow=workflow,
+            graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
+        )
 
 
-def test_init_rag_pipeline_graph_not_found(mocker, runner):
-    workflow = MagicMock(id="wf", tenant_id="tenant", graph_dict={"nodes": [], "edges": []})
-    mocker.patch.object(module.Graph, "init", return_value=None)
+def test_init_rag_pipeline_graph_reads_a_changed_graph(runner: PipelineRunner) -> None:
+    workflow = _workflow(graph={})
+    invalid_graphs: list[tuple[dict[str, str | list[str]], str]] = [
+        ({}, "nodes or edges not found in workflow graph"),
+        ({"nodes": "bad", "edges": []}, "nodes in workflow graph must be a list"),
+        ({"nodes": [], "edges": "bad"}, "edges in workflow graph must be a list"),
+    ]
 
-    with pytest.raises(ValueError):
-        runner._init_rag_pipeline_graph(workflow=workflow, graph_runtime_state=MagicMock())
+    for graph, message in invalid_graphs:
+        workflow.graph = json.dumps(graph)
+        with pytest.raises(ValueError, match=message):
+            runner._init_rag_pipeline_graph(
+                workflow=workflow,
+                graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
+            )
 
 
-def test_update_document_status_on_failure(mocker, runner):
-    document = MagicMock()
+def test_init_rag_pipeline_graph_honors_canonical_root_ownership(runner: PipelineRunner) -> None:
+    workflow = _workflow(
+        graph={
+            "nodes": [
+                {
+                    "id": "start",
+                    "parentId": "stale-owner",
+                    "data": {"type": "start", "title": "Start", "variables": [], "container_id": ""},
+                },
+                {"id": "end", "data": {"type": "end", "title": "Output", "outputs": []}},
+            ],
+            "edges": [{"id": "start-end", "source": "start", "target": "end"}],
+        }
+    )
+    runtime_state = RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0.0)
 
-    session = MagicMock()
-    session.scalar.return_value = document
-    mocker.patch.object(module.db, "session", session)
+    graph = runner._init_rag_pipeline_graph(workflow=workflow, graph_runtime_state=runtime_state)
+
+    assert graph.root_node.id == "start"
+    assert set(graph.nodes) == {"start", "end"}
+
+
+def test_update_document_status_on_failure(runner: PipelineRunner, sqlite_session: Session) -> None:
+    document = _document()
+    _, dataset, _ = _persist_scope(sqlite_session, documents=(document,))
 
     event = GraphRunFailedEvent(error="boom")
 
-    runner._update_document_status(event, document_id="doc", dataset_id="ds")
-
-    assert document.indexing_status == "error"
-    assert document.error == "boom"
-    session.commit.assert_called_once()
-
-
-def test_run_pipeline_not_found(mocker: MockerFixture):
-    app_generate_entity = _build_app_generate_entity()
-    app_generate_entity.invoke_from = InvokeFrom.WEB_APP
-    app_generate_entity.single_iteration_run = None
-    app_generate_entity.single_loop_run = None
-
-    session = MagicMock()
-    session.get.side_effect = [None, None]
-    mocker.patch.object(module.db, "session", session)
-
-    runner = PipelineRunner(
-        application_generate_entity=app_generate_entity,
-        queue_manager=MagicMock(),
-        variable_loader=MagicMock(),
-        workflow=MagicMock(),
-        system_user_id="sys",
-        workflow_execution_repository=MagicMock(),
-        workflow_node_execution_repository=MagicMock(),
+    runner._update_document_status(
+        event,
+        workspace_id=dataset.tenant_id,
+        dataset_id=dataset.id,
+        document_id=document.id,
     )
 
-    with pytest.raises(ValueError):
-        runner.run()
+    sqlite_session.expire_all()
+    updated = sqlite_session.get(Document, document.id)
+    assert updated is not None
+    assert updated.indexing_status == "error"
+    assert updated.error == "boom"
 
 
-def test_run_workflow_not_initialized(mocker: MockerFixture):
-    app_generate_entity = _build_app_generate_entity()
+def test_update_document_status_skips_when_document_not_found(runner: PipelineRunner, sqlite_session: Session) -> None:
+    _, dataset, _ = _persist_scope(sqlite_session)
 
-    pipeline = MagicMock(id="pipe")
-
-    session = MagicMock()
-    session.get.side_effect = [None, pipeline]
-    mocker.patch.object(module.db, "session", session)
-
-    runner = PipelineRunner(
-        application_generate_entity=app_generate_entity,
-        queue_manager=MagicMock(),
-        variable_loader=MagicMock(),
-        workflow=MagicMock(),
-        system_user_id="sys",
-        workflow_execution_repository=MagicMock(),
-        workflow_node_execution_repository=MagicMock(),
-    )
-    runner.get_workflow = MagicMock(return_value=None)
-
-    with pytest.raises(ValueError):
-        runner.run()
-
-
-def test_run_single_iteration_path(mocker: MockerFixture):
-    app_generate_entity = _build_app_generate_entity()
-    app_generate_entity.single_iteration_run = MagicMock()
-
-    pipeline = MagicMock(id="pipe")
-    end_user = MagicMock(session_id="sess")
-
-    session = MagicMock()
-    session.get.side_effect = [end_user, pipeline]
-    mocker.patch.object(module.db, "session", session)
-
-    runner = PipelineRunner(
-        application_generate_entity=app_generate_entity,
-        queue_manager=MagicMock(),
-        variable_loader=MagicMock(),
-        workflow=MagicMock(),
-        system_user_id="sys",
-        workflow_execution_repository=MagicMock(),
-        workflow_node_execution_repository=MagicMock(),
+    runner._update_document_status(
+        GraphRunFailedEvent(error="boom"),
+        workspace_id=dataset.tenant_id,
+        dataset_id=dataset.id,
+        document_id="missing",
     )
 
-    runner._resolve_user_from = MagicMock(return_value=UserFrom.ACCOUNT)
-    runner.get_workflow = MagicMock(
-        return_value=MagicMock(
-            id="wf",
-            tenant_id="tenant",
-            app_id="pipe",
-            graph_dict={},
-            type="rag-pipeline",
-            version="v1",
+    assert sqlite_session.get(Document, "missing") is None
+
+
+def test_update_document_status_skips_without_document_ref(runner: PipelineRunner, sqlite_engine: Engine) -> None:
+    checkouts = 0
+
+    def record_checkout(*_args) -> None:
+        nonlocal checkouts
+        checkouts += 1
+
+    event.listen(sqlite_engine, "checkout", record_checkout)
+    try:
+        runner._update_document_status(
+            GraphRunFailedEvent(error="boom"),
+            workspace_id="workspace-1",
+            dataset_id="dataset-1",
+            document_id=None,
         )
+    finally:
+        event.remove(sqlite_engine, "checkout", record_checkout)
+
+    assert checkouts == 0
+
+
+@pytest.mark.parametrize("pipeline_tenant", [None, "other-tenant"], ids=["missing", "other-tenant"])
+def test_run_pipeline_not_found(runner: PipelineRunner, sqlite_session: Session, pipeline_tenant: str | None) -> None:
+    if pipeline_tenant:
+        sqlite_session.add(_pipeline(tenant_id=pipeline_tenant))
+        sqlite_session.commit()
+
+    with pytest.raises(ValueError, match="Pipeline not found"):
+        runner.prepare()
+
+
+def _unexpected_workflow_lookup(session: Session, pipeline: Pipeline, workflow_id: str) -> Workflow | None:
+    pytest.fail("Workflow lookup must follow successful dataset and document ownership checks")
+
+
+@pytest.mark.parametrize(
+    "dataset",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param(_dataset(tenant_id="other-tenant"), id="other-tenant"),
+        pytest.param(_dataset(dataset_id="other-dataset"), id="other-dataset"),
+    ],
+)
+def test_run_rejects_unowned_pipeline_dataset(
+    monkeypatch: pytest.MonkeyPatch,
+    runner: PipelineRunner,
+    dataset: Dataset | None,
+    sqlite_session: Session,
+) -> None:
+    pipeline = _pipeline()
+    sqlite_session.add(pipeline)
+    if dataset is not None:
+        sqlite_session.add(dataset)
+    sqlite_session.commit()
+    monkeypatch.setattr(runner, "get_workflow", _unexpected_workflow_lookup)
+
+    with pytest.raises(ValueError, match="Pipeline dataset not found"):
+        runner.prepare()
+
+
+@pytest.mark.parametrize(
+    ("document_id", "message"),
+    [("foreign-doc", "Pipeline document not found"), ("doc", "Pipeline original document not found")],
+    ids=["document", "original-document"],
+)
+@pytest.mark.parametrize("stored_elsewhere", [False, True], ids=["missing", "other-dataset"])
+def test_run_rejects_document_outside_pipeline_dataset_after_async_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+    runner: PipelineRunner,
+    sqlite_session: Session,
+    document_id: str,
+    message: str,
+    stored_elsewhere: bool,
+) -> None:
+    runner.application_generate_entity.document_id = document_id
+    runner.application_generate_entity.original_document_id = "foreign-doc"
+    foreign = (_document(document_id="foreign-doc", dataset_id="other-dataset"),) if stored_elsewhere else ()
+    _persist_scope(sqlite_session, documents=(_document(), *foreign))
+    monkeypatch.setattr(runner, "get_workflow", _unexpected_workflow_lookup)
+
+    with pytest.raises(ValueError, match=message):
+        runner.prepare()
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [None, ("other-tenant", "pipe", "wf"), ("tenant", "other-pipe", "wf"), ("tenant", "pipe", "other-wf")],
+    ids=["missing", "other-tenant", "other-pipeline", "other-workflow"],
+)
+def test_run_workflow_not_initialized(
+    runner: PipelineRunner, sqlite_session: Session, stored: tuple[str, str, str] | None
+) -> None:
+    sqlite_session.add_all([_pipeline(), _dataset(), _document()])
+    if stored:
+        tenant_id, pipeline_id, workflow_id = stored
+        workflow = _workflow(tenant_id=tenant_id, pipeline_id=pipeline_id)
+        workflow.id = workflow_id
+        sqlite_session.add(workflow)
+    sqlite_session.commit()
+
+    with pytest.raises(ValueError, match="Workflow not initialized"):
+        runner.prepare()
+
+
+def _start_workflow() -> Workflow:
+    return _workflow(
+        graph={"nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}], "edges": []}
     )
-    runner._prepare_single_node_execution = MagicMock(return_value=("graph", "pool", "state"))
-    runner._update_document_status = MagicMock()
-    runner._handle_event = MagicMock()
-
-    workflow_entry = MagicMock()
-    workflow_entry.graph_engine = MagicMock()
-    workflow_entry.run.return_value = [MagicMock()]
-    mocker.patch.object(module, "WorkflowEntry", return_value=workflow_entry)
-
-    mocker.patch.object(module, "WorkflowPersistenceLayer", return_value=MagicMock())
-
-    runner.run()
-
-    runner._prepare_single_node_execution.assert_called_once()
-    runner._handle_event.assert_called()
 
 
-def test_run_normal_path_builds_graph(mocker: MockerFixture):
+def test_run_single_iteration_path(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: Engine
+) -> None:
     app_generate_entity = _build_app_generate_entity()
-
-    pipeline = MagicMock(id="pipe")
-    end_user = MagicMock(session_id="sess")
-
-    session = MagicMock()
-    session.get.side_effect = [end_user, pipeline]
-    mocker.patch.object(module.db, "session", session)
-
-    workflow = MagicMock(
-        id="wf",
-        tenant_id="tenant",
-        app_id="pipe",
-        graph_dict={"nodes": [], "edges": []},
-        environment_variables=[],
-        rag_pipeline_variables=[{"variable": "input1", "belong_to_node_id": "start"}],
-        type="rag-pipeline",
-        version="v1",
+    app_generate_entity.single_iteration_run = RagPipelineGenerateEntity.SingleIterationRunEntity(
+        node_id="start", inputs={}
     )
+    _, dataset, workflow = _persist_scope(sqlite_session, workflow=_start_workflow(), documents=(_document(),))
+    runner = _build_runner(app_generate_entity, sqlite_engine, workflow)
+    prepared = []
+    published: list[AppQueueEvent] = []
+    failure = GraphRunFailedEvent(error="iteration failed")
+    variable_pool = VariablePool()
+    state = RuntimeState(workflow_id=workflow.id, variable_pool=variable_pool, start_at=0)
 
-    runner = PipelineRunner(
-        application_generate_entity=app_generate_entity,
-        queue_manager=MagicMock(),
-        variable_loader=MagicMock(),
-        workflow=workflow,
-        system_user_id="sys",
-        workflow_execution_repository=MagicMock(),
-        workflow_node_execution_repository=MagicMock(),
-    )
+    def prepare_single_node_execution(
+        *,
+        workflow: Workflow,
+        single_iteration_run: RagPipelineGenerateEntity.SingleIterationRunEntity | None,
+        single_loop_run: RagPipelineGenerateEntity.SingleLoopRunEntity | None,
+        user_id: str,
+    ) -> tuple[Graph, VariablePool, RuntimeState]:
+        prepared.append((workflow.id, single_iteration_run, single_loop_run, user_id))
+        graph = runner._init_rag_pipeline_graph(workflow=workflow, graph_runtime_state=state, start_node_id="start")
+        return graph, variable_pool, state
 
-    runner._resolve_user_from = MagicMock(return_value=UserFrom.ACCOUNT)
-    runner.get_workflow = MagicMock(return_value=workflow)
-    runner._init_rag_pipeline_graph = MagicMock(return_value="graph")
-    runner._update_document_status = MagicMock()
-    runner._handle_event = MagicMock()
+    def run_workflow(entry: WorkflowEntry) -> Generator[EngineEvent]:
+        assert entry.graph_engine.runtime_state is state
+        yield failure
 
-    mocker.patch.object(
-        module.RAGPipelineVariable,
-        "model_validate",
-        return_value=SimpleNamespace(belong_to_node_id="start", variable="input1"),
-    )
-    mocker.patch.object(module, "RAGPipelineVariableInput", side_effect=lambda **kwargs: SimpleNamespace(**kwargs))
+    monkeypatch.setattr(runner, "_prepare_single_node_execution", prepare_single_node_execution)
+    monkeypatch.setattr(runner, "_publish_event", published.append)
+    monkeypatch.setattr(WorkflowEntry, "run", run_workflow)
 
-    class FakeVariablePool:
-        def add(self, selector, value):
-            return None
+    prepared_run = runner.prepare()
+    for engine_event in prepared_run.entry.run():
+        runner.handle_event(prepared_run.entry, engine_event)
 
-    mocker.patch.object(module, "VariablePool", return_value=FakeVariablePool())
+    assert prepared == [("wf", app_generate_entity.single_iteration_run, None, "user")]
+    assert runner._queue_manager.graph_runtime_state is state
+    sqlite_session.expire_all()
+    document = sqlite_session.get(Document, "doc")
+    assert document is not None
+    assert document.tenant_id == dataset.tenant_id
+    assert document.dataset_id == dataset.id
+    assert document.indexing_status == "error"
+    assert document.error == failure.error
+    assert len(published) == 1
+    assert isinstance(published[0], QueueWorkflowFailedEvent)
+    assert published[0].error == failure.error
 
-    workflow_entry = MagicMock()
-    workflow_entry.graph_engine = MagicMock()
-    workflow_entry.run.return_value = []
-    mocker.patch.object(module, "WorkflowEntry", return_value=workflow_entry)
-    mocker.patch.object(module, "WorkflowPersistenceLayer", return_value=MagicMock())
 
-    runner.run()
+def test_run_normal_path_builds_graph(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: Engine
+) -> None:
+    app_generate_entity = _build_app_generate_entity()
+    events: list[str] = []
+    workflow = _start_workflow()
+    workflow.rag_pipeline_variables = [
+        {"variable": "input1", "belong_to_node_id": "start", "type": "text-input", "label": "Input"}
+    ]
+    _persist_scope(sqlite_session, workflow=workflow, end_user=_end_user(), documents=(_document(),))
+    runner = _build_runner(app_generate_entity, sqlite_engine, workflow)
+    entries: list[WorkflowEntry] = []
 
-    runner._init_rag_pipeline_graph.assert_called_once()
+    def run_workflow(entry: WorkflowEntry) -> Generator[EngineEvent]:
+        events.append("workflow_run")
+        entries.append(entry)
+        yield from ()
+
+    monkeypatch.setattr(WorkflowEntry, "run", run_workflow)
+
+    def record_checkin(*_args) -> None:
+        events.append("session_checkin")
+
+    event.listen(sqlite_engine, "checkin", record_checkin)
+    try:
+        prepared_run = runner.prepare()
+        list(prepared_run.entry.run())
+    finally:
+        event.remove(sqlite_engine, "checkin", record_checkin)
+
+    assert events[-1] == "workflow_run"
+    assert "session_checkin" in events[:-1]
+    assert len(entries) == 1
+    graph_engine = entries[0].graph_engine
+    assert graph_engine.graph.root_node.id == "start"
+    assert graph_engine.runtime_state is runner._queue_manager.graph_runtime_state
+    input_variable = graph_engine.runtime_state.variable_pool.get(["start", "input1"])
+    assert input_variable is not None
+    assert input_variable.value == "v1"
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_published_worker_uses_server_recorded_credential_identity(
+    interactive: bool, sqlite_session: Session, sqlite_engine: Engine
+) -> None:
+    queued = _build_app_generate_entity()
+    queued.user_from = UserFrom.ACCOUNT
+    queued.invoke_from = InvokeFrom.PUBLISHED_PIPELINE
+    queued.use_account_credentials = interactive
+    # The worker reconstructs the envelope from storage before it constructs the datasource node.
+    entity = RagPipelineGenerateEntity.model_validate_json(queued.model_dump_json())
+    _, _, workflow = _persist_scope(sqlite_session, workflow=_start_workflow(), documents=(_document(),))
+    runner = _build_runner(entity, sqlite_engine, workflow)
+    graph = runner.prepare().entry.graph_engine.graph
+    context = resolve_dify_run_context(graph.root_node.init_params.run_context)
+    assert context.user_from == (UserFrom.ACCOUNT if interactive else UserFrom.END_USER)

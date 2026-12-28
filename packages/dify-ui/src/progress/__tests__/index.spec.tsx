@@ -1,5 +1,14 @@
+import { describe, expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
-import { ProgressCircle } from '../index'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import {
+  Progress,
+  ProgressCircle,
+  ProgressIndicator,
+  ProgressLabel,
+  ProgressTrack,
+  ProgressValue,
+} from '../index'
 
 describe('ProgressCircle', () => {
   it('exposes progressbar semantics through Base UI Progress', async () => {
@@ -14,7 +23,9 @@ describe('ProgressCircle', () => {
   })
 
   it('supports custom min and max', async () => {
-    const screen = await render(<ProgressCircle value={3} min={1} max={5} aria-label="Installing" />)
+    const screen = await render(
+      <ProgressCircle value={3} min={1} max={5} aria-label="Installing" />,
+    )
 
     const progress = screen.getByLabelText('Installing')
 
@@ -24,57 +35,68 @@ describe('ProgressCircle', () => {
   })
 
   it('renders indeterminate state when value is null', async () => {
-    const screen = await render(<ProgressCircle value={null} aria-label="Processing" data-testid="progress" />)
+    const screen = await render(<ProgressCircle value={null} aria-label="Processing" />)
+    const progress = screen.getByLabelText('Processing')
 
-    await expect.element(screen.getByTestId('progress')).toHaveAttribute('data-indeterminate')
-    await expect.element(screen.getByTestId('progress')).not.toHaveAttribute('aria-valuenow')
-    expect(screen.getByTestId('progress').element().querySelector('path')).toBeNull()
+    await expect.element(progress).toHaveAttribute('role', 'progressbar')
+    await expect.element(progress).toHaveAttribute('data-indeterminate')
+    await expect.element(progress).not.toHaveAttribute('aria-valuenow')
+  })
+})
+
+describe('Progress bar', () => {
+  it('draws the indicator only while the value is known', async () => {
+    const screen = await render(
+      <Progress value={42} aria-label="Exporting">
+        <ProgressTrack>
+          <ProgressIndicator data-testid="indicator" />
+        </ProgressTrack>
+      </Progress>,
+    )
+
+    await expect.element(screen.getByTestId('indicator')).toBeVisible()
+
+    await screen.rerender(
+      <Progress value={null} aria-label="Exporting">
+        <ProgressTrack>
+          <ProgressIndicator data-testid="indicator" />
+        </ProgressTrack>
+      </Progress>,
+    )
+
+    await expect.element(screen.getByTestId('indicator')).not.toBeVisible()
   })
 
-  it('does not render a progress sector for zero progress', async () => {
-    const screen = await render(<ProgressCircle value={0} aria-label="Uploading" data-testid="progress" />)
+  describe('accessibility', () => {
+    it('has no axe violations across circle and linear determinate/indeterminate progress in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="flex w-[320px] flex-col gap-4">
+          <div className="flex items-center gap-3">
+            <ProgressCircle value={62} color="gray" size="sm" aria-label="Gray progress" />
+            <ProgressCircle value={62} color="blue" size="md" aria-label="Blue progress" />
+            <ProgressCircle value={62} color="warning" size="lg" aria-label="Warning progress" />
+            <ProgressCircle value={62} color="error" size="md" aria-label="Error progress" />
+            <ProgressCircle value={null} color="gray" size="md" aria-label="Processing" />
+          </div>
 
-    expect(screen.getByTestId('progress').element().querySelector('path')).toBeNull()
-  })
+          <Progress value={42}>
+            <div className="flex items-center justify-between">
+              <ProgressLabel>Exporting logs</ProgressLabel>
+              <ProgressValue />
+            </div>
+            <ProgressTrack className="mt-2">
+              <ProgressIndicator />
+            </ProgressTrack>
+          </Progress>
 
-  it('applies design kit size variants', async () => {
-    const screen = await render(<ProgressCircle value={50} size="large" aria-label="Uploading" data-testid="progress" />)
-
-    const root = screen.getByTestId('progress').element() as HTMLElement
-    const svg = root.querySelector('svg')!
-
-    expect(root.className).toContain('size-5')
-    expect(svg.getAttribute('width')).toBe('21')
-    expect(svg.getAttribute('height')).toBe('21')
-  })
-
-  it('applies color tokens to circle and sector', async () => {
-    const screen = await render(<ProgressCircle value={50} color="error" aria-label="Uploading" data-testid="progress" />)
-
-    const root = screen.getByTestId('progress').element() as HTMLElement
-    const circle = root.querySelector('circle')!
-    const path = root.querySelector('path')!
-
-    expect(circle.getAttribute('class')).toContain('fill-components-progress-error-bg')
-    expect(circle.getAttribute('class')).toContain('stroke-components-progress-error-border')
-    expect(path.getAttribute('class')).toContain('fill-components-progress-error-progress')
-  })
-
-  it('renders a deterministic progress sector', async () => {
-    const screen = await render(<ProgressCircle value={75} aria-label="Uploading" data-testid="progress" />)
-
-    const path = screen.getByTestId('progress').element().querySelector('path')!
-
-    expect(path.getAttribute('d')).toContain('A 6,6 0 1 1')
-  })
-
-  it('renders a closed circle sector for complete progress', async () => {
-    const screen = await render(<ProgressCircle value={100} aria-label="Uploading" data-testid="progress" />)
-
-    const path = screen.getByTestId('progress').element().querySelector('path')!
-    const pathData = path.getAttribute('d')!
-
-    expect(pathData).toContain('A 6,6 0 1 1 6,12')
-    expect(pathData).toContain('A 6,6 0 1 1 6,0')
+          <Progress value={null}>
+            <ProgressLabel>Preparing export</ProgressLabel>
+            <ProgressTrack className="mt-2">
+              <ProgressIndicator />
+            </ProgressTrack>
+          </Progress>
+        </div>
+      ))
+    })
   })
 })

@@ -1,74 +1,78 @@
-'use client'
-
+import type { SnippetPublishStatus } from './query-params'
 import type { SnippetListItem } from '@/types/snippet'
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@langgenius/dify-ui/breadcrumb'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Input } from '@langgenius/dify-ui/input'
-import { useDebounce } from 'ahooks'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { useAtomValue } from 'jotai'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSelector as useAppContextWithSelector } from '@/context/app-context'
-import { TagFilter } from '@/features/tag-management/components/tag-filter'
+import CreatorsFilter from '@/app/components/apps/creators-filter'
+import Empty from '@/app/components/apps/empty'
+import { StudioListLink, StudioListNavigation } from '@/app/components/apps/list-navigation'
+import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
+import { StudioListHeader } from '@/app/components/apps/studio-list-header'
+import { SearchInput } from '@/app/components/base/search-input'
+import { canAccessSnippets } from '@/app/components/snippets/utils/permission'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
+import { TagFilter } from '@/features/tag-management/tag-filter'
 import useDocumentTitle from '@/hooks/use-document-title'
-import dynamic from '@/next/dynamic'
-import Link from '@/next/link'
-import { useInfiniteSnippetList } from '@/service/use-snippets'
-import CreatorsFilter from '../apps/creators-filter'
-import Empty from '../apps/empty'
-import { StudioListHeader } from '../apps/studio-list-header'
-import { canAccessSnippets } from '../snippets/utils/permission'
-import SnippetCard from './components/snippet-card'
+import { snippetListInfiniteOptions } from '@/service/snippet-queries'
+import SnippetCard, { SnippetCardSkeleton } from './components/snippet-card'
 import SnippetCreateButton from './components/snippet-create-button'
+import SnippetPublishStatusFilter from './components/snippet-publish-status-filter'
 import { SNIPPET_LIST_SEARCH_DEBOUNCE_MS } from './constants'
-import { useSnippetsQueryState } from './hooks/use-snippets-query-state'
+import { useSnippetsQuery } from './hooks/use-snippets-query-state'
+import { serializeSnippetListQuery } from './query-params'
 
-const TagManagementModal = dynamic(() => import('@/features/tag-management/components/tag-management-modal').then(mod => mod.TagManagementModal), {
-  ssr: false,
-})
+const TagManagementDialog = lazy(() =>
+  import('@/features/tag-management/tag-management-dialog').then((mod) => ({
+    default: mod.TagManagementDialog,
+  })),
+)
 
-const SNIPPET_CARD_SKELETON_KEYS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth']
-
-type SnippetCardSkeletonProps = {
-  count: number
-}
-
-const SnippetCardSkeleton = ({ count }: SnippetCardSkeletonProps) => {
-  return (
-    <>
-      {SNIPPET_CARD_SKELETON_KEYS.slice(0, count).map(key => (
-        <div
-          key={key}
-          className="col-span-1 h-55 animate-pulse rounded-xl bg-background-default-lighter"
-        />
-      ))}
-    </>
-  )
+const toSnippetPublishedQuery = (publishStatus: SnippetPublishStatus) => {
+  if (publishStatus === 'published') return true
+  if (publishStatus === 'draft') return false
+  return undefined
 }
 
 const SnippetList = () => {
-  const { t } = useTranslation()
-  const isLoadingCurrentWorkspace = useAppContextWithSelector(state => state.isLoadingCurrentWorkspace)
-  const workspacePermissionKeys = useAppContextWithSelector(state => state.workspacePermissionKeys)
-  // eslint-disable-next-line react/use-state -- custom URL query hook, not React.useState
-  const {
-    query: { tagIDs, keywords, creatorIDs },
-    setKeywords,
-    setTagIDs,
-    setCreatorIDs,
-  } = useSnippetsQueryState()
-  const debouncedKeywords = useDebounce(keywords, { wait: SNIPPET_LIST_SEARCH_DEBOUNCE_MS })
+  const { t } = useTranslation(['common', 'workflow', 'navigation'])
+  const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const { query, setKeywords, setTagIDs, setCreatorIDs, setPublishStatus, flush } =
+    useSnippetsQuery()
+  const { tagIDs, keywords, creatorIDs, publishStatus } = query
+  const appsHref = useStudioListHref('/apps')
+  const debouncedKeywords = useDebouncedValue(keywords, SNIPPET_LIST_SEARCH_DEBOUNCE_MS)
   const containerRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
-  const [showTagManagementModal, setShowTagManagementModal] = useState(false)
+  const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
 
-  useDocumentTitle(t('tabs.snippets', { ns: 'workflow' }))
+  useDocumentTitle(t(($) => $['tabs.snippets'], { ns: 'workflow' }))
 
-  const snippetListQuery = useMemo(() => ({
-    page: 1,
-    limit: 30,
-    keyword: debouncedKeywords,
-    ...(tagIDs.length ? { tag_ids: tagIDs } : {}),
-    ...(creatorIDs.length ? { creator_ids: creatorIDs } : {}),
-  }), [creatorIDs, debouncedKeywords, tagIDs])
+  const snippetListQuery = useMemo(() => {
+    const isPublished = toSnippetPublishedQuery(publishStatus)
+
+    return {
+      page: 1,
+      limit: 30,
+      keyword: debouncedKeywords,
+      ...(tagIDs.length ? { tag_ids: tagIDs } : {}),
+      ...(creatorIDs.length ? { creator_ids: creatorIDs } : {}),
+      ...(typeof isPublished === 'boolean' ? { is_published: isPublished } : {}),
+    }
+  }, [creatorIDs, debouncedKeywords, publishStatus, tagIDs])
   const canQuerySnippetList = canAccessSnippets(workspacePermissionKeys)
 
   const {
@@ -80,20 +84,19 @@ const SnippetList = () => {
     hasNextPage,
     error,
     refetch,
-  } = useInfiniteSnippetList(snippetListQuery, {
+  } = useInfiniteQuery({
+    ...snippetListInfiniteOptions(snippetListQuery),
     enabled: canQuerySnippetList,
   })
 
   useEffect(() => {
-    if (!canQuerySnippetList)
-      return
+    if (!canQuerySnippetList) return
 
     const hasMore = hasNextPage ?? true
     let observer: IntersectionObserver | undefined
 
     if (error) {
-      if (observer)
-        observer.disconnect()
+      if (observer) observer.disconnect()
       return
     }
 
@@ -101,103 +104,161 @@ const SnippetList = () => {
       const containerHeight = containerRef.current.clientHeight
       const dynamicMargin = Math.max(100, Math.min(containerHeight * 0.2, 200))
 
-      observer = new IntersectionObserver((entries) => {
-        if (entries[0]!.isIntersecting && !isLoading && !isFetchingNextPage && !error && hasMore)
-          fetchNextPage()
-      }, {
-        root: containerRef.current,
-        rootMargin: `${dynamicMargin}px`,
-        threshold: 0.1,
-      })
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries[0]!.isIntersecting && !isLoading && !isFetchingNextPage && !error && hasMore)
+            fetchNextPage()
+        },
+        {
+          root: containerRef.current,
+          rootMargin: `${dynamicMargin}px`,
+          threshold: 0.1,
+        },
+      )
       observer.observe(anchorRef.current)
     }
 
     return () => observer?.disconnect()
   }, [canQuerySnippetList, error, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading])
 
-  const pages = useMemo(() => canQuerySnippetList ? data?.pages ?? [] : [], [canQuerySnippetList, data?.pages])
-  const snippets = useMemo<SnippetListItem[]>(() => pages.flatMap(({ data: pageSnippets }) => pageSnippets), [pages])
-  const hasAnySnippet = (pages[0]?.total ?? 0) > 0
-  const showSkeleton = isLoadingCurrentWorkspace || (canQuerySnippetList && (isLoading || (isFetching && pages.length === 0)))
+  const pages = useMemo(
+    () => (canQuerySnippetList ? (data?.pages ?? []) : []),
+    [canQuerySnippetList, data?.pages],
+  )
+  const snippets = useMemo<SnippetListItem[]>(
+    () => pages.flatMap(({ data: pageSnippets }) => pageSnippets),
+    [pages],
+  )
+  const totalSnippetCount = pages[0]?.total ?? 0
+  const hasAnySnippet = totalSnippetCount > 0
+  const hasInitialQueryError = canQuerySnippetList && Boolean(error) && pages.length === 0
+  const showSkeleton =
+    !hasInitialQueryError &&
+    (isLoadingCurrentWorkspace ||
+      (canQuerySnippetList && (isLoading || (isFetching && pages.length === 0))))
+  const isListBusy =
+    isLoadingCurrentWorkspace || (canQuerySnippetList && (isFetching || isFetchingNextPage))
+  const initialQueryErrorMessage = hasInitialQueryError
+    ? t(($) => $['errorBoundary.title'], { ns: 'common' })
+    : ''
+  const listStatus = showSkeleton
+    ? ''
+    : isListBusy
+      ? t(($) => $.loading, { ns: 'common' })
+      : hasInitialQueryError
+        ? initialQueryErrorMessage
+        : hasAnySnippet
+          ? t(($) => $['operation.searchCount'], {
+              ns: 'common',
+              count: totalSnippetCount,
+              content: t(($) => $['tabs.snippets'], { ns: 'workflow' }),
+            })
+          : t(($) => $['tabs.noSnippetsFound'], { ns: 'workflow' })
 
   return (
-    <div ref={containerRef} className="relative flex h-0 shrink-0 grow flex-col overflow-y-auto bg-background-body">
-      <StudioListHeader
-        title={(
-          <>
-            <Link
-              href="/apps"
-              className="min-w-0 truncate text-[18px]/[21.6px] font-semibold text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-            >
-              {t('menus.apps', { ns: 'common' })}
-            </Link>
-            <span className="mx-1.5 shrink-0 font-light text-divider-deep">/</span>
-            <h1 className="min-w-0 truncate text-[18px]/[21.6px] font-semibold text-text-primary">
-              {t('tabs.snippets', { ns: 'workflow' })}
-            </h1>
-          </>
-        )}
+    <StudioListNavigation
+      path="/snippets"
+      href={serializeSnippetListQuery('/snippets', query)}
+      flush={flush}
+    >
+      <div
+        ref={containerRef}
+        className="relative flex h-0 shrink-0 grow flex-col overflow-y-auto bg-background-body"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <CreatorsFilter
-              value={creatorIDs}
-              onChange={setCreatorIDs}
-            />
-            <TagFilter type="snippet" value={tagIDs} onChange={setTagIDs} onOpenTagManagement={() => setShowTagManagementModal(true)} />
-            <div className="relative w-50">
-              <span aria-hidden className="pointer-events-none absolute top-1/2 left-2 i-ri-search-line size-4 -translate-y-1/2 text-components-input-text-placeholder" />
-              <Input
-                className={cn('pl-6.5', keywords && 'pr-6.5')}
-                value={keywords}
-                onChange={e => setKeywords(e.target.value)}
-                placeholder={t('tabs.searchSnippets', { ns: 'workflow' })}
+        <StudioListHeader
+          title={
+            <Breadcrumb aria-label={t(($) => $['tabs.snippets'], { ns: 'workflow' })}>
+              <BreadcrumbList className="text-[18px]/[21.6px] font-semibold">
+                <BreadcrumbItem>
+                  <BreadcrumbLink
+                    render={<StudioListLink href={appsHref} />}
+                    className="block truncate"
+                  >
+                    {t(($) => $['menus.apps'], { ns: 'navigation' })}
+                  </BreadcrumbLink>
+                </BreadcrumbItem>
+                <BreadcrumbSeparator className="text-base/6 font-light text-divider-deep" />
+                <BreadcrumbItem>
+                  <h1 className="min-w-0 truncate">
+                    <BreadcrumbPage>
+                      {t(($) => $['tabs.snippets'], { ns: 'workflow' })}
+                    </BreadcrumbPage>
+                  </h1>
+                </BreadcrumbItem>
+              </BreadcrumbList>
+            </Breadcrumb>
+          }
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <CreatorsFilter value={creatorIDs} onChange={setCreatorIDs} />
+              <SnippetPublishStatusFilter value={publishStatus} onChange={setPublishStatus} />
+              <TagFilter
+                type="snippet"
+                value={tagIDs}
+                onChange={setTagIDs}
+                onOpenTagManagement={() => setShowTagManagementDialog(true)}
               />
-              {!!keywords && (
-                <button
-                  type="button"
-                  aria-label={t('operation.clear', { ns: 'common' })}
-                  className="absolute top-1/2 right-2 flex size-4 -translate-y-1/2 items-center justify-center text-components-input-text-placeholder hover:text-components-input-text-filled"
-                  onClick={() => setKeywords('')}
-                >
-                  <span aria-hidden className="i-ri-close-circle-fill size-4" />
-                </button>
-              )}
+              <SearchInput
+                name="snippet-query"
+                className="w-full sm:w-50"
+                value={keywords}
+                onValueChange={setKeywords}
+                placeholder={t(($) => $['tabs.searchSnippets'], { ns: 'workflow' })}
+                aria-label={t(($) => $['tabs.searchSnippets'], { ns: 'workflow' })}
+              />
             </div>
+            <SnippetCreateButton />
           </div>
-          <SnippetCreateButton />
+        </StudioListHeader>
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {listStatus}
         </div>
-      </StudioListHeader>
-      <div className={cn(
-        'relative grid grow grid-cols-1 content-start gap-4 px-8 pt-2 2k:grid-cols-6 sm:grid-cols-1 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5',
-        !hasAnySnippet && 'overflow-hidden',
-      )}
-      >
-        {showSkeleton
-          ? <SnippetCardSkeleton count={6} />
-          : hasAnySnippet
-            ? snippets.map(snippet => (
-                <SnippetCard
-                  key={snippet.id}
-                  snippet={snippet}
-                  onOpenTagManagement={() => setShowTagManagementModal(true)}
-                  onRefresh={refetch}
-                  onTagsChange={refetch}
-                />
-              ))
-            : <Empty message={t('tabs.noSnippetsFound', { ns: 'workflow' })} />}
-        {isFetchingNextPage && (
-          <SnippetCardSkeleton count={3} />
-        )}
+        <div
+          aria-busy={isListBusy}
+          className={cn(
+            'relative grid grow grid-cols-1 content-start gap-4 px-4 pt-2 sm:grid-cols-[repeat(auto-fill,minmax(296px,1fr))] sm:px-8',
+            !hasAnySnippet && 'overflow-hidden',
+          )}
+        >
+          {showSkeleton ? (
+            Array.from({ length: 6 }, (_, index) => <SnippetCardSkeleton key={index} />)
+          ) : hasInitialQueryError ? (
+            <div className="col-span-full flex min-h-55 flex-col items-center justify-center gap-3 text-center">
+              <p className="system-md-medium text-text-secondary">{initialQueryErrorMessage}</p>
+              <Button variant="secondary" loading={isFetching} onClick={() => refetch()}>
+                {t(($) => $['operation.retry'], { ns: 'common' })}
+              </Button>
+            </div>
+          ) : hasAnySnippet ? (
+            snippets.map((snippet) => (
+              <SnippetCard
+                key={snippet.id}
+                snippet={snippet}
+                onOpenTagManagement={() => setShowTagManagementDialog(true)}
+                onRefresh={refetch}
+                onTagsChange={refetch}
+              />
+            ))
+          ) : (
+            <Empty message={t(($) => $['tabs.noSnippetsFound'], { ns: 'workflow' })} />
+          )}
+          {isFetchingNextPage &&
+            Array.from({ length: 3 }, (_, index) => <SnippetCardSkeleton key={index} />)}
+        </div>
+        <div ref={anchorRef} className="h-0">
+          {' '}
+        </div>
+        <Suspense fallback={null}>
+          <TagManagementDialog
+            type="snippet"
+            show={showTagManagementDialog}
+            onClose={() => setShowTagManagementDialog(false)}
+            onTagsChange={refetch}
+          />
+        </Suspense>
       </div>
-      <div ref={anchorRef} className="h-0"> </div>
-      <TagManagementModal
-        type="snippet"
-        show={showTagManagementModal}
-        onClose={() => setShowTagManagementModal(false)}
-        onTagsChange={refetch}
-      />
-    </div>
+    </StudioListNavigation>
   )
 }
 

@@ -1,11 +1,15 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from enum import StrEnum
+from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
+from fields.app_fields import Tag
 from fields.base import ResponseModel
+from fields.conversation_fields import AgentThought
 from libs.helper import to_timestamp
 from models.agent import (
+    AgentConfigDraftType,
     AgentConfigRevisionOperation,
     AgentIconType,
     AgentKind,
@@ -16,18 +20,18 @@ from models.agent import (
 )
 from models.agent_config_entities import (
     AgentCliToolConfig,
-    AgentFileRefConfig,
     AgentHumanContactConfig,
     AgentKnowledgeDatasetConfig,
-    AgentSkillRefConfig,
     AgentSoulConfig,
     DeclaredOutputConfig,
     DeclaredOutputType,
     WorkflowNodeJobConfig,
     WorkflowPreviousNodeOutputRef,
 )
+from services.agent.prompt_mentions import invalid_agent_mention_ids
 from services.entities.agent_entities import (
     ComposerCandidateCapabilities,
+    ComposerCandidateReceipt,
     ComposerSaveStrategy,
     ComposerVariant,
 )
@@ -47,6 +51,18 @@ class AgentConfigSnapshotSummaryResponse(ResponseModel):
     version_note: str | None = None
     created_by: str | None = None
     created_at: int | None = None
+
+
+class AgentConfigDraftSummaryResponse(ResponseModel):
+    id: str
+    agent_id: str
+    draft_type: AgentConfigDraftType
+    account_id: str | None = None
+    base_snapshot_id: str | None = None
+    created_by: str | None = None
+    updated_by: str | None = None
+    created_at: int | None = None
+    updated_at: int | None = None
 
 
 class AgentPublishedReferenceResponse(ResponseModel):
@@ -74,6 +90,8 @@ class AgentRosterResponse(ResponseModel):
     scope: AgentScope
     source: AgentSource
     app_id: str | None = None
+    backing_app_id: str | None = None
+    hidden_app_backed: bool = False
     workflow_id: str | None = None
     workflow_node_id: str | None = None
     active_config_snapshot_id: str | None = None
@@ -86,12 +104,14 @@ class AgentRosterResponse(ResponseModel):
     archived_at: int | None = None
     created_at: int | None = None
     updated_at: int | None = None
+    reference_count: int | None = None
     published_reference_count: int = 0
     published_node_reference_count: int = 0
     published_references: list[AgentPublishedReferenceResponse] = Field(default_factory=list)
 
 
 class AgentInviteOptionResponse(AgentRosterResponse):
+    tags: list[Tag] = Field(default_factory=list, description="Workspace Agent tags, independent of Studio App tags")
     is_in_current_workflow: bool = False
     in_current_workflow_count: int = 0
     existing_node_ids: list[str] = Field(default_factory=list)
@@ -142,11 +162,21 @@ class AgentLogConversationItemResponse(ResponseModel):
     conversation_id: str
     title: str | None = None
     end_user_id: str | None = None
+    end_user_session_id: str | None = None
+    account_id: str | None = None
     message_count: int
     user_rate: float | None = None
     operation_rate: float | None = None
     unread: bool
     source: AgentLogSourceResponse | None = None
+    is_sub_agent: bool = Field(
+        description="True only for a conversation delegated by a parent agent to a configured Dify Agent."
+    )
+    caller_agent_name: str | None = Field(
+        default=None,
+        description="Current display name of the Agent that directly delegated this conversation. "
+        "Null for direct runs or when the calling Agent's name is unavailable.",
+    )
     status: Literal["success", "failed", "paused"]
     created_at: int | None = None
     updated_at: int | None = None
@@ -157,8 +187,15 @@ class AgentLogConversationItemResponse(ResponseModel):
         return to_timestamp(value)
 
 
+class AgentLogFeedbackResponse(ResponseModel):
+    rating: Literal["like", "dislike"]
+    content: str | None = None
+    from_source: Literal["user", "admin"]
+
+
 class AgentLogMessageItemResponse(ResponseModel):
-    id: str
+    # Console exposes the same identifier under both names.
+    id: str = Field(validation_alias="message_id")
     message_id: str
     conversation_id: str
     query: str
@@ -167,6 +204,9 @@ class AgentLogMessageItemResponse(ResponseModel):
     error: str | None = None
     from_end_user_id: str | None = None
     from_account_id: str | None = None
+    feedback_enabled: bool = False
+    feedbacks: list[AgentLogFeedbackResponse] = Field(default_factory=list)
+    agent_thoughts: list[AgentThought] = Field(default_factory=list)
     message_tokens: int
     answer_tokens: int
     total_tokens: int
@@ -294,14 +334,24 @@ class AgentConfigSnapshotListResponse(ResponseModel):
 class AgentConfigSnapshotRestoreResponse(ResponseModel):
     result: Literal["success"]
     active_config_snapshot_id: str
+    draft_config_id: str | None = None
+    restored_version_id: str | None = None
 
 
 class AgentComposerAgentResponse(ResponseModel):
     id: str
     name: str
     description: str
+    role: str | None = None
+    icon_type: str | None = None
+    icon: str | None = None
+    icon_background: str | None = None
     scope: AgentScope
+    source: AgentSource | None = None
     status: AgentStatus
+    app_id: str | None = None
+    backing_app_id: str | None = None
+    hidden_app_backed: bool = False
     active_config_snapshot_id: str | None = None
 
 
@@ -332,30 +382,55 @@ class AgentComposerImpactResponse(ResponseModel):
     bindings: list[AgentComposerImpactBindingResponse] = Field(default_factory=list)
 
 
-class WorkflowAgentComposerResponse(ResponseModel):
+class ComposerDraftResponse(ResponseModel):
+    """Return current draft state separately from the original candidate operation receipt."""
+
+    agent_soul: AgentSoulConfig
+    config_revision: str = Field(default_factory=lambda: "0")
+    candidate_operation: ComposerCandidateReceipt | None = None
+    invalid_call_agent_ids: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def mark_invalid_call_agents(self) -> "ComposerDraftResponse":
+        """Derive unresolved membership when serializing existing draft responses."""
+        self.invalid_call_agent_ids = invalid_agent_mention_ids(self.agent_soul)
+        return self
+
+
+class WorkflowAgentComposerResponse(ComposerDraftResponse):
     variant: Literal[ComposerVariant.WORKFLOW]
     agent: AgentComposerAgentResponse | None = None
     active_config_snapshot: AgentConfigSnapshotSummaryResponse | None = None
     binding: AgentComposerBindingResponse | None = None
     soul_lock: AgentComposerSoulLockResponse
-    agent_soul: AgentSoulConfig
     node_job: WorkflowNodeJobConfig
     effective_declared_outputs: list[DeclaredOutputConfig] = Field(default_factory=list)
     save_options: list[ComposerSaveStrategy]
     impact_summary: AgentComposerImpactResponse | None = None
     validation: "ComposerValidationFindingsResponse | None" = None
     app_id: str | None = None
+    backing_app_id: str | None = None
+    hidden_app_backed: bool = False
+    chat_endpoint: str | None = None
+    debug_conversation_id: str | None = None
+    debug_conversation_has_messages: bool = False
+    debug_conversation_message_count: int = 0
     workflow_id: str | None = None
     node_id: str | None = None
 
 
-class AgentAppComposerResponse(ResponseModel):
+class AgentAppComposerResponse(ComposerDraftResponse):
     variant: Literal[ComposerVariant.AGENT_APP]
     agent: AgentComposerAgentResponse
-    active_config_snapshot: AgentConfigSnapshotSummaryResponse
-    agent_soul: AgentSoulConfig
+    active_config_snapshot: AgentConfigSnapshotSummaryResponse | None = None
+    active_config_is_published: bool
+    draft: AgentConfigDraftSummaryResponse | None = None
     save_options: list[ComposerSaveStrategy]
     validation: "ComposerValidationFindingsResponse | None" = None
+    app_id: str | None = None
+    backing_app_id: str | None = None
+    hidden_app_backed: bool = False
+    chat_endpoint: str | None = None
 
 
 class ComposerValidationWarningResponse(ResponseModel):
@@ -376,8 +451,25 @@ class ComposerValidationFindingsResponse(ResponseModel):
     knowledge_retrieval_placeholder: list[ComposerKnowledgePlaceholderResponse] = Field(default_factory=list)
 
 
+class ComposerValidationResult(StrEnum):
+    SUCCESS = "success"
+    INVALID = "invalid"
+
+
+class AgentToolIssueResponse(ResponseModel):
+    code: str
+    severity: str
+    provider_type: str
+    provider_id: str
+    tool_name: str | None
+    parameter: str | None
+    retryable: bool
+    remediation: str
+
+
 class AgentComposerValidateResponse(ResponseModel):
-    result: Literal["success"]
+    result: ComposerValidationResult
+    tool_issues: list[AgentToolIssueResponse] = Field(default_factory=list, exclude_if=lambda issues: not issues)
     errors: list[str] = Field(default_factory=list)
     warnings: list[ComposerValidationWarningResponse] = Field(default_factory=list)
     knowledge_retrieval_placeholder: list[ComposerKnowledgePlaceholderResponse] = Field(default_factory=list)
@@ -396,31 +488,30 @@ class AgentComposerDifyToolCandidateResponse(ResponseModel):
     tools_count: int | None = None
 
 
-class AgentComposerSkillCandidateResponse(AgentSkillRefConfig):
-    kind: Literal["skill"] = "skill"
-
-
-class AgentComposerFileCandidateResponse(AgentFileRefConfig):
-    kind: Literal["file"] = "file"
-
-
-AgentComposerSkillFileCandidateResponse = Annotated[
-    AgentComposerSkillCandidateResponse | AgentComposerFileCandidateResponse,
-    Field(discriminator="kind"),
-]
-
-
 class AgentComposerNodeJobCandidatesResponse(ResponseModel):
     previous_node_outputs: list[WorkflowPreviousNodeOutputRef] = Field(default_factory=list)
     declare_output_types: list[DeclaredOutputType] = Field(default_factory=list)
     human_contacts: list[AgentHumanContactConfig] = Field(default_factory=list)
 
 
+class AgentComposerKnowledgeDatasetCandidateResponse(AgentKnowledgeDatasetConfig):
+    missing: bool = False
+
+
+class AgentComposerKnowledgeSetCandidateResponse(ResponseModel):
+    id: str
+    name: str
+    description: str | None = None
+    control_space_id: str | None = None
+    missing: bool = False
+    datasets: list[AgentComposerKnowledgeDatasetCandidateResponse] = Field(default_factory=list)
+    missing_dataset_ids: list[str] = Field(default_factory=list)
+
+
 class AgentComposerSoulCandidatesResponse(ResponseModel):
-    skills_files: list[AgentComposerSkillFileCandidateResponse] = Field(default_factory=list)
     dify_tools: list[AgentComposerDifyToolCandidateResponse] = Field(default_factory=list)
     cli_tools: list[AgentCliToolConfig] = Field(default_factory=list)
-    knowledge_datasets: list[AgentKnowledgeDatasetConfig] = Field(default_factory=list)
+    knowledge_sets: list[AgentComposerKnowledgeSetCandidateResponse] = Field(default_factory=list)
     human_contacts: list[AgentHumanContactConfig] = Field(default_factory=list)
 
 

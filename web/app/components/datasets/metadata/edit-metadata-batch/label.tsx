@@ -1,28 +1,24 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 
-type Props = Readonly<{
+type Props = {
+  id?: string
   isDeleted?: boolean
   className?: string
   text: string
-}>
+}
 
-const Label: FC<Props> = ({
-  isDeleted,
-  className,
-  text,
-}) => {
+const Label = ({ id, isDeleted, className, text }: Props) => {
   return (
-    <div className={cn(
-      'w-[136px] shrink-0 truncate system-xs-medium text-text-tertiary',
-      isDeleted && 'text-text-quaternary line-through',
-      className,
-    )}
+    <div
+      id={id}
+      className={cn(
+        'w-34 shrink-0 truncate system-xs-medium text-text-tertiary',
+        isDeleted && 'text-text-quaternary line-through',
+        className,
+      )}
     >
       {text}
     </div>
   )
 }
-export default React.memo(Label)
+export default Label

@@ -3,160 +3,168 @@ import type { IntegrationSidebarNavItemData } from '@/app/components/integration
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { useFileScanEnabled } from '@/features/file-scan/provider-types'
 
 export type IntegrationHeader = {
   description: string
   title: string
 }
 
-type IntegrationNavOptions = {
-  canManageTools?: boolean
-  canManageMCP?: boolean
-}
-
 export const getPluginCategoryBySection = (section: IntegrationSection) => {
-  if (section === 'builtin')
-    return PluginCategoryEnum.tool
-  if (section === 'trigger')
-    return PluginCategoryEnum.trigger
-  if (section === 'agent-strategy')
-    return PluginCategoryEnum.agent
-  if (section === 'extension')
-    return PluginCategoryEnum.extension
+  if (section === 'builtin') return PluginCategoryEnum.tool
+  if (section === 'trigger') return PluginCategoryEnum.trigger
+  if (section === 'agent-strategy') return PluginCategoryEnum.agent
+  if (section === 'extension') return PluginCategoryEnum.extension
 }
 
-export function useIntegrationNav(section: IntegrationSection, options: IntegrationNavOptions = {}) {
-  const { t } = useTranslation()
-  const {
-    canManageMCP = true,
-    canManageTools = true,
-  } = options
-  const providerItem = useMemo<IntegrationSidebarNavItemData>(() => ({
+export function useIntegrationNav(section: IntegrationSection) {
+  const { t } = useTranslation(['common', 'plugin', 'workflow', 'navigation', 'fileScan'])
+  const fileScanEnabled = useFileScanEnabled()
+  const providerItem: IntegrationSidebarNavItemData = {
     section: 'provider',
-    label: t('settings.provider', { ns: 'common' }),
+    label: t(($) => $['settings.provider'], { ns: 'navigation' }),
     icon: 'i-ri-brain-2-line',
-  }), [t])
-  const dataSourceItem = useMemo<IntegrationSidebarNavItemData>(() => ({
+    stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderNav,
+  }
+  const dataSourceItem: IntegrationSidebarNavItemData = {
     section: 'data-source',
-    label: t('settings.dataSource', { ns: 'common' }),
+    label: t(($) => $['settings.dataSource'], { ns: 'navigation' }),
     icon: 'i-ri-database-2-line',
     iconClassName: 'size-4',
-  }), [t])
-  const customEndpointItem = useMemo<IntegrationSidebarNavItemData>(() => ({
+    stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationDataSourceNav,
+  }
+  const customEndpointItem: IntegrationSidebarNavItemData = {
     section: 'custom-endpoint',
-    label: t('settings.customEndpoint', { ns: 'common' }),
+    label: t(($) => $['settings.customEndpoint'], { ns: 'navigation' }),
     icon: 'i-custom-vender-integrations-api-extension',
     iconClassName: 'h-[13px] w-3.5',
-  }), [t])
+  }
+  // Malware scanners only exist in workspaces that have the feature turned on.
+  const fileScanItem: IntegrationSidebarNavItemData | null = fileScanEnabled
+    ? {
+        section: 'file-scan',
+        label: t(($) => $['settings.title'], { ns: 'fileScan' }),
+        icon: 'i-ri-shield-check-line',
+        iconClassName: 'size-4',
+      }
+    : null
   const toolItems = useMemo<IntegrationSidebarNavItemData[]>(() => {
     const items: IntegrationSidebarNavItemData[] = [
       {
         section: 'builtin',
-        label: t('toolsPage.toolPlugin', { ns: 'common' }),
+        label: t(($) => $['toolsPage.toolPlugin'], { ns: 'navigation' }),
         icon: 'i-custom-vender-integrations-tools',
-        iconClassName: 'h-[14px] w-[12.5px]',
-        className: 'pl-8',
+        iconClassName: 'h-3.5 w-[12.5px]',
+        stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationToolPluginNav,
       },
     ]
 
-    if (canManageMCP) {
-      items.push({
+    items.push(
+      {
         section: 'mcp',
         label: 'MCP',
         icon: 'i-custom-vender-integrations-mcp',
         iconClassName: 'h-[14.5px] w-[13.5px]',
-        className: 'pl-8',
-      })
-    }
-
-    if (canManageTools) {
-      items.push(
-        {
-          section: 'workflow-tool',
-          label: t('common.workflowAsTool', { ns: 'workflow' }),
-          icon: 'i-custom-vender-integrations-workflow-as-tool',
-          iconClassName: 'size-4',
-          className: 'pl-8',
-        },
-        {
-          section: 'custom-tool',
-          label: t('settings.swaggerAPIAsTool', { ns: 'common' }),
-          icon: 'i-custom-vender-integrations-custom-tool',
-          iconClassName: 'h-[14.5px] w-[12.5px]',
-          className: 'pl-8',
-        },
-      )
-    }
+        stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationMcpNav,
+      },
+      {
+        section: 'workflow-tool',
+        label: t(($) => $['common.workflowAsTool'], { ns: 'navigation' }),
+        icon: 'i-custom-vender-integrations-workflow-as-tool',
+        iconClassName: 'size-4',
+      },
+      {
+        section: 'custom-tool',
+        label: t(($) => $['settings.swaggerAPIAsTool'], { ns: 'navigation' }),
+        icon: 'i-custom-vender-integrations-custom-tool',
+        iconClassName: 'h-[14.5px] w-[12.5px]',
+      },
+    )
 
     return items
-  }, [canManageMCP, canManageTools, t])
-  const secondaryItems = useMemo<IntegrationSidebarNavItemData[]>(() => [
+  }, [t])
+  const secondaryItems: IntegrationSidebarNavItemData[] = [
     {
       section: 'trigger',
-      label: t('categorySingle.trigger', { ns: 'plugin' }),
+      label: t(($) => $['categorySingle.trigger'], { ns: 'plugin' }),
       icon: 'i-custom-vender-integrations-trigger',
       iconClassName: 'h-[13.5px] w-[13.5px]',
+      stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationTriggerNav,
     },
     {
       section: 'agent-strategy',
-      label: t('categorySingle.agent', { ns: 'plugin' }),
+      label: t(($) => $['categorySingle.agent'], { ns: 'plugin' }),
       icon: 'i-custom-vender-integrations-agent-strategy',
       iconClassName: 'h-[14.5px] w-[15.5px]',
     },
     {
       section: 'extension',
-      label: t('categorySingle.extension', { ns: 'plugin' }),
+      label: t(($) => $['categorySingle.extension'], { ns: 'plugin' }),
       icon: 'i-custom-vender-integrations-extension',
       iconClassName: 'h-[13.5px] w-3',
     },
-  ], [t])
-  const activeItem = [providerItem, dataSourceItem, ...toolItems, ...secondaryItems, customEndpointItem].find(item => item.section === section)
+  ]
+  const remainingItems = [
+    dataSourceItem,
+    ...secondaryItems,
+    customEndpointItem,
+    ...(fileScanItem ? [fileScanItem] : []),
+  ]
+  const activeItem = [providerItem, ...toolItems, ...remainingItems].find(
+    (item) => item.section === section,
+  )
   const integrationHeader = useMemo<IntegrationHeader | null>(() => {
     switch (section) {
       case 'builtin':
         return {
-          title: t('toolsPage.toolPlugin', { ns: 'common' }),
-          description: t('toolsPage.description', { ns: 'common' }),
+          title: t(($) => $['toolsPage.toolPlugin'], { ns: 'navigation' }),
+          description: t(($) => $['toolsPage.description'], { ns: 'navigation' }),
         }
       case 'mcp':
         return {
           title: 'MCP',
-          description: t('mcpPage.description', { ns: 'common' }),
+          description: t(($) => $['mcpPage.description'], { ns: 'common' }),
         }
       case 'custom-tool':
         return {
-          title: t('settings.swaggerAPIAsTool', { ns: 'common' }),
-          description: t('swaggerAPIAsToolPage.description', { ns: 'common' }),
+          title: t(($) => $['settings.swaggerAPIAsTool'], { ns: 'navigation' }),
+          description: t(($) => $['swaggerAPIAsToolPage.description'], { ns: 'common' }),
         }
       case 'workflow-tool':
         return {
-          title: t('common.workflowAsTool', { ns: 'workflow' }),
-          description: t('workflowAsToolPage.description', { ns: 'common' }),
+          title: t(($) => $['common.workflowAsTool'], { ns: 'navigation' }),
+          description: t(($) => $['workflowAsToolPage.description'], { ns: 'common' }),
         }
       case 'custom-endpoint':
         return {
-          title: t('settings.customEndpoint', { ns: 'common' }),
-          description: t('apiBasedExtensionPage.description', { ns: 'common' }),
+          title: t(($) => $['settings.customEndpoint'], { ns: 'navigation' }),
+          description: t(($) => $['apiBasedExtensionPage.description'], { ns: 'common' }),
+        }
+      case 'file-scan':
+        return {
+          title: t(($) => $['settings.title'], { ns: 'fileScan' }),
+          description: t(($) => $['settings.description'], { ns: 'fileScan' }),
         }
       case 'data-source':
         return {
-          title: t('settings.dataSource', { ns: 'common' }),
-          description: t('dataSourcePage.description', { ns: 'common' }),
+          title: t(($) => $['settings.dataSource'], { ns: 'navigation' }),
+          description: t(($) => $['dataSourcePage.description'], { ns: 'common' }),
         }
       case 'trigger':
         return {
-          title: t('categorySingle.trigger', { ns: 'plugin' }),
-          description: t('triggerPage.description', { ns: 'common' }),
+          title: t(($) => $['categorySingle.trigger'], { ns: 'plugin' }),
+          description: t(($) => $['triggerPage.description'], { ns: 'common' }),
         }
       case 'extension':
         return {
-          title: t('categorySingle.extension', { ns: 'plugin' }),
-          description: t('extensionPage.description', { ns: 'common' }),
+          title: t(($) => $['categorySingle.extension'], { ns: 'plugin' }),
+          description: t(($) => $['extensionPage.description'], { ns: 'common' }),
         }
       case 'agent-strategy':
         return {
-          title: t('categorySingle.agent', { ns: 'plugin' }),
-          description: t('agentStrategyPage.description', { ns: 'common' }),
+          title: t(($) => $['categorySingle.agent'], { ns: 'plugin' }),
+          description: t(($) => $['agentStrategyPage.description'], { ns: 'common' }),
         }
       default:
         return null
@@ -167,8 +175,10 @@ export function useIntegrationNav(section: IntegrationSection, options: Integrat
     activeItem,
     customEndpointItem,
     dataSourceItem,
+    fileScanItem,
     integrationHeader,
     providerItem,
+    remainingItems,
     secondaryItems,
     toolItems,
   }

@@ -1,85 +1,136 @@
+import { describe, expect, it } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import {
-  Tabs,
-  TabsList,
-  TabsPanel,
-  TabsTab,
-} from '../index'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '../index'
 
-const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
-
-describe('Tabs wrappers', () => {
-  it('renders Base UI tabs with accessible roles', async () => {
-    const screen = await render(
-      <Tabs defaultValue="js">
-        <TabsList>
-          <TabsTab value="js">JavaScript</TabsTab>
-          <TabsTab value="py">Python</TabsTab>
+function renderTabs(dir?: 'rtl', disabled = false) {
+  return render(
+    <div dir={dir}>
+      <Tabs defaultValue="overview">
+        <TabsList aria-label="Sections">
+          <TabsTab value="overview" disabled={disabled}>
+            Overview
+          </TabsTab>
+          <TabsTab value="activity">Recent activity</TabsTab>
+          <TabsIndicator data-testid="indicator" />
         </TabsList>
-        <TabsPanel value="js">JS panel</TabsPanel>
-        <TabsPanel value="py">Python panel</TabsPanel>
-      </Tabs>,
-    )
+        <TabsPanel value="overview">Overview panel</TabsPanel>
+        <TabsPanel value="activity">Activity panel</TabsPanel>
+      </Tabs>
+    </div>,
+  )
+}
 
-    await expect.element(screen.getByRole('tablist')).toBeInTheDocument()
-    await expect.element(screen.getByRole('tab', { name: 'JavaScript' })).toHaveAttribute('aria-selected', 'true')
-    await expect.element(screen.getByRole('tab', { name: 'Python' })).toHaveAttribute('aria-selected', 'false')
-    await expect.element(screen.getByText('JS panel')).toBeInTheDocument()
+function offsetFrom(indicator: Element, tab: Element) {
+  const indicatorRect = indicator.getBoundingClientRect()
+  const tabRect = tab.getBoundingClientRect()
+  return Math.max(
+    Math.abs(indicatorRect.left - tabRect.left),
+    Math.abs(indicatorRect.width - tabRect.width),
+    Math.abs(indicatorRect.bottom - tabRect.bottom),
+  )
+}
+
+describe('TabsIndicator', () => {
+  it.each([undefined, 'rtl'] as const)('underlines the active tab (dir: %s)', async (dir) => {
+    const screen = await renderTabs(dir)
+    const indicator = screen.getByTestId('indicator')
+    const overview = screen.getByRole('tab', { name: 'Overview' })
+    const activity = screen.getByRole('tab', { name: 'Recent activity' })
+
+    await expect.element(indicator).toBeVisible()
+    await expect.poll(() => offsetFrom(indicator.element(), overview.element())).toBeLessThan(1)
+    expect(indicator.element().getBoundingClientRect().height).toBe(2)
+
+    await activity.click()
+    await expect.element(activity).toHaveAttribute('aria-selected', 'true')
+    await expect.poll(() => offsetFrom(indicator.element(), activity.element())).toBeLessThan(1)
   })
 
-  it('keeps tabs styling minimal by default', async () => {
-    const screen = await render(
-      <Tabs defaultValue="first">
-        <TabsList>
-          <TabsTab value="first">First</TabsTab>
-          <TabsTab value="second">Second</TabsTab>
-        </TabsList>
-      </Tabs>,
-    )
+  it('slides to the next tab and stays out of the accessibility tree', async () => {
+    const screen = await renderTabs()
+    const indicator = screen.getByTestId('indicator').element() as HTMLElement
 
-    await expect.element(screen.getByRole('tablist')).toHaveClass(
-      'flex',
-      'gap-4',
-    )
-    await expect.element(screen.getByRole('tab', { name: 'First' })).toHaveClass(
-      'touch-manipulation',
-      'focus-visible:outline-hidden',
-      'border-b-2',
-      'border-transparent',
-      'data-active:border-components-tab-active',
-      'data-active:text-text-primary',
-    )
+    expect(indicator).toHaveAttribute('role', 'presentation')
+    expect(getComputedStyle(indicator).pointerEvents).toBe('none')
+
+    await screen.getByRole('tab', { name: 'Recent activity' }).click()
+
+    await expect
+      .poll(() =>
+        indicator
+          .getAnimations()
+          .map((animation) => (animation as CSSTransition).transitionProperty),
+      )
+      .toEqual(expect.arrayContaining(['translate', 'width']))
   })
 
-  it('calls onValueChange while leaving controlled value to the caller', async () => {
-    const onValueChange = vi.fn()
-    const screen = await render(
-      <Tabs value="js" onValueChange={onValueChange}>
-        <TabsList>
-          <TabsTab value="js">JavaScript</TabsTab>
-          <TabsTab value="py">Python</TabsTab>
-        </TabsList>
-      </Tabs>,
+  it('fades with the active tab when it is disabled', async () => {
+    const screen = await renderTabs(undefined, true)
+    const indicator = screen.getByTestId('indicator')
+
+    await expect.element(indicator).toBeVisible()
+    expect(getComputedStyle(indicator.element()).opacity).toBe(
+      getComputedStyle(screen.getByRole('tab', { name: 'Overview' }).element()).opacity,
     )
 
-    asHTMLElement(screen.getByRole('tab', { name: 'Python' }).element()).click()
-
-    expect(onValueChange).toHaveBeenCalledWith('py', expect.anything())
-    await expect.element(screen.getByRole('tab', { name: 'JavaScript' })).toHaveAttribute('aria-selected', 'true')
+    await screen.getByRole('tab', { name: 'Recent activity' }).click()
+    await expect.poll(() => getComputedStyle(indicator.element()).opacity).toBe('1')
   })
 
-  it('forwards className to composable parts', async () => {
+  it('switches active tab panels on click and moves focus to the active panel on Tab', async () => {
     const screen = await render(
-      <Tabs defaultValue="first">
-        <TabsList className="custom-list">
-          <TabsTab value="first" className="custom-tab">First</TabsTab>
+      <Tabs defaultValue="overview" className="w-96">
+        <TabsList aria-label="Sections">
+          <TabsTab value="overview">Overview</TabsTab>
+          <TabsTab value="activity">Activity</TabsTab>
+          <TabsIndicator />
         </TabsList>
-        <TabsPanel value="first" className="custom-panel">Panel</TabsPanel>
+        <TabsPanel value="overview">Overview panel</TabsPanel>
+        <TabsPanel value="activity">Activity panel</TabsPanel>
       </Tabs>,
     )
 
-    await expect.element(screen.getByRole('tablist')).toHaveClass('custom-list')
-    await expect.element(screen.getByRole('tab', { name: 'First' })).toHaveClass('custom-tab')
-    expect(screen.getByText('Panel').element()).toHaveClass('custom-panel')
+    const overviewTab = screen.getByRole('tab', { name: 'Overview' })
+    const activityTab = screen.getByRole('tab', { name: 'Activity' })
+
+    await expect.element(overviewTab).toHaveAttribute('aria-selected', 'true')
+    await expect.element(screen.getByRole('tabpanel', { name: 'Overview' })).toBeVisible()
+
+    await userEvent.click(activityTab)
+
+    await expect.element(activityTab).toHaveAttribute('aria-selected', 'true')
+    const activityPanel = screen.getByRole('tabpanel', { name: 'Activity' })
+    await expect.element(activityPanel).toBeVisible()
+
+    await userEvent.tab()
+    await expect.element(activityPanel).toHaveFocus()
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across active, inactive, and disabled tabs in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <Tabs defaultValue="overview" className="w-96">
+          <TabsList aria-label="Sections">
+            <TabsTab value="overview">Overview</TabsTab>
+            <TabsTab value="activity">Activity</TabsTab>
+            <TabsTab value="billing" disabled>
+              Billing
+            </TabsTab>
+            <TabsIndicator />
+          </TabsList>
+          <TabsPanel value="overview" className="py-3 system-sm-regular text-text-secondary">
+            Overview panel
+          </TabsPanel>
+          <TabsPanel value="activity" className="py-3 system-sm-regular text-text-secondary">
+            Activity panel
+          </TabsPanel>
+          <TabsPanel value="billing" className="py-3 system-sm-regular text-text-secondary">
+            Billing panel
+          </TabsPanel>
+        </Tabs>
+      ))
+    })
   })
 })

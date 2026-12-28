@@ -1,53 +1,53 @@
-'use client'
-import type { FC } from 'react'
 import type { RetrievalConfig } from '@/types/app'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { RadioGroup } from '@langgenius/dify-ui/radio-group'
+import { useQuery } from '@tanstack/react-query'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FullTextSearch, HybridSearch, VectorSearch } from '@/app/components/base/icons/src/vender/knowledge'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
-import { useProviderContext } from '@/context/provider-context'
-import {
-  DEFAULT_WEIGHTED_SCORE,
-  RerankingModeEnum,
-  WeightedScoreEnum,
-} from '@/models/datasets'
+import { DEFAULT_WEIGHTED_SCORE, RerankingModeEnum, WeightedScoreEnum } from '@/models/datasets'
+import { consoleQuery } from '@/service/console'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { EffectColor } from '../../settings/chunk-structure/types'
 import OptionCard from '../../settings/option-card'
 import RetrievalParamConfig from '../retrieval-param-config'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   value: RetrievalConfig
   showMultiModalTip?: boolean
   onChange: (value: RetrievalConfig) => void
-}>
+}
 
-const RetrievalMethodConfig: FC<Props> = ({
+const RetrievalMethodConfig = ({
   disabled = false,
   value,
   showMultiModalTip = false,
   onChange,
-}) => {
-  const { t } = useTranslation()
-  const { supportRetrievalMethods } = useProviderContext()
-  const {
-    defaultModel: rerankDefaultModel,
-    currentModel: isRerankDefaultModelValid,
-  } = useModelListAndDefaultModelAndCurrentProviderAndModel(ModelTypeEnum.rerank)
+}: Props) => {
+  const { t } = useTranslation(['dataset', 'datasetSettings'])
+  const { data: retrievalSetting } = useQuery(
+    consoleQuery.datasets.retrievalSetting.get.queryOptions(),
+  )
+  const supportedRetrievalMethods = new Set(retrievalSetting?.retrieval_method ?? [])
+  const { defaultModel: rerankDefaultModel, currentModel: isRerankDefaultModelValid } =
+    useModelListAndDefaultModelAndCurrentProviderAndModel(ModelTypeEnum.rerank)
 
-  const onSwitch = useCallback((retrieveMethod: RETRIEVE_METHOD) => {
+  const onSwitch = (retrieveMethod: RETRIEVE_METHOD) => {
     if ([RETRIEVE_METHOD.semantic, RETRIEVE_METHOD.fullText].includes(retrieveMethod)) {
       onChange({
         ...value,
         search_method: retrieveMethod,
-        ...((!value.reranking_model.reranking_model_name || !value.reranking_model.reranking_provider_name)
+        ...(!value.reranking_model.reranking_model_name ||
+        !value.reranking_model.reranking_provider_name
           ? {
               reranking_model: {
-                reranking_provider_name: isRerankDefaultModelValid ? rerankDefaultModel?.provider?.provider ?? '' : '',
-                reranking_model_name: isRerankDefaultModelValid ? rerankDefaultModel?.model ?? '' : '',
+                reranking_provider_name: isRerankDefaultModelValid
+                  ? (rerankDefaultModel?.provider?.provider ?? '')
+                  : '',
+                reranking_model_name: isRerankDefaultModelValid
+                  ? (rerankDefaultModel?.model ?? '')
+                  : '',
               },
               reranking_enable: !!isRerankDefaultModelValid,
             }
@@ -60,14 +60,21 @@ const RetrievalMethodConfig: FC<Props> = ({
       onChange({
         ...value,
         search_method: retrieveMethod,
-        ...((!value.reranking_model.reranking_model_name || !value.reranking_model.reranking_provider_name)
+        ...(!value.reranking_model.reranking_model_name ||
+        !value.reranking_model.reranking_provider_name
           ? {
               reranking_model: {
-                reranking_provider_name: isRerankDefaultModelValid ? rerankDefaultModel?.provider?.provider ?? '' : '',
-                reranking_model_name: isRerankDefaultModelValid ? rerankDefaultModel?.model ?? '' : '',
+                reranking_provider_name: isRerankDefaultModelValid
+                  ? (rerankDefaultModel?.provider?.provider ?? '')
+                  : '',
+                reranking_model_name: isRerankDefaultModelValid
+                  ? (rerankDefaultModel?.model ?? '')
+                  : '',
               },
               reranking_enable: !!isRerankDefaultModelValid,
-              reranking_mode: isRerankDefaultModelValid ? RerankingModeEnum.RerankingModel : RerankingModeEnum.WeightedScore,
+              reranking_mode: isRerankDefaultModelValid
+                ? RerankingModeEnum.RerankingModel
+                : RerankingModeEnum.WeightedScore,
             }
           : {
               reranking_enable: true,
@@ -90,20 +97,25 @@ const RetrievalMethodConfig: FC<Props> = ({
           : {}),
       })
     }
-  }, [value, rerankDefaultModel, isRerankDefaultModelValid, onChange])
+  }
 
   return (
-    <div className="flex flex-col gap-y-2">
-      {supportRetrievalMethods.includes(RETRIEVE_METHOD.semantic) && (
+    <RadioGroup<RETRIEVE_METHOD>
+      aria-label={t(($) => $['form.retrievalSetting.method'], { ns: 'datasetSettings' })}
+      value={value.search_method}
+      onValueChange={onSwitch}
+      disabled={disabled}
+      className="flex flex-col items-stretch gap-x-0 gap-y-2"
+    >
+      {supportedRetrievalMethods.has(RETRIEVE_METHOD.semantic) && (
         <OptionCard
           id={RETRIEVE_METHOD.semantic}
           disabled={disabled}
-          icon={<VectorSearch className="size-4" />}
+          icon={<span aria-hidden className="i-custom-vender-knowledge-vector-search size-4" />}
           iconActiveColor="text-util-colors-purple-purple-600"
-          title={t('retrieval.semantic_search.title', { ns: 'dataset' })}
-          description={t('retrieval.semantic_search.description', { ns: 'dataset' })}
+          title={t(($) => $['retrieval.semantic_search.title'], { ns: 'dataset' })}
+          description={t(($) => $['retrieval.semantic_search.description'], { ns: 'dataset' })}
           isActive={value.search_method === RETRIEVE_METHOD.semantic}
-          onClick={onSwitch}
           effectColor={EffectColor.purple}
           showEffectColor
           showChildren={value.search_method === RETRIEVE_METHOD.semantic}
@@ -118,16 +130,15 @@ const RetrievalMethodConfig: FC<Props> = ({
           />
         </OptionCard>
       )}
-      {supportRetrievalMethods.includes(RETRIEVE_METHOD.fullText) && (
+      {supportedRetrievalMethods.has(RETRIEVE_METHOD.fullText) && (
         <OptionCard
           id={RETRIEVE_METHOD.fullText}
           disabled={disabled}
-          icon={<FullTextSearch className="size-4" />}
+          icon={<span aria-hidden className="i-custom-vender-knowledge-full-text-search size-4" />}
           iconActiveColor="text-util-colors-purple-purple-600"
-          title={t('retrieval.full_text_search.title', { ns: 'dataset' })}
-          description={t('retrieval.full_text_search.description', { ns: 'dataset' })}
+          title={t(($) => $['retrieval.full_text_search.title'], { ns: 'dataset' })}
+          description={t(($) => $['retrieval.full_text_search.description'], { ns: 'dataset' })}
           isActive={value.search_method === RETRIEVE_METHOD.fullText}
-          onClick={onSwitch}
           effectColor={EffectColor.purple}
           showEffectColor
           showChildren={value.search_method === RETRIEVE_METHOD.fullText}
@@ -142,16 +153,15 @@ const RetrievalMethodConfig: FC<Props> = ({
           />
         </OptionCard>
       )}
-      {supportRetrievalMethods.includes(RETRIEVE_METHOD.hybrid) && (
+      {supportedRetrievalMethods.has(RETRIEVE_METHOD.hybrid) && (
         <OptionCard
           id={RETRIEVE_METHOD.hybrid}
           disabled={disabled}
-          icon={<HybridSearch className="size-4" />}
+          icon={<span aria-hidden className="i-custom-vender-knowledge-hybrid-search size-4" />}
           iconActiveColor="text-util-colors-purple-purple-600"
-          title={t('retrieval.hybrid_search.title', { ns: 'dataset' })}
-          description={t('retrieval.hybrid_search.description', { ns: 'dataset' })}
+          title={t(($) => $['retrieval.hybrid_search.title'], { ns: 'dataset' })}
+          description={t(($) => $['retrieval.hybrid_search.description'], { ns: 'dataset' })}
           isActive={value.search_method === RETRIEVE_METHOD.hybrid}
-          onClick={onSwitch}
           effectColor={EffectColor.purple}
           showEffectColor
           isRecommended
@@ -167,7 +177,7 @@ const RetrievalMethodConfig: FC<Props> = ({
           />
         </OptionCard>
       )}
-    </div>
+    </RadioGroup>
   )
 }
-export default React.memo(RetrievalMethodConfig)
+export default memo(RetrievalMethodConfig)

@@ -1,28 +1,22 @@
-import type {
-  Klass,
-  LexicalEditor,
-  LexicalNode,
-} from 'lexical'
+import type { LexicalEditor } from 'lexical'
 import { render, screen } from '@testing-library/react'
-import { createEditor } from 'lexical'
+import userEvent from '@testing-library/user-event'
+import { $createParagraphNode, $getRoot, createEditor } from 'lexical'
 import RosterReferenceBlockComponent from '../component'
-import {
-  $createRosterReferenceBlockNode,
-  $isRosterReferenceBlockNode,
-  RosterReferenceBlockNode,
-} from '../node'
+import { RosterReferenceBlockContext } from '../context'
+import { $createRosterReferenceBlockNode, RosterReferenceBlockNode } from '../node'
 import {
   getRosterReferenceFileIconType,
   parseRosterReferenceToken,
+  ROSTER_REFERENCE_REGEX,
 } from '../utils'
 
 describe('RosterReferenceBlockNode', () => {
   let editor: LexicalEditor
 
   beforeEach(() => {
-    vi.clearAllMocks()
     editor = createEditor({
-      nodes: [RosterReferenceBlockNode as unknown as Klass<LexicalNode>],
+      nodes: [RosterReferenceBlockNode],
     })
   })
 
@@ -45,75 +39,49 @@ describe('RosterReferenceBlockNode', () => {
     expect(getRosterReferenceFileIconType('qna_report.pdf')).toBe('pdf')
   })
 
-  it('should render a non-editable token pill component', () => {
-    const { container } = render(
-      <RosterReferenceBlockComponent text="[§tool-all:tavily/tavily:tavily§]" />,
+  it('recognizes Agent references without capturing legacy outputs', () => {
+    const id = '01a259b9-d05e-72cc-a492-621367bf63cd'
+    const token = `[§agent:${id.toUpperCase()}:output§]`
+    const legacy = '[§agent:Report:output§]'
+    expect(ROSTER_REFERENCE_REGEX.test(token)).toBe(true)
+    expect(parseRosterReferenceToken(token)).toEqual({ kind: 'agent', id, label: 'output' })
+    expect(ROSTER_REFERENCE_REGEX.test(legacy)).toBe(false)
+    expect(parseRosterReferenceToken(legacy)).toBeNull()
+  })
+
+  it('should render warning state for missing references', async () => {
+    const user = userEvent.setup()
+    render(
+      <RosterReferenceBlockContext
+        value={{
+          getWarning: (token) => `${token.label} does not exist`,
+        }}
+      >
+        <RosterReferenceBlockComponent text="[§skill:playwright:Playwright§]" />
+      </RosterReferenceBlockContext>,
     )
 
-    const token = screen.getByTitle('tavily')
-    expect(token).toHaveAttribute('contenteditable', 'false')
-    expect(token).toHaveAttribute('data-roster-reference-kind', 'tool-all')
-    expect(token).toHaveAttribute('data-roster-reference-id', 'tavily/tavily')
-    expect(token).toHaveClass('border-state-accent-hover-alt')
-    expect(token).toHaveClass('bg-state-accent-hover')
-    expect(token).toHaveTextContent('tavily')
-    expect(container.querySelector('.i-custom-public-other-default-tool-icon')).toBeInTheDocument()
+    const token = screen.getByText('Playwright').closest<HTMLElement>('[contenteditable="false"]')!
+    expect(token).toHaveAttribute('data-roster-reference-warning', 'true')
+    expect(token).toHaveTextContent('Playwright')
+
+    await user.hover(token)
+    expect(await screen.findByText('Playwright does not exist')).toBeVisible()
   })
 
-  it('should render knowledge icon with the configured retrieval row style', () => {
-    const { container } = render(
-      <RosterReferenceBlockComponent text="[§knowledge:manual-1:产品手册§]" />,
+  it.each([
+    '[§knowledge:manual-1:产品手册§]',
+    '[§agent:01a259b9-d05e-72cc-a492-621367bf63cd:Review§]',
+  ])('preserves %s when saving and restoring editor state', (text) => {
+    runInEditor(() =>
+      $getRoot().append($createParagraphNode().append($createRosterReferenceBlockNode(text))),
     )
-
-    const iconShell = container.querySelector('.bg-util-colors-green-green-500')
-    expect(iconShell).toBeInTheDocument()
-    expect(iconShell).toHaveClass('text-text-primary-on-surface')
-    expect(iconShell?.querySelector('.i-ri-book-open-line')).toBeInTheDocument()
-  })
-
-  it('should expose DecoratorNode behavior and preserve raw text content', () => {
-    runInEditor(() => {
-      const node = new RosterReferenceBlockNode('[§tool-all:tavily/tavily:tavily§]', 'node-key')
-      const cloned = RosterReferenceBlockNode.clone(node)
-      const dom = node.createDOM()
-
-      expect(RosterReferenceBlockNode.getType()).toBe('roster-reference-block')
-      expect(cloned).toBeInstanceOf(RosterReferenceBlockNode)
-      expect(cloned.getKey()).toBe('node-key')
-      expect(node.isInline()).toBe(true)
-      expect(dom).toHaveClass('inline-flex')
-      expect(dom).toHaveClass('align-middle')
-      expect(node.getTextContent()).toBe('[§tool-all:tavily/tavily:tavily§]')
+    const saved = editor.getEditorState().toJSON()
+    expect(saved.root.children[0]).toMatchObject({
+      children: [{ type: 'roster-reference-block', version: 1, text }],
     })
-  })
-
-  it('should import and export serialized node text', () => {
-    runInEditor(() => {
-      const imported = RosterReferenceBlockNode.importJSON({
-        text: '[§knowledge:manual-1:产品手册§]',
-        type: 'roster-reference-block',
-        version: 1,
-      })
-      const exported = imported.exportJSON()
-
-      expect(exported).toEqual({
-        text: '[§knowledge:manual-1:产品手册§]',
-        type: 'roster-reference-block',
-        version: 1,
-      })
-    })
-  })
-
-  it('should create node with helper and support type guard checks', () => {
-    runInEditor(() => {
-      const node = $createRosterReferenceBlockNode('[§skill:playwright:Playwright§]')
-
-      expect(node).toBeInstanceOf(RosterReferenceBlockNode)
-      expect(node.getTextContent()).toBe('[§skill:playwright:Playwright§]')
-      expect($isRosterReferenceBlockNode(node)).toBe(true)
-      expect($isRosterReferenceBlockNode(null)).toBe(false)
-      expect($isRosterReferenceBlockNode(undefined)).toBe(false)
-      expect($isRosterReferenceBlockNode({} as LexicalNode)).toBe(false)
-    })
+    const restored = createEditor({ nodes: [RosterReferenceBlockNode] })
+    restored.setEditorState(restored.parseEditorState(saved))
+    restored.getEditorState().read(() => expect($getRoot().getTextContent()).toBe(text))
   })
 })

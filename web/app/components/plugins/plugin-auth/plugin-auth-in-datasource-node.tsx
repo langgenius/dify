@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiAddLine } from '@remixicon/react'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type PluginAuthInDataSourceNodeProps = {
@@ -14,26 +12,20 @@ const PluginAuthInDataSourceNode = ({
   isAuthorized,
   onJumpToDataSourcePage,
 }: PluginAuthInDataSourceNodeProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   return (
     <>
-      {
-        !isAuthorized && (
-          <div className="px-4 pb-2">
-            <Button
-              className="w-full"
-              variant="primary"
-              onClick={onJumpToDataSourcePage}
-            >
-              <RiAddLine className="mr-1 size-4" />
-              {t('integrations.connect', { ns: 'common' })}
-            </Button>
-          </div>
-        )
-      }
+      {!isAuthorized && (
+        <div className="px-4 pb-2">
+          <Button className="w-full" variant="primary" onClick={onJumpToDataSourcePage}>
+            <span aria-hidden="true" className="i-ri-add-line size-4" />
+            {t(($) => $['integrations.connect'], { ns: 'common' })}
+          </Button>
+        </div>
+      )}
       {isAuthorized && children}
     </>
   )
 }
 
-export default memo(PluginAuthInDataSourceNode)
+export default PluginAuthInDataSourceNode

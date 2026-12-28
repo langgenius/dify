@@ -1,25 +1,25 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { IntegrationSection } from './routes'
+import type { PluginPageCategory } from '@/app/components/plugins/plugin-page/category-marketplace'
 import { ApiBasedExtensionPage } from '@/app/components/header/account-setting/api-based-extension-page'
 import DataSourcePage from '@/app/components/header/account-setting/data-source-page-new'
 import ModelProviderPage from '@/app/components/header/account-setting/model-provider-page'
+import InstallFromMarketplaceQuery from '@/app/components/plugins/install-plugin/install-from-marketplace-query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { toolsContentFrameClassNames, toolsContentInsetClassNames } from '@/app/components/tools/content-inset'
+import {
+  toolsContentFrameClassNames,
+  toolsContentInsetClassNames,
+} from '@/app/components/tools/content-inset'
+import { MCPList } from '@/app/components/tools/mcp'
+import { FileScanProvidersPage } from '@/features/file-scan/scanner-page'
 import { IntegrationPageHeader } from './page-header'
 import PluginCategoryPage from './plugin-category-page'
 import { IntegrationSectionLayout } from './section-layout'
-import ToolProviderList from './tool-provider-list'
+import { ToolProviderList } from './tool-provider-list'
 
 type IntegrationSectionRendererProps = {
-  canInstallPlugin?: boolean
-  canManagePlugin?: boolean
-  canUpdatePlugin?: boolean
-  canViewInstalledPlugins?: boolean
   description?: ReactNode
   onProviderSearchTextChange: (value: string) => void
-  onSwitchToMarketplace?: () => void
   pluginCategoryToolbarAction?: ReactNode
   providerSearchText: string
   scrollAreaLabel?: string
@@ -28,13 +28,8 @@ type IntegrationSectionRendererProps = {
 }
 
 const IntegrationSectionRenderer = ({
-  canInstallPlugin = true,
-  canManagePlugin = true,
-  canUpdatePlugin = true,
-  canViewInstalledPlugins = true,
   description,
   onProviderSearchTextChange,
-  onSwitchToMarketplace,
   pluginCategoryToolbarAction,
   providerSearchText,
   scrollAreaLabel,
@@ -60,56 +55,60 @@ const IntegrationSectionRenderer = ({
       {body}
     </IntegrationSectionLayout>
   )
-  const renderScrollableLayout = ({ body, toolbar }: { body: ReactNode, toolbar: ReactNode }) => (
+  const renderScrollableLayout = ({ body, toolbar }: { body: ReactNode; toolbar: ReactNode }) => (
     <>
       {renderHeader(toolbar)}
       {renderScrollBody(body)}
     </>
   )
-  const renderDirectLayout = ({ body, toolbar }: { body: ReactNode, toolbar: ReactNode }) => (
+  const renderDirectLayout = ({ body, toolbar }: { body: ReactNode; toolbar: ReactNode }) => (
     <>
       {renderHeader(toolbar)}
       {body}
     </>
   )
-  const renderPluginCategoryPage = (category: PluginCategoryEnum) => (
+  const renderPluginCategoryPage = (category: PluginPageCategory) => (
     <PluginCategoryPage
-      canInstall={canInstallPlugin}
-      canManagePlugin={canManagePlugin}
-      canUpdatePlugin={canUpdatePlugin}
-      canViewInstalledPlugins={canViewInstalledPlugins}
       category={category}
       layout={renderDirectLayout}
-      onSwitchToMarketplace={onSwitchToMarketplace}
       toolbarAction={pluginCategoryToolbarAction}
     />
+  )
+  const renderMarketplaceInstallQuery = (category: PluginCategoryEnum) => (
+    <InstallFromMarketplaceQuery installContextCategory={category} />
   )
 
   switch (section) {
     case 'provider':
       return (
-        <ModelProviderPage
-          hideSystemModelSelectorProviderSettingsFooter
-          layout={renderScrollableLayout}
-          searchText={providerSearchText}
-          stickyToolbar
-          onSearchTextChange={onProviderSearchTextChange}
-        />
+        <>
+          <ModelProviderPage
+            layout={renderScrollableLayout}
+            searchText={providerSearchText}
+            onSearchTextChange={onProviderSearchTextChange}
+          />
+          {renderMarketplaceInstallQuery(PluginCategoryEnum.model)}
+        </>
       )
     case 'builtin':
       return renderPluginCategoryPage(PluginCategoryEnum.tool)
     case 'mcp':
-      return <ToolProviderList category="mcp" contentInset="compact" layout={renderDirectLayout} />
+      return <MCPList layout={renderDirectLayout} />
     case 'custom-tool':
-      return <ToolProviderList category="api" contentInset="compact" layout={renderDirectLayout} />
+      return <ToolProviderList category="api" layout={renderDirectLayout} />
     case 'workflow-tool':
-      return <ToolProviderList category="workflow" contentInset="compact" layout={renderDirectLayout} />
+      return <ToolProviderList category="workflow" layout={renderDirectLayout} />
     case 'data-source':
       return (
-        <DataSourcePage stickyToolbar layout={renderScrollableLayout} />
+        <>
+          <DataSourcePage layout={renderScrollableLayout} />
+          {renderMarketplaceInstallQuery(PluginCategoryEnum.datasource)}
+        </>
       )
     case 'custom-endpoint':
       return <ApiBasedExtensionPage layout={renderScrollableLayout} />
+    case 'file-scan':
+      return <FileScanProvidersPage layout={renderScrollableLayout} />
     case 'trigger':
       return renderPluginCategoryPage(PluginCategoryEnum.trigger)
     case 'agent-strategy':
