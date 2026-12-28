@@ -17,6 +17,20 @@ def _doc(content: str) -> Document:
     return Document(page_content=content)
 
 
+def _processor_without_runners() -> DataPostProcessor:
+    """Build a processor through __init__ with no rerank or reorder runner.
+
+    Postcondition: an unsupported reranking mode and disabled reorder leave both runners as None,
+    so tests can call the private helpers without the constructor picking a runner.
+    """
+    return DataPostProcessor(
+        tenant_id="tenant-1",
+        reranking_mode="unsupported",
+        session_factory=sessionmaker(),
+        dataset_document_filters={},
+    )
+
+
 class RecordingRerankRunner(BaseRerankRunner):
     def __init__(self, result: list[Document]) -> None:
         self.result = result
@@ -91,9 +105,9 @@ class TestDataPostProcessor:
         reranked_documents = [_doc("doc-b")]
         reordered_documents = [_doc("doc-c")]
 
-        processor = DataPostProcessor.__new__(DataPostProcessor)
         rerank_runner = RecordingRerankRunner(reranked_documents)
         reorder_runner = RecordingReorderRunner(reordered_documents)
+        processor = _processor_without_runners()
         processor.rerank_runner = rerank_runner
         processor.reorder_runner = reorder_runner
 
@@ -112,10 +126,10 @@ class TestDataPostProcessor:
     def test_invoke_returns_original_documents_when_no_runner_is_configured(self) -> None:
         documents = [_doc("doc-a"), _doc("doc-b")]
 
-        processor = DataPostProcessor.__new__(DataPostProcessor)
-        processor.rerank_runner = None
-        processor.reorder_runner = None
+        processor = _processor_without_runners()
 
+        assert processor.rerank_runner is None
+        assert processor.reorder_runner is None
         assert processor.invoke(query="query", documents=documents) == documents
 
     def test_get_rerank_runner_for_weighted_score(self) -> None:
@@ -128,7 +142,7 @@ class TestDataPostProcessor:
             "keyword_setting": {"keyword_weight": 0.3},
         }
         expected_runner = object()
-        processor = DataPostProcessor.__new__(DataPostProcessor)
+        processor = _processor_without_runners()
         session_factory = sessionmaker()
 
         with patch(
@@ -154,7 +168,7 @@ class TestDataPostProcessor:
         assert kwargs["weights"].keyword_setting.keyword_weight == 0.3
 
     def test_get_rerank_runner_for_reranking_model_returns_none_without_model_instance(self) -> None:
-        processor = DataPostProcessor.__new__(DataPostProcessor)
+        processor = _processor_without_runners()
         session_factory = sessionmaker()
         reranking_model = {
             "reranking_provider_name": "provider-x",
@@ -179,7 +193,7 @@ class TestDataPostProcessor:
         factory_mock.assert_not_called()
 
     def test_get_rerank_runner_for_reranking_model_creates_runner_with_model_instance(self) -> None:
-        processor = DataPostProcessor.__new__(DataPostProcessor)
+        processor = _processor_without_runners()
         model_instance = object()
         expected_runner = object()
         session_factory = sessionmaker()
@@ -211,7 +225,7 @@ class TestDataPostProcessor:
         )
 
     def test_get_rerank_runner_returns_none_for_unsupported_mode(self) -> None:
-        processor = DataPostProcessor.__new__(DataPostProcessor)
+        processor = _processor_without_runners()
         session_factory = sessionmaker()
 
         assert (
@@ -238,17 +252,17 @@ class TestDataPostProcessor:
         )
 
     def test_get_reorder_runner_by_flag(self) -> None:
-        processor = DataPostProcessor.__new__(DataPostProcessor)
+        processor = _processor_without_runners()
 
         assert isinstance(processor._get_reorder_runner(True), ReorderRunner)
         assert processor._get_reorder_runner(False) is None
 
     def test_get_rerank_model_instance_returns_none_when_config_is_missing(self) -> None:
-        processor = DataPostProcessor.__new__(DataPostProcessor)
+        processor = _processor_without_runners()
         assert processor._get_rerank_model_instance("tenant-1", None) is None
 
     def test_get_rerank_model_instance_returns_none_for_incomplete_config(self) -> None:
-        processor = DataPostProcessor.__new__(DataPostProcessor)
+        processor = _processor_without_runners()
 
         with patch("core.rag.data_post_processor.data_post_processor.ModelManager.for_tenant") as for_tenant_mock:
             result = processor._get_rerank_model_instance(
@@ -260,7 +274,7 @@ class TestDataPostProcessor:
         for_tenant_mock.assert_called_once_with(tenant_id="tenant-1")
 
     def test_get_rerank_model_instance_success(self) -> None:
-        processor = DataPostProcessor.__new__(DataPostProcessor)
+        processor = _processor_without_runners()
         model_instance = object()
 
         with patch("core.rag.data_post_processor.data_post_processor.ModelManager.for_tenant") as for_tenant_mock:
@@ -285,7 +299,7 @@ class TestDataPostProcessor:
         )
 
     def test_get_rerank_model_instance_handles_authorization_error(self) -> None:
-        processor = DataPostProcessor.__new__(DataPostProcessor)
+        processor = _processor_without_runners()
 
         with patch("core.rag.data_post_processor.data_post_processor.ModelManager.for_tenant") as for_tenant_mock:
             manager_instance = for_tenant_mock.return_value

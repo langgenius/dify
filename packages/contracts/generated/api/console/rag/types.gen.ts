@@ -41,11 +41,6 @@ export type RagPipelineImportResponse = {
   status: ImportStatus
 }
 
-export type DatasetNameDuplicateError = ErrorResponse & {
-  code: 'dataset_name_duplicate'
-  status: 409
-}
-
 export type DatasetDetailResponse = {
   app_count: number
   author_name: string | null
@@ -147,6 +142,11 @@ export type RagPipelineTransformResponse = {
   dataset_id: string
   pipeline_id: string
   status: string
+}
+
+export type DatasetConcurrentUpdateError = ErrorResponse & {
+  code: 'dataset_concurrent_update'
+  status: 409
 }
 
 export type WorkflowRunPaginationResponse = {
@@ -357,9 +357,14 @@ export type WorkflowDraftVariableResponse = {
   visible: boolean
 }
 
-export type WorkflowDraftVariablePatchPayload = {
+export type WorkflowDraftVariableUpdatePayload = {
   name?: string | null
   value?: unknown | null
+}
+
+export type ConflictError = ErrorResponse & {
+  code: 'conflict'
+  status: 409
 }
 
 export type SecretVariableResetUnsupportedError = ErrorResponse & {
@@ -372,11 +377,6 @@ export type RagPipelinePublishedWorkflowResponse = WorkflowResponse | null
 export type RagPipelineWorkflowPublishResponse = {
   created_at: number
   result: string
-}
-
-export type DatasetConcurrentUpdateError = ErrorResponse & {
-  code: 'dataset_concurrent_update'
-  status: 409
 }
 
 export type DatasourceContentPreviewPayload = {
@@ -858,6 +858,7 @@ export type ToolParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }
@@ -928,6 +929,7 @@ export type DatasourceParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: DatasourceParameterType
 }
@@ -960,7 +962,13 @@ export type ToolParameterForm = 'form' | 'llm' | 'schema'
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
+}
+
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
 }
 
 export type PluginParameterTemplate = {
@@ -1008,6 +1016,7 @@ export type DeleteRagPipelineCustomizedTemplatesByTemplateIdData = {
 }
 
 export type DeleteRagPipelineCustomizedTemplatesByTemplateIdErrors = {
+  404: ErrorResponse
   default: ErrorResponse
 }
 
@@ -1031,6 +1040,7 @@ export type PatchRagPipelineCustomizedTemplatesByTemplateIdData = {
 }
 
 export type PatchRagPipelineCustomizedTemplatesByTemplateIdErrors = {
+  404: ErrorResponse
   default: ErrorResponse
 }
 
@@ -1076,7 +1086,7 @@ export type PostRagPipelineDatasetData = {
 }
 
 export type PostRagPipelineDatasetErrors = {
-  409: DatasetNameDuplicateError | ErrorResponse
+  400: RagPipelineImportResponse | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1287,6 +1297,7 @@ export type PostRagPipelinesTransformDatasetsByDatasetIdData = {
 
 export type PostRagPipelinesTransformDatasetsByDatasetIdErrors = {
   404: ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1311,6 +1322,7 @@ export type PostRagPipelinesByPipelineIdCustomizedPublishData = {
 
 export type PostRagPipelinesByPipelineIdCustomizedPublishErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2008,7 +2020,7 @@ export type GetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdRespon
   GetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResponses[keyof GetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResponses]
 
 export type PatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdData = {
-  body: WorkflowDraftVariablePatchPayload
+  body: WorkflowDraftVariableUpdatePayload
   path: {
     pipeline_id: string
     variable_id: string
@@ -2019,6 +2031,7 @@ export type PatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdData
 
 export type PatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: ConflictError | ErrorResponse
   default: ErrorResponse
 }
 

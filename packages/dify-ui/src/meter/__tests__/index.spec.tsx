@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
-import { expectA11yThemes } from '../../internal/a11y-test'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from '../index'
 
 describe('Meter compound primitives', () => {

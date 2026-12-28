@@ -14,7 +14,7 @@ export function SwitchSkeletonDemo() {
       <div className="grid gap-0.5 pt-3">
         <div className="flex items-center justify-between gap-4">
           <span className="py-1 system-sm-medium text-text-secondary">Speech to text</span>
-          <SwitchSkeleton aria-hidden="true" className="animate-pulse motion-reduce:animate-none" />
+          <SwitchSkeleton />
         </div>
         <p className="py-0.5 body-xs-regular text-text-tertiary">Loading saved setting…</p>
       </div>

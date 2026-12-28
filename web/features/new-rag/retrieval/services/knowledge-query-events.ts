@@ -78,7 +78,9 @@ export async function streamCapabilityEvents({
   // oxlint-disable-next-line no-restricted-globals -- KnowledgeFS capability streams use a scoped bearer token and SSE body, which the console client cannot carry.
   const response = await fetch(url, {
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    credentials: 'omit',
+    // The console gateway needs its own session. Only the capability authorizes the stream.
+    credentials:
+      new URL(url, window.location.href).origin === window.location.origin ? 'same-origin' : 'omit',
     headers,
     method,
     signal,

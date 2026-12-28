@@ -97,7 +97,7 @@ class LoginApi(Resource):
 
     @error_responses(AccountBannedError, AuthenticationFailedError)
     @web_ns.expect(web_ns.models[LoginPayload.__name__])
-    @web_anonymous_admission(editions=_ENTERPRISE_ONLY)
+    @web_anonymous_admission(editions=_ENTERPRISE_ONLY, require_email_password_login=True)
     @web_ns.doc("web_app_login")
     @web_ns.doc(description="Authenticate user for web application access")
     @web_ns.doc(
@@ -193,7 +193,7 @@ class LogoutApi(Resource):
 @web_ns.route("/email-code-login")
 class EmailCodeLoginSendEmailApi(Resource):
     @error_responses(AuthenticationFailedError)
-    @web_anonymous_admission(editions=_ENTERPRISE_ONLY)
+    @web_anonymous_admission(editions=_ENTERPRISE_ONLY, require_email_code_login=True)
     @web_ns.doc("send_email_code_login")
     @web_ns.doc(description="Send email verification code for login")
     @web_ns.expect(web_ns.models[EmailCodeLoginSendPayload.__name__])
@@ -222,7 +222,7 @@ class EmailCodeLoginSendEmailApi(Resource):
 @web_ns.route("/email-code-login/validity")
 class EmailCodeLoginApi(Resource):
     @error_responses(AccountBannedError, AuthenticationFailedError, EmailCodeError, InvalidEmailError)
-    @web_anonymous_admission(editions=_ENTERPRISE_ONLY)
+    @web_anonymous_admission(editions=_ENTERPRISE_ONLY, require_email_code_login=True)
     @web_ns.doc("verify_email_code_login")
     @web_ns.doc(description="Verify email code and complete login")
     @web_ns.expect(web_ns.models[EmailCodeLoginVerifyPayload.__name__])

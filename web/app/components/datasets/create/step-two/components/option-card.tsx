@@ -1,9 +1,9 @@
-import type { ComponentProps, FC, ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useId } from 'react'
 
-const TriangleArrow: FC<ComponentProps<'svg'>> = (props) => (
+const TriangleArrow = (props: ComponentProps<'svg'>) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
     width="24"
@@ -31,7 +31,7 @@ type OptionCardHeaderProps = {
   descriptionId?: string
 }
 
-const OptionCardHeader: FC<OptionCardHeaderProps> = (props) => {
+const OptionCardHeader = (props: OptionCardHeaderProps) => {
   const {
     icon,
     title,

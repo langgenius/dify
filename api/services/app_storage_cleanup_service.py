@@ -59,11 +59,20 @@ def cleanup_app_storage(tenant_id: str, app_id: str) -> None:
             session.scalar(select(exists().where(model.tenant_id == tenant_id, model.app_id == app_id)))
             for model in (Workflow, WorkflowRun, EndUser)
         )
-    _cleanup_pauses(tenant_id, app_id)
-    _cleanup_node_offloads(tenant_id, app_id)
+    cleanup_workflow_execution_storage(tenant_id, app_id)
     _cleanup_tool_files(tenant_id, app_id)
     if owns_traces:
         _cleanup_traces(app_id)
+
+
+def cleanup_workflow_execution_storage(tenant_id: str, app_id: str) -> None:
+    """Remove pause state and node offloads for a deleted workflow owner.
+
+    The owner must be closed to new runs. Call before deleting its run and node
+    rows so the storage keys can still be rediscovered if a deletion fails.
+    """
+    _cleanup_pauses(tenant_id, app_id)
+    _cleanup_node_offloads(tenant_id, app_id)
 
 
 def _cleanup_pauses(tenant_id: str, app_id: str) -> None:

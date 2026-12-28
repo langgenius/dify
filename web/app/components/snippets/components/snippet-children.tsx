@@ -1,5 +1,3 @@
-'use client'
-
 import SnippetHeader from './snippet-header'
 
 type SnippetChildrenProps = {

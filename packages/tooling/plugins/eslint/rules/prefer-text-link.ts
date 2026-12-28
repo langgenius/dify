@@ -1,7 +1,6 @@
 import type { TSESTree } from '@typescript-eslint/utils'
 import type { Rule } from 'eslint'
 
-const NEXT_LINK_SOURCE = /(?:^|\/)next\/link$/u
 const CONDITIONAL_TYPES = new Set([
   'ConditionalExpression',
   'LogicalExpression',
@@ -76,9 +75,14 @@ const rule: Rule.RuleModule = {
     return {
       ImportDeclaration(estreeNode: Rule.Node) {
         const node = estreeNode as unknown as TSESTree.ImportDeclaration
-        if (!NEXT_LINK_SOURCE.test(node.source.value)) return
+        if (node.source.value !== 'react-router') return
         for (const specifier of node.specifiers) {
-          if (specifier.type === 'ImportDefaultSpecifier') routerLinks.add(specifier.local.name)
+          if (
+            specifier.type === 'ImportSpecifier' &&
+            specifier.imported.type === 'Identifier' &&
+            ['Link', 'NavLink'].includes(specifier.imported.name)
+          )
+            routerLinks.add(specifier.local.name)
         }
       },
       JSXOpeningElement(estreeNode: Rule.Node) {

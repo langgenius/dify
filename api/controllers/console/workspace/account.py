@@ -12,6 +12,7 @@ from werkzeug.exceptions import NotFound
 
 from constants.languages import supported_language
 from controllers.common.account import AccountProfilePatchPayload
+from controllers.common.authorization_server import relayed_access_errors
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import (
     AvatarUrlResponse,
@@ -66,13 +67,14 @@ from controllers.console.wraps import (
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.member_fields import AccountProfileResponse, AccountResponse
-from libs.exception import BaseHTTPException
+from libs.exception import BaseHTTPException, RelayedHTTPError
 from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import EmailStr, dump_response, extract_remote_ip, timezone, to_timestamp
 from machinery.context import AccountRequestContext, RequestContext
 from services import account_errors
 from services.account_education_service import EDUCATION_EDITIONS
+from services.authorization_server.contracts import MAX_SIGN_INS_PER_SERVER
 from services.entities.account_entities import AccountSnapshot
 from services.errors.billing import BillingUpstreamError
 from services.upload_file_delivery_service import UploadFileDeliveryNotFoundError
@@ -171,6 +173,26 @@ register_schema_models(
 )
 
 
+class AccountMcpServerResponse(ResponseModel):
+    mcp_enabled: bool = Field(description="Whether the openapi MCP server is on in this deployment")
+    mcp_url: str = Field(description="Where an agent connects to the openapi MCP server")
+
+
+class AccountMcpConnectionResponse(ResponseModel):
+    id: str
+    name: str = Field(description="The agent's name when it signed in")
+    workspace_id: str | None = Field(description="Absent: every workspace of the account")
+    scopes: list[str]
+    created_at: datetime
+    expires_at: datetime | None = Field(description="Ends unless the agent refreshes before then")
+    last_used_at: datetime | None = None
+
+
+class AccountMcpConnectionsResponse(ResponseModel):
+    data: list[AccountMcpConnectionResponse]
+    limit: int = Field(description="How many agents the account may have signed in at once")
+
+
 class AccountIntegrateResponse(ResponseModel):
     provider: str
     created_at: int | None = None
@@ -235,6 +257,8 @@ class EducationAutocompleteResponse(ResponseModel):
 register_response_schema_models(
     console_ns,
     AccountResponse,
+    AccountMcpServerResponse,
+    AccountMcpConnectionsResponse,
     AccountProfileResponse,
     AccountIntegrateResponse,
     AccountIntegrateListResponse,
@@ -306,6 +330,70 @@ class AccountProfileApi(Resource):
         except account_errors.AvatarFileNotFoundError as error:
             raise InvalidArgumentError("Avatar file is invalid.") from error
         return dump_response(AccountResponse, account)
+
+
+@console_ns.route("/account/mcp-server")
+class AccountMcpServerApi(Resource):
+    @console_ns.doc("get_account_mcp_server")
+    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountMcpServerResponse.__name__])
+    @console_account_admission(require_active_workspace=False)
+    def get(self, _request_context: RequestContext):
+        """Where an agent connects to the openapi MCP server, and whether it is on in this deployment."""
+        services = application_services().authorization_server
+        return dump_response(
+            AccountMcpServerResponse,
+            {
+                "mcp_enabled": services.openapi.policy.enabled(),
+                "mcp_url": services.urls.for_request(request.host_url).resource_url(services.openapi.spec.path),
+            },
+        )
+
+
+@console_ns.route("/account/mcp-server/connections")
+class AccountMcpConnectionsApi(Resource):
+    @console_ns.doc("get_account_mcp_server_connections")
+    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountMcpConnectionsResponse.__name__])
+    @console_account_admission(require_active_workspace=False)
+    def get(self, request_context: RequestContext):
+        """The agents signed in to the openapi MCP server as this account, newest first."""
+        services = application_services().authorization_server
+        found = services.connections.list_connections(
+            account_id=request_context.account_id, resource_path=services.openapi.spec.path
+        )
+        return dump_response(
+            AccountMcpConnectionsResponse,
+            {
+                "data": [
+                    {
+                        "id": connection.grant_id,
+                        "name": connection.name,
+                        "workspace_id": connection.tenant_id,
+                        "scopes": list(connection.scopes),
+                        "created_at": connection.created_at,
+                        "expires_at": connection.expires_at,
+                        "last_used_at": connection.last_used_at,
+                    }
+                    for connection in found
+                ],
+                "limit": MAX_SIGN_INS_PER_SERVER,
+            },
+        )
+
+
+@console_ns.route("/account/mcp-server/connections/<string:grant_id>")
+class AccountMcpConnectionApi(Resource):
+    @console_ns.doc("delete_account_mcp_server_connection")
+    @error_responses(RelayedHTTPError)
+    @console_ns.response(HTTPStatus.NO_CONTENT, "Disconnected")
+    @console_account_admission(require_active_workspace=False)
+    def delete(self, request_context: RequestContext, grant_id: str):
+        """Disconnect one of this account's agents; its tokens stop working at once."""
+        with relayed_access_errors():
+            services = application_services().authorization_server
+            services.connections.revoke_connection(
+                account_id=request_context.account_id, grant_id=grant_id, resource_path=services.openapi.spec.path
+            )
+        return "", HTTPStatus.NO_CONTENT
 
 
 @console_ns.route("/account/avatar")
@@ -668,13 +756,15 @@ def reset_change_email(
         raise AccountNotFound() from None
 
 
-def check_change_email_available(args: CheckEmailUniquePayload) -> SimpleResultResponse:
+def check_change_email_available(
+    context: AccountRequestContext | RequestContext, args: CheckEmailUniquePayload
+) -> SimpleResultResponse:
     """Check an admitted caller's validated address using existing Console policy and errors.
 
     Availability checks leave Account and token state unchanged, including on failure.
     """
     try:
-        application_services().accounts.change_email.ensure_available(args.email)
+        application_services().accounts.change_email.ensure_available(args.email, account_id=context.account_id)
     except account_errors.AccountEmailDomainSuspendedError:
         raise EmailDomainSuspendedError() from None
     except account_errors.AccountEmailFrozenError:
@@ -730,4 +820,4 @@ class CheckEmailUnique(Resource):
     @console_account_admission()
     @model_validate(CheckEmailUniquePayload)
     def post(self, args: CheckEmailUniquePayload, request_context: RequestContext):
-        return check_change_email_available(args).model_dump(mode="json")
+        return check_change_email_available(request_context, args).model_dump(mode="json")

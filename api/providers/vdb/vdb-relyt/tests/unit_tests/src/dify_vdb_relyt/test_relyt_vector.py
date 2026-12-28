@@ -151,37 +151,31 @@ def test_add_texts_and_metadata_queries(sql_vector: relyt_module.RelytVector) ->
     assert sql_vector.get_ids_by_metadata_field("document_id", "missing") is None
 
 
-# 1. delete_by_uuids: success and connect error
-def test_delete_by_uuids_success_and_connect_error() -> None:
-    vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
-    vector._collection_name = "collection_1"
-    vector.client = MagicMock()
-    vector.embedding_dimension = 3
+def test_delete_by_uuids_success_and_connect_error(sql_vector: relyt_module.RelytVector) -> None:
+    """Reject missing IDs, delete only the requested row and report a failed connection."""
     with pytest.raises(ValueError, match="No ids provided"):
-        vector.delete_by_uuids(None)
-    conn = MagicMock()
-    conn.__enter__.return_value = conn
-    conn.__exit__.return_value = None
-    begin_ctx = MagicMock()
-    begin_ctx.__enter__.return_value = None
-    begin_ctx.__exit__.return_value = None
-    conn.begin.return_value = begin_ctx
-    vector.client.connect.return_value = conn
-    assert vector.delete_by_uuids(["id-1"]) is True
-    vector.client.connect.side_effect = RuntimeError("boom")
-    assert vector.delete_by_uuids(["id-1"]) is False
+        sql_vector.delete_by_uuids(None)
+
+    assert sql_vector.delete_by_uuids(["uuid-1"]) is True
+    with sql_vector.client.connect() as connection:
+        remaining = connection.exec_driver_sql("SELECT id FROM collection_1 ORDER BY id").scalars().all()
+    assert remaining == ["uuid-2", "uuid-3"]
+
+    def fail_checkout(*_args: object) -> None:
+        """Fail the next connection checkout before the delete can run."""
+        raise RuntimeError("connection unavailable")
+
+    event.listen(sql_vector.client, "checkout", fail_checkout)
+    assert sql_vector.delete_by_uuids(["uuid-2"]) is False
 
 
-# 2. delete_by_metadata_field calls delete_by_uuids
-def test_delete_by_metadata_field_calls_delete_by_uuids() -> None:
-    vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
-    vector._collection_name = "collection_1"
-    vector.client = MagicMock()
-    vector.embedding_dimension = 3
-    vector.get_ids_by_metadata_field = MagicMock(return_value=["id-1"])
-    vector.delete_by_uuids = MagicMock(return_value=True)
-    vector.delete_by_metadata_field("document_id", "doc-1")
-    vector.delete_by_uuids.assert_called_once_with(["id-1"])
+def test_delete_by_metadata_field(sql_vector: relyt_module.RelytVector) -> None:
+    """Deleting by document ID leaves the other documents in the collection."""
+    sql_vector.delete_by_metadata_field("doc_id", "doc-2")
+
+    with sql_vector.client.connect() as connection:
+        remaining = connection.exec_driver_sql("SELECT id FROM collection_1 ORDER BY id").scalars().all()
+    assert remaining == ["uuid-1", "uuid-3"]
 
 
 def test_delete_by_ids_translates_to_uuids(sql_vector: relyt_module.RelytVector) -> None:
@@ -259,21 +253,30 @@ def test_similarity_search_with_score_by_vector(
     assert "''group_id''" not in executed_sql
 
 
-# 7. search_by_vector filters by score and ids
-def test_search_by_vector_filters_by_score_and_ids() -> None:
-    vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
-    vector._collection_name = "collection_1"
-    vector.client = MagicMock()
-    vector.embedding_dimension = 3
-    vector.similarity_search_with_score_by_vector = MagicMock(
-        return_value=[
-            (Document(page_content="a", metadata={"doc_id": "1"}), 0.1),
-            (Document(page_content="b", metadata={}), 0.9),
-        ]
+def test_search_by_vector_filters_by_score_and_ids(sql_vector: relyt_module.RelytVector) -> None:
+    """Exclude a closer match from another document and a distant match from the requested document."""
+    sql_vector.add_texts(
+        [
+            Document(page_content="near", metadata={"document_id": "d-1"}),
+            Document(page_content="far", metadata={"document_id": "d-1"}),
+            Document(page_content="other", metadata={"document_id": "d-2"}),
+        ],
+        [[0.2], [1.0], [0.1]],
     )
-    docs = vector.search_by_vector([0.1], top_k=2, score_threshold=0.5, document_ids_filter=["d-1"])
-    assert len(docs) == 1
-    assert vector.search_by_full_text("query") == []
+
+    def execute_vector_search(
+        cursor: sqlite3.Cursor, statement: str, parameters: tuple[object, ...], context: object
+    ) -> bool:
+        """Skip Relyt's SET statements, use 1D distance and decode JSON metadata as the driver would."""
+        query = statement[statement.index("SELECT") :]
+        cursor.row_factory = lambda _, row: (row[0], json.loads(row[1]), row[2])
+        cursor.execute(query.replace("embedding <-> ?", "abs((embedding ->> 0) - (? ->> 0))"), parameters)
+        return True
+
+    event.listen(sql_vector.client, "do_execute", execute_vector_search)
+    docs = sql_vector.search_by_vector([0.1], top_k=2, score_threshold=0.5, document_ids_filter=["d-1"])
+    assert [doc.page_content for doc in docs] == ["near"]
+    assert sql_vector.search_by_full_text("query") == []
 
 
 def test_delete_drops_table(sql_vector: relyt_module.RelytVector) -> None:

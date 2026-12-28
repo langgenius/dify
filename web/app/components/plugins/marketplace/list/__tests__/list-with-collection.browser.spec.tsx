@@ -8,6 +8,7 @@ import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import ListWithCollection from '../list-with-collection'
+import { PluginListDialogs } from '../plugin-list-dialogs'
 
 const createPlugin = (name: string) =>
   createMarketplacePluginFixture({ plugin_id: name, name, label: { en_US: name } })
@@ -56,7 +57,9 @@ async function renderCollections(
           aria-label="Marketplace collections"
           style={{ height: 400, overflowY: 'auto' }}
         >
-          {content ?? <ListWithCollection {...props} />}
+          <PluginListDialogs canInstall={!!props.showInstallButton}>
+            {content ?? <ListWithCollection {...props} />}
+          </PluginListDialogs>
         </section>
       </UrlState>
     </ConsoleProvider>,

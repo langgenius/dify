@@ -12,7 +12,7 @@ from core.agent.workflow_references import (
     workflow_previous_node_output_refs_from_selectors,
 )
 from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
-from domain.workflow.agent_node import is_dify_agent_node_data
+from domain.workflow.agent_node import iter_agent_v2_nodes
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from models.agent import (
     Agent,
@@ -41,6 +41,39 @@ from .entities import DifyAgentNodeData
 
 class WorkflowAgentNodeValidationError(ValueError):
     """Raised when a Workflow Agent v2 node cannot be executed or published."""
+
+
+class UnavailableRosterAgentError(WorkflowAgentNodeValidationError):
+    """The selected native roster Agent no longer has a callable release."""
+
+
+def retains_draft_roster_binding(
+    workflow: Workflow,
+    node_id: str,
+    reference: object,
+    binding: WorkflowAgentNodeBinding,
+) -> bool:
+    """Match an exact existing native draft binding, never a client-supplied availability flag.
+
+    A roster selection may omit the server-owned snapshot. An echoed snapshot must
+    agree with the binding. External nodes share the roster enum but have no native snapshot.
+    """
+    return (
+        workflow.version == binding.workflow_version == Workflow.VERSION_DRAFT
+        and binding.tenant_id == workflow.tenant_id
+        and binding.app_id == workflow.app_id
+        and binding.workflow_id == workflow.id
+        and binding.node_id == node_id
+        and binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        and bool(binding.agent_id and binding.current_snapshot_id)
+        and binding.binding_epoch is None
+        and not binding.external_job_config
+        and binding.original_reference is None
+        and isinstance(reference, Mapping)
+        and reference.get("binding_type") == WorkflowAgentBindingType.ROSTER_AGENT.value
+        and reference.get("agent_id") == binding.agent_id
+        and reference.get("current_snapshot_id") in (None, binding.current_snapshot_id)
+    )
 
 
 class WorkflowAgentNodeValidator:
@@ -117,6 +150,7 @@ class WorkflowAgentNodeValidator:
                 tenant_id=workflow.tenant_id,
                 app_id=workflow.app_id,
                 workflow_id=workflow.id,
+                workflow_version=workflow.version,
                 node_id=node_id,
             )
             if binding is None:
@@ -133,12 +167,25 @@ class WorkflowAgentNodeValidator:
                 raise WorkflowAgentNodeValidationError(
                     "Output routes do not support the node-level default-value error strategy."
                 )
-            cls.validate_binding(
-                session=session,
-                binding=binding,
-                topology=topology,
-                require_agent_model=require_agent_model,
-            )
+            try:
+                cls.validate_binding(
+                    session=session,
+                    binding=binding,
+                    topology=topology,
+                    require_agent_model=require_agent_model,
+                )
+            except UnavailableRosterAgentError:
+                if require_binding or not retains_draft_roster_binding(
+                    workflow, node_id, node_data.get("agent_binding"), binding
+                ):
+                    raise
+                # The source is unavailable, but task edits still need the usual job checks.
+                cls.validate_node_job(
+                    session=session,
+                    binding=binding,
+                    node_job=WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict),
+                    topology=topology,
+                )
 
         if require_binding:
             for node_id, node_data in cls.iter_tool_nodes(graph):
@@ -166,6 +213,7 @@ class WorkflowAgentNodeValidator:
                     tenant_id=workflow.tenant_id,
                     app_id=workflow.app_id,
                     workflow_id=workflow.id,
+                    workflow_version=workflow.version,
                     node_id=node_id,
                 )
                 if binding is None:
@@ -230,16 +278,19 @@ class WorkflowAgentNodeValidator:
         if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT:
             agent_stmt = agent_stmt.where(
                 Agent.scope == AgentScope.ROSTER,
+                Agent.status == AgentStatus.ACTIVE,
+                Agent.agent_kind == AgentKind.DIFY_AGENT,
                 workflow_callable_active_snapshot_filter(),
             )
         agent = session.scalar(agent_stmt.limit(1))
         if agent is None or agent.status == AgentStatus.ARCHIVED:
-            availability = (
-                "an unavailable or unpublished roster agent"
-                if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
-                else "an unavailable agent"
+            if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT:
+                raise UnavailableRosterAgentError(
+                    f"Workflow Agent node {binding.node_id} references an unavailable or unpublished roster agent."
+                )
+            raise WorkflowAgentNodeValidationError(
+                f"Workflow Agent node {binding.node_id} references an unavailable agent."
             )
-            raise WorkflowAgentNodeValidationError(f"Workflow Agent node {binding.node_id} references {availability}.")
 
         snapshot_id = (
             agent.active_config_snapshot_id
@@ -350,18 +401,7 @@ class WorkflowAgentNodeValidator:
 
     @staticmethod
     def iter_agent_v2_nodes(graph_dict: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
-        nodes = graph_dict.get("nodes")
-        if not isinstance(nodes, list):
-            return
-        for node in nodes:
-            if not isinstance(node, Mapping):
-                continue
-            node_id = node.get("id")
-            node_data = node.get("data")
-            if not isinstance(node_id, str) or not isinstance(node_data, Mapping):
-                continue
-            if is_dify_agent_node_data(node_data):
-                yield node_id, node_data
+        return iter_agent_v2_nodes(graph_dict)
 
     @staticmethod
     def iter_tool_nodes(graph_dict: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
@@ -712,6 +752,7 @@ class WorkflowAgentNodeValidator:
         tenant_id: str,
         app_id: str,
         workflow_id: str,
+        workflow_version: str,
         node_id: str,
     ) -> WorkflowAgentNodeBinding | None:
         return session.scalar(
@@ -720,6 +761,7 @@ class WorkflowAgentNodeValidator:
                 WorkflowAgentNodeBinding.tenant_id == tenant_id,
                 WorkflowAgentNodeBinding.app_id == app_id,
                 WorkflowAgentNodeBinding.workflow_id == workflow_id,
+                WorkflowAgentNodeBinding.workflow_version == workflow_version,
                 WorkflowAgentNodeBinding.node_id == node_id,
             )
             .limit(1)
