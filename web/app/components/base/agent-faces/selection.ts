@@ -1,12 +1,11 @@
 import type { AgentFaceEntry, AgentFaceIcon, AgentFaceId } from './faces'
-import type { FaceBackgroundToken, FacePaletteAccent, FaceSurfaceId } from './palette'
-import { formatAgentFaceIcon, getAgentFaceByIcon, getAgentFaces, parseAgentFaceId } from './faces'
+import type { FacePaletteAccent, FacePaletteId, FaceSurfaceHex, FaceSurfaceId } from './palette'
+import { formatAgentFaceIcon, getAgentFaces, parseAgentFaceIcon } from './faces'
 import {
   DEFAULT_FACE_SURFACE,
   FACE_PALETTES,
   FACE_SURFACES,
-  formatFaceBackground,
-  parseFaceBackground,
+  formatFaceSurfaceBackground,
   resolveFaceStyle,
 } from './palette'
 
@@ -22,7 +21,7 @@ export function getCuratedAgentFaces(): AgentFaceEntry[] {
 
 export type FaceIconDraft = {
   readonly icon: AgentFaceIcon
-  readonly background: FaceBackgroundToken
+  readonly background: FaceSurfaceHex
 }
 
 /**
@@ -38,12 +37,16 @@ export function createInitialFaceDraft({
   background?: string | null
   usedFaceIds?: readonly AgentFaceId[]
 }): FaceIconDraft {
-  const existingFace = getAgentFaceByIcon(icon)
-  if (existingFace) {
-    const { palette, surface } = resolveFaceStyle(existingFace.defaultPalette, background)
+  const parsed = parseAgentFaceIcon(icon)
+  if (parsed) {
+    const { palette, surface } = resolveFaceStyle(
+      parsed.face.defaultPalette,
+      parsed.palette,
+      background,
+    )
     return {
-      icon: formatAgentFaceIcon(existingFace.id),
-      background: formatFaceBackground(palette.accent, surface.id),
+      icon: formatAgentFaceIcon(parsed.face.id, palette.id),
+      background: formatFaceSurfaceBackground(surface.id),
     }
   }
   const picked = pickAntiCollisionAgentFace({ usedFaceIds })
@@ -73,10 +76,11 @@ export function pickAntiCollisionAgentFace({
   current?: AgentFaceEntry
 } = {}): {
   face: AgentFaceEntry
-  icon: ReturnType<typeof formatAgentFaceIcon>
+  icon: AgentFaceIcon
+  paletteId: FacePaletteId
   accent: FacePaletteAccent
   surfaceId: FaceSurfaceId
-  background: FaceBackgroundToken
+  background: FaceSurfaceHex
 } {
   const others = getAgentFaces().filter((face) => face !== current)
   const unused = others.filter((face) => !usedFaceIds.includes(face.id))
@@ -89,10 +93,11 @@ export function pickAntiCollisionAgentFace({
     pickRandom(surfacePool.length ? surfacePool : FACE_SURFACES) ?? DEFAULT_FACE_SURFACE
   return {
     face,
-    icon: formatAgentFaceIcon(face.id),
+    icon: formatAgentFaceIcon(face.id, palette.id),
+    paletteId: palette.id,
     accent: palette.accent,
     surfaceId: surface.id,
-    background: formatFaceBackground(palette.accent, surface.id),
+    background: formatFaceSurfaceBackground(surface.id),
   }
 }
 
@@ -102,12 +107,16 @@ export function extractUsedAgentFaceIds(
   const usedFaceIds: AgentFaceId[] = []
   const avoidAccents: FacePaletteAccent[] = []
   for (const item of icons) {
-    const faceId = parseAgentFaceId(item.icon)
-    if (faceId) {
-      usedFaceIds.push(faceId)
+    const parsed = parseAgentFaceIcon(item.icon)
+    if (parsed) {
+      usedFaceIds.push(parsed.face.id)
       if (avoidAccents.length < 3) {
-        const matchedPalette = parseFaceBackground(item.icon_background).palette
-        if (matchedPalette) avoidAccents.push(matchedPalette.accent)
+        const { palette } = resolveFaceStyle(
+          parsed.face.defaultPalette,
+          parsed.palette,
+          item.icon_background,
+        )
+        avoidAccents.push(palette.accent)
       }
     }
   }

@@ -27,15 +27,18 @@ export function useAppFavicon(options: UseAppFaviconOptions) {
       if (resolved?.type === 'image') {
         href = resolved.src
       } else if (resolved?.type === 'face') {
-        href = `data:image/svg+xml,${encodeURIComponent(renderAgentFaceSvg(resolved.face, icon_background))}`
+        href = `data:image/svg+xml,${encodeURIComponent(
+          renderAgentFaceSvg(resolved.face, {
+            palette: resolved.palette,
+            background: icon_background,
+          }),
+        )}`
         type = 'image/svg+xml'
       } else if (icon_type !== 'emoji' || icon) {
         const emoji = resolved?.emoji ?? '🤖'
-        const emojiBackground =
-          (resolved?.type === 'emoji' ? resolved.background : undefined) || appDefaultIconBackground
         href =
           'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22>' +
-          `<rect width=%22100%25%22 height=%22100%25%22 fill=%22${encodeURIComponent(emojiBackground)}%22 rx=%2230%22 ry=%2230%22 />` +
+          `<rect width=%22100%25%22 height=%22100%25%22 fill=%22${encodeURIComponent(icon_background || appDefaultIconBackground)}%22 rx=%2230%22 ry=%2230%22 />` +
           `<text x=%2212.5%22 y=%221em%22 font-size=%2275%22>${emoji.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</text>` +
           '</svg>'
         type = 'image/svg+xml'

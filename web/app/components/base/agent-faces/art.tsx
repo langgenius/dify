@@ -1,11 +1,13 @@
 import type { AgentFaceEntry } from './faces'
 import type { AgentFaceDetail } from './layers'
+import type { FacePalettePair } from './palette'
 import { resolveAgentFaceRender } from './layers'
 import { faceSurfaceVars } from './palette'
 
 type AgentFaceArtProps = {
   face: AgentFaceEntry
-  /** Stored `icon_background` token (bare accent hex or `accent/surfaceLight`). */
+  palette?: FacePalettePair
+  /** Stored `icon_background` hex (gray paper surface, or legacy accent hex). */
   background?: string | null
   detail?: AgentFaceDetail
   shape?: 'circle' | 'square'
@@ -14,12 +16,13 @@ type AgentFaceArtProps = {
 /** Draws a face over its whole parent, which supplies the size and corner radius. */
 export function AgentFaceArt({
   face,
+  palette,
   background,
   detail = 'full',
   shape = 'circle',
 }: AgentFaceArtProps) {
   const { geometry } = face
-  const { surface, layers } = resolveAgentFaceRender(face, background, detail)
+  const { surface, layers } = resolveAgentFaceRender(face, detail, { palette, background })
   const viewBox =
     detail === 'tiny'
       ? geometry.tinyViewBox
