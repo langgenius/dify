@@ -1,14 +1,14 @@
 import type { NetworkAccessGroupCurrentIpCheckResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AccessControlDraft, AccessControlPolicy } from '../draft'
 import { ACCESS_POINT_ORDER } from '@dify/web-sdk/models'
-import { renderConsole as render } from '@dify/web-sdk/testing'
 import {
   appOverviewEnMessages as appOverviewTranslations,
   commonEnMessages as commonTranslations,
   deploymentsEnMessages as deploymentTranslations,
   navigationEnMessages as navigationTranslations,
+  renderConsole as render,
   toolsEnMessages as toolsTranslations,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-sdk/testing'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

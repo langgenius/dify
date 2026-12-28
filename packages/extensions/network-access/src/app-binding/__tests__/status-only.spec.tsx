@@ -4,9 +4,9 @@ import { toast } from '@dify/web-sdk/notifications'
 import {
   createConsoleQueryClient,
   createErrorToastCaches,
+  deploymentsEnMessages as deploymentTranslations,
   renderWithConsoleQuery,
 } from '@dify/web-sdk/testing'
-import { deploymentsEnMessages as deploymentTranslations } from '@dify/web-sdk/testing-browser'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'

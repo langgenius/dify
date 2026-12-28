@@ -12,23 +12,21 @@ import { trackEvent } from '@dify/web-sdk/analytics'
 import { consoleQuery } from '@dify/web-sdk/console'
 import { toast } from '@dify/web-sdk/notifications'
 import {
+  appOverviewEnMessages as appOverviewTranslations,
+  commonEnMessages as commonTranslations,
   createConsoleQueryClient,
   createErrorToastCaches,
   createNetworkAccessGroupFixture,
   createNuqsTestWrapper,
+  deploymentsEnMessages as deploymentTranslations,
+  navigationEnMessages as navigationTranslations,
   renderWithConsoleQuery,
   seedAppNetworkAccessGroup,
   seedNetworkAccessGroups,
   TEST_NETWORK_ACCESS_GROUP_ID,
   TEST_WORKSPACE_ID,
-} from '@dify/web-sdk/testing'
-import {
-  appOverviewEnMessages as appOverviewTranslations,
-  commonEnMessages as commonTranslations,
-  deploymentsEnMessages as deploymentTranslations,
-  navigationEnMessages as navigationTranslations,
   toolsEnMessages as toolsTranslations,
-} from '@dify/web-sdk/testing-browser'
+} from '@dify/web-sdk/testing'
 import { act, configure, getConfig, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'

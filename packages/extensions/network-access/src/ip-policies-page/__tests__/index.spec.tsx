@@ -1,17 +1,15 @@
 import { trackEvent } from '@dify/web-sdk/analytics'
 import {
+  commonEnMessages as commonTranslations,
   createConsoleQueryClient,
   createNetworkAccessGroupFixture,
+  deploymentsEnMessages as deploymentTranslations,
   renderWithConsoleQuery,
   seedCurrentWorkspaceQuery,
   seedNetworkAccessGroups,
   TEST_NETWORK_ACCESS_GROUP_ID,
   TEST_WORKSPACE_ID,
 } from '@dify/web-sdk/testing'
-import {
-  commonEnMessages as commonTranslations,
-  deploymentsEnMessages as deploymentTranslations,
-} from '@dify/web-sdk/testing-browser'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
