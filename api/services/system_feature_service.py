@@ -39,6 +39,11 @@ class SystemFeatureService:
         """Enterprise licenses cap the number of workspaces that can be created."""
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
 
+    @staticmethod
+    def initializes_deployment_credential_key_on_upgrade() -> bool:
+        """Enable post-upgrade credential key initialization for Enterprise deployments."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+
     @classmethod
     def get_public_system_features(cls) -> feature_entities.SystemFeatureModel:
         """Build the shared public snapshot, including the Agent tracing deployment gate."""

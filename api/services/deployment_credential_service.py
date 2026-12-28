@@ -34,11 +34,16 @@ class DeploymentCredentialService:
         Failure leaves the identity and any externally created material available
         for explicit retry; no runtime operation calls this method.
         """
-        identity = self._read()
+        return self._provision(self._read(), skip_initialized=False)
+
+    def _provision(self, identity: DeploymentCredentialKey, *, skip_initialized: bool) -> str:
+        """Under the identity's lease, return its reference or fail if it changed."""
         with self._lock(identity.instance_id) as lease:
             current = self._read()
             if current.instance_id != identity.instance_id:
                 raise CredentialKeyUnavailableError("Deployment identity changed")
+            if skip_initialized and current.reference is not None:
+                return current.reference
             lease.ensure_owned()
             reference = self._backend.provision(current.instance_id, current.reference)
             lease.ensure_owned()
@@ -56,3 +61,22 @@ class DeploymentCredentialService:
     def _read(self) -> DeploymentCredentialKey:
         with self._sessions() as session:
             return DeploymentCredentialRepository(session).get()
+
+
+def provision_deployment_credential_key_after_upgrade(
+    sessions: sessionmaker[Session],
+    build_service: Callable[[], DeploymentCredentialService],
+) -> bool:
+    """After a successful Enterprise schema upgrade, initialize a missing key.
+
+    The service builder must use the same database as the supplied sessions.
+    Return False when no installation needs provisioning. Commit any legacy identity
+    before building the provider or performing key I/O. A failure propagates and a
+    retry uses the committed identity and any key material already created for it.
+    """
+    with sessions.begin() as session:
+        identity = DeploymentCredentialRepository(session).prepare_upgrade_provisioning()
+    if identity is None:
+        return False
+    build_service()._provision(identity, skip_initialized=True)
+    return True
