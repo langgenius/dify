@@ -14,7 +14,6 @@ import {
 } from '../internal/form-control'
 import {
   floatingGroupLabelClassName,
-  floatingItemIndicatorClassName,
   floatingPopupAnimationClassName,
   floatingSeparatorClassName,
   positionerClassName,
@@ -101,7 +100,7 @@ function AutocompleteCollection<Value = unknown>(props: AutocompleteCollectionPr
   return <BaseAutocomplete.Collection {...props} />
 }
 
-// The popup is limited to the available height and lays its parts out in a column, so a status or input
+// The popup is limited to the available height and lays its parts out in a column, so a status
 // sharing it with the list leaves the list to shrink. The popup scrolls only when nothing can.
 // Same layout as `ComboboxPopup`; keep the two local definitions aligned.
 const autocompletePopupClassName = [
@@ -110,7 +109,7 @@ const autocompletePopupClassName = [
 
 // Same layout as `ComboboxList`; keep the two local definitions aligned.
 const autocompleteListClassName = [
-  'max-h-[min(20rem,var(--available-height))] overflow-y-auto overflow-x-hidden overscroll-contain p-1 outline-hidden scroll-py-1',
+  'max-h-[min(20rem,var(--available-height,20rem))] overflow-y-auto overflow-x-hidden overscroll-contain p-1 outline-hidden scroll-py-1',
   'data-empty:max-h-none data-empty:p-0',
 ]
 
@@ -233,11 +232,7 @@ function AutocompleteTrigger({ className, children, ...props }: AutocompleteTrig
         (props['aria-labelledby'] ? undefined : 'Open autocomplete suggestions')
       }
       className={(state) =>
-        cn(
-          'group/autocomplete-trigger',
-          autocompleteControlVariants({ size }),
-          resolveClassName(className, state),
-        )
+        cn(autocompleteControlVariants({ size }), resolveClassName(className, state))
       }
       {...props}
     >
@@ -266,30 +261,6 @@ function AutocompleteClear({ className, children, ...props }: AutocompleteClearP
     >
       {children ?? <span className="i-dify-ui-ri-close-line size-4" aria-hidden="true" />}
     </BaseAutocomplete.Clear>
-  )
-}
-
-type AutocompleteIconProps = BaseAutocomplete.Icon.Props
-
-/**
- * An icon that indicates the trigger button opens an autocomplete popup.
- * Renders a `<span>` element with a default chevron-down glyph; pass `children` to replace it.
- */
-function AutocompleteIcon({ className, children, ...props }: AutocompleteIconProps) {
-  return (
-    <BaseAutocomplete.Icon
-      data-dify-autocomplete-icon=""
-      className={(state) =>
-        cn(
-          'flex shrink-0 items-center text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none group-data-disabled/autocomplete-trigger:forced-colors:text-[GrayText]',
-          'group-data-popup-open/autocomplete-trigger:text-text-secondary group-[:hover:not([data-disabled],[data-readonly])]/autocomplete-trigger:text-text-secondary',
-          resolveClassName(className, state),
-        )
-      }
-      {...props}
-    >
-      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
-    </BaseAutocomplete.Icon>
   )
 }
 
@@ -446,29 +417,6 @@ function AutocompleteStatus({ className, ...props }: AutocompleteStatusProps) {
   )
 }
 
-/**
- * A trailing icon at the end of an item, an arrow by default.
- * Renders a `<span>` element.
- */
-function AutocompleteItemIndicator({
-  className,
-  children,
-  ...props
-}: AutocompleteItemIndicatorProps) {
-  return (
-    <span className={cn(floatingItemIndicatorClassName, className)} {...props}>
-      {children ?? (
-        <span
-          className="i-dify-ui-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
-          aria-hidden="true"
-        />
-      )}
-    </span>
-  )
-}
-
-type AutocompleteItemIndicatorProps = React.ComponentProps<'span'>
-
 export {
   Autocomplete,
   AutocompleteClear,
@@ -476,11 +424,9 @@ export {
   AutocompleteEmpty,
   AutocompleteGroup,
   AutocompleteGroupLabel,
-  AutocompleteIcon,
   AutocompleteInput,
   AutocompleteInputGroup,
   AutocompleteItem,
-  AutocompleteItemIndicator,
   AutocompleteItemText,
   AutocompleteList,
   AutocompletePopup,
@@ -508,10 +454,8 @@ export type {
   AutocompleteGroupProps,
   AutocompleteHighlightEventDetails,
   AutocompleteHighlightEventReason,
-  AutocompleteIconProps,
   AutocompleteInputGroupProps,
   AutocompleteInputProps,
-  AutocompleteItemIndicatorProps,
   AutocompleteItemProps,
   AutocompleteItemTextProps,
   AutocompleteListProps,

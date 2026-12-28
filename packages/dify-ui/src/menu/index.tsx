@@ -236,6 +236,7 @@ function MenuPopup({ className, ...props }: MenuPopupProps) {
       className={(state) =>
         cn(
           menuPopupBaseClassName,
+          !state.nested && 'min-w-[min(var(--anchor-width),var(--available-width))]',
           'not-[[role=menu]]:flex not-[[role=menu]]:flex-col not-[[role=menu]]:overflow-hidden not-[[role=menu]]:py-0',
           floatingPopupAnimationClassName,
           resolveClassName(className, state),

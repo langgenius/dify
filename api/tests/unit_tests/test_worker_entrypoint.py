@@ -42,6 +42,22 @@ def test_default_worker_queue_sets_consume_human_input_tasks(
     assert {"human_input_delivery", "human_input_contact_sync"} <= set(selected.stdout.splitlines()[-1].split(","))
 
 
+@pytest.mark.parametrize("edition", [None, "COMMUNITY", "ENTERPRISE", "CLOUD"])
+@pytest.mark.parametrize("launcher", ["docker", "development"])
+def test_default_knowledge_fs_queue_is_limited_to_enterprise_and_cloud(
+    edition: str | None,
+    launcher: str,
+    development_worker_configuration: Callable[[dict[str, str]], subprocess.CompletedProcess[str]],
+) -> None:
+    """Resolve both launchers without a queue override and verify their edition-specific subscriptions."""
+    configure = worker_configuration if launcher == "docker" else development_worker_configuration
+    selected = configure({"DEPLOYMENT_EDITION": edition} if edition else {})
+    assert selected.returncode == 0, selected.stderr
+    queues = selected.stdout.splitlines()[-1].split(",")
+    expected = ["knowledge_fs_lifecycle"] if edition in {"ENTERPRISE", "CLOUD"} else []
+    assert [name for name in queues if name.startswith("knowledge_fs_")] == expected
+
+
 @pytest.mark.parametrize("edition", ["COMMUNITY", "ENTERPRISE", "CLOUD"])
 @pytest.mark.parametrize("queue", [None, "ops_trace", "tracing-upgrade"])
 def test_default_worker_consumes_configured_trace_queue_without_legacy_queue(edition: str, queue: str | None) -> None:

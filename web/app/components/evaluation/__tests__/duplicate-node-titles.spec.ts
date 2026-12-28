@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getDuplicateNodeTitles } from '../duplicate-node-titles'
 
 it('finds shared visible titles only across distinct published nodes', () => {

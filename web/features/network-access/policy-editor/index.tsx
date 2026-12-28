@@ -1,5 +1,3 @@
-'use client'
-
 import type { NetworkAccessGroupResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
@@ -54,11 +52,7 @@ export function IpPolicyDialogContent({
   finalFocus,
 }: Pick<DialogContentProps, 'children' | 'finalFocus'>) {
   return (
-    <DialogContent
-      backdropProps={{ forceRender: true }}
-      className="max-h-[80dvh] w-120"
-      finalFocus={finalFocus}
-    >
+    <DialogContent className="max-h-[80dvh] w-120" finalFocus={finalFocus}>
       {children}
     </DialogContent>
   )

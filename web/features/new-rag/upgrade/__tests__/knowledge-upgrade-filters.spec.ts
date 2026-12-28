@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { KnowledgeUpgrade } from '../knowledge-upgrade-context-value'
 import { describe, expect, it } from 'vite-plus/test'
 import { matchesKnowledgeUpgradeFilters } from '../knowledge-upgrade-filters'

@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { platform, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vite-plus/test'
@@ -35,18 +35,24 @@ it('writes every file under <root>/difyctl', async () => {
   expect(await readFile(join(root, SKILL_NAME, 'references/setup.md'), 'utf8')).toBe('setup')
 })
 
-it('keeps the previous install when writing a staged file fails', async () => {
-  await mkdir(join(root, SKILL_NAME), { recursive: true })
-  await writeFile(join(root, SKILL_NAME, SKILL_FILE), 'previous')
-  const source = {
-    paths: ['blocked', 'blocked/child.md'],
-    read: async () => ({ bytes: new TextEncoder().encode('new'), mode: 0o644 }),
-  }
+// spec: cli-session-and-builtins/reject-a-symlinked-skill-entry-file
+it.skipIf(platform() === 'win32')(
+  'preserves the installed skill when SKILL.md is a symlink',
+  async () => {
+    const install = async () => installSkill(root, await openDir(from))
+    await install()
+    const installed = join(root, SKILL_NAME)
+    const original = await readFile(join(installed, SKILL_FILE))
+    await writeFile(join(tmp, 'guide.md'), original)
+    await rm(join(from, SKILL_FILE))
+    await symlink('../guide.md', join(from, SKILL_FILE))
+    await put('references/setup.md', 'updated')
 
-  await expect(installSkill(root, source)).rejects.toThrow()
-
-  expect(await readFile(join(root, SKILL_NAME, SKILL_FILE), 'utf8')).toBe('previous')
-})
+    await expect(install()).rejects.toMatchObject({ code: 'usage_invalid_flag' })
+    expect(await readFile(join(installed, SKILL_FILE))).toEqual(original)
+    expect(await readFile(join(installed, 'references/setup.md'), 'utf8')).toBe('setup')
+  },
+)
 
 it.skipIf(platform() === 'win32')(
   'keeps the permission bits of files from a local folder',

@@ -1,5 +1,3 @@
-'use client'
-
 import { createLocalStorageState } from 'foxact/create-local-storage-state'
 
 export const MULTIMODAL_RETRIEVAL_GUIDANCE_DISMISSED_STORAGE_KEY =

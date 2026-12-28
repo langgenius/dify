@@ -1,5 +1,3 @@
-'use client'
-
 import type { DocumentBulkAction } from '../state/bulk'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'

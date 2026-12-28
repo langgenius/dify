@@ -1,4 +1,3 @@
-'use client'
 import type { BillingQuota } from '@/app/components/billing/quota'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'

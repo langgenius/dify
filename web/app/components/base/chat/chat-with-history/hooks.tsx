@@ -50,6 +50,7 @@ import {
 } from '@/service/share-queries'
 import { getWebAppConversationScopeId, resolveWebAppAddress } from '@/service/webapp-address'
 import { TransferMethod } from '@/types/app'
+import { readHistoryAgentCalls } from '../chat/agent-call-history'
 import { enrichSubmittedHumanInputFormData } from '../chat/answer/human-input-content/submitted-utils'
 import {
   buildChatItemTree,
@@ -62,6 +63,8 @@ import {
 } from '../utils'
 
 type ConversationListQueryKey = ReturnType<typeof shareConversationsQueryOptions>['queryKey']
+
+const EMPTY_CHAT_CONFIG = {} as ChatConfig
 
 type PendingMembershipAction = {
   id: number
@@ -431,6 +434,7 @@ function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boo
     newChatList.push({
       id: item.id,
       content: item.answer,
+      agent_calls: isNewAgent ? readHistoryAgentCalls(item) : undefined,
       agent_thoughts: addFileInfos(
         item.agent_thoughts ? sortAgentSorts(item.agent_thoughts) : item.agent_thoughts,
         item.message_files,
@@ -555,32 +559,40 @@ export const useChatWithHistory = (
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
   }, [currentConversationId, newConversationId])
-  const pinnedConversationListQueryOptions = shareConversationsQueryOptions(
-    {
-      appSourceType,
-      appId,
-      pinned: true,
-      limit: 100,
-    },
-    {
-      enabled: !!appId,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    },
+  const pinnedConversationListQueryOptions = useMemo(
+    () =>
+      shareConversationsQueryOptions(
+        {
+          appSourceType,
+          appId,
+          pinned: true,
+          limit: 100,
+        },
+        {
+          enabled: !!appId,
+          refetchOnWindowFocus: false,
+          refetchOnReconnect: false,
+        },
+      ),
+    [appSourceType, appId],
   )
   const { data: appPinnedConversationData } = useQuery(pinnedConversationListQueryOptions)
-  const conversationListQueryOptions = shareConversationsQueryOptions(
-    {
-      appSourceType,
-      appId,
-      pinned: false,
-      limit: 100,
-    },
-    {
-      enabled: !!appId,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    },
+  const conversationListQueryOptions = useMemo(
+    () =>
+      shareConversationsQueryOptions(
+        {
+          appSourceType,
+          appId,
+          pinned: false,
+          limit: 100,
+        },
+        {
+          enabled: !!appId,
+          refetchOnWindowFocus: false,
+          refetchOnReconnect: false,
+        },
+      ),
+    [appSourceType, appId],
   )
   const { data: appConversationData, isLoading: appConversationDataLoading } = useQuery(
     conversationListQueryOptions,
@@ -758,11 +770,29 @@ export const useChatWithHistory = (
       conversationItem = pinnedConversationList.find((item) => item.id === currentConversationId)
     return conversationItem
   }, [conversationList, currentConversationId, pinnedConversationList])
+  // A conversation without messages starts from the new-conversation inputs as they were when it
+  // was selected or its messages changed; later edits to those inputs must not overwrite it.
+  const [newInputsSnapshot, setNewInputsSnapshot] = useState({
+    appChatListData,
+    currentConversationId,
+    inputs: newConversationInputs,
+  })
+  let startingInputs = newInputsSnapshot.inputs
+  if (
+    newInputsSnapshot.appChatListData !== appChatListData ||
+    newInputsSnapshot.currentConversationId !== currentConversationId
+  ) {
+    startingInputs = newConversationInputs
+    setNewInputsSnapshot({
+      appChatListData,
+      currentConversationId,
+      inputs: newConversationInputs,
+    })
+  }
   const currentConversationLatestInputs = useMemo(() => {
-    if (!currentConversationId || !appChatListData?.tree.length)
-      return newConversationInputsRef.current || {}
+    if (!currentConversationId || !appChatListData?.tree.length) return startingInputs
     return appChatListData.inputs ?? {}
-  }, [appChatListData, currentConversationId])
+  }, [appChatListData, currentConversationId, startingInputs])
   const [currentConversationInputs, setCurrentConversationInputs] = useState<Record<string, any>>(
     currentConversationLatestInputs || {},
   )
@@ -1376,7 +1406,7 @@ export const useChatWithHistory = (
     currentConversationItem,
     handleConversationIdInfoChange,
     appData,
-    appParams: appParams || ({} as ChatConfig),
+    appParams: appParams || EMPTY_CHAT_CONFIG,
     appMeta,
     appPinnedConversationData,
     appConversationData,

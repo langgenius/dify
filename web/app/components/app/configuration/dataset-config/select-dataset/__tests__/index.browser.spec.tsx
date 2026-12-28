@@ -1,11 +1,11 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { useState } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { render } from '@/test/render-with-router'
 import SelectDataSet from '../index'
 
 const dataset = (id: string, overrides: Partial<DatasetDetailWithPartialMembersResponse> = {}) =>

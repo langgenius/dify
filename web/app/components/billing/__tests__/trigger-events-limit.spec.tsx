@@ -3,15 +3,11 @@ import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { TriggerEventsLimitPrompt } from '@/app/components/billing/trigger-events-limit-modal/prompt'
 import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-data'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-  }),
-  useSearchParams: vi.fn(() => new URLSearchParams()),
-}))
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const renderProvider = (features: Parameters<typeof seedFeatures>[1] = {}) => {
   const { wrapper: QueryWrapper, queryClient } = createConsoleQueryWrapper({

@@ -44,7 +44,7 @@ const VariableLabel = ({
       {notShowFullPath && (
         <>
           <span className="i-ri-more-line size-3 shrink-0 text-text-secondary" />
-          <div className="shrink-0 system-xs-regular text-divider-deep">/</div>
+          <span className="shrink-0 system-xs-regular text-divider-deep">/</span>
         </>
       )}
       <VariableIcon variables={variables} className={varColorClassName} />
@@ -54,9 +54,9 @@ const VariableLabel = ({
         notShowFullPath={notShowFullPath}
       />
       {!!variableType && (
-        <div className="shrink-0 system-xs-regular text-text-tertiary">
+        <span className="shrink-0 system-xs-regular text-text-tertiary">
           {capitalize(variableType)}
-        </div>
+        </span>
       )}
       {!!message && (
         <span
@@ -68,7 +68,7 @@ const VariableLabel = ({
     </>
   )
   const badge = onClick ? (
-    <div
+    <span
       role="button"
       tabIndex={0}
       className={badgeClassName}
@@ -91,15 +91,15 @@ const VariableLabel = ({
       {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
     >
       {badgeChildren}
-    </div>
+    </span>
   ) : (
-    <div
+    <span
       className={badgeClassName}
       ref={ref}
       {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
     >
       {badgeChildren}
-    </div>
+    </span>
   )
 
   if (!message) return badge

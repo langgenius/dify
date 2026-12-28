@@ -1,14 +1,13 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { usePrefetchQuery, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getBillingErrorMessage } from '../billing-error'
+import { canManageBillingPortalAtom } from '../permissions'
 import { PlanComp, PlanLoading } from '../plan'
 
 function BillingLinkError({ error }: { error: unknown }) {
@@ -19,14 +18,14 @@ function BillingLinkError({ error }: { error: unknown }) {
 
 const Billing = () => {
   const { t } = useTranslation(['billing'])
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
+  const canManageBillingPortal = useAtomValue(canManageBillingPortalAtom)
   usePrefetchQuery(
     consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }),
   )
   const billingQuery = useQuery(
     consoleQuery.billing.invoices.get.queryOptions({
-      enabled: deploymentEdition === 'CLOUD' && isCurrentWorkspaceManager,
+      enabled: deploymentEdition === 'CLOUD' && canManageBillingPortal,
       meta: { errorToast: false },
     }),
   )
@@ -39,7 +38,7 @@ const Billing = () => {
           <PlanComp loc="billing-page" />
         </Suspense>
       </div>
-      {deploymentEdition === 'CLOUD' && isCurrentWorkspaceManager && (
+      {deploymentEdition === 'CLOUD' && canManageBillingPortal && (
         <a
           className={cn(
             'mt-3 flex w-full items-center justify-between rounded-xl bg-background-section-burn px-4 py-3 outline-hidden',

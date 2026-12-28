@@ -1,5 +1,3 @@
-'use client'
-
 import type { KeyboardEvent } from 'react'
 import type { EmailRecipient } from './email-recipients'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -33,7 +31,7 @@ export function EmailRecipientsField({
   const { t } = useTranslation(['common', 'workspaceMembers'])
   const internalInputRef = useRef<HTMLInputElement>(null)
   const chipButtonRef = useRef<Array<HTMLButtonElement | null>>([])
-  const selectDraftOnRenderRef = useRef(false)
+  const draftToSelectRef = useRef<string | null>(null)
   const [draftTouched, setDraftTouched] = useState(false)
   const hasInvalidRecipient = recipients.some(({ isValid }) => !isValid)
   const draftRecipients = mergeEmailRecipients([], draft)
@@ -68,19 +66,16 @@ export function EmailRecipientsField({
     onChange?.()
   }
 
-  const focusInput = (select = false) => {
+  const focusInput = () => {
     internalInputRef.current?.focus()
-    if (select) {
-      selectDraftOnRenderRef.current = true
-      internalInputRef.current?.select()
-    }
   }
 
   useEffect(() => {
-    if (!selectDraftOnRenderRef.current) return
+    const draftToSelect = draftToSelectRef.current
+    draftToSelectRef.current = null
+    if (draftToSelect !== draft) return
 
     internalInputRef.current?.select()
-    selectDraftOnRenderRef.current = false
   }, [draft])
 
   const removeRecipient = (index: number, focus: 'input' | 'neighbor') => {
@@ -106,7 +101,9 @@ export function EmailRecipientsField({
     updateRecipients(recipients.filter((_, recipientIndex) => recipientIndex !== index))
     updateDraft(recipient.value)
     setDraftTouched(false)
-    focusInput(true)
+    draftToSelectRef.current = recipient.value
+    focusInput()
+    internalInputRef.current?.select()
   }
 
   const commitDraft = () => {
@@ -173,7 +170,7 @@ export function EmailRecipientsField({
       </div>
       <InputGroup
         // oxlint-disable-next-line shadcn/no-restyle -- Recipient chips keep the shared field indicator while showing their own navigation highlight.
-        className="max-h-24 flex-wrap content-start gap-1 overflow-y-auto px-2 py-0.75 focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid"
+        className="max-h-24 flex-wrap content-start gap-1 overflow-y-auto px-1 py-0.75 focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid"
       >
         {recipients.length > 0 && (
           <ul
@@ -187,9 +184,11 @@ export function EmailRecipientsField({
                 <li
                   key={value}
                   className={cn(
-                    'flex h-6 max-w-full items-center gap-1 rounded-md bg-components-badge-bg-gray-soft px-2 system-xs-medium text-text-secondary outline-hidden',
-                    'focus-within:outline-1 focus-within:outline-offset-0 focus-within:outline-state-accent-solid focus-within:outline-solid',
-                    !isValid && 'bg-components-badge-bg-red-soft text-text-destructive',
+                    'flex h-6 max-w-full items-center gap-0.5 rounded-md border border-divider-deep bg-components-badge-white-to-dark ps-1.5 pe-1 system-xs-regular text-text-secondary',
+                    '-outline-offset-2 outline-state-accent-solid focus-within:outline-2 focus-within:outline-solid',
+                    !isValid &&
+                      'border-state-destructive-hover-alt bg-state-destructive-hover text-text-destructive',
+                    disabled && 'text-components-input-text-filled-disabled',
                   )}
                 >
                   <button
@@ -225,7 +224,7 @@ export function EmailRecipientsField({
                     tabIndex={-1}
                     disabled={disabled}
                     aria-label={`${t(($) => $['operation.remove'], { ns: 'common' })} ${value}`}
-                    className="flex size-4 shrink-0 items-center justify-center rounded-sm text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex size-4 shrink-0 items-center justify-center rounded-sm text-text-tertiary enabled:hover:bg-state-base-hover-alt enabled:hover:text-text-secondary disabled:cursor-not-allowed disabled:text-components-input-text-filled-disabled"
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => removeRecipient(index, 'input')}
                   >
@@ -255,7 +254,7 @@ export function EmailRecipientsField({
           }
           value={draft}
           // oxlint-disable-next-line shadcn/no-restyle -- The draft input wraps inline after the recipient chips, so it sizes to a chip row.
-          className={cn('h-6 p-0', recipients.length > 0 ? 'min-w-12' : 'min-w-40')}
+          className={cn('h-6 py-0', recipients.length > 0 ? 'min-w-12 px-1' : 'min-w-40 px-2')}
           onChange={(event) => {
             updateDraft(event.target.value)
             setDraftTouched(false)

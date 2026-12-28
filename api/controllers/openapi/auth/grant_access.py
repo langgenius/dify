@@ -54,6 +54,7 @@ def authenticate_oauth_token(token: str) -> AuthContext:
         token_id=uuid.UUID(verified.token_id),
         expires_at=verified.expires_at,
         grant=verified.grant,
+        signed_in_at=verified.created_at,
     )
 
 

@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import override
 
 from pydantic import BaseModel, Field
@@ -12,6 +13,7 @@ class DatasetRetrieverToolInput(BaseModel):
     query: str = Field(..., description="Query for the dataset to be used to retrieve the dataset.")
 
 
+@dataclass(kw_only=True)
 class DatasetRetrieverTool(DatasetRetrieverBaseTool):
     """Tool for querying a Dataset."""
 

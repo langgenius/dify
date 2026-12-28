@@ -1,5 +1,3 @@
-'use client'
-
 import type { DeliveryMethod } from '../../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -7,7 +5,7 @@ import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { TextLink } from '@/app/components/base/text-link'
@@ -326,4 +324,4 @@ const MethodSelector = ({ data, onAdd }: MethodSelectorProps) => {
     </Popover>
   )
 }
-export default memo(MethodSelector)
+export default MethodSelector
