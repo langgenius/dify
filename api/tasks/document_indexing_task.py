@@ -65,8 +65,9 @@ def document_indexing_task(dataset_id: str, document_ids: list):
 def _document_indexing(dataset_id: str, document_ids: Sequence[str]):
     """Index active members of a dataset batch and queue summaries for eligible completions.
 
-    A pause applies only to its document. Lock, lease and Redis failures still
-    propagate for retry; other execution errors stop the batch before summary dispatch.
+    The batch lookup session closes before indexing starts. A pause applies only
+    to its document. Lock, lease and Redis failures propagate for retry. Other
+    execution errors stop the batch before summary dispatch.
     """
     start_at = time.perf_counter()
 
@@ -168,12 +169,11 @@ def _document_indexing(dataset_id: str, document_ids: Sequence[str]):
                 doc.id: (DatasetRef(doc.tenant_id, doc.dataset_id).document(doc.id), doc.indexing_status)
                 for doc in documents
             }
-            session.commit()
-            # Completed members remain published when a later member loses its
-            # lease. Replays resume each remaining member at its persisted phase.
-            for document_id in pending_document_ids:
-                if document_id not in pending:
-                    continue
+
+        # Completed members remain published when a later member loses its
+        # lease. Replays resume each remaining member at its persisted phase.
+        for document_id in pending_document_ids:
+            if document_id in pending:
                 ref, status = pending[document_id]
                 try:
                     if status == IndexingStatus.INDEXING:

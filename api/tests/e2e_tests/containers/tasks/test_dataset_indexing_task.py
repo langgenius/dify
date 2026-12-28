@@ -484,15 +484,21 @@ class TestDatasetIndexingTaskIntegration:
         patched_external_dependencies,
         session_close_tracker,
     ):
-        """Close all opened sessions in successful indexing path."""
-        # Arrange
+        """Close the task's lookup sessions before indexing each document."""
         dataset, documents = self._create_test_dataset_and_documents(db_session_with_containers, document_count=2)
         document_ids = [doc.id for doc in documents]
+        open_sessions_at_run: list[set[Session]] = []
 
-        # Act
+        def record_open_sessions(_refs: Sequence[DocumentRef]) -> None:
+            opened = session_close_tracker["opened_sessions"]
+            closed = session_close_tracker["closed_sessions"]
+            open_sessions_at_run.append(set(opened) - set(closed))
+
+        patched_external_dependencies["indexing_runner_instance"].run.side_effect = record_open_sessions
+
         _document_indexing(dataset.id, document_ids)
 
-        # Assert
+        assert open_sessions_at_run == [set() for _ in document_ids]
         self._assert_all_opened_sessions_closed(session_close_tracker)
 
     def test_sessions_close_when_runner_raises(
