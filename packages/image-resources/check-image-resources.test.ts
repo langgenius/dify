@@ -1,4 +1,4 @@
-import type { TestContext } from 'vitest'
+import type { TestContext } from 'vite-plus/test'
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
@@ -10,7 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync, inflateSync } from 'node:zlib'
 import sharp from 'sharp'
-import { it, vi } from 'vitest'
+import { it, vi } from 'vite-plus/test'
 import {
   escapeAnnotation,
   exceedsThreshold,
@@ -333,7 +333,10 @@ it('unpadded embedded Base64 preserves pixels and works through CLI check and fi
       write(root, `${length}-${attribute.replace(':', '-')}.svg`, svg)
     }
   }
-  assert.deepEqual([...padding].sort(), [0, 1, 2])
+  assert.deepEqual(
+    [...padding].sort((a, b) => a - b),
+    [0, 1, 2],
+  )
   git(['add', '*.svg'], root)
   const checked = cli(['--all'])
   assert.equal(checked.status, 1, checked.stderr)
@@ -396,7 +399,7 @@ it('CSS groups, inline styles and external stylesheets retain structure', async 
     )
   }
   const source = Buffer.from(
-    `<?xml-stylesheet href="style.css" type="text/css"?>${wrap('<rect width="80"/>')}`,
+    `<?xml-stylesheet href="style.css" type="text/css"?>${wrap('<rect width="80"/>').toString('utf8')}`,
   )
   assert.ok(
     (await compressSvg(source)).data.includes(

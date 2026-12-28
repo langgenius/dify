@@ -1,18 +1,16 @@
-'use client'
-
 import type { TenantListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuRadioItemIndicator,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useId, useMemo, useState } from 'react'
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
@@ -20,7 +18,7 @@ import { WorkspaceMenuItemContent } from './workspace-menu-content'
 
 const workspaceSwitchActionIconWrapClassName = 'flex size-5 shrink-0 items-center justify-center'
 const workspaceSwitchActionIconClassName = 'size-3.5 shrink-0'
-const workspaceSwitchListClassName = 'max-h-[240px] overflow-y-auto overscroll-contain scroll-py-1'
+const workspaceSwitchListClassName = 'max-h-60 overflow-y-auto overscroll-contain scroll-py-1'
 type WorkspaceSort = 'lastOpened' | 'createdAt'
 
 const getWorkspaceName = (workspace: TenantListItemResponse) => workspace.name || workspace.id
@@ -43,29 +41,35 @@ function WorkspaceSwitchControls({
   onSearchTextChange: (value: string) => void
   onSortChange: (value: WorkspaceSort) => void
 }) {
-  const { t } = useTranslation()
-  const [sortMenuOpen, setSortMenuOpen] = useState(false)
+  const { t } = useTranslation(['common', 'navigation'])
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus()
+  }, [searchOpen])
+
   const sortMenuLabel = t(($) => $['mainNav.workspace.sort.openMenu'], {
-    ns: 'common',
+    ns: 'navigation',
   })
   const sortOptions: Array<{ value: WorkspaceSort; label: string }> = [
     {
       value: 'lastOpened',
       label: t(($) => $['mainNav.workspace.sort.lastOpened'], {
-        ns: 'common',
+        ns: 'navigation',
       }),
     },
     {
       value: 'createdAt',
       label: t(($) => $['mainNav.workspace.sort.createdTime'], {
-        ns: 'common',
+        ns: 'navigation',
       }),
     },
   ]
 
   return (
-    <Collapsible>
-      <div className="flex items-start gap-0.5 py-1 pr-2 pl-3">
+    <Collapsible open={searchOpen} onOpenChange={setSearchOpen}>
+      <div className="flex items-start gap-0.5 py-1 ps-3 pe-2">
         <div className="flex min-w-0 flex-1 items-center justify-center py-1">
           <span
             id={labelId}
@@ -74,8 +78,8 @@ function WorkspaceSwitchControls({
             {t(($) => $['userProfile.workspace'], { ns: 'common' })}
           </span>
         </div>
-        <DropdownMenu open={sortMenuOpen} onOpenChange={setSortMenuOpen}>
-          <DropdownMenuTrigger
+        <Menu>
+          <MenuTrigger
             disabled={disabled}
             className="data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
             render={
@@ -86,35 +90,25 @@ function WorkspaceSwitchControls({
               </IconButton>
             }
           />
-          <DropdownMenuContent
-            placement="bottom-end"
-            sideOffset={4}
-            className="w-40 bg-components-panel-bg-blur! p-1! backdrop-blur-[5px]"
-          >
-            <DropdownMenuRadioGroup<WorkspaceSort>
-              value={sort}
-              onValueChange={(value) => {
-                onSortChange(value)
-                setSortMenuOpen(false)
-              }}
-            >
+          <MenuContent align="end" className="w-40">
+            <MenuRadioGroup<WorkspaceSort> value={sort} onValueChange={onSortChange}>
               {sortOptions.map((option) => (
-                <DropdownMenuRadioItem<WorkspaceSort>
+                <MenuRadioItem<WorkspaceSort>
                   key={option.value}
                   value={option.value}
-                  className="mx-0 h-8 gap-1 px-2 py-1"
+                  className="h-8 gap-1 px-2 py-1"
                 >
                   <span className="flex size-4 shrink-0 items-center justify-center">
-                    <DropdownMenuRadioItemIndicator className="ml-0" />
+                    <MenuRadioItemIndicator className="ms-0" />
                   </span>
                   <span className="min-w-0 flex-1 truncate px-1 system-md-regular text-text-secondary">
                     {option.label}
                   </span>
-                </DropdownMenuRadioItem>
+                </MenuRadioItem>
               ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            </MenuRadioGroup>
+          </MenuContent>
+        </Menu>
         <CollapsibleTrigger
           disabled={disabled}
           className="text-text-secondary data-panel-open:bg-state-base-hover"
@@ -128,12 +122,12 @@ function WorkspaceSwitchControls({
         />
       </div>
       <CollapsiblePanel>
-        <div className="px-2 pb-2">
+        <div className="px-2 pt-0.5 pb-2">
           <SearchInput
+            ref={searchInputRef}
             value={searchText}
             onValueChange={onSearchTextChange}
-            placeholder={t(($) => $['mainNav.workspace.searchPlaceholder'], { ns: 'common' })}
-            autoFocus
+            placeholder={t(($) => $['mainNav.workspace.searchPlaceholder'], { ns: 'navigation' })}
           />
         </div>
       </CollapsiblePanel>
@@ -152,7 +146,7 @@ export function WorkspaceSwitcher({
   isPending,
   onSwitchWorkspace,
 }: WorkspaceSwitcherProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'navigation'])
   const workspaceListLabelId = useId()
   const [workspaceSearchText, setWorkspaceSearchText] = useState('')
   const [workspaceSort, setWorkspaceSort] = useState<WorkspaceSort>('lastOpened')
@@ -205,7 +199,7 @@ export function WorkspaceSwitcher({
             className="flex h-8 items-center px-3 system-xs-regular text-text-tertiary"
           >
             {t(($) => $['mainNav.workspace.noResults'], {
-              ns: 'common',
+              ns: 'navigation',
             })}
           </div>
         ) : (
@@ -219,7 +213,7 @@ export function WorkspaceSwitcher({
                     type="button"
                     aria-current={workspace.current ? 'true' : undefined}
                     title={workspaceName}
-                    className="group flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1 text-left outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+                    className="group flex h-8 w-full items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                     onClick={() => {
                       onSwitchWorkspace(workspace.id)
                     }}
@@ -229,7 +223,7 @@ export function WorkspaceSwitcher({
                       label={workspaceName}
                       trailingClassName="hidden group-aria-current:flex"
                       trailing={
-                        <span aria-hidden className="i-ri-check-line h-4 w-4 text-text-accent" />
+                        <span aria-hidden className="i-ri-check-line size-4 text-text-accent" />
                       }
                     />
                   </button>

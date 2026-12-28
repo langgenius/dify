@@ -1,9 +1,9 @@
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiAedFill } from '@remixicon/react'
+import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
-import { Infotip } from '@/app/components/base/infotip'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 
@@ -12,7 +12,7 @@ type PriorityLabelProps = {
 }
 
 const PriorityLabel = ({ className }: PriorityLabelProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['billing'])
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -26,25 +26,28 @@ const PriorityLabel = ({ className }: PriorityLabelProps) => {
   const label = priority[plan]
 
   return (
-    <div className={cn('ml-1 inline-flex shrink-0 items-center gap-1', className)}>
-      <span className="inline-flex h-4.5 items-center rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1.25 system-2xs-medium text-text-accent-secondary">
+    <div className={cn('ms-1 inline-flex shrink-0 items-center gap-1', className)}>
+      <Badge tone="accent">
         {(plan === 'professional' || plan === 'team') && (
-          <RiAedFill aria-hidden className="mr-0.5 size-3" />
+          <span aria-hidden="true" className="i-ri-aed-fill size-3" />
         )}
         {t(($) => $[`plansCommon.priority.${label}`], { ns: 'billing' })}
-      </span>
-      <Infotip
-        aria-label={t(($) => $['plansCommon.documentProcessingPriority'], { ns: 'billing' })}
-      >
-        <div className="font-semibold text-text-primary">
-          {t(($) => $['plansCommon.documentProcessingPriority'], { ns: 'billing' })}:{' '}
-          {t(($) => $[`plansCommon.priority.${label}`], { ns: 'billing' })}
-        </div>
-        {label !== 'top-priority' && (
-          <div className="mt-1">
-            {t(($) => $['plansCommon.documentProcessingPriorityTip'], { ns: 'billing' })}
-          </div>
-        )}
+      </Badge>
+      <Infotip>
+        <InfotipTrigger
+          aria-label={t(($) => $['plansCommon.documentProcessingPriority'], { ns: 'billing' })}
+        />
+        <InfotipContent>
+          <InfotipTitle className="font-semibold text-text-primary">
+            {t(($) => $['plansCommon.documentProcessingPriority'], { ns: 'billing' })}:{' '}
+            {t(($) => $[`plansCommon.priority.${label}`], { ns: 'billing' })}
+          </InfotipTitle>
+          {label !== 'top-priority' && (
+            <div className="mt-1">
+              {t(($) => $['plansCommon.documentProcessingPriorityTip'], { ns: 'billing' })}
+            </div>
+          )}
+        </InfotipContent>
       </Infotip>
     </div>
   )

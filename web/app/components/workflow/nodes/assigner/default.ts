@@ -3,7 +3,7 @@ import type { NodeDefault } from '../../types'
 import type { AssignerNodeType } from './types'
 import { BlockClassification } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { WriteMode } from './types'
 
 const i18nPrefix = 'errorMsg'
@@ -20,7 +20,7 @@ const nodeDefault: NodeDefault<AssignerNodeType> = {
     version: '2',
     items: [],
   },
-  checkValid(payload: AssignerNodeType, t: TFunction<'workflow'>) {
+  checkValid(payload: AssignerNodeType, t: TFunction<['workflow']>) {
     let errorMessages = ''
     const { items: operationItems } = payload
 
