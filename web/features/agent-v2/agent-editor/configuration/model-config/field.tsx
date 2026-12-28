@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentComposerModel } from '@/features/agent-v2/agent-composer/form-state'
 import { Button } from '@langgenius/dify-ui/button'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'

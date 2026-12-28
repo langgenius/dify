@@ -86,14 +86,11 @@ const RunOnce = ({
   }
   const isRunning = !!runControl
   const stopLabel = t(($) => $['generation.stopRun'], { ns: 'share', defaultValue: 'Stop Run' })
-  const handlePrimaryClick = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
-      if (!isRunning) return
-      e.preventDefault()
-      runControl?.onStop?.()
-    },
-    [isRunning, runControl],
-  )
+  const handlePrimaryClick = (e: MouseEvent<HTMLButtonElement>) => {
+    if (!isRunning) return
+    e.preventDefault()
+    runControl?.onStop?.()
+  }
 
   const handleInputsInit = useEffectEvent((newInputs: Record<string, InputValueTypes>) => {
     onInputsChange(newInputs)

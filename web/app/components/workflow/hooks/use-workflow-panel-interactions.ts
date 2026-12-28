@@ -14,9 +14,17 @@ export const useWorkflowInteractions = () => {
   const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
 
   const handleCancelDebugAndPreviewPanel = useCallback(() => {
+    // Explicitly closing the preview discards its run, even if the editor stays mounted.
+    workflowStore.getState().debugPreviewController.abort()
     workflowStore.setState({
+      debugPreviewController: new AbortController(),
       showDebugAndPreviewPanel: false,
       workflowRunningData: undefined,
+      isListening: false,
+      listeningTriggerType: null,
+      listeningTriggerNodeId: null,
+      listeningTriggerNodeIds: [],
+      listeningTriggerIsAll: false,
     })
     handleNodeCancelRunningStatus()
     handleEdgeCancelRunningStatus()
@@ -48,25 +56,25 @@ export const useWorkflowMoveMode = () => {
   )
   const canUseCommentMode = !!(!isCommentModeOperationBlocked && isCommentModeAvailable)
 
-  const handleModePointer = useCallback(() => {
+  const handleModePointer = () => {
     if (getNodesReadOnly() && !workflowStore.getState().viewportInteractiveWhileReadOnly) return
 
     setControlMode(ControlMode.Pointer)
-  }, [getNodesReadOnly, setControlMode, workflowStore])
+  }
 
-  const handleModeHand = useCallback(() => {
+  const handleModeHand = () => {
     if (getNodesReadOnly() && !workflowStore.getState().viewportInteractiveWhileReadOnly) return
 
     setControlMode(ControlMode.Hand)
     handleSelectionCancel()
-  }, [getNodesReadOnly, handleSelectionCancel, setControlMode, workflowStore])
+  }
 
-  const handleModeComment = useCallback(() => {
+  const handleModeComment = () => {
     if (!canUseCommentMode) return
 
     setControlMode(ControlMode.Comment)
     handleSelectionCancel()
-  }, [canUseCommentMode, handleSelectionCancel, setControlMode])
+  }
 
   return {
     handleModePointer,

@@ -24,6 +24,7 @@ from services.authorization_server.contracts import StoredToken
 
 TOKEN_HASH = "token-hash"
 KEY = TOKEN_CACHE_KEY_FMT.format(hash=TOKEN_HASH)
+CREATED_AT = datetime(2026, 1, 2, tzinfo=UTC)
 # Far ahead: a cached entry past its expiry is read from the database.
 EXPIRES_AT = datetime(2099, 1, 1, tzinfo=UTC)
 # Fixed, not computed: a parametrize value is part of the test id, which every xdist worker must agree on.
@@ -38,6 +39,7 @@ def _entry(account_id: str | None, token_id: str) -> dict[str, object]:
         "account_id": account_id,
         "client_id": "client",
         "token_id": token_id,
+        "created_at": CREATED_AT.isoformat(),
         "expires_at": EXPIRES_AT.isoformat(),
         "grant_id": None,
     }
@@ -52,6 +54,7 @@ def _cached(account_id: str | None, token_id: str) -> StoredToken:
         subject_email="who@example.com",
         subject_issuer="issuer",
         client_id="client",
+        created_at=CREATED_AT,
         expires_at=EXPIRES_AT,
         grant=None,
     )
@@ -154,6 +157,8 @@ def test_token_cache_treats_a_miss_or_malformed_payload_as_a_miss(
     [
         ("subject_email", 42),
         ("token_id", "not a uuid"),
+        ("created_at", "not a timestamp"),
+        ("created_at", None),
         ("expires_at", "not a timestamp"),
         ("expires_at", PAST.isoformat()),
         ("grant_id", "8f9c2f5e-0000-4000-8000-000000000000"),
@@ -186,6 +191,7 @@ def test_token_lookup_recovers_from_malformed_cache(sqlite_session_factory: sess
         "account_id": found.account_id,
         "client_id": "client",
         "token_id": token_id,
+        "created_at": found.created_at.isoformat(),
         "expires_at": expires_at.isoformat(),
         "grant_id": None,
     }

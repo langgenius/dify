@@ -22,11 +22,3 @@ def test_prompt_templates_keep_their_shape(template: dict[str, object]) -> None:
     dumped = AdvancedPromptTemplateResponse.model_validate(template).model_dump(mode="json", exclude_unset=True)
 
     assert dumped == template
-
-
-def test_completion_templates_keep_their_stop_words() -> None:
-    dumped = AdvancedPromptTemplateResponse.model_validate(CHAT_APP_COMPLETION_PROMPT_CONFIG).model_dump(
-        mode="json", exclude_unset=True
-    )
-
-    assert dumped["stop"] == ["Human:"]

@@ -1,5 +1,4 @@
 import type { LogExportIdentityLabel } from '@dify/contracts/api/console/agent/types.gen'
-import type { RefObject } from 'react'
 import type { AgentLogSourcePickerProps } from './components/source-picker'
 import type { AgentLogFilters } from './log-filters'
 import type { LogExportSubmission } from '@/features/log-export/types'
@@ -9,7 +8,7 @@ import { zAgentLogExportCreatePayload } from '@dify/contracts/api/console/agent/
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Field } from '@langgenius/dify-ui/field'
 import { useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportSession } from '@/features/log-export/session'
@@ -46,11 +45,13 @@ function AgentLogExportSession({
   timezone,
   open,
   onCanceled,
-  lastSubmissionRef,
+  lastSubmission,
+  onSubmitted,
 }: AgentLogExportDialogProps & {
   open: boolean
   onCanceled: () => void
-  lastSubmissionRef: RefObject<LogExportSubmission<CreateInput> | null>
+  lastSubmission: LogExportSubmission<CreateInput> | null
+  onSubmitted: (submission: LogExportSubmission<CreateInput>) => void
 }) {
   const { t } = useTranslation(['appLog', 'agentV2'])
   const [selection, setSelection] = useState<AgentLogFilters>(currentFilters)
@@ -76,7 +77,8 @@ function AgentLogExportSession({
       planState={planState}
       open={open}
       onCanceled={onCanceled}
-      lastSubmissionRef={lastSubmissionRef}
+      lastSubmission={lastSubmission}
+      onSubmitted={onSubmitted}
       exportsApi={exportsApi}
       bodySchema={bodySchema}
       previewQuery={query}
@@ -146,7 +148,9 @@ function AgentLogExportSession({
 
 export function AgentLogExportDialog(props: AgentLogExportDialogProps) {
   const dialog = useLogExportOpen(exportsApi.post.mutationKey())
-  const lastSubmissionRef = useRef<LogExportSubmission<CreateInput> | null>(null)
+  const [lastSubmission, setLastSubmission] = useState<LogExportSubmission<CreateInput> | null>(
+    null,
+  )
 
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
@@ -157,7 +161,8 @@ export function AgentLogExportDialog(props: AgentLogExportDialogProps) {
             {...props}
             open={dialog.open}
             onCanceled={dialog.close}
-            lastSubmissionRef={lastSubmissionRef}
+            lastSubmission={lastSubmission}
+            onSubmitted={setLastSubmission}
           />
         )}
       </DialogContent>

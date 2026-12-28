@@ -111,8 +111,10 @@ class TestAppImportApiCases:
 
     @staticmethod
     @pytest.mark.usefixtures("app_query_services")
-    @pytest.mark.parametrize("confirm", [False, True])
-    @pytest.mark.parametrize("overwrite", [False, True])
+    @pytest.mark.parametrize(
+        ("confirm", "overwrite"),
+        [(confirm, overwrite) for confirm in (False, True) for overwrite in (False, True)],
+    )
     @pytest.mark.parametrize("status", list(ImportStatus))
     def test_import_transaction_and_response_contract(
         app: Flask,
@@ -367,7 +369,7 @@ class Imports:
     warnings: list[DslImportWarning] = field(default_factory=list)
 
     def dsl(
-        self, context: RequestContext, params: AppImportParams, *, package: AppImportPackage | None = None
+        self, context: RequestContext, params: AppImportParams, *, package: AppImportPackage | None, **_options: object
     ) -> Import:
         assert context == self.context
         self.dsl_calls.append(params)
@@ -422,7 +424,7 @@ class TestRosterPackageRoutesCases:
         result = Imports(RequestContext("request", None, actor, tenant))
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
-        monkeypatch.setattr(transfers, "import_dsl", result.dsl)
+        monkeypatch.setattr(transfers, "_import", result.dsl)
         monkeypatch.setattr(transfers._agent_importer, "import_package", result.agent)
         monkeypatch.setattr("services.app.console_gateway.SystemFeatureService.is_webapp_auth_enabled", lambda: False)
         return result
@@ -509,7 +511,7 @@ class TestRosterPackageRoutesCases:
         config_overrides(DEPLOYMENT_EDITION="CLOUD")
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
-        monkeypatch.setattr(transfers, "import_dsl", AppTransferGateway.import_dsl.__get__(transfers))
+        monkeypatch.setattr(transfers, "_import", AppTransferGateway._import.__get__(transfers))
         features = FeatureModel(apps=LimitationModel(size=1, limit=1))
         monkeypatch.setattr("services.app_dsl_service.FeatureService.get_features", lambda *_a, **_k: features)
         _mock_download(monkeypatch, b"app: {mode: workflow}" if is_yaml else _roster_archive().getvalue())
@@ -609,8 +611,10 @@ class TestRosterPackageRoutesCases:
             _post(app, imports, **kwargs)
 
     @staticmethod
-    @pytest.mark.parametrize("from_url", [False, True])
-    @pytest.mark.parametrize("app_id", [None, "existing"])
+    @pytest.mark.parametrize(
+        ("from_url", "app_id"),
+        [(from_url, app_id) for from_url in (False, True) for app_id in (None, "existing")],
+    )
     @pytest.mark.parametrize("status", [ImportStatus.COMPLETED, ImportStatus.PENDING, ImportStatus.FAILED])
     def test_ordinary_package_import_uses_dsl_permissions_and_confirmation(
         app: Flask,
@@ -857,7 +861,7 @@ class TestRosterPackageRoutesCases:
         config_overrides(RBAC_ENABLED=not quota, DEPLOYMENT_EDITION="CLOUD" if quota else "COMMUNITY")
         transfers = app_query_services.apps.console._transfers
         assert isinstance(transfers, AppTransferGateway)
-        monkeypatch.setattr(transfers, "import_dsl", AppTransferGateway.import_dsl.__get__(transfers))
+        monkeypatch.setattr(transfers, "_import", AppTransferGateway._import.__get__(transfers))
         monkeypatch.setattr(
             "services.app.console_gateway.rbac_service.RBACService.CheckAccess.check", lambda *_a, **_k: False
         )
@@ -986,6 +990,20 @@ class _CheckDependenciesServices:
     rbac: object
 
 
+_CHECK_DEPS_HTTP_APP: Flask | None = None
+
+
+def _get_check_deps_http_app() -> Flask:
+    global _CHECK_DEPS_HTTP_APP
+    if _CHECK_DEPS_HTTP_APP is None:
+        http_app = Flask(__name__)
+        http_app.config["TESTING"] = True
+        api = ExternalApi(http_app)
+        api.add_resource(controller.AppImportCheckDependenciesApi, "/apps/imports/<string:app_id>/check-dependencies")
+        _CHECK_DEPS_HTTP_APP = http_app
+    return _CHECK_DEPS_HTTP_APP
+
+
 class TestAppImportCheckDependenciesRBACCases:
     """check-dependencies enforces PlainApp and AgentBehindApp RBAC checks with owner bypass."""
 
@@ -1019,11 +1037,8 @@ class TestAppImportCheckDependenciesRBACCases:
         services = _CheckDependenciesServices(apps=app_query_services.apps, rbac=rbac_domain.rbac)
         monkeypatch.setattr(locators, "application_services", lambda: services)
 
-        http_app = Flask(__name__)
-        http_app.config["TESTING"] = True
-        http_app.extensions["application_services"] = services
-        api = ExternalApi(http_app)
-        api.add_resource(controller.AppImportCheckDependenciesApi, "/apps/imports/<string:app_id>/check-dependencies")
+        http_app = _get_check_deps_http_app()
+        monkeypatch.setitem(http_app.extensions, "application_services", services)
         return http_app
 
     @staticmethod

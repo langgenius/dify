@@ -3,7 +3,6 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 CLIENT_SHARED_DTO_DEPENDENCIES = {
@@ -24,7 +23,8 @@ SERVER_RUNTIME_DEPENDENCIES = {
     "h2>=4.0.0,<5.0.0",
     "jsonschema>=4.23.0,<5.0.0",
     "jwcrypto>=1.5.6,<2",
-    "logfire[fastapi,httpx,redis]>=4.37.0,<5.0.0",
+    "logfire[fastapi,httpx,redis]>=5.2.0,<6.0.0",
+    "meteorjson[orjson]>=3.13.0,<4",
     "openshell>=0.1.3,<0.2.0",
     "pillow>=13.0.0,<14",
     "pydantic-ai-slim[anthropic,google,openai]==2.78.0",
@@ -59,6 +59,14 @@ def test_project_dependencies_split_client_and_server_requirements() -> None:
     assert set(project["dependencies"]) == CLIENT_SHARED_DTO_DEPENDENCIES
     assert set(project["optional-dependencies"]["server"]) == SERVER_RUNTIME_DEPENDENCIES
     assert set(pyproject["dependency-groups"]["dev"]) == DEV_DEPENDENCIES
+
+
+def test_graphon_json_compatibility_does_not_install_two_providers() -> None:
+    lock = tomllib.loads((PROJECT_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    packages = {package["name"] for package in lock["package"]}
+
+    assert {"meteorjson", "meteorjson-orjson"} <= packages
+    assert "orjson" not in packages
 
 
 def test_default_package_discovery_excludes_example_packages() -> None:

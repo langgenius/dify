@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessControlChipKind } from './chip-status'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'

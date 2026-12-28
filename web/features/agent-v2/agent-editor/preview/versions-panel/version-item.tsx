@@ -3,6 +3,7 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
 import PremiumBadge from '@/app/components/base/premium-badge'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -24,6 +25,21 @@ function VersionMetadata({ version }: { version: AgentConfigSnapshotSummaryRespo
       {version.created_at != null && version.created_by && ' · '}
       {version.created_by}
     </p>
+  )
+}
+
+export function VersionItemSkeleton({ isLatest, isLast }: { isLatest: boolean; isLast: boolean }) {
+  return (
+    <div className="flex w-full items-start gap-1 py-1 ps-2 pe-1.5">
+      <VersionTimelineDot isActive={false} isFirst={false} isLast={isLast} />
+      <div className="min-w-0 flex-1 py-0.5">
+        <div className="flex min-w-0 items-center gap-1">
+          <SkeletonText className="w-20 system-sm-semibold" />
+          {isLatest && <Skeleton className="h-4.5 w-12 rounded-[5px]" />}
+        </div>
+        <SkeletonText className="w-36 system-xs-regular" />
+      </div>
+    </div>
   )
 }
 

@@ -17,7 +17,7 @@ Read this document when a change involves application hotkeys, focus, dialogs, m
 
 - Follow the [overlay contract] for primitive choice and shared mechanics. The nearest consumer `AGENTS.md` owns application-specific composite reuse policy.
 - Compose Root, Trigger, and content at the entry that owns the business behavior, so the whole anatomy is visible there. A shared layer exports content and state parts; it does not take a trigger prop or wrap the Root and hide the content it renders. The caller owns slots, offsets, and alignment.
-- Keep menu and dialog surfaces as siblings when a menu command opens a dialog. Mount the dialog outside popup content.
+- Keep menu and dialog surfaces as siblings when a menu command opens a dialog. Mount the dialog outside the menu's popup, but inside the content of the dialog or sheet that holds the menu.
 - A dialog that items of a collection open has one Root owned by the collection. Items keep only the surfaces anchored to themselves.
 - Split an overlay along its two owners: the Root coordinates opening, triggers/handles, and dismissal; the Content owns the mounted session. Export Content by default and keep the Root inside a wrapper only when it owns that Root lifecycle; session state resets on unmount, not via a `key`.
 - When forwarding or guarding `onOpenChange`, derive props from the owning Dify UI primitive and keep the `(open, details)` contract: reject closes with `details.cancel()`, forward `details`, and close programmatically via the close part, handle, or `actionsRef` rather than calling `onOpenChange` directly.

@@ -2,7 +2,7 @@ import type { CommonNodeType, Node, OnSelectBlock } from '@/app/components/workf
 import { PopoverClose, PopoverPopup, PopoverTitle } from '@langgenius/dify-ui/popover'
 import { intersection } from 'es-toolkit/array'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo, useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BlockSelectorContent } from '@/app/components/workflow/block-selector'
 import {
@@ -40,9 +40,9 @@ export function ChangeBlockPopup({
   const isChatflow = useAtomValue(isChatflowAtom)
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const nodes = useNodes()
-  const hasStartNode = useMemo(() => {
-    return nodes.some((n) => (n.data as CommonNodeType | undefined)?.type === BlockEnum.Start)
-  }, [nodes])
+  const hasStartNode = nodes.some(
+    (n) => (n.data as CommonNodeType | undefined)?.type === BlockEnum.Start,
+  )
   const showStartTab =
     resourceKind !== 'knowledge-pipeline' &&
     (!isChatflow || nodeData.type === BlockEnum.Start || !hasStartNode)
@@ -59,18 +59,15 @@ export function ChangeBlockPopup({
     return availableNextBlocks
   }, [availablePrevBlocks, availableNextBlocks])
 
-  const handleComplete = useCallback(() => {
+  const handleComplete = () => {
     completedRef.current = true
     onComplete()
-  }, [onComplete])
+  }
 
-  const handleSelect = useCallback<OnSelectBlock>(
-    (type, pluginDefaultValue) => {
-      handleComplete()
-      handleNodeChange(nodeId, type, sourceHandle, pluginDefaultValue)
-    },
-    [handleNodeChange, nodeId, sourceHandle, handleComplete],
-  )
+  const handleSelect: OnSelectBlock = (type, pluginDefaultValue) => {
+    handleComplete()
+    handleNodeChange(nodeId, type, sourceHandle, pluginDefaultValue)
+  }
 
   return (
     <PopoverPopup

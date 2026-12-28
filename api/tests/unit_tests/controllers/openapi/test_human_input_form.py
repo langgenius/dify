@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import sys
-import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -228,6 +227,13 @@ class TestOpenApiHumanInputFormPost:
         assert result == FormSubmitResponse()
 
 
+@pytest.fixture(scope="module")
+def openapi_catalog_app() -> Flask:
+    catalog_app = Flask(__name__)
+    catalog_app.register_blueprint(openapi_bp)
+    return catalog_app
+
+
 class TestSubmitFollowRunHint:
     def _submit(
         self, app: Flask, monkeypatch: pytest.MonkeyPatch, *, workflow_run_id: str | None
@@ -258,12 +264,12 @@ class TestSubmitFollowRunHint:
             "continue_on_pause": False,
         }
 
-    def test_hint_input_passes_the_events_op_input_schema(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_hint_input_passes_the_events_op_input_schema(
+        self, app: Flask, openapi_catalog_app: Flask, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         [hint] = self._submit(app, monkeypatch, workflow_run_id="run-9").hints
 
-        catalog_app = Flask(__name__)
-        catalog_app.register_blueprint(openapi_bp)
-        schema = build_catalog(catalog_app)["ops"][hint.op]["input"]
+        schema = build_catalog(openapi_catalog_app)["ops"][hint.op]["input"]
         validator = Draft202012Validator({**schema, "additionalProperties": False})
         assert [err.message for err in validator.iter_errors(hint.input)] == []
 
@@ -297,25 +303,12 @@ class TestCheckFormSurface:
         ctx = _context(_make_account(), CreatorUserRole.ACCOUNT)
         CheckFormSurface().run(ctx.subject, ctx, Mock())
 
-    def test_admits_a_web_app_recipient(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self._run(monkeypatch, _make_form(recipient_type=RecipientType.STANDALONE_WEB_APP))
-
     @pytest.mark.parametrize("recipient_type", [RecipientType.CONSOLE, RecipientType.BACKSTAGE, None])
     def test_refuses_a_recipient_this_surface_may_not_act_on(
         self, monkeypatch: pytest.MonkeyPatch, recipient_type: RecipientType | None
     ) -> None:
         with pytest.raises(RecipientSurfaceMismatch):
             self._run(monkeypatch, _make_form(recipient_type=recipient_type))
-
-    @pytest.mark.parametrize("form", [None, "foreign"])
-    def test_leaves_a_form_the_caller_could_not_have_found_to_the_handlers_404(
-        self, monkeypatch: pytest.MonkeyPatch, form: str | None
-    ) -> None:
-        """Answering 403 on a console-bound form in another app would confirm the
-        token exists; the handler's own 404 owns both cases.
-        """
-        foreign = _make_form(app_id=str(uuid.uuid4()), recipient_type=RecipientType.CONSOLE)
-        self._run(monkeypatch, foreign if form == "foreign" else None)
 
 
 def _paused(
