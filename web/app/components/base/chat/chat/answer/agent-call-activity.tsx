@@ -159,10 +159,7 @@ export function AgentCallExchange({
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
   const statusMessage = useAgentCallStatusMessage(call, visibleName)
-  const gap =
-    'input_gap' in call && call.input_gap && typeof call.input_gap === 'object'
-      ? call.input_gap
-      : undefined
+  const gap = call.input_gap ?? undefined
   const input = fieldOrText(call.input, 'task')
   const outputText = recorded ? fieldOrText(call.output, 'text') : exchangeText(call.output)
 
@@ -224,7 +221,7 @@ export function AgentCallActivity({
   const visibleName = forbidden ? undefined : name?.trim()
   // A denied follow-up cannot supply a directory fallback or revoke the first call's snapshot.
   const hasSnapshot = !unstarted && firstCall.target_kind === 'dify'
-  const targetName = hasSnapshot && readTextField(firstCall, 'target_name')?.trim()
+  const targetName = hasSnapshot && firstCall.target_name?.trim()
   const targetIcon = hasSnapshot ? callIcon(firstCall) : undefined
   const displayName = isTemporary
     ? firstCall.task_name?.trim() ||
