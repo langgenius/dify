@@ -6,12 +6,12 @@ import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { useState } from 'react'
 import { initReactI18next } from 'react-i18next'
-import { ACCESS_POINT_ORDER } from '@/app/components/app/deploy/utils/access-point'
 import appOverviewTranslations from '@/i18n/locales/en-US/app-overview.json'
 import commonTranslations from '@/i18n/locales/en-US/common.json'
 import deploymentTranslations from '@/i18n/locales/en-US/deployments.json'
 import navigationTranslations from '@/i18n/locales/en-US/navigation.json'
 import toolsTranslations from '@/i18n/locales/en-US/tools.json'
+import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { render } from '@/test/console/render'
 import { AccessControlConfigPanel } from '../config-panel'
 import { createDefaultAccessControlDraft } from '../draft'
@@ -101,7 +101,7 @@ describe('AccessControlConfigPanel', () => {
     render(<PanelHarness availablePolicies={[]} canManagePolicies={false} />)
 
     expect(screen.getByText('No IP policies in this workspace yet')).toAppearBefore(
-      screen.getByText('Ask a workspace owner or admin to create one.'),
+      screen.getByText('Ask a workspace member who can manage IP policies to create one.'),
     )
     expect(
       screen.queryByText('A policy is the list of IP addresses allowed in.'),

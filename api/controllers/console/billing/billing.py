@@ -3,9 +3,12 @@ from typing import Literal, assert_never
 from flask_restx import Resource
 from pydantic import BaseModel, Field
 
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.billing.error import (
+    AnnualDiscountActiveError,
+    AnnualDiscountActiveErrorResponse,
     BillingOperationFailedError,
     BillingOperationFailedErrorResponse,
     BillingUnavailableError,
@@ -27,6 +30,8 @@ from services.billing_client import billing
 from services.errors.billing import UnknownErrorReason
 
 _BILLING_PORTAL_ALLOWED_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
+_BILLING_PLAN_MANAGE_CHECKS = (RBACCheck(RBACPermission.BILLING_MANAGE, Workspace()),)
+_BILLING_PORTAL_MANAGE_CHECKS = (RBACCheck(RBACPermission.BILLING_SUBSCRIPTION_MANAGE, Workspace()),)
 
 
 class SubscriptionQuery(BaseModel):
@@ -45,6 +50,7 @@ class BillingSubscriptionResponse(ResponseModel):
 register_schema_models(console_ns, SubscriptionQuery)
 register_response_schema_models(
     console_ns,
+    AnnualDiscountActiveErrorResponse,
     BillingOperationFailedErrorResponse,
     BillingUnprocessableEntityErrorResponse,
     BillingUnavailableErrorResponse,
@@ -55,6 +61,8 @@ register_response_schema_models(
 
 def _subscription_portal_error(error: billing.BillingSubscriptionUpstreamError) -> BaseHTTPException:
     match error.reason:
+        case "ANNUAL_DISCOUNT_ACTIVE":
+            return AnnualDiscountActiveError()
         case (
             ""
             | "CODEC"
@@ -109,7 +117,8 @@ def _invoice_portal_error(error: billing.BillingInvoiceUpstreamError) -> BaseHTT
 
 @console_ns.route("/billing/subscription")
 class Subscription(Resource):
-    @error_responses(BillingOperationFailedError, BillingUnavailableError)
+    @error_responses(AnnualDiscountActiveError, BillingOperationFailedError, BillingUnavailableError)
+    @console_ns.response(409, "Active discount", console_ns.models[AnnualDiscountActiveErrorResponse.__name__])
     @console_ns.doc(params=query_params_from_model(SubscriptionQuery))
     @console_ns.response(200, "Success", console_ns.models[BillingSubscriptionResponse.__name__])
     @console_ns.response(403, "Forbidden")
@@ -131,6 +140,7 @@ class Subscription(Resource):
     @console_account_admission(
         editions=frozenset({DeploymentEdition.CLOUD}),
         allowed_roles=_BILLING_PORTAL_ALLOWED_ROLES,
+        rbac_checks=_BILLING_PLAN_MANAGE_CHECKS,
     )
     @model_validate(SubscriptionQuery)
     def get(self, req_data: SubscriptionQuery, request_context: RequestContext):
@@ -163,6 +173,7 @@ class Invoices(Resource):
     @console_account_admission(
         editions=frozenset({DeploymentEdition.CLOUD}),
         allowed_roles=_BILLING_PORTAL_ALLOWED_ROLES,
+        rbac_checks=_BILLING_PORTAL_MANAGE_CHECKS,
     )
     def get(self, request_context: RequestContext):
         try:

@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { useCategories, usePluginPageTabs, useTags } from '../hooks'
+import { useCategories, useTags } from '../hooks'
 
 describe('useTags', () => {
   beforeEach(() => {
@@ -40,38 +40,12 @@ describe('useCategories', () => {
     vi.clearAllMocks()
   })
 
-  describe('isSingle parameter', () => {
-    it('should use plural labels by default', () => {
-      const { result } = renderHook(() => useCategories())
+  it('labels a category in the singular', () => {
+    const { result } = renderHook(() => useCategories())
 
-      expect(result.current.categoriesMap.tool!.label).toBe('plugin.category.tools')
-      expect(result.current.categoriesMap['agent-strategy']!.label).toBe('plugin.category.agents')
-    })
-
-    it('should use singular labels when isSingle is true', () => {
-      const { result } = renderHook(() => useCategories(true))
-
-      expect(result.current.categoriesMap.tool!.label).toBe('plugin.categorySingle.tool')
-      expect(result.current.categoriesMap['agent-strategy']!.label).toBe(
-        'plugin.categorySingle.agent',
-      )
-    })
-  })
-})
-
-describe('usePluginPageTabs', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  it('should return two tabs: plugins first, marketplace second', () => {
-    const { result } = renderHook(() => usePluginPageTabs())
-
-    expect(result.current).toHaveLength(2)
-    expect(result.current[0]).toEqual({ value: 'plugins', text: 'navigation.menus.plugins' })
-    expect(result.current[1]).toEqual({
-      value: 'discover',
-      text: 'navigation.menus.exploreMarketplace',
-    })
+    expect(result.current.categoriesMap.tool!.label).toBe('plugin.categorySingle.tool')
+    expect(result.current.categoriesMap['agent-strategy']!.label).toBe(
+      'plugin.categorySingle.agent',
+    )
   })
 })

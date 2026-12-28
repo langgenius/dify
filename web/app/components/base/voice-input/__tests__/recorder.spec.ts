@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { Quality } from 'mediabunny'
 import { createDeferred } from '@/test/deferred'
 import { startVoiceRecorder } from '../recorder'

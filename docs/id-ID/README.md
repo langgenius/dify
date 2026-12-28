@@ -1,175 +1,169 @@
-![cover-v5-optimized](../../images/GitHub_README_if.png)
+<h1 align="center">Buat agen AI dan alur kerja dengan Dify</h1>
+
+<p align="center">Dify adalah platform sumber terbuka untuk menghubungkan model, alat, dan data Anda di editor visual. Publikasikan aplikasi di web atau panggil melalui API.</p>
 
 <p align="center">
-  <a href="https://cloud.dify.ai">Dify Cloud</a> ·
-  <a href="https://docs.dify.ai/getting-started/install-self-hosted">Self-hosting</a> ·
-  <a href="https://docs.dify.ai">Dokumentasi</a> ·
-  <a href="https://dify.ai/pricing">Ikhtisar Edisi Dify</a>
+  <strong><a href="https://cloud.dify.ai">Coba Dify Cloud</a></strong> ·
+  <strong><a href="#hosting-mandiri-dengan-docker-compose">Hosting mandiri dengan Docker</a></strong> ·
+  <a href="https://docs.dify.ai/en/home">Dokumentasi</a>
 </p>
 
 <p align="center">
-    <a href="https://dify.ai" target="_blank">
-        <img alt="Static Badge" src="https://img.shields.io/badge/Product-F04438"></a>
-    <a href="https://dify.ai/pricing" target="_blank">
-        <img alt="Static Badge" src="https://img.shields.io/badge/free-pricing?logo=free&color=%20%23155EEF&label=pricing&labelColor=%20%23528bff"></a>
-    <a href="https://discord.gg/FngNHpbcY7" target="_blank">
-        <img src="https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb"
-            alt="obrolan di Discord"></a>
-    <a href="https://reddit.com/r/difyai" target="_blank">
-        <img src="https://img.shields.io/reddit/subreddit-subscribers/difyai?style=plastic&logo=reddit&label=r%2Fdifyai&labelColor=white"
-            alt="gabung Reddit"></a>
-    <a href="https://twitter.com/intent/follow?screen_name=dify_ai" target="_blank">
-        <img src="https://img.shields.io/twitter/follow/dify_ai?logo=X&color=%20%23f5f5f5"
-            alt="ikuti di X(Twitter)"></a>
-    <a href="https://www.linkedin.com/company/langgenius/" target="_blank">
-        <img src="https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&logoColor=fff"
-            alt="ikuti di LinkedIn"></a>
-    <a href="https://hub.docker.com/u/langgenius" target="_blank">
-        <img alt="Unduhan Docker" src="https://img.shields.io/docker/pulls/langgenius/dify-web?labelColor=%20%23FDB062&color=%20%23f79009"></a>
-    <a href="https://github.com/langgenius/dify/graphs/commit-activity" target="_blank">
-        <img alt="Komit bulan lalu" src="https://img.shields.io/github/commit-activity/m/langgenius/dify?labelColor=%20%2332b583&color=%20%2312b76a"></a>
-    <a href="https://github.com/langgenius/dify/" target="_blank">
-        <img alt="Masalah ditutup" src="https://img.shields.io/github/issues-search?query=repo%3Alanggenius%2Fdify%20is%3Aclosed&label=issues%20closed&labelColor=%20%237d89b0&color=%20%235d6b98"></a>
-    <a href="https://github.com/langgenius/dify/discussions/" target="_blank">
-        <img alt="Postingan diskusi" src="https://img.shields.io/github/discussions/langgenius/dify?labelColor=%20%239b8afb&color=%20%237a5af8"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="Skor Kesehatan LFX" src="https://insights.linuxfoundation.org/api/badge/health-score?project=langgenius-dify"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="Kontributor LFX" src="https://insights.linuxfoundation.org/api/badge/contributors?project=langgenius-dify"></a>
-    <a href="https://insights.linuxfoundation.org/project/langgenius-dify" target="_blank">
-        <img alt="Kontributor Aktif LFX" src="https://insights.linuxfoundation.org/api/badge/active-contributors?project=langgenius-dify"></a>
+  <a href="https://cloud.dify.ai"><img src="../../images/GitHub_README_if.png" alt="Coba Dify Cloud" width="500"></a>
 </p>
 
 <p align="center">
-  <a href="../../README.md"><img alt="README in English" src="https://img.shields.io/badge/English-d9d9d9"></a>
-  <a href="../zh-TW/README.md"><img alt="繁體中文文件" src="https://img.shields.io/badge/繁體中文-d9d9d9"></a>
-  <a href="../zh-CN/README.md"><img alt="简体中文文件" src="https://img.shields.io/badge/简体中文-d9d9d9"></a>
-  <a href="../ja-JP/README.md"><img alt="日本語のREADME" src="https://img.shields.io/badge/日本語-d9d9d9"></a>
-  <a href="../es-ES/README.md"><img alt="README en Español" src="https://img.shields.io/badge/Español-d9d9d9"></a>
-  <a href="../fr-FR/README.md"><img alt="README en Français" src="https://img.shields.io/badge/Français-d9d9d9"></a>
-  <a href="../tlh/README.md"><img alt="README tlhIngan Hol" src="https://img.shields.io/badge/Klingon-d9d9d9"></a>
-  <a href="../ko-KR/README.md"><img alt="README in Korean" src="https://img.shields.io/badge/한국어-d9d9d9"></a>
-  <a href="../ar-SA/README.md"><img alt="README بالعربية" src="https://img.shields.io/badge/العربية-d9d9d9"></a>
-  <a href="../tr-TR/README.md"><img alt="Türkçe README" src="https://img.shields.io/badge/Türkçe-d9d9d9"></a>
-  <a href="../vi-VN/README.md"><img alt="README Tiếng Việt" src="https://img.shields.io/badge/Ti%E1%BA%BFng%20Vi%E1%BB%87t-d9d9d9"></a>
-  <a href="../de-DE/README.md"><img alt="README in Deutsch" src="https://img.shields.io/badge/German-d9d9d9"></a>
-  <a href="../it-IT/README.md"><img alt="README in Italiano" src="https://img.shields.io/badge/Italiano-d9d9d9"></a>
-  <a href="../pt-BR/README.md"><img alt="README em Português do Brasil" src="https://img.shields.io/badge/Portugu%C3%AAs%20do%20Brasil-d9d9d9"></a>
-  <a href="../sl-SI/README.md"><img alt="README Slovenščina" src="https://img.shields.io/badge/Sloven%C5%A1%C4%8Dina-d9d9d9"></a>
-  <a href="../bn-BD/README.md"><img alt="README in বাংলা" src="https://img.shields.io/badge/বাংলা-d9d9d9"></a>
-  <a href="../hi-IN/README.md"><img alt="README in हिन्दी" src="https://img.shields.io/badge/Hindi-d9d9d9"></a>
-  <a href="./README.md"><img alt="README dalam Bahasa Indonesia" src="https://img.shields.io/badge/Bahasa%20Indonesia-d9d9d9"></a>
+  <sub>
+    <a href="../../README.md">English</a> ·
+    <a href="../zh-TW/README.md">繁體中文</a> ·
+    <a href="../zh-CN/README.md">简体中文</a> ·
+    <a href="../ja-JP/README.md">日本語</a> ·
+    <a href="../es-ES/README.md">Español</a> ·
+    <a href="../fr-FR/README.md">Français</a> ·
+    <a href="../ko-KR/README.md">한국어</a> ·
+    <a href="../ar-SA/README.md">العربية</a> ·
+    <a href="../tr-TR/README.md">Türkçe</a> ·
+    <a href="../vi-VN/README.md">Tiếng&nbsp;Việt</a><br>
+    <a href="../de-DE/README.md">Deutsch</a> ·
+    <a href="../it-IT/README.md">Italiano</a> ·
+    <a href="../pt-BR/README.md">Português&nbsp;(Brasil)</a> ·
+    <a href="../sl-SI/README.md">Slovenščina</a> ·
+    <a href="../bn-BD/README.md">বাংলা</a> ·
+    <a href="../hi-IN/README.md">हिन्दी</a> ·
+    <strong>Bahasa&nbsp;Indonesia</strong> ·
+    <a href="../tlh/README.md">tlhIngan&nbsp;Hol</a>
+  </sub>
 </p>
 
-Dify adalah platform pengembangan aplikasi *Large Language Model* (LLM) sumber terbuka (*open-source*). Antarmukanya yang intuitif menggabungkan *AI workflow*, *pipeline RAG*, kapabilitas agen otonom, manajemen model, fitur observabilitas (termasuk [Opik](https://www.comet.com/docs/opik/integrations/dify), [Langfuse](https://docs.langfuse.com), dan [Arize Phoenix](https://docs.arize.com/phoenix)), dan masih banyak lagi—memungkinkan Anda beralih dari tahap purwarupa (*prototype*) ke produksi dengan cepat.
+## Mulai cepat
 
-Berikut daftar fitur utamanya:
+[Buat alur kerja pertama Anda](https://docs.dify.ai/en/quick-start). Ubah satu dokumen menjadi konten untuk berbagai platform media sosial. Ikuti tutorialnya di [Dify Cloud](https://cloud.dify.ai) atau [server Anda sendiri](#hosting-mandiri-dengan-docker-compose).
 
-## Mulai Cepat (Quick start)
+## Apa saja yang bisa Anda buat?
 
-> Sebelum menginstal Dify, pastikan sistem komputer atau server Anda memenuhi spesifikasi minimum berikut:
->
-> - CPU >= 2 Core
-> - RAM >= 4 GiB
+[Alur kerja](#otomatiskan-tugas-dengan-alur-kerja) · [Agen](#hubungkan-agen-dengan-alat) · [Pengetahuan dan RAG](#jawab-pertanyaan-berdasarkan-dokumen-anda-rag) · [Chatflow](#pertahankan-konteks-percakapan) · [Model](#bandingkan-model-dan-prompt) · [Publikasi](#publikasikan-dan-pantau-aplikasi-anda)
 
-<br/>
+### Otomatiskan tugas dengan alur kerja
 
-Cara termudah untuk menjalankan server Dify adalah menggunakan [Docker Compose](../../docker/docker-compose.yaml). Sebelum menjalankan perintah berikut, pastikan [Docker](https://docs.docker.com/get-docker/) dan Docker Compose versi v2.24.0 atau yang lebih baru telah terpasang:
+Buat draf balasan dari tiket dukungan. Klasifikasikan permintaan, arahkan ke cabang yang sesuai, lalu jeda alur kerja agar anggota tim dapat meninjau balasannya. Jalankan alur kerja sesuai jadwal atau melalui webhook. [Panduan alur kerja](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Workflow@2x.png">
+    <img src="../../web/public/screenshots/light/Workflow@2x.png" alt="Editor alur kerja dengan menu pemilihan simpul dan detail uji coba" width="520">
+  </picture>
+</p>
+
+### Hubungkan agen dengan alat
+
+Beri agen tugas seperti membandingkan pilihan perjalanan dan menyimpan hasilnya dalam laporan. Hubungkan agen dengan keterampilan, server MCP, atau API Anda sendiri. Agen dapat menjalankan perintah dan mengolah berkas di dalam sandbox. Gunakan agen sebagai aplikasi obrolan atau sebagai salah satu langkah dalam alur kerja. [Dify Agent](https://docs.dify.ai/en/self-host/use-dify/build/new-agent/overview) · [Dify Marketplace](https://marketplace.dify.ai/?category=tool)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Agent@2x.png">
+    <img src="../../web/public/screenshots/light/Agent@2x.png" alt="Editor agen dengan daftar alat dan pratinjau percakapan" width="520">
+  </picture>
+</p>
+
+### Jawab pertanyaan berdasarkan dokumen Anda (RAG)
+
+Buat asisten dukungan yang menjawab pertanyaan berdasarkan buku panduan Anda. Impor berkas atau halaman web, pilih cara membagi dan mengindeks isinya, lalu uji bagian mana yang ditemukan saat Anda mengajukan pertanyaan. [Panduan basis pengetahuan](https://docs.dify.ai/en/self-host/use-dify/knowledge/knowledge-pipeline/readme)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Pipeline@2x.png">
+    <img src="../../web/public/screenshots/light/Pipeline@2x.png" alt="Alur pengolahan pengetahuan dengan sumber berkas dan web, ekstraksi teks, serta pembagian teks menjadi potongan kecil" width="520">
+  </picture>
+</p>
+
+### Pertahankan konteks percakapan
+
+Buat chatflow yang mengingat pesan sebelumnya. Pelanggan dapat menanyakan pesanan, lalu bertanya “Kapan sampainya?” tanpa perlu mengulangi nomor pesanan. [Panduan chatflow](https://docs.dify.ai/en/self-host/use-dify/build/workflow-chatflow)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/Chatflow@2x.png">
+    <img src="../../web/public/screenshots/light/Chatflow@2x.png" alt="Kanvas chatflow dengan pratinjau percakapan langsung" width="520">
+  </picture>
+</p>
+
+### Bandingkan model dan prompt
+
+Coba prompt terjemahan yang sama pada berbagai model. Gunakan variabel untuk teks sumber dan bahasa tujuan, lalu bandingkan hasil dari model yang dihosting oleh penyedia layanan atau di server Anda sendiri. [Penyedia model](https://docs.dify.ai/en/self-host/use-dify/workspace/model-providers)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../web/public/screenshots/dark/TextGenerator@2x.png">
+    <img src="../../web/public/screenshots/light/TextGenerator@2x.png" alt="Editor prompt dengan variabel dan pratinjau terjemahan" width="520">
+  </picture>
+</p>
+
+### Publikasikan dan pantau aplikasi Anda
+
+- Publikasikan aplikasi web, sematkan chatbot di situs Anda, atau panggil alur kerja melalui [API](https://docs.dify.ai/en/api-reference/guides/workflow).
+- Periksa log eksekusi, latensi, dan penggunaan token untuk menemukan langkah yang lambat. Telusuri permintaan dengan [Opik](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-opik), [Langfuse](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-langfuse) atau [Arize Phoenix](https://docs.dify.ai/en/self-host/use-dify/monitor/integrations/integrate-phoenix).
+
+## Hosting mandiri dengan Docker Compose
+
+Anda memerlukan setidaknya 2 inti CPU dan RAM 4 GiB. Pastikan daemon [Docker](https://docs.docker.com/get-docker/) berjalan serta Docker Compose v2.35.0 atau yang lebih baru dan OpenSSL sudah terpasang.
+
+Untuk **instalasi baru**, jalankan perintah berikut dari direktori utama repositori. Jika Anda memperbarui instalasi yang sudah ada, pertahankan berkas `.env` saat ini dan ikuti [panduan pembaruan](../../docker/README.md#review-configuration-after-an-upgrade).
 
 ```bash
-cd dify
 cd docker
 cp .env.example .env
-docker compose up -d
+openssl rand -hex 32
 ```
 
-Setelah berjalan, Anda dapat mengakses dashboard Dify melalui peramban web di [http://localhost/install](http://localhost/install) untuk memulai proses inisialisasi awal.
+Di berkas `.env`, isi `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN` dengan token yang baru dibuat. Biarkan nilai bawaan `COMPOSE_PROFILES` untuk menggunakan layanan yang disertakan. Dari direktori `docker` yang sama, jalankan layanan dan periksa statusnya.
 
-### Bantuan & FAQ
+```bash
+docker compose up -d
+docker compose ps --all
+```
 
-Silakan merujuk ke [FAQ kami](https://docs.dify.ai/getting-started/install-self-hosted/faqs) jika menemui kendala saat pemasangan Dify. Hubungi [komunitas kami](#komunitas--kontak) jika Anda membutuhkan bantuan lebih lanjut.
+Setelah layanan siap, buka [http://localhost/install](http://localhost/install) untuk menyelesaikan penyiapan. Layanan `init_permissions` hanya berjalan sekali dan seharusnya berhenti dengan kode `0`.
 
-> Jika ingin berkontribusi pada pengembangan kode Dify, pelajari [panduan instalasi dari source code](https://docs.dify.ai/getting-started/install-self-hosted/local-source-code).
+[Konfigurasi Docker](../../docker/README.md#configure-dify) · [Pemecahan masalah](../../docker/README.md#troubleshoot-setup-and-configuration) · [Pengaturan lanjutan](../ADVANCED_SETUP.md) · [Jalankan dari kode sumber](https://docs.dify.ai/en/self-host/deploy/advanced-deployments/local-source-code)
 
-## Fitur Utama
+Jalankan Dify Community Edition di infrastruktur Anda sendiri dengan Docker Compose. Untuk SSO, akses berbasis peran, dan dukungan khusus, lihat [Dify Enterprise](https://dify.ai/dify-enterprise).
 
-**1. Workflow Visual**:
-Rancang dan uji alur kerja AI yang kuat di atas kanvas visual, memanfaatkan seluruh integrasi fitur secara menyeluruh.
+## Komunitas dan dukungan
 
-**2. Dukungan Model Komprehensif**:
-Integrasi mulus dengan ratusan model LLM komersial maupun open-source dari puluhan penyedia inferensi dan solusi *self-hosted*, meliputi GPT, Mistral, Llama 3, serta semua model yang kompatibel dengan OpenAI API. Daftar lengkap penyedia model dapat dilihat [di sini](https://docs.dify.ai/getting-started/readme/model-providers).
+Ajukan pertanyaan dan bagikan aplikasi Anda di [GitHub Discussions](https://github.com/langgenius/dify/discussions) atau [Discord](https://discord.gg/FngNHpbcY7). Laporkan bug yang dapat direproduksi di [GitHub Issues](https://github.com/langgenius/dify/issues).
 
-![providers-v5](https://github.com/langgenius/dify/assets/13230914/5a17bdbe-097a-4100-8363-40255b70f6e3)
+Coba [Dify Cloud](https://cloud.dify.ai) tanpa harus mengelola server. [Bandingkan paket](https://dify.ai/pricing) atau [hubungi tim dukungan Cloud](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support).
 
-**3. Prompt IDE**:
-Antarmuka intuitif untuk meracik *prompt*, membandingkan performa berbagai model secara berdampingan, dan menambahkan fitur interaktif seperti *text-to-speech* ke dalam aplikasi obrolan.
+[Catatan rilis](https://github.com/langgenius/dify/releases) · [Dify.ai](https://dify.ai) · [Dify Marketplace](https://marketplace.dify.ai)
 
-**4. Pipeline RAG (Retrieval-Augmented Generation)**:
-Kemampuan RAG lengkap mulai dari ingest dokumen hingga pencarian semantik, dilengkapi dukungan bawaan untuk ekstraksi teks dari PDF, dokumen presentasi PPT, dan berbagai format berkas populer lainnya.
+<p align="center">
+  <a href="https://www.star-history.com/langgenius/dify">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank&amp;theme=dark">
+      <img src="https://api.star-history.com/badge?repo=langgenius/dify&amp;type=rank" alt="Star History Rank" width="162" height="48">
+    </picture>
+  </a>
+</p>
 
-**5. Autonomous Agent**:
-Agen mandiri yang beroperasi dalam lingkungan *sandbox* terisolasi: mereka mampu menjalankan perintah, memasang pustaka perangkat lunak, dan memproses dokumen untuk menyelesaikan tugas yang dinamis. Deskripsikan agen yang Anda butuhkan, dan ia akan menyusun dirinya sendiri. Hubungkan alat dari [Dify Marketplace](https://marketplace.dify.ai/?category=tool), server MCP, atau API kustom Anda, lalu terapkan sebagai aplikasi obrolan cerdas atau sebagai langkah otomatis dalam workflow.
-
-**6. LLMOps**:
-Pantau dan analisis log riwayat aplikasi serta metrik performanya secara berkala. Anda dapat terus menyempurnakan prompt, dataset, dan model berdasarkan data penggunaan produksi nyata serta anotasi kualitas.
-
-**7. Backend-as-a-Service (BaaS)**:
-Seluruh kapabilitas Dify disertai API yang lengkap dan terdokumentasi rapi, memudahkan integrasi fungsionalitas AI ke dalam logika aplikasi backend Anda yang sudah ada.
-
-## Pilihan Penerapan Dify
-
-- **Dify Cloud <br/>**
-  Coba [Dify Cloud](https://cloud.dify.ai) tanpa mengelola server. Lihat paket dan kuota penggunaan terkini di [halaman harga](https://dify.ai/pricing). Jika ada kendala, [hubungi tim dukungan Cloud kami](mailto:cloud@dify.ai?subject=%5BGitHub%5DDify%20Cloud%20Support).
-
-- **Self-hosting Dify Community Edition<br/>**
-  Jalankan Dify langsung di infrastruktur server mandiri Anda dengan [panduan mulai cepat](#mulai-cepat-quick-start).
-  Lihat [dokumentasi resmi kami](https://docs.dify.ai) untuk referensi konfigurasi mendalam.
-
-- **[Dify Enterprise](https://dify.ai/dify-enterprise)<br/>**
-  Bagi korporasi atau instansi yang memerlukan dukungan *self-hosting enterprise*, integrasi SSO, keamanan berbasis peran (RBAC), dan SLA dukungan resmi, silakan isi [formulir ini](https://share-na2.hsforms.com/14-09ff5HS92Sh4m3f4yrcw40s9fk) untuk berdiskusi dengan tim representatif kami. <br/>
-
-## Tetap Terhubung & Update Terbaru
-
-Berikan bintang (*star*) pada repositori Dify di GitHub untuk mendapatkan pemberitahuan pembaruan versi terbaru:
-
-<img width="1344" height="720" alt="star" src="https://github.com/user-attachments/assets/dcd086d1-af0f-471b-ae52-1ad2fa040595" />
-
-## Konfigurasi Tingkat Lanjut
-
-Untuk konfigurasi kustom, observabilitas mendalam, dan opsi deployment tingkat lanjut, lihat [Advanced Setup](../../docs/ADVANCED_SETUP.md).
+<p align="center">
+  <a href="https://discord.gg/FngNHpbcY7" title="Discord · Dify"><img src="https://img.shields.io/badge/%20-5865F2?logo=discord&amp;logoColor=white" alt="Discord" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://reddit.com/r/difyai" title="Reddit · r/difyai"><img src="https://img.shields.io/badge/%20-D93A00?logo=reddit&amp;logoColor=white" alt="Reddit" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://x.com/dify_ai" title="X · @dify_ai"><img src="https://img.shields.io/badge/%20-18181B?logo=x&amp;logoColor=white" alt="X" width="40" height="32"></a>&nbsp;&nbsp;
+  <a href="https://www.linkedin.com/company/langgenius/" title="LinkedIn · LangGenius"><img src="https://custom-icon-badges.demolab.com/badge/%20-0A66C2?logo=linkedin-white&amp;logoColor=fff" alt="LinkedIn" width="40" height="32"></a>
+</p>
 
 ## Berkontribusi
 
-Dify menyambut segala bentuk kontribusi dari komunitas:
-
-- **Kode**: Pelajari [Panduan Kontribusi](../../CONTRIBUTING.md), lalu telusuri daftar [good first issues](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22).
-- **Ide & Masukan**: Mulai diskusi di [GitHub Discussions](https://github.com/langgenius/dify/discussions).
-- **Terjemahan (i18n)**: Ikuti [panduan internasionalisasi](../../web/i18n/README.md) untuk memperbarui atau menambahkan bahasa baru.
-- **Komunitas**: Bagikan aplikasi yang Anda bangun, bantu sesama pengembang, dan sebarkan informasi tentang Dify.
-
-### Kontributor
+Baca [panduan kontribusi](../../CONTRIBUTING.md) dan telusuri [isu yang cocok untuk kontributor baru](https://github.com/langgenius/dify/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22). Untuk menambahkan atau memperbarui terjemahan, lihat [panduan internasionalisasi](../../web/i18n/README.md).
 
 <a href="https://github.com/langgenius/dify/graphs/contributors">
   <img alt="Kontributor Dify" src="https://contrib.rocks/image?repo=langgenius/dify" />
 </a>
 
-## Komunitas & Kontak
+## Keamanan
 
-Pilih saluran komunikasi resmi yang paling relevan:
-
-- [GitHub Discussions](https://github.com/langgenius/dify/discussions): Diskusi umum, masukan fitur, dan tanya jawab.
-- [GitHub Issues](https://github.com/langgenius/dify/issues): Laporan bug yang dapat direproduksi dan pelacakan fitur teknis. Baca [Panduan Kontribusi](../../CONTRIBUTING.md) sebelum membuka issue baru.
-- [Discord](https://discord.gg/FngNHpbcY7): Diskusi interaktif langsung, bertukar proyek aplikasi AI, dan berjejaring dengan pengguna Dify di seluruh dunia.
-- [X (Twitter)](https://x.com/dify_ai): Berita rilis fitur dan pengumuman resmi.
-
-## Riwayat Bintang (Star History)
-
-[![Grafik Riwayat Bintang](https://star-history.dera.page/svg?repos=langgenius/dify&type=date&legend=top-left)](https://star-history.dera.page/langgenius/dify?type=date&legend=top-left#gh-light-mode-only) [![Grafik Riwayat Bintang](https://star-history.dera.page/svg?repos=langgenius/dify&type=date&theme=dark&legend=top-left)](https://star-history.dera.page/langgenius/dify?type=date&legend=top-left#gh-dark-mode-only)
-
-## Kebijakan Pelaporan Kerentanan Keamanan
-
-Laporkan kerentanan secara privat melalui GitHub Security Advisories sesuai [kebijakan keamanan](../../SECURITY.md). Jangan mengungkapkannya dalam issue, diskusi, atau pull request publik.
+Laporkan kerentanan secara privat melalui GitHub Security Advisories. Ikuti [kebijakan keamanan](../../SECURITY.md) kami dan jangan ungkapkan detailnya dalam isu, diskusi, atau pull request publik.
 
 ## Lisensi
 
-Repositori ini dilisensikan di bawah [Dify Open Source License](../../LICENSE), berbasiskan Apache 2.0 dengan beberapa ketentuan tambahan.
+[Dify Open Source License](../../LICENSE) didasarkan pada Apache 2.0 dengan beberapa ketentuan tambahan.

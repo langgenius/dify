@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event'
 import copy from 'copy-to-clipboard'
 import { consoleQuery } from '@/service/console'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
+import { createDeferred } from '@/test/deferred'
 import ResourceAccessTokenPage from '../index'
 
 const mocks = vi.hoisted(() => ({
@@ -769,6 +770,95 @@ describe('ResourceAccessTokenPage', () => {
     )
     expect(within(dialog).queryByRole('checkbox', { name: 'Sales Bot' })).not.toBeInTheDocument()
     expect(within(dialog).getByRole('checkbox', { name: 'Sales Docs' })).toBeInTheDocument()
+  })
+
+  it('keeps matching resources on screen, by type, until the search results arrive', async () => {
+    const user = userEvent.setup()
+    const search = createDeferred()
+    const page = { has_more: false, limit: 100, page: 1, total: 1 }
+    mocks.listApps.mockImplementation(async ({ query }: Pick<GetAppsData, 'query'>) => {
+      if (!query?.name) return { ...page, data: [{ id: 'app-2', name: 'Sales Bot' }] }
+      await search.promise
+      return { ...page, data: [{ id: 'app-3', name: 'Sales Copilot' }] }
+    })
+    mocks.listDatasets.mockImplementation(
+      async ({ query }: { query?: { keyword?: string | null } }) => {
+        if (query?.keyword) await search.promise
+        return { ...page, data: [{ enable_api: true, id: 'dataset-2', name: 'Sales Docs' }] }
+      },
+    )
+    renderWithQueryClient(<ResourceAccessTokenPage />)
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'accountSettings.resourceAccessToken.createButton',
+      }),
+    )
+    const dialog = screen.getByRole('dialog')
+    const checkbox = (name: string) => within(dialog).queryByRole('checkbox', { name })
+    const selectType = (tab: string) =>
+      user.click(
+        within(dialog).getByRole('tab', { name: `accountSettings.resourceAccessToken.${tab}` }),
+      )
+    await within(dialog).findByRole('checkbox', { name: 'Sales Bot' })
+
+    await user.type(within(dialog).getByRole('searchbox'), 'sales')
+    await waitFor(() =>
+      expect(mocks.listApps).toHaveBeenLastCalledWith({
+        query: { limit: 100, name: 'sales', openapi_visible: true, page: 1 },
+      }),
+    )
+    expect(checkbox('Sales Bot')).toBeInTheDocument()
+    expect(checkbox('Sales Docs')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('status')).not.toBeInTheDocument()
+    await selectType('tabKnowledgeBases')
+    expect(checkbox('Sales Bot')).not.toBeInTheDocument()
+    expect(checkbox('Sales Docs')).toBeInTheDocument()
+    await selectType('tabApps')
+    expect(checkbox('Sales Bot')).toBeInTheDocument()
+    expect(checkbox('Sales Docs')).not.toBeInTheDocument()
+
+    await act(async () => search.resolve())
+    expect(
+      await within(dialog).findByRole('checkbox', { name: 'Sales Copilot' }),
+    ).toBeInTheDocument()
+    expect(checkbox('Sales Bot')).not.toBeInTheDocument()
+  })
+
+  it('shows loading, not an empty result, until a search without local matches finishes', async () => {
+    const user = userEvent.setup()
+    const search = createDeferred()
+    const page = { has_more: false, limit: 100, page: 1, total: 0 }
+    mocks.listApps.mockImplementation(async ({ query }: Pick<GetAppsData, 'query'>) => {
+      if (query?.name === 'finance') {
+        await search.promise
+        return { ...page, data: [{ id: 'app-3', name: 'Finance Bot' }] }
+      }
+      return { ...page, data: [] }
+    })
+    mocks.listDatasets.mockResolvedValue({ ...page, data: [] })
+    renderWithQueryClient(<ResourceAccessTokenPage />)
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'accountSettings.resourceAccessToken.createButton',
+      }),
+    )
+    const dialog = screen.getByRole('dialog')
+    const emptyMessage = 'accountSettings.resourceAccessToken.noResources'
+    expect(await within(dialog).findByText(emptyMessage)).toBeInTheDocument()
+
+    await user.type(within(dialog).getByRole('searchbox'), 'finance')
+    expect(within(dialog).getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(mocks.listApps).toHaveBeenLastCalledWith({
+        query: { limit: 100, name: 'finance', openapi_visible: true, page: 1 },
+      }),
+    )
+    expect(within(dialog).getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(within(dialog).queryByText(emptyMessage)).not.toBeInTheDocument()
+
+    await act(async () => search.resolve())
+    expect(await within(dialog).findByRole('checkbox', { name: 'Finance Bot' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('edits the token name and selected resources for the selected row', async () => {
