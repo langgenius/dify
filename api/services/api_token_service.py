@@ -7,6 +7,7 @@ Includes Redis cache operations, database queries, and single-flight concurrency
 
 import logging
 from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from typing import Any, override
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
+from extensions.ext_database import db
 from extensions.ext_redis import redis_client, redis_fallback
 from libs.datetime_utils import naive_utc_now
 from models.model import ApiToken
@@ -327,6 +329,11 @@ def get_effective_token_last_used_at(
 # ---------------------------------------------------------------------
 # Database query + single-flight
 # ---------------------------------------------------------------------
+
+
+def open_api_token_session() -> AbstractContextManager[Session]:
+    """Open a short-lived token lookup session bound to the current Flask app database."""
+    return Session(db.engine, expire_on_commit=False)
 
 
 def query_token_from_db(auth_token: str, scope: str | None, *, session: Session) -> ApiToken:

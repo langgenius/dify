@@ -33,6 +33,7 @@ from services.api_token_service import (
     ApiTokenInvalidError,
     CachedApiToken,
     fetch_token_with_single_flight,
+    open_api_token_session,
     record_token_usage,
 )
 from services.app_definition_query_service import (
@@ -137,9 +138,7 @@ def validate_app_token[**P, R](
         @wraps(view_func)
         def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
             with resource_access_token_errors():
-                tenant_id, app_id, credential = resolve_service_api_app_token(
-                    session_factory=lambda: Session(db.engine, expire_on_commit=False)
-                )
+                tenant_id, app_id, credential = resolve_service_api_app_token(session_factory=open_api_token_session)
             session = db.session()
             with session.no_autoflush:
                 try:
