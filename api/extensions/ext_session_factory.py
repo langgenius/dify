@@ -9,15 +9,6 @@ from core.db.session_factory import configure_session_factory
 _app_session_makers: WeakKeyDictionary[Flask, sessionmaker[Session]] = WeakKeyDictionary()
 
 
-def resolve_app_engine(app: Flask) -> Engine:
-    """Return the default engine registered on the Flask app by Flask-SQLAlchemy."""
-    with app.app_context():
-        engine = app.extensions["sqlalchemy"].engines[None]
-    if not isinstance(engine, Engine):
-        raise RuntimeError("Flask app has no default SQLAlchemy engine")
-    return engine
-
-
 def init_app(app: Flask, *, engine: Engine):
     configure_session_factory(engine)
     _app_session_makers[app] = sessionmaker(bind=engine, expire_on_commit=False)

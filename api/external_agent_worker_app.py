@@ -74,7 +74,6 @@ def initialize_external_agent_task_runtime(app: DifyApp) -> None:
         ext_logstore,
         ext_otel,
         ext_redis,
-        ext_session_factory,
         ext_set_secretkey,
         ext_storage,
     )
@@ -90,7 +89,6 @@ def initialize_external_agent_task_runtime(app: DifyApp) -> None:
     ext_set_secretkey.init_app(app)
     if ext_logstore.is_enabled():
         ext_logstore.init_app(app)
-    ext_session_factory.init_app(app, engine=ext_session_factory.resolve_app_engine(app))
     if ext_otel.is_enabled():
         # A cold child does not inherit the parent's worker_init signal state.
         from extensions.otel.runtime import init_celery_worker
