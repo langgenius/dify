@@ -5,25 +5,10 @@ import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createTestNavigation } from '@/test/navigation'
 import { createOverviewData } from '@/test/new-rag-overview'
-import { createTestNavigation } from '@/test/next-navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { KnowledgeOverviewPage } from '../page'
-
-vi.mock('@/next/link', () => ({
-  default: ({ onClick, href, children, ...props }: import('react').ComponentProps<'a'>) => (
-    <a
-      {...props}
-      href={href}
-      onClick={(event) => {
-        onClick?.(event)
-        event.preventDefault()
-      }}
-    >
-      {children}
-    </a>
-  ),
-}))
 
 let queryData = createOverviewData()
 
@@ -168,6 +153,7 @@ describe('KnowledgeOverviewPage indexing', () => {
     vi.restoreAllMocks()
   })
 
+  // spec: knowledge-spaces/a-task-finishes-while-the-overview-is-open
   it('keeps refreshing visible metrics until the snapshot catches up with the completed task', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     queryData.tasks[0]!.state = 'running'
@@ -263,6 +249,7 @@ describe('KnowledgeOverviewPage indexing', () => {
     await expect.element(page.getByText('11', { exact: true })).toBeVisible()
   })
 
+  // spec: knowledge-spaces/a-task-is-running
   it('resumes refreshing visible metrics when a task starts after polling stopped', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     queryData.stats.generated_at = '2026-07-29T10:01:00Z'
@@ -282,6 +269,7 @@ describe('KnowledgeOverviewPage indexing', () => {
     await expect.element(page.getByText('12', { exact: true })).toBeVisible()
   })
 
+  // spec: knowledge-spaces/first-upload-fails
   it('keeps failed first-source tasks in Needs attention without a duplicate banner', async () => {
     emptyKnowledgeBase()
     queryData.tasks[0]!.can_retry = true
@@ -303,6 +291,7 @@ describe('KnowledgeOverviewPage indexing', () => {
       .toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/first-source-is-being-indexed
   it('shows first-indexing progress while the initial document task is running', async () => {
     emptyKnowledgeBase()
     queryData.inventory.index_coverage.indexed = 0
@@ -342,6 +331,7 @@ describe('KnowledgeOverviewPage indexing', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/total-is-not-known-yet
   it('exposes first-indexing progress as indeterminate until the total is known', async () => {
     emptyKnowledgeBase()
     queryData.inventory.index_coverage.indexed = 0

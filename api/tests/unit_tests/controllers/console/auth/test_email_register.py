@@ -312,10 +312,17 @@ def test_reset_payload_rejects_invalid_timezone() -> None:
         )
 
 
-def test_invalid_password_is_sanitized_by_real_error_handler(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.fixture(scope="module")
+def console_email_register_app() -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(console_bp)
+    return app
+
+
+def test_invalid_password_is_sanitized_by_real_error_handler(
+    console_email_register_app: Flask, caplog: pytest.LogCaptureFixture
+) -> None:
     password_marker = "SecretMarker"
 
     with (
@@ -328,7 +335,7 @@ def test_invalid_password_is_sanitized_by_real_error_handler(caplog: pytest.LogC
             return_value=True,
         ),
     ):
-        response = app.test_client().post(
+        response = console_email_register_app.test_client().post(
             "/console/api/email-register",
             json={
                 "token": "verified-token",

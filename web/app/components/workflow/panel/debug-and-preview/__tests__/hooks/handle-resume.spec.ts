@@ -269,52 +269,36 @@ describe('useChat – handleResume', () => {
   })
 
   it('should abort previous SSE connection when handleResume is called again', () => {
-    const mockAbortCtrl = new AbortController()
-    mockStreamEvents.mockImplementation((_request: unknown, options: RunCallbacks) => {
-      options.getAbortController!(mockAbortCtrl)
-    })
-
     const { result } = renderChat()
 
     act(() => {
       result.current.handleResume('msg-1', 'wfr-1', {})
     })
 
-    mockStreamEvents.mockImplementation((_request: unknown, options: RunCallbacks) => {
-      options.getAbortController!(new AbortController())
-    })
+    const previous: RunCallbacks = mockStreamEvents.mock.lastCall![1]
+    expect(previous.ownerSignal?.aborted).toBe(false)
 
     act(() => {
       result.current.handleResume('msg-1', 'wfr-2', {})
     })
 
-    expect(mockAbortCtrl.signal.aborted).toBe(true)
+    expect(previous.ownerSignal?.aborted).toBe(true)
   })
 
-  it('should abort previous workflowEventsAbortController before resuming the stream', () => {
-    const abortController = new AbortController()
-    let sendCallbacks: SSECallbacks
-    mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
-      sendCallbacks = callbacks as SSECallbacks
-    })
-
+  it('retires the initial response before resuming a sibling', () => {
     const { result } = renderChat()
 
     act(() => {
       result.current.handleSend({ query: 'test' }, {})
     })
 
-    act(() => {
-      sendCallbacks.getAbortController(abortController)
-    })
-
-    mockStreamEvents.mockImplementation(() => {})
+    const previous = mockHandleRun.mock.lastCall?.[1]?.ownerSignal
 
     act(() => {
       result.current.handleResume('msg-1', 'wfr-1', {})
     })
 
-    expect(abortController.signal.aborted).toBe(true)
+    expect(previous?.aborted).toBe(true)
   })
 
   describe('onWorkflowStarted', () => {

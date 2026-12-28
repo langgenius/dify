@@ -75,6 +75,11 @@ class ExternalInvocationService:
         self._ids = ids
         self._settings = settings
 
+    @property
+    def command_lease_seconds(self) -> int:
+        """Return the configured lease duration shared by publication and execution."""
+        return self._settings.command_lease_seconds
+
     def start(self, scope: RuntimeScope, draft: InvocationDraft) -> Invocation:
         """Persist one owned execution intent; duplicate identity cannot create another Send."""
         if not self._settings.admission_enabled:
@@ -213,7 +218,7 @@ class ExternalInvocationService:
         of restoring dispatch eligibility.
         """
         command = self._store.lease_command(
-            scope, command_id, now=self._clock.now(), lease_seconds=self._settings.command_lease_seconds
+            scope, command_id, now=self._clock.now(), lease_seconds=self.command_lease_seconds
         )
         if command is None:
             return

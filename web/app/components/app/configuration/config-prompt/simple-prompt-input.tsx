@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { ExternalDataTool } from '@/models/common'
 import type { PromptVariable } from '@/models/debug'
@@ -9,7 +7,7 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import { memo, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ADD_EXTERNAL_DATA_TOOL } from '@/app/components/app/configuration/config-var'
 import AutomaticBtn from '@/app/components/app/configuration/config/automatic/automatic-btn'
@@ -53,7 +51,6 @@ const Prompt = ({
       ? t(($) => $.chatSubTitle, { ns: 'appDebug' })
       : t(($) => $.completionSubTitle, { ns: 'appDebug' })
   const featuresStore = useFeaturesStore()
-  const { features, setFeatures } = featuresStore!.getState()
 
   const { eventEmitter } = useEventEmitterContextContext()
   const {
@@ -138,6 +135,7 @@ const Prompt = ({
 
     if (mode !== 'completion') {
       setIntroduction(res.opening_statement || '')
+      const { features, setFeatures } = featuresStore!.getState()
       const newFeatures = produce(features, (draft) => {
         draft.opening = {
           ...draft.opening,
@@ -300,4 +298,4 @@ const Prompt = ({
   )
 }
 
-export default memo(Prompt)
+export default Prompt
