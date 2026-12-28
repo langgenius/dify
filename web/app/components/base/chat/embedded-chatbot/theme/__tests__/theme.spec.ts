@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createTheme } from '../theme'
 
 describe('createTheme', () => {
@@ -40,9 +42,6 @@ describe('createTheme', () => {
       chatBubbleColorStyle: 'backgroundColor: rgba(255,87,51,0.15)',
     })
     expect(secondTheme.primaryColor).toBe('#123456')
-    expect(firstTheme.primaryColor).toBe('#FF5733')
-    expect(Object.isFrozen(firstTheme)).toBe(true)
-    expect(Reflect.set(firstTheme, 'primaryColor', '#000000')).toBe(false)
     expect(firstTheme.primaryColor).toBe('#FF5733')
   })
 

@@ -1,0 +1,20 @@
+{
+  "categories": {
+    "correctness": "off"
+  },
+  "ignorePatterns": [
+    ".cloudflare/**",
+    "**/__tests__/**",
+    "**/*.spec.ts",
+    "**/*.spec.tsx",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "coverage/**",
+    "dist/**",
+    "public/**"
+  ],
+  "plugins": [],
+  "rules": {
+    "no-unused-vars": "error"
+  }
+}

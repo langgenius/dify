@@ -3,10 +3,53 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zAccessDeniedError,
+  zAppMoreLikeThisDisabledError,
+  zAppSuggestedQuestionsAfterAnswerDisabledError,
+  zAppUnavailableError,
+  zAudioTooLargeError,
+  zCompletionRequestError,
+  zConnectionConfigurationInvalidError,
+  zConnectionConflictError,
+  zConnectionCredentialsInvalidError,
+  zConnectionNotFoundError,
+  zConnectionReauthorizationRequiredError,
+  zConnectionRequiredError,
+  zConnectionRevisionChangedError,
+  zConversationCursorNotFoundError,
+  zConversationFirstMessageNotFoundError,
+  zConversationNameRequiredError,
+  zConversationNotFoundError,
+  zCredentialCheckUnavailableError,
+  zInstalledAppNotFoundError,
+  zInstalledAppUnavailableError,
+  zInvalidCursorError,
+  zMessageCursorNotFoundError,
+  zMessageFeedbackRatingRequiredError,
+  zMessageNotFoundError,
+  zModelCurrentlyNotSupportError,
+  zNoAudioUploadedError,
+  zNotChatAppError,
+  zNotCompletionAppError,
+  zNotWorkflowAppError,
+  zProviderNotInitializeError,
+  zProviderQuotaExceededError,
+  zRateLimitError,
+  zSpeechToTextDisabledError,
+  zUnsupportedAudioTypeError,
+  zWebAppAccessUnavailableError,
+} from './zod.gen.ts'
+import {
   zDeleteInstalledAppsByInstalledAppIdConversationsByCIdPath,
   zDeleteInstalledAppsByInstalledAppIdConversationsByCIdResponse,
   zDeleteInstalledAppsByInstalledAppIdSavedMessagesByMessageIdPath,
   zDeleteInstalledAppsByInstalledAppIdSavedMessagesByMessageIdResponse,
+  zGetInstalledAppsByInstalledAppIdConnectionsConfigurationPath,
+  zGetInstalledAppsByInstalledAppIdConnectionsConfigurationQuery,
+  zGetInstalledAppsByInstalledAppIdConnectionsConfigurationResponse,
+  zGetInstalledAppsByInstalledAppIdConnectionsPath,
+  zGetInstalledAppsByInstalledAppIdConnectionsQuery,
+  zGetInstalledAppsByInstalledAppIdConnectionsResponse,
   zGetInstalledAppsByInstalledAppIdConversationsPath,
   zGetInstalledAppsByInstalledAppIdConversationsQuery,
   zGetInstalledAppsByInstalledAppIdConversationsResponse,
@@ -36,6 +79,7 @@ import {
   zPatchInstalledAppsByInstalledAppIdConversationsByCIdUnpinResponse,
   zPatchInstalledAppsByInstalledAppIdPath,
   zPatchInstalledAppsByInstalledAppIdResponse,
+  zPostInstalledAppsByInstalledAppIdAudioToTextBody,
   zPostInstalledAppsByInstalledAppIdAudioToTextPath,
   zPostInstalledAppsByInstalledAppIdAudioToTextResponse,
   zPostInstalledAppsByInstalledAppIdChatMessagesBody,
@@ -48,6 +92,9 @@ import {
   zPostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponse,
   zPostInstalledAppsByInstalledAppIdCompletionMessagesPath,
   zPostInstalledAppsByInstalledAppIdCompletionMessagesResponse,
+  zPostInstalledAppsByInstalledAppIdConnectionsPreflightBody,
+  zPostInstalledAppsByInstalledAppIdConnectionsPreflightPath,
+  zPostInstalledAppsByInstalledAppIdConnectionsPreflightResponse,
   zPostInstalledAppsByInstalledAppIdConversationsByCIdNameBody,
   zPostInstalledAppsByInstalledAppIdConversationsByCIdNamePath,
   zPostInstalledAppsByInstalledAppIdConversationsByCIdNameResponse,
@@ -65,6 +112,9 @@ import {
   zPostInstalledAppsByInstalledAppIdWorkflowsRunResponse,
   zPostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopPath,
   zPostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopResponse,
+  zPutInstalledAppsByInstalledAppIdConnectionsConfigurationBody,
+  zPutInstalledAppsByInstalledAppIdConnectionsConfigurationPath,
+  zPutInstalledAppsByInstalledAppIdConnectionsConfigurationResponse,
 } from './zod.gen.ts'
 
 export const post = oc
@@ -75,8 +125,27 @@ export const post = oc
     path: '/installed-apps/{installed_app_id}/audio-to-text',
     tags: ['console'],
   })
-  .input(z.object({ params: zPostInstalledAppsByInstalledAppIdAudioToTextPath }))
+  .input(
+    z.object({
+      body: zPostInstalledAppsByInstalledAppIdAudioToTextBody,
+      params: zPostInstalledAppsByInstalledAppIdAudioToTextPath,
+    }),
+  )
   .output(zPostInstalledAppsByInstalledAppIdAudioToTextResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    audio_too_large: { status: 413, data: zAudioTooLargeError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
+    unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const audioToText = {
   post,
@@ -92,6 +161,12 @@ export const post2 = oc
   })
   .input(z.object({ params: zPostInstalledAppsByInstalledAppIdChatMessagesByTaskIdStopPath }))
   .output(zPostInstalledAppsByInstalledAppIdChatMessagesByTaskIdStopResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const stop = {
   post: post2,
@@ -116,6 +191,29 @@ export const post3 = oc
     }),
   )
   .output(zPostInstalledAppsByInstalledAppIdChatMessagesResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_credentials_invalid: { status: 400, data: zConnectionCredentialsInvalidError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_required: { status: 400, data: zConnectionRequiredError },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    rate_limit_error: { status: 429, data: zRateLimitError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const chatMessages = {
   post: post3,
@@ -132,6 +230,12 @@ export const post4 = oc
   })
   .input(z.object({ params: zPostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopPath }))
   .output(zPostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_completion_app: { status: 400, data: zNotCompletionAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const stop2 = {
   post: post4,
@@ -156,13 +260,187 @@ export const post5 = oc
     }),
   )
   .output(zPostInstalledAppsByInstalledAppIdCompletionMessagesResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    not_completion_app: { status: 400, data: zNotCompletionAppError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const completionMessages = {
   post: post5,
   byTaskId: byTaskId2,
 }
 
+/**
+ * Read this Tenant Member's saved App defaults, or an owned Chatflow conversation's choices, without credential checks. Missing conversation choices do not inherit current App defaults.
+ */
+export const get = oc
+  .route({
+    description:
+      "Read this Tenant Member's saved App defaults, or an owned Chatflow conversation's choices, without credential checks. Missing conversation choices do not inherit current App defaults.",
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getInstalledAppsByInstalledAppIdConnectionsConfiguration',
+    path: '/installed-apps/{installed_app_id}/connections/configuration',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetInstalledAppsByInstalledAppIdConnectionsConfigurationPath,
+      query: zGetInstalledAppsByInstalledAppIdConnectionsConfigurationQuery.optional(),
+    }),
+  )
+  .output(zGetInstalledAppsByInstalledAppIdConnectionsConfigurationResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_credentials_invalid: { status: 400, data: zConnectionCredentialsInvalidError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_required: { status: 400, data: zConnectionRequiredError },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
+
+/**
+ * Replace member App defaults or owned conversation choices and confirm the current authorization requirements. An empty map clears choices; this does not modify Workspace credentials.
+ */
+export const put = oc
+  .route({
+    description:
+      'Replace member App defaults or owned conversation choices and confirm the current authorization requirements. An empty map clears choices; this does not modify Workspace credentials.',
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putInstalledAppsByInstalledAppIdConnectionsConfiguration',
+    path: '/installed-apps/{installed_app_id}/connections/configuration',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPutInstalledAppsByInstalledAppIdConnectionsConfigurationBody,
+      params: zPutInstalledAppsByInstalledAppIdConnectionsConfigurationPath,
+    }),
+  )
+  .output(zPutInstalledAppsByInstalledAppIdConnectionsConfigurationResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_credentials_invalid: { status: 400, data: zConnectionCredentialsInvalidError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_required: { status: 400, data: zConnectionRequiredError },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
+
+export const configuration = {
+  get,
+  put,
+}
+
+/**
+ * Check explicit Workspace credential choices without saving them or starting a Run. Workspace OAuth credentials may be refreshed. Run entry and node execution recheck access independently.
+ */
 export const post6 = oc
+  .route({
+    description:
+      'Check explicit Workspace credential choices without saving them or starting a Run. Workspace OAuth credentials may be refreshed. Run entry and node execution recheck access independently.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postInstalledAppsByInstalledAppIdConnectionsPreflight',
+    path: '/installed-apps/{installed_app_id}/connections/preflight',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostInstalledAppsByInstalledAppIdConnectionsPreflightBody,
+      params: zPostInstalledAppsByInstalledAppIdConnectionsPreflightPath,
+    }),
+  )
+  .output(zPostInstalledAppsByInstalledAppIdConnectionsPreflightResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_credentials_invalid: { status: 400, data: zConnectionCredentialsInvalidError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_required: { status: 400, data: zConnectionRequiredError },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
+
+export const preflight = {
+  post: post6,
+}
+
+/**
+ * List member-visible Workspace credentials for published End User requirements. IDs refer to Workspace credentials, not personal Connections. No secrets are read. credential_status and last_active_at are null when no persisted lifecycle or activity metadata is available.
+ */
+export const get2 = oc
+  .route({
+    description:
+      'List member-visible Workspace credentials for published End User requirements. IDs refer to Workspace credentials, not personal Connections. No secrets are read. credential_status and last_active_at are null when no persisted lifecycle or activity metadata is available.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getInstalledAppsByInstalledAppIdConnections',
+    path: '/installed-apps/{installed_app_id}/connections',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetInstalledAppsByInstalledAppIdConnectionsPath,
+      query: zGetInstalledAppsByInstalledAppIdConnectionsQuery.optional(),
+    }),
+  )
+  .output(zGetInstalledAppsByInstalledAppIdConnectionsResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_credentials_invalid: { status: 400, data: zConnectionCredentialsInvalidError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_required: { status: 400, data: zConnectionRequiredError },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
+
+export const connections = {
+  get: get2,
+  configuration,
+  preflight,
+}
+
+export const post7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -177,9 +455,21 @@ export const post6 = oc
     }),
   )
   .output(zPostInstalledAppsByInstalledAppIdConversationsByCIdNameResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    conversation_first_message_not_found: {
+      status: 404,
+      data: zConversationFirstMessageNotFoundError,
+    },
+    conversation_name_required: { status: 400, data: zConversationNameRequiredError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const name = {
-  post: post6,
+  post: post7,
 }
 
 export const patch = oc
@@ -192,6 +482,13 @@ export const patch = oc
   })
   .input(z.object({ params: zPatchInstalledAppsByInstalledAppIdConversationsByCIdPinPath }))
   .output(zPatchInstalledAppsByInstalledAppIdConversationsByCIdPinResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const pin = {
   patch,
@@ -207,6 +504,13 @@ export const patch2 = oc
   })
   .input(z.object({ params: zPatchInstalledAppsByInstalledAppIdConversationsByCIdUnpinPath }))
   .output(zPatchInstalledAppsByInstalledAppIdConversationsByCIdUnpinResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const unpin = {
   patch: patch2,
@@ -223,6 +527,13 @@ export const delete_ = oc
   })
   .input(z.object({ params: zDeleteInstalledAppsByInstalledAppIdConversationsByCIdPath }))
   .output(zDeleteInstalledAppsByInstalledAppIdConversationsByCIdResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const byCId = {
   delete: delete_,
@@ -231,7 +542,7 @@ export const byCId = {
   unpin,
 }
 
-export const get = oc
+export const get3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -246,13 +557,20 @@ export const get = oc
     }),
   )
   .output(zGetInstalledAppsByInstalledAppIdConversationsResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    conversation_cursor_not_found: { status: 404, data: zConversationCursorNotFoundError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const conversations = {
-  get,
+  get: get3,
   byCId,
 }
 
-export const post7 = oc
+export const post8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -267,12 +585,20 @@ export const post7 = oc
     }),
   )
   .output(zPostInstalledAppsByInstalledAppIdMessagesByMessageIdFeedbacksResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    message_feedback_rating_required: { status: 400, data: zMessageFeedbackRatingRequiredError },
+    message_not_found: { status: 404, data: zMessageNotFoundError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const feedbacks = {
-  post: post7,
+  post: post8,
 }
 
-export const get2 = oc
+export const get4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -287,12 +613,25 @@ export const get2 = oc
     }),
   )
   .output(zGetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    app_more_like_this_disabled: { status: 403, data: zAppMoreLikeThisDisabledError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    message_not_found: { status: 404, data: zMessageNotFoundError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    not_completion_app: { status: 400, data: zNotCompletionAppError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const moreLikeThis = {
-  get: get2,
+  get: get4,
 }
 
-export const get3 = oc
+export const get5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -306,9 +645,26 @@ export const get3 = oc
     }),
   )
   .output(zGetInstalledAppsByInstalledAppIdMessagesByMessageIdSuggestedQuestionsResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    app_suggested_questions_after_answer_disabled: {
+      status: 403,
+      data: zAppSuggestedQuestionsAfterAnswerDisabledError,
+    },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    message_not_found: { status: 404, data: zMessageNotFoundError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const suggestedQuestions = {
-  get: get3,
+  get: get5,
 }
 
 export const byMessageId = {
@@ -317,7 +673,7 @@ export const byMessageId = {
   suggestedQuestions,
 }
 
-export const get4 = oc
+export const get6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -332,16 +688,25 @@ export const get4 = oc
     }),
   )
   .output(zGetInstalledAppsByInstalledAppIdMessagesResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    message_cursor_not_found: { status: 404, data: zMessageCursorNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const messages = {
-  get: get4,
+  get: get6,
   byMessageId,
 }
 
 /**
  * Get app meta
  */
-export const get5 = oc
+export const get7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -352,15 +717,21 @@ export const get5 = oc
   })
   .input(z.object({ params: zGetInstalledAppsByInstalledAppIdMetaPath }))
   .output(zGetInstalledAppsByInstalledAppIdMetaResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const meta = {
-  get: get5,
+  get: get7,
 }
 
 /**
  * Retrieve app parameters
  */
-export const get6 = oc
+export const get8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -371,9 +742,15 @@ export const get6 = oc
   })
   .input(z.object({ params: zGetInstalledAppsByInstalledAppIdParametersPath }))
   .output(zGetInstalledAppsByInstalledAppIdParametersResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const parameters = {
-  get: get6,
+  get: get8,
 }
 
 export const delete2 = oc
@@ -387,12 +764,18 @@ export const delete2 = oc
   })
   .input(z.object({ params: zDeleteInstalledAppsByInstalledAppIdSavedMessagesByMessageIdPath }))
   .output(zDeleteInstalledAppsByInstalledAppIdSavedMessagesByMessageIdResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_completion_app: { status: 400, data: zNotCompletionAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const byMessageId2 = {
   delete: delete2,
 }
 
-export const get7 = oc
+export const get9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -407,8 +790,14 @@ export const get7 = oc
     }),
   )
   .output(zGetInstalledAppsByInstalledAppIdSavedMessagesResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_completion_app: { status: 400, data: zNotCompletionAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
-export const post8 = oc
+export const post9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -423,14 +812,20 @@ export const post8 = oc
     }),
   )
   .output(zPostInstalledAppsByInstalledAppIdSavedMessagesResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_completion_app: { status: 400, data: zNotCompletionAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const savedMessages = {
-  get: get7,
-  post: post8,
+  get: get9,
+  post: post9,
   byMessageId: byMessageId2,
 }
 
-export const post9 = oc
+export const post10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -445,15 +840,25 @@ export const post9 = oc
     }),
   )
   .output(zPostInstalledAppsByInstalledAppIdTextToAudioResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const textToAudio = {
-  post: post9,
+  post: post10,
 }
 
 /**
  * Run workflow
  */
-export const post10 = oc
+export const post11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -469,15 +874,37 @@ export const post10 = oc
     }),
   )
   .output(zPostInstalledAppsByInstalledAppIdWorkflowsRunResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_credentials_invalid: { status: 400, data: zConnectionCredentialsInvalidError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_required: { status: 400, data: zConnectionRequiredError },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    not_workflow_app: { status: 400, data: zNotWorkflowAppError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    rate_limit_error: { status: 429, data: zRateLimitError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const run = {
-  post: post10,
+  post: post11,
 }
 
 /**
  * Stop workflow task
  */
-export const post11 = oc
+export const post12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -488,9 +915,15 @@ export const post11 = oc
   })
   .input(z.object({ params: zPostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopPath }))
   .output(zPostInstalledAppsByInstalledAppIdWorkflowsTasksByTaskIdStopResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    not_workflow_app: { status: 400, data: zNotWorkflowAppError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const stop3 = {
-  post: post11,
+  post: post12,
 }
 
 export const byTaskId3 = {
@@ -506,7 +939,7 @@ export const workflows = {
   tasks,
 }
 
-export const get8 = oc
+export const get10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -516,6 +949,12 @@ export const get8 = oc
   })
   .input(z.object({ params: zGetInstalledAppsByInstalledAppIdPath }))
   .output(zGetInstalledAppsByInstalledAppIdResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    installed_app_unavailable: { status: 404, data: zInstalledAppUnavailableError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const patch3 = oc
   .route({
@@ -532,13 +971,19 @@ export const patch3 = oc
     }),
   )
   .output(zPatchInstalledAppsByInstalledAppIdResponse)
+  .errors({
+    access_denied: { status: 403, data: zAccessDeniedError },
+    installed_app_not_found: { status: 404, data: zInstalledAppNotFoundError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const byInstalledAppId = {
-  get: get8,
+  get: get10,
   patch: patch3,
   audioToText,
   chatMessages,
   completionMessages,
+  connections,
   conversations,
   messages,
   meta,
@@ -548,19 +993,33 @@ export const byInstalledAppId = {
   workflows,
 }
 
-export const get9 = oc
+/**
+ * Return published, authorized installations matching the validated query
+ *
+ * Require an admitted workspace account; preserve the cursor response shape
+ * and translate invalid cursors or unavailable access checks into API errors.
+ * No installation state changes on success or failure.
+ */
+export const get11 = oc
   .route({
+    description:
+      'Require an admitted workspace account; preserve the cursor response shape\nand translate invalid cursors or unavailable access checks into API errors.\nNo installation state changes on success or failure.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getInstalledApps',
     path: '/installed-apps',
+    summary: 'Return published, authorized installations matching the validated query',
     tags: ['console'],
   })
-  .input(z.object({ query: zGetInstalledAppsQuery.optional() }))
+  .input(z.object({ query: zGetInstalledAppsQuery.optional() }).optional())
   .output(zGetInstalledAppsResponse)
+  .errors({
+    invalid_cursor: { status: 400, data: zInvalidCursorError },
+    web_app_access_unavailable: { status: 503, data: zWebAppAccessUnavailableError },
+  })
 
 export const installedApps = {
-  get: get9,
+  get: get11,
   byInstalledAppId,
 }
 
