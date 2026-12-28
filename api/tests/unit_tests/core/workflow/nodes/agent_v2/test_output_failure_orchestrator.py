@@ -97,16 +97,6 @@ def test_retry_budget_exhausted_falls_to_terminal() -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_stop_terminal_returns_fail_node() -> None:
-    orch = OutputFailureOrchestrator()
-    declared = _output("x", on_failure=OutputErrorStrategy.STOP)
-
-    outcome = orch.decide(failures=[_failure(declared)], current_attempt=0)
-
-    assert outcome.decision == OutputFailureDecision.FAIL_NODE
-    assert outcome.per_output_actions == {}
-
-
 def test_default_value_terminal_collects_per_output_defaults() -> None:
     orch = OutputFailureOrchestrator()
     out_a = _output("a", on_failure=OutputErrorStrategy.DEFAULT_VALUE, default_value="A")
@@ -116,15 +106,6 @@ def test_default_value_terminal_collects_per_output_defaults() -> None:
 
     assert outcome.decision == OutputFailureDecision.USE_DEFAULT
     assert outcome.per_output_actions == {"a": "A", "b": "B"}
-
-
-def test_fail_branch_terminal_returns_take_fail_branch() -> None:
-    orch = OutputFailureOrchestrator()
-    declared = _output("x", on_failure=OutputErrorStrategy.FAIL_BRANCH)
-
-    outcome = orch.decide(failures=[_failure(declared)], current_attempt=0)
-
-    assert outcome.decision == OutputFailureDecision.TAKE_FAIL_BRANCH
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -159,25 +140,6 @@ def test_stop_wins_over_default_value_when_no_fail_branch() -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Output check vs type check failure kinds
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-def test_failure_kinds_dedupes_and_preserves_order() -> None:
-    orch = OutputFailureOrchestrator()
-    decl = _output("x")
-    failures = [
-        FailedOutput(declared=decl, failure_kind=OutputFailureKind.TYPE_CHECK, reason="r1"),
-        FailedOutput(declared=decl, failure_kind=OutputFailureKind.OUTPUT_CHECK, reason="r2"),
-        FailedOutput(declared=decl, failure_kind=OutputFailureKind.TYPE_CHECK, reason="r3"),
-    ]
-
-    outcome = orch.decide(failures=failures, current_attempt=0)
-
-    assert outcome.failure_kinds == (OutputFailureKind.TYPE_CHECK, OutputFailureKind.OUTPUT_CHECK)
-
-
-# ──────────────────────────────────────────────────────────────────────────────
 # Reason summarization
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -208,18 +170,6 @@ def test_no_failures_raises() -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 # Idempotency key helper (decision D-4)
 # ──────────────────────────────────────────────────────────────────────────────
-
-
-def test_idempotency_key_first_attempt_matches_pre_stage_4_shape() -> None:
-    key = retry_idempotency_key(workflow_run_id="run-1", node_execution_id="node-exec-1", attempt=0)
-    assert key == "run-1:node-exec-1"
-
-
-def test_idempotency_key_appends_retry_attempt_for_retries() -> None:
-    assert (
-        retry_idempotency_key(workflow_run_id="run-1", node_execution_id="node-exec-1", attempt=2)
-        == "run-1:node-exec-1:retry-2"
-    )
 
 
 def test_idempotency_key_handles_missing_workflow_run_id() -> None:

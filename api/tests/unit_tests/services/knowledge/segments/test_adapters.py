@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import create_autospec, patch
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
@@ -403,18 +403,18 @@ def test_segment_lookup_rejects_segment_from_another_owner_chain(
     assert store.get_segment(DatasetRef("workspace-1", "dataset-1").document("document-1").segment("segment-2")) is None
 
 
-@pytest.mark.parametrize("owner_field", ["tenant_id", "dataset_id", "document_id"])
 def test_segment_update_state_enforces_complete_owner_chain(
-    sqlite_session_factory: sessionmaker[Session], owner_field: str
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    with sqlite_session_factory.begin() as session:
-        segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
-        setattr(segment, owner_field, "foreign-owner")
-        session.add(segment)
     store = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
     ref = DatasetRef("workspace-1", "dataset-1").document("document-1").segment("segment-1")
-
-    assert store.get_segment_update_state(ref) is None
+    for owner_field in ("tenant_id", "dataset_id", "document_id"):
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegment))
+            segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
+            setattr(segment, owner_field, "foreign-owner")
+            session.add(segment)
+        assert store.get_segment_update_state(ref) is None
 
 
 def test_empty_segment_list_returns_materialized_page(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -459,30 +459,32 @@ def test_segment_pagination_uses_id_to_break_duplicate_position_ties(
     assert ids == ["segment-a", "segment-b", "segment-c"]
 
 
-@pytest.mark.parametrize("owner_change", ["dataset_tenant", "document_tenant", "document_dataset", "deleted_document"])
 def test_segment_list_rejects_rows_with_a_changed_owner_chain(
-    sqlite_session_factory: sessionmaker[Session], owner_change: str
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    with sqlite_session_factory.begin() as session:
-        dataset = _dataset("dataset-1", "workspace-1")
-        document = _document("document-1", "workspace-1", "dataset-1")
-        session.add_all([dataset, document, _segment("segment-1", "workspace-1", "dataset-1", "document-1")])
-        session.flush()
-        if owner_change == "dataset_tenant":
-            dataset.tenant_id = "other-workspace"
-        elif owner_change == "document_tenant":
-            document.tenant_id = "other-workspace"
-        elif owner_change == "document_dataset":
-            document.dataset_id = "other-dataset"
-        else:
-            session.delete(document)
+    store = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
+    document_ref = DatasetRef("workspace-1", "dataset-1").document("document-1")
+    for owner_change in ("dataset_tenant", "document_tenant", "document_dataset", "deleted_document"):
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegment))
+            session.execute(delete(Document))
+            session.execute(delete(Dataset))
+            dataset = _dataset("dataset-1", "workspace-1")
+            document = _document("document-1", "workspace-1", "dataset-1")
+            session.add_all([dataset, document, _segment("segment-1", "workspace-1", "dataset-1", "document-1")])
+            session.flush()
+            if owner_change == "dataset_tenant":
+                dataset.tenant_id = "other-workspace"
+            elif owner_change == "document_tenant":
+                document.tenant_id = "other-workspace"
+            elif owner_change == "document_dataset":
+                document.dataset_id = "other-dataset"
+            else:
+                session.delete(document)
 
-    page = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory).list_segments(
-        DatasetRef("workspace-1", "dataset-1").document("document-1"), SegmentListFilter()
-    )
-
-    assert page.items == ()
-    assert page.total == 0
+        page = store.list_segments(document_ref, SegmentListFilter())
+        assert page.items == ()
+        assert page.total == 0
 
 
 def test_segment_presentation_signs_detached_snapshot_without_database_io(
@@ -682,37 +684,30 @@ def test_batch_segment_create_rolls_back_every_row_after_a_late_transaction_fail
         assert document.word_count == 0
 
 
-@pytest.mark.parametrize(
-    "status",
-    [
-        IndexingStatus.WAITING,
-        IndexingStatus.PARSING,
-        IndexingStatus.CLEANING,
-        IndexingStatus.SPLITTING,
-        IndexingStatus.INDEXING,
-    ],
-)
-@pytest.mark.parametrize("runtime_mode", [DatasetRuntimeMode.RAG_PIPELINE, DatasetRuntimeMode.GENERAL])
 def test_active_document_rejects_segment_create(
     sqlite_session_factory: sessionmaker[Session],
-    status: IndexingStatus,
-    runtime_mode: DatasetRuntimeMode,
 ) -> None:
-    dataset = _dataset("dataset-1", "workspace-1")
-    dataset.runtime_mode = runtime_mode
-    document = _document("document-1", "workspace-1", "dataset-1")
-    document.indexing_status = status
     with sqlite_session_factory.begin() as session:
-        session.add_all([dataset, document])
+        session.add_all([_dataset("dataset-1", "workspace-1"), _document("document-1", "workspace-1", "dataset-1")])
+    repository = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
+    document_ref = DatasetRef("workspace-1", "dataset-1").document("document-1")
+    for runtime_mode in (DatasetRuntimeMode.RAG_PIPELINE, DatasetRuntimeMode.GENERAL):
+        for status in (
+            IndexingStatus.WAITING,
+            IndexingStatus.PARSING,
+            IndexingStatus.CLEANING,
+            IndexingStatus.SPLITTING,
+            IndexingStatus.INDEXING,
+        ):
+            with sqlite_session_factory.begin() as session:
+                session.get_one(Dataset, "dataset-1").runtime_mode = runtime_mode
+                session.get_one(Document, "document-1").indexing_status = status
 
-    with pytest.raises(SegmentDocumentMutationBusyError, match="being indexed"):
-        SQLAlchemySegmentRepository(session_factory=sqlite_session_factory).create_segments(
-            DatasetRef("workspace-1", "dataset-1").document("document-1"),
-            (_segment_create_record("segment-1"),),
-        )
+            with pytest.raises(SegmentDocumentMutationBusyError, match="being indexed"):
+                repository.create_segments(document_ref, (_segment_create_record("segment-1"),))
 
-    with sqlite_session_factory() as session:
-        assert session.get(DocumentSegment, "segment-1") is None
+            with sqlite_session_factory() as session:
+                assert session.get(DocumentSegment, "segment-1") is None
 
 
 @pytest.mark.parametrize("status", [IndexingStatus.COMPLETED, IndexingStatus.ERROR])
@@ -750,126 +745,124 @@ def _set_document_state(document: Document, state: str) -> None:
         raise AssertionError(state)
 
 
-@pytest.mark.parametrize("state", ["disabled", "archived", "error", "paused"])
 def test_idle_document_keeps_segment_writes_available_at_the_store(
     sqlite_session_factory: sessionmaker[Session],
-    state: str,
 ) -> None:
     """Only active indexing blocks chunk writes; disabled/archived/errored documents stay editable."""
-    document = _document("document-1", "workspace-1", "dataset-1")
-    document.doc_form = IndexStructureType.PARENT_CHILD_INDEX
-    _set_document_state(document, state)
+    repository = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
+    document_ref = DatasetRef("workspace-1", "dataset-1").document("document-1")
+    segment_ref = document_ref.segment("segment-1")
+
+    for state in ("disabled", "archived", "error", "paused"):
+        document = _document("document-1", "workspace-1", "dataset-1")
+        document.doc_form = IndexStructureType.PARENT_CHILD_INDEX
+        _set_document_state(document, state)
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegment))
+            session.execute(delete(Document))
+            session.execute(delete(Dataset))
+            session.add_all(
+                [
+                    _dataset("dataset-1", "workspace-1"),
+                    document,
+                    _segment("segment-1", "workspace-1", "dataset-1", "document-1"),
+                ]
+            )
+
+        repository.create_segments(document_ref, (_segment_create_record("segment-2"),))
+        repository.save_segment(segment_ref, {"content": "edited"})
+        transitions = repository.stage_segment_status(
+            document_ref, ("segment-1",), action=SegmentStatusAction.DISABLE, actor_id="account-1"
+        )
+        with repository.child_mutation(segment_ref):
+            pass
+        repository.delete_segments(document_ref, ("segment-2",))
+
+        assert [transition.applied.enabled for transition in transitions] == [False]
+        with sqlite_session_factory() as session:
+            assert session.get_one(DocumentSegment, "segment-1").content == "edited"
+            assert session.get_one(DocumentSegment, "segment-1").enabled is False
+            assert session.get(DocumentSegment, "segment-2") is None
+
+
+def test_active_document_rejects_every_segment_write_at_the_store(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
                 _dataset("dataset-1", "workspace-1"),
-                document,
+                _document("document-1", "workspace-1", "dataset-1"),
                 _segment("segment-1", "workspace-1", "dataset-1", "document-1"),
             ]
         )
     repository = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
     document_ref = DatasetRef("workspace-1", "dataset-1").document("document-1")
-    segment_ref = document_ref.segment("segment-1")
 
-    repository.create_segments(document_ref, (_segment_create_record("segment-2"),))
-    repository.save_segment(segment_ref, {"content": "edited"})
-    transitions = repository.stage_segment_status(
-        document_ref, ("segment-1",), action=SegmentStatusAction.DISABLE, actor_id="account-1"
-    )
-    with repository.child_mutation(segment_ref):
-        pass
-    repository.delete_segments(document_ref, ("segment-2",))
-
-    assert [transition.applied.enabled for transition in transitions] == [False]
-    with sqlite_session_factory() as session:
-        assert session.get_one(DocumentSegment, "segment-1").content == "edited"
-        assert session.get_one(DocumentSegment, "segment-1").enabled is False
-        assert session.get(DocumentSegment, "segment-2") is None
-
-
-@pytest.mark.parametrize(
-    "status",
-    [
+    for status in (
         IndexingStatus.WAITING,
         IndexingStatus.PARSING,
         IndexingStatus.CLEANING,
         IndexingStatus.SPLITTING,
         IndexingStatus.INDEXING,
-    ],
-)
-def test_active_document_rejects_every_segment_write_at_the_store(
+    ):
+        with sqlite_session_factory.begin() as session:
+            session.get_one(Document, "document-1").indexing_status = status
+
+        with pytest.raises(SegmentDocumentMutationBusyError, match="being indexed"):
+            repository.delete_segments(document_ref, ("segment-1",))
+        with pytest.raises(SegmentDocumentMutationBusyError, match="being indexed"):
+            repository.stage_segment_status(
+                document_ref, ("segment-1",), action=SegmentStatusAction.DISABLE, actor_id="account-1"
+            )
+        with pytest.raises(SegmentDocumentMutationBusyError, match="being indexed"):
+            with repository.child_mutation(document_ref.segment("segment-1")):
+                raise AssertionError("child mutation must not start while the document is indexing")
+
+        with sqlite_session_factory() as session:
+            assert session.get_one(DocumentSegment, "segment-1").enabled is True
+
+
+def test_service_api_create_requires_completed_enabled_document_while_console_does_not(
     sqlite_session_factory: sessionmaker[Session],
-    status: IndexingStatus,
 ) -> None:
-    document = _document("document-1", "workspace-1", "dataset-1")
-    document.indexing_status = status
-    with sqlite_session_factory.begin() as session:
-        session.add_all(
-            [
-                _dataset("dataset-1", "workspace-1"),
-                document,
-                _segment("segment-1", "workspace-1", "dataset-1", "document-1"),
-            ]
-        )
-    repository = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
-    document_ref = DatasetRef("workspace-1", "dataset-1").document("document-1")
-
-    with pytest.raises(SegmentDocumentMutationBusyError, match="being indexed"):
-        repository.delete_segments(document_ref, ("segment-1",))
-    with pytest.raises(SegmentDocumentMutationBusyError, match="being indexed"):
-        repository.stage_segment_status(
-            document_ref, ("segment-1",), action=SegmentStatusAction.DISABLE, actor_id="account-1"
-        )
-    with pytest.raises(SegmentDocumentMutationBusyError, match="being indexed"):
-        with repository.child_mutation(document_ref.segment("segment-1")):
-            raise AssertionError("child mutation must not start while the document is indexing")
-
-    with sqlite_session_factory() as session:
-        assert session.get_one(DocumentSegment, "segment-1").enabled is True
-
-
-@pytest.mark.parametrize(
-    ("state", "error_type", "message"),
-    [
+    app = _application(sqlite_session_factory)
+    context = RequestContext("request-1", None, "author-1", "workspace-1")
+    cases: tuple[tuple[str, type[Exception] | None, str | None], ...] = (
         ("disabled", SegmentDocumentDisabledError, "Document is disabled."),
         ("archived", None, None),
         ("error", SegmentDocumentNotCompletedError, "Document is not completed."),
         ("paused", SegmentDocumentNotCompletedError, "Document is not completed."),
-    ],
-)
-def test_service_api_create_requires_completed_enabled_document_while_console_does_not(
-    sqlite_session_factory: sessionmaker[Session],
-    state: str,
-    error_type: type[Exception] | None,
-    message: str | None,
-) -> None:
-    document = _document("document-1", "workspace-1", "dataset-1")
-    _set_document_state(document, state)
-    with sqlite_session_factory.begin() as session:
-        session.add_all([_dataset("dataset-1", "workspace-1"), document])
-    app = _application(sqlite_session_factory)
-    context = RequestContext("request-1", None, "author-1", "workspace-1")
-
-    # Console single-chunk create never had a document-state precondition.
-    console = app.create_segment(
-        context, dataset_id="dataset-1", document_id="document-1", values={"content": "console"}
     )
-    assert console.data.content == "console"
+    for state, error_type, message in cases:
+        document = _document("document-1", "workspace-1", "dataset-1")
+        _set_document_state(document, state)
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegment))
+            session.execute(delete(Document))
+            session.execute(delete(Dataset))
+            session.add_all([_dataset("dataset-1", "workspace-1"), document])
 
-    def service_api_create() -> tuple[SegmentDetail, ...]:
-        return app.create_segments(
-            context, dataset_id="dataset-1", document_id="document-1", values=[{"content": "service"}]
+        # Console single-chunk create never had a document-state precondition.
+        console = app.create_segment(
+            context, dataset_id="dataset-1", document_id="document-1", values={"content": "console"}
         )
+        assert console.data.content == "console"
 
-    if error_type is None:
-        assert [item.data.content for item in service_api_create()] == ["service"]
-    else:
-        with pytest.raises(error_type) as raised:
-            service_api_create()
-        assert str(raised.value) == message
-    with sqlite_session_factory() as session:
-        contents = session.scalars(select(DocumentSegment.content).order_by(DocumentSegment.content)).all()
-    assert contents == (["console", "service"] if error_type is None else ["console"])
+        def service_api_create() -> tuple[SegmentDetail, ...]:
+            return app.create_segments(
+                context, dataset_id="dataset-1", document_id="document-1", values=[{"content": "service"}]
+            )
+
+        if error_type is None:
+            assert [item.data.content for item in service_api_create()] == ["service"]
+        else:
+            with pytest.raises(error_type) as raised:
+                service_api_create()
+            assert str(raised.value) == message
+        with sqlite_session_factory() as session:
+            contents = session.scalars(select(DocumentSegment.content).order_by(DocumentSegment.content)).all()
+        assert contents == (["console", "service"] if error_type is None else ["console"])
 
 
 def test_list_revalidates_owner_chain_for_paginated_reads(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -1166,56 +1159,59 @@ def segment_update(indexing_probe: IndexingProbe) -> Callable[..., SegmentDetail
     return app.update_segment
 
 
-@pytest.mark.parametrize("doc_form", list(IndexStructureType))
 def test_enable_only_patch_queues_reindexing_without_replacing_content(
     segment_update: Callable[..., SegmentDetail],
     indexing_probe: IndexingProbe,
     sqlite_session_factory: sessionmaker[Session],
-    doc_form: IndexStructureType,
 ) -> None:
     _, _, probe = indexing_probe
-    answer = "answer" if doc_form == IndexStructureType.QA_INDEX else None
-    word_count = 13 if answer else 7
-    with sqlite_session_factory.begin() as session:
-        segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
-        segment.enabled = False
-        segment.disabled_at = datetime(2026, 1, 1)
-        segment.disabled_by = "previous-editor"
-        segment.answer = answer
-        segment.word_count = word_count
-        segment.keywords = ["original"]
-        segment.index_node_id = "index-1"
-        session.add(segment)
-        document = session.get(Document, "document-1")
-        assert document is not None
-        document.doc_form = doc_form
-        document.word_count = word_count
-
     # A disabled segment has no vector to update. Only the asynchronous load path is valid.
     probe.fail = True
-    result = segment_update(
-        RequestContext("request", None, "editor", "workspace-1"),
-        dataset_id="dataset-1",
-        document_id="document-1",
-        segment_id="segment-1",
-        values={"enabled": True},
-    )
+    for doc_form in IndexStructureType:
+        probe.tasks.clear()
+        probe.deleted_ids.clear()
+        probe.writes = 0
+        answer = "answer" if doc_form == IndexStructureType.QA_INDEX else None
+        word_count = 13 if answer else 7
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegment))
+            segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
+            segment.enabled = False
+            segment.disabled_at = datetime(2026, 1, 1)
+            segment.disabled_by = "previous-editor"
+            segment.answer = answer
+            segment.word_count = word_count
+            segment.keywords = ["original"]
+            segment.index_node_id = "index-1"
+            session.add(segment)
+            document = session.get(Document, "document-1")
+            assert document is not None
+            document.doc_form = doc_form
+            document.word_count = word_count
 
-    assert result.data.enabled is True
-    assert result.data.status == "completed"
-    assert result.data.disabled_at is None
-    assert result.data.disabled_by is None
-    assert result.data.content == "content"
-    assert result.data.answer == answer
-    assert result.data.keywords == ("original",)
-    assert result.data.word_count == word_count
-    assert probe.tasks == [("enable", (["segment-1"], "dataset-1", "document-1"))]
-    assert probe.deleted_ids == []
-    assert probe.writes == 0
-    with sqlite_session_factory() as session:
-        document = session.get(Document, "document-1")
-        assert document is not None
-        assert document.word_count == word_count
+        result = segment_update(
+            RequestContext("request", None, "editor", "workspace-1"),
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id="segment-1",
+            values={"enabled": True},
+        )
+
+        assert result.data.enabled is True
+        assert result.data.status == "completed"
+        assert result.data.disabled_at is None
+        assert result.data.disabled_by is None
+        assert result.data.content == "content"
+        assert result.data.answer == answer
+        assert result.data.keywords == ("original",)
+        assert result.data.word_count == word_count
+        assert probe.tasks == [("enable", (["segment-1"], "dataset-1", "document-1"))]
+        assert probe.deleted_ids == []
+        assert probe.writes == 0
+        with sqlite_session_factory() as session:
+            document = session.get(Document, "document-1")
+            assert document is not None
+            assert document.word_count == word_count
 
 
 @pytest.mark.parametrize("values", [{"content": "changed"}, {"keywords": ["replacement"]}])
@@ -1282,53 +1278,39 @@ def test_delete_segment_with_legacy_scalar_keywords(
     assert probe.tasks == [("delete", (["index-1"], "dataset-1", "document-1", ["segment-1"], []))]
 
 
-@pytest.mark.parametrize("keywords", ["legacy-scalar", 42, {"invalid": "object"}, [{"invalid": "item"}]])
 def test_update_repairs_legacy_keywords_without_validating_presentation_first(
     segment_update: Callable[..., SegmentDetail],
     sqlite_session_factory: sessionmaker[Session],
-    keywords: object,
 ) -> None:
-    with sqlite_session_factory.begin() as session:
-        segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
-        segment.keywords = keywords
-        segment.index_node_id = "index-1"
-        segment.index_node_hash = generate_text_hash(segment.content)
-        session.add(segment)
+    for keywords in ("legacy-scalar", 42, {"invalid": "object"}, [{"invalid": "item"}]):
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegment))
+            segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
+            segment.keywords = keywords
+            segment.index_node_id = "index-1"
+            segment.index_node_hash = generate_text_hash(segment.content)
+            session.add(segment)
 
-    result = segment_update(
-        RequestContext("request", None, "editor", "workspace-1"),
-        dataset_id="dataset-1",
-        document_id="document-1",
-        segment_id="segment-1",
-        values={"content": "content", "keywords": ["replacement"]},
-    )
+        result = segment_update(
+            RequestContext("request", None, "editor", "workspace-1"),
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id="segment-1",
+            values={"content": "content", "keywords": ["replacement"]},
+        )
 
-    assert result.data.status == "completed"
-    assert result.data.keywords == ("replacement",)
-    with sqlite_session_factory() as session:
-        segment = session.get(DocumentSegment, "segment-1")
-        assert segment is not None
-        assert segment.keywords == ["replacement"]
+        assert result.data.status == "completed"
+        assert result.data.keywords == ("replacement",)
+        with sqlite_session_factory() as session:
+            segment = session.get(DocumentSegment, "segment-1")
+            assert segment is not None
+            assert segment.keywords == ["replacement"]
 
 
-@pytest.mark.parametrize("content", ["original", "changed text"])
-@pytest.mark.parametrize(
-    ("attachment_values", "expected_ids"),
-    [
-        ({}, ["image-1"]),
-        ({"attachment_ids": None}, ["image-1"]),
-        ({"attachment_ids": []}, []),
-        ({"attachment_ids": ["image-2"]}, ["image-2"]),
-    ],
-    ids=["omitted", "null", "clear", "replace"],
-)
 def test_segment_update_preserves_or_replaces_attachments(
     segment_update: Callable[..., SegmentDetail],
     indexing_probe: IndexingProbe,
     sqlite_session_factory: sessionmaker[Session],
-    content: str,
-    attachment_values: dict[str, object],
-    expected_ids: list[str],
 ) -> None:
     app, _, probe = indexing_probe
     context = RequestContext("request", None, "author", "workspace-1")
@@ -1339,35 +1321,43 @@ def test_segment_update_preserves_or_replaces_attachments(
         dataset = session.get(Dataset, "dataset-1")
         assert dataset is not None
         dataset.is_multimodal = True
-    created = app.create_segment(
-        context,
-        dataset_id="dataset-1",
-        document_id="document-1",
-        values={"content": "original", "attachment_ids": ["image-1"]},
+    attachment_cases: tuple[tuple[dict[str, object], list[str]], ...] = (
+        ({}, ["image-1"]),
+        ({"attachment_ids": None}, ["image-1"]),
+        ({"attachment_ids": []}, []),
+        ({"attachment_ids": ["image-2"]}, ["image-2"]),
     )
-    assert [attachment.id for attachment in created.data.attachments] == ["image-1"]
-    deleted_before = tuple(probe.deleted_ids)
-
-    updated = segment_update(
-        context,
-        dataset_id="dataset-1",
-        document_id="document-1",
-        segment_id=created.data.id,
-        values={"content": content, **attachment_values},
-    )
-
-    assert updated.data.status == "completed"
-    assert [attachment.id for attachment in updated.data.attachments] == expected_ids
-    with sqlite_session_factory() as session:
-        attachment_ids = list(
-            session.scalars(
-                select(SegmentAttachmentBinding.attachment_id).where(
-                    SegmentAttachmentBinding.segment_id == created.data.id
-                )
+    for content in ("original", "changed text"):
+        for attachment_values, expected_ids in attachment_cases:
+            created = app.create_segment(
+                context,
+                dataset_id="dataset-1",
+                document_id="document-1",
+                values={"content": "original", "attachment_ids": ["image-1"]},
             )
-        )
-    assert attachment_ids == expected_ids
-    assert "image-1" not in probe.deleted_ids[len(deleted_before) :]
+            assert [attachment.id for attachment in created.data.attachments] == ["image-1"]
+            deleted_before = tuple(probe.deleted_ids)
+
+            updated = segment_update(
+                context,
+                dataset_id="dataset-1",
+                document_id="document-1",
+                segment_id=created.data.id,
+                values={"content": content, **attachment_values},
+            )
+
+            assert updated.data.status == "completed"
+            assert [attachment.id for attachment in updated.data.attachments] == expected_ids
+            with sqlite_session_factory() as session:
+                attachment_ids = list(
+                    session.scalars(
+                        select(SegmentAttachmentBinding.attachment_id).where(
+                            SegmentAttachmentBinding.segment_id == created.data.id
+                        )
+                    )
+                )
+            assert attachment_ids == expected_ids
+            assert "image-1" not in probe.deleted_ids[len(deleted_before) :]
 
 
 def test_removing_shared_attachment_keeps_vector_and_other_owner_binding(
@@ -1475,8 +1465,7 @@ def test_segment_indexing_and_summary_use_closed_read_sessions(
     assert failed.data.error == "index unavailable"
 
 
-@pytest.mark.parametrize("operation", ["create", "update", "replace", "delete"])
-def test_child_index_failure_leaves_database_unchanged(indexing_probe: IndexingProbe, operation: str) -> None:
+def test_child_index_failure_leaves_database_unchanged(indexing_probe: IndexingProbe) -> None:
     from services.knowledge.segments.application import (
         ChildChunkDeleteIndexApplicationError,
         ChildChunkIndexingApplicationError,
@@ -1496,45 +1485,47 @@ def test_child_index_failure_leaves_database_unchanged(indexing_probe: IndexingP
     before = repository.get_children(ref)
     probe.fail = True
 
-    def mutate() -> None:
-        match operation:
-            case "create":
-                app.create_child_chunk(
-                    context,
-                    dataset_id="dataset-1",
-                    document_id="document-1",
-                    segment_id=parent.data.id,
-                    content="new",
-                )
-            case "update":
-                app.update_child_chunk(
-                    context,
-                    dataset_id="dataset-1",
-                    document_id="document-1",
-                    segment_id=parent.data.id,
-                    child_chunk_id=child.id,
-                    content="changed",
-                )
-            case "replace":
-                app.update_child_chunks(
-                    context,
-                    dataset_id="dataset-1",
-                    document_id="document-1",
-                    segment_id=parent.data.id,
-                    chunks=[ChildChunkUpdateArgs(content="replacement")],
-                )
-            case "delete":
-                app.delete_child_chunk(
-                    context,
-                    dataset_id="dataset-1",
-                    document_id="document-1",
-                    segment_id=parent.data.id,
-                    child_chunk_id=child.id,
-                )
+    for operation in ("create", "update", "replace", "delete"):
 
-    with pytest.raises((ChildChunkIndexingApplicationError, ChildChunkDeleteIndexApplicationError)):
-        mutate()
-    assert repository.get_children(ref) == before
+        def mutate(op: str = operation) -> None:
+            match op:
+                case "create":
+                    app.create_child_chunk(
+                        context,
+                        dataset_id="dataset-1",
+                        document_id="document-1",
+                        segment_id=parent.data.id,
+                        content="new",
+                    )
+                case "update":
+                    app.update_child_chunk(
+                        context,
+                        dataset_id="dataset-1",
+                        document_id="document-1",
+                        segment_id=parent.data.id,
+                        child_chunk_id=child.id,
+                        content="changed",
+                    )
+                case "replace":
+                    app.update_child_chunks(
+                        context,
+                        dataset_id="dataset-1",
+                        document_id="document-1",
+                        segment_id=parent.data.id,
+                        chunks=[ChildChunkUpdateArgs(content="replacement")],
+                    )
+                case "delete":
+                    app.delete_child_chunk(
+                        context,
+                        dataset_id="dataset-1",
+                        document_id="document-1",
+                        segment_id=parent.data.id,
+                        child_chunk_id=child.id,
+                    )
+
+        with pytest.raises((ChildChunkIndexingApplicationError, ChildChunkDeleteIndexApplicationError)):
+            mutate()
+        assert repository.get_children(ref) == before
 
 
 def test_upload_batch_uses_one_scoped_query(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -1597,9 +1588,12 @@ def test_child_query_escapes_wildcards_and_enforces_complete_scope(
     assert [child.content for child in page.items] == ["50%_literal"]
 
 
-@pytest.mark.parametrize(
-    ("csv_text", "expected_content", "failed", "error_line", "reason"),
-    [
+def test_csv_import_reports_match_persisted_segments(
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    app, _, _ = indexing_probe
+    cases: tuple[tuple[str, list[str], int, int | None, str | None], ...] = (
         ('segment content\r\n"first, chunk"\r\n"next\nline"\r\n', ["first, chunk", "next\nline"], 0, None, None),
         ("another column\r\n", [], 0, 1, "no data rows"),
         ('segment content\r\n""\r\n', [], 1, 2, "Content is empty"),
@@ -1608,33 +1602,26 @@ def test_child_query_escapes_wildcards_and_enforces_complete_scope(
         (' \t\r\ncontent\r\n\r\n"one\r\n   \r\ntwo"\r\n \t\r\n""\r\n', ["one\r\n   \r\ntwo"], 1, 8, "Content is empty"),
         ("content\nfirst\nbad\x00text\nlast\n", ["first", "last"], 1, 3, "NUL"),
         ('content\n"unterminated', [], 1, 2, "Invalid CSV"),
-    ],
-)
-def test_csv_import_reports_match_persisted_segments(
-    indexing_probe: IndexingProbe,
-    sqlite_session_factory: sessionmaker[Session],
-    csv_text: str,
-    expected_content: list[str],
-    failed: int,
-    error_line: int | None,
-    reason: str | None,
-) -> None:
-    app, _, _ = indexing_probe
-    result = app.import_segments(
-        DatasetRef("workspace-1", "dataset-1").document("document-1"),
-        actor_id="author",
-        lines=csv_text.splitlines(keepends=True),
     )
-    assert (result.success_count, result.failed_count) == (len(expected_content), failed)
-    if reason:
-        assert len(result.errors) == 1
-        assert result.errors[0].row == error_line
-        assert reason in result.errors[0].message
-    else:
-        assert not result.errors
-    with sqlite_session_factory() as session:
-        saved = session.scalars(select(DocumentSegment.content).order_by(DocumentSegment.position)).all()
-        assert list(saved) == expected_content
+    for csv_text, expected_content, failed, error_line, reason in cases:
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegment))
+            session.get_one(Document, "document-1").word_count = 0
+        result = app.import_segments(
+            DatasetRef("workspace-1", "dataset-1").document("document-1"),
+            actor_id="author",
+            lines=csv_text.splitlines(keepends=True),
+        )
+        assert (result.success_count, result.failed_count) == (len(expected_content), failed)
+        if reason:
+            assert len(result.errors) == 1
+            assert result.errors[0].row == error_line
+            assert reason in result.errors[0].message
+        else:
+            assert not result.errors
+        with sqlite_session_factory() as session:
+            saved = session.scalars(select(DocumentSegment.content).order_by(DocumentSegment.position)).all()
+            assert list(saved) == expected_content
 
 
 def test_batch_status_and_delete_only_modify_scoped_segments(
@@ -1796,9 +1783,22 @@ def test_child_regeneration_reuses_splitter_outside_transaction(
     assert [child.data.content for child in children] == ["second"]
 
 
-@pytest.mark.parametrize(
-    ("content", "submitted_summary", "summary_enabled", "expected_summary", "generated"),
-    [
+def test_summary_updates_preserve_generation_and_manual_edit_rules(
+    segment_update: Callable[..., SegmentDetail],
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, repository, _ = indexing_probe
+    context = RequestContext("request", None, "author", "workspace-1")
+    calls: list[str] = []
+
+    def generate(_tenant_id: str, text: str, _setting: object, **_kwargs: object) -> tuple[str, LLMUsage]:
+        calls.append(text)
+        return "new summary", LLMUsage.empty_usage()
+
+    monkeypatch.setattr(ParagraphIndexProcessor, "generate_summary_from_inputs", staticmethod(generate))
+    cases: tuple[tuple[str, str | None, bool, str | None, bool], ...] = (
         ("new text", "old summary", True, "new summary", True),
         ("new text", None, True, "new summary", True),
         ("old text", "old summary", True, "old summary", False),
@@ -1807,50 +1807,31 @@ def test_child_regeneration_reuses_splitter_outside_transaction(
         ("new text", " \n\t ", True, None, False),
         ("new text", "old summary", False, "old summary", False),
         ("new text", None, False, "old summary", False),
-    ],
-)
-def test_summary_updates_preserve_generation_and_manual_edit_rules(
-    segment_update: Callable[..., SegmentDetail],
-    indexing_probe: IndexingProbe,
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-    content: str,
-    submitted_summary: str | None,
-    summary_enabled: bool,
-    expected_summary: str | None,
-    generated: bool,
-) -> None:
-    app, repository, _ = indexing_probe
-    context = RequestContext("request", None, "author", "workspace-1")
-    created = app.create_segment(
-        context, dataset_id="dataset-1", document_id="document-1", values={"content": "old text"}
     )
-    reference = DatasetRef("workspace-1", "dataset-1").document("document-1").segment(created.data.id)
-    repository.save_summary(reference, "old summary")
-    with sqlite_session_factory.begin() as session:
-        dataset = session.get(Dataset, "dataset-1")
-        assert dataset is not None
-        dataset.summary_index_setting = {
-            "enable": summary_enabled,
-            "model_name": "llm-model",
-            "model_provider_name": "provider",
-        }
-    calls: list[str] = []
-
-    def generate(_tenant_id: str, text: str, _setting: object, **_kwargs: object) -> tuple[str, LLMUsage]:
-        calls.append(text)
-        return "new summary", LLMUsage.empty_usage()
-
-    monkeypatch.setattr(ParagraphIndexProcessor, "generate_summary_from_inputs", staticmethod(generate))
-    updated = segment_update(
-        context,
-        dataset_id="dataset-1",
-        document_id="document-1",
-        segment_id=created.data.id,
-        values={"content": content, "summary": submitted_summary},
-    )
-    assert calls == ([content] if generated else [])
-    assert updated.data.summary == expected_summary
+    for content, submitted_summary, summary_enabled, expected_summary, generated in cases:
+        calls.clear()
+        created = app.create_segment(
+            context, dataset_id="dataset-1", document_id="document-1", values={"content": "old text"}
+        )
+        reference = DatasetRef("workspace-1", "dataset-1").document("document-1").segment(created.data.id)
+        repository.save_summary(reference, "old summary")
+        with sqlite_session_factory.begin() as session:
+            dataset = session.get(Dataset, "dataset-1")
+            assert dataset is not None
+            dataset.summary_index_setting = {
+                "enable": summary_enabled,
+                "model_name": "llm-model",
+                "model_provider_name": "provider",
+            }
+        updated = segment_update(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id=created.data.id,
+            values={"content": content, "summary": submitted_summary},
+        )
+        assert calls == ([content] if generated else [])
+        assert updated.data.summary == expected_summary
 
 
 def test_automatic_summary_keeps_knowledge_credit_attribution(
@@ -2031,64 +2012,69 @@ def test_economy_index_shares_persistence_with_existing_keyword_calls(
     assert payload["__data__"]["table"] == {"manual": {second.data.index_node_id}}
 
 
-@pytest.mark.parametrize("generated_summary", [None, "", " \n\t "], ids=["exception", "empty", "whitespace"])
 def test_summary_generation_failure_preserves_the_completed_segment(
     segment_update: Callable[..., SegmentDetail],
     indexing_probe: IndexingProbe,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    generated_summary: str | None,
 ) -> None:
     from models.dataset import DocumentSegmentSummary
 
     app, repository, probe = indexing_probe
     context = RequestContext("request", None, "author", "workspace-1")
-    created = app.create_segment(
-        context, dataset_id="dataset-1", document_id="document-1", values={"content": "original"}
-    )
-    reference = DatasetRef("workspace-1", "dataset-1").document("document-1").segment(created.data.id)
-    repository.save_summary(reference, "original summary")
     with sqlite_session_factory.begin() as session:
         dataset = session.get(Dataset, "dataset-1")
         assert dataset is not None
         dataset.summary_index_setting = {"enable": True, "model_name": "model", "model_provider_name": "provider"}
-        summary = session.scalar(select(DocumentSegmentSummary))
-        assert summary is not None
-        summary.summary_index_node_id = "original-summary-node"
 
-    def generate(*_args: object, **_kwargs: object) -> tuple[str, LLMUsage]:
-        assert not probe.active_transactions
-        if generated_summary is not None:
-            return generated_summary, LLMUsage.empty_usage()
-        raise RuntimeError("LLM unavailable")
+    for generated_summary in (None, "", " \n\t "):
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegmentSummary))
+            session.execute(delete(DocumentSegment))
+        probe.deleted_ids.clear()
+        created = app.create_segment(
+            context, dataset_id="dataset-1", document_id="document-1", values={"content": "original"}
+        )
+        reference = DatasetRef("workspace-1", "dataset-1").document("document-1").segment(created.data.id)
+        repository.save_summary(reference, "original summary")
+        with sqlite_session_factory.begin() as session:
+            summary = session.scalar(select(DocumentSegmentSummary))
+            assert summary is not None
+            summary.summary_index_node_id = "original-summary-node"
 
-    monkeypatch.setattr(ParagraphIndexProcessor, "generate_summary_from_inputs", staticmethod(generate))
-    updated = segment_update(
-        context,
-        dataset_id="dataset-1",
-        document_id="document-1",
-        segment_id=created.data.id,
-        values={"content": "replacement", "summary": "original summary"},
-    )
-    assert updated.data.content == "replacement"
-    assert updated.data.enabled is True
-    assert updated.data.status == "completed"
-    assert updated.data.summary == "original summary"
-    assert "original-summary-node" not in probe.deleted_ids
-    with sqlite_session_factory() as session:
-        summary = session.scalar(select(DocumentSegmentSummary))
-        assert summary is not None
-        assert summary.status == "error"
-        assert summary.summary_index_node_id == "original-summary-node"
-        assert summary.error == ("Generated summary is empty" if generated_summary is not None else "LLM unavailable")
+        def generate(*_args: object, value: str | None = generated_summary, **_kwargs: object) -> tuple[str, LLMUsage]:
+            assert not probe.active_transactions
+            if value is not None:
+                return value, LLMUsage.empty_usage()
+            raise RuntimeError("LLM unavailable")
+
+        monkeypatch.setattr(ParagraphIndexProcessor, "generate_summary_from_inputs", staticmethod(generate))
+        updated = segment_update(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id=created.data.id,
+            values={"content": "replacement", "summary": "original summary"},
+        )
+        assert updated.data.content == "replacement"
+        assert updated.data.enabled is True
+        assert updated.data.status == "completed"
+        assert updated.data.summary == "original summary"
+        assert "original-summary-node" not in probe.deleted_ids
+        with sqlite_session_factory() as session:
+            summary = session.scalar(select(DocumentSegmentSummary))
+            assert summary is not None
+            assert summary.status == "error"
+            assert summary.summary_index_node_id == "original-summary-node"
+            assert summary.error == (
+                "Generated summary is empty" if generated_summary is not None else "LLM unavailable"
+            )
 
 
-@pytest.mark.parametrize("failed_commits", [1, 2, 3])
 def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
     indexing_probe: IndexingProbe,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    failed_commits: int,
 ) -> None:
     """Require fresh retry sessions while leaving unrelated background sleeps intact.
 
@@ -2101,11 +2087,9 @@ def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
 
     app, _, probe = indexing_probe
     context = RequestContext("request", None, "author", "workspace-1")
-    created = app.create_segment(
-        context, dataset_id="dataset-1", document_id="document-1", values={"content": "original"}
-    )
     attempts: list[Session] = []
     delays: list[float] = []
+    current_limit = 0
 
     def fail_summary_commit(session: Session) -> None:
         if any(
@@ -2113,7 +2097,7 @@ def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
             for record in session.new | session.dirty
         ):
             attempts.append(session)
-            if len(attempts) <= failed_commits:
+            if len(attempts) <= current_limit:
                 raise ConnectionError("connection lost before commit")
 
     def wait(seconds: float) -> None:
@@ -2122,38 +2106,48 @@ def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
 
     # Replace only the adapter's backoff so other threads keep their own sleep.
     monkeypatch.setattr(summary_module, "sleep", wait)
-    event.listen(sqlite_session_factory.class_, "before_commit", fail_summary_commit)
-    try:
-        updated = app.update_segment(
-            context,
-            dataset_id="dataset-1",
-            document_id="document-1",
-            segment_id=created.data.id,
-            values={"content": "original", "summary": "manual summary"},
+    for failed_commits in (1, 2, 3):
+        current_limit = failed_commits
+        attempts.clear()
+        delays.clear()
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegmentSummary))
+            session.execute(delete(DocumentSegment))
+        created = app.create_segment(
+            context, dataset_id="dataset-1", document_id="document-1", values={"content": "original"}
         )
-        assert updated.data.status == "completed"
-        assert updated.data.enabled is True
-        assert not probe.active_transactions
-    finally:
-        event.remove(sqlite_session_factory.class_, "before_commit", fail_summary_commit)
-        for session in attempts:
-            session.close()
+        event.listen(sqlite_session_factory.class_, "before_commit", fail_summary_commit)
+        try:
+            updated = app.update_segment(
+                context,
+                dataset_id="dataset-1",
+                document_id="document-1",
+                segment_id=created.data.id,
+                values={"content": "original", "summary": "manual summary"},
+            )
+            assert updated.data.status == "completed"
+            assert updated.data.enabled is True
+            assert not probe.active_transactions
+        finally:
+            event.remove(sqlite_session_factory.class_, "before_commit", fail_summary_commit)
+            for session in attempts:
+                session.close()
 
-    assert len(attempts) == min(failed_commits + 1, 3)
-    assert len({id(session) for session in attempts}) == len(attempts)
-    assert delays == [2.0, 4.0][: min(failed_commits, 2)]
-    with sqlite_session_factory() as session:
-        summary = session.scalar(select(DocumentSegmentSummary))
-        assert summary is not None
-        assert summary.summary_content == "manual summary"
-        if failed_commits < 3:
-            assert summary.status == SummaryStatus.COMPLETED
-            assert summary.summary_index_node_id is not None
-            assert summary.summary_index_node_hash is not None
-            assert summary.error is None
-        else:
-            assert summary.status == SummaryStatus.ERROR
-            assert summary.error == "Vectorization failed: connection lost before commit"
+        assert len(attempts) == min(failed_commits + 1, 3)
+        assert len({id(session) for session in attempts}) == len(attempts)
+        assert delays == [2.0, 4.0][: min(failed_commits, 2)]
+        with sqlite_session_factory() as session:
+            summary = session.scalar(select(DocumentSegmentSummary))
+            assert summary is not None
+            assert summary.summary_content == "manual summary"
+            if failed_commits < 3:
+                assert summary.status == SummaryStatus.COMPLETED
+                assert summary.summary_index_node_id is not None
+                assert summary.summary_index_node_hash is not None
+                assert summary.error is None
+            else:
+                assert summary.status == SummaryStatus.ERROR
+                assert summary.error == "Vectorization failed: connection lost before commit"
 
 
 def test_summary_noop_does_not_open_a_database_transaction(
@@ -2237,27 +2231,32 @@ def test_batch_index_failure_persists_errors_on_every_committed_segment(
         assert all(segment.error == "index unavailable" and segment.disabled_at is not None for segment in segments)
 
 
-@pytest.mark.parametrize("owner_field", ["tenant_id", "dataset_id", "document_id"])
 def test_batch_index_validates_every_segment_owner_before_external_io(
-    indexing_probe: IndexingProbe, sqlite_session_factory: sessionmaker[Session], owner_field: str
+    indexing_probe: IndexingProbe, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     app, _, probe = indexing_probe
     _persist_index_batch(sqlite_session_factory)
-    with sqlite_session_factory.begin() as session:
-        foreign = session.get(DocumentSegment, "second")
-        assert foreign is not None
-        setattr(foreign, owner_field, "foreign-owner")
+    for owner_field, original in (
+        ("tenant_id", "workspace-1"),
+        ("dataset_id", "dataset-1"),
+        ("document_id", "document-1"),
+    ):
+        with sqlite_session_factory.begin() as session:
+            foreign = session.get(DocumentSegment, "second")
+            assert foreign is not None
+            setattr(foreign, owner_field, "foreign-owner")
 
-    with pytest.raises(LookupError, match="Segment no longer exists"):
-        app.mutations.index_segments(
-            DatasetRef("workspace-1", "dataset-1").document("document-1"), segment_ids=["first", "second"]
-        )
+        with pytest.raises(LookupError, match="Segment no longer exists"):
+            app.mutations.index_segments(
+                DatasetRef("workspace-1", "dataset-1").document("document-1"), segment_ids=["first", "second"]
+            )
 
-    assert not probe.batches
-    with sqlite_session_factory() as session:
-        foreign = session.get(DocumentSegment, "second")
-        assert foreign is not None
-        assert foreign.status == "completed"
+        assert not probe.batches
+        with sqlite_session_factory.begin() as session:
+            foreign = session.get(DocumentSegment, "second")
+            assert foreign is not None
+            assert foreign.status == "completed"
+            setattr(foreign, owner_field, original)
 
 
 def test_batch_index_preserves_owned_attachments(
@@ -2372,9 +2371,11 @@ def test_batch_parent_child_index_uses_shared_splitter_without_open_transactions
         assert children[0].data.content == segment_id
 
 
-@pytest.mark.parametrize(
-    ("owner_change", "expected_ids"),
-    [
+def test_retrieval_snapshot_authorizes_complete_current_owner_chain(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    repository = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
+    cases: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("valid", ("segment-1",)),
         ("dataset_tenant", ()),
         ("document_tenant", ()),
@@ -2386,114 +2387,108 @@ def test_batch_parent_child_index_uses_shared_splitter_without_open_transactions
         ("segment_dataset", ()),
         ("segment_status", ()),
         ("segment_disabled", ()),
-    ],
-)
-def test_retrieval_snapshot_authorizes_complete_current_owner_chain(
-    sqlite_session_factory: sessionmaker[Session],
-    owner_change: str,
-    expected_ids: tuple[str, ...],
-) -> None:
-    with sqlite_session_factory.begin() as session:
-        dataset = _dataset("dataset-1", "workspace-1")
-        document = _document("document-1", "workspace-1", "dataset-1")
-        document.indexing_status = IndexingStatus.COMPLETED
-        segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
-        segment.index_node_id = "node-1"
-        if owner_change == "dataset_tenant":
-            dataset.tenant_id = "other-workspace"
-        elif owner_change == "document_tenant":
-            document.tenant_id = "other-workspace"
-        elif owner_change == "document_dataset":
-            document.dataset_id = "other-dataset"
-        elif owner_change == "document_status":
-            document.indexing_status = IndexingStatus.ERROR
-        elif owner_change == "document_disabled":
-            document.enabled = False
-        elif owner_change == "document_archived":
-            document.archived = True
-        elif owner_change == "segment_tenant":
-            segment.tenant_id = "other-workspace"
-        elif owner_change == "segment_dataset":
-            segment.dataset_id = "other-dataset"
-        elif owner_change == "segment_status":
-            segment.status = SegmentStatus.ERROR
-        elif owner_change == "segment_disabled":
-            segment.enabled = False
-        session.add_all([dataset, document, segment])
-
-    snapshot = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory).get_retrieval_snapshot(
-        DatasetRef("workspace-1", "dataset-1"),
-        node_pairs=(("document-1", "node-1"),),
-        summary_pairs=(),
-        attachment_pairs=(),
     )
+    for owner_change, expected_ids in cases:
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegment))
+            session.execute(delete(Document))
+            session.execute(delete(Dataset))
+            dataset = _dataset("dataset-1", "workspace-1")
+            document = _document("document-1", "workspace-1", "dataset-1")
+            document.indexing_status = IndexingStatus.COMPLETED
+            segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
+            segment.index_node_id = "node-1"
+            if owner_change == "dataset_tenant":
+                dataset.tenant_id = "other-workspace"
+            elif owner_change == "document_tenant":
+                document.tenant_id = "other-workspace"
+            elif owner_change == "document_dataset":
+                document.dataset_id = "other-dataset"
+            elif owner_change == "document_status":
+                document.indexing_status = IndexingStatus.ERROR
+            elif owner_change == "document_disabled":
+                document.enabled = False
+            elif owner_change == "document_archived":
+                document.archived = True
+            elif owner_change == "segment_tenant":
+                segment.tenant_id = "other-workspace"
+            elif owner_change == "segment_dataset":
+                segment.dataset_id = "other-dataset"
+            elif owner_change == "segment_status":
+                segment.status = SegmentStatus.ERROR
+            elif owner_change == "segment_disabled":
+                segment.enabled = False
+            session.add_all([dataset, document, segment])
 
-    assert tuple(segment.id for segment in snapshot.segments) == expected_ids
-    assert snapshot.children == ()
-    assert snapshot.attachments == ()
-    assert snapshot.summaries == {}
+        snapshot = repository.get_retrieval_snapshot(
+            DatasetRef("workspace-1", "dataset-1"),
+            node_pairs=(("document-1", "node-1"),),
+            summary_pairs=(),
+            attachment_pairs=(),
+        )
+
+        assert tuple(segment.id for segment in snapshot.segments) == expected_ids
+        assert snapshot.children == ()
+        assert snapshot.attachments == ()
+        assert snapshot.summaries == {}
 
 
-@pytest.mark.parametrize(
-    "status", [IndexingStatus.WAITING, IndexingStatus.PARSING, IndexingStatus.SPLITTING, IndexingStatus.INDEXING]
-)
 def test_segment_update_rechecks_queued_document_under_row_lock(
     sqlite_session_factory: sessionmaker[Session],
-    status: IndexingStatus,
 ) -> None:
     document = _document("document-1", "workspace-1", "dataset-1")
     segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
     with sqlite_session_factory.begin() as session:
         session.add_all([_dataset("dataset-1", "workspace-1"), document, segment])
-    with sqlite_session_factory.begin() as session:
-        session.get_one(Document, document.id).indexing_status = status
-    with pytest.raises(SegmentDocumentMutationBusyError):
-        SQLAlchemySegmentRepository(session_factory=sqlite_session_factory).save_segment(
-            DatasetRef("workspace-1", "dataset-1").document("document-1").segment("segment-1"),
-            {"content": "must not publish"},
-        )
-    with sqlite_session_factory() as session:
-        assert session.get_one(DocumentSegment, segment.id).content == "content"
+    repository = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory)
+    segment_ref = DatasetRef("workspace-1", "dataset-1").document("document-1").segment("segment-1")
+
+    for status in (IndexingStatus.WAITING, IndexingStatus.PARSING, IndexingStatus.SPLITTING, IndexingStatus.INDEXING):
+        with sqlite_session_factory.begin() as session:
+            session.get_one(Document, document.id).indexing_status = status
+        with pytest.raises(SegmentDocumentMutationBusyError):
+            repository.save_segment(segment_ref, {"content": "must not publish"})
+        with sqlite_session_factory() as session:
+            assert session.get_one(DocumentSegment, segment.id).content == "content"
 
 
-@pytest.mark.parametrize(
-    ("values", "answer"),
-    [
-        ({"answer": "new answer"}, "new answer"),
-        ({"content": "new question", "answer": "new answer"}, "new answer"),
-        ({"content": "new question"}, "answer"),
-        ({"keywords": ["keyword"]}, "answer"),
-    ],
-)
 def test_partial_qa_update_preserves_answer_and_document_word_count(
     indexing_probe: IndexingProbe,
     sqlite_session_factory: sessionmaker[Session],
-    values: dict[str, object],
-    answer: str,
 ) -> None:
     application, _, _ = indexing_probe
     with sqlite_session_factory.begin() as session:
         session.get_one(Document, "document-1").doc_form = IndexStructureType.QA_INDEX
     context = RequestContext("request", None, "author", "workspace-1")
-    created = application.create_segment(
-        context,
-        dataset_id="dataset-1",
-        document_id="document-1",
-        values={"content": "question", "answer": "answer"},
+    cases: tuple[tuple[dict[str, object], str], ...] = (
+        ({"answer": "new answer"}, "new answer"),
+        ({"content": "new question", "answer": "new answer"}, "new answer"),
+        ({"content": "new question"}, "answer"),
+        ({"keywords": ["keyword"]}, "answer"),
     )
-    updated = application.update_segment(
-        context,
-        dataset_id="dataset-1",
-        document_id="document-1",
-        segment_id=created.data.id,
-        values=values,
-    )
-    assert updated.data.content == values.get("content", "question")
-    assert updated.data.answer == answer
-    with sqlite_session_factory() as session:
-        segment = session.get_one(DocumentSegment, created.data.id)
-        document = session.get_one(Document, "document-1")
-        assert segment.word_count == len(segment.content) + len(answer)
-        assert document.word_count == segment.word_count
-        if "content" in values or "answer" in values:
-            assert segment.tokens == segment.word_count
+    for values, answer in cases:
+        with sqlite_session_factory.begin() as session:
+            session.execute(delete(DocumentSegment))
+            session.get_one(Document, "document-1").word_count = 0
+        created = application.create_segment(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            values={"content": "question", "answer": "answer"},
+        )
+        updated = application.update_segment(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id=created.data.id,
+            values=values,
+        )
+        assert updated.data.content == values.get("content", "question")
+        assert updated.data.answer == answer
+        with sqlite_session_factory() as session:
+            segment = session.get_one(DocumentSegment, created.data.id)
+            document = session.get_one(Document, "document-1")
+            assert segment.word_count == len(segment.content) + len(answer)
+            assert document.word_count == segment.word_count
+            if "content" in values or "answer" in values:
+                assert segment.tokens == segment.word_count

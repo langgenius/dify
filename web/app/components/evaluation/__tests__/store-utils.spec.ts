@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { EvaluationResourceState } from '../types'
 import {
   buildConditionItem,

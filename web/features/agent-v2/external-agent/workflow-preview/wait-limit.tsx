@@ -42,7 +42,7 @@ export function ExternalAgentWaitLimit({
   onChange: (changes: Partial<ExternalAgentWorkflowWaitLimit>) => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const docLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const titleId = useId()
   const helpId = useId()
   const isRetry = value.on_timeout === 'cancel_and_retry'
@@ -236,7 +236,7 @@ function WaitLimitNumberField({
             onValueChange={changeValue}
           >
             <NumberFieldGroup>
-              <NumberFieldInput aria-labelledby={labelId} className="ps-3 pe-1" />
+              <NumberFieldInput aria-labelledby={labelId} />
               <NumberFieldUnit>{unit}</NumberFieldUnit>
             </NumberFieldGroup>
           </NumberField>

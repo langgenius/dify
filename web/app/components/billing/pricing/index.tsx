@@ -1,5 +1,3 @@
-'use client'
-
 import { Dialog, DialogPortal } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'

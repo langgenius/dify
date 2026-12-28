@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 import { FolderPlusIcon, NotionIcon, ThreeDotsIcon } from './icons'
