@@ -52,7 +52,10 @@ class RunIdentity(google.protobuf.message.Message):
 
     SCOPE_FIELD_NUMBER: builtins.int
     END_USER_ID_FIELD_NUMBER: builtins.int
+    ATTEMPT_ID_FIELD_NUMBER: builtins.int
     end_user_id: builtins.str
+    attempt_id: builtins.str
+    """Empty for initial execution. Use the new value returned by each standalone claim."""
     @property
     def scope(self) -> global___RuntimeScope: ...
     def __init__(
@@ -60,9 +63,10 @@ class RunIdentity(google.protobuf.message.Message):
         *,
         scope: global___RuntimeScope | None = ...,
         end_user_id: builtins.str = ...,
+        attempt_id: builtins.str = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["scope", b"scope"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["end_user_id", b"end_user_id", "scope", b"scope"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["attempt_id", b"attempt_id", "end_user_id", b"end_user_id", "scope", b"scope"]) -> None: ...
 
 global___RunIdentity = RunIdentity
 
@@ -795,6 +799,7 @@ class PauseRunRequest(google.protobuf.message.Message):
     EXPIRE_AT_UNIX_FIELD_NUMBER: builtins.int
     TRIGGER_DELIVERY_ID_FIELD_NUMBER: builtins.int
     LAST_SEQ_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     checkpoint: builtins.bytes
     pause_type: builtins.str
@@ -803,6 +808,8 @@ class PauseRunRequest(google.protobuf.message.Message):
     expire_at_unix: builtins.int
     trigger_delivery_id: builtins.str
     last_seq: builtins.int
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
@@ -814,8 +821,10 @@ class PauseRunRequest(google.protobuf.message.Message):
         expire_at_unix: builtins.int = ...,
         trigger_delivery_id: builtins.str = ...,
         last_seq: builtins.int = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["checkpoint", b"checkpoint", "expire_at_unix", b"expire_at_unix", "last_seq", b"last_seq", "node_id", b"node_id", "pause_type", b"pause_type", "payload_json", b"payload_json", "run_id", b"run_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["checkpoint", b"checkpoint", "expire_at_unix", b"expire_at_unix", "identity", b"identity", "last_seq", b"last_seq", "node_id", b"node_id", "pause_type", b"pause_type", "payload_json", b"payload_json", "run_id", b"run_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
 
 global___PauseRunRequest = PauseRunRequest
 
@@ -824,13 +833,17 @@ class PauseRunResponse(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     PAUSE_ID_FIELD_NUMBER: builtins.int
+    FORM_ID_FIELD_NUMBER: builtins.int
     pause_id: builtins.str
+    form_id: builtins.str
+    """Reference only. Initiator grants stay in the API."""
     def __init__(
         self,
         *,
         pause_id: builtins.str = ...,
+        form_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["pause_id", b"pause_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["form_id", b"form_id", "pause_id", b"pause_id"]) -> None: ...
 
 global___PauseRunResponse = PauseRunResponse
 
@@ -839,13 +852,29 @@ class LoadResumeRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    PAUSE_ID_FIELD_NUMBER: builtins.int
+    LOCAL_TASK_ID_FIELD_NUMBER: builtins.int
+    PAUSE_TYPE_FIELD_NUMBER: builtins.int
     run_id: builtins.str
+    pause_id: builtins.str
+    local_task_id: builtins.str
+    """Embedded verification only. The existing Celery repository owns the claim."""
+    pause_type: builtins.str
+    """Empty retains the original scheduled_pause behavior."""
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+        pause_id: builtins.str = ...,
+        local_task_id: builtins.str = ...,
+        pause_type: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["run_id", b"run_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "local_task_id", b"local_task_id", "pause_id", b"pause_id", "pause_type", b"pause_type", "run_id", b"run_id"]) -> None: ...
 
 global___LoadResumeRequest = LoadResumeRequest
 
@@ -858,12 +887,28 @@ class ResumeContext(google.protobuf.message.Message):
     LAST_SEQ_FIELD_NUMBER: builtins.int
     CONTEXT_FIELD_NUMBER: builtins.int
     GENERATION_FIELD_NUMBER: builtins.int
+    CHECKPOINT_SHA256_FIELD_NUMBER: builtins.int
+    GRAPH_SHA256_FIELD_NUMBER: builtins.int
+    PAUSE_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    REVISION_BUNDLE_FIELD_NUMBER: builtins.int
+    FORM_FIELD_NUMBER: builtins.int
     revision_id: builtins.str
     checkpoint: builtins.bytes
     last_seq: builtins.int
     generation: builtins.int
+    checkpoint_sha256: builtins.bytes
+    """Embedded verification returns digests only, never the serialized state."""
+    graph_sha256: builtins.bytes
+    pause_id: builtins.str
+    revision_bundle: builtins.bytes
+    """Pinned snapshot, independent of the current publication."""
     @property
     def context(self) -> global___StartRunContext: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
+    @property
+    def form(self) -> global___FormOutcome: ...
     def __init__(
         self,
         *,
@@ -872,11 +917,51 @@ class ResumeContext(google.protobuf.message.Message):
         last_seq: builtins.int = ...,
         context: global___StartRunContext | None = ...,
         generation: builtins.int = ...,
+        checkpoint_sha256: builtins.bytes = ...,
+        graph_sha256: builtins.bytes = ...,
+        pause_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+        revision_bundle: builtins.bytes = ...,
+        form: global___FormOutcome | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["context", b"context"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["checkpoint", b"checkpoint", "context", b"context", "generation", b"generation", "last_seq", b"last_seq", "revision_id", b"revision_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["context", b"context", "form", b"form", "identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["checkpoint", b"checkpoint", "checkpoint_sha256", b"checkpoint_sha256", "context", b"context", "form", b"form", "generation", b"generation", "graph_sha256", b"graph_sha256", "identity", b"identity", "last_seq", b"last_seq", "pause_id", b"pause_id", "revision_bundle", b"revision_bundle", "revision_id", b"revision_id"]) -> None: ...
 
 global___ResumeContext = ResumeContext
+
+@typing.final
+class FormOutcome(google.protobuf.message.Message):
+    """Supplied exclusively by the host after checking a committed v2 form."""
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    NODE_ID_FIELD_NUMBER: builtins.int
+    EXECUTION_ID_FIELD_NUMBER: builtins.int
+    ACTION_ID_FIELD_NUMBER: builtins.int
+    ACTION_TITLE_FIELD_NUMBER: builtins.int
+    CONTENT_FIELD_NUMBER: builtins.int
+    TIMEOUT_UNIX_FIELD_NUMBER: builtins.int
+    node_id: builtins.str
+    execution_id: builtins.str
+    action_id: builtins.str
+    action_title: builtins.str
+    content: builtins.str
+    timeout_unix: builtins.int
+    def __init__(
+        self,
+        *,
+        node_id: builtins.str = ...,
+        execution_id: builtins.str = ...,
+        action_id: builtins.str = ...,
+        action_title: builtins.str = ...,
+        content: builtins.str = ...,
+        timeout_unix: builtins.int | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["_timeout_unix", b"_timeout_unix", "timeout_unix", b"timeout_unix"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_timeout_unix", b"_timeout_unix", "action_id", b"action_id", "action_title", b"action_title", "content", b"content", "execution_id", b"execution_id", "node_id", b"node_id", "timeout_unix", b"timeout_unix"]) -> None: ...
+    def WhichOneof(self, oneof_group: typing.Literal["_timeout_unix", b"_timeout_unix"]) -> typing.Literal["timeout_unix"] | None: ...
+
+global___FormOutcome = FormOutcome
 
 @typing.final
 class CancelPauseRequest(google.protobuf.message.Message):
@@ -884,15 +969,20 @@ class CancelPauseRequest(google.protobuf.message.Message):
 
     RUN_ID_FIELD_NUMBER: builtins.int
     PAUSE_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     pause_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         run_id: builtins.str = ...,
         pause_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["pause_id", b"pause_id", "run_id", b"run_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "pause_id", b"pause_id", "run_id", b"run_id"]) -> None: ...
 
 global___CancelPauseRequest = CancelPauseRequest
 

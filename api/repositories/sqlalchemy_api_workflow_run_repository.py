@@ -338,9 +338,10 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         app_id: str,
         run_id: str,
     ) -> WorkflowRun | None:
-        """Lock the scoped run in the caller's transaction."""
+        """Lock the scoped run before reading its pause. The caller owns both reads and the transaction."""
         stmt = (
             select(WorkflowRun)
+            .options(selectinload(WorkflowRun.pause))
             .where(
                 WorkflowRun.tenant_id == tenant_id,
                 WorkflowRun.app_id == app_id,
@@ -1716,6 +1717,8 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
             if pause_model is None:
                 raise _WorkflowRunError(f"No pause state found for workflow run: {workflow_run_id}")
 
+            if pause_model.standalone:
+                raise WorkflowRunNotPausedError("Standalone pauses require a RuntimeHost claim")
             if pause_model.id != pause_entity.id:
                 raise _WorkflowRunError(
                     "different id in WorkflowPause and WorkflowPauseEntity, "
@@ -2114,6 +2117,12 @@ class _PrivateWorkflowPauseEntity(WorkflowPauseEntity):
     def __init__(self, *, pause_model: WorkflowPause) -> None:
         self._pause_model = pause_model
         self._cached_state: bytes | None = None
+
+    @property
+    @override
+    def standalone(self) -> bool:
+        """Use the persisted checkpoint namespace to route resume without opening the object."""
+        return self._pause_model.standalone
 
     @property
     @override

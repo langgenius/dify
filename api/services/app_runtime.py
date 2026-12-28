@@ -48,11 +48,13 @@ class Run:
     revision: Revision
     run_id: str
     end_user_id: str
+    attempt_id: str = ""
 
     @property
     def task_id(self) -> str:
         """Keep standalone callbacks separate from Celery's independently allocated task IDs."""
-        return str(uuid5(NAMESPACE_URL, f"dify:runner:{self.run_id}:{self.revision.generation}"))
+        suffix = f":{self.attempt_id}" if self.attempt_id else ""
+        return str(uuid5(NAMESPACE_URL, f"dify:runner:{self.run_id}:{self.revision.generation}{suffix}"))
 
 
 @dataclass(frozen=True)
@@ -366,7 +368,54 @@ class Publication:
     tools: dict[str, ToolTemplate]
 
 
+@dataclass(frozen=True)
+class LocalPause:
+    """Host-private storage reference and the immutable revision selected by the paused run."""
+
+    key: str
+    graph: str
+
+
+@dataclass(frozen=True)
+class ApprovalOutcome:
+    """Only frozen text and a settled action or timeout cross the host boundary."""
+
+    node_id: str
+    execution_id: str
+    content: str
+    action_id: str = ""
+    action_title: str = ""
+    timeout_unix: int | None = None
+
+
+@dataclass(frozen=True)
+class StandaloneResume:
+    """Bounded scheduling snapshot and the new owner of the running attempt."""
+
+    run: Run
+    checkpoint: bytes
+    last_seq: int
+    publication: Publication
+    approval: ApprovalOutcome | None = None
+
+
 class RuntimeStore(Protocol):
+    def pause(self, run: Run, checkpoint: bytes, last_seq: int, node_id: str) -> tuple[str, str]:
+        """Persist the pause and return its ID plus the host-created form ID, empty for scheduling."""
+        ...
+
+    def claim_pause(self, run: Run, pause_id: str, pause_type: str) -> StandaloneResume:
+        """Claim a paused snapshot once, fencing the previous writer before returning state."""
+        ...
+
+    def cancel_pause(self, run: Run, pause_id: str) -> None:
+        """Stop only the exact pending pause, leaving other attempts untouched."""
+        ...
+
+    def local_pause(self, run: Run, task_id: str, pause_id: str) -> LocalPause:
+        """Resolve a live embedded pause without claiming it or following a newer publication."""
+        ...
+
     def active_search(self, run: Run) -> tuple[KnowledgeSearch, str]:
         """Recheck active ownership and all application dataset bindings before returning the frozen query."""
         ...

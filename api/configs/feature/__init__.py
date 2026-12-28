@@ -874,6 +874,12 @@ class InnerAPIConfig(BaseSettings):
         description="Pin supported Workflow Tool dependencies on publish for the standalone runner",
         default=False,
     )
+    APP_RUNTIME_HUMAN_INPUT_ENABLED: bool = Field(
+        default=False, description="Enable standalone Human Input v2 initiator approvals"
+    )
+    APP_RUNNER_RESUME_ENDPOINT: str | None = Field(
+        default=None, description="Trusted Application gRPC host:port for direct approval resumes after commit"
+    )
     APP_RUNTIME_KNOWLEDGE_ENABLED: bool = Field(
         default=False, description="Allow standalone text retrieval from published workflow dataset bindings"
     )

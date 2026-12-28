@@ -143,6 +143,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
     tool_stream: ToolStream | None = None
     path: tuple[str, ...] = ()
     retrieve: Callable[[rt.KnowledgeQuery], rt.KnowledgeResult] | None = None
+    approval: rt.FormOutcome | None = None
 
     def _text_tool(self, payload):
         data = ToolNodeData.model_validate(payload)
@@ -158,6 +159,11 @@ class RunnerNodeFactory(SlimDslNodeFactory):
 
     def validate_node(self, node_config):
         req = self._node_request(node_config)
+        if req.node_type == "human-input":
+            from .nodes.host_form import ApprovalData, HostApproval
+
+            ApprovalData.model_validate(req.data_payload)
+            return HostApproval.execution_type
         if req.node_type == "knowledge-retrieval":
             from .nodes.host_knowledge import HostKnowledgeNode, SearchData
 
@@ -175,6 +181,17 @@ class RunnerNodeFactory(SlimDslNodeFactory):
 
     def create_node(self, node_config):
         req = self._node_request(node_config)
+        if req.node_type == "human-input":
+            from .nodes.host_form import ApprovalData, HostApproval
+
+            return create_node(
+                node_class=HostApproval,
+                node_id=req.node_id,
+                data=ApprovalData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                dependencies={"outcome": self.approval},
+            )
         if req.node_type == "knowledge-retrieval":
             from .nodes.host_knowledge import HostKnowledgeNode, SearchData
 
@@ -218,6 +235,43 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 "prompt_message_serializer": _PassthroughPromptMessageSerializer(),
             },
         )
+
+
+def restore_engine(
+    graph,
+    workflow_id: str,
+    run_id: str,
+    checkpoint: bytes,
+    approval: rt.FormOutcome | None = None,
+) -> Engine:
+    """Rebind a self-contained scheduling snapshot to its pinned graph without replaying Start."""
+    from graphon.variables import StringSegment
+
+    state = RuntimeState.from_snapshot(checkpoint.decode())
+    owner = state.variable_pool.get(("sys", "workflow_run_id"))
+    if (
+        not state.graph_execution.paused
+        or state.graph_execution.workflow_id != workflow_id
+        or not isinstance(owner, StringSegment)
+        or owner.value != run_id
+    ):
+        raise ValueError("Invalid resume snapshot")
+    (root,) = [node["id"] for node in graph["nodes"] if node["data"]["type"] == "start"]
+    factory = RunnerNodeFactory(
+        invoke=lambda _: (),
+        approval=approval,
+        graph_config=graph,
+        init_params=InitParams(
+            workflow_id=workflow_id, graph_config=graph, run_context={}, call_depth=0
+        ),
+        runtime_state=state,
+        credentials=DslCredentials(),
+        dependencies=[],
+    )
+    return Engine(
+        graph=Graph.init(graph_config=graph, node_factory=factory, root_node_id=root),
+        runtime_state=state,
+    )
 
 
 def chat_engine(graph, workflow_id, inputs, invoke, tool_stream=None, retrieve=None):

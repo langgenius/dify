@@ -18,6 +18,8 @@ message RuntimeScope {
 message RunIdentity {
   RuntimeScope scope = 1;
   string end_user_id = 2;
+  // Empty for initial execution. Use the new value returned by each standalone claim.
+  string attempt_id = 3;
 }
 
 service RuntimeDiscoveryService {
@@ -264,14 +266,21 @@ message PauseRunRequest {
   int64 expire_at_unix = 6;
   string trigger_delivery_id = 7;
   uint64 last_seq = 8;
+  RunIdentity identity = 9;
 }
 
 message PauseRunResponse {
   string pause_id = 1;
+  string form_id = 2; // Reference only. Initiator grants stay in the API.
 }
 
 message LoadResumeRequest {
   string run_id = 1;
+  RunIdentity identity = 2;
+  string pause_id = 3;
+  // Embedded verification only. The existing Celery repository owns the claim.
+  string local_task_id = 4;
+  string pause_type = 5; // Empty retains the original scheduled_pause behavior.
 }
 
 message ResumeContext {
@@ -280,11 +289,29 @@ message ResumeContext {
   uint64 last_seq = 3;
   StartRunContext context = 4;
   int64 generation = 5;
+  // Embedded verification returns digests only, never the serialized state.
+  bytes checkpoint_sha256 = 6;
+  bytes graph_sha256 = 7;
+  string pause_id = 8;
+  RunIdentity identity = 9;
+  bytes revision_bundle = 10; // Pinned snapshot, independent of the current publication.
+  FormOutcome form = 11;
+}
+
+// Supplied exclusively by the host after checking a committed v2 form.
+message FormOutcome {
+  string node_id = 1;
+  string execution_id = 2;
+  string action_id = 3;
+  string action_title = 4;
+  string content = 5;
+  optional int64 timeout_unix = 6;
 }
 
 message CancelPauseRequest {
   string run_id = 1;
   string pause_id = 2;
+  RunIdentity identity = 3;
 }
 
 // Provider selection is logical. Only the host resolves connections and keys.

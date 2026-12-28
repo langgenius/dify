@@ -35,6 +35,8 @@ def run_graph(
     read_text=None,
     tool_stream=None,
     retrieve=None,
+    checkpoint=b"",
+    approval=None,
 ) -> tuple[str, dict]:
     # The control thread remains responsive even if Graphon is blocked in a node.
     events = queue.Queue(maxsize=32)
@@ -45,13 +47,24 @@ def run_graph(
     def run() -> None:
         try:
             execute(
-                request, context, emit, invoke, bundle, read_text, tool_stream, retrieve
+                request,
+                context,
+                emit,
+                invoke,
+                bundle,
+                read_text,
+                tool_stream,
+                retrieve,
+                checkpoint,
+                approval,
             )
         except Exception:  # noqa: BLE001 - Graphon errors can contain user inputs and env values.
             events.put(("workflow_failed", {"error": "invalid workflow or inputs"}))
 
     threading.Thread(target=run, daemon=True).start()
     indices: dict[str, int] = {}
+    offset = 0
+    public_events = 0
     pending: list[rt.NodeExecution] = []
     children: dict[str, list[rt.NodeExecution]] = {}
 
@@ -69,14 +82,18 @@ def run_graph(
             kind, payload = events.get(timeout=0.05)
         except queue.Empty:
             continue
-        if kind in ("workflow_finished", "workflow_failed"):
+        if kind in ("workflow_finished", "workflow_failed", "workflow_paused"):
+            if kind == "workflow_paused":
+                payload["last_seq"] = public_events + 1
             if kind == "workflow_finished" and children:
                 raise ValueError("Incomplete tool execution")
             if pending:
                 save_nodes(pending)
             return kind, payload
+        if kind == "workflow_started":
+            offset = payload.pop("previous_steps", 0)
         if save_nodes and kind == "node_started":
-            indices[payload["id"]] = len(indices) + 1
+            indices[payload["id"]] = offset + len(indices) + 1
         if save_nodes and kind in ("node_finished", "node_failed"):
             entry = rt.NodeExecution(
                 execution_id=payload["id"],
@@ -94,6 +111,7 @@ def run_graph(
             else:
                 stage(entry)
         if "parent_execution_id" not in payload:
+            public_events += 1
             conn.sendall(encode(kind, payload))
     if pending:
         save_nodes(pending)
@@ -119,6 +137,11 @@ def handle(
 ) -> None:
     # Import gRPC only in a child, after fork. No channels or gRPC threads
     # are inherited from the forkserver.
+    # The endpoint reserves this private mode for a successful host claim.
+    resume = None
+    if request.execution_mode == "resume":
+        resume = rt.ResumeContext.FromString(raw_bundle)
+        raw_bundle = resume.revision_bundle
     bundle = rt.RevisionBundle.FromString(raw_bundle)
     if request.revision_id:
         if (
@@ -154,21 +177,36 @@ def handle(
                 ),
                 end_user_id=request.actor.user_id,
             )
-            try:
-                context = client.state.StartRun(
-                    rt.StartRunRequest(
-                        run_id=request.run_id,
-                        identity=identity,
-                        inputs_json=request.inputs_json,
-                        execution_mode=request.execution_mode,
-                        root_node_id=request.root_node_id,
-                        trigger_delivery_id=request.trigger_delivery_id,
-                    ),
-                    timeout=5,
-                )
-            except grpc.RpcError:
-                conn.sendall(encode("workflow_failed", {"error": "StartRun failed"}))
-                return
+            if resume is not None:
+                if (
+                    resume.identity.scope != identity.scope
+                    or resume.identity.end_user_id != identity.end_user_id
+                    or not resume.identity.attempt_id
+                    or not resume.checkpoint
+                    or not resume.context.bundle_sha256
+                    or bundle.workflow_tools
+                ):
+                    return
+                identity = resume.identity
+                context = resume.context
+            else:
+                try:
+                    context = client.state.StartRun(
+                        rt.StartRunRequest(
+                            run_id=request.run_id,
+                            identity=identity,
+                            inputs_json=request.inputs_json,
+                            execution_mode=request.execution_mode,
+                            root_node_id=request.root_node_id,
+                            trigger_delivery_id=request.trigger_delivery_id,
+                        ),
+                        timeout=5,
+                    )
+                except grpc.RpcError:
+                    conn.sendall(
+                        encode("workflow_failed", {"error": "StartRun failed"})
+                    )
+                    return
 
         try:
             allowed = authorized(request, context)
@@ -258,6 +296,8 @@ def handle(
                         read_text if client else None,
                         tool_stream if client else None,
                         retrieve if client else None,
+                        resume.checkpoint if resume else b"",
+                        resume.form if resume and resume.HasField("form") else None,
                     )
                 except (KeyError, ValueError, RuntimeError):
                     kind, payload = (
@@ -283,6 +323,36 @@ def handle(
             kind, payload = "workflow_failed", {"error": "execution deadline exceeded"}
         elif decision != b"C":
             kind, payload = "workflow_failed", {"error": "runner connection lost"}
+        if client and kind == "workflow_paused":
+            # Never serialize checkpoint bytes into an observer frame.
+            try:
+                pause = client.pause.PauseRun(
+                    rt.PauseRunRequest(
+                        identity=identity,
+                        run_id=request.run_id,
+                        pause_type="hitl_required"
+                        if payload.get("node_id")
+                        else "scheduled_pause",
+                        node_id=payload.get("node_id", ""),
+                        checkpoint=payload["checkpoint"],
+                        last_seq=payload["last_seq"],
+                    ),
+                    timeout=5,
+                )
+            except grpc.RpcError:
+                kind, payload = "workflow_failed", {"error": "PauseRun failed"}
+            else:
+                conn.sendall(
+                    encode(
+                        "workflow_paused",
+                        {
+                            "pause_id": pause.pause_id,
+                            "form_id": pause.form_id,
+                            "node_id": payload.get("node_id", ""),
+                        },
+                    )
+                )
+                return
         try:
             frame = encode(kind, payload)
             if len(frame) >= 3 << 20:

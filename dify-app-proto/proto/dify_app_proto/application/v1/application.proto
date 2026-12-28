@@ -78,6 +78,7 @@ message InvokeRequest {
   string run_token = 19;
   map<string, string> metadata = 20;
   string runtime_endpoint = 21; // Must match the configured host if supplied.
+  bool pause_before_start = 22; // Opt-in scheduling handoff before the first node. Requires allow_pause.
 }
 
 message StartResponse {
@@ -170,6 +171,8 @@ message WorkflowPaused {
   optional double elapsed_time = 7;
   optional int64 total_tokens = 8;
   optional int64 total_steps = 9;
+  optional string pause_id = 10;
+  optional string form_id = 11;
 }
 
 message NodeEvent {
@@ -392,6 +395,11 @@ message ResumeRunRequest {
   string run_token = 5; // Freshly issued for this resumption.
   map<string, string> metadata = 6;
   string runtime_endpoint = 7;
+  string pause_id = 8;
+  ActorContext actor = 9;
+  string revision_id = 10;
+  int64 generation = 11;
+  string attempt_id = 12; // Empty for the first pause.
 }
 
 message FileRef {

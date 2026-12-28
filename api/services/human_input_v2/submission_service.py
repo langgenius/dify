@@ -57,6 +57,7 @@ from services.human_input_v2.email_otp_service import (
     OtpFailure,
     VerifiedEmail,
 )
+from services.human_input_v2.resume import StandaloneApproval
 
 _STRING = TypeAdapter(str)
 _FILE = TypeAdapter(dict[str, JsonValue])
@@ -193,8 +194,8 @@ class HumanInputSubmissionService:
         def authorize(session: Session) -> _AuthorizedForm:
             return self._authorize_openapi(session, actor=actor, token_hash=token_hash)
 
-        form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
-        self._enqueue_resume(form)
+        form, target = self._submit_form(authorize=authorize, action=action, inputs=inputs)
+        self._resume(form, target)
         return form
 
     def grant_submitted_file_access(self, *, app_id: str, workflow_run_id: str) -> None:
@@ -277,7 +278,7 @@ class HumanInputSubmissionService:
                 end_user_id=end_user_id,
             )
 
-        form = self._submit_form(
+        form, target = self._submit_form(
             authorize=authorize,
             action=action,
             inputs=inputs,
@@ -285,7 +286,7 @@ class HumanInputSubmissionService:
             after_submission=audit_submission,
         )
         try:
-            self._enqueue_resume(form)
+            self._resume(form, target)
         except OperationalError:
             # The legacy Service API acknowledges the committed submission even
             # when the broker is unavailable; a retry cannot undo that acceptance.
@@ -312,8 +313,8 @@ class HumanInputSubmissionService:
         def authorize(session: Session) -> _AuthorizedForm:
             return self._authorize_console(session, account_id=account_id, token_hash=token_hash)
 
-        form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
-        self._enqueue_resume(form)
+        form, target = self._submit_form(authorize=authorize, action=action, inputs=inputs)
+        self._resume(form, target)
 
     def get_web_app_form(self, *, actor: WebAppFormActor, form_token: str, ip_address: str | None = None) -> Form:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
@@ -385,8 +386,8 @@ class HumanInputSubmissionService:
         def authorize(session: Session) -> _AuthorizedForm:
             return self._authorize_web_app(session, actor=actor, token_hash=token_hash)
 
-        form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
-        self._enqueue_resume(form)
+        form, target = self._submit_form(authorize=authorize, action=action, inputs=inputs)
+        self._resume(form, target)
 
     def submit_public_form(
         self,
@@ -411,9 +412,11 @@ class HumanInputSubmissionService:
         def audit_submission(session: Session, _form: Form, _recipient: Recipient) -> None:
             verified.add_submission_audit(session, ip_address=ip_address)
 
-        form = self._submit_form(authorize=authorize, action=action, inputs=inputs, after_submission=audit_submission)
+        form, target = self._submit_form(
+            authorize=authorize, action=action, inputs=inputs, after_submission=audit_submission
+        )
         email_otp_service.cleanup(verified.delivery.id, verified.challenge_token)
-        self._enqueue_resume(form)
+        self._resume(form, target)
 
     def submit_im_form(
         self,
@@ -435,8 +438,8 @@ class HumanInputSubmissionService:
             return authorized
 
         try:
-            form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
-            self._enqueue_resume(form)
+            form, target = self._submit_form(authorize=authorize, action=action, inputs=inputs)
+            self._resume(form, target)
         except HumanInputFormError as error:
             if error.code is not HumanInputFormErrorCode.ALREADY_SUBMITTED:
                 raise
@@ -450,13 +453,15 @@ class HumanInputSubmissionService:
         inputs: Mapping[str, JsonValue],
         after_submission: Callable[[Session, Form, Recipient], None] | None = None,
         input_validation_mode: _InputValidationMode = _InputValidationMode.STRICT,
-    ) -> Form:
+    ) -> tuple[Form, StandaloneApproval | None]:
         """Validate authorized inputs, then accept once under the run/form locks.
 
         Runtime forms require a paused run with an active checkpoint; a stopped
         run expires its pending approval. Rejected inputs or state checks must
         not save a submission, append its success audit, or resume execution.
+        Return the committed form and its locked routing decision. Only embedded forms need card fanout.
         """
+        target = None
         with self._session_factory() as session:
             form = authorize(session).form
         self._ensure_run_not_stopped(form)
@@ -489,13 +494,9 @@ class HumanInputSubmissionService:
                     raise HumanInputFormError(HumanInputFormErrorCode.WORKFLOW_NOT_ACTIVE)
                 # PAUSED can be persisted before the checkpoint. Accept only
                 # after its active pause is committed so resume has state to load.
-                if not workflow_run_repository.has_active_workflow_pause(
-                    session,
-                    tenant_id=form.tenant_id,
-                    app_id=form.app_id,
-                    run_id=run.id,
-                ):
+                if run.pause is None or run.pause.resumed_at is not None:
                     raise HumanInputFormError(HumanInputFormErrorCode.WORKFLOW_NOT_ACTIVE)
+                target = StandaloneApproval.from_locked_run(run)
                 # The run lock may have waited for another transaction. Recheck
                 # current recipient authorization before accepting the form.
                 authorized = authorize(session)
@@ -519,8 +520,9 @@ class HumanInputSubmissionService:
                     form = result
             if after_submission is not None:
                 after_submission(session, form, recipient)
-        self._enqueue_card_updates(form)
-        return form
+        if target is None:
+            self._enqueue_card_updates(form)
+        return form, target
 
     def _enqueue_card_updates(self, form: Form) -> None:
         from services.human_input_v2.im_card_service import HumanInputIMCardService
@@ -537,8 +539,11 @@ class HumanInputSubmissionService:
             )
 
     @staticmethod
-    def _enqueue_resume(form: Form) -> None:
-        if form.workflow_run_id is not None:
+    def _resume(form: Form, target: StandaloneApproval | None) -> None:
+        """After commit, dispatch to the captured owner once. Delivery tests have no run to resume."""
+        if target is not None:
+            target.dispatch(frozenset({form.id}))
+        elif form.workflow_run_id is not None:
             from tasks.app_generate.workflow_execute_task import resume_app_execution
 
             resume_app_execution.apply_async(kwargs={"payload": {"workflow_run_id": form.workflow_run_id}})
@@ -857,16 +862,19 @@ class HumanInputSubmissionService:
             ):
                 raise HumanInputFormError(HumanInputFormErrorCode.ALREADY_SUBMITTED)
             should_resume = False
+            target = None
             if form.workflow_run_id is not None:
                 repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(self._session_factory)
                 run = repository.get_workflow_run_by_id_for_update(
                     session, tenant_id=form.tenant_id, app_id=form.app_id, run_id=form.workflow_run_id
                 )
                 should_resume = run is not None and run.status == WorkflowExecutionStatus.PAUSED
+                if run is not None and should_resume:
+                    target = StandaloneApproval.from_locked_run(run)
         # A callback redelivery can also repair card publication after resume.
         self._enqueue_card_updates(form)
         if should_resume:
-            self._enqueue_resume(form)
+            self._resume(form, target)
 
 
 def _ensure_form_waiting(form: Form) -> None:

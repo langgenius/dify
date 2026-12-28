@@ -431,11 +431,12 @@ type InvokeRequest struct {
 	InlineDsl         []byte        `protobuf:"bytes,17,opt,name=inline_dsl,json=inlineDsl,proto3" json:"inline_dsl,omitempty"`
 	TriggerDeliveryId string        `protobuf:"bytes,18,opt,name=trigger_delivery_id,json=triggerDeliveryId,proto3" json:"trigger_delivery_id,omitempty"`
 	// Reserved for future run-scoped authentication. Never put the shared key here.
-	RunToken        string            `protobuf:"bytes,19,opt,name=run_token,json=runToken,proto3" json:"run_token,omitempty"`
-	Metadata        map[string]string `protobuf:"bytes,20,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	RuntimeEndpoint string            `protobuf:"bytes,21,opt,name=runtime_endpoint,json=runtimeEndpoint,proto3" json:"runtime_endpoint,omitempty"` // Must match the configured host if supplied.
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	RunToken         string            `protobuf:"bytes,19,opt,name=run_token,json=runToken,proto3" json:"run_token,omitempty"`
+	Metadata         map[string]string `protobuf:"bytes,20,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	RuntimeEndpoint  string            `protobuf:"bytes,21,opt,name=runtime_endpoint,json=runtimeEndpoint,proto3" json:"runtime_endpoint,omitempty"`       // Must match the configured host if supplied.
+	PauseBeforeStart bool              `protobuf:"varint,22,opt,name=pause_before_start,json=pauseBeforeStart,proto3" json:"pause_before_start,omitempty"` // Opt-in scheduling handoff before the first node. Requires allow_pause.
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *InvokeRequest) Reset() {
@@ -613,6 +614,13 @@ func (x *InvokeRequest) GetRuntimeEndpoint() string {
 		return x.RuntimeEndpoint
 	}
 	return ""
+}
+
+func (x *InvokeRequest) GetPauseBeforeStart() bool {
+	if x != nil {
+		return x.PauseBeforeStart
+	}
+	return false
 }
 
 type StartResponse struct {
@@ -1524,6 +1532,8 @@ type WorkflowPaused struct {
 	ElapsedTime   *float64               `protobuf:"fixed64,7,opt,name=elapsed_time,json=elapsedTime,proto3,oneof" json:"elapsed_time,omitempty"`
 	TotalTokens   *int64                 `protobuf:"varint,8,opt,name=total_tokens,json=totalTokens,proto3,oneof" json:"total_tokens,omitempty"`
 	TotalSteps    *int64                 `protobuf:"varint,9,opt,name=total_steps,json=totalSteps,proto3,oneof" json:"total_steps,omitempty"`
+	PauseId       *string                `protobuf:"bytes,10,opt,name=pause_id,json=pauseId,proto3,oneof" json:"pause_id,omitempty"`
+	FormId        *string                `protobuf:"bytes,11,opt,name=form_id,json=formId,proto3,oneof" json:"form_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1619,6 +1629,20 @@ func (x *WorkflowPaused) GetTotalSteps() int64 {
 		return *x.TotalSteps
 	}
 	return 0
+}
+
+func (x *WorkflowPaused) GetPauseId() string {
+	if x != nil && x.PauseId != nil {
+		return *x.PauseId
+	}
+	return ""
+}
+
+func (x *WorkflowPaused) GetFormId() string {
+	if x != nil && x.FormId != nil {
+		return *x.FormId
+	}
+	return ""
 }
 
 type NodeEvent struct {
@@ -3434,6 +3458,11 @@ type ResumeRunRequest struct {
 	RunToken          string                 `protobuf:"bytes,5,opt,name=run_token,json=runToken,proto3" json:"run_token,omitempty"` // Freshly issued for this resumption.
 	Metadata          map[string]string      `protobuf:"bytes,6,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	RuntimeEndpoint   string                 `protobuf:"bytes,7,opt,name=runtime_endpoint,json=runtimeEndpoint,proto3" json:"runtime_endpoint,omitempty"`
+	PauseId           string                 `protobuf:"bytes,8,opt,name=pause_id,json=pauseId,proto3" json:"pause_id,omitempty"`
+	Actor             *ActorContext          `protobuf:"bytes,9,opt,name=actor,proto3" json:"actor,omitempty"`
+	RevisionId        string                 `protobuf:"bytes,10,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	Generation        int64                  `protobuf:"varint,11,opt,name=generation,proto3" json:"generation,omitempty"`
+	AttemptId         string                 `protobuf:"bytes,12,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"` // Empty for the first pause.
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -3513,6 +3542,41 @@ func (x *ResumeRunRequest) GetMetadata() map[string]string {
 func (x *ResumeRunRequest) GetRuntimeEndpoint() string {
 	if x != nil {
 		return x.RuntimeEndpoint
+	}
+	return ""
+}
+
+func (x *ResumeRunRequest) GetPauseId() string {
+	if x != nil {
+		return x.PauseId
+	}
+	return ""
+}
+
+func (x *ResumeRunRequest) GetActor() *ActorContext {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *ResumeRunRequest) GetRevisionId() string {
+	if x != nil {
+		return x.RevisionId
+	}
+	return ""
+}
+
+func (x *ResumeRunRequest) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *ResumeRunRequest) GetAttemptId() string {
+	if x != nil {
+		return x.AttemptId
 	}
 	return ""
 }
@@ -3879,7 +3943,7 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\auser_id\x18\x03 \x01(\tR\x06userId\x12\x1b\n" +
 	"\tuser_from\x18\x04 \x01(\tR\buserFrom\x12\x1f\n" +
 	"\vinvoke_from\x18\x05 \x01(\tR\n" +
-	"invokeFrom\"\xe9\x06\n" +
+	"invokeFrom\"\x97\a\n" +
 	"\rInvokeRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1f\n" +
 	"\vrevision_id\x18\x02 \x01(\tR\n" +
@@ -3911,7 +3975,8 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\x13trigger_delivery_id\x18\x12 \x01(\tR\x11triggerDeliveryId\x12\x1b\n" +
 	"\trun_token\x18\x13 \x01(\tR\brunToken\x12L\n" +
 	"\bmetadata\x18\x14 \x03(\v20.dify.application.v1.InvokeRequest.MetadataEntryR\bmetadata\x12)\n" +
-	"\x10runtime_endpoint\x18\x15 \x01(\tR\x0fruntimeEndpoint\x1a;\n" +
+	"\x10runtime_endpoint\x18\x15 \x01(\tR\x0fruntimeEndpoint\x12,\n" +
+	"\x12pause_before_start\x18\x16 \x01(\bR\x10pauseBeforeStart\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"e\n" +
@@ -4016,7 +4081,7 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\f_total_stepsB\x13\n" +
 	"\x11_exceptions_countB\r\n" +
 	"\v_created_atB\x0e\n" +
-	"\f_finished_at\"\xbd\x03\n" +
+	"\f_finished_at\"\x94\x04\n" +
 	"\x0eWorkflowPaused\x12+\n" +
 	"\x0fworkflow_run_id\x18\x01 \x01(\tH\x00R\rworkflowRunId\x88\x01\x01\x12!\n" +
 	"\fpaused_nodes\x18\x02 \x03(\tR\vpausedNodes\x12!\n" +
@@ -4028,13 +4093,19 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\felapsed_time\x18\a \x01(\x01H\x03R\velapsedTime\x88\x01\x01\x12&\n" +
 	"\ftotal_tokens\x18\b \x01(\x03H\x04R\vtotalTokens\x88\x01\x01\x12$\n" +
 	"\vtotal_steps\x18\t \x01(\x03H\x05R\n" +
-	"totalSteps\x88\x01\x01B\x12\n" +
+	"totalSteps\x88\x01\x01\x12\x1e\n" +
+	"\bpause_id\x18\n" +
+	" \x01(\tH\x06R\apauseId\x88\x01\x01\x12\x1c\n" +
+	"\aform_id\x18\v \x01(\tH\aR\x06formId\x88\x01\x01B\x12\n" +
 	"\x10_workflow_run_idB\t\n" +
 	"\a_statusB\r\n" +
 	"\v_created_atB\x0f\n" +
 	"\r_elapsed_timeB\x0f\n" +
 	"\r_total_tokensB\x0e\n" +
-	"\f_total_steps\"\xcf\n" +
+	"\f_total_stepsB\v\n" +
+	"\t_pause_idB\n" +
+	"\n" +
+	"\b_form_id\"\xcf\n" +
 	"\n" +
 	"\tNodeEvent\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1c\n" +
@@ -4341,7 +4412,7 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x122\n" +
 	"\x15expected_runner_epoch\x18\x03 \x01(\x03R\x13expectedRunnerEpoch\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\"\xe5\x02\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"\x99\x04\n" +
 	"\x10ResumeRunRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1d\n" +
@@ -4350,7 +4421,17 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\x13resume_payload_json\x18\x04 \x01(\fR\x11resumePayloadJson\x12\x1b\n" +
 	"\trun_token\x18\x05 \x01(\tR\brunToken\x12O\n" +
 	"\bmetadata\x18\x06 \x03(\v23.dify.application.v1.ResumeRunRequest.MetadataEntryR\bmetadata\x12)\n" +
-	"\x10runtime_endpoint\x18\a \x01(\tR\x0fruntimeEndpoint\x1a;\n" +
+	"\x10runtime_endpoint\x18\a \x01(\tR\x0fruntimeEndpoint\x12\x19\n" +
+	"\bpause_id\x18\b \x01(\tR\apauseId\x127\n" +
+	"\x05actor\x18\t \x01(\v2!.dify.application.v1.ActorContextR\x05actor\x12\x1f\n" +
+	"\vrevision_id\x18\n" +
+	" \x01(\tR\n" +
+	"revisionId\x12\x1e\n" +
+	"\n" +
+	"generation\x18\v \x01(\x03R\n" +
+	"generation\x12\x1d\n" +
+	"\n" +
+	"attempt_id\x18\f \x01(\tR\tattemptId\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"r\n" +
@@ -4493,31 +4574,32 @@ var file_dify_app_proto_application_v1_application_proto_depIdxs = []int32{
 	25, // 36: dify.application.v1.InvokeResponse.pause_reasons:type_name -> dify.application.v1.PauseReason
 	0,  // 37: dify.application.v1.InvokeResponse.state:type_name -> dify.application.v1.RunState
 	36, // 38: dify.application.v1.ResumeRunRequest.metadata:type_name -> dify.application.v1.ResumeRunRequest.MetadataEntry
-	1,  // 39: dify.application.v1.ApplicationService.Describe:input_type -> dify.application.v1.DescribeRequest
-	5,  // 40: dify.application.v1.ApplicationService.Start:input_type -> dify.application.v1.InvokeRequest
-	5,  // 41: dify.application.v1.ApplicationService.Invoke:input_type -> dify.application.v1.InvokeRequest
-	5,  // 42: dify.application.v1.ApplicationService.InvokeStream:input_type -> dify.application.v1.InvokeRequest
-	22, // 43: dify.application.v1.ApplicationService.AttachEventStream:input_type -> dify.application.v1.AttachStreamRequest
-	23, // 44: dify.application.v1.ApplicationService.GetRunStatus:input_type -> dify.application.v1.GetRunStatusRequest
-	27, // 45: dify.application.v1.ApplicationService.Stop:input_type -> dify.application.v1.StopRequest
-	28, // 46: dify.application.v1.ApplicationService.ResumeRun:input_type -> dify.application.v1.ResumeRunRequest
-	31, // 47: dify.application.v1.ApplicationService.Warmup:input_type -> dify.application.v1.WarmupRequest
-	33, // 48: dify.application.v1.ApplicationService.HealthCheck:input_type -> dify.application.v1.HealthCheckRequest
-	3,  // 49: dify.application.v1.ApplicationService.Describe:output_type -> dify.application.v1.ApplicationDescriptor
-	6,  // 50: dify.application.v1.ApplicationService.Start:output_type -> dify.application.v1.StartResponse
-	26, // 51: dify.application.v1.ApplicationService.Invoke:output_type -> dify.application.v1.InvokeResponse
-	7,  // 52: dify.application.v1.ApplicationService.InvokeStream:output_type -> dify.application.v1.ApplicationEvent
-	7,  // 53: dify.application.v1.ApplicationService.AttachEventStream:output_type -> dify.application.v1.ApplicationEvent
-	24, // 54: dify.application.v1.ApplicationService.GetRunStatus:output_type -> dify.application.v1.RunStatusResponse
-	30, // 55: dify.application.v1.ApplicationService.Stop:output_type -> dify.application.v1.StopResponse
-	7,  // 56: dify.application.v1.ApplicationService.ResumeRun:output_type -> dify.application.v1.ApplicationEvent
-	32, // 57: dify.application.v1.ApplicationService.Warmup:output_type -> dify.application.v1.WarmupResponse
-	34, // 58: dify.application.v1.ApplicationService.HealthCheck:output_type -> dify.application.v1.HealthCheckResponse
-	49, // [49:59] is the sub-list for method output_type
-	39, // [39:49] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	4,  // 39: dify.application.v1.ResumeRunRequest.actor:type_name -> dify.application.v1.ActorContext
+	1,  // 40: dify.application.v1.ApplicationService.Describe:input_type -> dify.application.v1.DescribeRequest
+	5,  // 41: dify.application.v1.ApplicationService.Start:input_type -> dify.application.v1.InvokeRequest
+	5,  // 42: dify.application.v1.ApplicationService.Invoke:input_type -> dify.application.v1.InvokeRequest
+	5,  // 43: dify.application.v1.ApplicationService.InvokeStream:input_type -> dify.application.v1.InvokeRequest
+	22, // 44: dify.application.v1.ApplicationService.AttachEventStream:input_type -> dify.application.v1.AttachStreamRequest
+	23, // 45: dify.application.v1.ApplicationService.GetRunStatus:input_type -> dify.application.v1.GetRunStatusRequest
+	27, // 46: dify.application.v1.ApplicationService.Stop:input_type -> dify.application.v1.StopRequest
+	28, // 47: dify.application.v1.ApplicationService.ResumeRun:input_type -> dify.application.v1.ResumeRunRequest
+	31, // 48: dify.application.v1.ApplicationService.Warmup:input_type -> dify.application.v1.WarmupRequest
+	33, // 49: dify.application.v1.ApplicationService.HealthCheck:input_type -> dify.application.v1.HealthCheckRequest
+	3,  // 50: dify.application.v1.ApplicationService.Describe:output_type -> dify.application.v1.ApplicationDescriptor
+	6,  // 51: dify.application.v1.ApplicationService.Start:output_type -> dify.application.v1.StartResponse
+	26, // 52: dify.application.v1.ApplicationService.Invoke:output_type -> dify.application.v1.InvokeResponse
+	7,  // 53: dify.application.v1.ApplicationService.InvokeStream:output_type -> dify.application.v1.ApplicationEvent
+	7,  // 54: dify.application.v1.ApplicationService.AttachEventStream:output_type -> dify.application.v1.ApplicationEvent
+	24, // 55: dify.application.v1.ApplicationService.GetRunStatus:output_type -> dify.application.v1.RunStatusResponse
+	30, // 56: dify.application.v1.ApplicationService.Stop:output_type -> dify.application.v1.StopResponse
+	7,  // 57: dify.application.v1.ApplicationService.ResumeRun:output_type -> dify.application.v1.ApplicationEvent
+	32, // 58: dify.application.v1.ApplicationService.Warmup:output_type -> dify.application.v1.WarmupResponse
+	34, // 59: dify.application.v1.ApplicationService.HealthCheck:output_type -> dify.application.v1.HealthCheckResponse
+	50, // [50:60] is the sub-list for method output_type
+	40, // [40:50] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_dify_app_proto_application_v1_application_proto_init() }

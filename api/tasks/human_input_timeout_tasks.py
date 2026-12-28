@@ -64,7 +64,7 @@ def _enqueue_human_input_v2_timeouts(limit: int, *, session_maker: sessionmaker[
 
 @shared_task(name="human_input_v2_form_timeout.handle", queue=WORKFLOW_BASED_APP_EXECUTION_QUEUE)
 def handle_human_input_v2_timeout(tenant_id: str, app_id: str, workflow_run_id: str) -> None:
-    """Settle one run using current persisted state, then enqueue resume if due."""
+    """Settle one run using persisted deadlines, then dispatch to its execution owner after commit."""
     logger.info("Handling v2 timeout: tenant_id=%s app_id=%s workflow_run_id=%s", tenant_id, app_id, workflow_run_id)
     handle_form_timeouts(
         session_factory=session_factory.get_session_maker(),

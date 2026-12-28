@@ -129,8 +129,12 @@ The Python adapters expose separate `Starter`, `Stopper`, `Resumer` and
 | --- | --- | --- |
 | Start | `CeleryStarter` queues the existing task on subscription. A successful enqueue is reused within that subscription. | Returns the session's `runner_epoch` on admission. |
 | Stop | `LocalWorkflowStopper` checks epoch zero and delegates owner checks and cancellation to the task service. | Send the epoch from Start. Stale epochs fail with `FAILED_PRECONDITION`. |
-| ResumeRun | `ClaimedWorkflow` restores a Service API segment once after Celery claims its persisted pause. Only the saved state is used. | `UNIMPLEMENTED`; no fallback invocation. |
+| ResumeRun | `ClaimedWorkflow` restores a Service API segment once after Celery claims its persisted pause. Only the saved state is used. | `scheduled_pause` and opt-in `hitl_required` initiator approvals. A host claim returns the pinned bundle, cursor, new attempt identity and any committed form outcome. No fallback invocation. |
 | AttachEventStream | The same local instance retains up to 512 events or 4 MiB while its publisher consumes the stream and until disposal. | The Go session retains its own bounded window across observer disconnects. |
+
+For Human Input v2, the form service chooses the execution owner under the
+run lock. After commit it queues embedded work or calls the configured
+standalone `ResumeRun` directly. Standalone approvals never fall back to Celery.
 
 Supply `app_id`, `run_id` and exclusive `after_seq` for replay. Older direct
 gRPC callers may omit `app_id` for v1 compatibility. A cursor outside the

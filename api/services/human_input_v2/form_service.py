@@ -68,6 +68,7 @@ from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchem
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.human_input_v2.resume import StandaloneApproval
 
 from .delivery_service import ResolvedMessageTemplate, build_form_request_url, generate_form_link_token
 
@@ -440,13 +441,15 @@ def handle_form_timeouts(
     app_id: str,
     workflow_run_id: str,
 ) -> None:
-    """Choose one expiration path for this run and publish at most one resume.
+    """Choose one expiration path and dispatch at most one resume to the locked owner after commit.
 
     Lock the run to serialize with submission, then reload its waiting
     forms and evaluate deadlines using the current database time.
     Lock individual forms only when applying their state transitions.
     """
     resume = False
+    target = None
+    due_ids: frozenset[str] = frozenset()
     with session_factory() as session, session.begin():
         workflow_run_repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_factory)
         # Keep the run-before-form lock order shared with submission.
@@ -469,7 +472,12 @@ def handle_form_timeouts(
         else:
             node_timeouts = tuple(form for form in batch.forms if form.expiration_time <= batch.now)
             resume = _handle_node_timeouts(repository, run, node_timeouts)
-    if resume:
+            if resume:
+                target = StandaloneApproval.from_locked_run(run)
+                due_ids = frozenset(form.id for form in node_timeouts)
+    if target is not None:
+        target.dispatch(due_ids)
+    elif resume:
         _enqueue_resume(workflow_run_id)
 
 

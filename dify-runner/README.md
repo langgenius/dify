@@ -23,8 +23,9 @@ The embedded path also uses shared Agent stream assembly and log events,
 Human Input v2 pause and completion handling, and Knowledge Retrieval v1
 selector validation, filter evaluation and result projection. The API
 resolves plugin credentials and files, commits and delivers forms, and
-authorizes knowledge searches. Agent and Human Input still require the embedded
-host. A waiting form's live presentation can carry an initiator token;
+authorizes knowledge searches. Agent still requires the embedded host.
+Standalone Human Input supports the initiator approval described below.
+A waiting form's authorized API presentation can carry an initiator token;
 only its session reference, node ID and title enter the pause reason.
 
 Workflow Tool execution uses the shared [container handlers](python/src/dify_runner_core/workflow_tool_container_handler.py).
@@ -135,6 +136,70 @@ The worker rejects mismatches and RPC failures before generation. This works
 for legacy node types without exporting their configurations. Celery does
 not issue a second `StartRun` or `FinishRun`.
 
+For a paused published Service API workflow, the same endpoint enables
+read-only `LoadResumeContext` verification before Celery claims the pause.
+Upgrade the host first. It needs read access to the same checkpoint store:
+the host hashes the stored bytes and the original workflow revision, even
+after a newer revision is published. Only digests and IDs cross the RPC.
+This adds a second storage read per resume attempt. A mismatch or RPC
+failure leaves the pause unclaimed. Celery retains the final atomic claim
+and cancellation reset.
+
+### Standalone scheduling handoff
+
+For a published, self-contained graph, `allow_pause=true` together with
+`pause_before_start=true` queues Start in a Graphon checkpoint. The worker
+persists it through `PauseRun` before emitting `workflow_paused` (sequence
+2) and releasing its slot. The typed event carries `pause_id`; blocking
+clients can read it from `pause_reasons[0].payload_json`. Neither includes
+the checkpoint. Both the serialized checkpoint and the projected DSL are
+limited to 1 MiB each. Environment variables, host-backed nodes, nested
+frames and Human Input waits are excluded.
+
+Call `ResumeRun` on a configured runner with the original `actor`, `app_id`,
+`revision_id`, `generation`, `run_id`, the returned `pause_id` and
+`pause_type="scheduled_pause"`. Leave payload, metadata and attempt ID empty.
+The host atomically claims the original revision and issues a new task ID.
+The stream continues at sequence 3. Earlier events remain on the original
+session only; the previous runner's status can still show `PAUSED`.
+`CancelPause` stops an unclaimed pause by owner and ID. Celery cannot
+claim a standalone checkpoint. Both hosts need the same database and
+checkpoint storage.
+
+### Standalone Human Input v2
+
+Set `APP_RUNTIME_HUMAN_INPUT_ENABLED=true` on the API runtime host and
+invoke a published workflow with `allow_pause=true`, empty inputs and
+`pause_before_start=false`. The host accepts Start → one Human Input v2
+node → a separate End per action and timeout. Use Current Initiator as
+the sole recipient, static text, one to four actions and no input fields,
+debugging, retries, environment variables or nested workflows. End can
+read `__action_id`, `__action_value` and `__rendered_content`.
+
+`workflow_paused` carries `pause_id`, `form_id` and the paused node.
+Use the authorized API pause snapshot for the existing form presentation
+and submission grant. Tokens stay out of runner events and checkpoints.
+The API accepts a resume only for the exact submitted or timed-out form.
+Global expiry stops the run.
+
+Set `APP_RUNNER_RESUME_ENDPOINT=127.0.0.1:50051` and `INNER_API_KEY` on
+the API and the process settling form timeouts. Use the actual runner port.
+Non-loopback targets require TLS. The form service captures pause ownership
+under the run lock. After commit it queues `resume_app_execution` for an
+embedded run or calls `ResumeRun` directly for a standalone run. The latter
+reads the checkpoint header and waits up to five seconds for the first
+gRPC event before detaching. It never queues a fallback. Existing periodic
+timeout detection and settlement still use the Celery scheduler and workers.
+
+Without an endpoint, issue `ResumeRun` explicitly with `pause_type="hitl_required"`
+and the original scope. Leave the resume payload empty. Action and timeout
+data come from the host. If dispatch fails, the decision stays committed;
+check the durable run and pause before retrying an unclaimed wait. A lost
+response can also mean the runner already claimed it. Earlier events remain
+on the original runner.
+
+### Embedded model delegation
+
 To delegate text LLM calls, also set `APP_RUNTIME_MODEL_ENABLED=true` on
 the executing process (Celery for streams, API for blocking calls). The
 default is false. This applies to published Service API end-user workflows
@@ -208,8 +273,8 @@ calls `FinishRun` before reporting a terminal result. Start and finish have
 five-second timeouts, model streams 90 seconds. Go allows twelve seconds for settlement.
 
 Failed callbacks are surfaced without retry. A lost response or process crash
-can leave durable state uncertain. Host reconciliation and standalone
-pause/resume remain pending.
+can leave durable state uncertain, including a running attempt after a
+successful claim. Automatic reconciliation remains pending.
 The API includes an opt-in [local host](../api/app_runtime_server.py).
 The HTTP and Celery entrypoints do not start it.
 

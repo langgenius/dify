@@ -207,6 +207,7 @@ class InvokeRequest(google.protobuf.message.Message):
     RUN_TOKEN_FIELD_NUMBER: builtins.int
     METADATA_FIELD_NUMBER: builtins.int
     RUNTIME_ENDPOINT_FIELD_NUMBER: builtins.int
+    PAUSE_BEFORE_START_FIELD_NUMBER: builtins.int
     app_id: builtins.str
     revision_id: builtins.str
     """Supply exactly one of revision_id (published) or inline_dsl (uncached)."""
@@ -228,6 +229,8 @@ class InvokeRequest(google.protobuf.message.Message):
     """Reserved for future run-scoped authentication. Never put the shared key here."""
     runtime_endpoint: builtins.str
     """Must match the configured host if supplied."""
+    pause_before_start: builtins.bool
+    """Opt-in scheduling handoff before the first node. Requires allow_pause."""
     @property
     def actor(self) -> global___ActorContext: ...
     @property
@@ -258,9 +261,10 @@ class InvokeRequest(google.protobuf.message.Message):
         run_token: builtins.str = ...,
         metadata: collections.abc.Mapping[builtins.str, builtins.str] | None = ...,
         runtime_endpoint: builtins.str = ...,
+        pause_before_start: builtins.bool = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["actor", b"actor"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["actor", b"actor", "allow_pause", b"allow_pause", "app_id", b"app_id", "call_depth", b"call_depth", "conversation_id", b"conversation_id", "detail_view", b"detail_view", "execution_mode", b"execution_mode", "files", b"files", "generation", b"generation", "inline_dsl", b"inline_dsl", "inputs_json", b"inputs_json", "metadata", b"metadata", "parent_message_id", b"parent_message_id", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "run_token", b"run_token", "runtime_endpoint", b"runtime_endpoint", "target_node_id", b"target_node_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["actor", b"actor", "allow_pause", b"allow_pause", "app_id", b"app_id", "call_depth", b"call_depth", "conversation_id", b"conversation_id", "detail_view", b"detail_view", "execution_mode", b"execution_mode", "files", b"files", "generation", b"generation", "inline_dsl", b"inline_dsl", "inputs_json", b"inputs_json", "metadata", b"metadata", "parent_message_id", b"parent_message_id", "pause_before_start", b"pause_before_start", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "run_token", b"run_token", "runtime_endpoint", b"runtime_endpoint", "target_node_id", b"target_node_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
 
 global___InvokeRequest = InvokeRequest
 
@@ -588,6 +592,8 @@ class WorkflowPaused(google.protobuf.message.Message):
     ELAPSED_TIME_FIELD_NUMBER: builtins.int
     TOTAL_TOKENS_FIELD_NUMBER: builtins.int
     TOTAL_STEPS_FIELD_NUMBER: builtins.int
+    PAUSE_ID_FIELD_NUMBER: builtins.int
+    FORM_ID_FIELD_NUMBER: builtins.int
     workflow_run_id: builtins.str
     outputs_json: builtins.bytes
     reasons_json: builtins.bytes
@@ -596,6 +602,8 @@ class WorkflowPaused(google.protobuf.message.Message):
     elapsed_time: builtins.float
     total_tokens: builtins.int
     total_steps: builtins.int
+    pause_id: builtins.str
+    form_id: builtins.str
     @property
     def paused_nodes(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
     def __init__(
@@ -610,13 +618,19 @@ class WorkflowPaused(google.protobuf.message.Message):
         elapsed_time: builtins.float | None = ...,
         total_tokens: builtins.int | None = ...,
         total_steps: builtins.int | None = ...,
+        pause_id: builtins.str | None = ...,
+        form_id: builtins.str | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_status", b"_status", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "_workflow_run_id", b"_workflow_run_id", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "status", b"status", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_run_id", b"workflow_run_id"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_status", b"_status", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "_workflow_run_id", b"_workflow_run_id", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "outputs_json", b"outputs_json", "paused_nodes", b"paused_nodes", "reasons_json", b"reasons_json", "status", b"status", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_run_id", b"workflow_run_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_form_id", b"_form_id", "_pause_id", b"_pause_id", "_status", b"_status", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "_workflow_run_id", b"_workflow_run_id", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "form_id", b"form_id", "pause_id", b"pause_id", "status", b"status", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_run_id", b"workflow_run_id"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_form_id", b"_form_id", "_pause_id", b"_pause_id", "_status", b"_status", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "_workflow_run_id", b"_workflow_run_id", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "form_id", b"form_id", "outputs_json", b"outputs_json", "pause_id", b"pause_id", "paused_nodes", b"paused_nodes", "reasons_json", b"reasons_json", "status", b"status", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_run_id", b"workflow_run_id"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing.Literal["_created_at", b"_created_at"]) -> typing.Literal["created_at"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing.Literal["_elapsed_time", b"_elapsed_time"]) -> typing.Literal["elapsed_time"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_form_id", b"_form_id"]) -> typing.Literal["form_id"] | None: ...
+    @typing.overload
+    def WhichOneof(self, oneof_group: typing.Literal["_pause_id", b"_pause_id"]) -> typing.Literal["pause_id"] | None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing.Literal["_status", b"_status"]) -> typing.Literal["status"] | None: ...
     @typing.overload
@@ -1488,6 +1502,11 @@ class ResumeRunRequest(google.protobuf.message.Message):
     RUN_TOKEN_FIELD_NUMBER: builtins.int
     METADATA_FIELD_NUMBER: builtins.int
     RUNTIME_ENDPOINT_FIELD_NUMBER: builtins.int
+    PAUSE_ID_FIELD_NUMBER: builtins.int
+    ACTOR_FIELD_NUMBER: builtins.int
+    REVISION_ID_FIELD_NUMBER: builtins.int
+    GENERATION_FIELD_NUMBER: builtins.int
+    ATTEMPT_ID_FIELD_NUMBER: builtins.int
     app_id: builtins.str
     run_id: builtins.str
     pause_type: builtins.str
@@ -1495,8 +1514,15 @@ class ResumeRunRequest(google.protobuf.message.Message):
     run_token: builtins.str
     """Freshly issued for this resumption."""
     runtime_endpoint: builtins.str
+    pause_id: builtins.str
+    revision_id: builtins.str
+    generation: builtins.int
+    attempt_id: builtins.str
+    """Empty for the first pause."""
     @property
     def metadata(self) -> google.protobuf.internal.containers.ScalarMap[builtins.str, builtins.str]: ...
+    @property
+    def actor(self) -> global___ActorContext: ...
     def __init__(
         self,
         *,
@@ -1507,8 +1533,14 @@ class ResumeRunRequest(google.protobuf.message.Message):
         run_token: builtins.str = ...,
         metadata: collections.abc.Mapping[builtins.str, builtins.str] | None = ...,
         runtime_endpoint: builtins.str = ...,
+        pause_id: builtins.str = ...,
+        actor: global___ActorContext | None = ...,
+        revision_id: builtins.str = ...,
+        generation: builtins.int = ...,
+        attempt_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "metadata", b"metadata", "pause_type", b"pause_type", "resume_payload_json", b"resume_payload_json", "run_id", b"run_id", "run_token", b"run_token", "runtime_endpoint", b"runtime_endpoint"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["actor", b"actor"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["actor", b"actor", "app_id", b"app_id", "attempt_id", b"attempt_id", "generation", b"generation", "metadata", b"metadata", "pause_id", b"pause_id", "pause_type", b"pause_type", "resume_payload_json", b"resume_payload_json", "revision_id", b"revision_id", "run_id", b"run_id", "run_token", b"run_token", "runtime_endpoint", b"runtime_endpoint"]) -> None: ...
 
 global___ResumeRunRequest = ResumeRunRequest
 

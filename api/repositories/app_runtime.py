@@ -1,6 +1,10 @@
 """Owner-scoped database adapter for the local published workflow runtime."""
 
+import hashlib
 import json
+import logging
+from dataclasses import replace
+from uuid import uuid4
 
 from dify_runner_core.file_reference import resolve_local_file_record_id
 from dify_runner_core.tool_files import MAX_TEXT_BYTES
@@ -8,12 +12,23 @@ from sqlalchemy import CursorResult, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.app.app_config.entities import WorkflowUIBasedAppConfig
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
 from core.workflow.environment_variables import load_environment_variables
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
+from core.workflow.nodes.human_input.session_binding import default_session_binding
 from enums import WorkflowKind
 from enums.creator import CreatorUserRole
+from extensions.ext_storage import storage
+from graphon.entities.pause_reason import (
+    HitlRequired,  # pyrefly: ignore[deprecated]
+    SchedulingPause,
+)
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from graphon.runtime import RuntimeState
+from graphon.variables import StringSegment
 from libs.datetime_utils import naive_utc_now
 from models.dataset import AppDatasetJoin, Dataset
 from models.enums import AppStatus, EndUserType, WorkflowRunTriggeredFrom
@@ -21,6 +36,7 @@ from models.model import App, AppMode, EndUser, UploadFile
 from models.workflow import (
     Workflow,
     WorkflowNodeExecutionTriggeredFrom,
+    WorkflowPause,
     WorkflowRun,
     WorkflowType,
 )
@@ -28,6 +44,7 @@ from models.workflow import (
     WorkflowNodeExecutionModel as NodeRow,
 )
 from repositories.app_definition_query_repository import load_published_workflow
+from repositories.workflow.runtime_forms import CreateApproval, approval_execution, approval_graph, settled_approval
 from repositories.workflow.runtime_pins import (
     extractor_upload,
     load_publication,
@@ -38,6 +55,7 @@ from repositories.workflow.runtime_pins import (
 )
 from services.app_runtime import (
     KnowledgeSearch,
+    LocalPause,
     MissingPublicationError,
     NodeResult,
     Publication,
@@ -45,11 +63,13 @@ from services.app_runtime import (
     Revision,
     Run,
     RunConflictError,
+    StandaloneResume,
     TextTool,
     ToolAllowlist,
     UnsupportedWorkflowError,
     Upload,
     knowledge_graph,
+    published_dsl,
     text_tool,
 )
 
@@ -108,6 +128,63 @@ def _node_result(row: NodeRow) -> NodeResult:
     )
 
 
+class _ScheduledState(WorkflowResumptionContext):
+    """Preserve the existing pause presentation envelope and the scheduler's event cursor."""
+
+    last_seq: int
+    generation: int
+    node_id: str = ""
+    form_id: str = ""
+
+
+def _encode_pause(run: Run, checkpoint: bytes, last_seq: int) -> _ScheduledState:
+    """Validate a root pause and wrap its bytes with the authenticated run identity or reject it."""
+    state = RuntimeState.from_snapshot(checkpoint.decode())
+    graph = state.graph_execution
+    owner = state.variable_pool.get(("sys", "workflow_run_id"))
+    if (
+        graph.workflow_id != run.revision.revision_id
+        or not isinstance(owner, StringSegment)
+        or owner.value != run.run_id
+        or not graph.started
+        or not graph.paused
+        or graph.completed
+        or graph.aborted
+        or len(graph.pause_reasons) != 1
+        or not isinstance(graph.pause_reasons[0], SchedulingPause)
+        or state.container_frames()
+        or state.container_runs()
+    ):
+        raise UnsupportedWorkflowError("Invalid scheduling checkpoint")
+    entity = WorkflowAppGenerateEntity(
+        app_config=WorkflowUIBasedAppConfig(
+            tenant_id=run.revision.tenant_id,
+            app_id=run.revision.app_id,
+            app_mode=AppMode.WORKFLOW,
+            workflow_id=run.revision.revision_id,
+        ),
+        invoke_from=InvokeFrom.SERVICE_API,
+        user_from=UserFrom.END_USER,
+        user_id=run.end_user_id,
+        task_id=run.task_id,
+        workflow_execution_id=run.run_id,
+        inputs={},
+        files=[],
+        stream=True,
+    )
+    return _ScheduledState(
+        generate_entity=_WorkflowGenerateEntityWrapper(entity=entity),
+        serialized_graph_runtime_state=checkpoint.decode(),
+        last_seq=last_seq,
+        generation=run.revision.generation,
+    )
+
+
+def _checkpoint_key(pause_id: str, data: bytes) -> str:
+    """Bind the stored envelope to its pause row and exact bytes."""
+    return f"runner-pause/{pause_id}/{hashlib.sha256(data).hexdigest()}.json"
+
+
 class SQLRuntimeStore:
     def __init__(
         self,
@@ -117,6 +194,7 @@ class SQLRuntimeStore:
         allow_uploads: bool,
         read_only_tools: ToolAllowlist,
         allow_knowledge: bool,
+        create_approval: CreateApproval | None = None,
     ) -> None:
         """Bind an independent session factory; each RPC owns its transaction."""
         self._sessions = sessions
@@ -124,6 +202,7 @@ class SQLRuntimeStore:
         self._allow_uploads = allow_uploads
         self._read_only_tools = read_only_tools
         self._allow_knowledge = allow_knowledge
+        self._create_approval = create_approval
 
     def _check_search(self, session: Session, tenant: str, app_id: str, graph: str) -> tuple[KnowledgeSearch, bytes]:
         """Require every published dataset to remain internal, tenant-owned and bound to the application."""
@@ -152,6 +231,15 @@ class SQLRuntimeStore:
 
     def _publication_data(self, session: Session, workflow: Workflow, inputs: str | None = None) -> Publication:
         """Project an owned publication under the same policy at fetch and admission."""
+        if any(n["data"]["type"] == "human-input" for n in json.loads(workflow.graph)["nodes"]):
+            if (
+                not self._create_approval
+                or workflow.resolved_kind != WorkflowKind.STANDARD
+                or json.loads(workflow._environment_variables or "{}")
+                or json.loads(inputs or "{}")
+            ):
+                raise UnsupportedWorkflowError("Unsupported approval context")
+            return approval_graph(workflow.graph)[0]
         if any(n["data"]["type"] == "knowledge-retrieval" for n in json.loads(workflow.graph)["nodes"]):
             if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(workflow._environment_variables or "{}"):
                 raise UnsupportedWorkflowError("Knowledge environment unsupported")
@@ -160,6 +248,224 @@ class SQLRuntimeStore:
                 spec.query(inputs)
             return Publication(dsl, {})
         return load_publication(session, workflow, allow_tools=self._allow_tools, allowed=self._read_only_tools)
+
+    def _scheduling_graph(self, session: Session, run: Run) -> Publication:
+        """Require the original enabled owner and a self-contained root graph, even after republishing."""
+        _require_actor(session, run.revision, run.end_user_id)
+        row = session.execute(
+            select(Workflow, WorkflowRun.graph)
+            .select_from(Workflow)
+            .join(App, App.id == Workflow.app_id)
+            .join(WorkflowRun, WorkflowRun.workflow_id == Workflow.id)
+            .where(
+                *self._owner(run),
+                WorkflowRun.stop_requested_at.is_(None),
+                WorkflowRun.version == Workflow.version,
+                WorkflowRun.type == WorkflowType.WORKFLOW,
+                Workflow.tenant_id == WorkflowRun.tenant_id,
+                Workflow.app_id == WorkflowRun.app_id,
+                Workflow.version != Workflow.VERSION_DRAFT,
+                Workflow.type == WorkflowType.WORKFLOW,
+                App.tenant_id == WorkflowRun.tenant_id,
+                App.mode == AppMode.WORKFLOW,
+                App.status == AppStatus.NORMAL,
+                App.enable_api.is_(True),
+            )
+        ).one_or_none()
+        if row is None:
+            raise MissingPublicationError("Scheduling run unavailable")
+        workflow, graph = row
+        if not graph or graph != workflow.graph:
+            raise RunConflictError("Published graph changed")
+        if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(workflow._environment_variables or "{}"):
+            raise UnsupportedWorkflowError("Unsupported scheduling context")
+        if any(n["data"]["type"] == "human-input" for n in json.loads(graph)["nodes"]):
+            return self._publication_data(session, workflow)
+        dsl = published_dsl(graph)
+        if len(dsl) > 1 << 20 or any(n["data"]["type"] == "llm" for n in json.loads(dsl)["graph"]["nodes"]):
+            raise UnsupportedWorkflowError("Unsupported scheduling graph")
+        return Publication(dsl, {})
+
+    def _remove_unreferenced(self, key: str) -> None:
+        """After replacement or an ambiguous commit, delete only objects proven to be unreferenced."""
+        try:
+            with self._sessions() as session:
+                referenced = session.scalar(select(WorkflowPause.id).where(WorkflowPause.state_object_key == key))
+            if not referenced:
+                storage.delete(key)
+        except Exception:
+            logging.getLogger(__name__).exception("Could not clean standalone pause storage")
+
+    def pause(self, run: Run, checkpoint: bytes, last_seq: int, node_id: str) -> tuple[str, str]:
+        """Validate the running owner before delivery. Only a committed pause enables submission or claim.
+
+        Storage and form creation precede the atomic transition; a failed transition leaves no claimable snapshot.
+        """
+        state = _encode_pause(run, checkpoint, last_seq)
+        with self._sessions() as session:
+            row = self._active_snapshot(session, run)
+            self._scheduling_graph(session, run)
+            has_form = any(n["data"]["type"] == "human-input" for n in json.loads(row.graph)["nodes"])
+            if has_form != bool(node_id):
+                raise UnsupportedWorkflowError("Mismatched pause type")
+            created = session.scalar(select(WorkflowRun.created_at).where(*self._owner(run)))
+        if node_id:
+            _, expected, definition = approval_graph(row.graph)
+            if not self._create_approval or not created or node_id != expected or last_seq != 5:
+                raise UnsupportedWorkflowError("Invalid approval pause")
+            snapshot = RuntimeState.from_snapshot(checkpoint.decode())
+            execution_id = approval_execution(snapshot, node_id)
+            form_id = self._create_approval(run, created, execution_id, definition)
+            # Reconnect uses the same run-scoped v2 lookup as Celery. Never save a delivery token.
+            snapshot.graph_execution.pause_reasons[:] = [
+                HitlRequired(  # pyrefly: ignore[deprecated]
+                    session_id=default_session_binding.issue_session_id_for_form("2", form_id),
+                    node_id=node_id,
+                    node_title=definition.title,
+                )
+            ]
+            state = state.model_copy(
+                update={"node_id": node_id, "form_id": form_id, "serialized_graph_runtime_state": snapshot.dumps()}
+            )
+        data = state.dumps().encode()
+        pause_id = str(uuid4())
+        key = _checkpoint_key(pause_id, data)
+        previous_key = None
+        storage.save(key, data)
+        try:
+            with self._sessions.begin() as session:
+                self._scheduling_graph(session, run)
+                self._transition(session, run, WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
+                previous = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.run_id))
+                if previous:
+                    if not previous.standalone or previous.resumed_at is None:
+                        raise RunConflictError("Previous pause remains active")
+                    previous_key = previous.state_object_key
+                    session.delete(previous)
+                    session.flush()
+                pause = WorkflowPause(
+                    workflow_id=run.revision.revision_id, workflow_run_id=run.run_id, state_object_key=key
+                )
+                pause.id = pause_id
+                session.add(pause)
+        except Exception:
+            self._remove_unreferenced(key)
+            raise
+        if previous_key:
+            self._remove_unreferenced(previous_key)
+        return pause_id, state.form_id
+
+    def _transition(
+        self,
+        session: Session,
+        run: Run,
+        expected: WorkflowExecutionStatus,
+        target: WorkflowExecutionStatus,
+        *,
+        successor: Run | None = None,
+    ) -> None:
+        """Compare status, task and stop intent in the write itself. A losing transaction cannot update the pause."""
+        changed = session.execute(
+            update(WorkflowRun)
+            .where(*self._owner(run), WorkflowRun.status == expected, WorkflowRun.stop_requested_at.is_(None))
+            .values(
+                status=target,
+                task_id=(successor or run).task_id,
+                finished_at=naive_utc_now() if target == WorkflowExecutionStatus.STOPPED else None,
+            )
+        )
+        if not isinstance(changed, CursorResult) or changed.rowcount != 1:
+            raise RunConflictError("Scheduling attempt no longer active")
+
+    def _pending(self, session: Session, run: Run, pause_id: str) -> WorkflowPause:
+        """Return only the exact unclaimed standalone pause for this attempt; never resolve a Celery object."""
+        pause = session.scalar(
+            select(WorkflowPause)
+            .join(WorkflowRun, WorkflowRun.id == WorkflowPause.workflow_run_id)
+            .where(
+                *self._owner(run),
+                WorkflowRun.status == WorkflowExecutionStatus.PAUSED,
+                WorkflowRun.stop_requested_at.is_(None),
+                WorkflowPause.id == pause_id,
+                WorkflowPause.workflow_id == run.revision.revision_id,
+                WorkflowPause.resumed_at.is_(None),
+            )
+        )
+        if not pause or not pause.standalone:
+            raise MissingPublicationError("Scheduling pause unavailable")
+        return pause
+
+    def claim_pause(self, run: Run, pause_id: str, pause_type: str) -> StandaloneResume:
+        """Verify stored bytes before claiming. Only one caller can rotate the attempt and resume the old revision."""
+        with self._sessions() as session:
+            self._scheduling_graph(session, run)
+            key = self._pending(session, run, pause_id).state_object_key
+        data = storage.load(key)
+        if key != _checkpoint_key(pause_id, data):
+            raise RunConflictError("Corrupt scheduling checkpoint")
+        state = _ScheduledState.model_validate_json(data)
+        if pause_type != ("hitl_required" if state.node_id else "scheduled_pause"):
+            raise UnsupportedWorkflowError("Mismatched pause type")
+        approval = None
+        successor = replace(run, attempt_id=str(uuid4()))
+        with self._sessions.begin() as session:
+            publication = self._scheduling_graph(session, run)
+            pause = self._pending(session, run, pause_id)
+            if pause.state_object_key != key:
+                raise RunConflictError("Scheduling checkpoint replaced")
+            if state.node_id:
+                execution_id = approval_execution(
+                    RuntimeState.from_snapshot(state.serialized_graph_runtime_state), state.node_id
+                )
+                approval = settled_approval(session, run, state.node_id, execution_id, state.form_id)
+            self._transition(
+                session, run, WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.RUNNING, successor=successor
+            )
+            pause.resumed_at = naive_utc_now()
+        return StandaloneResume(
+            successor, state.serialized_graph_runtime_state.encode(), state.last_seq, publication, approval
+        )
+
+    def cancel_pause(self, run: Run, pause_id: str) -> None:
+        """Stop a pending standalone pause once. Retain the consumed snapshot for normal pruning."""
+        with self._sessions.begin() as session:
+            _require_actor(session, run.revision, run.end_user_id)
+            pause = self._pending(session, run, pause_id)
+            self._transition(session, run, WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.STOPPED)
+            pause.resumed_at = naive_utc_now()
+
+    def local_pause(self, run: Run, task_id: str, pause_id: str) -> LocalPause:
+        """Require a paused Service API owner and its original published workflow. Leave the claim to Celery."""
+        with self._sessions() as session:
+            _require_actor(session, run.revision, run.end_user_id)
+            row = session.execute(
+                select(WorkflowPause.state_object_key, Workflow.graph)
+                .select_from(WorkflowRun)
+                .join(WorkflowPause, WorkflowPause.workflow_run_id == WorkflowRun.id)
+                .join(Workflow, Workflow.id == WorkflowRun.workflow_id)
+                .join(App, App.id == WorkflowRun.app_id)
+                .where(
+                    *self._owner(run, local_task_id=task_id),
+                    WorkflowRun.status == WorkflowExecutionStatus.PAUSED,
+                    WorkflowRun.stop_requested_at.is_(None),
+                    WorkflowRun.type == WorkflowType.WORKFLOW,
+                    WorkflowRun.version == Workflow.version,
+                    Workflow.version != Workflow.VERSION_DRAFT,
+                    Workflow.type == WorkflowType.WORKFLOW,
+                    Workflow.tenant_id == WorkflowRun.tenant_id,
+                    Workflow.app_id == WorkflowRun.app_id,
+                    WorkflowPause.id == pause_id,
+                    WorkflowPause.workflow_id == WorkflowRun.workflow_id,
+                    WorkflowPause.resumed_at.is_(None),
+                    App.tenant_id == WorkflowRun.tenant_id,
+                    App.mode == AppMode.WORKFLOW,
+                    App.status == AppStatus.NORMAL,
+                    App.enable_api.is_(True),
+                )
+            ).one_or_none()
+            if row is None:
+                raise MissingPublicationError("Local pause unavailable")
+            return LocalPause(row.state_object_key, row.graph)
 
     def active_search(self, run: Run) -> tuple[KnowledgeSearch, str]:
         """An active standalone root may search only its saved text against still-bound datasets."""

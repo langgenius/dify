@@ -4,6 +4,7 @@ import secrets
 import subprocess
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,36 +15,60 @@ from dify_app_proto.application.v1 import application_pb2_grpc as endpoint
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 from flask import Flask
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app_runtime_server import build_search, build_tool_stream
 from configs import dify_config
+from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.layers.pause_state_persist_layer import (
+    PauseStateLayerConfig,
+    WorkflowResumptionContext,
+    _WorkflowGenerateEntityWrapper,
+)
 from core.app_runner.application import GrpcApplication
 from core.app_runner.events import stream_response
 from core.app_runner.local import LocalWorkflowApplication
+from core.helper import encrypter
+from core.human_input_v2.shared.values import TenantId
 from enums.creator import CreatorUserRole
 from extensions.application_services.app_runtime import build_runtime_server
 from extensions.ext_storage import storage
+from graphon.entities.pause_reason import SchedulingPause
 from graphon.enums import WorkflowExecutionStatus
+from graphon.runtime import RuntimeState, VariablePool
+from libs.datetime_utils import naive_utc_now
 from models.dataset import AppDatasetJoin, Dataset
 from models.enums import EndUserType, WorkflowRunTriggeredFrom
+from models.human_input_v2 import HumanInputForm
 from models.model import App, AppMode, EndUser
 from models.tools import WorkflowToolProvider
 from models.workflow import (
     Workflow,
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionTriggeredFrom,
+    WorkflowPause,
     WorkflowRun,
     WorkflowType,
 )
+from repositories.sqlalchemy_api_workflow_run_repository import (
+    DifyAPISQLAlchemyWorkflowRunRepository,
+    WorkflowRunNotPausedError,
+)
 from repositories.workflow.runtime_pins import pin_workflow_tools
 from services.app_runtime import ChatModel, Message, RetrieveKnowledge, Run, StreamTool, TextTool
+from services.human_input_v2.form_service import handle_form_timeouts
+from services.human_input_v2.submission_service import (
+    HumanInputFormError,
+    HumanInputSubmissionService,
+    ServiceAPIFormActor,
+)
 from services.knowledge.entities.retrieval import Source, SourceMetadata
+from services.workflow_pause_service import load_workflow_pause_snapshot
 from services.workflow_run_agg import WorkflowRunAgg
+from tasks.app_generate import workflow_execute_task as execution
 from tasks.app_generate.workflow_execute_task import AppExecutionParams, _AppRunner
 from tests.helpers.unit.model_factories import make_dataset, make_upload_file
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import (
@@ -140,6 +165,241 @@ def _identity(tenant: str = _TENANT, user: str = _USER) -> rt.RunIdentity:
         scope=rt.RuntimeScope(tenant_id=tenant, app_id=_APP, revision_id=_REV, environment_id="default", generation=1),
         end_user_id=user,
     )
+
+
+def test_local_resume_verifies_original_pause_before_claim(
+    sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(sqlite_session_factory)
+    run_id, task_id = str(uuid4()), str(uuid4())
+    entity = WorkflowAppGenerateEntity(
+        app_config=WorkflowUIBasedAppConfig(
+            tenant_id=_TENANT, app_id=_APP, app_mode=AppMode.WORKFLOW, workflow_id=_REV
+        ),
+        user_from=UserFrom.END_USER,
+        user_id=_USER,
+        task_id=task_id,
+        inputs={},
+        files=[],
+        stream=True,
+        invoke_from=InvokeFrom.SERVICE_API,
+        workflow_execution_id=run_id,
+        root_node_id="s",
+    )
+    checkpoint = (
+        WorkflowResumptionContext(
+            generate_entity=_WorkflowGenerateEntityWrapper(entity=entity),
+            serialized_graph_runtime_state=RuntimeState(
+                workflow_id=_REV, variable_pool=VariablePool(), start_at=0
+            ).dumps(),
+        )
+        .dumps()
+        .encode()
+    )
+    pause = WorkflowPause(workflow_id=_REV, workflow_run_id=run_id, state_object_key="private-state")
+    pause_id = pause.id
+    with sqlite_session_factory.begin() as db:
+        workflow = db.get_one(Workflow, _REV)
+        db.add(
+            WorkflowRun(
+                id=run_id,
+                task_id=task_id,
+                tenant_id=_TENANT,
+                app_id=_APP,
+                workflow_id=_REV,
+                type=WorkflowType.WORKFLOW,
+                version=workflow.version,
+                graph=workflow.graph,
+                inputs="{}",
+                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                created_by_role=CreatorUserRole.END_USER,
+                created_by=_USER,
+                status=WorkflowExecutionStatus.PAUSED,
+            )
+        )
+        db.add(pause)
+        db.get_one(App, _APP).workflow_id = str(uuid4())
+
+    reads: list[str] = []
+    stored = b"changed checkpoint"
+
+    def read(key: str) -> Iterator[bytes]:
+        reads.append(key)
+        yield stored[:5]
+        yield stored[5:]
+
+    monkeypatch.setattr(storage, "load_stream", read)
+    monkeypatch.setattr(storage, "load", lambda _: checkpoint)
+    monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
+    repo = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+    monkeypatch.setattr(
+        execution.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda **_kwargs: repo
+    )
+    claimed: list[str] = []
+    monkeypatch.setattr(execution, "clear_app_task_cancellation_signals", claimed.append)
+    monkeypatch.setattr(execution, "_resume_workflow", lambda **kwargs: claimed.append(kwargs["workflow_run_id"]))
+    server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    address = f"127.0.0.1:{port}"
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_API_ENDPOINT", address)
+    monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
+
+    def resume() -> None:
+        execution._resume_app_execution({"workflow_run_id": run_id}, knowledge_retrieval=make_knowledge_retriever())
+
+    try:
+        with grpc.secure_channel(address, grpc.local_channel_credentials()) as channel:
+            stub = rpc.PauseServiceStub(channel)
+            request = rt.LoadResumeRequest(
+                run_id=run_id, local_task_id=task_id, pause_id=pause_id, identity=_identity()
+            )
+            with pytest.raises(grpc.RpcError) as standalone:
+                stub.LoadResumeContext(request, metadata=_HEADERS, timeout=5)
+            assert standalone.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            request.identity.scope.generation = 0
+            with pytest.raises(grpc.RpcError) as unauthorized:
+                stub.LoadResumeContext(request, timeout=5)
+            assert unauthorized.value.code() == grpc.StatusCode.UNAUTHENTICATED
+            request.identity.end_user_id = str(uuid4())
+            with pytest.raises(grpc.RpcError) as foreign:
+                stub.LoadResumeContext(request, metadata=_HEADERS, timeout=5)
+            assert foreign.value.code() == grpc.StatusCode.NOT_FOUND
+            request.identity.end_user_id = _USER
+            for field in ("pause_id", "local_task_id", "run_id"):
+                forged = rt.LoadResumeRequest()
+                forged.CopyFrom(request)
+                setattr(forged, field, str(uuid4()))
+                with pytest.raises(grpc.RpcError) as denied:
+                    stub.LoadResumeContext(forged, metadata=_HEADERS, timeout=5)
+                assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+            assert not reads
+            with sqlite_session_factory.begin() as db:
+                run = db.get_one(WorkflowRun, run_id)
+                run.stop_requested_at = run.created_at
+            resume()
+            assert not reads
+            assert not claimed
+            with sqlite_session_factory.begin() as db:
+                db.get_one(WorkflowRun, run_id).stop_requested_at = None
+            with pytest.raises(ValueError, match="pause snapshot mismatch"):
+                resume()
+            assert not claimed
+            with sqlite_session_factory() as db:
+                assert db.get_one(WorkflowPause, pause_id).resumed_at is None
+                assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.PAUSED
+            stored = checkpoint
+            result = stub.LoadResumeContext(request, metadata=_HEADERS, timeout=5)
+            assert not result.checkpoint
+            assert not result.HasField("context")
+            resume()
+            resume()
+            assert claimed == [task_id, run_id]
+            assert reads == ["private-state"] * 3
+            with sqlite_session_factory() as db:
+                assert db.get_one(WorkflowPause, pause_id).resumed_at is not None
+                assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.RUNNING
+    finally:
+        server.stop(0).wait()
+
+
+def test_standalone_scheduling_pause_survives_restart(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(sqlite_session_factory)
+    objects: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "save", objects.__setitem__)
+    monkeypatch.setattr(storage, "load", objects.__getitem__)
+    monkeypatch.setattr(storage, "delete", objects.__delitem__)
+    run_id = str(uuid4())
+    identity = _identity()
+    runtime = RuntimeState(workflow_id=_REV, variable_pool=VariablePool(), start_at=0.0)
+    runtime.variable_pool.add(("sys", "workflow_run_id"), run_id)
+    runtime.graph_execution.start()
+    runtime.graph_execution.pause(SchedulingPause(message="preempted"))
+    checkpoint = runtime.dumps().encode()
+
+    @contextmanager
+    def host() -> Generator[grpc.Channel]:
+        server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
+        port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+        server.start()
+        try:
+            with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as channel:
+                yield channel
+        finally:
+            server.stop(0).wait()
+
+    with host() as channel:
+        state = rpc.ExecutionStateServiceStub(channel)
+        service = rpc.PauseServiceStub(channel)
+        started = state.StartRun(
+            rt.StartRunRequest(run_id=run_id, identity=identity, inputs_json=b"{}"), metadata=_HEADERS, timeout=5
+        )
+        request = rt.PauseRunRequest(
+            run_id=run_id, identity=identity, checkpoint=checkpoint, last_seq=8, pause_type="scheduled_pause"
+        )
+        request.checkpoint = checkpoint.replace(run_id.encode(), str(uuid4()).encode())
+        with pytest.raises(grpc.RpcError) as invalid:
+            service.PauseRun(request, metadata=_HEADERS, timeout=5)
+        assert invalid.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        assert not objects
+        request.checkpoint = checkpoint
+        pause_id = service.PauseRun(request, metadata=_HEADERS, timeout=5).pause_id
+        with pytest.raises(grpc.RpcError):
+            service.PauseRun(request, metadata=_HEADERS, timeout=5)
+        assert len(objects) == 1
+    repo = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+    pause = repo.get_workflow_pause(run_id)
+    assert pause
+    assert pause.id == pause_id
+    assert (
+        WorkflowResumptionContext.loads(pause.get_state().decode()).serialized_graph_runtime_state
+        == checkpoint.decode()
+    )
+    with pytest.raises(WorkflowRunNotPausedError):
+        repo.resume_workflow_pause(run_id, pause)
+    with sqlite_session_factory.begin() as db:
+        db.get_one(App, _APP).workflow_id = str(uuid4())
+        assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.PAUSED
+    with host() as channel:
+        service = rpc.PauseServiceStub(channel)
+        state = rpc.ExecutionStateServiceStub(channel)
+        claim = rt.LoadResumeRequest(run_id=run_id, identity=identity, pause_id=pause_id)
+        (key,) = objects
+        original = objects[key]
+        objects[key] = b"corrupt"
+        with pytest.raises(grpc.RpcError) as corrupt:
+            service.LoadResumeContext(claim, metadata=_HEADERS, timeout=5)
+        assert corrupt.value.code() == grpc.StatusCode.ALREADY_EXISTS
+        objects[key] = original
+        restored = service.LoadResumeContext(claim, metadata=_HEADERS, timeout=5)
+        assert restored.context.task_id != started.task_id
+        assert restored.context.bundle_sha256 == started.bundle_sha256
+        assert rt.RevisionBundle.FromString(restored.revision_bundle).revision_id == _REV
+        assert restored.checkpoint == checkpoint
+        assert restored.last_seq == 8
+        assert restored.identity.attempt_id
+        with pytest.raises(grpc.RpcError):
+            service.LoadResumeContext(claim, metadata=_HEADERS, timeout=5)
+        with pytest.raises(grpc.RpcError) as stale:
+            state.FinishRun(
+                rt.FinishRunRequest(run_id=run_id, identity=identity, status="SUCCEEDED"), metadata=_HEADERS, timeout=5
+            )
+        assert stale.value.code() == grpc.StatusCode.NOT_FOUND
+        request.identity.CopyFrom(restored.identity)
+        request.last_seq = 14
+        second = service.PauseRun(request, metadata=_HEADERS, timeout=5)
+        assert second.pause_id != pause_id
+        assert key not in objects
+        cancel = rt.CancelPauseRequest(run_id=run_id, identity=restored.identity, pause_id=pause_id)
+        with pytest.raises(grpc.RpcError):
+            service.CancelPause(cancel, metadata=_HEADERS, timeout=5)
+        cancel.pause_id = second.pause_id
+        service.CancelPause(cancel, metadata=_HEADERS, timeout=5)
+        with sqlite_session_factory() as db:
+            assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.STOPPED
+            assert db.get_one(WorkflowPause, second.pause_id).resumed_at is not None
 
 
 def test_runtime_auth_and_terminal_fence(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -504,6 +764,7 @@ def _runner(
     sqlite_session_factory: sessionmaker[Session],
     stream_tool: StreamTool | None = None,
     retrieve: RetrieveKnowledge | None = None,
+    resume_config: pytest.MonkeyPatch | None = None,
 ) -> Generator[tuple[grpc.Channel, int]]:
     """Run a real local API host and runner for an already seeded workflow, closing both on exit."""
     runner_dir = Path(__file__).resolve().parents[4] / "dify-runner"
@@ -521,12 +782,217 @@ def _runner(
         assert process.stderr is not None
         ready = process.stderr.readline()
         assert "local runner listening on" in ready, ready
+        if resume_config:
+            resume_config.setattr(dify_config, "APP_RUNNER_RESUME_ENDPOINT", ready.split()[-1])
+            resume_config.setattr(dify_config, "INNER_API_KEY", _KEY)
         with grpc.insecure_channel(ready.split()[-1]) as channel:
             yield channel, port
     finally:
         process.terminate()
         process.wait(timeout=10)
         server.stop(0).wait()
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+@pytest.mark.parametrize("outcome", ["submit", "timeout", "unconfigured", "rpc_denied"])
+def test_runner_approval(
+    sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    """Dispatch after commit without broker publication. Failed dispatch leaves an explicit claim available."""
+    sessions = sqlite_session_factory
+    _seed(sessions)
+    objects: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "save", objects.__setitem__)
+    monkeypatch.setattr(storage, "load", objects.__getitem__)
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant_id, token: token)
+    monkeypatch.setattr(execution.resume_app_execution, "apply_async", lambda **_kwargs: pytest.fail("Celery dispatch"))
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_HUMAN_INPUT_ENABLED", True)
+    run_id = str(uuid4())
+    request = _local(sessions, run_id, "").request()
+    request.inputs_json = b"{}"
+    request.allow_pause = True
+    graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "h",
+                "data": {
+                    "type": "human-input",
+                    "version": "2",
+                    "title": "Review",
+                    "form_content": "Approve this?",
+                    "recipients_spec": [{"type": "initiator"}],
+                    "message_template": {"subject": "Review", "body": "Review {{#url#}}"},
+                    "debug_mode": {"enabled": False, "channels": []},
+                    "user_actions": [{"id": "approve", "title": "Approve"}],
+                },
+            },
+            *[
+                {
+                    "id": e,
+                    "data": {
+                        "type": "end",
+                        "title": "End",
+                        "outputs": [{"variable": "answer", "value_selector": ["h", "__action_id"]}],
+                    },
+                }
+                for e in ("yes", "timeout")
+            ],
+        ],
+        "edges": [
+            {"source": "s", "target": "h"},
+            {"source": "h", "target": "yes", "sourceHandle": "approve"},
+            {"source": "h", "target": "timeout", "sourceHandle": "__timeout"},
+        ],
+    }
+    with sessions.begin() as db:
+        db.get_one(Workflow, _REV).graph = json.dumps(graph)
+    with _runner(sessions) as (channel, _):
+        application = GrpcApplication(channel, key=_KEY, timeout=15)
+        events = list(application.invoke_stream(request))
+        assert events[-1].event_type == "workflow_paused", events
+        paused = events[-1].workflow_paused
+        assert paused.form_id
+        assert events[-1].seq == 5
+        resume = app.ResumeRunRequest(
+            app_id=_APP,
+            run_id=run_id,
+            pause_id=paused.pause_id,
+            revision_id=_REV,
+            actor=request.actor,
+            generation=request.generation,
+            pause_type="hitl_required",
+        )
+        with pytest.raises(grpc.RpcError) as early:
+            list(application.resume_run(resume))
+        assert early.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+    tenant = TenantId(_TENANT)
+    repo = DifyAPISQLAlchemyWorkflowRunRepository(sessions)
+    entity = repo.get_workflow_pause(run_id)
+    assert entity is not None
+    prepared = load_workflow_pause_snapshot(entity, session_factory=sessions).v2_forms[paused.form_id]
+    assert prepared.form_token
+    token = prepared.form_token.get_secret_value()
+    assert token.encode() not in b"".join(objects.values())
+    assert token not in str(events)
+    timeout = outcome == "timeout"
+    with _runner(sessions, resume_config=monkeypatch) as (channel, _):
+        if outcome == "unconfigured":
+            monkeypatch.setattr(dify_config, "APP_RUNNER_RESUME_ENDPOINT", None)
+        if outcome == "rpc_denied":
+            monkeypatch.setattr(dify_config, "INNER_API_KEY", "wrong-key")
+        if timeout:
+            with sessions.begin() as db:
+                db.get_one(HumanInputForm, paused.form_id).expiration_time = naive_utc_now() - timedelta(seconds=10)
+            handle_form_timeouts(session_factory=sessions, tenant_id=tenant, app_id=_APP, workflow_run_id=run_id)
+        else:
+            service = HumanInputSubmissionService(session_factory=sessions)
+            with pytest.raises(HumanInputFormError):
+                service.submit_service_api_form(
+                    actor=ServiceAPIFormActor(tenant, str(uuid4())),
+                    end_user_id=_USER,
+                    form_token=token,
+                    action="approve",
+                    inputs={},
+                )
+            service.submit_service_api_form(
+                actor=ServiceAPIFormActor(tenant, _APP),
+                end_user_id=_USER,
+                form_token=token,
+                action="approve",
+                inputs={},
+            )
+        application = GrpcApplication(channel, key=_KEY, timeout=15)
+        if outcome in ("unconfigured", "rpc_denied"):
+            # A stale task must not pick up a committed standalone decision even with a valid endpoint.
+            monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
+            monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
+            monkeypatch.setattr(
+                execution.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda **_kwargs: repo
+            )
+            execution._resume_app_execution({"workflow_run_id": run_id}, knowledge_retrieval=make_knowledge_retriever())
+            with sessions() as db:
+                assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.PAUSED
+                assert db.get_one(WorkflowPause, paused.pause_id).resumed_at is None
+            resumed = list(application.resume_run(resume))
+        else:
+            resumed = list(
+                application.attach_event_stream(app.AttachStreamRequest(app_id=_APP, run_id=run_id, after_seq=5))
+            )
+        assert resumed[0].seq == 6
+        assert resumed[1].node_started.id == events[-2].node_started.id
+        assert resumed[-1].event_type == "workflow_finished", resumed
+        assert json.loads(resumed[-1].workflow_finished.outputs_json) == {"answer": "" if timeout else "approve"}
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_scheduling_handoff_to_another_runner(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(sqlite_session_factory)
+    objects: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "save", objects.__setitem__)
+    monkeypatch.setattr(storage, "load", objects.__getitem__)
+    run_id = str(uuid4())
+    request = _local(sqlite_session_factory, run_id, "carried input").request()
+    request.allow_pause = True
+    request.pause_before_start = True
+    with _runner(sqlite_session_factory) as (channel, _):
+        application = GrpcApplication(channel, key=_KEY, timeout=15)
+        events = list(application.invoke_stream(request))
+        assert [event.event_type for event in events] == ["workflow_started", "workflow_paused"], events
+        pause_id = events[-1].workflow_paused.pause_id
+        assert pause_id
+        assert events[-1].seq == 2
+        status = application.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=run_id))
+        assert status.status == "PAUSED"
+        assert json.loads(status.pause_reasons[0].payload_json)["pause_id"] == pause_id
+        rendered = stream_response(events[-1], chat=False)
+        assert isinstance(rendered, dict)
+        assert rendered["data"]["pause_id"] == pause_id
+        assert rendered["data"]["reasons"] == [{"type": "scheduled_pause", "pause_id": pause_id}]
+        request.run_id = str(uuid4())
+        blocked = application.invoke(request)
+        assert blocked.status == "PAUSED"
+        same = app.ResumeRunRequest(
+            app_id=_APP,
+            run_id=request.run_id,
+            revision_id=_REV,
+            actor=request.actor,
+            generation=request.generation,
+            pause_type="scheduled_pause",
+            pause_id=json.loads(blocked.pause_reasons[0].payload_json)["pause_id"],
+        )
+        resumed = list(application.resume_run(same))
+        assert resumed[0].seq == 3
+        assert resumed[-1].event_type == "workflow_finished"
+    with sqlite_session_factory.begin() as db:
+        db.get_one(App, _APP).workflow_id = str(uuid4())
+        assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.PAUSED
+    with _runner(sqlite_session_factory) as (channel, _):
+        application = GrpcApplication(channel, key=_KEY, timeout=15)
+        resume = app.ResumeRunRequest(
+            app_id=_APP,
+            run_id=run_id,
+            pause_id=pause_id,
+            revision_id=_REV,
+            actor=request.actor,
+            generation=request.generation,
+            pause_type="scheduled_pause",
+        )
+        events = list(application.resume_run(resume))
+        assert events[0].workflow_started.reason == "resumption"
+        assert [event.seq for event in events] == list(range(3, 3 + len(events)))
+        assert events[-1].event_type == "workflow_finished", events
+        assert json.loads(events[-1].workflow_finished.outputs_json) == {"answer": "carried input"}
+        with pytest.raises(grpc.RpcError) as duplicate:
+            list(application.resume_run(resume))
+        assert duplicate.value.code() == grpc.StatusCode.ALREADY_EXISTS
+        with sqlite_session_factory() as db:
+            run = db.get_one(WorkflowRun, run_id)
+            assert run.status == WorkflowExecutionStatus.SUCCEEDED
+            assert run.total_steps == 2
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")

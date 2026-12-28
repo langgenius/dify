@@ -8,6 +8,7 @@ import (
 	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
 	"github.com/langgenius/dify/dify-runner/internal/revision"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -34,6 +35,9 @@ type Server struct {
 	inflight  sync.WaitGroup
 	revisions *revision.Store
 	warmups   chan struct{}
+	pauses    rt.PauseServiceClient
+	innerKey  string
+	claiming  map[string]bool
 }
 
 // Wait drains detached runs after the gRPC server stops admitting requests.
@@ -93,6 +97,10 @@ func (s *Server) Describe(_ context.Context, req *app.DescribeRequest) (*app.App
 	if s.executor.Hosted() {
 		descriptor.Capabilities = append(descriptor.Capabilities, "execution_state")
 	}
+	if s.pauses != nil {
+		descriptor.Capabilities = append(descriptor.Capabilities, "scheduled_pause", "resume_run")
+		descriptor.SupportedEvents = append(descriptor.SupportedEvents, "workflow_paused")
+	}
 	if s.revisions != nil {
 		descriptor.Capabilities = append(descriptor.Capabilities, "revision_id", "warmup")
 		descriptor.SupportedEvents = append(descriptor.SupportedEvents, "text_chunk")
@@ -106,6 +114,9 @@ func revisionKey(req *app.InvokeRequest) revision.Key {
 }
 
 func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
+	if req.PauseBeforeStart && (!req.AllowPause || s.pauses == nil || req.RevisionId == "") {
+		return nil, status.Error(codes.InvalidArgument, "scheduling handoff requires a published pausable workflow")
+	}
 	if req.AppId == "" || req.RunId == "" || (req.RevisionId == "") == (len(req.InlineDsl) == 0) {
 		return nil, status.Error(codes.InvalidArgument, "require app_id, run_id and exactly one of inline_dsl or revision_id")
 	}
@@ -141,7 +152,7 @@ func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.runs[req.RunId] != nil {
+	if s.runs[req.RunId] != nil || s.claiming[req.RunId] {
 		return nil, status.Error(codes.AlreadyExists, "run already admitted")
 	}
 	if s.active >= s.limit {
@@ -179,7 +190,10 @@ func (s *Server) execute(ctx context.Context, r *session, req *app.InvokeRequest
 
 func (s *Server) run(ctx context.Context, r *session, req *app.InvokeRequest) ([]byte, error) {
 	var bundle []byte
-	if req.RevisionId != "" {
+	if r.resume != nil {
+		bundle = r.resume
+		r.resume = nil
+	} else if req.RevisionId != "" {
 		var err error
 		bundle, err = s.revisions.Bundle(ctx, revisionKey(req))
 		if err != nil {

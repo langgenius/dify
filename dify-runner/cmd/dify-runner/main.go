@@ -40,6 +40,7 @@ func main() {
 		log.Fatal(err)
 	}
 	var revisions *revision.Store
+	var pauses rt.PauseServiceClient
 	if *runtimePort != 0 {
 		conn, err := grpc.NewClient("passthrough:///127.0.0.1:"+strconv.Itoa(*runtimePort), grpc.WithTransportCredentials(local.NewCredentials()))
 		if err != nil {
@@ -47,6 +48,7 @@ func main() {
 		}
 		defer conn.Close()
 		revisions = revision.New(rt.NewRevisionServiceClient(conn), key)
+		pauses = rt.NewPauseServiceClient(conn)
 	}
 	pool, err := worker.Start(*python, *limit, *runtimePort)
 	if err != nil {
@@ -56,6 +58,7 @@ func main() {
 	runner := endpoint.New("local", time.Now().UnixNano(), pool, *limit, *timeout)
 	if revisions != nil {
 		runner.WithRevisions(revisions)
+		runner.WithPauses(pauses, key)
 	}
 	app.RegisterApplicationServiceServer(server, runner)
 	stop := make(chan os.Signal, 1)

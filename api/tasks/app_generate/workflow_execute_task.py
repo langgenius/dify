@@ -35,7 +35,7 @@ from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.app_runner.application import render_events
 from core.app_runner.events import failed_workflow_events, stream_response
 from core.app_runner.local import ClaimedWorkflow
-from core.app_runner.runtime import verify_publication
+from core.app_runner.runtime import verify_local_pause, verify_publication
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from graphon.engine.filter import ResponseStreamFilter
@@ -626,7 +626,7 @@ def _resume_app_execution(
     knowledge_retrieval: KnowledgeRetriever,
     reconcile_only: bool = False,
 ) -> None:
-    """Restore the saved run and its original workflow entry before claiming the pause."""
+    """Restore only embedded pauses. Ignore stale Celery deliveries for standalone runs."""
     workflow_run_id = payload["workflow_run_id"]
 
     session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
@@ -643,8 +643,12 @@ def _resume_app_execution(
         logger.warning("No pause entity found for workflow run %s", workflow_run_id)
         return
 
+    if pause_entity.standalone is True:
+        return
+
     try:
-        resumption_context = WorkflowResumptionContext.loads(pause_entity.get_state().decode())
+        checkpoint = pause_entity.get_state()
+        resumption_context = WorkflowResumptionContext.loads(checkpoint.decode())
         graph_runtime_state = RuntimeState.from_snapshot(resumption_context.serialized_graph_runtime_state)
         response_stream_filter = resumption_context.get_response_stream_filter()
     except Exception:
@@ -791,6 +795,29 @@ def _resume_app_execution(
             logger.warning("Cannot recover saved task ownership for workflow run %s", workflow_run_id)
             return
         workflow_run.task_id = task_id
+    endpoint = dify_config.APP_RUNTIME_API_ENDPOINT
+    if (
+        endpoint
+        and isinstance(generate_entity, WorkflowAppGenerateEntity)
+        and generate_entity.invoke_from == InvokeFrom.SERVICE_API
+        and workflow.version != Workflow.VERSION_DRAFT
+    ):
+        if (
+            generate_entity.workflow_execution_id != workflow_run_id
+            or str(uuid.UUID(generate_entity.task_id)) != task_id
+            or generate_entity.app_config.workflow_id != workflow.id
+        ):
+            raise ValueError("Workflow pause identity mismatch")
+        if not verify_local_pause(
+            endpoint=endpoint,
+            key=dify_config.INNER_API_KEY or "",
+            entity=generate_entity,
+            pause_id=pause_entity.id,
+            graph=workflow.graph,
+            checkpoint=checkpoint,
+        ):
+            logger.info("Local pause no longer available for workflow run %s", workflow_run_id)
+            return
     generate_entity.task_id = task_id
 
     if isinstance(generate_entity, WorkflowAppGenerateEntity) and generate_entity.root_node_id is None:

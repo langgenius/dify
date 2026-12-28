@@ -2252,6 +2252,11 @@ class WorkflowPause(DefaultFieldsDCMixin, TypeBase):
     # workflow at the moment it was paused, enabling accurate resumption.
     state_object_key: Mapped[str] = mapped_column(String(length=255), nullable=False)
 
+    @property
+    def standalone(self) -> bool:
+        """Only RuntimeHost can claim objects in the standalone checkpoint namespace."""
+        return self.state_object_key.startswith("runner-pause/")
+
     # `resumed_at` records the timestamp when the suspended workflow was resumed.
     # It is set to `NULL` if the workflow has not been resumed.
     #

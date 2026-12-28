@@ -27,6 +27,11 @@ class WorkflowPauseEntity(Protocol):
     """
 
     @property
+    def standalone(self) -> bool:
+        """Return true only for a pause owned by the standalone runtime."""
+        return False
+
+    @property
     def id(self) -> str:
         """The identifier of current WorkflowPauseEntity"""
         ...

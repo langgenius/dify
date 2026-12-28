@@ -93,6 +93,7 @@ class RuntimeHost(
     rpc.RuntimeDiscoveryServiceServicer,
     rpc.RevisionServiceServicer,
     rpc.ExecutionStateServiceServicer,
+    rpc.PauseServiceServicer,
     rpc.ModelServiceServicer,
     rpc.KnowledgeServiceServicer,
     rpc.ToolAndComputeServiceServicer,
@@ -106,6 +107,7 @@ class RuntimeHost(
         max_depth: int,
         stream_tool: StreamTool | None,
         retrieve: RetrieveKnowledge | None,
+        allow_approval: bool,
     ) -> None:
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
@@ -115,6 +117,7 @@ class RuntimeHost(
         self._stream_model = stream_model
         self._stream_tool = stream_tool
         self._retrieve = retrieve
+        self._allow_approval = allow_approval
         self._read_storage = read_storage
         self._max_depth = max_depth
 
@@ -305,7 +308,8 @@ class RuntimeHost(
         scope = _Scope.model_validate(identity.scope, from_attributes=True)
         if identity.scope.deployment_id:
             raise UnsupportedWorkflowError("Deployments are unsupported")
-        return Run(scope.revision(), str(UUID(run_id)), str(UUID(identity.end_user_id)))
+        attempt = str(UUID(identity.attempt_id)) if identity.attempt_id else ""
+        return Run(scope.revision(), str(UUID(run_id)), str(UUID(identity.end_user_id)), attempt)
 
     @override
     def Describe(self, request: rt.DescribeRuntimeRequest, context: grpc.ServicerContext) -> rt.RuntimeDescriptor:
@@ -318,12 +322,16 @@ class RuntimeHost(
             supported_services=[
                 "revision",
                 "execution_state",
+                "pause",
                 "model",
                 "tool_and_compute",
                 *(["knowledge"] if self._retrieve else []),
             ],
             features={
                 "start_run": True,
+                "verify_local_pause": True,
+                "scheduled_pause": True,
+                "human_input_v2_approval": self._allow_approval,
                 "invoke_tool": self._stream_tool is not None,
                 "retrieve_knowledge": self._retrieve is not None,
                 "finish_run": True,
@@ -356,11 +364,95 @@ class RuntimeHost(
                 yield rt.BundleChunk(data=data[offset : offset + 65536])
 
     @override
+    def PauseRun(self, request: rt.PauseRunRequest, context: grpc.ServicerContext) -> rt.PauseRunResponse:
+        """Persist a bounded scheduling or approval checkpoint for the authenticated running attempt.
+
+        The cursor includes the pause event. Only the host can select a form and its recipients.
+        """
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if (
+                request.pause_type != ("hitl_required" if request.node_id else "scheduled_pause")
+                or request.payload_json
+                or request.trigger_delivery_id
+                or request.expire_at_unix
+                or not 0 < request.last_seq < 2**63
+                or not 0 < len(request.checkpoint) <= 1 << 20
+            ):
+                raise UnsupportedWorkflowError("Unsupported pause")
+            pause_id, form_id = self._store.pause(run, request.checkpoint, request.last_seq, request.node_id)
+            return rt.PauseRunResponse(pause_id=pause_id, form_id=form_id)
+
+    @override
+    def CancelPause(self, request: rt.CancelPauseRequest, context: grpc.ServicerContext) -> rt.Empty:
+        """Cancel one standalone pause by exact owner and ID; stale requests cannot stop a successor."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            self._store.cancel_pause(run, str(UUID(request.pause_id)))
+            return rt.Empty()
+
+    @override
+    def LoadResumeContext(self, request: rt.LoadResumeRequest, context: grpc.ServicerContext) -> rt.ResumeContext:
+        """Claim a standalone checkpoint or verify an embedded one without consuming it."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if not request.local_task_id:
+                pause_id = str(UUID(request.pause_id))
+                resume = self._store.claim_pause(run, pause_id, request.pause_type or "scheduled_pause")
+                outcome = resume.approval
+                bundle = _bundle(run.revision, resume.publication)
+                return rt.ResumeContext(
+                    form=rt.FormOutcome(
+                        node_id=outcome.node_id,
+                        execution_id=outcome.execution_id,
+                        content=outcome.content,
+                        action_id=outcome.action_id,
+                        action_title=outcome.action_title,
+                        timeout_unix=outcome.timeout_unix,
+                    )
+                    if outcome
+                    else None,
+                    revision_id=run.revision.revision_id,
+                    generation=run.revision.generation,
+                    pause_id=pause_id,
+                    checkpoint=resume.checkpoint,
+                    last_seq=resume.last_seq,
+                    revision_bundle=bundle,
+                    identity=rt.RunIdentity(
+                        scope=request.identity.scope, end_user_id=run.end_user_id, attempt_id=resume.run.attempt_id
+                    ),
+                    context=rt.StartRunContext(
+                        task_id=resume.run.task_id,
+                        authorized_scope=request.identity.scope,
+                        bundle_sha256=hashlib.sha256(bundle).digest(),
+                        persist_node_executions=True,
+                    ),
+                )
+            task = UUID(request.local_task_id)
+            if run.attempt_id or run.revision.generation or task.version != 4:
+                raise UnsupportedWorkflowError("Only embedded pause verification is supported")
+            pause_id = str(UUID(request.pause_id))
+            pause = self._store.local_pause(run, str(task), pause_id)
+            digest = hashlib.sha256()
+            for chunk in self._read_storage(pause.key):
+                if not context.is_active():
+                    raise RunConflictError("Pause verification cancelled")
+                digest.update(chunk)
+            return rt.ResumeContext(
+                revision_id=run.revision.revision_id,
+                pause_id=pause_id,
+                checkpoint_sha256=digest.digest(),
+                graph_sha256=hashlib.sha256(pause.graph.encode()).digest(),
+            )
+
+    @override
     def StartRun(self, request: rt.StartRunRequest, context: grpc.ServicerContext) -> rt.StartRunContext:
         """Commit a published workflow start before returning host-authorized variables and scope."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
             rev = run.revision
+            if run.attempt_id:
+                raise ValueError("StartRun cannot select a resume attempt")
             if request.revision_id and request.revision_id != rev.revision_id:
                 raise ValueError("Conflicting revision selectors")
             if (

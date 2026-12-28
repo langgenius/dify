@@ -166,7 +166,7 @@ class APIWorkflowRunRepository(Protocol):
         app_id: str,
         run_id: str,
     ) -> WorkflowRun | None:
-        """Read and lock a run in the complete tenant/app scope.
+        """Read and lock a run in the complete tenant/app scope, then preload its pause for routing.
 
         The caller owns the Session and transaction. The lock remains held
         until that transaction ends, allowing related writes to share it.

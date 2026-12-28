@@ -30,6 +30,7 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 		if req.RevisionId != "" {
 			job.Actor = &app.ActorContext{TenantId: req.Actor.GetTenantId(), EnvironmentId: req.Actor.GetEnvironmentId(), UserId: req.Actor.GetUserId()}
 			job.Generation = req.Generation
+			job.AllowPause, job.PauseBeforeStart = req.AllowPause, req.PauseBeforeStart
 		}
 	}
 	input, err := proto.Marshal(job)
@@ -92,6 +93,15 @@ func readEvents(scanner *bufio.Scanner, emit func(string, []byte), decide func()
 			decide()
 		case "workflow_stopped":
 			return nil, context.Canceled
+		case "workflow_paused":
+			var pause struct {
+				ID string `json:"pause_id"`
+			}
+			if json.Unmarshal(f.Payload, &pause) != nil || pause.ID == "" {
+				return nil, errors.New("invalid pause response")
+			}
+			emit(f.Type, f.Payload)
+			return nil, nil
 		case "run_context", "workflow_started", "node_started", "node_finished", "node_failed", "text_chunk":
 			emit(f.Type, f.Payload)
 		case "workflow_finished", "workflow_failed":

@@ -20,6 +20,11 @@ import (
 type session struct {
 	appID       string
 	revisionID  string
+	resume      []byte
+	resumed     bool
+	pauseID     string
+	formID      string
+	formNode    string
 	cancel      context.CancelFunc
 	mu          sync.Mutex
 	state       *app.RunStatusResponse
@@ -39,8 +44,21 @@ func (r *session) appendLocked(kind string, payload []byte) {
 		TaskId: r.state.TaskId, ConversationId: r.state.ConversationId, MessageId: r.state.MessageId,
 	}
 	switch kind {
+	case "workflow_paused":
+		reasons, _ := json.Marshal([]json.RawMessage{r.state.PauseReasons[0].PayloadJson})
+		paused := &app.WorkflowPaused{
+			WorkflowRunId: &event.RunId, Status: proto.String("paused"), PauseId: proto.String(r.pauseID), ReasonsJson: reasons,
+		}
+		if r.formID != "" {
+			paused.FormId = proto.String(r.formID)
+			paused.PausedNodes = []string{r.formNode}
+		}
+		event.Event = &app.ApplicationEvent_WorkflowPaused{WorkflowPaused: paused}
 	case "workflow_started":
 		start := &app.WorkflowStarted{Id: &event.RunId, Reason: proto.String("initial"), CreatedAt: proto.Int64(event.TimestampMs / 1000)}
+		if r.resumed {
+			start.Reason = proto.String("resumption")
+		}
 		if r.revisionID != "" {
 			start.WorkflowId = proto.String(r.revisionID)
 		}
@@ -91,6 +109,18 @@ func (r *session) appendLocked(kind string, payload []byte) {
 func (r *session) emit(kind string, payload []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if kind == "workflow_paused" {
+		var pause struct {
+			ID   string `json:"pause_id"`
+			Form string `json:"form_id"`
+			Node string `json:"node_id"`
+		}
+		if json.Unmarshal(payload, &pause) == nil {
+			r.pauseID = pause.ID
+			r.formID, r.formNode = pause.Form, pause.Node
+		}
+		return
+	}
 	if kind == "run_context" {
 		var ids struct {
 			TaskID         string `json:"task_id"`
@@ -143,6 +173,14 @@ func (r *session) finish(outputs []byte, err error) {
 		}
 	case err != nil:
 		r.state.Status, kind, r.state.Error = "FAILED", "workflow_failed", err.Error()
+	case r.pauseID != "":
+		r.state.Status, kind = "PAUSED", "workflow_paused"
+		fields := map[string]string{"pause_id": r.pauseID, "type": "scheduled_pause"}
+		if r.formID != "" {
+			fields["type"], fields["form_id"], fields["node_id"], fields["form_version"] = "hitl_required", r.formID, r.formNode, "2"
+		}
+		reason, _ := json.Marshal(fields)
+		r.state.PauseReasons = []*app.PauseReason{{PauseType: fields["type"], NodeId: r.formNode, PayloadJson: reason}}
 	default:
 		r.state.Status, r.state.OutputsJson = "SUCCEEDED", outputs
 	}
@@ -152,7 +190,9 @@ func (r *session) finish(outputs []byte, err error) {
 		Status  string          `json:"status"`
 		Outputs json.RawMessage `json:"outputs,omitempty"`
 		Error   string          `json:"error,omitempty"`
-	}{r.state.Status, r.state.OutputsJson, r.state.Error})
+		PauseID string          `json:"pause_id,omitempty"`
+		FormID  string          `json:"form_id,omitempty"`
+	}{r.state.Status, r.state.OutputsJson, r.state.Error, r.pauseID, r.formID})
 	r.appendLocked(kind, payload)
 	close(r.done)
 }
