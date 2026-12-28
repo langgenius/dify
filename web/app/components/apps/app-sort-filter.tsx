@@ -1,5 +1,3 @@
-'use client'
-
 import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import {
   Select,

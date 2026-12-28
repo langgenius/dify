@@ -52,10 +52,15 @@ from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.redis_commands import RedisCommandEmulator
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def app() -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
+    login_manager = DifyLoginManager()
+    login_manager.request_loader(load_user_from_request)
+    login_manager.unauthorized_handler(unauthorized_handler)
+    login_manager.init_app(app)
+    app.register_blueprint(console_blueprint)
     return app
 
 
@@ -175,11 +180,6 @@ def console_client(app: Flask) -> Iterator[FlaskClient]:
         LOGIN_DISABLED=False,
         SECRET_KEY="activate-console-test-secret-at-least-32-bytes",
     ):
-        login_manager = DifyLoginManager()
-        login_manager.request_loader(load_user_from_request)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        login_manager.init_app(app)
-        app.register_blueprint(console_blueprint)
         yield app.test_client()
 
 

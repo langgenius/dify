@@ -13,9 +13,9 @@ import {
   ComboboxGroup,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxList,
+  ComboboxTrigger,
   ComboboxValue,
   createComboboxItems,
   useComboboxFilteredItems,
@@ -59,7 +59,7 @@ export function comboboxVariantTypeContracts(optionalSize?: 'sm' | 'md' | 'lg') 
       <ComboboxInputGroup size={optionalSize}>
         <ComboboxInput />
         <ComboboxClear />
-        <ComboboxInputTrigger />
+        <ComboboxTrigger />
       </ComboboxInputGroup>
     </React.Fragment>
   )

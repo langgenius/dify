@@ -1,11 +1,12 @@
 import uuid
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
+from werkzeug.exceptions import Forbidden, NotFound
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi import _app_settings
@@ -20,13 +21,12 @@ from extensions.ext_application_services import ApplicationServices
 from models import AppMode
 from models.agent import AgentSource
 from models.model import App
-from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
-from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
-from services.errors.enterprise import EnterpriseServiceError
-from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
-from services.webapp_access_query_service import WebAppAccessQueryService
+from services.app.run_access import AppTarget
+from services.app.webapp_access_settings import AllowedSubjects, WebAppAccessChange, WebAppAccessSettingsService
+from services.errors.app import ConsoleAppNotFoundError
+from services.webapp_access_query_service import WebAppAccessUnavailableError
 from tests.helpers.unit.agent_model_factories import make_test_agent
-from tests.helpers.unit.model_factories import make_app
+from tests.helpers.unit.model_factories import make_app, make_tenant
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 
@@ -85,115 +85,138 @@ def _context(session: Session) -> Context:
     )
     ctx = Context(subject, session, {"app_id": "app-1"}, grant_scopes=frozenset())
     ctx._app = make_app(app_id="app-1")
+    ctx._workspace = make_tenant(tenant_id="workspace-1")
     return ctx
 
 
-def _enterprise_cannot_read_access_modes(monkeypatch: pytest.MonkeyPatch) -> None:
-    def get_app_access_mode_by_id(_app_id: str) -> WebAppSettings:
-        raise EnterpriseServiceError("No data found.")
+@dataclass
+class _Apps:
+    deleted: bool
 
-    monkeypatch.setattr(EnterpriseService.WebAppAuth, "get_app_access_mode_by_id", get_app_access_mode_by_id)
+    def require_app(self, *, workspace_id: str, app_id: str) -> None:
+        assert (workspace_id, app_id) == ("workspace-1", "app-1")
+        if self.deleted:
+            raise ConsoleAppNotFoundError("App not found.")
 
 
-def _record_access_mode_writes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    writes: list[tuple[str, str]] = []
+@dataclass
+class _Permissions:
+    allowed: bool
 
-    def update_app_access_mode(app_id: str, access_mode: str) -> None:
-        writes.append((app_id, access_mode))
+    def may_view_access_point(self, account_id: str, app: AppTarget) -> bool:
+        assert account_id
+        assert app == AppTarget(workspace_id="workspace-1", app_id="app-1")
+        return self.allowed
 
-    monkeypatch.setattr(EnterpriseService.WebAppAuth, "update_app_access_mode", update_app_access_mode)
-    return writes
+    def may_manage_access_point(self, account_id: str, app: AppTarget) -> bool:
+        assert account_id
+        assert app == AppTarget(workspace_id="workspace-1", app_id="app-1")
+        return self.allowed
+
+
+@dataclass
+class _Store:
+    """Saves work; reads fail when the enterprise server is unavailable."""
+
+    changes: list[tuple[str, WebAppAccessChange]] = field(default_factory=list)
+
+    def get_access_mode(self, app_id: str) -> WebAppAccessMode:
+        raise WebAppAccessUnavailableError(app_id)
+
+    def get_allowed_subjects(self, app_id: str) -> AllowedSubjects:
+        raise WebAppAccessUnavailableError(app_id)
+
+    def update_access(self, app_id: str, change: WebAppAccessChange) -> None:
+        self.changes.append((app_id, change))
+
+
+@pytest.fixture
+def use_access_settings(
+    monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+) -> Callable[..., _Store]:
+    def use(*, allowed: bool = True, public: bool = True, deleted: bool = False) -> _Store:
+        store = _Store()
+        settings = WebAppAccessSettingsService(
+            apps=_Apps(deleted), permissions=_Permissions(allowed), store=store, public_access_enabled=public
+        )
+        services = account_application_services
+        services = replace(services, apps=replace(services.apps, webapp_access_settings=settings))
+        monkeypatch.setattr(_app_settings, "application_services", lambda: services)
+        return store
+
+    return use
 
 
 def test_webapp_access_read_failure_is_unavailable(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-    account_application_services: ApplicationServices,
+    sqlite_session: Session, use_access_settings: Callable[..., _Store]
 ) -> None:
-    _enterprise_cannot_read_access_modes(monkeypatch)
-    webapp_access = WebAppAccessQueryService(
-        access=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
-        policy=EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth),
-        webapp_auth_enabled=True,
-        get_access_modes=lambda **_: {},
-        get_user_permissions=lambda **_: {},
-    )
-    services = replace(account_application_services, webapp_access=webapp_access)
-    monkeypatch.setattr(_app_settings, "application_services", lambda: services)
-
+    use_access_settings()
     with pytest.raises(WebAppAccessUnavailable):
         _app_settings.webapp_access(_context(sqlite_session))
 
 
+def test_an_app_deleted_during_the_request_is_not_found(
+    sqlite_session: Session, use_access_settings: Callable[..., _Store]
+) -> None:
+    use_access_settings(deleted=True)
+    with pytest.raises(NotFound):
+        _app_settings.webapp_access(_context(sqlite_session))
+    with pytest.raises(NotFound):
+        _app_settings.update_webapp_access(
+            _context(sqlite_session), WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE_ALL)
+        )
+
+
+def test_a_member_the_service_refuses_gets_403(
+    sqlite_session: Session, use_access_settings: Callable[..., _Store]
+) -> None:
+    store = use_access_settings(allowed=False)
+    with pytest.raises(Forbidden):
+        _app_settings.webapp_access(_context(sqlite_session))
+    with pytest.raises(Forbidden):
+        _app_settings.update_webapp_access(
+            _context(sqlite_session), WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE_ALL)
+        )
+    assert store.changes == []
+
+
+@pytest.mark.parametrize("mode", [WebAppAccessMode.PUBLIC, WebAppAccessMode.PRIVATE_ALL, WebAppAccessMode.SSO_VERIFIED])
 def test_set_webapp_access_returns_the_written_mode_without_reading_back(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    sqlite_session: Session, use_access_settings: Callable[..., _Store], mode: WebAppAccessMode
 ) -> None:
     """A failing read after a saved write must not report the write as failed."""
-    _enterprise_cannot_read_access_modes(monkeypatch)
-    writes = _record_access_mode_writes(monkeypatch)
+    store = use_access_settings()
 
-    result = _app_settings.update_webapp_access(
-        _context(sqlite_session), WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE_ALL)
-    )
+    result = _app_settings.update_webapp_access(_context(sqlite_session), WebAppAccessPayload(access_mode=mode))
 
-    assert result.access_mode == WebAppAccessMode.PRIVATE_ALL
-    assert writes == [("app-1", WebAppAccessMode.PRIVATE_ALL)]
+    assert result.access_mode == mode
+    assert store.changes == [("app-1", WebAppAccessChange(mode=mode))]
 
 
 def test_set_webapp_access_public_is_refused_when_the_server_disables_public_access(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, config_overrides: Callable[..., None]
+    sqlite_session: Session, use_access_settings: Callable[..., _Store]
 ) -> None:
-    config_overrides(WEBAPP_PUBLIC_ACCESS_ENABLED=False)
-    writes = _record_access_mode_writes(monkeypatch)
+    store = use_access_settings(public=False)
 
     with pytest.raises(WebAppPublicAccessDisabled):
         _app_settings.update_webapp_access(
             _context(sqlite_session), WebAppAccessPayload(access_mode=WebAppAccessMode.PUBLIC)
         )
 
-    assert writes == []
+    assert store.changes == []
 
 
-@pytest.mark.parametrize("mode", [WebAppAccessMode.PRIVATE_ALL, WebAppAccessMode.SSO_VERIFIED])
-def test_set_webapp_access_non_public_modes_are_unaffected_by_the_public_switch(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    config_overrides: Callable[..., None],
-    mode: WebAppAccessMode,
+def test_set_webapp_access_private_is_console_only(
+    sqlite_session: Session, use_access_settings: Callable[..., _Store]
 ) -> None:
-    config_overrides(WEBAPP_PUBLIC_ACCESS_ENABLED=False)
-    writes = _record_access_mode_writes(monkeypatch)
-
-    result = _app_settings.update_webapp_access(_context(sqlite_session), WebAppAccessPayload(access_mode=mode))
-
-    assert result.access_mode == mode
-    assert writes == [("app-1", mode)]
-
-
-def test_set_webapp_access_public_is_written_when_the_server_allows_it(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, config_overrides: Callable[..., None]
-) -> None:
-    config_overrides(WEBAPP_PUBLIC_ACCESS_ENABLED=True)
-    writes = _record_access_mode_writes(monkeypatch)
-
-    result = _app_settings.update_webapp_access(
-        _context(sqlite_session), WebAppAccessPayload(access_mode=WebAppAccessMode.PUBLIC)
-    )
-
-    assert result.access_mode == WebAppAccessMode.PUBLIC
-    assert writes == [("app-1", WebAppAccessMode.PUBLIC)]
-
-
-def test_set_webapp_access_private_still_answers_console_only_when_public_is_disabled(
-    sqlite_session: Session, config_overrides: Callable[..., None]
-) -> None:
-    config_overrides(WEBAPP_PUBLIC_ACCESS_ENABLED=False)
+    store = use_access_settings()
 
     with pytest.raises(WebAppAccessModeConsoleOnly):
         _app_settings.update_webapp_access(
             _context(sqlite_session), WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE)
         )
+
+    assert store.changes == []
 
 
 @pytest.mark.parametrize(

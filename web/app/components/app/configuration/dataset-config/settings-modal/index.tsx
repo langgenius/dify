@@ -13,7 +13,7 @@ import {
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
 import { useQueryState } from 'nuqs'
 import { useId, useMemo, useState } from 'react'
@@ -34,6 +34,10 @@ import {
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { useDocLink } from '@/context/i18n'
+import {
+  datasetPermissionFieldVisible,
+  systemFeaturesQueryOptions,
+} from '@/features/system-features/client'
 import { IndexingType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
@@ -64,6 +68,10 @@ const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps)
     }),
   )
   const { t } = useTranslation(['datasetSettings', 'appDebug', 'common'])
+  const { data: showDatasetPermissionField } = useSuspenseQuery({
+    ...systemFeaturesQueryOptions(),
+    select: datasetPermissionFieldVisible,
+  })
   const docLink = useDocLink()
   const nameInputId = useId()
   const isExternal = currentDataset.provider === 'external'
@@ -265,23 +273,25 @@ const SettingsModal = ({ currentDataset, onCancel, onSave }: SettingsModalProps)
             />
           </div>
         </div>
-        <div className={rowClass}>
-          <div className={labelClass}>
-            <div className="system-sm-semibold text-text-secondary">
-              {t(($) => $['form.permissions'], { ns: 'datasetSettings' })}
+        {showDatasetPermissionField && (
+          <div className={rowClass}>
+            <div className={labelClass}>
+              <div className="system-sm-semibold text-text-secondary">
+                {t(($) => $['form.permissions'], { ns: 'datasetSettings' })}
+              </div>
+            </div>
+            <div className="w-full">
+              <PermissionSelector
+                disabled={!localeCurrentDataset?.embedding_available}
+                permission={localeCurrentDataset.permission}
+                value={selectedMemberIDs}
+                onChange={(v) => handleValueChange('permission', v!)}
+                onMemberSelect={setSelectedMemberIDs}
+                memberList={memberList}
+              />
             </div>
           </div>
-          <div className="w-full">
-            <PermissionSelector
-              disabled={!localeCurrentDataset?.embedding_available}
-              permission={localeCurrentDataset.permission}
-              value={selectedMemberIDs}
-              onChange={(v) => handleValueChange('permission', v!)}
-              onMemberSelect={setSelectedMemberIDs}
-              memberList={memberList}
-            />
-          </div>
-        </div>
+        )}
         {!!(currentDataset && currentDataset.indexing_technique) && (
           <div className={cn(rowClass)}>
             <div className={labelClass}>

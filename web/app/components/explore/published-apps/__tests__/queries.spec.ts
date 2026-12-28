@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { InstalledAppListResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import { describe, expect, it } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { TFunction } from 'i18next'
 import type { TriggerEvent } from '@/app/components/plugins/types'
 import type { TriggerProviderApiEntity } from '@/app/components/workflow/block-selector/types'

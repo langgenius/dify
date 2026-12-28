@@ -1,14 +1,12 @@
-'use client'
-
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from '@/app/notifications'
-import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 
 export function NotionResult() {
-  const router = useRouter()
-  const searchParams = useSearchParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const isNotion = searchParams.get('type') === 'notion'
   const notionCode = searchParams.get('code')
   const notionError = searchParams.get('error')
@@ -22,16 +20,16 @@ export function NotionResult() {
   )
 
   useEffect(() => {
-    if (data) router.replace('/')
-  }, [data, router])
+    if (data) void navigate('/', { replace: true })
+  }, [data, navigate])
 
   const shownRef = useRef(false)
   useEffect(() => {
     if (!isNotion || !notionError || shownRef.current) return
     shownRef.current = true
     toast.error(notionError)
-    router.replace('/')
-  }, [isNotion, notionError, router])
+    void navigate('/', { replace: true })
+  }, [isNotion, notionError, navigate])
 
   return null
 }

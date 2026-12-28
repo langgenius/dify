@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppModelConfigPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { DebugWithSingleModelRefType } from './debug-with-single-model'
 import type { ModelAndParameter } from './types'
@@ -393,7 +391,7 @@ const Debug = ({
 
   useEffect(() => {
     handleVisionConfigInMultipleModel()
-  }, [multipleModelConfigs, mode, handleVisionConfigInMultipleModel])
+  }, [handleVisionConfigInMultipleModel])
 
   const [selectedLogItem, setSelectedLogItem] = useState<IChatItem>()
   const [logModalWidth, setLogModalWidth] = useState(0)

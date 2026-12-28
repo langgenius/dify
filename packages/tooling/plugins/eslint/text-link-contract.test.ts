@@ -37,22 +37,24 @@ function restyledClasses(source: string) {
 }
 
 it('lets callers place TextLink and set its type but not restyle it', () => {
-  expect(
-    restyledClasses(`
-      import { TextLink } from '@/app/components/base/text-link'
-      const examples = <>
-        <TextLink href="/a" className="ms-1 inline-flex shrink-0 items-center gap-1 system-xs-medium" />
-        <TextLink href="/b" className="text-text-secondary underline no-underline underline-offset-4 decoration-2 focus-visible:outline-1 focus-visible:ring-1 rounded-md" />
-      </>
-    `),
-  ).toEqual([
-    'text-text-secondary',
-    'underline',
-    'no-underline',
-    'underline-offset-4',
-    'decoration-2',
-    'focus-visible:outline-1',
-    'focus-visible:ring-1',
-    'rounded-md',
-  ])
+  for (const source of ['@langgenius/dify-ui/text-link', '@/app/components/base/text-link']) {
+    expect(
+      restyledClasses(`
+        import { TextLink } from '${source}'
+        const examples = <>
+          <TextLink href="/a" className="ms-1 inline-flex shrink-0 items-center gap-1 system-xs-medium" />
+          <TextLink href="/b" className="text-text-secondary underline no-underline underline-offset-4 decoration-2 focus-visible:outline-1 focus-visible:ring-1 rounded-md" />
+        </>
+      `),
+    ).toEqual([
+      'text-text-secondary',
+      'underline',
+      'no-underline',
+      'underline-offset-4',
+      'decoration-2',
+      'focus-visible:outline-1',
+      'focus-visible:ring-1',
+      'rounded-md',
+    ])
+  }
 })

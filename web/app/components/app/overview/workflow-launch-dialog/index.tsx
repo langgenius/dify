@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { SubmitEvent } from 'react'
 import type { WorkflowHiddenStartVariable, WorkflowLaunchInputValue } from '../app-card-utils'

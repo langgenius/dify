@@ -22,8 +22,8 @@ const inputGroupVariants = cva(
     'has-[>input:focus]:outline-2 has-[>input:focus]:outline-solid has-[>input:focus]:not-has-[>input:is([readonly],[data-invalid])]:bg-components-input-bg-active',
     'has-[>input:enabled[data-invalid]]:border-components-input-border-destructive has-[>input:enabled[data-invalid]]:bg-components-input-bg-destructive',
     'has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:border-transparent has-[>input:disabled]:bg-components-input-bg-disabled has-[>input:disabled]:text-components-input-text-filled-disabled',
-    'has-[>input:disabled]:[&>[data-align]]:cursor-not-allowed has-[>input:disabled]:[&>[data-align]]:text-components-input-text-filled-disabled',
-    'has-[>input:enabled[readonly]]:cursor-default has-[>input:enabled[readonly]]:[&>[data-align]]:cursor-default',
+    'has-[>input:disabled]:*:data-align:cursor-not-allowed has-[>input:disabled]:*:data-align:text-components-input-text-filled-disabled',
+    'has-[>input:enabled[readonly]]:cursor-default has-[>input:enabled[readonly]]:*:data-align:cursor-default',
   ],
   {
     variants: {
@@ -114,7 +114,7 @@ const inputGroupAddonVariants = cva(
         'inline-end': 'order-last',
       },
       size: {
-        sm: 'system-xs-regular [&>[aria-hidden=true]]:size-3.5',
+        sm: 'system-xs-regular *:aria-hidden:size-3.5',
         md: 'system-sm-regular',
         lg: 'system-md-regular',
       } satisfies Record<InputGroupSize, string>,

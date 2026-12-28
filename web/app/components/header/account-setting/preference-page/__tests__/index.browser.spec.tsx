@@ -11,7 +11,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
 import { apiError, hold, installFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { timezones } from '@/utils/timezone'
 import { ACCOUNT_SETTING_TAB } from '../../constants'
 import AccountSetting from '../../index'
@@ -180,15 +180,16 @@ it('keeps Time Zone and Display Language in keyboard order while a timezone save
 
   try {
     const savedLanguage = language.element().textContent
-    const savedTimezone = timezone.element().textContent
+    const selectedTimezone = timezones.find((item) => item.value === 'Pacific/Niue')!.name
     await chooseTimezone()
+    await expect.element(timezone).toHaveTextContent(selectedTimezone)
     await expect.element(timezone).toHaveFocus()
     await expect.element(language).toHaveAttribute('aria-readonly', 'true')
     await expect.element(timezone).toHaveAttribute('aria-readonly', 'true')
     await expect.poll(() => profileApi.patch.mock.calls.length).toBe(1)
     await expectTabOrderFromTimezone()
 
-    await expectPickersBrowsableWhileReadonly(savedLanguage, savedTimezone)
+    await expectPickersBrowsableWhileReadonly(savedLanguage, selectedTimezone)
 
     const updatedProfile = { ...profile, ...profileApi.patch.mock.calls[0]?.[0].body }
     profileApi.get.mockReturnValueOnce(refetch.promise)

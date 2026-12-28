@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { KnowledgeFsPublicFailureResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { createInstance } from 'i18next'
 import enErrors from '@/i18n/locales/en-US/knowledge-errors.json'
@@ -124,6 +126,18 @@ describe('KnowledgeFS task error presentation', () => {
         'space-1',
       ),
     ).toBeUndefined()
+  })
+
+  it('offers a retry instead of settings when the embedding model changed during processing', () => {
+    const changed = failure({
+      action: 'retry',
+      category: 'configuration',
+      code: 'DOCUMENT_COMPILATION_PROFILE_CHANGED',
+      retryPolicy: 'manual',
+    })
+
+    expect(knowledgeFsTaskFailureMessageKey(changed)).toBe('taskFailure.embeddingModelChanged')
+    expect(knowledgeFsTaskRecoveryPath(changed, 'space-1')).toBeUndefined()
   })
 
   it('uses localized model-service guidance instead of provider messages', () => {

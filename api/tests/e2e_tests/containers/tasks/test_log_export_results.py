@@ -212,12 +212,14 @@ def test_retry_is_idempotent_and_keeps_normalized_filters(application_redis: Red
     results = RedisLogExportResults(redis=application_redis)
     service = LogExportTaskService(
         task_type=WorkflowLogExportTask,
+        export_kind=LogExportKind.WORKFLOW,
         tasks=store,
         dispatch=lambda _tenant: None,
         storage_prefix="unused",
         store_csv=lambda _key, _writer: 0,
         write_csv=_unused_write,
-        open_csv=lambda _key, _ttl, _name: "",
+        issue_download_url=lambda **_kwargs: (_ for _ in ()).throw(AssertionError("unused")),
+        open_csv=lambda _key: (_ for _ in ()).throw(AssertionError("unused")),
     )
     original = _workflow_task()
     store.save(original)

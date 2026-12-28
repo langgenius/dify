@@ -8,7 +8,7 @@ import { ThemeProvider } from '@/features/theme/provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { GotoAnything } from '../index'
 
 const emptyPage = { data: [], has_more: false, limit: 10, page: 1, total: 0 }

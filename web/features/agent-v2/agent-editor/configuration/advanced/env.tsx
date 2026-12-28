@@ -1,5 +1,3 @@
-'use client'
-
 import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { EnvScope, EnvVariable } from '@/features/agent-v2/agent-composer/form-state'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
@@ -56,8 +54,6 @@ const envImportTipKeys = {
 const maskedEnvValue = '••••••••••••'
 
 const getCurrentEnvImportPlatform = () => {
-  if (typeof navigator === 'undefined') return 'other'
-
   const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
     .userAgentData
 
@@ -520,9 +516,7 @@ export function AgentEnvEditor() {
   const setEnvVariableKey = useSetAtom(setEnvVariableKeyAtom)
   const setEnvVariableScope = useSetAtom(setEnvVariableScopeAtom)
   const setEnvVariableValue = useSetAtom(setEnvVariableValueAtom)
-  const starterVariableRef = useRef<EnvVariable | undefined>(undefined)
-  if (!starterVariableRef.current) starterVariableRef.current = createEnvVariable()
-  const starterVariable = starterVariableRef.current
+  const [starterVariable] = useState(createEnvVariable)
   const [focusedVariable, setFocusedVariable] = useState<{ id: string; field: 'key' | 'value' }>()
   const envImportInputRef = useRef<HTMLInputElement>(null)
 

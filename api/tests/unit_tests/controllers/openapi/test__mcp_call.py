@@ -66,8 +66,7 @@ def inner_requests(openapi_app: Flask) -> list[_SeenRequest]:
     writes over `flask.g` and a context variable, so a leak reaches the outer request."""
     seen: list[_SeenRequest] = []
 
-    @openapi_app.before_request
-    def _record() -> None:  # pyright: ignore[reportUnusedFunction]
+    def _record() -> None:
         seen.append(
             _SeenRequest(
                 path=request.path,
@@ -82,6 +81,7 @@ def inner_requests(openapi_app: Flask) -> list[_SeenRequest]:
         g.mcp_call_marker = _INNER
         _marker.set(_INNER)
 
+    openapi_app.before_request_funcs.setdefault(None, []).append(_record)
     return seen
 
 

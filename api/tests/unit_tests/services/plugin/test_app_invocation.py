@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
 from models import Account, Tenant, TenantAccountJoin
-from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser
 from models.workflow import Workflow
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -438,16 +437,7 @@ class TestPluginAppInvocationService:
 
     def test_get_user_returns_end_user(self) -> None:
         app = _app()
-        end_user = EndUser(
-            id="uid",
-            tenant_id=app.tenant_id,
-            app_id=app.id,
-            type=EndUserType.BROWSER,
-            session_id="browser-session",
-            name="Browser user",
-            _is_anonymous=True,
-        )
-        self.session.add(end_user)
+        self.session.add(_end_user(user_id="uid", tenant_id=app.tenant_id, app_id=app.id))
         self.session.commit()
 
         user = self.service._get_user("uid", app)
@@ -459,55 +449,32 @@ class TestPluginAppInvocationService:
 
     def test_get_user_returns_end_user_by_session_id(self) -> None:
         app = _app()
-        end_user = EndUser(
-            id="session-user",
-            tenant_id=app.tenant_id,
-            app_id=app.id,
-            type=EndUserType.BROWSER,
-            session_id="wecom-sender-1",
-            name="External user",
-            _is_anonymous=True,
+        self.session.add(
+            _end_user(user_id="session-user", tenant_id=app.tenant_id, app_id=app.id, session_id="wecom-sender-1")
         )
-        self.session.add(end_user)
         self.session.commit()
 
         user = self.service._get_user("wecom-sender-1", app)
 
         assert user.id == "session-user"
 
-    def test_get_user_rejects_end_user_from_another_app(self) -> None:
-        app = _app()
-        end_user = EndUser(
-            id="uid",
-            tenant_id=app.tenant_id,
-            app_id="other-app",
-            type=EndUserType.BROWSER,
-            session_id="browser-session",
-            name="Browser user",
-            _is_anonymous=True,
-        )
-        self.session.add(end_user)
+    @pytest.mark.parametrize(
+        ("tenant_id", "app_id", "stored_id", "session_id", "requested_id"),
+        [
+            pytest.param("tenant-1", "other-app", "uid", "browser-session", "uid", id="id-of-other-app"),
+            pytest.param("tenant-1", "other-app", "uid", "wecom-sender-1", "wecom-sender-1", id="session-of-other-app"),
+            pytest.param("other-tenant", "app-1", "uid", "uid", "uid", id="another-tenant"),
+            pytest.param("tenant-1", "app-1", "session-user", "other-session", "wecom-sender-1", id="another-session"),
+        ],
+    )
+    def test_get_user_rejects_end_user_outside_the_request(
+        self, tenant_id: str, app_id: str, stored_id: str, session_id: str, requested_id: str
+    ) -> None:
+        self.session.add(_end_user(user_id=stored_id, tenant_id=tenant_id, app_id=app_id, session_id=session_id))
         self.session.commit()
 
         with pytest.raises(ValueError, match="user not found"):
-            self.service._get_user("uid", app)
-
-    def test_get_user_rejects_nonmatching_session_id(self) -> None:
-        app = _app()
-        end_user = EndUser(
-            id="session-user",
-            tenant_id=app.tenant_id,
-            app_id=app.id,
-            type=EndUserType.BROWSER,
-            session_id="other-session",
-            name="External user",
-            _is_anonymous=True,
-        )
-        self.session.add(end_user)
-        self.session.commit()
-
-        with pytest.raises(ValueError, match="user not found"):
-            self.service._get_user("wecom-sender-1", app)
+            self.service._get_user(requested_id, _app(app_id="app-1", tenant_id="tenant-1"))
 
     def test_get_user_falls_back_to_account_user(self) -> None:
         app = _app()
@@ -535,23 +502,6 @@ class TestPluginAppInvocationService:
 
         with pytest.raises(ValueError, match="user not found"):
             self.service._get_user(account.id, app)
-
-    def test_get_user_raises_when_user_not_found(self) -> None:
-        app = _app()
-        other_tenant_user = EndUser(
-            id="uid",
-            tenant_id="other-tenant",
-            app_id=app.id,
-            type=EndUserType.BROWSER,
-            session_id="uid",
-            name="Wrong tenant",
-            _is_anonymous=True,
-        )
-        self.session.add(other_tenant_user)
-        self.session.commit()
-
-        with pytest.raises(ValueError, match="user not found"):
-            self.service._get_user("uid", app)
 
     def test_invoke_app_creates_end_user_for_unknown_external_user_id(self, mocker: MockerFixture) -> None:
         app = _app(mode=AppMode.WORKFLOW)
@@ -616,19 +566,12 @@ class TestPluginAppInvocationService:
         assert result.id == workflow.id
         assert result.tenant_id == app.tenant_id
 
-    def test_get_workflow_rejects_workflow_from_another_tenant(self) -> None:
-        workflow = _workflow(tenant_id="other-tenant")
+    @pytest.mark.parametrize(("tenant_id", "app_id"), [("other-tenant", "app-1"), ("tenant-1", "other-app")])
+    def test_get_workflow_rejects_workflow_from_another_tenant_or_app(self, tenant_id: str, app_id: str) -> None:
+        workflow = _workflow(tenant_id=tenant_id, app_id=app_id)
         self.session.add(workflow)
         self.session.commit()
-        app = _app(app_id=workflow.app_id, tenant_id="tenant-1", workflow_id=workflow.id)
-
-        assert self.service._get_workflow(app) is None
-
-    def test_get_workflow_rejects_workflow_from_another_app(self) -> None:
-        workflow = _workflow(app_id="other-app")
-        self.session.add(workflow)
-        self.session.commit()
-        app = _app(app_id="app-1", tenant_id=workflow.tenant_id, workflow_id=workflow.id)
+        app = _app(app_id="app-1", tenant_id="tenant-1", workflow_id=workflow.id)
 
         assert self.service._get_workflow(app) is None
 

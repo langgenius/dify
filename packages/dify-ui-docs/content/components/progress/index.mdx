@@ -16,7 +16,7 @@ import { ProgressLiveDemo } from './demos/live'
 ## Usage guidelines
 
 - **Use Progress for task completion**: Progress shows how far a running task, such as an upload, an import or an indexing run, has moved toward done. A value that sits in a range and can rise or fall at any time, such as quota usage, storage or a score, uses `Meter`. Both draw the same bar, but assistive technology announces them as `progressbar` and `meter`, so choose by meaning, not by look.
-- **Pass `null` while the amount is unknown**: A `null` value makes the progress indeterminate. The bar hides its indicator, `aria-valuenow` is removed, and Base UI falls back to the English value text "indeterminate progress"; pass a localized `getAriaValueText` in other locales. Use `Spinner` instead when no track needs to show.
+- **Pass `null` while the amount is unknown**: The bar stays empty, and assistive technology announces "indeterminate progress" in English; pass a localized `getAriaValueText` in other locales. Use `Spinner` instead when no track needs to show.
 - **Name the progress**: Use `ProgressLabel` for a visible label; it names the root. `ProgressCircle` has no label part, so it requires `aria-label` or `aria-labelledby`.
 - **Describe the value in task terms**: Set `max` to the real total and `getAriaValueText` when a percentage alone does not say what is counted. `ProgressValue` takes a render function for the same visible text.
 - **Keep completion announcements with the feature**: Progress exposes the current value on request. Announcing that a task finished or failed belongs to the feature's status owner.
@@ -46,13 +46,13 @@ import {
 <ProgressCircle />
 ```
 
-The linear parts style Base UI Progress and leave the layout of the label and value to the caller. `ProgressCircle` is a single part that draws a pie from the value.
+`Progress` leaves the layout of its label and value to you. `ProgressCircle` is a single part.
 
 ## Examples
 
 ### Indeterminate
 
-With `value={null}` the track stays empty until the task can report an amount. Keep `ProgressIndicator` inside `ProgressTrack` so it hides automatically while indeterminate and appears once a number arrives. The indeterminate bar does not animate, so this example adds a decorative `SpinnerIcon` to show the task is running.
+The empty bar does not animate, so this example adds a decorative `SpinnerIcon` to show the task is running. The indicator appears once `value` is a number.
 
 <Demo preview={<ProgressIndeterminateDemo />}>
   <include meta='title="indeterminate.tsx"'>./demos/indeterminate.tsx</include>
@@ -60,7 +60,7 @@ With `value={null}` the track stays empty until the task can report an amount. K
 
 ### Updating value
 
-The indicator width follows `value` with a transition that is removed for reduced motion. Here `max` is the segment count, and the value text counts segments instead of a percentage. The button uses `loading` so it keeps focus while the run is in progress.
+Here `max` is the segment count, and the value text counts segments instead of a percentage. The button uses `loading` so it keeps focus while the run is in progress.
 
 <Demo preview={<ProgressLiveDemo />}>
   <include meta='title="live.tsx"'>./demos/live.tsx</include>
