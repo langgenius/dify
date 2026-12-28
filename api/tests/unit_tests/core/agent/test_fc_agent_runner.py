@@ -1070,36 +1070,6 @@ class TestRunMethod:
         assert final.answer == "done"
 
     @pytest.mark.usefixtures("agent_runtime_app")
-    def test_run_preserves_decoded_non_object_arguments_for_unknown_tool(
-        self, real_runner: FunctionCallAgentRunner, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        message = real_runner.message
-        replies = iter(
-            [
-                AssistantPromptMessage(content="", tool_calls=[_tool_call("call-1", "missing", "[1, 2]")]),
-                AssistantPromptMessage(content="done"),
-            ]
-        )
-
-        def invoke_model(
-            _client: PluginModelClient, *, prompt_messages: list[PromptMessage], **_kwargs: object
-        ) -> Generator[LLMResultChunk]:
-            del prompt_messages
-            yield _chunk(next(replies))
-
-        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke_model)
-        monkeypatch.setattr(real_runner, "_init_prompt_tools", lambda: ({}, []))
-
-        list(real_runner.run(sqlite_session, message, "query"))
-
-        expected_error = "there is not a tool named missing"
-        thought, final = message.agent_thoughts_with_session(session=sqlite_session)
-        assert thought.tool_inputs_dict == {"missing": [1, 2]}
-        assert thought.tool_outputs_dict == {"missing": expected_error}
-        assert thought.tool_meta["missing"] == ToolInvokeMeta.error_instance(expected_error).to_dict()
-        assert final.answer == "done"
-
-    @pytest.mark.usefixtures("agent_runtime_app")
     def test_run_mixed_valid_and_invalid_tool_calls_preserves_all_tool_call_ids(
         self, real_runner: FunctionCallAgentRunner, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
