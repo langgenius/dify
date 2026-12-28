@@ -1,5 +1,4 @@
-import type { SnippetInputField } from '@/models/snippet'
-import { useCallback } from 'react'
+import type { InputVar } from '@/models/pipeline'
 import { useShallow } from 'zustand/react/shallow'
 import { useSnippetDraftStore } from '../../draft-store'
 import { useNodesSyncDraft } from '../../hooks/use-nodes-sync-draft'
@@ -21,17 +20,14 @@ export const useSnippetInputFieldActions = ({
     })),
   )
 
-  const handleFieldsChange = useCallback(
-    (newFields: SnippetInputField[]) => {
-      if (!canEdit) return
+  const handleFieldsChange = (newFields: InputVar[]) => {
+    if (!canEdit) return
 
-      setInputFields(newFields)
-      void syncInputFieldsDraft(newFields, {
-        onRefresh: setInputFields,
-      })
-    },
-    [canEdit, setInputFields, syncInputFieldsDraft],
-  )
+    setInputFields(newFields)
+    void syncInputFieldsDraft(newFields, {
+      onRefresh: setInputFields,
+    })
+  }
 
   return {
     fields: inputFields,

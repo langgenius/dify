@@ -1,12 +1,9 @@
-import type { FC } from 'react'
-import type { ProcessRuleResponse } from '@/models/datasets'
-import { useCallback } from 'react'
+import type { ProcessRuleResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { useTranslation } from 'react-i18next'
-import { FieldInfo } from '@/app/components/datasets/documents/detail/metadata'
-import { ProcessMode } from '@/models/datasets'
+import FieldInfo from '@/app/components/datasets/documents/detail/metadata/components/field-info'
+import { IndexingType, ProcessMode } from '@/models/datasets'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { indexMethodIcon, retrievalIcon } from '../icons'
-import { IndexingType } from '../step-two'
 
 type RuleDetailProps = {
   sourceData?: ProcessRuleResponse
@@ -26,14 +23,18 @@ const RETRIEVAL_ICON_MAP: Partial<Record<RETRIEVE_METHOD, string>> = {
   [RETRIEVE_METHOD.fullText]: retrievalIcon.fullText,
   [RETRIEVE_METHOD.hybrid]: retrievalIcon.hybrid,
   [RETRIEVE_METHOD.semantic]: retrievalIcon.vector,
-  [RETRIEVE_METHOD.invertedIndex]: retrievalIcon.fullText,
   [RETRIEVE_METHOD.keywordSearch]: retrievalIcon.fullText,
 }
 
 const isNumber = (value: unknown): value is number => typeof value === 'number'
 
-const RuleDetail: FC<RuleDetailProps> = ({ sourceData, indexingType, retrievalMethod }) => {
-  const { t } = useTranslation()
+const RuleDetail = ({ sourceData, indexingType, retrievalMethod }: RuleDetailProps) => {
+  const { t } = useTranslation([
+    'dataset',
+    'datasetCreation',
+    'datasetDocuments',
+    'datasetSettings',
+  ])
 
   const segmentationRuleLabels = {
     mode: t(($) => $['embedding.mode'], { ns: 'datasetDocuments' }),
@@ -41,15 +42,12 @@ const RuleDetail: FC<RuleDetailProps> = ({ sourceData, indexingType, retrievalMe
     textCleaning: t(($) => $['embedding.textCleaning'], { ns: 'datasetDocuments' }),
   }
 
-  const getRuleName = useCallback(
-    (key: string): string | undefined => {
-      const translationKey = PRE_PROCESSING_RULE_KEYS[key as keyof typeof PRE_PROCESSING_RULE_KEYS]
-      return translationKey ? t(($) => $[translationKey], { ns: 'datasetCreation' }) : undefined
-    },
-    [t],
-  )
+  const getRuleName = (key: string): string | undefined => {
+    const translationKey = PRE_PROCESSING_RULE_KEYS[key as keyof typeof PRE_PROCESSING_RULE_KEYS]
+    return translationKey ? t(($) => $[translationKey], { ns: 'datasetCreation' }) : undefined
+  }
 
-  const getModeValue = useCallback((): string => {
+  const getModeValue = (): string => {
     if (!sourceData?.mode) return '-'
 
     if (sourceData.mode === ProcessMode.general)
@@ -61,9 +59,9 @@ const RuleDetail: FC<RuleDetailProps> = ({ sourceData, indexingType, retrievalMe
         : t(($) => $['parentMode.fullDoc'], { ns: 'dataset' })
 
     return `${t(($) => $['embedding.hierarchical'], { ns: 'datasetDocuments' })} · ${parentModeLabel}`
-  }, [sourceData, t])
+  }
 
-  const getSegmentLengthValue = useCallback((): string | number => {
+  const getSegmentLengthValue = (): string | number => {
     if (!sourceData?.mode) return '-'
 
     const maxTokens = isNumber(sourceData.rules?.segmentation?.max_tokens)
@@ -77,9 +75,9 @@ const RuleDetail: FC<RuleDetailProps> = ({ sourceData, indexingType, retrievalMe
       : '-'
 
     return `${t(($) => $['embedding.parentMaxTokens'], { ns: 'datasetDocuments' })} ${maxTokens}; ${t(($) => $['embedding.childMaxTokens'], { ns: 'datasetDocuments' })} ${childMaxTokens}`
-  }, [sourceData, t])
+  }
 
-  const getTextCleaningValue = useCallback((): string => {
+  const getTextCleaningValue = (): string => {
     if (!sourceData?.mode) return '-'
 
     const enabledRules =
@@ -91,7 +89,7 @@ const RuleDetail: FC<RuleDetailProps> = ({ sourceData, indexingType, retrievalMe
       })
       .filter((name) => name)
     return ruleNames.length > 0 ? ruleNames.join(',') : '-'
-  }, [sourceData, getRuleName])
+  }
 
   const fieldValueGetters: Record<string, () => string | number> = {
     mode: getModeValue,

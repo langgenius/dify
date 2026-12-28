@@ -2,33 +2,20 @@ import { SVG } from '@svgdotjs/svg.js'
 import DOMPurify from 'dompurify'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ImagePreview from '@/app/components/base/image-uploader/image-preview'
+import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
+
+const svgToDataURL = (svgElement: Element): string => {
+  const svgString = new XMLSerializer().serializeToString(svgElement)
+  const bytes = new TextEncoder().encode(svgString)
+  const base64String = btoa(Array.from(bytes, (byte) => String.fromCodePoint(byte)).join(''))
+  return `data:image/svg+xml;base64,${base64String}`
+}
 
 const SVGRenderer = ({ content }: { content: string }) => {
-  const { t } = useTranslation('common')
+  const { t } = useTranslation(['common'])
   const svgRef = useRef<HTMLDivElement>(null)
-  const [imagePreview, setImagePreview] = useState('')
-  const [windowSize, setWindowSize] = useState({
-    /* v8 ignore start -- this client component can still be evaluated in non-browser contexts (SSR/type tooling); window fallback prevents reference errors. @preserve */
-    width: typeof window !== 'undefined' ? window.innerWidth : 0,
-    height: typeof window !== 'undefined' ? window.innerHeight : 0,
-    /* v8 ignore stop */
-  })
-
-  const svgToDataURL = (svgElement: Element): string => {
-    const svgString = new XMLSerializer().serializeToString(svgElement)
-    const base64String = Buffer.from(svgString).toString('base64')
-    return `data:image/svg+xml;base64,${base64String}`
-  }
-
-  useEffect(() => {
-    const handleResize = () => {
-      setWindowSize({ width: window.innerWidth, height: window.innerHeight })
-    }
-
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
-  }, [])
+  const [preview, setPreview] = useState('')
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false)
 
   useEffect(() => {
     /* v8 ignore next 2 -- ref is expected after mount, but null can occur during rapid mount/unmount timing in React lifecycle edges. @preserve */
@@ -42,7 +29,7 @@ const SVGRenderer = ({ content }: { content: string }) => {
       const svgDoc = parser.parseFromString(content, 'image/svg+xml')
       const svgElement = svgDoc.documentElement
 
-      if (!(svgElement instanceof SVGElement)) throw new Error('Invalid SVG content')
+      if (!(svgElement instanceof SVGElement)) throw new TypeError('Invalid SVG content')
 
       const originalWidth = Number.parseInt(svgElement.getAttribute('width') || '400', 10)
       const originalHeight = Number.parseInt(svgElement.getAttribute('height') || '600', 10)
@@ -53,7 +40,8 @@ const SVGRenderer = ({ content }: { content: string }) => {
       const rootElement = draw.svg(DOMPurify.sanitize(content))
 
       rootElement.click(() => {
-        setImagePreview(svgToDataURL(svgElement as Element))
+        setPreview(svgToDataURL(svgElement))
+        setIsPreviewOpen(true)
       })
     } catch {
       /* v8 ignore next 2 -- if unmounted while handling parser/render errors, ref becomes null; guard avoids writing to a detached node. @preserve */
@@ -63,7 +51,7 @@ const SVGRenderer = ({ content }: { content: string }) => {
       generatingMessage.textContent = t(($) => $['svgRenderer.generatingImage'])
       svgRef.current.replaceChildren(generatingMessage)
     }
-  }, [content, t, windowSize])
+  }, [content, t])
 
   return (
     <>
@@ -80,9 +68,16 @@ const SVGRenderer = ({ content }: { content: string }) => {
           margin: '0 auto',
         }}
       />
-      {imagePreview && (
-        <ImagePreview url={imagePreview} title="Preview" onCancel={() => setImagePreview('')} />
-      )}
+      <Lightbox
+        items={[{ value: 'svg', src: preview }]}
+        open={isPreviewOpen}
+        onOpenChange={setIsPreviewOpen}
+        onOpenChangeComplete={(open) => {
+          if (!open) setPreview('')
+        }}
+      >
+        <LightboxContent />
+      </Lightbox>
     </>
   )
 }

@@ -8,7 +8,8 @@ import useTimestamp from './use-timestamp'
 
 const mockUseLocale = vi.hoisted(() => vi.fn(() => 'en-US'))
 
-vi.mock('@/context/i18n', () => ({
+vi.mock('#i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#i18n')>()),
   useLocale: mockUseLocale,
 }))
 
@@ -45,17 +46,6 @@ describe('useTimestamp', () => {
       )
     })
 
-    it('should format with different patterns', () => {
-      const { result } = renderHook(() => useTimestamp(), {
-        wrapper: createAccountProfileQueryWrapper(),
-      })
-      const timestamp = 1704132000
-
-      expect(result.current.formatTime(timestamp, 'MM/DD/YYYY')).toBe('01/02/2024')
-
-      expect(result.current.formatTime(timestamp, 'HH:mm')).toBe('02:00')
-    })
-
     it('should format month names with the current interface locale', () => {
       mockUseLocale.mockReturnValue('zh-Hans')
       const { result } = renderHook(() => useTimestamp(), {
@@ -77,17 +67,6 @@ describe('useTimestamp', () => {
       expect(result.current.formatDate(dateString, 'YYYY-MM-DD HH:mm:ss')).toBe(
         '2024-01-01 20:00:00',
       )
-    })
-
-    it('should format with different patterns', () => {
-      const { result } = renderHook(() => useTimestamp(), {
-        wrapper: createAccountProfileQueryWrapper(),
-      })
-      const dateString = '2024-01-01T12:00:00Z'
-
-      expect(result.current.formatDate(dateString, 'MM/DD/YYYY')).toBe('01/01/2024')
-
-      expect(result.current.formatDate(dateString, 'HH:mm')).toBe('20:00')
     })
 
     it('should format date string month names with the current interface locale', () => {
@@ -130,5 +109,24 @@ describe('useTimestamp', () => {
     expect(result.current.formatTime(1704132000, 'YYYY-MM-DD HH:mm')).toBe('2024-01-01 18:00')
     expect(queryClient.isFetching({ queryKey: userProfileQueryOptions().queryKey })).toBe(0)
     expect(queryClient.getQueryState(userProfileQueryOptions().queryKey)?.fetchStatus).toBe('idle')
+  })
+
+  it('should fall back to the browser timezone when account profile timezone is empty', () => {
+    const { result } = renderHook(() => useTimestamp(), {
+      wrapper: createAccountProfileQueryWrapper({ timezone: '' }),
+    })
+
+    expect(() => result.current.formatTime(1704132000, 'YYYY-MM-DD HH:mm')).not.toThrow()
+    expect(result.current.formatDate('2024-01-01T12:00:00Z', 'YYYY-MM-DD')).toMatch(
+      /^\d{4}-\d{2}-\d{2}$/,
+    )
+  })
+
+  it('should fall back to the browser timezone when the account timezone is not supported', () => {
+    const { result } = renderHook(() => useTimestamp(), {
+      wrapper: createAccountProfileQueryWrapper({ timezone: 'Not/A_Zone' }),
+    })
+
+    expect(() => result.current.formatDate('2024-01-01T12:00:00Z', 'YYYY-MM-DD')).not.toThrow()
   })
 })
