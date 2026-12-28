@@ -16,12 +16,11 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import { memo, useCallback, useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Economic, HighQuality } from '@/app/components/base/icons/src/vender/knowledge'
-import { Infotip } from '@/app/components/base/infotip'
-import { Field } from '@/app/components/workflow/nodes/_base/components/layout'
-import { ChunkStructureEnum, IndexMethodEnum } from '../types'
+import { Field } from '@/app/components/workflow/nodes/_base/components/layout/field'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
+import { ChunkStructureEnum } from '../types'
 import OptionCard from './option-card'
 
 type IndexMethodProps = {
@@ -40,25 +39,19 @@ const IndexMethod = ({
   onKeywordNumberChange,
   readonly = false,
 }: IndexMethodProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetCreation', 'datasetSettings'])
   const keywordInputId = useId()
   const keywordNumberLabel = t(($) => $['form.numberOfKeywords'], { ns: 'datasetSettings' })
   const isHighQuality = indexMethod === IndexMethodEnum.QUALIFIED
   const isEconomy = indexMethod === IndexMethodEnum.ECONOMICAL
 
-  const handleIndexMethodChange = useCallback(
-    (newIndexMethod: IndexMethodEnum) => {
-      onIndexMethodChange(newIndexMethod)
-    },
-    [onIndexMethodChange],
-  )
+  const handleIndexMethodChange = (newIndexMethod: IndexMethodEnum) => {
+    onIndexMethodChange(newIndexMethod)
+  }
 
-  const handleInputChange = useCallback(
-    (value: number | null) => {
-      if (value !== null) onKeywordNumberChange(value)
-    },
-    [onKeywordNumberChange],
-  )
+  const handleInputChange = (value: number | null) => {
+    if (value !== null) onKeywordNumberChange(value)
+  }
 
   return (
     <Field
@@ -71,10 +64,14 @@ const IndexMethod = ({
           id={IndexMethodEnum.QUALIFIED}
           selectedId={indexMethod}
           icon={
-            <HighQuality
+            <span
+              aria-hidden
               className={cn(
-                'h-3.75 w-3.75 text-text-tertiary group-hover:text-util-colors-orange-orange-500',
-                isHighQuality && 'text-util-colors-orange-orange-500',
+                'i-custom-vender-knowledge-high-quality h-4.5 w-4.5',
+                cn(
+                  'h-3.75 w-3.75 text-text-tertiary group-hover:text-util-colors-orange-orange-500',
+                  isHighQuality && 'text-util-colors-orange-orange-500',
+                ),
               )}
             />
           }
@@ -89,10 +86,14 @@ const IndexMethod = ({
             id={IndexMethodEnum.ECONOMICAL}
             selectedId={indexMethod}
             icon={
-              <Economic
+              <span
+                aria-hidden
                 className={cn(
-                  'h-3.75 w-3.75 text-text-tertiary group-hover:text-util-colors-indigo-indigo-500',
-                  isEconomy && 'text-util-colors-indigo-indigo-500',
+                  'i-custom-vender-knowledge-economic h-4.5 w-4.5',
+                  cn(
+                    'h-3.75 w-3.75 text-text-tertiary group-hover:text-util-colors-indigo-indigo-500',
+                    isEconomy && 'text-util-colors-indigo-indigo-500',
+                  ),
                 )}
               />
             }
@@ -113,13 +114,10 @@ const IndexMethod = ({
                 >
                   {keywordNumberLabel}
                 </label>
-                <Infotip aria-label={keywordNumberLabel} className="ml-0.5 size-3.5">
-                  {keywordNumberLabel}
-                </Infotip>
               </div>
               <Slider
                 disabled={readonly}
-                className="mr-3 w-24 shrink-0"
+                className="me-3 w-24 shrink-0"
                 value={keywordNumber}
                 onValueChange={onKeywordNumberChange}
               >
@@ -141,7 +139,7 @@ const IndexMethod = ({
                 onValueChange={handleInputChange}
               >
                 <NumberFieldGroup>
-                  <NumberFieldInput className="px-2" />
+                  <NumberFieldInput />
                   <NumberFieldControls>
                     <NumberFieldIncrement />
                     <NumberFieldDecrement />
