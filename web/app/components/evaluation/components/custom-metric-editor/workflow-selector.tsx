@@ -1,5 +1,3 @@
-'use client'
-
 import type { AvailableEvaluationWorkflowResponse as AvailableEvaluationWorkflow } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -22,13 +20,13 @@ import {
 } from '@langgenius/dify-ui/select'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { useAtomValue } from 'jotai'
-import { memo, useDeferredValue, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { createWorkflowAppHref } from '@/app/components/apps/query-params'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { TextLink } from '@/app/components/base/text-link'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import Link from '@/next/link'
 import { hasPermission } from '@/utils/permission'
 import { useAvailableEvaluationWorkflows } from '../../queries'
 
@@ -89,9 +87,7 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
     { enabled: isOpen },
   )
 
-  const workflows = useMemo(() => {
-    return (data?.pages ?? []).flatMap((page) => page.items)
-  }, [data?.pages])
+  const workflows = (data?.pages ?? []).flatMap((page) => page.items)
 
   const selectItems = useMemo(() => {
     const items = workflows.map((workflow) => ({
@@ -182,7 +178,7 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
                     {canCreateWorkflowApp ? (
                       <TextLink
                         className="system-sm-medium"
-                        render={<Link href={createWorkflowAppHref} />}
+                        render={<Link to={createWorkflowAppHref} />}
                       >
                         {t(($) => $['metrics.custom.createWorkflow'])}
                       </TextLink>
@@ -228,4 +224,4 @@ const WorkflowSelector = ({ value, selectedWorkflowName, onSelect }: WorkflowSel
   )
 }
 
-export default memo(WorkflowSelector)
+export default WorkflowSelector

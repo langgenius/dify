@@ -309,3 +309,30 @@ class TriggerNodeLimitExceededError(BaseHTTPException):
         super().__init__()
         assert self.data is not None
         self.data["details"] = TriggerNodeLimitDetails(count=count, limit=limit).model_dump(mode="json")
+
+
+class AppInUseError(BaseHTTPException):
+    error_code = "app_in_use"
+    description = (
+        "The app is deployed, or being deployed, to one or more environments. "
+        "Undeploy it from every environment before deleting the app."
+    )
+    code = HTTPStatus.CONFLICT
+
+
+class AppDeployUnavailableError(BaseHTTPException):
+    error_code = "app_deploy_unavailable"
+    description = "Cannot verify the deployment status of this resource right now. Please try again later."
+    code = HTTPStatus.SERVICE_UNAVAILABLE
+
+
+class WebAppAccessUnavailableHTTPError(BaseHTTPException):
+    error_code = "webapp_access_unavailable"
+    description = "The app access service is unavailable. Please try again later."
+    code = HTTPStatus.SERVICE_UNAVAILABLE
+
+
+class WebAppPublicAccessDisabledHTTPError(BaseHTTPException):
+    error_code = "webapp_public_access_disabled"
+    description = "Public web app access is disabled on this server."
+    code = HTTPStatus.FORBIDDEN

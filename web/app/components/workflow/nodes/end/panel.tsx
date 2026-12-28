@@ -1,6 +1,5 @@
 import type { EndNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import VarList from '@/app/components/workflow/nodes/_base/components/variable/var-list'
@@ -40,4 +39,4 @@ const Panel = ({ id, data }: NodePanelProps<EndNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

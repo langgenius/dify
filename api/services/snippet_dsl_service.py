@@ -4,7 +4,6 @@ import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import cast
-from urllib.parse import urlparse
 
 import yaml
 from pydantic import BaseModel, Field
@@ -12,7 +11,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from constants.dsl_version import UNVERSIONED_DSL_VERSION
-from core.helper import ssrf_proxy
 from core.plugin.entities.plugin import PluginDependency
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
@@ -28,6 +26,7 @@ from services.agent.dependency_service import extract_package_dependencies
 from services.agent.dsl_entities import parse_agent_node_graph
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
+from services.dsl_source import YamlUrlFetchError, fetch_yaml_url
 from services.entities.dsl_entities import (
     CheckDependenciesResult,
     DslImportWarning,
@@ -109,35 +108,10 @@ class SnippetDslService:
                     error="yaml_url is required when import_mode is yaml-url",
                 )
             try:
-                parsed_url = urlparse(yaml_url)
-                if parsed_url.scheme not in ["http", "https"]:
-                    return SnippetImportInfo(
-                        id=import_id,
-                        status=ImportStatus.FAILED,
-                        error="Invalid URL scheme, only http and https are allowed",
-                    )
-                response = ssrf_proxy.get(yaml_url, timeout=(10, 30))
-                if response.status_code != 200:
-                    return SnippetImportInfo(
-                        id=import_id,
-                        status=ImportStatus.FAILED,
-                        error=f"Failed to fetch YAML from URL: {response.status_code}",
-                    )
-                raw_content = response.content
-                if dsl_content_size(raw_content) > DSL_MAX_SIZE:
-                    return SnippetImportInfo(
-                        id=import_id,
-                        status=ImportStatus.FAILED,
-                        error=f"YAML content size exceeds maximum limit of {DSL_MAX_SIZE} bytes",
-                    )
-                content = raw_content.decode("utf-8")
-            except Exception as e:
+                content = fetch_yaml_url(yaml_url)
+            except YamlUrlFetchError as e:
                 logger.exception("Failed to fetch YAML from URL")
-                return SnippetImportInfo(
-                    id=import_id,
-                    status=ImportStatus.FAILED,
-                    error=f"Failed to fetch YAML from URL: {str(e)}",
-                )
+                return SnippetImportInfo(id=import_id, status=ImportStatus.FAILED, error=str(e))
         elif mode == ImportMode.YAML_CONTENT:
             if not yaml_content:
                 return SnippetImportInfo(

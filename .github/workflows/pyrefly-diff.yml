@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: pyrefly-diff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   pyrefly-diff:
     runs-on: depot-ubuntu-24.04

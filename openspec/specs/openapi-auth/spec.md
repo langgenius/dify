@@ -90,11 +90,28 @@ A `dfoa_` credential issued by the device flow SHALL authenticate the Dify accou
 - **WHEN** an account bearer calls a run operation on it
 - **THEN** the response is 403 `service_api_disabled` and `hints` names the operation that turns the Service API on
 
-#### Scenario: Enterprise web-app access mode applies to accounts
+#### Scenario: Member runs an app they may test in the console
 
-- **GIVEN** an Enterprise deployment with web-app sign-in enabled
-- **WHEN** an account bearer calls an app-scoped operation
-- **THEN** the app's access mode SHALL be `PUBLIC`, `SSO_VERIFIED`, `PRIVATE_ALL` or `PRIVATE`, and `PRIVATE` SHALL additionally require the per-user grant
+- **GIVEN** an Enterprise deployment and an app whose web access does not name the account
+- **WHEN** the account may test that app in the console, as its maintainer, through its RBAC permission, or as an editor, admin or owner where RBAC is off
+- **THEN** a run operation on the published app starts, whatever the app's access mode
+
+#### Scenario: Member who may not test the app needs its web access
+
+- **GIVEN** an Enterprise deployment and an account that may not test the app in the console
+- **WHEN** it calls a run operation on that app
+- **THEN** the enterprise server's web access decision for that account and app decides, and a refusal is 403 `private_app_access_denied` with a hint naming the operations that change web access
+
+#### Scenario: Member describes an app
+
+- **WHEN** an account bearer calls `GET /openapi/v1/apps/{app_id}`
+- **THEN** it is served when the account may view the app in the console or may run it
+
+#### Scenario: Web access cannot be checked
+
+- **GIVEN** an Enterprise deployment whose enterprise server gives no usable web access answer
+- **WHEN** a login that needs that answer calls an app-scoped operation
+- **THEN** the response is 503, and the app is not run
 
 #### Scenario: Expired account bearer
 
@@ -269,7 +286,7 @@ An `sk-` credential SHALL authenticate a workspace-bound machine identity with s
 
 ### Requirement: Authenticate an external SSO bearer
 
-A `dfoe_` credential SHALL authenticate an external identity asserted by the deployment's SSO provider and SHALL carry the `apps:run` and `apps:read:permitted-external` scopes. It SHALL be accepted only on Enterprise deployments, for permitted-app discovery or on app-scoped operations that serve external identities. On those app-scoped operations the caller acts as an end user of the addressed app.
+A `dfoe_` credential SHALL authenticate an external identity asserted by the deployment's SSO provider and SHALL carry the `apps:run` and `apps:read` scopes. It SHALL be accepted only on Enterprise deployments, for app discovery or on app-scoped operations that serve external identities. It SHALL reach only apps whose access mode is `PUBLIC` or `SSO_VERIFIED`, in any workspace, and console permissions SHALL never apply to it. On those app-scoped operations the caller acts as an end user of the addressed app.
 
 #### Scenario: SSO branch of the device flow
 
@@ -285,7 +302,7 @@ A `dfoe_` credential SHALL authenticate an external identity asserted by the dep
 #### Scenario: External identity discovers permitted apps without an app id
 
 - **GIVEN** a licensed Enterprise deployment and a valid `dfoe_` bearer
-- **WHEN** the caller requests `GET /openapi/v1/permitted-external-apps` without an `app_id`
+- **WHEN** the caller requests `GET /openapi/v1/apps`
 - **THEN** the response is 200 with a paginated list of apps available to external identities, without resolving the caller as an end user of any app
 
 #### Scenario: External identity runs a signed-in app
@@ -308,8 +325,8 @@ A `dfoe_` credential SHALL authenticate an external identity asserted by the dep
 
 #### Scenario: App mode excludes external identities
 
-- **GIVEN** an app whose access mode is `PRIVATE_ALL` and web-app sign-in is enabled
-- **WHEN** a `dfoe_` bearer calls a run operation on it
+- **GIVEN** an app whose access mode is `PRIVATE_ALL` or `PRIVATE`
+- **WHEN** a `dfoe_` bearer calls a run operation on it or reads its detail
 - **THEN** the response is 403 `subject_not_allowed_for_access_mode`
 
 #### Scenario: Asserted email belongs to a Dify account

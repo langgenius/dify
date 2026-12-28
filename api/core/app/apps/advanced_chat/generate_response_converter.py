@@ -9,9 +9,6 @@ from core.app.entities.task_entities import (
     ChatbotAppStreamResponse,
     ErrorStreamResponse,
     MessageEndStreamResponse,
-    NodeFinishStreamResponse,
-    NodeRetryStreamResponse,
-    NodeStartStreamResponse,
     PingStreamResponse,
     StreamEvent,
 )
@@ -119,7 +116,7 @@ class AdvancedChatAppGenerateResponseConverter(
         Convert stream simple response.
 
         Preconditions: the caller selected the public response for this task stream.
-        Postconditions: node start, finish, and retry details are redacted without
+        Postconditions: step contents and token usage are left out without
         mutating their source events; event order and upstream errors are preserved.
 
         :param stream_response: stream response
@@ -149,9 +146,7 @@ class AdvancedChatAppGenerateResponseConverter(
                 case ErrorStreamResponse():
                     data = cls._error_to_stream_response(sub_stream_response.err)
                     response_chunk.update(data)
-                case NodeStartStreamResponse() | NodeFinishStreamResponse() | NodeRetryStreamResponse():
-                    response_chunk.update(sub_stream_response.to_ignore_detail_dict())
                 case _:
-                    response_chunk.update(sub_stream_response.model_dump(mode="json"))
+                    response_chunk.update(sub_stream_response.to_ignore_detail_dict())
 
             yield response_chunk

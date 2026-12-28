@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppSiteUpdatePayload } from '@dify/contracts/api/console/apps/types.gen'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'
@@ -22,15 +20,10 @@ export function useAccessPointActions(appId: string, canManageAccessPoint: boole
           body: params,
         }),
       )
-      toast(
-        t(($) => $[`actionMsg.${error ? 'modifiedUnsuccessfully' : 'modifiedSuccessfully'}`], {
-          ns: 'common',
-        }) as string,
-        {
-          type: error ? 'error' : 'success',
-        },
-      )
-      return !error
+      // The mutation cache reports the failure.
+      if (error) return false
+      toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+      return true
     },
     [appId, canManageAccessPoint, t, updateSiteConfig],
   )

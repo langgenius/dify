@@ -10,9 +10,9 @@ from __future__ import annotations
 import secrets
 import uuid
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Final, NoReturn, override
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import pytest
 from flask import Flask
@@ -28,6 +28,7 @@ from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
 from enums import DeploymentEdition
 from extensions.application_services.authorization_server import authorization_url_settings
+from extensions.ext_application_services import build_webapp_access
 from libs.datetime_utils import utc_now
 from libs.hashing import sha256_hex
 from models import Account, App, OAuthAccessToken, Tenant, TenantAccountJoin
@@ -35,6 +36,7 @@ from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
 from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
+from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.authorization_server.contracts import (
     AuthorizationUrlSettings,
     BearerVerifier,
@@ -51,6 +53,8 @@ from services.entities.feature_entities import (
     WebAppAuthModel,
 )
 from services.openapi_resource.profile import OPENAPI_RESOURCE
+from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
+from services.webapp_access_query_service import WebAppAccessQueryService
 from tests.helpers.unit.knowledge_agent import DeploymentSwitch, FakeRedis, openapi_server
 
 APP_ID = "00000000-0000-0000-0000-000000000001"
@@ -64,6 +68,8 @@ ACCOUNT_EMAIL = "account@example.com"
 SSO_EMAIL = "user@sso.com"
 SSO_ISSUER = "https://idp.example"
 GRANT_ID = "00000000-0000-0000-0000-000000000007"
+
+SIGNED_IN_AT: Final = datetime(2026, 1, 2, tzinfo=UTC)
 
 # Where openapi admission looks up the shared bearer check and the public URLs.
 GRANT_ACCESS_SERVICES: Final = "controllers.openapi.auth.grant_access.application_services"
@@ -81,6 +87,7 @@ def make_auth(token_type: TokenType, **overrides: object) -> AuthContext:
         "client_id": CLIENT_ID,
         "token_id": uuid.UUID(TOKEN_ID),
         "expires_at": None,
+        "signed_in_at": SIGNED_IN_AT,
     }
     fields.update(overrides)
     return AuthContext(**fields)  # type: ignore[arg-type]
@@ -255,6 +262,7 @@ class AdmittingVerifier(BearerVerifier):
             subject_email=auth.subject_email,
             subject_issuer=auth.subject_issuer,
             client_id=auth.client_id,
+            created_at=auth.signed_in_at or SIGNED_IN_AT,
             expires_at=auth.expires_at,
             grant=auth.grant,
         )
@@ -290,3 +298,24 @@ def call_route(app: Flask, *, auth: AuthContext, method: str, path: str) -> Test
         return app.test_client().open(
             path, method=method, headers={"Authorization": f"Bearer {auth.token_type.prefix}admitted"}
         )
+
+
+@dataclass(frozen=True)
+class _SignInServices:
+    webapp_access: WebAppAccessQueryService
+
+
+def outside_sso_last_changed(monkeypatch: pytest.MonkeyPatch, answer: datetime | Exception) -> None:
+    """Make the outside SSO settings' last change ``answer``, or fail to tell it."""
+    policy = create_autospec(EnterpriseWebAppAccessPolicyGateway, instance=True)
+    if isinstance(answer, Exception):
+        policy.sso_updated_at.side_effect = answer
+    else:
+        policy.sso_updated_at.return_value = answer
+    webapp_access = build_webapp_access(
+        webapp_access_repository=create_autospec(WebAppAccessQueryRepository, instance=True), webapp_auth_enabled=True
+    )
+    monkeypatch.setattr(webapp_access, "_policy", policy)
+    monkeypatch.setattr(
+        "controllers.openapi.auth.pipelines.application_services", lambda: _SignInServices(webapp_access)
+    )

@@ -62,6 +62,7 @@ from services.message_suggested_questions_service import (
     MessageSuggestedQuestions,
     MessageSuggestedQuestionsService,
 )
+from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.recommended_app_package_service import RecommendedAppPackageService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
@@ -205,6 +206,7 @@ def harness(
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
         agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
+        rbac_resources=rbac_domain.rbac.queries,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
             provider=deployment_provider_configs(RecordingEgress([], grpc_target=None)),
@@ -226,10 +228,11 @@ def harness(
         app_services,
         _Agents(
             AgentAppAccessService(
+                visibility=AgentListVisibilityGateway(members=rbac_domain.rbac.members),
                 store=AgentAppRepository(
                     session_factory=sqlite_session_factory,
                     stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
-                )
+                ),
             )
         ),
         MessageSuggestedQuestionsService(

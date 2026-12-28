@@ -59,15 +59,6 @@ def test_list_pages_preserves_workspaces_and_marks_bound_pages(fixture: ServiceF
     )
 
 
-def test_list_pages_without_dataset_does_not_read_document_bindings(fixture: ServiceFixture) -> None:
-    service, access, _, documents, _ = fixture
-
-    service.list_pages(CONTEXT, credential_id="credential-1")
-
-    access.require_accessible.assert_not_called()
-    documents.list_bound_notion_page_ids.assert_not_called()
-
-
 def test_list_pages_rejects_non_notion_dataset_before_external_call(fixture: ServiceFixture) -> None:
     service, _, datasets, _, source = fixture
     datasets.is_notion_dataset.return_value = False

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentConfigureRightPanelMode } from './state'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'

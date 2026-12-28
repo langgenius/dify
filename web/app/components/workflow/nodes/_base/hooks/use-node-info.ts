@@ -1,19 +1,14 @@
-import { useStoreApi } from 'reactflow'
+import type { Node } from 'reactflow'
+import { useWorkflowGraphSnapshot } from '../../../hooks/use-workflow'
 
 const useNodeInfo = (nodeId: string) => {
-  const store = useStoreApi()
-  const { getNodes } = store.getState()
-  const allNodes = getNodes()
-  const node = allNodes.find((n) => n.id === nodeId)
-  const isInIteration = !!node?.data.isInIteration
-  const isInLoop = !!node?.data.isInLoop
-  const parentNodeId = node?.parentId
-  const parentNode = allNodes.find((n) => n.id === parentNodeId)
+  const { nodes } = useWorkflowGraphSnapshot()
+  const node: Node | undefined = nodes.find(({ id }) => id === nodeId)
   return {
     node,
-    isInIteration,
-    isInLoop,
-    parentNode,
+    isInIteration: !!node?.data.isInIteration,
+    isInLoop: !!node?.data.isInLoop,
+    parentNode: nodes.find(({ id }) => id === node?.parentId),
   }
 }
 

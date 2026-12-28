@@ -1,19 +1,16 @@
-'use client'
-
 import type { DemoEndState } from '../end-state'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
 import {
   pricingQueryParamName,
   pricingQueryParser,
 } from '@/app/components/billing/pricing/query-params'
 import { trackCollabUpgradePrompt } from '@/app/components/workflow/collaboration/analytics'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
-import Link from '@/next/link'
-import { useRouter } from '@/next/navigation'
 
 type DemoEndPanelProps = {
   state: DemoEndState
@@ -23,7 +20,7 @@ type DemoEndPanelProps = {
 
 export function DemoEndPanel({ state, onReplay, onExit }: DemoEndPanelProps) {
   const { t } = useTranslation(['collaborationDemo'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const upgradeRef = useRef<HTMLButtonElement>(null)
   const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
@@ -101,7 +98,7 @@ export function DemoEndPanel({ state, onReplay, onExit }: DemoEndPanelProps) {
       </span>
       <div className="mt-5 flex flex-wrap items-center gap-2">
         {kind === 'enabled' && (
-          <Link href="/apps" className={primaryLink}>
+          <Link to="/apps" className={primaryLink}>
             {studioLabel}
           </Link>
         )}
@@ -123,7 +120,7 @@ export function DemoEndPanel({ state, onReplay, onExit }: DemoEndPanelProps) {
         )}
         <Button
           variant={unavailable ? 'primary' : undefined}
-          onClick={unavailable ? () => router.replace('/apps') : onExit}
+          onClick={unavailable ? () => void navigate('/apps', { replace: true }) : onExit}
         >
           {unavailable ? t(($) => $['end.backToWorkspace']) : t(($) => $['end.close'])}
         </Button>

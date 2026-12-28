@@ -1,5 +1,3 @@
-'use client'
-
 import type { GoldenQuestionDraft, GoldenQuestionEvidenceOption } from '../quality/types'
 import type { RetrievalEvidence } from './model'
 import type { BadCaseReason, QualityDecision } from './results'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'
 import type { DeploymentDialogRequest } from '../types'

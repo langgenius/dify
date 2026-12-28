@@ -7,7 +7,7 @@ import type {
 } from '@/app/components/workflow/types'
 import type { InputVar } from '@/models/pipeline'
 import type { SnippetCanvasData } from '@/models/snippet'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getNodesBounds } from 'reactflow'
 import { CreateSnippetDialog } from '@/app/components/snippets/create-snippet-dialog'
@@ -298,7 +298,7 @@ export const useCreateSnippetFromSelection = ({
     isCreatingSnippet,
   } = useCreateSnippet()
 
-  const handleOpenCreateSnippet = useCallback(() => {
+  const handleOpenCreateSnippet = () => {
     let graph: SnippetCanvasData
     let inputFields: InputVar[]
     try {
@@ -318,13 +318,13 @@ export const useCreateSnippetFromSelection = ({
     setSelectedSnippetInputFields(inputFields)
     handleOpenCreateSnippetDialog()
     onClose()
-  }, [edges, environmentVariables, handleOpenCreateSnippetDialog, onClose, selectedNodes, t])
+  }
 
-  const handleCloseCreateSnippet = useCallback(() => {
+  const handleCloseCreateSnippet = () => {
     setSelectedSnippetGraph(undefined)
     setSelectedSnippetInputFields([])
     handleCloseCreateSnippetDialog()
-  }, [handleCloseCreateSnippetDialog])
+  }
 
   const createSnippetDialog = (
     <CreateSnippetDialog
