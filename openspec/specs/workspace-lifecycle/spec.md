@@ -51,6 +51,12 @@ Outside initial setup, creating an owned workspace SHALL respect the deployment'
 - **WHEN** a workspace is created with an owner
 - **THEN** the owner is also bound to the workspace's built-in RBAC owner role
 
+#### Scenario: EE - Owned workspace creation uses the internal caller's assigned ID
+
+- **GIVEN** an internal enterprise caller starts an owned workspace creation with a fresh workspace UUID
+- **WHEN** the workspace and its owner membership commit
+- **THEN** both use that UUID, so the caller can confirm the specific result even if the creation response is lost
+
 ### Requirement: Activate a Cloud account's first workspace
 
 Cloud activation SHALL require a workspace name of 1 to 255 characters that is not blank after trimming. It SHALL create a workspace only if the account has no active workspace membership, activate an uninitialized account atomically, and treat retries as idempotent.
@@ -138,18 +144,11 @@ Switching workspaces SHALL require membership in an active target workspace, mar
 
 Workspace members SHALL be able to rename the active workspace. Custom branding updates and logo uploads SHALL require the workspace customization entitlement, preserve unspecified settings on partial updates, verify workspace ownership of referenced logo files, and accept only a single in-size `.svg` or `.png` file (case-insensitive).
 
-#### Executable Scenario
+#### Scenario: Renaming the active workspace persists the updated name
 
-```gherkin
-@workspace @authenticated @core
-Feature: Rename active workspace
-
-  Scenario: Rename the active workspace and verify persistence
-    Given I am signed in as the default E2E admin
-    When I open workspace members settings
-    And I rename the active workspace to a new disposable E2E name
-    Then the active workspace name should persist after reopening workspace members settings
-```
+- **GIVEN** an authenticated member in an active workspace
+- **WHEN** the member renames the active workspace
+- **THEN** the updated workspace name is persisted and shown when workspace settings are reopened
 
 #### Scenario: Partial branding update preserves existing settings and checks logo ownership
 

@@ -3,9 +3,7 @@ import type {
   ExternalAgentVerificationResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
-import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { DialogBody, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
@@ -14,8 +12,8 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
 import { asRecord, stringValue } from '@/features/agent-v2/external-agent/model'
+import { ExternalAgentVerifiedCard } from './external-agent-verified-card'
 import { ExternalConnectionSteps } from './external-connection-steps'
 
 export type ExternalAgentConnectionDetails = Pick<
@@ -80,59 +78,16 @@ export function ExternalAgentDetailsForm({
     >
       <DialogBody className="space-y-4">
         <ExternalConnectionSteps step="details" />
-        <section
-          className="space-y-3 rounded-[10px] bg-background-section px-4 py-3.5"
-          aria-label={cardName}
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            <AppIcon
-              icon={iconUrl ? { icon_type: 'link', icon: iconUrl } : undefined}
-              size="medium"
-              shape="circle"
-              fallback={{
-                content: '🔗',
-                background: 'var(--color-components-icon-bg-midnight-soft)',
-              }}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="system-sm-semibold wrap-break-word text-text-primary">{cardName}</p>
-              {protocol && <p className="system-xs-regular text-text-tertiary">A2A {protocol}</p>}
-            </div>
-            <Badge tone="success" size="md">
-              {t(($) => $['external.connection.verified'])}
-            </Badge>
-          </div>
-          <p className="system-xs-regular text-text-secondary">
-            {verification.auth_check === 'passed_for_read_endpoint'
-              ? t(($) => $['external.connection.authReadPassed'])
-              : t(($) => $['external.connection.authNotExercised'])}
-          </p>
-          <div className="h-px bg-divider-subtle" />
-          <div className="space-y-1.5">
-            <p className="system-xs-regular text-text-tertiary">
-              {t(($) => $['external.connection.skills'])}
-            </p>
-            {skills.length ? (
-              <ul className="flex flex-wrap gap-1">
-                {skills.map((value, index) => {
-                  const skill = asRecord(value)
-                  return (
-                    <li key={stringValue(skill.id) || index}>
-                      <Badge size="md">
-                        <span aria-hidden className="i-ri-box-3-line size-3 shrink-0" />
-                        <span className="wrap-break-word">{stringValue(skill.name)}</span>
-                      </Badge>
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : (
-              <p className="system-xs-regular text-text-tertiary">
-                {t(($) => $['external.overview.emptySkills'])}
-              </p>
-            )}
-          </div>
-        </section>
+        <ExternalAgentVerifiedCard
+          name={cardName}
+          protocol={protocol}
+          iconUrl={iconUrl}
+          authCheck={verification.auth_check}
+          skills={skills.map((value) => {
+            const skill = asRecord(value)
+            return { id: stringValue(skill.id), name: stringValue(skill.name) }
+          })}
+        />
         <Field
           name="name"
           disabled={locked}
@@ -191,7 +146,7 @@ export function ExternalAgentDetailsForm({
                 <Button
                   type="button"
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   disabled={pending}
                   onClick={onDiscard}
                 >
@@ -225,12 +180,7 @@ export function ExternalAgentDetailsForm({
           variant="primary"
           loading={pending}
           disabled={!canSave}
-          className={cn(
-            'min-w-18',
-            // Loading and unavailability share data-disabled; only an active save keeps primary colors.
-            pending &&
-              'data-disabled:bg-components-button-primary-bg data-disabled:text-components-button-primary-text data-disabled:inset-ring-components-button-primary-border',
-          )}
+          className="min-w-18"
         >
           {locked && !pending
             ? t(($) => $['external.api.retrySave'])

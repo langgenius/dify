@@ -1,12 +1,7 @@
-'use client'
-
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
-import type { EditorState } from 'lexical'
+import type { EditorState, LexicalEditor } from 'lexical'
 import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
-import type {
-  ShortcutPopupDisplayMode,
-  ShortcutPopupInsertHandler,
-} from './plugins/shortcuts-popup-plugin'
+import type { ShortcutPopupInsertHandler } from './plugins/shortcuts-popup-plugin'
 import type {
   AgentOutputBlockType,
   ContextBlockType,
@@ -23,11 +18,12 @@ import type {
   WorkflowVariableBlockType,
 } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { CodeNode } from '@lexical/code-core'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer'
 import { $getRoot, defineExtension, TextNode } from 'lexical'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_DATASETS_EVENT_EMITTER, UPDATE_HISTORY_EVENT_EMITTER } from './constants'
 import { AgentOutputBlockNode } from './plugins/agent-output-block/node'
@@ -51,7 +47,7 @@ import { textToEditorState } from './utils'
 const ValueSyncPlugin = ({ value }: { value?: string }) => {
   const [editor] = useLexicalComposerContext()
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (value === undefined) return
 
     const incomingValue = value ?? ''
@@ -113,6 +109,8 @@ type PromptEditorProps = PromptEditorAriaProps & {
   style?: CSSProperties
   value?: string
   editable?: boolean
+  batchChanges?: boolean
+  registerPromptFlush?: (flush: () => void) => () => void
   onChange?: (text: string) => void
   onBlur?: () => void
   onFocus?: () => void
@@ -134,7 +132,6 @@ type PromptEditorProps = PromptEditorAriaProps & {
   disableBracePicker?: boolean
   shortcutPopups?: Array<{
     hotkey: HotkeyChord
-    displayMode?: ShortcutPopupDisplayMode
     Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
   }>
 }
@@ -159,6 +156,8 @@ const PromptEditor = ({
   style,
   value,
   editable = true,
+  batchChanges = false,
+  registerPromptFlush,
   onChange,
   onBlur,
   onFocus,
@@ -217,14 +216,60 @@ const PromptEditor = ({
     }),
   )
 
-  const handleEditorChange = (editorState: EditorState) => {
+  const changeTimeout = useTimeout()
+  const pendingRef = useRef<{ text: string; value?: string } | undefined>(undefined)
+  const onChangeRef = useRef(onChange)
+  useLayoutEffect(() => {
+    onChangeRef.current = onChange
+    if (!editable || pendingRef.current?.value !== value) {
+      changeTimeout.clear()
+      pendingRef.current = undefined
+    }
+  }, [changeTimeout, editable, onChange, value])
+
+  const flushChange = useCallback(() => {
+    changeTimeout.clear()
+    const pending = pendingRef.current
+    pendingRef.current = undefined
+    if (pending) onChangeRef.current?.(pending.text)
+  }, [changeTimeout])
+
+  useEffect(() => {
+    if (!batchChanges) return
+    const unregister = registerPromptFlush?.(flushChange)
+    return () => {
+      unregister?.()
+      flushChange()
+    }
+  }, [batchChanges, flushChange, registerPromptFlush])
+
+  const handleBlur = () => {
+    if (batchChanges) queueMicrotask(flushChange)
+    onBlur?.()
+  }
+
+  const handleEditorChange = (editorState: EditorState, editor: LexicalEditor) => {
+    if (editor.isComposing()) return
+
     const text = editorState.read(() => {
       return $getRoot()
         .getChildren()
         .map((p) => p.getTextContent())
         .join('\n')
     })
-    if (onChange) onChange(text)
+    if (!batchChanges) {
+      onChange?.(text)
+      return
+    }
+
+    const overdue = pendingRef.current && !changeTimeout.isStarted()
+    pendingRef.current = text === value ? undefined : { text, value }
+    if (!pendingRef.current || changeTimeout.isStarted()) return
+    if (overdue) flushChange()
+    else
+      changeTimeout.start(250, () => {
+        if (!editor.isComposing()) flushChange()
+      })
   }
 
   useEffect(() => {
@@ -242,13 +287,13 @@ const PromptEditor = ({
 
   const [floatingAnchorElem, setFloatingAnchorElem] = useState<HTMLDivElement | null>(null)
 
-  const onRef = useCallback((nextFloatingAnchorElem: HTMLDivElement | null) => {
+  const onRef = (nextFloatingAnchorElem: HTMLDivElement | null) => {
     setFloatingAnchorElem((currentFloatingAnchorElem) => {
       if (currentFloatingAnchorElem === nextFloatingAnchorElem) return currentFloatingAnchorElem
 
       return nextFloatingAnchorElem
     })
-  }, [])
+  }
 
   return (
     <RosterReferenceBlockContext value={rosterReferenceBlock}>
@@ -287,7 +332,7 @@ const PromptEditor = ({
               isSupportFileVar={isSupportFileVar}
               disableSlashPicker={disableSlashPicker}
               disableBracePicker={disableBracePicker}
-              onBlur={onBlur}
+              onBlur={handleBlur}
               onFocus={onFocus}
               instanceId={instanceId}
               floatingAnchorElem={floatingAnchorElem}

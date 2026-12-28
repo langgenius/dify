@@ -10,7 +10,6 @@ from datetime import datetime
 from functools import partial
 from http import HTTPStatus
 from pathlib import Path
-from types import SimpleNamespace
 from typing import override
 from unittest.mock import patch
 
@@ -24,6 +23,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from typing_extensions import TypedDict
 
 from clients.agent_backend import AgentBackendAgentAppRunInput, AgentBackendModelConfig, AgentBackendRunRequestBuilder
+from extensions.application_services.agent import build_workspace_skill_reader
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
@@ -41,6 +41,10 @@ from models.agent_config_entities import (
     AgentEnvVariableConfig,
     AgentFileRefConfig,
     AgentSoulConfig,
+    AgentSoulEnvConfig,
+    AgentSoulModelConfig,
+    AgentSoulModelSettings,
+    AgentSoulPromptConfig,
 )
 from models.enums import CreatorUserRole
 from models.model import UploadFile
@@ -57,6 +61,7 @@ from services.agent.config_service import (
     ConfigPushSkillItem,
 )
 from services.agent.skill_package_service import SkillPackageError
+from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill, make_test_agent_snapshot
 from tests.helpers.unit.model_factories import make_upload_file
 
 MODULE = "services.agent.config_service"
@@ -84,9 +89,28 @@ class _PromptTarget(TypedDict, closed=True):
     config_version_kind: AgentConfigVersionKind
 
 
-def _soul(**updates) -> AgentSoulConfig:
+def _soul(
+    *,
+    prompt: AgentSoulPromptConfig | None = None,
+    config_note: str | None = None,
+    config_files: list[AgentConfigFileRefConfig] | None = None,
+    config_skills: list[AgentConfigSkillRefConfig] | None = None,
+    env: AgentSoulEnvConfig | None = None,
+    model: AgentSoulModelConfig | None = None,
+) -> AgentSoulConfig:
     payload = AgentSoulConfig().model_dump(mode="json")
-    payload.update(updates)
+    if prompt is not None:
+        payload["prompt"] = prompt
+    if config_note is not None:
+        payload["config_note"] = config_note
+    if config_files is not None:
+        payload["config_files"] = config_files
+    if config_skills is not None:
+        payload["config_skills"] = config_skills
+    if env is not None:
+        payload["env"] = env
+    if model is not None:
+        payload["model"] = model
     return AgentSoulConfig.model_validate(payload)
 
 
@@ -139,6 +163,7 @@ def _service_for_sessions(
 ) -> AgentConfigService:
     """Use a preloaded writer session to test locks, or open fresh SQLite sessions by default."""
     return AgentConfigService(
+        workspace_skills=build_workspace_skill_reader(database_client=sessions),
         configs=AgentConfigRepository(
             session_factory=(lambda: write_session) if write_session is not None else sessions
         ),
@@ -215,7 +240,7 @@ def test_get_prompt_returns_raw_text_for_each_visible_version(
     kind: AgentConfigVersionKind, sqlite_session: Session
 ) -> None:
     prompt = "  请参考 [§skill:research:Research§] 和 [§file:guide.md:Guide§]。\r\n\n"
-    soul = _soul(prompt={"system_prompt": prompt})
+    soul = _soul(prompt=AgentSoulPromptConfig(system_prompt=prompt))
     version = (
         _snapshot(soul=soul)
         if kind == AgentConfigVersionKind.SNAPSHOT
@@ -238,6 +263,10 @@ def test_get_prompt_returns_raw_text_for_each_visible_version(
 
     service = _service(sqlite_session)
     assert service.get_prompt(**target) == {"prompt": prompt}
+    if kind == AgentConfigVersionKind.SNAPSHOT:
+        assert service.get_prompt(
+            tenant_id=TENANT, agent_id=AGENT, config_version_id=version.id, config_version_kind=kind
+        ) == {"prompt": prompt}
     assert "prompt" not in service.manifest(**target)
 
 
@@ -247,17 +276,17 @@ def test_update_prompt_persists_only_system_prompt_and_keeps_built_requests(
     prompt: str, sqlite_session: Session
 ) -> None:
     original = _soul(
-        prompt={"system_prompt": "Original instructions"},
+        prompt=AgentSoulPromptConfig(system_prompt="Original instructions"),
         config_note="Keep this note",
         config_files=[AgentConfigFileRefConfig(name="guide.md", file_kind="upload_file", file_id=UPLOAD_FILE)],
         config_skills=[AgentConfigSkillRefConfig(name="research", file_id=SKILL_FILE, description="Research")],
-        env={"variables": [{"name": "API_KEY", "value": "configured"}]},
-        model={
-            "plugin_id": "langgenius/openai",
-            "model_provider": "openai",
-            "model": "gpt-test",
-            "model_settings": {"temperature": 0.2},
-        },
+        env=AgentSoulEnvConfig(variables=[AgentEnvVariableConfig(name="API_KEY", value="configured")]),
+        model=AgentSoulModelConfig(
+            plugin_id="langgenius/openai",
+            model_provider="openai",
+            model="gpt-test",
+            model_settings=AgentSoulModelSettings(temperature=0.2),
+        ),
     )
     _persist_target(
         sqlite_session,
@@ -310,10 +339,53 @@ def test_update_prompt_persists_only_system_prompt_and_keeps_built_requests(
     assert (prompt.strip() if prompt else "No task prompt was provided.") in next_prompt
 
 
+@pytest.mark.parametrize("mutation", ["prose", "add", "remove", "relabel", "reorder", "malformed"])
+@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
+def test_builder_raw_prompt_push_preserves_exact_agent_tokens(mutation: str, sqlite_session: Session) -> None:
+    first, second = f"[§agent:{END_USER}:First§]", f"[§agent:{TOOL_FILE}:Second§]"
+    prompt = f"Before {first} then {second} and {first}, [§agent:§]."
+    original = AgentSoulConfig.model_validate(
+        {
+            "prompt": {"system_prompt": prompt},
+            "call_agents": [{"agent_id": END_USER, "kind": "dify"}, {"agent_id": TOOL_FILE, "kind": "external"}],
+            "allow_temporary_agents": True,
+        }
+    )
+    _persist_target(
+        sqlite_session,
+        _draft(version_id=BUILD_DRAFT, draft_type=AgentConfigDraftType.DEBUG_BUILD, account_id=USER, soul=original),
+    )
+    service = _service(sqlite_session)
+    target: _PromptTarget = {
+        "tenant_id": TENANT,
+        "agent_id": AGENT,
+        "user_id": USER,
+        "config_version_id": BUILD_DRAFT,
+        "config_version_kind": AgentConfigVersionKind.BUILD_DRAFT,
+    }
+    updates = {
+        "prose": f"New introduction {prompt} [§skill:research:Research§]",
+        "add": prompt + second,
+        "remove": prompt.replace(first, "", 1),
+        "relabel": prompt.replace(":First§]", ":Edited§]"),
+        "reorder": f"{second} {first} {first} [§agent:§]",
+        "malformed": prompt.replace("[§agent:§]", ""),
+    }
+    if mutation == "prose":
+        assert service.update_prompt(**target, prompt=updates[mutation]) == {"prompt": updates[mutation]}
+        assert service.resolve_target(**target).agent_soul.call_agents == original.call_agents
+        assert service.resolve_target(**target).agent_soul.allow_temporary_agents is True
+    else:
+        with pytest.raises(AgentConfigServiceError) as rejected:
+            service.update_prompt(**target, prompt=updates[mutation])
+        assert rejected.value.code == "builder_delegation_read_only"
+        assert service.resolve_target(**target).agent_soul == original
+
+
 @pytest.mark.parametrize("kind", [AgentConfigVersionKind.SNAPSHOT, AgentConfigVersionKind.DRAFT])
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
 def test_update_prompt_rejects_read_only_versions(kind: AgentConfigVersionKind, sqlite_session: Session) -> None:
-    soul = _soul(prompt={"system_prompt": "unchanged"})
+    soul = _soul(prompt=AgentSoulPromptConfig(system_prompt="unchanged"))
     version = _snapshot(soul=soul) if kind == AgentConfigVersionKind.SNAPSHOT else _draft(soul=soul)
     _persist_target(sqlite_session, version)
 
@@ -332,17 +404,16 @@ def test_update_prompt_rejects_read_only_versions(kind: AgentConfigVersionKind, 
     assert version.config_snapshot_dict == soul.model_dump(mode="json")
 
 
-@pytest.mark.parametrize("operation", ["get_prompt", "update_prompt"])
 @pytest.mark.parametrize(
     "mismatch", ["tenant", "agent", "version_tenant", "version_agent", "account", "missing_account", "version", "kind"]
 )
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_prompt_access_requires_complete_owner_chain(operation: str, mismatch: str, sqlite_session: Session) -> None:
+def test_prompt_access_requires_complete_owner_chain(mismatch: str, sqlite_session: Session) -> None:
     version = _draft(
         version_id=BUILD_DRAFT,
         draft_type=AgentConfigDraftType.DEBUG_BUILD,
         account_id=USER,
-        soul=_soul(prompt={"system_prompt": "private"}),
+        soul=_soul(prompt=AgentSoulPromptConfig(system_prompt="private")),
     )
     if mismatch == "version_tenant":
         version.tenant_id = OTHER_TENANT
@@ -360,17 +431,18 @@ def test_prompt_access_requires_complete_owner_chain(operation: str, mismatch: s
     }
     service = _service(sqlite_session)
 
-    def call() -> dict[str, str]:
+    def call(operation: str) -> dict[str, str]:
         if operation == "get_prompt":
             return service.get_prompt(**target)
         return service.update_prompt(**target, prompt="replacement")
 
-    with pytest.raises(AgentConfigServiceError) as exc_info:
-        call()
+    for operation in ("get_prompt", "update_prompt"):
+        with pytest.raises(AgentConfigServiceError) as exc_info:
+            call(operation)
 
-    assert exc_info.value.status_code == (400 if mismatch == "missing_account" else 404)
-    sqlite_session.refresh(version)
-    assert version.config_snapshot.prompt.system_prompt == "private"
+        assert exc_info.value.status_code == (400 if mismatch == "missing_account" else 404)
+        sqlite_session.refresh(version)
+        assert version.config_snapshot.prompt.system_prompt == "private"
 
 
 def _zip_bytes(members: dict[str, bytes]) -> bytes:
@@ -381,51 +453,6 @@ def _zip_bytes(members: dict[str, bytes]) -> bytes:
             zip_info.date_time = (1980, 1, 1, 0, 0, 0)
             archive.writestr(zip_info, payload)
     return buffer.getvalue()
-
-
-@pytest.mark.parametrize(
-    ("kind", "user_id", "version_id", "expected_writable"),
-    [
-        (AgentConfigVersionKind.SNAPSHOT, None, SNAPSHOT, False),
-        (AgentConfigVersionKind.DRAFT, USER, DRAFT, False),
-        (AgentConfigVersionKind.BUILD_DRAFT, USER, BUILD_DRAFT, True),
-    ],
-)
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_resolve_target_supports_snapshot_draft_and_build_draft(
-    kind: AgentConfigVersionKind,
-    user_id: str | None,
-    version_id: str,
-    expected_writable: bool,
-    sqlite_session: Session,
-) -> None:
-    if kind == AgentConfigVersionKind.SNAPSHOT:
-        version = _snapshot()
-    else:
-        version = _draft(
-            version_id=version_id,
-            draft_type=(
-                AgentConfigDraftType.DEBUG_BUILD
-                if kind == AgentConfigVersionKind.BUILD_DRAFT
-                else AgentConfigDraftType.DRAFT
-            ),
-            account_id=USER if kind == AgentConfigVersionKind.BUILD_DRAFT else None,
-        )
-    _persist_target(sqlite_session, version)
-
-    target = _service(sqlite_session).resolve_target(
-        tenant_id=TENANT,
-        agent_id=AGENT,
-        config_version_id=version_id,
-        config_version_kind=kind,
-        user_id=user_id,
-    )
-
-    assert target.agent_id == AGENT
-    assert target.version_id == version_id
-    assert target.kind == kind
-    assert target.writable is expected_writable
-    assert target.agent_soul == _soul()
 
 
 @pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
@@ -448,29 +475,6 @@ def test_resolve_target_requires_user_for_build_draft(sqlite_session: Session) -
         )
 
     assert exc_info.value.code == "missing_user_id"
-
-
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_resolve_target_hides_build_draft_from_another_user(sqlite_session: Session) -> None:
-    _persist_target(
-        sqlite_session,
-        _draft(
-            version_id=BUILD_DRAFT,
-            draft_type=AgentConfigDraftType.DEBUG_BUILD,
-            account_id=USER,
-        ),
-    )
-
-    with pytest.raises(AgentConfigServiceError) as exc_info:
-        _service(sqlite_session).resolve_target(
-            tenant_id=TENANT,
-            agent_id=AGENT,
-            config_version_id=BUILD_DRAFT,
-            config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
-            user_id=END_USER,
-        )
-
-    assert (exc_info.value.code, exc_info.value.status_code) == ("config_version_not_found", 404)
 
 
 @pytest.mark.parametrize(
@@ -1024,90 +1028,85 @@ def test_inspect_skill_maps_invalid_archives_to_service_errors(sqlite_session: S
     assert exc_info.value.status_code == 500
 
 
-def test_request_download_falls_back_to_workspace_runtime_skill(sqlite_session: Session) -> None:
-    service = _service(sqlite_session)
-    target = _target(kind=AgentConfigVersionKind.DRAFT, writable=False, soul=_soul(config_skills=[]))
-    expected = SimpleNamespace(
-        filename="workspace-skill.zip",
-        mime_type="application/zip",
-        size=123,
-        download_uri="/files/tools/workspace.zip?signature=1",
-    )
-
-    with (
-        patch.object(service, "resolve_target", return_value=target),
-        patch(f"{MODULE}.SkillManagementService") as skill_management_service,
-        patch.object(service, "_resolve_download_request", return_value=expected) as resolve_download_request,
-    ):
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = [
-            {
-                "name": "workspace-skill",
-                "file_id": "workspace-archive-id",
-            }
-        ]
-        download = service.request_download(
-            tenant_id=TENANT,
-            agent_id=AGENT,
-            config_version_id="draft-1",
-            config_version_kind=AgentConfigVersionKind.DRAFT,
-            kind="skill",
+# spec: agent-v2-skills/use-an-earlier-snapshot-after-publishing-different-bindings
+# spec: agent-v2-skills/use-draft-bindings-before-publishing
+@pytest.mark.parametrize("kind", list(AgentConfigVersionKind))
+def test_workspace_skill_assets_use_the_selected_bindings(
+    sqlite_session_factory: sessionmaker[Session], tmp_path: Path, kind: AgentConfigVersionKind
+) -> None:
+    """Offer, sign and inspect only the selected version's workspace Skill, including its published metadata."""
+    agent = _agent()
+    active = make_test_agent_snapshot(tenant_id=TENANT, agent_id=AGENT, snapshot_id="active", version=2)
+    agent.active_config_snapshot_id = active.id
+    if kind == AgentConfigVersionKind.SNAPSHOT:
+        version = _snapshot()
+    elif kind == AgentConfigVersionKind.BUILD_DRAFT:
+        version = _draft(version_id=BUILD_DRAFT, draft_type=AgentConfigDraftType.DEBUG_BUILD, account_id=USER)
+    else:
+        version = _draft()
+    skill_md = "---\nname: workspace-skill\ndescription: Published description\n---\n# Workspace"
+    archive = _zip_bytes({"SKILL.md": skill_md.encode(), "references/policy.md": b"Policy"})
+    with sqlite_session_factory() as session:
+        session.add_all([agent, active, version])
+        add_bound_workspace_skill(session, agent=agent, snapshot_id=active.id, name="active-only")
+        file = add_bound_workspace_skill(
+            session,
+            agent=agent,
+            snapshot_id=version.id if kind == AgentConfigVersionKind.SNAPSHOT else None,
             name="workspace-skill",
-            user_id=USER,
+            size=len(archive),
         )
+        session.commit()
 
-    assert download is expected
-    resolve_download_request.assert_called_once_with(
-        tenant_id=TENANT,
-        file_kind="tool_file",
-        file_id="workspace-archive-id",
-        filename="workspace-skill.zip",
-        default_mime_type="application/zip",
-        missing_code="config_skill_not_found",
-        missing_message="config skill payload is missing",
-    )
+    service = _service_for_sessions(sqlite_session_factory)
+    target: _PromptTarget = {
+        "tenant_id": TENANT,
+        "agent_id": AGENT,
+        "config_version_id": version.id,
+        "config_version_kind": kind,
+        "user_id": USER,
+    }
+    skills = service.manifest(**target)["skills"]
+    assert isinstance(skills, dict)
+    (item,) = skills["items"]
+    assert (item["name"], item["file_id"]) == ("workspace-skill", file.id)
+    tool_file_reads = 0
 
+    def count_tool_file_reads(state: ORMExecuteState) -> None:
+        nonlocal tool_file_reads
+        if isinstance(state.statement, Select) and state.statement.is_derived_from(ToolFile.__table__):
+            tool_file_reads += 1
 
-def test_inspect_skill_falls_back_to_workspace_runtime_skill(sqlite_session: Session) -> None:
-    service = _service(sqlite_session)
-    target = _target(kind=AgentConfigVersionKind.DRAFT, writable=False, soul=_soul(config_skills=[]))
-    archive = _zip_bytes(
-        {
-            "SKILL.md": b"---\nname: workspace-skill\ndescription: Workspace skill.\n---\n# Workspace",
-            "references/policy.md": b"Policy",
-        }
-    )
+    event.listen(sqlite_session_factory, "do_orm_execute", count_tool_file_reads)
+    try:
+        assert service.list_skills(**target)["items"] == []
+        assert tool_file_reads == 0
+        download = service.request_download(**target, kind="skill", name="workspace-skill")
+    finally:
+        event.remove(sqlite_session_factory, "do_orm_execute", count_tool_file_reads)
+    assert tool_file_reads == 1
+    assert (download.size, download.mime_type) == (len(archive), "application/zip")
+    assert download.download_uri.startswith(f"/files/tools/{file.id}.zip?")
+    assert download.filename == "workspace-skill.zip"
 
-    with (
-        patch.object(service, "resolve_target", return_value=target),
-        patch(f"{MODULE}.SkillManagementService") as skill_management_service,
-    ):
-        skill_management_service.return_value.pull_runtime_agent_skill.return_value = SimpleNamespace(payload=archive)
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = [
-            {
-                "id": "skill-1",
-                "name": "workspace-skill",
-                "description": "Workspace skill.",
-                "size": len(archive),
-                "hash": "hash",
-                "mime_type": "application/zip",
-            }
-        ]
-        result = service.inspect_skill(
-            tenant_id=TENANT,
-            agent_id=AGENT,
-            config_version_id="draft-1",
-            config_version_kind=AgentConfigVersionKind.DRAFT,
-            name="workspace-skill",
-            user_id=USER,
-        )
-
-    assert result["id"] == "skill-1"
+    with _observe_config_storage_reads(tmp_path, sqlite_session_factory) as (local_storage, read_transactions):
+        local_storage.save(file.file_key, archive)
+        result = service.inspect_skill(**target, name="workspace-skill")
+    assert read_transactions == [False]
+    assert {key: result[key] for key in item} == item
     assert result["source"] == "config_skill_zip"
-    assert result["skill_md"]["text"] == "---\nname: workspace-skill\ndescription: Workspace skill.\n---\n# Workspace"
-    assert [item["path"] for item in result["files"]] == ["SKILL.md", "references", "references/policy.md"]
+    assert isinstance(result["skill_md"], dict)
+    assert result["skill_md"]["text"] == skill_md
+    assert isinstance(result["files"], list)
+    assert [entry["path"] for entry in result["files"]] == ["SKILL.md", "references", "references/policy.md"]
+
+    with pytest.raises(AgentConfigServiceError, match="config skill not found"):
+        service.request_download(**target, kind="skill", name="active-only")
+    with pytest.raises(AgentConfigServiceError, match="config skill not found"):
+        service.inspect_skill(**target, name="active-only")
 
 
-def test_manifest_uses_items_shape_without_download_urls() -> None:
+def test_manifest_uses_items_shape_without_download_urls(sqlite_session: Session) -> None:
     target = _target(
         kind=AgentConfigVersionKind.DRAFT,
         writable=False,
@@ -1118,9 +1117,7 @@ def test_manifest_uses_items_shape_without_download_urls() -> None:
         ),
     )
 
-    with patch(f"{MODULE}.SkillManagementService") as skill_management_service:
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = []
-        manifest = AgentConfigService._manifest_for_target(target)
+    manifest = _service(sqlite_session)._manifest_for_target(target)
 
     assert manifest == {
         "agent_id": AGENT,
@@ -1161,11 +1158,10 @@ def test_manifest_uses_items_shape_without_download_urls() -> None:
     }
 
 
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
 def test_manifest_preserves_missing_config_assets_and_download_rejects_them(sqlite_session: Session) -> None:
     soul = _soul(
-        config_skills=[{"name": "alpha", "file_id": "", "is_missing": True}],
-        config_files=[{"name": "guide.txt", "file_kind": "upload_file", "file_id": "", "is_missing": True}],
+        config_skills=[AgentConfigSkillRefConfig(name="alpha", file_id="", is_missing=True)],
+        config_files=[AgentConfigFileRefConfig(name="guide.txt", file_kind="upload_file", file_id="", is_missing=True)],
     )
     _persist_target(sqlite_session, _draft(soul=soul))
     service = _service(sqlite_session)
@@ -1177,9 +1173,7 @@ def test_manifest_preserves_missing_config_assets_and_download_rejects_them(sqli
         user_id=USER,
     )
 
-    with patch(f"{MODULE}.SkillManagementService") as skill_management_service:
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = []
-        manifest = service._manifest_for_target(target)
+    manifest = service._manifest_for_target(target)
 
     assert manifest["skills"]["items"][0]["is_missing"] is True  # type: ignore[index]
     assert manifest["files"]["items"][0]["is_missing"] is True  # type: ignore[index]
@@ -1229,77 +1223,36 @@ def test_config_asset_refs_require_file_id_unless_marked_missing() -> None:
         )
 
 
-def test_manifest_appends_published_workspace_skills() -> None:
-    target = _target(
-        kind=AgentConfigVersionKind.DRAFT,
-        writable=False,
-        soul=_soul(
-            config_skills=[AgentConfigSkillRefConfig(name="alpha", description="Alpha skill", file_id="tool-file-1")]
-        ),
+# spec: agent-v2-skills/a-workspace-skill-collides-with-an-attached-skill
+def test_manifest_prefers_attached_skills_and_editor_lists_only_attachments(sqlite_session: Session) -> None:
+    """Resolve collisions from real draft bindings without adding workspace Skills to the editable list."""
+    agent = _agent()
+    soul = _soul(
+        config_skills=[AgentConfigSkillRefConfig(name="alpha", description="Alpha skill", file_id="tool-file-1")]
     )
-
-    with patch(f"{MODULE}.SkillManagementService") as skill_management_service:
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = [
-            {
-                "id": "workspace-skill-id",
-                "name": "beta",
-                "file_id": "tool-file-2",
-                "description": "Beta workspace skill",
-                "size": 123,
-                "hash": "sha256:beta",
-                "mime_type": "application/zip",
-            },
-            {
-                "id": "duplicate",
-                "name": "alpha",
-                "file_id": "tool-file-ignored",
-                "description": "Duplicate workspace skill",
-                "size": 456,
-                "hash": "sha256:ignored",
-                "mime_type": "application/zip",
-            },
-        ]
-        manifest = AgentConfigService._manifest_for_target(target)
-
-    assert [item["name"] for item in manifest["skills"]["items"]] == ["alpha", "beta"]
-    assert manifest["skills"]["items"][1]["file_id"] == "tool-file-2"
-
-
-def test_list_skills_excludes_workspace_skill_bindings(sqlite_session: Session) -> None:
-    target = _target(
-        kind=AgentConfigVersionKind.DRAFT,
-        writable=False,
-        soul=_soul(
-            config_skills=[AgentConfigSkillRefConfig(name="alpha", description="Alpha skill", file_id="tool-file-1")]
-        ),
-    )
-
+    sqlite_session.add_all([agent, _draft(soul=soul)])
+    add_bound_workspace_skill(sqlite_session, agent=agent, snapshot_id=None, name="alpha")
+    beta = add_bound_workspace_skill(sqlite_session, agent=agent, snapshot_id=None, name="beta", priority=1)
+    sqlite_session.commit()
     service = _service(sqlite_session)
-    with (
-        patch.object(service, "resolve_target", return_value=target),
-        patch(f"{MODULE}.SkillManagementService") as skill_management_service,
-    ):
-        skill_management_service.return_value.list_runtime_agent_skills.return_value = [
-            {
-                "id": "workspace-skill-id",
-                "name": "beta",
-                "file_id": "tool-file-2",
-                "description": "Beta workspace skill",
-                "size": 123,
-                "hash": "sha256:beta",
-                "mime_type": "application/zip",
-            }
-        ]
-        result = service.list_skills(
-            tenant_id=target.tenant_id,
-            agent_id=target.agent_id,
-            config_version_id=target.version_id,
-            config_version_kind=target.kind,
-            user_id=None,
-        )
+    target: _PromptTarget = {
+        "tenant_id": TENANT,
+        "agent_id": AGENT,
+        "user_id": USER,
+        "config_version_id": DRAFT,
+        "config_version_kind": AgentConfigVersionKind.DRAFT,
+    }
 
-    assert [item["name"] for item in result["items"]] == ["alpha"]
-    skill_management_service.return_value.list_runtime_agent_skills.assert_not_called()
+    skills = service.manifest(**target)["skills"]
+    assert isinstance(skills, dict)
+    assert [(item["name"], item["file_id"]) for item in skills["items"]] == [
+        ("alpha", "tool-file-1"),
+        ("beta", beta.id),
+    ]
+    result = service.list_skills(**target)
+    items = result["items"]
+    assert isinstance(items, list)
+    assert [item["name"] for item in items] == ["alpha"]
 
 
 @pytest.mark.parametrize("case", ["tool-file", "upload-file", "foreign-tool-file"])
@@ -1550,9 +1503,9 @@ def test_push_files_for_console_merges_batch_atomically_with_last_same_name_winn
     sqlite_session: Session, build_draft: bool
 ) -> None:
     original = _soul(
-        prompt={"system_prompt": "Keep these instructions"},
+        prompt=AgentSoulPromptConfig(system_prompt="Keep these instructions"),
         config_note="Keep note",
-        env={"variables": [{"name": "TOKEN", "value": "keep"}]},
+        env=AgentSoulEnvConfig(variables=[AgentEnvVariableConfig(name="TOKEN", value="keep")]),
         config_files=[AgentConfigFileRefConfig(name="keep.txt", file_kind="upload_file", file_id="kept")],
     )
     draft = _draft(
@@ -1731,9 +1684,10 @@ def test_push_files_for_console_locks_parent_then_draft_and_refreshes_cached_sna
             upload_file_ids=[UPLOAD_FILE],
         )
 
-    assert len(locked_queries) == 2
+    assert len(locked_queries) == 3
     assert "FROM agents" in locked_queries[0]
     assert "FROM agent_config_drafts" in locked_queries[1]
+    assert "FROM composer_draft_revisions" in locked_queries[2]
     sqlite_session.expire_all()
     persisted = sqlite_session.get(AgentConfigDraft, DRAFT)
     assert persisted is not None

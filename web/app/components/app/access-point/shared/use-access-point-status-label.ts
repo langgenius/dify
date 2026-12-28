@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPointStatus } from '@/app/components/base/access-point/status'
 import { useTranslation } from 'react-i18next'
 

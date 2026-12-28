@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationFramework, EvaluationResourceProps } from '../types'
 import {
   Select,

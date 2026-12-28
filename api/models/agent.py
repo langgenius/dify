@@ -7,6 +7,7 @@ import sqlalchemy as sa
 from sqlalchemy import DateTime, Index, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
+from enums.agent import AgentConfigDraftType
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 
@@ -112,15 +113,6 @@ AGENT_APP_VERSION_OPERATIONS = frozenset(
 )
 
 
-class AgentConfigDraftType(StrEnum):
-    """Editable Agent Soul draft workspace type."""
-
-    # Shared Agent Console draft edited by users before publishing.
-    DRAFT = "draft"
-    # Per-editor build draft mutated during debug/build mode.
-    DEBUG_BUILD = "debug_build"
-
-
 class WorkflowAgentBindingType(StrEnum):
     """How a workflow node is bound to an Agent."""
 
@@ -144,6 +136,7 @@ class AgentWorkspaceOwnerType(StrEnum):
     CONVERSATION = "conversation"
     BUILD_DRAFT = "build_draft"
     EVALUATION_RUN_ITEM = "evaluation_run_item"
+    AGENT_CALL_CONTEXT = "agent_call_context"
 
 
 class AgentConfigVersionKind(StrEnum):

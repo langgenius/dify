@@ -13,6 +13,7 @@ from controllers.openapi import tool_providers
 from controllers.openapi._errors import CredentialNotFound
 from controllers.openapi._models import PageQuery, ToolListQuery, ToolListResponse
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.tool_providers import ToolProviderCredentialApi, _credential_write_errors, tool_rows
 from core.plugin.entities.plugin_daemon import CredentialType
@@ -25,7 +26,6 @@ from core.tools.entities.api_entities import (
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import AuthContext
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
@@ -194,7 +194,7 @@ def _context(session: Session) -> Context:
             expires_at=None,
         )
     )
-    ctx = Context(subject, session, {"workspace_id": "ws"})
+    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
     ctx._workspace = make_tenant(tenant_id="ws")
     ctx._caller = make_account(interface_language="en-US")
     return ctx

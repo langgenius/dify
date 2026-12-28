@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChangeEmailActions } from '@/app/components/account/change-email-dialog'
 import { useMutation } from '@tanstack/react-query'
 import ChangeEmailDialog from '@/app/components/account/change-email-dialog'
