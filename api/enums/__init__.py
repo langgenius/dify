@@ -40,6 +40,14 @@ class DeploymentEdition(StrEnum):
     CLOUD = "CLOUD"
 
 
+class IconType(StrEnum):
+    """Supported App and Site icon representations."""
+
+    IMAGE = auto()
+    EMOJI = auto()
+    LINK = auto()
+
+
 class WebAppAccessMode(StrEnum):
     PUBLIC = "public"
     PRIVATE = "private"

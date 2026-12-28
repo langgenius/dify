@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import type { WorkflowNodesMap } from '../../workflow-variable-block/node'
+import type { WorkflowNodesMap } from '../../../types'
 import type {
   FormInputItem,
   ParagraphFormInput,

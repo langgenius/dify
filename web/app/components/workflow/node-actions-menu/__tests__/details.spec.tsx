@@ -10,8 +10,8 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { seedTriggerPlugins } from '@/test/console/trigger-plugins'
 import { BlockClassification } from '../../block-selector/types'
 import { useAvailableBlocks } from '../../hooks/use-available-blocks'
+import { useNodeMetaData } from '../../hooks/use-node-meta-data'
 import { useNodesInteractions } from '../../hooks/use-nodes-interactions'
-import { useNodeMetaData } from '../../hooks/use-nodes-meta-data'
 import { NodeActionsMenu } from '../index'
 
 vi.mock('../../hooks/use-available-blocks', async (importOriginal) => {
@@ -34,14 +34,9 @@ vi.mock('../../hooks/use-nodes-interactions', async (importOriginal) => {
   }
 })
 
-vi.mock('../../hooks/use-nodes-meta-data', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../hooks/use-nodes-meta-data')>()
-
-  return {
-    ...actual,
-    useNodeMetaData: vi.fn(),
-  }
-})
+vi.mock('../../hooks/use-node-meta-data', () => ({
+  useNodeMetaData: vi.fn(),
+}))
 
 let workflowTools: ToolProviderListResponse = []
 
@@ -135,7 +130,7 @@ describe('node actions menu details', () => {
       })),
       availablePrevBlocks: [BlockEnum.HttpRequest],
       availableNextBlocks: [BlockEnum.HttpRequest],
-    } as ReturnType<typeof useAvailableBlocks>)
+    })
     mockUseNodeMetaData.mockReturnValue({
       isTypeFixed: false,
       isSingleton: false,
@@ -143,7 +138,7 @@ describe('node actions menu details', () => {
       description: 'Node description',
       author: 'Dify',
       helpLinkUri: 'https://docs.example.com/node',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
     mockUseNodesInteractions.mockReturnValue({
       handleNodeChange,
       handleNodeDelete,
@@ -269,7 +264,7 @@ describe('node actions menu details', () => {
       isUndeletable: true,
       description: 'Undeletable node',
       author: 'Dify',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
 
     await renderMenuContent(user, { showHelpLink: false })
 

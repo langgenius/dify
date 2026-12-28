@@ -4,24 +4,19 @@ import { act, renderHook } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
-  OAUTH_REGISTRATION_GA_SENT_KEY,
+  OAUTH_REGISTRATION_SIGNAL_KEY,
   REGISTRATION_SUCCESS_STORAGE_KEY,
 } from '@/app/components/base/amplitude/registration-session-state'
 import { clearPageLeaveGuards } from '@/utils/page-leave-guard'
 import { logoutMutationOptions } from './common-queries'
 
 const mocks = vi.hoisted(() => ({
-  post: vi.fn(),
   request: vi.fn(),
   resetUser: vi.fn(),
   basePath: '',
 }))
 
 vi.mock('./base', () => ({
-  del: vi.fn(),
-  get: vi.fn(),
-  patch: vi.fn(),
-  post: mocks.post,
   request: mocks.request,
 }))
 
@@ -55,7 +50,7 @@ describe('logoutMutationOptions', () => {
       mocks.basePath = basePath
       const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
       window.sessionStorage.setItem(REGISTRATION_SUCCESS_STORAGE_KEY, 'pending-marker')
-      window.sessionStorage.setItem(OAUTH_REGISTRATION_GA_SENT_KEY, 'true')
+      window.sessionStorage.setItem(OAUTH_REGISTRATION_SIGNAL_KEY, 'true')
       let finishLogout!: (response: Response) => void
       mocks.request.mockReturnValue(
         new Promise<Response>((resolve) => {
@@ -77,7 +72,7 @@ describe('logoutMutationOptions', () => {
       })
 
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
-      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_GA_SENT_KEY)).toBeNull()
+      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_SIGNAL_KEY)).toBeNull()
       expect(mocks.resetUser).toHaveBeenCalledOnce()
       expect(replace).toHaveBeenCalledExactlyOnceWith(`${basePath}/signin`)
     },

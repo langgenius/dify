@@ -1,6 +1,5 @@
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { selectPipelineStepParameters } from '@/app/components/rag-pipeline/utils/query-select'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
@@ -34,4 +33,4 @@ const ProcessDocuments = ({ dataSourceNodeId }: ProcessDocumentsProps) => {
   )
 }
 
-export default React.memo(ProcessDocuments)
+export default ProcessDocuments

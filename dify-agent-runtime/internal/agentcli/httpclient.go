@@ -7,17 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/textproto"
 	"os"
+	"strings"
 	"time"
 )
 
 // HTTPClient wraps HTTP interactions with the Agent Stub server.
 type HTTPClient struct {
 	baseURL         string
-	authJWE         string
 	client          *http.Client
 	openUploadFile  func(string) (io.ReadCloser, error)
 	doUploadRequest func(*http.Request) (*http.Response, error)
@@ -27,6 +30,10 @@ var errUploadRequestAborted = errors.New("upload request aborted")
 
 const (
 	agentStubAuthorizationExpiredCode = "agent_stub_authorization_expired"
+	tunnelUnavailableCode             = "tunnel_unavailable"
+	tunnelClosedCode                  = "tunnel_closed"
+	tunnelDisconnectedCode            = "tunnel_disconnected"
+	headerTunnelToken                 = "X-Dify-Tunnel-Token"
 	defaultUploadRequestTimeout       = 180 * time.Second
 )
 
@@ -37,32 +44,104 @@ type agentStubHTTPError struct {
 }
 
 func (e *agentStubHTTPError) Error() string {
-	if e.code == agentStubAuthorizationExpiredCode {
+	switch e.code {
+	case agentStubAuthorizationExpiredCode:
 		return fmt.Sprintf(
 			"HTTP %d: Agent Stub authorization expired after 5 minutes; the authorization in this process will not refresh automatically; start a new shell tool call and retry the command",
 			e.statusCode,
 		)
+	case tunnelClosedCode:
+		return fmt.Sprintf("HTTP %d: Agent Stub tunnel is closed (%s)", e.statusCode, e.message)
+	case tunnelUnavailableCode:
+		return fmt.Sprintf("HTTP %d: Agent Stub tunnel is unavailable (%s)", e.statusCode, e.message)
+	case tunnelDisconnectedCode:
+		return fmt.Sprintf("HTTP %d: Agent Stub tunnel disconnected while processing the request (%s)", e.statusCode, e.message)
+	default:
+		return fmt.Sprintf("HTTP %d: %s", e.statusCode, e.message)
 	}
-	return fmt.Sprintf("HTTP %d: %s", e.statusCode, e.message)
+}
+
+type controlPlaneRoundTripper struct {
+	base      http.RoundTripper
+	authJWE   string
+	tokenFile string
+}
+
+func (rt *controlPlaneRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	outReq := req.Clone(req.Context())
+	if rt.tokenFile != "" {
+		rawToken, err := os.ReadFile(rt.tokenFile)
+		if err != nil {
+			return nil, fmt.Errorf("read tunnel token: %w", err)
+		}
+		token := strings.TrimSpace(string(rawToken))
+		if token == "" {
+			return nil, errors.New("tunnel token file is empty")
+		}
+		outReq.Header.Del("Authorization")
+		outReq.Header.Set(headerTunnelToken, token)
+	} else if rt.authJWE != "" {
+		outReq.Header.Set("Authorization", "Bearer "+rt.authJWE)
+	}
+	return rt.base.RoundTrip(outReq)
+}
+
+func newControlPlaneHTTPClient(
+	env *Environment,
+	endpoint *Endpoint,
+	timeout time.Duration,
+	checkRedirect func(*http.Request, []*http.Request) error,
+) *http.Client {
+	base := http.DefaultTransport
+	tokenFile := ""
+	if endpoint != nil && endpoint.SocketPath != "" {
+		socketPath := endpoint.SocketPath
+		dialer := &net.Dialer{Timeout: 10 * time.Second}
+		base = &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return dialer.DialContext(ctx, "unix", socketPath)
+			},
+			// Prevent HTTP_PROXY/HTTPS_PROXY from hijacking local UDS proxy traffic.
+			Proxy: nil,
+		}
+		tokenFile = endpoint.TokenFile
+	}
+
+	authJWE := ""
+	if env != nil {
+		authJWE = env.AuthJWE
+	}
+
+	return &http.Client{
+		Timeout:       timeout,
+		CheckRedirect: checkRedirect,
+		Transport: &controlPlaneRoundTripper{
+			base:      base,
+			authJWE:   authJWE,
+			tokenFile: tokenFile,
+		},
+	}
 }
 
 // NewHTTPClient creates a new HTTP client for the Agent Stub API.
 func NewHTTPClient(env *Environment) *HTTPClient {
-	return &HTTPClient{
-		baseURL:         env.URL,
-		authJWE:         env.AuthJWE,
-		client:          &http.Client{Timeout: 30 * time.Second},
-		openUploadFile:  openUploadSource,
-		doUploadRequest: doUploadRequest,
-	}
+	return NewHTTPClientWithTimeout(env, 30*time.Second)
 }
 
 // NewHTTPClientWithTimeout creates a client with a custom timeout.
 func NewHTTPClientWithTimeout(env *Environment, timeout time.Duration) *HTTPClient {
+	var endpoint *Endpoint
+	baseURL := ""
+	if env != nil {
+		baseURL = env.URL
+		if resolved, err := env.resolveEndpoint(); err == nil {
+			endpoint = resolved
+			baseURL = resolved.URL
+		}
+	}
 	return &HTTPClient{
-		baseURL:         env.URL,
-		authJWE:         env.AuthJWE,
-		client:          &http.Client{Timeout: timeout},
+		baseURL:         baseURL,
+		client:          newControlPlaneHTTPClient(env, endpoint, timeout, nil),
 		openUploadFile:  openUploadSource,
 		doUploadRequest: doUploadRequest,
 	}
@@ -88,7 +167,6 @@ func (c *HTTPClient) postJSON(path string, payload any) ([]byte, int, error) {
 		return nil, 0, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.authJWE)
 
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -109,7 +187,6 @@ func (c *HTTPClient) getJSON(path string, params map[string]string) ([]byte, int
 	if err != nil {
 		return nil, 0, fmt.Errorf("create request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.authJWE)
 
 	if len(params) > 0 {
 		q := req.URL.Query()
@@ -144,7 +221,6 @@ func (c *HTTPClient) patchJSON(path string, payload any) ([]byte, int, error) {
 		return nil, 0, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.authJWE)
 
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -171,7 +247,6 @@ func (c *HTTPClient) putJSON(path string, payload any) ([]byte, int, error) {
 		return nil, 0, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.authJWE)
 
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -289,20 +364,62 @@ func writeMultipartFile(
 	return nil
 }
 
-// downloadFromURL downloads bytes from a signed URL.
-func (c *HTTPClient) downloadFromURL(downloadURL string) ([]byte, error) {
+// downloadFromURL fetches bytes before any destination is changed. Managed
+// configuration files are served directly by the signed file service. A
+// redirect can be an interactive login, not the authorized file.
+func (c *HTTPClient) downloadFromURL(downloadURL string, config *FileDownloadResponse) ([]byte, error) {
 	dlClient := &http.Client{Timeout: 120 * time.Second}
+	if config != nil {
+		dlClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
 	resp, err := dlClient.Get(downloadURL)
 	if err != nil {
-		return nil, fmt.Errorf("download request failed: %w", err)
+		// Transport errors can include the signed address.
+		return nil, errors.New("file download request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if config != nil {
+		return readConfigFile(resp, config)
+	}
 
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(resp.Body)
 		return nil, fmt.Errorf("download failed with status %d: %s", resp.StatusCode, string(body))
 	}
 	return io.ReadAll(resp.Body)
+}
+
+// readConfigFile accepts only a complete response matching the trusted
+// download metadata. Never put a signed URL or a server error page in output.
+func readConfigFile(resp *http.Response, config *FileDownloadResponse) ([]byte, error) {
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("config file download failed with status %d; check file service access", resp.StatusCode)
+	}
+	if config.Size < 0 || config.Size == math.MaxInt64 {
+		return nil, errors.New("invalid config file size")
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, config.Size+1))
+	if err != nil {
+		return nil, errors.New("could not read config file data")
+	}
+	if int64(len(data)) != config.Size {
+		return nil, errors.New("config file size mismatch; check file service access")
+	}
+	expected, _, _ := mime.ParseMediaType(config.MimeType)
+	if expected == "" || expected == "application/octet-stream" {
+		expected = guessMIMEType(config.Filename)
+	}
+	detected, _, _ := mime.ParseMediaType(http.DetectContentType(data))
+	if detected == "text/html" && expected != "text/html" {
+		return nil, errors.New("unexpected HTML instead of config file; check file service access")
+	}
+	switch expected {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		if detected != expected {
+			return nil, errors.New("config image content does not match its media type")
+		}
+	}
+	return data, nil
 }
 
 // checkHTTPError returns a formatted error if status >= 400.

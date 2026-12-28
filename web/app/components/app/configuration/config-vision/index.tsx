@@ -1,67 +1,60 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 // import { Resolution } from '@/types/app'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 // import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { Resolution } from '@/types/app'
 import ParamConfig from './param-config'
 
-const ConfigVision: FC = () => {
-  const resolutionLabelId = React.useId()
+const ConfigVision = () => {
+  const resolutionLabelId = useId()
 
   const { t } = useTranslation(['fileUpload'])
   const titleId = useId()
-  const { isShowVisionConfig, isAllowVideoUpload, readonly } = useContext(ConfigContext)
+  const { isShowVisionConfig, isAllowVideoUpload, readonly } = useDebugConfigurationContext()
   const file = useFeatures((s) => s.features.file)
   const featuresStore = useFeaturesStore()
 
   const isImageEnabled = file?.allowed_file_types?.includes(SupportUploadFileTypes.image) ?? false
 
-  const handleChange = useCallback(
-    (value: boolean) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleChange = (value: boolean) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        if (value) {
-          draft.file!.allowed_file_types = Array.from(
-            new Set([
-              ...(draft.file?.allowed_file_types || []),
-              SupportUploadFileTypes.image,
-              ...(isAllowVideoUpload ? [SupportUploadFileTypes.video] : []),
-            ]),
-          )
-        } else {
-          draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
-            (type) =>
-              type !== SupportUploadFileTypes.image &&
-              (isAllowVideoUpload ? type !== SupportUploadFileTypes.video : true),
-          )
-        }
+    const newFeatures = produce(features, (draft) => {
+      if (value) {
+        draft.file!.allowed_file_types = Array.from(
+          new Set([
+            ...(draft.file?.allowed_file_types || []),
+            SupportUploadFileTypes.image,
+            ...(isAllowVideoUpload ? [SupportUploadFileTypes.video] : []),
+          ]),
+        )
+      } else {
+        draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
+          (type) =>
+            type !== SupportUploadFileTypes.image &&
+            (isAllowVideoUpload ? type !== SupportUploadFileTypes.video : true),
+        )
+      }
 
-        if (draft.file) {
-          draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
-          draft.file.image = {
-            ...draft.file.image,
-            enabled: value,
-          }
+      if (draft.file) {
+        draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
+        draft.file.image = {
+          ...draft.file.image,
+          enabled: value,
         }
-      })
-      setFeatures(newFeatures)
-    },
-    [featuresStore, isAllowVideoUpload],
-  )
+      }
+    })
+    setFeatures(newFeatures)
+  }
 
   if (!isShowVisionConfig || (readonly && !isImageEnabled)) return null
 
@@ -142,4 +135,4 @@ const ConfigVision: FC = () => {
     </div>
   )
 }
-export default React.memo(ConfigVision)
+export default ConfigVision

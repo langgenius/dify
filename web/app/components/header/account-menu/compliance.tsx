@@ -12,8 +12,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import PremiumBadge from '@/app/components/base/premium-badge'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
 import {
   pricingQueryParamName,
@@ -25,8 +25,8 @@ import {
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadUrl } from '@/utils/download'
-import PremiumBadge from '../../base/premium-badge'
 import { MenuItemContent } from './menu-item-content'
 
 const DocName = {
@@ -56,7 +56,7 @@ function ComplianceDocActionVisual({
     return (
       <span
         data-disabled={isPending || undefined}
-        className={buttonVariants({ size: 'small', className: 'shrink-0' })}
+        className={buttonVariants({ size: 'sm', className: 'shrink-0' })}
       >
         <span
           aria-hidden
@@ -85,7 +85,7 @@ function ComplianceDocActionVisual({
           <PremiumBadge color="blue" allowHover={true}>
             <span
               aria-hidden="true"
-              className="i-custom-public-common-sparkles-soft flex h-3.5 w-3.5 items-center [background-clip:content-box] [background-origin:content-box] [mask-clip:content-box] [mask-origin:content-box] py-px ps-0.75 text-components-premium-badge-indigo-text-stop-0"
+              className="i-custom-public-common-sparkles-soft flex h-3.5 w-3.5 items-center bg-clip-content bg-origin-content mask-clip-content mask-origin-content py-px ps-0.75 text-components-premium-badge-indigo-text-stop-0"
             />
             <div className="px-1 system-xs-medium">{upgradeText}</div>
           </PremiumBadge>
@@ -104,6 +104,7 @@ type ComplianceDocRowItemProps = {
 
 function ComplianceDocRowItem({ icon, label, docName }: ComplianceDocRowItemProps) {
   const { t } = useTranslation(['billing', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
       enabled: docName !== DocName.GDPR,
@@ -129,7 +130,7 @@ function ComplianceDocRowItem({ icon, label, docName }: ComplianceDocRowItemProp
           toast.error(t(($) => $['compliance.documentNotFound'], { ns: 'common' }))
         else if (code === 'compliance_rate_limit')
           toast.error(t(($) => $['compliance.rateLimit'], { ns: 'common' }))
-        else toast.error(getBillingErrorMessage(error, t))
+        else toast.error(getBillingErrorMessage(error, t, describeRequestError))
       },
     }),
   )
@@ -145,7 +146,7 @@ function ComplianceDocRowItem({ icon, label, docName }: ComplianceDocRowItemProp
     docName === DocName.GDPR ||
     (plan !== undefined && whichPlanCanDownloadCompliance[docName].includes(plan))
 
-  const handleSelect = useCallback(() => {
+  const handleSelect = () => {
     if (isCurrentPlanCanDownload) {
       if (!isPending) downloadCompliance({ query: { doc_name: docName } })
       return
@@ -153,15 +154,7 @@ function ComplianceDocRowItem({ icon, label, docName }: ComplianceDocRowItemProp
 
     if (isFreePlan) setPricing('open')
     else setSettingsDestination('billing')
-  }, [
-    docName,
-    downloadCompliance,
-    isCurrentPlanCanDownload,
-    isFreePlan,
-    isPending,
-    setSettingsDestination,
-    setPricing,
-  ])
+  }
 
   const upgradeTooltip: Record<CloudPlan, string> = {
     sandbox: t(($) => $['compliance.sandboxUpgradeTooltip'], { ns: 'common' }),

@@ -5,8 +5,8 @@ import type { InjectWorkflowStoreSliceFn, Shape } from '../store/workflow'
 import type { WorkflowHistoryState } from '../store/workflow/history-slice'
 import type { Edge, Node } from '../types'
 import { QueryClient } from '@tanstack/react-query'
-import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
+import { consoleQueryKey } from '@/test/console/operation-hooks'
 import { createQueryClientWrapper } from '@/test/console/query-client'
 import {
   seedAppDetail,
@@ -15,12 +15,10 @@ import {
   seedSystemFeatures,
 } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { WorkflowContext } from '../context'
 import { editorResourceForTest } from '../editor-resource/__tests__/fixture-resource'
 import { EditorResourceScope } from '../editor-resource/provider'
-import { HooksStoreContext } from '../hooks-store/provider'
-import { createHooksStore } from '../hooks-store/store'
-import { createWorkflowStore } from '../store/workflow'
+import { createHooksStore, HooksStoreContext } from '../hooks-store/store'
+import { createWorkflowStore, WorkflowContext } from '../store/workflow'
 
 // Provider construction shared by RTL and Browser Mode; importing it registers no test hooks.
 type WorkflowStore = ReturnType<typeof createWorkflowStore>
@@ -104,23 +102,21 @@ export function createWorkflowWrapper(
     })
   if (!externalQueryClient) seedSystemFeatures(queryClient)
   // The node catalog suspends on workspace features; keep KnowledgeFS unavailable unless a suite seeds it.
-  if (queryClient.getQueryData(consoleQuery.features.get.queryKey()) === undefined)
+  if (queryClient.getQueryData(consoleQueryKey('features.get')) === undefined)
     seedFeatures(queryClient)
   if (!externalQueryClient) seedAppDslVersion(queryClient)
   if (!externalQueryClient) seedAccountProfileQuery(queryClient)
   if (resource.kind === 'app') {
-    const input = { input: { params: { app_id: resource.appId } } }
-    for (const endpoint of [
-      consoleQuery.apps.byAppId.workflows.draft.systemVariables.get,
-      consoleQuery.apps.byAppId.workflows.draft.conversationVariables.get,
-    ]) {
-      const variableKey = endpoint.queryKey(input)
+    const input = { params: { app_id: resource.appId } }
+    for (const path of [
+      'apps.byAppId.workflows.draft.systemVariables.get',
+      'apps.byAppId.workflows.draft.conversationVariables.get',
+    ] as const) {
+      const variableKey = consoleQueryKey(path, input)
       if (!queryClient.getQueryData(variableKey))
         queryClient.setQueryData(variableKey, { items: [] })
     }
-    const key = consoleQuery.apps.byAppId.get.queryKey({
-      input: { params: { app_id: resource.appId } },
-    })
+    const key = consoleQueryKey('apps.byAppId.get', input)
     if (!queryClient.getQueryData(key))
       seedAppDetail(
         queryClient,
