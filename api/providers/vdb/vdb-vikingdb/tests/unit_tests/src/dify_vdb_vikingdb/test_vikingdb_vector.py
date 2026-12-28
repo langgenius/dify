@@ -240,6 +240,31 @@ def test_get_ids_and_search_helpers(vikingdb_module: ModuleType) -> None:
     assert vector.search_by_full_text("query") == []
 
 
+def test_search_by_vector_applies_document_filter_before_top_k(vikingdb_module: ModuleType) -> None:
+    """Closer chunks from excluded documents must not use up the top_k slots."""
+    vector = vikingdb_module.VikingDBVector("collection_1", "group-1", _config(vikingdb_module))
+    ranked = [
+        SimpleNamespace(
+            id=f"{document_id}-{score}",
+            score=score,
+            fields={
+                vikingdb_module.vdb_Field.CONTENT_KEY: f"{document_id}-{score}",
+                vikingdb_module.vdb_Field.METADATA_KEY: json.dumps({"document_id": document_id}),
+            },
+        )
+        for document_id, score in [("other", 0.9), ("other", 0.8), ("wanted", 0.7), ("wanted", 0.6), ("wanted", 0.5)]
+    ]
+    search = vector._client.get_index.return_value.search_by_vector
+    search.side_effect = lambda _query_vector, limit: ranked[:limit]
+
+    filtered_docs = vector.search_by_vector([0.1], top_k=2, document_ids_filter=["wanted"])
+    unfiltered_docs = vector.search_by_vector([0.1], top_k=2)
+
+    assert [doc.page_content for doc in filtered_docs] == ["wanted-0.7", "wanted-0.6"]
+    assert [doc.page_content for doc in unfiltered_docs] == ["other-0.9", "other-0.8"]
+    assert search.call_args.kwargs["limit"] == 2
+
+
 def test_delete_drops_index_and_collection_when_present(vikingdb_module: ModuleType) -> None:
     vector = vikingdb_module.VikingDBVector("collection_1", "group-1", _config(vikingdb_module))
     vector._has_index = MagicMock(return_value=True)

@@ -183,15 +183,19 @@ class VikingDBVector(BaseVector):
 
     @override
     def search_by_vector(self, query_vector: list[float], **kwargs: Any) -> list[Document]:
+        top_k = kwargs.get("top_k", 4)
+        document_ids_filter = kwargs.get("document_ids_filter")
         results = self._client.get_index(self._collection_name, self._index_name).search_by_vector(
-            query_vector, limit=kwargs.get("top_k", 4)
+            query_vector,
+            # Metadata is stored as a JSON string, so VikingDB cannot filter on document_id. Fetch up to
+            # its maximum of 5000 and filter below, or excluded documents would use up the top_k slots.
+            limit=5000 if document_ids_filter else top_k,
         )
         score_threshold = float(kwargs.get("score_threshold") or 0.0)
         docs = self._get_search_res(results, score_threshold)
-        document_ids_filter = kwargs.get("document_ids_filter")
         if document_ids_filter:
             docs = [doc for doc in docs if doc.metadata.get("document_id") in document_ids_filter]
-        return docs
+        return docs[:top_k]
 
     def _get_search_res(self, results, score_threshold) -> list[Document]:
         if len(results) == 0:
