@@ -487,7 +487,7 @@ class ListTestChannelsApi(Resource):
             account_email=current_user.email,
             session_maker=sessionmaker_for(session),
         )
-        channels = service.list_channels()
+        channels = service.list_channels(session=session)
         return HumanInputTestChannelsResponse(channels=channels).model_dump(mode="json")
 
 

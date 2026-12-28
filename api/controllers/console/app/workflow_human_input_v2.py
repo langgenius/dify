@@ -48,15 +48,21 @@ class MessageTemplateSendHttpError(BaseHTTPException):
 
 
 def _send_test(*, session: Session, current_user: Account, app_model: App, node_id: str) -> dict[str, object]:
+    tenant_id = app_model.tenant_id
+    account_id = current_user.id
+    account_email = current_user.email
+    app_id = app_model.id
+    session_maker = sessionmaker_for(session)
+    session.close()
     payload = MessageTemplateTestRequest.model_validate(console_ns.payload or {})
     service = build_message_template_test_service(
-        tenant_id=app_model.tenant_id,
-        account_id=current_user.id,
-        account_email=current_user.email,
-        session_maker=sessionmaker_for(session),
+        tenant_id=tenant_id,
+        account_id=account_id,
+        account_email=account_email,
+        session_maker=session_maker,
     )
     try:
-        service.send_test(app_id=app_model.id, node_id=node_id, channel=payload.channel, inputs=payload.inputs)
+        service.send_test(app_id=app_id, node_id=node_id, channel=payload.channel, inputs=payload.inputs)
     except MessageTemplateSendError as error:
         raise MessageTemplateSendHttpError(str(error)) from None
     except MessageTemplateTestError as error:
