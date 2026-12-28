@@ -7,8 +7,8 @@ import AppIcon from '@/app/components/base/app-icon'
 import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { installFakeApi } from '@/test/fake-api'
-import { formatAgentFaceIcon, getAgentFaces, parseAgentFaceId } from '../faces'
-import { FACE_PALETTES } from '../palette'
+import { formatAgentFaceIcon, getAgentFaces, parseAgentFaceIcon } from '../faces'
+import { DEFAULT_FACE_SURFACE, FACE_PALETTES } from '../palette'
 import { getCuratedAgentFaces } from '../selection'
 
 beforeEach(() => {
@@ -87,7 +87,11 @@ async function openPicker(initialValue: EmojiIcon) {
 
 it('keeps the color and gray surface set on a face after comparing it with another one', async () => {
   const face = getCuratedAgentFaces()[1]!
-  await openPicker({ type: 'emoji', icon: formatAgentFaceIcon(face.id), background: '#F37200' })
+  await openPicker({
+    type: 'emoji',
+    icon: formatAgentFaceIcon(face.id, 'orange'),
+    background: DEFAULT_FACE_SURFACE.light,
+  })
   await expect.element(faceTiles.nth(1)).toBeChecked()
   await expect.element(surface('warmGray')).toBeChecked()
 
@@ -107,8 +111,8 @@ it('keeps the color and gray surface set on a face after comparing it with anoth
   await expect.element(committedIcon).toHaveTextContent(
     JSON.stringify({
       type: 'emoji',
-      icon: formatAgentFaceIcon(face.id),
-      background: '#41C4AF/#E9F4F1',
+      icon: formatAgentFaceIcon(face.id, 'teal'),
+      background: '#E9F4F1',
     }),
   )
 
@@ -118,13 +122,14 @@ it('keeps the color and gray surface set on a face after comparing it with anoth
   await expect.element(surface('coolGreenGray')).toBeChecked()
 })
 
-it('commits a bare accent hex when switching back to the default warm gray surface', async () => {
+it('commits the default warm gray hex when switching back from a tinted surface', async () => {
   const face = getCuratedAgentFaces()[0]!
   await openPicker({
     type: 'emoji',
-    icon: formatAgentFaceIcon(face.id),
-    background: '#B498FF/#ECF2F9',
+    icon: formatAgentFaceIcon(face.id, 'violet'),
+    background: '#ECF2F9',
   })
+  await expect.element(color('violet')).toBeChecked()
   await expect.element(surface('coolGray')).toBeChecked()
 
   await surface('warmGray').click()
@@ -132,8 +137,8 @@ it('commits a bare accent hex when switching back to the default warm gray surfa
   await expect.element(committedIcon).toHaveTextContent(
     JSON.stringify({
       type: 'emoji',
-      icon: formatAgentFaceIcon(face.id),
-      background: '#B498FF',
+      icon: formatAgentFaceIcon(face.id, 'violet'),
+      background: '#F4F1EA',
     }),
   )
 })
@@ -212,11 +217,13 @@ it('shows the shuffled face selected in the gallery', async () => {
   await page.getByRole('button', { name: 'app.iconPicker.tryYourLuck', exact: true }).click()
   await expect.element(faceTiles.nth(0)).toBeChecked()
   const group = faceTiles.nth(0).element().closest('[role="radiogroup"]')!
-  const shuffled = readFaceSlotValues(group)[0]!
-  expect(getCuratedAgentFaces().map((face) => formatAgentFaceIcon(face.id))).not.toContain(shuffled)
+  const shuffledFaceId = readFaceSlotValues(group)[0]!
+  expect(getCuratedAgentFaces().map((face) => face.id)).not.toContain(shuffledFaceId)
 
   await confirm.click()
-  await expect.element(committedIcon).toMatchTextContent(`"icon":"${shuffled}"`)
+  const committed = JSON.parse(committedIcon.element().textContent ?? '{}') as EmojiIcon
+  expect(parseAgentFaceIcon(committed.icon)?.face.id).toBe(shuffledFaceId)
+  expect(committed.background).toMatch(/^#[0-9A-F]{6}$/)
 })
 
 it('keeps all 20 gallery slots stationary when selecting another face after opening with an off-grid face', async () => {
@@ -230,7 +237,7 @@ it('keeps all 20 gallery slots stationary when selecting another face after open
         initialValue={{
           type: 'emoji',
           icon: formatAgentFaceIcon(offGridFace.id),
-          background: FACE_PALETTES[0].accent,
+          background: DEFAULT_FACE_SURFACE.light,
         }}
       />
     </QueryClientProvider>,
@@ -245,7 +252,7 @@ it('keeps all 20 gallery slots stationary when selecting another face after open
 
   const beforeSlots = readFaceSlotValues(faceGroup.element())
   expect(beforeSlots).toHaveLength(20)
-  expect(beforeSlots[0]).toBe(formatAgentFaceIcon(offGridFace.id))
+  expect(beforeSlots[0]).toBe(offGridFace.id)
 
   // Clicking a curated face in the grid must NOT drop the pinned slot or shift neighboring tiles.
   await faceGroup.getByRole('radio').nth(6).click()
@@ -295,8 +302,8 @@ it('shuffles to a different face when clicking Try your luck', async () => {
       '{}',
   ) as EmojiIcon
   expect(committed.type).toBe('emoji')
-  expect(parseAgentFaceId(committed.icon)).toBeDefined()
-  expect(committed.icon).not.toBe(formatAgentFaceIcon(initialFace.id))
+  expect(parseAgentFaceIcon(committed.icon)?.face.id).toBeDefined()
+  expect(parseAgentFaceIcon(committed.icon)?.face.id).not.toBe(initialFace.id)
 
   client.clear()
 })
@@ -327,8 +334,8 @@ it('applies optical detail simplification across full, compact, and tiny AppIcon
   const face = getAgentFaces().find((f) => f.geometry.dotsPath.length > 0)!
   const icon = {
     icon_type: 'emoji' as const,
-    icon: formatAgentFaceIcon(face.id),
-    icon_background: `${FACE_PALETTES[0].accent}/#ECF2F9`,
+    icon: formatAgentFaceIcon(face.id, FACE_PALETTES[0].id),
+    icon_background: '#ECF2F9',
   }
 
   await render(

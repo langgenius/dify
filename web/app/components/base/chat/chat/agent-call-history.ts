@@ -5,26 +5,18 @@ import {
   zIconType,
 } from '@dify/contracts/api/console/agent/zod.gen'
 import { z } from 'zod'
-import { isAgentFaceIcon } from '@/app/components/base/agent-faces/faces'
-import { isAgentFaceBackground } from '@/app/components/base/agent-faces/palette'
-
-const hexColorPattern = /^#[\da-f]{6}$/i
 
 const targetIcon = z
   .object({
     icon_type: zIconType,
     icon: z.string().nullish(),
-    icon_background: z.string().nullish(),
+    icon_background: z
+      .string()
+      .regex(/^#[\da-f]{6}$/i)
+      .nullish(),
     icon_url: z.string().nullish(),
   })
-  .refine(({ icon_type, icon, icon_background, icon_url }) => {
-    if (icon_background != null) {
-      const validBackground =
-        icon_type === 'emoji' && isAgentFaceIcon(icon)
-          ? isAgentFaceBackground(icon_background)
-          : hexColorPattern.test(icon_background)
-      if (!validBackground) return false
-    }
+  .refine(({ icon_type, icon, icon_url }) => {
     if (icon_type === 'emoji') return !!icon && !icon_url
     if (icon_type === 'image' ? icon : icon_url) return false
     // Uploaded images use signed file URLs. Linked icons must be retained HTTPS paths.
