@@ -1,4 +1,4 @@
-import type { AppRedirectionTarget } from '@/utils/app-redirection'
+import type { AppRedirectionTarget } from './app-redirection'
 import { consoleClient } from '@/service/console'
 
 export const resolveImportedAppRedirectionTarget = async (

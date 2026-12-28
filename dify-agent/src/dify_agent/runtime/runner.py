@@ -19,16 +19,31 @@ from types import ModuleType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai import capture_run_messages
-from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelAuthenticationError,
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelNotFoundError,
+    ModelQuotaExceededError,
+    ModelRateLimitError,
+    ModelRequestTimeout,
+    ModelTimeoutError,
+    ModelUnavailableError,
+    UsageLimitExceeded,
+)
 from pydantic_ai.messages import AgentStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
+from dify_agent.runtime.tool_call_limits import InMemoryToolCallLimitStore
 from dify_agent.runtime.context import Services
 from dify_agent.runtime.modules import REGISTRY, load_modules, create_modules, snapshot_modules
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.toolsets import AbstractToolset
-from dify_agent.layers import history as history_module
+from dify_agent.layers import agent_call_child, history as history_module
+from dify_agent.layers.agent_call import layer as agent_call_module
 from dify_agent.layers.prompt import layer as prompt_module
 from dify_agent.layers.dify_plugin import llm_layer as llm_module
 from dify_agent.layers.output import output_layer as output_module
@@ -38,7 +53,9 @@ from dify_agent.layers.knowledge.client import DifyKnowledgeBaseClientError
 from dify_agent.layers.knowledge_fs import layer as knowledge_fs_module
 from dify_agent.layers.knowledge_fs.history import without_historical_knowledge_evidence
 from dify_agent.layers.read_media.history import without_historical_read_media_content
+from dify_agent.layers.tool_call_limits import validate_inherited_tool_call_limits
 from dify_agent.protocol.schemas import (
+    AgentCallInputGapReason,
     AgentRunUsage,
     CreateRunRequest,
     DIFY_AGENT_MODEL_LAYER_ID,
@@ -81,7 +98,57 @@ class AgentRunValidationError(ValueError):
     """Raised when a run request is valid JSON but cannot execute."""
 
 
-def _run_failed_error_payload(exc: Exception) -> tuple[str, RunFailureType | None, str | None]:
+def _agent_call_model_reason(exc: ModelAPIError, typed_reason: str | None) -> str | None:
+    """Classify only model request failures from typed SDK, gateway or plugin signals."""
+    error_type = typed_reason or exc.provider_error_type
+    # Acquiring a pooled connection can time out before the request is sent.
+    if error_type == "PoolTimeout" or (isinstance(exc, ModelConnectionError) and exc.phase == "pool"):
+        return "InvokeConnectionError"
+    if error_type in {
+        "InvokeTimeoutError",
+        "ModelRequestTimeout",
+        "ModelTimeoutError",
+        "APITimeoutError",
+        "TimeoutError",
+        "TimeoutException",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "WriteTimeout",
+    }:
+        return "InvokeTimeoutError"
+    if typed_reason is not None:
+        return typed_reason
+    if isinstance(exc, ModelRequestTimeout | ModelTimeoutError):
+        return "InvokeTimeoutError"
+    if isinstance(exc, ModelQuotaExceededError):
+        return "QuotaExceededError"
+    if isinstance(exc, ModelRateLimitError):
+        return "InvokeRateLimitError"
+    if isinstance(exc, ModelAuthenticationError):
+        return "InvokeAuthorizationError"
+    if isinstance(exc, ModelNotFoundError):
+        return "AgentLLMModelNotFoundError"
+    if isinstance(exc, ModelConnectionError):
+        return "InvokeConnectionError"
+    if isinstance(exc, ModelUnavailableError):
+        return "InvokeServerUnavailableError"
+    if isinstance(exc, ModelHTTPError):
+        if exc.status_code == 429 and exc.provider_error_code == "agent_llm_quota_exceeded":
+            return "AgentLLMQuotaExceededError"
+        if exc.status_code == 404 and exc.provider_error_code == "model_not_found":
+            return "AgentLLMModelNotFoundError"
+        if exc.status_code in (408, 504):
+            return "InvokeTimeoutError"
+        if exc.status_code in (401, 403):
+            return "InvokeAuthorizationError"
+        if exc.status_code in (502, 503):
+            return "InvokeServerUnavailableError"
+    return None
+
+
+def _run_failed_error_payload(
+    exc: Exception, *, agent_call_child: bool = False
+) -> tuple[str, RunFailureType | None, str | None]:
     """Return the public failed-run error text, type, and structured reason."""
     message = str(exc) or type(exc).__name__
     reason: str | None = None
@@ -103,8 +170,12 @@ def _run_failed_error_payload(exc: Exception) -> tuple[str, RunFailureType | Non
             if isinstance(error_type, str) and error_type:
                 reason = error_type
 
-        if reason is None and exc.status_code == 429:
-            reason = "InvokeRateLimitError"
+    # Preserve existing typed reasons and direct-run behavior. Parent waits,
+    # tool timeouts and whole-run budgets are outside the model boundary.
+    if agent_call_child and isinstance(exc, ModelAPIError):
+        reason = _agent_call_model_reason(exc, reason)
+    if reason is None and isinstance(exc, ModelHTTPError) and exc.status_code == 429:
+        reason = "InvokeRateLimitError"
 
     if isinstance(exc, DifyKnowledgeBaseClientError):
         reason = exc.error_code or "DifyKnowledgeBaseClientError"
@@ -128,6 +199,7 @@ class RunSuccessOutcome:
     output: JsonValue | None
     session_snapshot: SessionSnapshot
     usage: AgentRunUsage | None
+    agent_call_input_gap_reason: AgentCallInputGapReason | None = None
 
 
 class AgentRunRunner:
@@ -185,6 +257,9 @@ class AgentRunRunner:
         self._terminal_session_snapshot = None
         self._terminal_usage = None
         self._knowledge_modules = []
+        self._tool_call_limit_store = InMemoryToolCallLimitStore(initial_limits=self.request.initial_tool_call_limits)
+        self._terminal_tool_call_limits: dict[str, ToolCallLimitSnapshot] = {}
+        self._started = False
 
     @property
     def terminal_session_snapshot(self) -> SessionSnapshot | None:
@@ -196,7 +271,32 @@ class AgentRunRunner:
         """Return usage accumulated before the current run reached any terminal state."""
         return self._terminal_usage
 
+    @property
+    def terminal_tool_call_limits(self) -> dict[str, ToolCallLimitSnapshot]:
+        """Return detached reservations sealed after the native run exited."""
+        return {
+            identity: snapshot.model_copy(deep=True) for identity, snapshot in self._terminal_tool_call_limits.items()
+        }
+
+    def close_tool_admission(self) -> None:
+        """Stop reservations immediately when the owner observes cancellation."""
+        self._tool_call_limit_store.close_admission()
+        if not self._started:
+            # A task cancelled before coroutine entry never reaches run's
+            # finally block, but still owns the explicitly inherited summary.
+            self._terminal_tool_call_limits = self._tool_call_limit_store.seal()
+
     async def run(self) -> None:
+        """Own one invocation's counters through cleanup and terminal persistence."""
+        if self._started:
+            raise RuntimeError("a runner can execute its native run only once")
+        self._started = True
+        try:
+            await self._run()
+        finally:
+            self._terminal_tool_call_limits = self._tool_call_limit_store.seal()
+
+    async def _run(self) -> None:
         """Execute the run and emit the documented event sequence."""
         self._terminal_session_snapshot = None
         self._terminal_usage = None
@@ -229,7 +329,9 @@ class AgentRunRunner:
         except Exception as exc:
             if self.is_cancelled():
                 return
-            message, error_type, reason = _run_failed_error_payload(exc)
+            message, error_type, reason = _run_failed_error_payload(
+                exc, agent_call_child=any(layer.name == "agent_call_child" for layer in self.request.composition.layers)
+            )
             finalization = await emit_run_failed(
                 self.sink,
                 run_id=self.run_id,
@@ -238,6 +340,7 @@ class AgentRunRunner:
                 reason=reason,
                 session_snapshot=self._terminal_session_snapshot,
                 usage=self._terminal_usage,
+                tool_call_limits=self._tool_call_limit_store.seal(),
             )
             if finalization.applied:
                 for module in self._knowledge_modules:
@@ -253,6 +356,8 @@ class AgentRunRunner:
             output=outcome.output,
             session_snapshot=outcome.session_snapshot,
             usage=outcome.usage,
+            agent_call_input_gap_reason=outcome.agent_call_input_gap_reason,
+            tool_call_limits=self._tool_call_limit_store.seal(),
         )
         if finalization.applied:
             answer = (
@@ -295,6 +400,8 @@ class AgentRunRunner:
         application_tracing: ApplicationTracingContext | None = None
         try:
             deps = load_modules(self.request, self.services, self.run_id, registry=self.registry)
+            validate_inherited_tool_call_limits(deps, self.request.initial_tool_call_limits)
+            deps.tool_call_limit_store = self._tool_call_limit_store
             modules = create_modules(deps, registry=self.registry)
             self._knowledge_modules = [
                 module for module in modules.values() if isinstance(module, knowledge_fs_module.Capability)
@@ -360,6 +467,19 @@ class AgentRunRunner:
         except (KeyError, TypeError, ValueError) as exc:
             raise AgentRunValidationError(str(exc)) from exc
 
+        delegation = modules.get("agent_call")
+        child = modules.get("agent_call_child")
+        candidate = delegation.candidate if isinstance(delegation, agent_call_module.Capability) else None
+        if candidate is None and isinstance(child, agent_call_child.Capability):
+            candidate = child.candidate
+
+        async def publish(event: AgentStreamEvent) -> None:
+            if self.is_cancelled() or timeout.expired():
+                raise asyncio.CancelledError
+            await emit_pydantic_ai_event(
+                self.sink, run_id=self.run_id, data=event, agent_message_delta=_extract_agent_message_delta(event)
+            )
+
         async def handle_events(_ctx: object, events: AsyncIterable[AgentStreamEvent]) -> None:
             published_events = coalesce_agent_stream_events(
                 events,
@@ -368,11 +488,10 @@ class AgentRunRunner:
                 max_chars=self.stream_text_delta_max_chars,
             )
             async for event in published_events:
-                if self.is_cancelled():
+                if self.is_cancelled() or timeout.expired():
                     raise asyncio.CancelledError
-                await emit_pydantic_ai_event(
-                    self.sink, run_id=self.run_id, data=event, agent_message_delta=_extract_agent_message_delta(event)
-                )
+                if candidate is None or not candidate.hold(event):
+                    await publish(event)
 
         timeout = asyncio.timeout(self.run_timeout_seconds)
         try:
@@ -380,13 +499,29 @@ class AgentRunRunner:
                 finished = False
                 try:
                     async with timeout:
-                        result = await agent.run(
-                            normalize_user_input(user_content),
-                            deps=deps,
-                            message_history=message_history,
-                            event_stream_handler=handle_events,
-                            usage_limits=UsageLimits(request_limit=_MAX_AGENT_STEPS_PER_RUN),
-                        )
+                        deadline = timeout.when()
+                        assert deadline is not None
+                        # Close the same owner's admission at the timeout,
+                        # before a tool can suppress cancellation and reserve
+                        # another call during native cleanup.
+                        close_admission = asyncio.get_running_loop().call_at(deadline, self.close_tool_admission)
+                        try:
+                            result = await agent.run(
+                                normalize_user_input(user_content),
+                                deps=deps,
+                                message_history=message_history,
+                                event_stream_handler=handle_events,
+                                usage_limits=UsageLimits(request_limit=_MAX_AGENT_STEPS_PER_RUN),
+                            )
+                            if candidate is not None:
+                                for event in candidate.events:
+                                    await publish(event)
+                        finally:
+                            close_admission.cancel()
+                    if timeout.expired():
+                        # Native tools may suppress cancellation while cleaning
+                        # up. They cannot turn an expired deadline into success.
+                        raise TimeoutError
                     finished = True
                 finally:
                     if messages and isinstance(history, history_module.Capability):
@@ -410,7 +545,12 @@ class AgentRunRunner:
                 if usage is not None:
                     self._terminal_usage = usage
         return RunSuccessOutcome(
-            output=final_output, session_snapshot=self._terminal_session_snapshot, usage=self._terminal_usage
+            output=final_output,
+            session_snapshot=self._terminal_session_snapshot,
+            usage=self._terminal_usage,
+            agent_call_input_gap_reason=child.input_gap_reason
+            if isinstance(child, agent_call_child.Capability)
+            else None,
         )
 
 

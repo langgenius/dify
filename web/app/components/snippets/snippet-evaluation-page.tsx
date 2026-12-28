@@ -1,15 +1,12 @@
-'use client'
-
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Navigate } from 'react-router'
 import { useShallow } from 'zustand/react/shallow'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import EvaluationPlanGuard from '@/app/components/billing/evaluation-plan-guard'
 import Evaluation from '@/app/components/evaluation'
-import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { isNotFoundError } from '@/service/http-error'
 import SnippetLayout from './components/snippet-layout'
 import { useSnippetDetailStore } from './store'
 import { buildSnippetDetailPayload } from './utils/snippet-detail-payload'
@@ -19,9 +16,7 @@ type SnippetEvaluationPageProps = {
 }
 
 const SnippetEvaluationPage = ({ snippetId }: SnippetEvaluationPageProps) => {
-  const { t } = useTranslation(['evaluation'])
-  const router = useRouter()
-  const { data, isLoading } = useQuery(
+  const { data, error } = useQuery(
     consoleQuery.workspaces.current.customizedSnippets.bySnippetId.get.queryOptions({
       input: { params: { snippet_id: snippetId } },
       enabled: !!snippetId,
@@ -39,21 +34,15 @@ const SnippetEvaluationPage = ({ snippetId }: SnippetEvaluationPageProps) => {
     return buildSnippetDetailPayload(data).snippet
   }, [data])
 
+  // The route keys this page by snippet, so a snippet change remounts it.
   useEffect(() => {
     reset()
 
     return () => reset()
-  }, [reset, snippetId])
+  }, [reset])
 
   useEffect(() => {
     if (!snippet) return
-
-    if (!snippet.is_published) {
-      // Say why the evaluation link went to the editor instead.
-      toast.info(t(($) => $.unavailableUntilPublished))
-      router.replace(`/snippets/${snippetId}/orchestrate`)
-      return
-    }
 
     setNavigationState({
       snippetId,
@@ -61,9 +50,14 @@ const SnippetEvaluationPage = ({ snippetId }: SnippetEvaluationPageProps) => {
       readonly: true,
       onFieldsChange: undefined,
     })
-  }, [router, setNavigationState, snippet, snippetId, t])
+  }, [setNavigationState, snippet, snippetId])
 
-  if (isLoading || !snippet || !snippet.is_published) {
+  if (!snippet) {
+    if (error) {
+      if (isNotFoundError(error)) return <Navigate to="/snippets" replace />
+      throw error
+    }
+
     return (
       <div className="flex h-full items-center justify-center bg-background-body">
         <LoadingPlaceholder />
@@ -72,11 +66,14 @@ const SnippetEvaluationPage = ({ snippetId }: SnippetEvaluationPageProps) => {
   }
 
   return (
-    <EvaluationPlanGuard fallbackHref={`/snippets/${snippetId}/orchestrate`}>
-      <SnippetLayout snippetId={snippetId} snippet={snippet} section="evaluation">
+    <SnippetLayout snippetId={snippetId} snippet={snippet} section="evaluation">
+      <EvaluationPlanGuard
+        fallbackHref={`/snippets/${snippetId}/orchestrate`}
+        resourceType="snippets"
+      >
         <Evaluation resourceType="snippets" resourceId={snippetId} />
-      </SnippetLayout>
-    </EvaluationPlanGuard>
+      </EvaluationPlanGuard>
+    </SnippetLayout>
   )
 }
 

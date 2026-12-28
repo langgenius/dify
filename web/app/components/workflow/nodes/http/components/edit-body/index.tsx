@@ -1,15 +1,12 @@
-'use client'
-import type { FC } from 'react'
 import type { Body, BodyPayload, KeyValue as KeyValueType } from '../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
-import { uniqueId } from 'es-toolkit/compat'
+import uniqueId from 'es-toolkit/compat/uniqueId'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputWithVar from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import { VarType } from '@/app/components/workflow/types'
@@ -21,12 +18,12 @@ import { isSupportedHttpBodyVariable } from './supported-body-vars'
 
 const UNIQUE_ID_PREFIX = 'key-value-'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   nodeId: string
   payload: Body
   onChange: (payload: Body) => void
-}>
+}
 
 const allTypes = [
   BodyType.none,
@@ -45,7 +42,7 @@ const bodyTextMap = {
   [BodyType.binary]: 'binary',
 }
 
-const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
+const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
   const { t: translate } = useTranslation(['workflowIntegrations'])
   const keyValueBodyTypes: readonly BodyType[] = [BodyType.formData, BodyType.xWwwFormUrlencoded]
 
@@ -65,19 +62,13 @@ const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
     payloadRef.current = payload
   }, [payload])
 
-  const commitPayload = useCallback(
-    (next: Body) => {
-      payloadRef.current = next
-      onChange(next)
-    },
-    [onChange],
-  )
-  const updatePayload = useCallback(
-    (updater: (draft: Body) => void) => {
-      commitPayload(produce(payloadRef.current, updater))
-    },
-    [commitPayload],
-  )
+  const commitPayload = (next: Body) => {
+    payloadRef.current = next
+    onChange(next)
+  }
+  const updatePayload = (updater: (draft: Body) => void) => {
+    commitPayload(produce(payloadRef.current, updater))
+  }
 
   const { availableVars, availableNodes } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
@@ -86,32 +77,26 @@ const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
     },
   })
 
-  const handleTypeChange = useCallback(
-    (newType: BodyType) => {
-      const keyValueBodyTypes: readonly BodyType[] = [
-        BodyType.formData,
-        BodyType.xWwwFormUrlencoded,
-      ]
+  const handleTypeChange = (newType: BodyType) => {
+    const keyValueBodyTypes: readonly BodyType[] = [BodyType.formData, BodyType.xWwwFormUrlencoded]
 
-      const hasKeyValue = keyValueBodyTypes.includes(newType)
-      commitPayload({
-        type: newType,
-        data: hasKeyValue
-          ? [
-              {
-                id: uniqueId(UNIQUE_ID_PREFIX),
-                type: BodyPayloadValueType.text,
-                key: '',
-                value: '',
-              },
-            ]
-          : [],
-      })
-    },
-    [commitPayload],
-  )
+    const hasKeyValue = keyValueBodyTypes.includes(newType)
+    commitPayload({
+      type: newType,
+      data: hasKeyValue
+        ? [
+            {
+              id: uniqueId(UNIQUE_ID_PREFIX),
+              type: BodyPayloadValueType.text,
+              key: '',
+              value: '',
+            },
+          ]
+        : [],
+    })
+  }
 
-  const handleAddBody = useCallback(() => {
+  const handleAddBody = () => {
     updatePayload((draft) => {
       ;(draft.data as BodyPayload).push({
         id: uniqueId(UNIQUE_ID_PREFIX),
@@ -120,16 +105,13 @@ const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
         value: '',
       })
     })
-  }, [updatePayload])
+  }
 
-  const handleBodyPayloadChange = useCallback(
-    (newList: KeyValueType[]) => {
-      updatePayload((draft) => {
-        draft.data = newList as BodyPayload
-      })
-    },
-    [updatePayload],
-  )
+  const handleBodyPayloadChange = (newList: KeyValueType[]) => {
+    updatePayload((draft) => {
+      draft.data = newList as BodyPayload
+    })
+  }
 
   const filterOnlyFileVariable = (varPayload: Var) => {
     const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
@@ -137,37 +119,31 @@ const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
     return fileVariableTypes.includes(varPayload.type)
   }
 
-  const handleBodyValueChange = useCallback(
-    (value: string) => {
-      updatePayload((draft: Body) => {
-        if ((draft.data as BodyPayload).length === 0) {
-          ;(draft.data as BodyPayload).push({
-            id: uniqueId(UNIQUE_ID_PREFIX),
-            type: BodyPayloadValueType.text,
-            key: '',
-            value: '',
-          })
-        }
-        ;(draft.data as BodyPayload)[0]!.value = value
-      })
-    },
-    [updatePayload],
-  )
+  const handleBodyValueChange = (value: string) => {
+    updatePayload((draft: Body) => {
+      if ((draft.data as BodyPayload).length === 0) {
+        ;(draft.data as BodyPayload).push({
+          id: uniqueId(UNIQUE_ID_PREFIX),
+          type: BodyPayloadValueType.text,
+          key: '',
+          value: '',
+        })
+      }
+      ;(draft.data as BodyPayload)[0]!.value = value
+    })
+  }
 
-  const handleFileChange = useCallback(
-    (value: ValueSelector | string) => {
-      updatePayload((draft: Body) => {
-        if ((draft.data as BodyPayload).length === 0) {
-          ;(draft.data as BodyPayload).push({
-            id: uniqueId(UNIQUE_ID_PREFIX),
-            type: BodyPayloadValueType.file,
-          })
-        }
-        ;(draft.data as BodyPayload)[0]!.file = value as ValueSelector
-      })
-    },
-    [updatePayload],
-  )
+  const handleFileChange = (value: ValueSelector | string) => {
+    updatePayload((draft: Body) => {
+      if ((draft.data as BodyPayload).length === 0) {
+        ;(draft.data as BodyPayload).push({
+          id: uniqueId(UNIQUE_ID_PREFIX),
+          type: BodyPayloadValueType.file,
+        })
+      }
+      ;(draft.data as BodyPayload)[0]!.file = value as ValueSelector
+    })
+  }
 
   return (
     <div>
@@ -253,4 +229,4 @@ const EditBody: FC<Props> = ({ readonly, nodeId, payload, onChange }) => {
     </div>
   )
 }
-export default React.memo(EditBody)
+export default EditBody

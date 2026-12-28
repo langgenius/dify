@@ -4,12 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { useAppForm } from '@/app/components/base/form'
 import { PipelineInputVarType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import HiddenFields from '../hidden-fields'
 
 const renderFields = (values: Partial<FormData>) => {
-  const initialData: NonNullable<Parameters<typeof HiddenFields>[0]['initialData']> = {
+  const initialData: Record<string, unknown> & { options?: string[] } = {
     variable: 'source',
     label: 'Source',
     required: false,
@@ -17,10 +18,9 @@ const renderFields = (values: Partial<FormData>) => {
     allowedTypesAndExtensions: {},
     ...values,
   }
-  const Fields = HiddenFields({ initialData })
   const Harness = () => {
     const form = useAppForm({ defaultValues: initialData })
-    return <Fields form={form} />
+    return <HiddenFields form={form} />
   }
   const queryClient = createConsoleQueryClient()
   queryClient.setQueryData(

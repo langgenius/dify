@@ -12,11 +12,11 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { CrawlStep } from '@/models/datasets'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { createPipelineVariable } from '@/test/pipeline-variables'
-import { createDataSourceStore } from '../../store'
-import { DataSourceContext } from '../../store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../store'
 import WebsiteCrawl from '../index'
 
 const streamEvents = vi.hoisted(() => vi.fn<typeof import('@/service/event-stream').streamEvents>())
@@ -27,9 +27,7 @@ vi.mock('@/service/event-stream', async (importOriginal) => ({
   streamEvents,
 }))
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    select: (state: { dataset: { pipeline_id: string } }) => unknown,
-  ) => select({ dataset: { pipeline_id: 'pipeline-123' } }),
+  useDatasetDetailContext: () => ({ dataset: { pipeline_id: 'pipeline-123' } }),
 }))
 const onUrlUpdate = vi.fn()
 const render = createNuqsTestRenderer(renderWithConsoleQuery, () => ({ onUrlUpdate }))
@@ -156,7 +154,7 @@ function callbacks(): {
 function lastRun() {
   void streamEvents.mock.lastCall![0]({
     signal: new AbortController().signal,
-    context: { silent: true, stream: true },
+    context: { stream: true },
   })
   return runNode.mock.lastCall!.slice(0, 2)
 }

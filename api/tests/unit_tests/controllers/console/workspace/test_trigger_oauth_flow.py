@@ -10,10 +10,12 @@ import pytest
 from pydantic import TypeAdapter
 from werkzeug.test import TestResponse
 
+from controllers.common.rbac import RBACPermission
 from core.plugin.entities.plugin_daemon import CredentialType
 from extensions.ext_application_services import application_services
 from models.account import TenantAccountRole
 from models.provider_ids import TriggerProviderID
+from services.enterprise.base import EnterpriseRequest
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.trigger.api_entities import SubscriptionBuilderApiEntity
 from services.trigger.oauth_service import (
@@ -24,6 +26,8 @@ from services.trigger.oauth_service import (
     TriggerOAuthProviderError,
     TriggerOAuthService,
 )
+from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.rbac_fakes import RBACTransport
 from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client
 from tests.unit_tests.controllers.console.workspace.test_trigger_oauth_client import _PROVIDER, _Harness
 
@@ -306,12 +310,36 @@ def test_legacy_context_without_package_uses_current_package_for_exchange(flow: 
 
 
 @pytest.mark.parametrize("role", list(TenantAccountRole))
-def test_authorize_keeps_access_for_each_workspace_role(flow: _Flow, role: TenantAccountRole) -> None:
+def test_authorize_enforces_subscription_draft_roles(flow: _Flow, role: TenantAccountRole) -> None:
     flow.configure()
     flow.harness.set_role(role)
+    allowed = role in {TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}
 
-    assert flow.authorize().status_code == HTTPStatus.OK
-    assert len(flow.plugin.authorizations) == 1
+    assert flow.authorize().status_code == (HTTPStatus.OK if allowed else HTTPStatus.FORBIDDEN)
+    assert len(flow.plugin.authorizations) == int(allowed)
+    assert len(flow.builders.created) == int(allowed)
+    assert len(flow.contexts.contexts) == int(allowed)
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_authorize_requires_plugin_preferences_with_rbac(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, allowed: bool
+) -> None:
+    flow.configure()
+    flow.harness.set_role(TenantAccountRole.NORMAL)
+    transport = RBACTransport(response={"allowed": allowed})
+    monkeypatch.setattr(EnterpriseRequest, "send_inner_rbac_request", transport.send)
+
+    with config_overrides_context(RBAC_ENABLED=True):
+        response = flow.authorize()
+
+    assert response.status_code == (HTTPStatus.OK if allowed else HTTPStatus.FORBIDDEN)
+    assert transport.only_request.json == {
+        "account_id": flow.harness.account_id,
+        "tenant_id": flow.harness.tenant_id,
+        "scene": RBACPermission.PLUGIN_PREFERENCES,
+    }
+    assert len(flow.builders.created) == int(allowed)
 
 
 def test_authorize_still_requires_login(flow: _Flow) -> None:

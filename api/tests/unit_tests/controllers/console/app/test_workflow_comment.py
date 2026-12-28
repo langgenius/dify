@@ -202,32 +202,6 @@ def test_write_endpoints_reject_read_only_roles(
     case.service(comments).assert_not_called()
 
 
-@pytest.mark.parametrize("case", WRITE_CASES)
-@pytest.mark.parametrize("role", [TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR])
-def test_write_endpoints_admit_edit_roles(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, comments: MagicMock, case: WriteCase, role: TenantAccountRole
-) -> None:
-    _admit(monkeypatch, role)
-    case.service(comments).return_value = case.service_return
-
-    _call(app, case)
-
-    case.service(comments).assert_called_once()
-
-
-@pytest.mark.parametrize("case", WRITE_CASES)
-def test_rbac_replaces_the_legacy_role_gate(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, comments: MagicMock, case: WriteCase
-) -> None:
-    # Like `edit_permission_required`, the role gate is skipped under RBAC; these routes declare no RBAC checks.
-    _admit(monkeypatch, TenantAccountRole.NORMAL, rbac_enabled=True)
-    case.service(comments).return_value = case.service_return
-
-    _call(app, case)
-
-    case.service(comments).assert_called_once()
-
-
 def test_create_comment_passes_request_context_and_typed_draft(
     app: Flask, monkeypatch: pytest.MonkeyPatch, comments: MagicMock
 ) -> None:

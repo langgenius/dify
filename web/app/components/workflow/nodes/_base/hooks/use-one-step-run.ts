@@ -1,4 +1,5 @@
 import type { DraftWorkflowNodeRunPayload } from '@dify/contracts/api/console/apps/types.gen'
+import type { TFunction } from 'i18next'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type {
   CommonNodeType,
@@ -11,23 +12,25 @@ import type {
 import type { StreamRequest } from '@/service/event-stream'
 import type { NodeTracing } from '@/types/workflow'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { unionBy } from 'es-toolkit/compat'
+import unionBy from 'es-toolkit/compat/unionBy'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-editor/constants'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getEditorResourceId, isChatflow } from '@/app/components/workflow/editor-resource/resource'
+import { getNodeInfoById } from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
+import { toNodeOutputVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import {
-  getNodeInfoById,
   isConversationVar,
   isENV,
   isSystemVar,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
+import AgentV2Default from '@/app/components/workflow/nodes/agent-v2/default'
+import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import Assigner from '@/app/components/workflow/nodes/assigner/default'
 import CodeDefault from '@/app/components/workflow/nodes/code/default'
 import DocumentExtractorDefault from '@/app/components/workflow/nodes/document-extractor/default'
@@ -45,7 +48,7 @@ import QuestionClassifyDefault from '@/app/components/workflow/nodes/question-cl
 import TemplateTransformDefault from '@/app/components/workflow/nodes/template-transform/default'
 import ToolDefault from '@/app/components/workflow/nodes/tool/default'
 import VariableAssigner from '@/app/components/workflow/nodes/variable-assigner/default'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import {
   BlockEnum,
   InputVarType,
@@ -53,18 +56,30 @@ import {
   VarType,
   WorkflowRunningStatus,
 } from '@/app/components/workflow/types'
-import { getNodeCatalogType } from '@/app/components/workflow/utils'
+import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { toast } from '@/app/notifications'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { reportRequestError } from '@/app/query-error-toast'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
+import { useExternalAgentSingleRun } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
+import { markErrorHandled } from '@/service/handled-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars, singleNodeRun } from '@/service/workflow'
 import { lastRunQueryKey } from '@/service/workflow-queries'
+import { getErrorMessage } from '@/utils/error-message'
 import useInspectVarsCrud from '../../../hooks/use-inspect-vars-crud'
 import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
-import { useWorkflow } from '../../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../../hooks/use-workflow'
 import useMatchSchemaType from '../components/variable/use-match-schema-type'
+
+/** A failure this hook already toasted, so the run's catch does not report it again. */
+const handledError = (message: string) => {
+  const error = new Error(message)
+  markErrorHandled(error)
+  return error
+}
 
 // Iteration and loop runs report their progress as an event stream.
 function getContainerNodeRunRequest(
@@ -132,42 +147,47 @@ function getContainerNodeRunRequest(
   }
 }
 
-const { checkValid: checkLLMValid } = LLMDefault
-const { checkValid: checkKnowledgeRetrievalValid } = KnowledgeRetrievalDefault
-const { checkValid: checkKnowledgeRetrievalV2Valid } = KnowledgeRetrievalV2Default
-const { checkValid: checkIfElseValid } = IfElseDefault
-const { checkValid: checkCodeValid } = CodeDefault
-const { checkValid: checkTemplateTransformValid } = TemplateTransformDefault
-const { checkValid: checkQuestionClassifyValid } = QuestionClassifyDefault
-const { checkValid: checkHttpValid } = HTTPDefault
-const { checkValid: checkToolValid } = ToolDefault
-const { checkValid: checkVariableAssignerValid } = VariableAssigner
-const { checkValid: checkAssignerValid } = Assigner
-const { checkValid: checkParameterExtractorValid } = ParameterExtractorDefault
-const { checkValid: checkIterationValid } = IterationDefault
-const { checkValid: checkDocumentExtractorValid } = DocumentExtractorDefault
-const { checkValid: checkLoopValid } = LoopDefault
-const { checkValid: checkHumanInputValid } = HumanInputDefault
+type NodeValidationResult = {
+  isValid: boolean
+  errorMessage?: string
+}
 
-// oxlint-disable-next-line typescript/no-unsafe-function-type
-const checkValidFns: Partial<Record<BlockEnum, Function>> = {
-  [BlockEnum.LLM]: checkLLMValid,
-  [BlockEnum.KnowledgeRetrieval]: checkKnowledgeRetrievalValid,
-  [BlockEnum.KnowledgeRetrievalV2]: checkKnowledgeRetrievalV2Valid,
-  [BlockEnum.IfElse]: checkIfElseValid,
-  [BlockEnum.Code]: checkCodeValid,
-  [BlockEnum.TemplateTransform]: checkTemplateTransformValid,
-  [BlockEnum.QuestionClassifier]: checkQuestionClassifyValid,
-  [BlockEnum.HttpRequest]: checkHttpValid,
-  [BlockEnum.Tool]: checkToolValid,
-  [BlockEnum.VariableAssigner]: checkAssignerValid,
-  [BlockEnum.VariableAggregator]: checkVariableAssignerValid,
-  [BlockEnum.ParameterExtractor]: checkParameterExtractorValid,
-  [BlockEnum.Iteration]: checkIterationValid,
-  [BlockEnum.DocExtractor]: checkDocumentExtractorValid,
-  [BlockEnum.Loop]: checkLoopValid,
-  [BlockEnum.HumanInput]: checkHumanInputValid,
-  [BlockEnum.HumanInputV2]: HumanInputV2Default.checkValid,
+type SingleRunTranslator = TFunction<['common', 'workflow']>
+
+type SingleRunNodeValidator = (
+  payload: CommonNodeType<unknown>,
+  t: SingleRunTranslator,
+  moreDataForCheckValid?: unknown,
+) => NodeValidationResult
+
+const createNodeValidator =
+  <T, TTranslator = SingleRunTranslator, TMore = unknown>(
+    checkValid: (payload: T, t: TTranslator, moreDataForCheckValid: TMore) => NodeValidationResult,
+  ): SingleRunNodeValidator =>
+  (payload, t, moreDataForCheckValid) =>
+    checkValid(payload as unknown as T, t as unknown as TTranslator, moreDataForCheckValid as TMore)
+
+const checkValidFns: Partial<Record<BlockEnum, SingleRunNodeValidator>> = {
+  // External agents share the catalog entry but have their own input contract.
+  [BlockEnum.AgentV2]: (payload, t) =>
+    isAgentV2NodeData(payload) ? AgentV2Default.checkValid(payload, t) : { isValid: true },
+  [BlockEnum.LLM]: createNodeValidator(LLMDefault.checkValid),
+  [BlockEnum.KnowledgeRetrieval]: createNodeValidator(KnowledgeRetrievalDefault.checkValid),
+  [BlockEnum.KnowledgeRetrievalV2]: createNodeValidator(KnowledgeRetrievalV2Default.checkValid),
+  [BlockEnum.IfElse]: createNodeValidator(IfElseDefault.checkValid),
+  [BlockEnum.Code]: createNodeValidator(CodeDefault.checkValid),
+  [BlockEnum.TemplateTransform]: createNodeValidator(TemplateTransformDefault.checkValid),
+  [BlockEnum.QuestionClassifier]: createNodeValidator(QuestionClassifyDefault.checkValid),
+  [BlockEnum.HttpRequest]: createNodeValidator(HTTPDefault.checkValid),
+  [BlockEnum.Tool]: createNodeValidator(ToolDefault.checkValid),
+  [BlockEnum.VariableAssigner]: createNodeValidator(Assigner.checkValid),
+  [BlockEnum.VariableAggregator]: createNodeValidator(VariableAssigner.checkValid),
+  [BlockEnum.ParameterExtractor]: createNodeValidator(ParameterExtractorDefault.checkValid),
+  [BlockEnum.Iteration]: createNodeValidator(IterationDefault.checkValid),
+  [BlockEnum.DocExtractor]: createNodeValidator(DocumentExtractorDefault.checkValid),
+  [BlockEnum.Loop]: createNodeValidator(LoopDefault.checkValid),
+  [BlockEnum.HumanInput]: createNodeValidator(HumanInputDefault.checkValid),
+  [BlockEnum.HumanInputV2]: createNodeValidator(HumanInputV2Default.checkValid),
 }
 
 export type Params<T> = {
@@ -223,8 +243,7 @@ const useOneStepRun = <T>({
   isPaused,
 }: Params<T>) => {
   const { t } = useTranslation(['common', 'workflow'])
-  const { getBeforeNodesInSameBranch, getBeforeNodesInSameBranchIncludeParent } =
-    useWorkflow() as any
+  const { getBeforeNodesInSameBranch, getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraph()
   const conversationVariables = useStore((s) => s.conversationVariables)
   const isChatflowMode = isChatflow(resource)
   const flowId = getEditorResourceId(resource)
@@ -303,11 +322,6 @@ const useOneStepRun = <T>({
   const checkValid = checkValidFns[getNodeCatalogType(data)]
 
   const [runInputData, setRunInputData] = useState<Record<string, any>>(defaultRunInputData || {})
-  const runInputDataRef = useRef(runInputData)
-  const handleSetRunInputData = useCallback((data: Record<string, any>) => {
-    runInputDataRef.current = data
-    setRunInputData(data)
-  }, [])
   const iterationTimes = iteratorInputKey ? runInputData[iteratorInputKey]?.length : 0
   const loopTimes = loopInputKey ? runInputData[loopInputKey]?.length : 0
 
@@ -358,10 +372,9 @@ const useOneStepRun = <T>({
     [workflowStore, store],
   )
   const queryClient = useQueryClient()
-  const invalidLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, id) }),
-    [queryClient, id, resource],
-  )
+  const invalidLastRun = useCallback(async () => {
+    await invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, id)])
+  }, [queryClient, id, resource])
   const [runResult, doSetRunResult] = useState<NodeTracing | null>(null)
   const { appendNodeInspectVars, invalidateSysVarValues, invalidateConversationVarValues } =
     useInspectVarsCrud()
@@ -380,28 +393,25 @@ const useOneStepRun = <T>({
   useEffect(() => {
     isPausedRef.current = isPaused
   }, [isPaused])
-  const { eventEmitter } = useEventEmitterContextContext()
 
   const isScheduleTriggerNode = data.type === BlockEnum.TriggerSchedule
   const isWebhookTriggerNode = data.type === BlockEnum.TriggerWebhook
   const isPluginTriggerNode = data.type === BlockEnum.TriggerPlugin
   const isTriggerNode = isWebhookTriggerNode || isPluginTriggerNode || isScheduleTriggerNode
 
-  const setRunResult = useCallback(
-    async (data: NodeTracing | null) => {
-      const isPaused = isPausedRef.current
-
-      // The backend don't support pause the single run, so the frontend handle the pause state.
-      if (isPaused) return
-
-      const canRunLastRun = !isRunAfterSingleRun || runningStatus === NodeRunningStatus.Succeeded
-      if (!canRunLastRun) {
-        doSetRunResult(data)
+  const refreshInspectVars = useCallback(
+    async (data: NodeTracing | null, isCurrent?: () => boolean) => {
+      // run fail may also update the inspect vars when the node set the error default output.
+      let vars: Awaited<ReturnType<typeof fetchNodeInspectVars>>
+      try {
+        vars = await fetchNodeInspectVars(resource, id)
+      } catch (error) {
+        if (isCurrent && !isCurrent()) return
+        reportRequestError(error)
+        updateNodeInspectRunningState(id, false)
         return
       }
-
-      // run fail may also update the inspect vars when the node set the error default output.
-      const vars = await fetchNodeInspectVars(resource, id)
+      if (isCurrent && !isCurrent()) return
       const { getNodes } = store.getState()
       const nodes = getNodes()
       appendNodeInspectVars(id, vars, nodes)
@@ -413,8 +423,6 @@ const useOneStepRun = <T>({
       }
     },
     [
-      isRunAfterSingleRun,
-      runningStatus,
       resource,
       id,
       store,
@@ -430,11 +438,31 @@ const useOneStepRun = <T>({
 
   const { handleNodeDataUpdate }: { handleNodeDataUpdate: (data: any) => void } =
     useNodeDataUpdate()
+  const isNativeAgent = isAgentV2NodeData(data)
+  const setRunResult = useCallback(
+    async (data: NodeTracing | null) => {
+      if (isPausedRef.current) return
+      const showResult = isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded
+      if (isNativeAgent || showResult) doSetRunResult(data)
+      if (isNativeAgent || !showResult) await refreshInspectVars(data)
+    },
+    [isNativeAgent, isRunAfterSingleRun, runningStatus, refreshInspectVars],
+  )
+  const externalRun = useExternalAgentSingleRun({
+    resource,
+    id,
+    data,
+    isPausedRef,
+    isRunAfterSingleRun,
+    invalidateLastRun: invalidLastRun,
+    setInspectRunning: updateNodeInspectRunningState,
+    refreshInspectVars,
+    handleNodeDataUpdate,
+  })
   const setNodeRunning = () => {
     handleNodeDataUpdate({
       id,
       data: {
-        ...data,
         _singleRunningStatus: NodeRunningStatus.Running,
       },
     })
@@ -513,12 +541,9 @@ const useOneStepRun = <T>({
 
     try {
       const response: any =
-        await consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.trigger.run.post(
-          {
-            params: { app_id: resource.appId, node_id: id },
-          },
-          { context: { silent: true } },
-        )
+        await consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.trigger.run.post({
+          params: { app_id: resource.appId, node_id: id },
+        })
 
       if (!response) {
         const message = t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' })
@@ -534,7 +559,6 @@ const useOneStepRun = <T>({
       handleNodeDataUpdate({
         id,
         data: {
-          ...data,
           _isSingleRun: false,
           _singleRunningStatus: NodeRunningStatus.Succeeded,
         },
@@ -552,15 +576,16 @@ const useOneStepRun = <T>({
         },
       })
       toast.error(
-        error instanceof Error
-          ? error.message
-          : t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' }),
+        getErrorMessage(error) ??
+          t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' }),
       )
+      // The failure is reported here, so `handleRun` must not report it again.
+      markErrorHandled(error)
       throw error
     }
   }, [resource, id, handleNodeDataUpdate, data, t])
 
-  const runWebhookSingleRun = useCallback(async (): Promise<any | null> => {
+  const runWebhookSingleRun = useCallback(async (): Promise<any> => {
     if (resource.kind !== 'app') return null
 
     webhookSingleRunActiveRef.current = true
@@ -574,7 +599,7 @@ const useOneStepRun = <T>({
         const response: any =
           await consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.trigger.run.post(
             { params: { app_id: resource.appId, node_id: id } },
-            { context: { silent: true }, signal: controller.signal },
+            { signal: controller.signal },
           )
 
         if (!webhookSingleRunActiveRef.current || token !== webhookSingleRunTokenRef.current)
@@ -637,11 +662,11 @@ const useOneStepRun = <T>({
         if (controller.signal.aborted) return null
 
         toast.error(
-          error instanceof Error
-            ? error.message
-            : t(($) => $['common.webhookDebugRequestFailed'], { ns: 'workflow' }),
+          getErrorMessage(error) ??
+            t(($) => $['common.webhookDebugRequestFailed'], { ns: 'workflow' }),
         )
         cancelWebhookSingleRun()
+        markErrorHandled(error)
         if (error instanceof Error) throw error
         throw new Error(String(error))
       } finally {
@@ -652,7 +677,7 @@ const useOneStepRun = <T>({
     return null
   }, [resource, id, data, handleNodeDataUpdate, cancelWebhookSingleRun, t])
 
-  const runPluginSingleRun = useCallback(async (): Promise<any | null> => {
+  const runPluginSingleRun = useCallback(async (): Promise<any> => {
     if (resource.kind !== 'app') return null
 
     pluginSingleRunActiveRef.current = true
@@ -665,10 +690,7 @@ const useOneStepRun = <T>({
       let requestError: unknown
       const response: any =
         await consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.trigger.run
-          .post(
-            { params: { app_id: resource.appId, node_id: id } },
-            { signal: controller.signal, context: { silent: true } },
-          )
+          .post({ params: { app_id: resource.appId, node_id: id } }, { signal: controller.signal })
           .catch((error: unknown) => {
             requestError = error
             return null
@@ -683,16 +705,19 @@ const useOneStepRun = <T>({
       if (requestError) {
         if (controller.signal.aborted) return null
 
-        toast.error(requestError instanceof Error ? requestError.message : 'Unknown error')
+        toast.error(getErrorMessage(requestError) ?? 'Unknown error')
         cancelPluginSingleRun()
-        throw requestError
+        markErrorHandled(requestError)
+        throw requestError instanceof Error
+          ? requestError
+          : new Error('Request failed', { cause: requestError })
       }
 
       if (!response) {
         const message = 'Plugin debug failed'
         toast.error(message)
         cancelPluginSingleRun()
-        throw new Error(message)
+        throw handledError(message)
       }
 
       if (response?.status === 'waiting') {
@@ -723,7 +748,7 @@ const useOneStepRun = <T>({
         const message = response.message || 'Plugin debug failed'
         toast.error(message)
         cancelPluginSingleRun()
-        throw new Error(message)
+        throw handledError(message)
       }
 
       handleNodeDataUpdate({
@@ -757,22 +782,19 @@ const useOneStepRun = <T>({
     }
     return res
   }
-  const [canShowSingleRun, setCanShowSingleRun] = useState(false)
-  const isShowSingleRun = data._isSingleRun && canShowSingleRun
+  const singleRunValidation =
+    data._isSingleRun && checkValid
+      ? checkValid(data, t, moreDataForCheckValid)
+      : { isValid: true, errorMessage: '' }
+  const isShowSingleRun = Boolean(data._isSingleRun && singleRunValidation.isValid)
   const [iterationRunResult, setIterationRunResult] = useState<NodeTracing[]>([])
   const [loopRunResult, setLoopRunResult] = useState<NodeTracing[]>([])
 
-  useEffect(() => {
-    if (!checkValid) {
-      setCanShowSingleRun(true)
-      return
-    }
+  const notifyInvalidSingleRun = useEffectEvent(() => checkValidWrap())
 
-    if (data._isSingleRun) {
-      const { isValid } = checkValidWrap()
-      setCanShowSingleRun(isValid)
-    }
-  }, [data._isSingleRun])
+  useEffect(() => {
+    if (data._isSingleRun && !singleRunValidation.isValid) notifyInvalidSingleRun()
+  }, [data._isSingleRun, singleRunValidation.isValid])
 
   useEffect(() => {
     setShowSingleRunPanel(!!isShowSingleRun)
@@ -782,7 +804,6 @@ const useOneStepRun = <T>({
     handleNodeDataUpdate({
       id,
       data: {
-        ...data,
         _isSingleRun: false,
       },
     })
@@ -791,7 +812,6 @@ const useOneStepRun = <T>({
     handleNodeDataUpdate({
       id,
       data: {
-        ...data,
         _isSingleRun: true,
       },
     })
@@ -800,6 +820,8 @@ const useOneStepRun = <T>({
     runningStatus === NodeRunningStatus.Succeeded || runningStatus === NodeRunningStatus.Failed
 
   const handleRun = async (submitData: Record<string, any>) => {
+    if (externalRun) return externalRun.run(submitData)
+    if (isNativeAgent) doSetRunResult(null)
     if (isWebhookTriggerNode) cancelWebhookSingleRun()
     if (isPluginTriggerNode) cancelPluginSingleRun()
 
@@ -1069,6 +1091,7 @@ const useOneStepRun = <T>({
       if (res && res.error) throw new Error(res.error)
     } catch (e: any) {
       console.error(e)
+      reportRequestError(e)
       hasError = true
       invalidLastRun()
       if (!isIteration && !isLoop) {
@@ -1111,7 +1134,10 @@ const useOneStepRun = <T>({
     }
   }
 
+  const canStop = !externalRun
   const handleStop = useCallback(() => {
+    // External single runs have no workflow task ID to stop.
+    if (!canStop) return
     if (isTriggerNode) {
       const isTriggerActive =
         runningStatus === NodeRunningStatus.Listening ||
@@ -1155,6 +1181,7 @@ const useOneStepRun = <T>({
     )
       deleteNodeInspectVars(id)
   }, [
+    canStop,
     isTriggerNode,
     runningStatus,
     cancelWebhookSingleRun,
@@ -1166,7 +1193,7 @@ const useOneStepRun = <T>({
     workflowStore,
   ])
 
-  const toVarInputs = (variables: Variable[]): InputVar[] => {
+  const toVarInputs = (variables: Variable[], useSourceMetadata = false): InputVar[] => {
     if (!variables) return []
 
     const varInputs = variables
@@ -1189,15 +1216,18 @@ const useOneStepRun = <T>({
             options: item.options,
           }
         }
+        const label = item.label || item.variable
         return {
           label:
-            (typeof item.label === 'object' ? item.label.variable : item.label) || item.variable,
+            !useSourceMetadata && typeof label === 'object'
+              ? label.variable || item.variable
+              : label,
           variable: item.variable,
           type: varTypeToInputVarType(originalVar.type, {
             isSelect: !!originalVar.isSelect,
             isParagraph: !!originalVar.isParagraph,
           }),
-          required: item.required !== false,
+          required: item.required ?? (useSourceMetadata ? originalVar.required : undefined) ?? true,
           options: originalVar.options,
         }
       })
@@ -1205,19 +1235,17 @@ const useOneStepRun = <T>({
     return varInputs
   }
 
-  const getInputVars = (textList: string[]) => {
-    const valueSelectors: ValueSelector[] = []
-    textList.forEach((text) => {
-      valueSelectors.push(...doGetInputVars(text))
-    })
-
+  const getInputVarsFromSelectors = (
+    valueSelectors: ValueSelector[],
+    useSourceMetadata = false,
+  ) => {
     const variables = unionBy(valueSelectors, (item) => item.join('.')).map((item) => {
       const varInfo = getNodeInfoById(availableNodesIncludeParent, item[0]!)?.data
 
       return {
         label: {
-          nodeType: varInfo?.type,
-          nodeName: varInfo?.title || availableNodesIncludeParent[0]?.data.title, // default start node title
+          nodeType: varInfo?.type as BlockEnum,
+          nodeName: varInfo?.title || availableNodesIncludeParent[0]?.data.title || '', // default start node title
           variable: isSystemVar(item) ? item.join('.') : item[item.length - 1]!,
           isChatVar: isConversationVar(item),
         },
@@ -1226,8 +1254,11 @@ const useOneStepRun = <T>({
       }
     })
 
-    const varInputs = toVarInputs(variables)
-    return varInputs
+    return toVarInputs(variables, useSourceMetadata)
+  }
+
+  const getInputVars = (textList: string[]) => {
+    return getInputVarsFromSelectors(textList.flatMap(doGetInputVars))
   }
 
   const varSelectorsToVarInputs = (valueSelectors: ValueSelector[] | string[]): InputVar[] => {
@@ -1238,7 +1269,7 @@ const useOneStepRun = <T>({
       })
   }
 
-  eventEmitter?.useSubscription((v: any) => {
+  useEventEmitterSubscription((v: any) => {
     if (v.type === EVENT_WORKFLOW_STOP) handleStop()
   })
 
@@ -1249,15 +1280,16 @@ const useOneStepRun = <T>({
     toVarInputs,
     varSelectorsToVarInputs,
     getInputVars,
+    getInputVarsFromSelectors,
     runningStatus,
     isCompleted,
     handleRun,
     handleStop,
     runInputData,
-    runInputDataRef,
-    setRunInputData: handleSetRunInputData,
-    runResult,
-    setRunResult: doSetRunResult,
+    setRunInputData,
+    runResult: externalRun ? externalRun.runResult : runResult,
+    setRunResult: externalRun?.setRunResult ?? doSetRunResult,
+    completeExternalRun: externalRun?.complete ?? setRunResult,
     iterationRunResult,
     loopRunResult,
     setNodeRunning,

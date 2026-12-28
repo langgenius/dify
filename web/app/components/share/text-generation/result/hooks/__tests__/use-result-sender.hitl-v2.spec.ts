@@ -13,12 +13,14 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, useLayoutEffect } from 'react'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { TEXT_GENERATION_TIMEOUT_MS } from '@/config'
-import WebAppStoreProvider, { useWebAppStore } from '@/context/web-app-context'
+import { useWebAppStore } from '@/context/web-app-context'
+import WebAppStoreProvider from '@/context/web-app-provider'
 import { AppSourceType, sendWorkflowMessage } from '@/service/share'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { withSelectorKey } from '@/test/i18n-mock'
+import { createRouterTestWrapper } from '@/test/navigation'
 import { Resolution, TransferMethod } from '@/types/app'
-import { useResultRunState as useResultRunController } from '../use-result-run-state'
+import { useResultRun } from '../use-result-run-state'
 import { useResultSender } from '../use-result-sender'
 
 const releaseGate = vi.hoisted(() => ({ enabled: true }))
@@ -52,10 +54,6 @@ vi.mock('@/service/workflow-events', () => ({
 }))
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({
   trackWebAppEvent: mocks.trackEvent,
-}))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
 }))
 
 const workflowTransport = vi.mocked(sendWorkflowMessage)
@@ -156,10 +154,10 @@ const renderSender = ({
   const onCompleted = vi.fn()
   const onRunStart = vi.fn()
   const onShowRes = vi.fn()
-  const { wrapper: QueryWrapper } = createConsoleQueryWrapper()
+  const RoutedQueryWrapper = createRouterTestWrapper(createConsoleQueryWrapper().wrapper)
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(
-      QueryWrapper,
+      RoutedQueryWrapper,
       null,
       createElement(
         WebAppStoreProvider,
@@ -169,7 +167,7 @@ const renderSender = ({
     )
   const hook = renderHook(
     (props: { controlRetry: number; controlSend: number }) => {
-      const state = useResultRunController({
+      const state = useResultRun({
         appId: 'app-1',
         appSourceType,
         isWorkflow,

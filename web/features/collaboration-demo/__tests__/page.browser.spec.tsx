@@ -1,5 +1,5 @@
 import type { TenantAccountRole } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { DirectionProvider } from '@langgenius/dify-ui/direction-provider'
 import { HotkeysProvider } from '@tanstack/react-hotkeys'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -7,10 +7,11 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
-import { seedFeatures } from '@/test/console/query-data'
+import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
+import { act } from '@/test/react-act'
 import CollaborationDemoPage from '../page'
 
 let navigation: TestNavigation
@@ -23,6 +24,7 @@ async function renderDemo(
   const queryClient = createTestQueryClient()
   seedAccountProfileQuery(queryClient)
   seedCurrentWorkspaceQuery(queryClient, { role })
+  seedSystemFeatures(queryClient)
   seedFeatures(queryClient, { workflow_collaboration_enabled: true })
   navigation = createTestNavigation({ url: `/collaboration-demo?${searchParams}` })
   const { NavigationProvider } = navigation
@@ -48,19 +50,27 @@ beforeEach(async () => {
   await page.viewport(1440, 900)
 })
 
+function usePlaybackClock() {
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+  })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+
+async function advancePlayback(ms: number) {
+  await act(() => {
+    vi.advanceTimersByTime(ms)
+  })
+}
+
 async function startPlayback(screen: Awaited<ReturnType<typeof renderDemo>>) {
-  await expect
-    .element(screen.getByRole('heading', { name: /collaborationDemo\.steps\.members\.title/ }))
-    .toHaveFocus()
-  await userEvent.keyboard('{Tab}{Tab}')
   await expect
     .element(screen.getByRole('button', { name: 'collaborationDemo.steps.members.action' }))
     .toHaveFocus()
   await userEvent.keyboard('{Enter}')
-  await expect
-    .element(screen.getByRole('heading', { name: /collaborationDemo\.steps\.comment\.title/ }))
-    .toHaveFocus()
-  await userEvent.keyboard('{Tab}{Tab}')
   await expect
     .element(screen.getByRole('button', { name: 'collaborationDemo.steps.comment.action' }))
     .toHaveFocus()
@@ -74,18 +84,14 @@ it('walks the guide, playback and end panel from the keyboard', async () => {
   const screen = await renderDemo('editor')
 
   await expect
-    .element(screen.getByRole('heading', { name: /collaborationDemo\.steps\.members\.title/ }))
-    .toHaveFocus()
-  await userEvent.keyboard('{Tab}{Tab}')
-  await expect
     .element(screen.getByRole('button', { name: 'collaborationDemo.steps.members.action' }))
     .toHaveFocus()
   await userEvent.keyboard('{Enter}')
 
   await expect
-    .element(screen.getByRole('heading', { name: /collaborationDemo\.steps\.comment\.title/ }))
+    .element(screen.getByRole('button', { name: 'collaborationDemo.steps.comment.action' }))
     .toHaveFocus()
-  await userEvent.keyboard('{Tab}{Tab}{Tab}')
+  await userEvent.keyboard('{Tab}')
   const commentTool = screen.getByRole('button', { name: 'collaborationDemo.commentTool' })
   await expect.element(commentTool).toHaveFocus()
   await expect.element(commentTool).toHaveAttribute('aria-pressed', 'false')
@@ -196,8 +202,10 @@ it('opens the thread beside its marker and closes it for a replay', async () => 
 })
 
 it('pauses when the thread is closed during playback and brings it back on resume', async () => {
+  usePlaybackClock()
   const screen = await renderDemo('owner')
   await startPlayback(screen)
+  await advancePlayback(4_700)
 
   const close = screen.getByRole('button', { name: 'collaborationDemo.thread.close' })
   await expect.element(close).toBeInTheDocument()
@@ -223,8 +231,10 @@ it('pauses when the thread is closed during playback and brings it back on resum
 })
 
 it('keeps the thread open when playback controls are pressed while paused', async () => {
+  usePlaybackClock()
   const screen = await renderDemo('owner')
   await startPlayback(screen)
+  await advancePlayback(4_700)
   const close = screen.getByRole('button', { name: 'collaborationDemo.thread.close' })
   await expect.element(close).toBeInTheDocument()
 
@@ -266,11 +276,14 @@ it("shows the editor's Toolbar with only the comment tool reachable", async () =
   expect(screen.getByRole('button', { name: 'workflow.common.handMode' }).query()).toBeNull()
 
   await expect
-    .element(screen.getByRole('heading', { name: /collaborationDemo\.steps\.members\.title/ }))
+    .element(screen.getByRole('button', { name: 'collaborationDemo.steps.members.action' }))
     .toHaveFocus()
-  await userEvent.keyboard('{Tab}{Tab}{Enter}')
+  await userEvent.keyboard('{Enter}')
   const commentTool = screen.getByRole('button', { name: 'collaborationDemo.commentTool' })
-  await userEvent.keyboard('{Tab}{Tab}{Tab}')
+  await expect
+    .element(screen.getByRole('button', { name: 'collaborationDemo.steps.comment.action' }))
+    .toHaveFocus()
+  await userEvent.keyboard('{Tab}')
   await expect.element(commentTool).toHaveFocus()
   await userEvent.keyboard('{Tab}')
   await expect.element(commentTool).not.toHaveFocus()
@@ -288,7 +301,7 @@ it('closes a demo tab opened from the product and goes to Studio otherwise', asy
 
   vi.spyOn(window, 'opener', 'get').mockReturnValue(window)
   await exit.click()
-  expect(close).toHaveBeenCalledOnce()
+  await expect.poll(() => close).toHaveBeenCalledOnce()
 })
 
 it('closes a demo tab opened from the in-site notification', async () => {
@@ -296,7 +309,7 @@ it('closes a demo tab opened from the in-site notification', async () => {
   const screen = await renderDemo('owner', '?source=notification')
 
   await screen.getByRole('button', { name: 'collaborationDemo.exit' }).first().click()
-  expect(close).toHaveBeenCalledOnce()
+  await expect.poll(() => close).toHaveBeenCalledOnce()
 })
 
 it('lays out playback and the thread in the page direction, which React Flow resets', async () => {

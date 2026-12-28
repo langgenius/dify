@@ -5,9 +5,20 @@ import type { FileUpload } from '@/app/components/base/features/types'
 import { useMutation } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useParams } from 'react-router'
 import { v4 as uuid4 } from 'uuid'
+import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
+import { isAppAccessError } from '@/features/app-access-error/state'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { webAppClient } from '@/service/webapp'
+import { TransferMethod } from '@/types/app'
+import { getErrorMessage } from '@/utils/error-message'
+import { formatFileSize } from '@/utils/format'
+import { isAbortError } from '@/utils/is-abort-error'
 import {
   AUDIO_SIZE_LIMIT,
   FILE_SIZE_LIMIT,
@@ -15,25 +26,11 @@ import {
   MAX_FILE_UPLOAD_LIMIT,
   SKILL_FILE_SIZE_LIMIT,
   VIDEO_SIZE_LIMIT,
-} from '@/app/components/base/file-uploader/constants'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { toast } from '@/app/notifications'
-import { isAppAccessError } from '@/features/app-access-error/state'
-import { useParams } from '@/next/navigation'
-import { uploadPublicRemoteFileInfo } from '@/service/common'
-import { consoleQuery } from '@/service/console'
-import { TransferMethod } from '@/types/app'
-import { getErrorMessage } from '@/utils/error-message'
-import { formatFileSize } from '@/utils/format'
-import { isAbortError } from '@/utils/is-abort-error'
+} from './constants'
+import { fileUpload } from './file-upload'
 import { useFileStore } from './store'
 import { useFileUploadContext } from './upload-context'
-import {
-  fileUpload,
-  getFileUploadErrorMessage,
-  getSupportFileType,
-  isAllowedFileExtension,
-} from './utils'
+import { getSupportFileType, isAllowedFileExtension } from './utils'
 
 export const getFileSizeLimit = (fileUploadConfig?: UploadConfig) => {
   const imgSizeLimit =
@@ -60,15 +57,18 @@ export const getFileSizeLimit = (fileUploadConfig?: UploadConfig) => {
 
 export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
   const { t } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const fileStore = useFileStore()
   const params = useParams()
   const { trialAppId, uploadStrategy } = useFileUploadContext()
   const { mutateAsync: uploadConsoleRemoteFile } = useMutation(
-    consoleQuery.remoteFiles.upload.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.remoteFiles.upload.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { mutateAsync: uploadTrialRemoteFile } = useMutation(
     consoleQuery.trialApps.byAppId.remoteFiles.upload.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const { imgSizeLimit, docSizeLimit, audioSizeLimit, videoSizeLimit } = getFileSizeLimit(
@@ -165,172 +165,143 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
     [fileStore],
   )
 
-  const handleRemoveFile = useCallback(
-    (fileId: string) => {
-      const { files, setFiles } = fileStore.getState()
+  const handleRemoveFile = (fileId: string) => {
+    const { files, setFiles } = fileStore.getState()
 
-      const newFiles = files.filter((file) => file.id !== fileId)
+    const newFiles = files.filter((file) => file.id !== fileId)
+    setFiles(newFiles)
+  }
+
+  const handleReUploadFile = (fileId: string) => {
+    const { files, setFiles } = fileStore.getState()
+    const index = files.findIndex((file) => file.id === fileId)
+
+    if (index > -1) {
+      const uploadingFile = files[index]!
+      const newFiles = produce(files, (draft) => {
+        draft[index]!.progress = 0
+      })
       setFiles(newFiles)
-    },
-    [fileStore],
-  )
-
-  const handleReUploadFile = useCallback(
-    (fileId: string) => {
-      const { files, setFiles } = fileStore.getState()
-      const index = files.findIndex((file) => file.id === fileId)
-
-      if (index > -1) {
-        const uploadingFile = files[index]!
-        const newFiles = produce(files, (draft) => {
-          draft[index]!.progress = 0
-        })
-        setFiles(newFiles)
-        const uploadParams: Parameters<typeof fileUpload>[0] = {
-          file: uploadingFile!.originalFile!,
-          onProgressCallback: (progress) => {
-            handleUpdateFile({ ...uploadingFile, progress })
-          },
-          onSuccessCallback: (res) => {
-            handleUpdateFile({ ...uploadingFile, uploadedId: res.id, progress: 100 })
-          },
-          onErrorCallback: (error?: unknown) => {
-            if (!fileStore.getState().isActive) return
-            const errorMessage = getFileUploadErrorMessage(
-              error,
-              t(($) => $['fileUploader.uploadFromComputerUploadError'], { ns: 'common' }),
-              t,
-            )
-            if (!isAppAccessError(error) && !isAbortError(error)) toast.error(errorMessage)
-            handleUpdateFile({ ...uploadingFile, progress: -1 })
-          },
-        }
-
-        if (uploadStrategy) {
-          uploadStrategy.uploadLocal(uploadParams)
-        } else {
-          fileUpload(uploadParams, !!params.token, trialAppId)
-        }
-      }
-    },
-    [fileStore, t, handleUpdateFile, uploadStrategy, params.token, trialAppId],
-  )
-
-  const startProgressTimer = useCallback(
-    (fileId: string) => {
-      const timer = setInterval(() => {
-        if (!fileStore.getState().isActive) {
-          clearInterval(timer)
-          return
-        }
-        const files = fileStore.getState().files
-        const file = files.find((file) => file.id === fileId)
-
-        if (file && file.progress < 80 && file.progress >= 0)
-          handleUpdateFile({ ...file, progress: file.progress + 20 })
-        else clearTimeout(timer)
-      }, 200)
-    },
-    [fileStore, handleUpdateFile],
-  )
-  const handleLoadFileFromLink = useCallback(
-    (url: string) => {
-      const allowedFileTypes = fileConfig.allowed_file_types
-
-      const uploadingFile = {
-        id: uuid4(),
-        name: url,
-        type: '',
-        size: 0,
-        progress: 0,
-        transferMethod: TransferMethod.remote_url,
-        supportFileType: '',
-        url,
-        isRemote: true,
-      }
-      handleAddFile(uploadingFile)
-      startProgressTimer(uploadingFile.id)
-
-      let remoteUpload
-      if (uploadStrategy) remoteUpload = uploadStrategy.uploadRemote(url)
-      else if (trialAppId)
-        remoteUpload = uploadTrialRemoteFile({ params: { app_id: trialAppId }, body: { url } })
-      else if (params.token) remoteUpload = uploadPublicRemoteFileInfo(url, { silent: true })
-      else remoteUpload = uploadConsoleRemoteFile({ body: { url } })
-
-      remoteUpload
-        .then((res) => {
+      const uploadParams: Parameters<typeof fileUpload>[0] = {
+        file: uploadingFile.originalFile!,
+        onProgressCallback: (progress) => {
+          handleUpdateFile({ ...uploadingFile, progress })
+        },
+        onSuccessCallback: (res) => {
+          handleUpdateFile({ ...uploadingFile, uploadedId: res.id, progress: 100 })
+        },
+        onErrorCallback: (error?: unknown) => {
           if (!fileStore.getState().isActive) return
-          const newFile = {
-            ...uploadingFile,
-            type: res.mime_type ?? '',
-            size: res.size,
-            progress: 100,
-            supportFileType: getSupportFileType(
-              res.name,
-              res.mime_type ?? '',
-              allowedFileTypes?.includes(SupportUploadFileTypes.custom),
-            ),
-            uploadedId: res.id,
-            url: res.url ?? url,
-          }
-          if (
-            !isAllowedFileExtension(
-              res.name,
-              res.mime_type ?? '',
-              fileConfig.allowed_file_types || [],
-              fileConfig.allowed_file_extensions || [],
-            )
-          ) {
-            toast.error(
-              `${t(($) => $['fileUploader.fileExtensionNotSupport'], { ns: 'common' })} ${newFile.type}`,
-            )
-            handleRemoveFile(uploadingFile.id)
-          }
-          if (!checkSizeLimit(newFile.supportFileType, newFile.size))
-            handleRemoveFile(uploadingFile.id)
-          else handleUpdateFile(newFile)
-        })
-        .catch((error: unknown) => {
-          if (!fileStore.getState().isActive) return
-          if (!isAppAccessError(error) && !isAbortError(error))
-            toast.error(
-              getFileUploadErrorMessage(
-                error,
-                getErrorMessage(error) ??
-                  t(($) => $['fileUploader.pasteFileLinkInvalid'], { ns: 'common' }),
-                t,
-              ),
-            )
+          const errorMessage = describeRequestError(
+            error,
+            t(($) => $['fileUploader.uploadFromComputerUploadError'], { ns: 'common' }),
+          )
+          if (!isAppAccessError(error) && !isAbortError(error)) toast.error(errorMessage)
+          handleUpdateFile({ ...uploadingFile, progress: -1 })
+        },
+      }
+
+      if (uploadStrategy) {
+        uploadStrategy.uploadLocal(uploadParams)
+      } else {
+        fileUpload(uploadParams, !!params.token, trialAppId)
+      }
+    }
+  }
+
+  const startProgressTimer = (fileId: string) => {
+    const timer = setInterval(() => {
+      if (!fileStore.getState().isActive) {
+        clearInterval(timer)
+        return
+      }
+      const files = fileStore.getState().files
+      const file = files.find((file) => file.id === fileId)
+
+      if (file && file.progress < 80 && file.progress >= 0)
+        handleUpdateFile({ ...file, progress: file.progress + 20 })
+      else clearTimeout(timer)
+    }, 200)
+  }
+  const handleLoadFileFromLink = (url: string) => {
+    const allowedFileTypes = fileConfig.allowed_file_types
+
+    const uploadingFile = {
+      id: uuid4(),
+      name: url,
+      type: '',
+      size: 0,
+      progress: 0,
+      transferMethod: TransferMethod.remote_url,
+      supportFileType: '',
+      url,
+      isRemote: true,
+    }
+    handleAddFile(uploadingFile)
+    startProgressTimer(uploadingFile.id)
+
+    let remoteUpload
+    if (uploadStrategy) remoteUpload = uploadStrategy.uploadRemote(url)
+    else if (trialAppId)
+      remoteUpload = uploadTrialRemoteFile({ params: { app_id: trialAppId }, body: { url } })
+    else if (params.token) remoteUpload = webAppClient.remoteFiles.upload.post({ body: { url } })
+    else remoteUpload = uploadConsoleRemoteFile({ body: { url } })
+
+    remoteUpload
+      .then((res) => {
+        if (!fileStore.getState().isActive) return
+        const newFile = {
+          ...uploadingFile,
+          type: res.mime_type ?? '',
+          size: res.size,
+          progress: 100,
+          supportFileType: getSupportFileType(
+            res.name,
+            res.mime_type ?? '',
+            allowedFileTypes?.includes(SupportUploadFileTypes.custom),
+          ),
+          uploadedId: res.id,
+          url: res.url ?? url,
+        }
+        if (
+          !isAllowedFileExtension(
+            res.name,
+            res.mime_type ?? '',
+            fileConfig.allowed_file_types || [],
+            fileConfig.allowed_file_extensions || [],
+          )
+        ) {
+          toast.error(
+            `${t(($) => $['fileUploader.fileExtensionNotSupport'], { ns: 'common' })} ${newFile.type}`,
+          )
           handleRemoveFile(uploadingFile.id)
-        })
-    },
-    [
-      checkSizeLimit,
-      handleAddFile,
-      handleUpdateFile,
-      t,
-      handleRemoveFile,
-      fileConfig?.allowed_file_types,
-      fileConfig.allowed_file_extensions,
-      startProgressTimer,
-      uploadStrategy,
-      params.token,
-      trialAppId,
-      uploadConsoleRemoteFile,
-      uploadTrialRemoteFile,
-      fileStore,
-    ],
-  )
+        }
+        if (!checkSizeLimit(newFile.supportFileType, newFile.size))
+          handleRemoveFile(uploadingFile.id)
+        else handleUpdateFile(newFile)
+      })
+      .catch((error: unknown) => {
+        if (!fileStore.getState().isActive) return
+        if (!isAppAccessError(error) && !isAbortError(error))
+          toast.error(
+            describeRequestError(
+              error,
+              getErrorMessage(error) ??
+                t(($) => $['fileUploader.pasteFileLinkInvalid'], { ns: 'common' }),
+            ),
+          )
+        handleRemoveFile(uploadingFile.id)
+      })
+  }
 
-  const handleLoadFileFromLinkSuccess = useCallback(noop, [])
+  const handleLoadFileFromLinkSuccess = noop
 
-  const handleLoadFileFromLinkError = useCallback(noop, [])
+  const handleLoadFileFromLinkError = noop
 
-  const handleClearFiles = useCallback(() => {
+  const handleClearFiles = () => {
     const { setFiles } = fileStore.getState()
     setFiles([])
-  }, [fileStore])
+  }
 
   const handleLocalFileUpload = useCallback(
     (file: File) => {
@@ -393,10 +364,9 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
             },
             onErrorCallback: (error?: unknown) => {
               if (!fileStore.getState().isActive) return
-              const errorMessage = getFileUploadErrorMessage(
+              const errorMessage = describeRequestError(
                 error,
                 t(($) => $['fileUploader.uploadFromComputerUploadError'], { ns: 'common' }),
-                t,
               )
               if (!isAppAccessError(error) && !isAbortError(error)) toast.error(errorMessage)
               handleUpdateFile({ ...uploadingFile, progress: -1 })
@@ -425,60 +395,27 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
       noNeedToCheckEnable,
       checkSizeLimit,
       t,
+      describeRequestError,
       handleAddFile,
       handleUpdateFile,
       uploadStrategy,
       params.token,
       trialAppId,
-      fileConfig?.allowed_file_types,
-      fileConfig?.allowed_file_extensions,
-      fileConfig?.enabled,
+      fileConfig.allowed_file_types,
+      fileConfig.allowed_file_extensions,
+      fileConfig.enabled,
       fileStore,
     ],
   )
 
-  const handleClipboardPasteFile = useCallback(
-    (e: ClipboardEvent<HTMLTextAreaElement>) => {
-      const file = e.clipboardData?.files[0]
-      const text = e.clipboardData?.getData('text/plain')
-      if (file && !text) {
-        e.preventDefault()
-        handleLocalFileUpload(file)
-      }
-    },
-    [handleLocalFileUpload],
-  )
-
-  const [isDragActive, setIsDragActive] = useState(false)
-  const handleDragFileEnter = useCallback((e: React.DragEvent<HTMLElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setIsDragActive(true)
-  }, [])
-
-  const handleDragFileOver = useCallback((e: React.DragEvent<HTMLElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-  }, [])
-
-  const handleDragFileLeave = useCallback((e: React.DragEvent<HTMLElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setIsDragActive(false)
-  }, [])
-
-  const handleDropFile = useCallback(
-    (e: React.DragEvent<HTMLElement>) => {
+  const handleClipboardPasteFile = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const file = e.clipboardData?.files[0]
+    const text = e.clipboardData?.getData('text/plain')
+    if (file && !text) {
       e.preventDefault()
-      e.stopPropagation()
-      setIsDragActive(false)
-
-      const file = e.dataTransfer.files[0]
-
-      if (file) handleLocalFileUpload(file)
-    },
-    [handleLocalFileUpload],
-  )
+      handleLocalFileUpload(file)
+    }
+  }
 
   return {
     handleAddFile,
@@ -491,10 +428,5 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
     handleClearFiles,
     handleLocalFileUpload,
     handleClipboardPasteFile,
-    isDragActive,
-    handleDragFileEnter,
-    handleDragFileOver,
-    handleDragFileLeave,
-    handleDropFile,
   }
 }
