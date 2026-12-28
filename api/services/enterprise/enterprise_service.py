@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-import enum
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
-from typing import TYPE_CHECKING
 
+import httpx
 from cachetools.func import ttl_cache
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from configs import dify_config
+from enums import DeploymentEdition, WebAppAccessMode
 from extensions.ext_redis import redis_client
 from services.enterprise.base import (
     EnterpriseRequest,
@@ -17,32 +18,17 @@ from services.enterprise.base import (
     MCPNoRefreshTokenError,
     MCPTokenError,
 )
-from services.errors.enterprise import (
-    EnterpriseServiceError,
-)
-
-if TYPE_CHECKING:
-    from services.feature_service import LicenseStatus
+from services.entities.feature_entities import LicenseStatus
+from services.errors.enterprise import EnterpriseServiceError
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_WORKSPACE_JOIN_TIMEOUT_SECONDS = 1.0
+APP_DELETABLE_TIMEOUT_SECONDS = 2.0
 # License status cache configuration
 LICENSE_STATUS_CACHE_KEY = "enterprise:license:status"
 VALID_LICENSE_CACHE_TTL = 600  # 10 minutes — valid licenses are stable
 INVALID_LICENSE_CACHE_TTL = 30  # 30 seconds — short so admin fixes are picked up quickly
-
-
-class WebAppAccessMode(enum.StrEnum):
-    PUBLIC = "public"
-    PRIVATE = "private"
-    PRIVATE_ALL = "private_all"
-    SSO_VERIFIED = "sso_verified"
-
-
-PERMISSION_CHECK_MODES: frozenset[WebAppAccessMode] = frozenset(
-    {WebAppAccessMode.PRIVATE, WebAppAccessMode.PRIVATE_ALL}
-)
 
 
 class WebAppSettings(BaseModel):
@@ -68,6 +54,12 @@ class WorkspacePermission(BaseModel):
         default=False,
         alias="allowOwnerTransfer",
     )
+
+
+class AppDeletability(BaseModel):
+    """Whether no environment runs the app."""
+
+    deletable: StrictBool
 
 
 class DefaultWorkspaceJoinResult(BaseModel):
@@ -98,7 +90,7 @@ def try_join_default_workspace(account_id: str) -> None:
     This is a best-effort integration. Failures must not block user registration.
     """
 
-    if not dify_config.ENTERPRISE_ENABLED:
+    if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
         return
 
     try:
@@ -123,6 +115,11 @@ class EnterpriseService:
     @classmethod
     @ttl_cache(ttl=5)
     def get_info(cls):
+        return cls.get_uncached_info()
+
+    @classmethod
+    def get_uncached_info(cls):
+        """Read current enterprise state for write admission decisions."""
         return EnterpriseRequest.send_request("GET", "/info")
 
     @classmethod
@@ -136,12 +133,13 @@ class EnterpriseService:
         tenant_id: str,
         app_id: str | None,
         audience: str,
+        user_type: str = "account",
     ) -> tuple[str, int]:
         """Mint a short-lived SSO id_token (or OAuth2 access_token) representing
         the calling Dify user, audience-scoped to the given MCP server identifier.
 
         Used by MCPTool.invoke_remote_mcp_tool to stamp the
-        X-Dify-SSO-Access-Token header on outbound MCP requests when the
+        X-Dify-SSO-Token header on outbound MCP requests when the
         provider's identity_mode is set to "idp_token".
 
         Returns:
@@ -163,6 +161,7 @@ class EnterpriseService:
                     "tenant_id": tenant_id,
                     "app_id": app_id or "",
                     "audience": audience,
+                    "user_type": user_type,
                 },
             )
         except EnterpriseServiceError as e:
@@ -201,6 +200,24 @@ class EnterpriseService:
         return token, int(expires_at)
 
     @classmethod
+    def verify_mcp_identity_token(cls, token: str, app_id: str) -> str:
+        try:
+            response = EnterpriseRequest.send_request(
+                "POST",
+                "/mcp/verify-token",
+                json={"token": token, "app_id": app_id},
+            )
+        except EnterpriseServiceError as e:
+            raise MCPTokenError(str(e) or "forwarded identity verification failed") from e
+        except (httpx.HTTPError, ValueError) as e:
+            raise MCPTokenError(f"Enterprise API request failed: {type(e).__name__}: {e}") from e
+
+        email = response.get("email") if isinstance(response, dict) else None
+        if not isinstance(email, str) or not email:
+            raise MCPTokenError("invalid response shape from enterprise /mcp/verify-token")
+        return email
+
+    @classmethod
     def initiate_device_flow_sso(cls, signed_state: str) -> dict:
         return EnterpriseRequest.send_request(
             "POST",
@@ -237,6 +254,17 @@ class EnterpriseService:
         return DefaultWorkspaceJoinResult.model_validate(data)
 
     @classmethod
+    def is_app_deletable(cls, app_id: str) -> bool:
+        """Whether the app is deployed, or being deployed, to no environment."""
+        response = EnterpriseRequest.send_request(
+            "POST",
+            "/app-deploy/lifecycle/app-deletable",
+            json={"appId": app_id},
+            timeout=APP_DELETABLE_TIMEOUT_SECONDS,
+        )
+        return AppDeletability.model_validate(response).deletable
+
+    @classmethod
     def get_app_sso_settings_last_update_time(cls) -> datetime:
         data = EnterpriseRequest.send_request("GET", "/sso/app/last-update-time")
         if not data:
@@ -270,11 +298,14 @@ class EnterpriseService:
 
     class WebAppAuth:
         @classmethod
-        def is_user_allowed_to_access_webapp(cls, user_id: str, app_id: str):
+        def is_user_allowed_to_access_webapp(cls, user_id: str, app_id: str) -> bool:
+            """Return only explicit permission decisions, including for callers outside the policy gateway."""
             params = {"userId": user_id, "appId": app_id}
             data = EnterpriseRequest.send_request("GET", "/webapp/permission", params=params)
 
-            return data.get("result", False)
+            if not isinstance(data, dict) or not isinstance(result := data.get("result"), bool):
+                raise EnterpriseServiceError("Invalid Web App permission response.")
+            return result
 
         @classmethod
         def batch_is_user_allowed_to_access_webapps(cls, user_id: str, app_ids: list[str]):
@@ -293,7 +324,7 @@ class EnterpriseService:
             params = {"appId": app_id}
             data = EnterpriseRequest.send_request("GET", "/webapp/access-mode/id", params=params)
             if not data:
-                raise ValueError("No data found.")
+                raise EnterpriseServiceError("No data found.")
             return WebAppSettings.model_validate(data)
 
         @classmethod
@@ -317,18 +348,34 @@ class EnterpriseService:
             return ret
 
         @classmethod
-        def update_app_access_mode(cls, app_id: str, access_mode: str):
+        def get_app_allowed_subjects(cls, app_id: str) -> object:
+            return EnterpriseRequest.send_request("GET", "/webapp/subjects", params={"appId": app_id})
+
+        @classmethod
+        def update_app_access_mode(
+            cls, app_id: str, access_mode: str, *, group_ids: Sequence[str] = (), member_ids: Sequence[str] = ()
+        ) -> None:
+            """Save the mode; for private apps also replace the groups and members let in."""
             if not app_id:
                 raise ValueError("app_id must be provided.")
-            allowed = {WebAppAccessMode.PUBLIC, WebAppAccessMode.PRIVATE, WebAppAccessMode.PRIVATE_ALL}
+            allowed = {
+                WebAppAccessMode.PUBLIC,
+                WebAppAccessMode.PRIVATE,
+                WebAppAccessMode.PRIVATE_ALL,
+                WebAppAccessMode.SSO_VERIFIED,
+            }
             if access_mode not in allowed:
                 raise ValueError(f"access_mode must be one of: {', '.join(m.value for m in allowed)}")
 
-            data = {"appId": app_id, "accessMode": access_mode}
+            subjects = [
+                *({"subjectId": group_id, "subjectType": "group"} for group_id in group_ids),
+                *({"subjectId": member_id, "subjectType": "account"} for member_id in member_ids),
+            ]
+            data: dict[str, object] = {"appId": app_id, "accessMode": access_mode}
+            if subjects:
+                data["subjects"] = subjects
 
-            response = EnterpriseRequest.send_request("POST", "/webapp/access-mode", json=data)
-
-            return response.get("result", False)
+            EnterpriseRequest.send_request("POST", "/webapp/access-mode", json=data)
 
         @classmethod
         def cleanup_webapp(cls, app_id: str):
@@ -374,9 +421,9 @@ class EnterpriseService:
         caching, every request on an expired license would hit the enterprise API.
 
         Returns:
-            LicenseStatus enum value, or None if enterprise is disabled / unreachable.
+            LicenseStatus enum value, or None outside the Enterprise edition or when unreachable.
         """
-        if not dify_config.ENTERPRISE_ENABLED:
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
             return None
 
         cached = cls._read_cached_license_status()
@@ -388,8 +435,6 @@ class EnterpriseService:
     @classmethod
     def _read_cached_license_status(cls) -> LicenseStatus | None:
         """Read license status from Redis cache, returning None on miss or failure."""
-        from services.feature_service import LicenseStatus
-
         try:
             raw = redis_client.get(LICENSE_STATUS_CACHE_KEY)
             if raw:
@@ -402,8 +447,6 @@ class EnterpriseService:
     @classmethod
     def _fetch_and_cache_license_status(cls) -> LicenseStatus | None:
         """Fetch license status from enterprise API and cache the result."""
-        from services.feature_service import LicenseStatus
-
         try:
             info = cls.get_info()
             license_info = info.get("License")

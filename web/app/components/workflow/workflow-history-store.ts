@@ -1,10 +1,9 @@
 import type { TemporalState } from 'zundo'
-import type {
-  WorkflowHistoryState,
-} from './store/workflow/history-slice'
+import type { WorkflowHistoryState } from './store/workflow/history-slice'
 import type { Edge, Node } from './types'
 import { use, useMemo } from 'react'
-import { WorkflowContext } from './context'
+import { useStore as useZustandStore } from 'zustand'
+import { WorkflowContext } from './store/workflow'
 
 type WorkflowHistoryTemporalSnapshot = {
   workflowHistory: WorkflowHistoryState
@@ -35,7 +34,7 @@ const sanitizeWorkflowHistory = (state: WorkflowHistoryState): WorkflowHistorySt
   edges: state.edges.map((edge: Edge) => ({
     ...edge,
     selected: false,
-  }) as Edge),
+  })),
 })
 
 const toHistoryState = (
@@ -55,45 +54,57 @@ const toTemporalState = (
   isTracking: temporalState.isTracking,
   pause: temporalState.pause,
   resume: temporalState.resume,
-  setOnSave: onSave => temporalState.setOnSave(
-    onSave
-      ? (pastState, currentState) => {
-          onSave(
-            toHistoryState(pastState) as WorkflowHistoryState,
-            toHistoryState(currentState) as WorkflowHistoryState,
-          )
-        }
-      : undefined,
-  ),
+  setOnSave: (onSave) =>
+    temporalState.setOnSave(
+      onSave
+        ? (pastState, currentState) => {
+            onSave(
+              toHistoryState(pastState) as WorkflowHistoryState,
+              toHistoryState(currentState) as WorkflowHistoryState,
+            )
+          }
+        : undefined,
+    ),
 })
 
 export function useWorkflowHistoryStore() {
   const workflowStore = use(WorkflowContext)
 
-  if (!workflowStore)
-    throw new Error('Missing WorkflowContext.Provider in the tree')
+  if (!workflowStore) throw new Error('Missing WorkflowContext.Provider in the tree')
 
   return {
     store: useMemo(
-      () => ({
-        getState: () => workflowStore.getState().workflowHistory,
-        setState: (state: WorkflowHistoryState) => {
-          workflowStore.getState().setWorkflowHistory(sanitizeWorkflowHistory(state))
-        },
-        subscribe: (listener: (state: WorkflowHistoryState) => void) => {
-          return workflowStore.subscribe((state, previousState) => {
-            if (state.workflowHistory !== previousState.workflowHistory)
-              listener(state.workflowHistory)
-          })
-        },
-        temporal: {
-          getState: () => toTemporalState(workflowStore.temporal.getState()),
-          subscribe: listener => workflowStore.temporal.subscribe((state) => {
-            listener(toTemporalState(state))
-          }),
-        },
-      }) satisfies WorkflowHistoryStore,
+      () =>
+        ({
+          getState: () => workflowStore.getState().workflowHistory,
+          setState: (state: WorkflowHistoryState) => {
+            workflowStore.getState().setWorkflowHistory(sanitizeWorkflowHistory(state))
+          },
+          subscribe: (listener: (state: WorkflowHistoryState) => void) => {
+            return workflowStore.subscribe((state, previousState) => {
+              if (state.workflowHistory !== previousState.workflowHistory)
+                listener(state.workflowHistory)
+            })
+          },
+          temporal: {
+            getState: () => toTemporalState(workflowStore.temporal.getState()),
+            subscribe: (listener) =>
+              workflowStore.temporal.subscribe((state) => {
+                listener(toTemporalState(state))
+              }),
+          },
+        }) satisfies WorkflowHistoryStore,
       [workflowStore],
     ),
   }
+}
+
+/** Subscribes to the undo history. `store.temporal.getState()` is for event handlers. */
+export function useWorkflowHistoryTemporal() {
+  const workflowStore = use(WorkflowContext)
+
+  if (!workflowStore) throw new Error('Missing WorkflowContext.Provider in the tree')
+
+  const temporalState = useZustandStore(workflowStore.temporal)
+  return useMemo(() => toTemporalState(temporalState), [temporalState])
 }

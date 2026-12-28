@@ -1,93 +1,94 @@
-'use client'
-import type { OffsetOptions } from '@floating-ui/react'
-import type { Placement } from '@langgenius/dify-ui/popover'
-import type { FC } from 'react'
+import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
+import type { SheetActions } from '@langgenius/dify-ui/sheet'
+import type { ReactElement } from 'react'
 import type { ToolDefaultValue, ToolValue } from './types'
-import type { CustomCollectionBackend } from '@/app/components/tools/types'
-import type { BlockEnum, OnSelectBlock } from '@/app/components/workflow/types'
+import type { BlockEnum } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@langgenius/dify-ui/popover'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Sheet, SheetTrigger } from '@langgenius/dify-ui/sheet'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import SearchBox from '@/app/components/plugins/marketplace/search-box'
-import EditCustomToolModal from '@/app/components/tools/edit-custom-collection-modal'
-import AllTools from '@/app/components/workflow/block-selector/all-tools'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import {
-  createCustomCollection,
-} from '@/service/tools'
-import { useFeaturedToolsRecommendations } from '@/service/use-plugins'
-import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-  useInvalidateAllBuiltInTools,
-  useInvalidateAllCustomTools,
-  useInvalidateAllMCPTools,
-  useInvalidateAllWorkflowTools,
-} from '@/service/use-tools'
+import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
+import { CreateCustomToolSheetContent } from '@/app/components/tools/edit-custom-collection-modal/create-sheet-content'
+import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import { useMarketplace } from '@/features/marketplace/client'
+import { consoleQuery } from '@/service/console'
+import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { ToolBrowserSkeleton } from './tool-browser-skeleton'
 
-type Props = {
-  panelClassName?: string
+const ToolBrowser = lazy(() => import('./tool-browser'))
+
+type Props = Pick<PopoverContentProps, 'side' | 'align' | 'sideOffset'> & {
   disabled: boolean
-  trigger: React.ReactNode
-  placement?: Placement
-  offset?: OffsetOptions
+  trigger: ReactElement
   isShow: boolean
   onShowChange: (isShow: boolean) => void
+} & ToolPickerContentProps
+
+export type ToolPickerContentProps = {
+  focusSearchOnMount?: boolean
+  panelClassName?: string
   onSelect: (tool: ToolDefaultValue) => void
   onSelectMultiple: (tools: ToolDefaultValue[]) => void
   supportAddCustomTool?: boolean
-  scope?: string
+  scope?: ToolPickerScope
   selectedTools?: ToolValue[]
 }
 
-const ToolPicker: FC<Props> = ({
-  disabled,
-  trigger,
-  placement = 'right-start',
-  offset = 0,
-  isShow,
-  onShowChange,
+export type ToolPickerScope = 'all' | 'plugins' | 'custom' | 'workflow'
+
+export function ToolPickerContent({
+  focusSearchOnMount = false,
   onSelect,
   onSelectMultiple,
   supportAddCustomTool,
   scope = 'all',
   selectedTools,
   panelClassName,
-}) => {
-  const { t } = useTranslation()
+}: ToolPickerContentProps) {
+  const { t } = useTranslation(['common', 'plugin', 'tools'])
   const [searchText, setSearchText] = useState('')
   const [tags, setTags] = useState<string[]>([])
-  const sideOffset = typeof offset === 'number' ? offset : (typeof offset === 'function' ? 0 : (offset?.mainAxis ?? 0))
-  const alignOffset = typeof offset === 'number' ? 0 : (typeof offset === 'function' ? 0 : (offset?.crossAxis ?? 0))
+  const canManageTools = useCanManageTools()
 
-  const { data: enable_marketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: s => s.enable_marketplace,
-  })
-  const { data: buildInTools } = useAllBuiltInTools()
-  const { data: customTools } = useAllCustomTools()
-  const invalidateCustomTools = useInvalidateAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
-  const { data: mcpTools } = useAllMCPTools()
-  const invalidateBuiltInTools = useInvalidateAllBuiltInTools()
-  const invalidateWorkflowTools = useInvalidateAllWorkflowTools()
-  const invalidateMcpTools = useInvalidateAllMCPTools()
+  const enable_marketplace = useMarketplace() !== null
+  const { data: buildInTools } = useQuery(
+    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const installedPluginIds = new Set(
+    buildInTools?.map((provider) => provider.plugin_id || provider.id),
+  )
+  const shouldFetchCustomTools = scope !== 'plugins' && scope !== 'workflow'
+  const { data: customTools } = useQuery(
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({
+      enabled: shouldFetchCustomTools,
+      select: selectToolsWithProvider,
+    }),
+  )
+  const queryClient = useQueryClient()
+  const shouldFetchWorkflowTools = scope !== 'plugins' && scope !== 'custom'
+  const { data: workflowTools } = useQuery(
+    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      enabled: shouldFetchWorkflowTools,
+      select: selectToolsWithProvider,
+    }),
+  )
+  const { data: mcpTools } = useQuery(
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+  )
 
-  const {
-    plugins: featuredPlugins = [],
-    isLoading: isFeaturedLoading,
-  } = useFeaturedToolsRecommendations(enable_marketplace)
+  const { data: featuredPlugins = [], isLoading: isFeaturedLoading } = useQuery(
+    marketplaceCollectionPluginsQueryOptions({
+      collection: '__recommended-plugins-tools',
+      enabled: enable_marketplace,
+    }),
+  )
 
   const { builtinToolList, customToolList, workflowToolList } = useMemo(() => {
     if (scope === 'plugins') {
@@ -118,13 +119,10 @@ const ToolPicker: FC<Props> = ({
     }
   }, [scope, buildInTools, customTools, workflowTools])
 
-  const handleAddedCustomTool = invalidateCustomTools
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen && disabled)
-      return
-    onShowChange(nextOpen)
-  }
+  const showFeatured = scope === 'all' && enable_marketplace
+  const toolCount = [builtinToolList, customToolList, workflowToolList, mcpTools].flatMap(
+    (providers) => providers?.filter(({ tools }) => tools.length > 0) ?? [],
+  ).length
 
   const handleSelect = (_type: BlockEnum, tool?: ToolDefaultValue) => {
     onSelect(tool!)
@@ -134,88 +132,117 @@ const ToolPicker: FC<Props> = ({
     onSelectMultiple(tools)
   }
 
-  const [isShowEditCollectionToolModal, {
-    setFalse: hideEditCustomCollectionModal,
-    setTrue: showEditCustomCollectionModal,
-  }] = useBoolean(false)
-
-  const doCreateCustomToolCollection = async (data: CustomCollectionBackend) => {
-    await createCustomCollection(data)
-    toast.success(t('api.actionSuccess', { ns: 'common' }))
-    hideEditCustomCollectionModal()
-    handleAddedCustomTool()
-  }
-
-  if (isShowEditCollectionToolModal) {
-    return (
-      <EditCustomToolModal
-        dialogClassName="bg-background-overlay"
-        payload={null}
-        onHide={hideEditCustomCollectionModal}
-        onAdd={doCreateCustomToolCollection}
-      />
-    )
-  }
+  const createSheetActionsRef = useRef<SheetActions>(null)
 
   return (
-    <Popover
-      open={isShow}
-      onOpenChange={handleOpenChange}
+    <div
+      className={cn(
+        'relative min-h-20 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs',
+        panelClassName,
+      )}
     >
-      <PopoverTrigger
-        nativeButton={false}
-        render={<div className="inline-block" />}
+      <div className="flex items-center gap-2 p-2 pb-1">
+        <PluginSearchInput
+          value={searchText}
+          onValueChange={setSearchText}
+          tags={tags}
+          onTagsChange={setTags}
+          placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
+          // The picker replaces the focused menu item inside an already-open popover.
+          // Focusing search keeps keyboard users in the same add-tool workflow.
+          /* oxlint-disable-next-line jsx-a11y/no-autofocus -- The picker replaces the focused menu item in an open popover. */
+          autoFocus={focusSearchOnMount}
+          className="flex-1"
+        />
+        {supportAddCustomTool && canManageTools && (
+          <Sheet actionsRef={createSheetActionsRef} disablePointerDismissal>
+            <SheetTrigger
+              render={
+                <IconButton
+                  variant="primary"
+                  size="md"
+                  aria-label={t(($) => $['addToolModal.custom.tip'], { ns: 'tools' })}
+                  className="shrink-0 rounded-full"
+                >
+                  <span className="i-ri-add-line size-4" aria-hidden />
+                </IconButton>
+              }
+            />
+            <CreateCustomToolSheetContent
+              onCreated={() => createSheetActionsRef.current?.close()}
+            />
+          </Sheet>
+        )}
+      </div>
+      <Suspense
+        fallback={
+          <ToolBrowserSkeleton className="mt-1" toolCount={showFeatured ? undefined : toolCount} />
+        }
       >
-        {trigger}
-      </PopoverTrigger>
+        <ToolBrowser
+          className="mt-1"
+          toolContentClassName="max-w-full"
+          tags={tags}
+          searchText={searchText}
+          onSelect={handleSelect}
+          onSelectMultiple={handleSelectMultiple}
+          buildInTools={builtinToolList || []}
+          installedPluginIds={installedPluginIds}
+          customTools={customToolList || []}
+          workflowTools={workflowToolList || []}
+          mcpTools={mcpTools || []}
+          selectedTools={selectedTools}
+          onTagsChange={setTags}
+          featuredPlugins={featuredPlugins}
+          featuredLoading={isFeaturedLoading}
+          showFeatured={showFeatured}
+          onFeaturedInstallSuccess={async () => {
+            const tools = consoleQuery.workspaces.current.tools
+            await invalidateQueryKeys(queryClient, [
+              tools.builtin.get.queryKey(),
+              tools.api.get.queryKey(),
+              tools.workflow.get.queryKey(),
+              tools.mcp.get.queryKey(),
+            ])
+          }}
+        />
+      </Suspense>
+    </div>
+  )
+}
+
+function ToolPicker({
+  disabled,
+  trigger,
+  side = 'right',
+  align = 'start',
+  sideOffset = 0,
+  isShow,
+  onShowChange,
+  ...contentProps
+}: Props) {
+  const { t } = useTranslation(['plugin'])
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen && disabled) return
+    onShowChange(nextOpen)
+  }
+  return (
+    <Popover open={isShow} onOpenChange={handleOpenChange}>
+      <PopoverTrigger disabled={disabled} render={trigger} />
 
       <PopoverContent
-        placement={placement}
+        side={side}
+        align={align}
         sideOffset={sideOffset}
-        alignOffset={alignOffset}
-        popupClassName="border-none bg-transparent shadow-none"
+        className="border-none bg-transparent shadow-none"
       >
-        <div className={cn('relative min-h-20 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs', panelClassName)}>
-          <div className="p-2 pb-1">
-            <SearchBox
-              search={searchText}
-              onSearchChange={setSearchText}
-              tags={tags}
-              onTagsChange={setTags}
-              placeholder={t('searchTools', { ns: 'plugin' })!}
-              supportAddCustomTool={supportAddCustomTool}
-              onAddedCustomTool={handleAddedCustomTool}
-              onShowAddCustomCollectionModal={showEditCustomCollectionModal}
-              inputClassName="grow"
-            />
-          </div>
-          <AllTools
-            className="mt-1"
-            toolContentClassName="max-w-full"
-            tags={tags}
-            searchText={searchText}
-            onSelect={handleSelect as OnSelectBlock}
-            onSelectMultiple={handleSelectMultiple}
-            buildInTools={builtinToolList || []}
-            customTools={customToolList || []}
-            workflowTools={workflowToolList || []}
-            mcpTools={mcpTools || []}
-            selectedTools={selectedTools}
-            onTagsChange={setTags}
-            featuredPlugins={featuredPlugins}
-            featuredLoading={isFeaturedLoading}
-            showFeatured={scope === 'all' && enable_marketplace}
-            onFeaturedInstallSuccess={async () => {
-              invalidateBuiltInTools()
-              invalidateCustomTools()
-              invalidateWorkflowTools()
-              invalidateMcpTools()
-            }}
-          />
-        </div>
+        <PopoverTitle className="sr-only">
+          {t(($) => $['detailPanel.toolSelector.title'], { ns: 'plugin' })}
+        </PopoverTitle>
+        <ToolPickerContent {...contentProps} />
       </PopoverContent>
     </Popover>
   )
 }
 
-export default React.memo(ToolPicker)
+export default ToolPicker

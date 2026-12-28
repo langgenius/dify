@@ -1,7 +1,6 @@
 import type { KeyValue } from '../types'
-import { useBoolean } from 'ahooks'
-import { uniqueId } from 'es-toolkit/compat'
-import { useCallback, useEffect, useState } from 'react'
+import uniqueId from 'es-toolkit/compat/uniqueId'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 const UNIQUE_ID_PREFIX = 'key-value-'
 const strToKeyValueList = (value: string) => {
@@ -16,60 +15,71 @@ const strToKeyValueList = (value: string) => {
 }
 
 const normalizeList = (items: KeyValue[]) => {
-  return items.map(item => ({
+  return items.map((item) => ({
     ...item,
     id: item.id || uniqueId(UNIQUE_ID_PREFIX),
   }))
 }
 
 const stringifyList = (items: KeyValue[], noFilter?: boolean) => {
-  const source = noFilter ? items : items.filter(item => item.key && item.value)
-  return source.map(item => `${item.key}:${item.value}`).join('\n')
+  const source = noFilter ? items : items.filter((item) => item.key && item.value)
+  return source.map((item) => `${item.key}:${item.value}`).join('\n')
 }
 
 const useKeyValueList = (value: string, onChange: (value: string) => void, noFilter?: boolean) => {
-  const [list, doSetList] = useState<KeyValue[]>(() => value ? strToKeyValueList(value) : [])
-  const setList = useCallback((nextList: KeyValue[]) => {
+  const [list, doSetList] = useState<KeyValue[]>(() => (value ? strToKeyValueList(value) : []))
+  // Mirror the latest committed list synchronously so callbacks never close over
+  // a stale render-time value when several updates fire within one event — e.g.
+  // an `onChange` immediately followed by `onAdd` while typing into the trailing row.
+  const listRef = useRef(list)
+  const commitList = useCallback((next: KeyValue[]) => {
+    listRef.current = next
+    doSetList(next)
+  }, [])
+  const setList = (nextList: KeyValue[]) => {
     const normalized = normalizeList(nextList)
-    doSetList(normalized)
-    if (noFilter)
-      return
+    commitList(normalized)
+    if (noFilter) return
 
     const newValue = stringifyList(normalized, noFilter)
-    if (newValue !== value)
-      onChange(newValue)
-  }, [noFilter, onChange, value])
+    if (newValue !== value) onChange(newValue)
+  }
 
   useEffect(() => {
     Promise.resolve().then(() => {
-      doSetList((prev) => {
-        const targetItems = value ? strToKeyValueList(value) : []
-        const currentValue = stringifyList(prev, noFilter)
-        const targetValue = stringifyList(targetItems, noFilter)
-        if (currentValue === targetValue)
-          return prev
-        return normalizeList(targetItems)
-      })
+      const prev = listRef.current
+      const targetItems = value ? strToKeyValueList(value) : []
+      const currentValue = stringifyList(prev, noFilter)
+      const targetValue = stringifyList(targetItems, noFilter)
+      if (currentValue === targetValue) return
+      // Preserve ids of rows that already exist (matched positionally) so the
+      // Lexical editor is not remounted; only genuinely new rows get a fresh id.
+      const reconciled = targetItems.map((item, index) => ({
+        ...item,
+        id: prev[index]?.id || item.id,
+      }))
+      commitList(normalizeList(reconciled))
     })
-  }, [value, noFilter])
-  const addItem = useCallback(() => {
-    setList([...list, {
-      id: uniqueId(UNIQUE_ID_PREFIX),
-      key: '',
-      value: '',
-    }])
-  }, [list, setList])
+  }, [value, noFilter, commitList])
+  const addItem = () => {
+    setList([
+      ...listRef.current,
+      {
+        id: uniqueId(UNIQUE_ID_PREFIX),
+        key: '',
+        value: '',
+      },
+    ])
+  }
 
-  const [isKeyValueEdit, {
-    toggle: toggleIsKeyValueEdit,
-  }] = useBoolean(true)
+  const [isKeyValueEdit, setIsKeyValueEdit] = useState(true)
 
   return {
     list: list.length === 0 ? [{ id: uniqueId(UNIQUE_ID_PREFIX), key: '', value: '' }] : list, // no item can not add new item
     setList,
     addItem,
     isKeyValueEdit,
-    toggleIsKeyValueEdit,
+    toggleIsKeyValueEdit: () => setIsKeyValueEdit((isEditing) => !isEditing),
   }
 }
 

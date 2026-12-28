@@ -1,28 +1,13 @@
 import type { CurrentBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import {
-  $insertNodes,
-  COMMAND_PRIORITY_EDITOR,
-  createCommand,
-} from 'lexical'
-import {
-  memo,
-  useEffect,
-} from 'react'
-import {
-  $createCurrentBlockNode,
-  CurrentBlockNode,
-} from './node'
+import { COMMAND_PRIORITY_EDITOR } from 'lexical'
+import { memo, useEffect } from 'react'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
+import { DELETE_CURRENT_BLOCK_COMMAND, INSERT_CURRENT_BLOCK_COMMAND } from './commands'
+import { $createCurrentBlockNode, CurrentBlockNode } from './node'
 
-export const INSERT_CURRENT_BLOCK_COMMAND = createCommand('INSERT_CURRENT_BLOCK_COMMAND')
-export const DELETE_CURRENT_BLOCK_COMMAND = createCommand('DELETE_CURRENT_BLOCK_COMMAND')
-
-const CurrentBlock = memo(({
-  generatorType,
-  onInsert,
-  onDelete,
-}: CurrentBlockType) => {
+const CurrentBlock = memo(({ generatorType, onInsert, onDelete }: CurrentBlockType) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -35,10 +20,9 @@ const CurrentBlock = memo(({
         () => {
           const currentBlockNode = $createCurrentBlockNode(generatorType)
 
-          $insertNodes([currentBlockNode])
+          $insertInlineBlockNode(currentBlockNode)
 
-          if (onInsert)
-            onInsert()
+          if (onInsert) onInsert()
 
           return true
         },
@@ -47,8 +31,7 @@ const CurrentBlock = memo(({
       editor.registerCommand(
         DELETE_CURRENT_BLOCK_COMMAND,
         () => {
-          if (onDelete)
-            onDelete()
+          if (onDelete) onDelete()
 
           return true
         },
@@ -62,5 +45,3 @@ const CurrentBlock = memo(({
 CurrentBlock.displayName = 'CurrentBlock'
 
 export { CurrentBlock }
-export { default as CurrentBlockReplacementBlock } from './current-block-replacement-block'
-export { CurrentBlockNode } from './node'

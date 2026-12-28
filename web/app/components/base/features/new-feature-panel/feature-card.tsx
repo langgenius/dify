@@ -1,16 +1,18 @@
+import type { ReactNode } from 'react'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
-import { Infotip } from '@/app/components/base/infotip'
+import { useId } from 'react'
 
 type Props = {
-  icon: any
-  title: any
-  tooltip?: any
-  value: any
+  icon: ReactNode
+  title: ReactNode
+  tooltip?: ReactNode
+  value: boolean | undefined
   description?: string
-  children?: React.ReactNode
+  children?: ReactNode
   disabled?: boolean
-  onChange?: (state: any) => void
+  loading?: boolean
+  onChange?: (state: boolean) => void
   onMouseEnter?: () => void
   onMouseLeave?: () => void
 }
@@ -23,33 +25,43 @@ const FeatureCard = ({
   description,
   children,
   disabled,
+  loading,
   onChange,
   onMouseEnter,
   onMouseLeave,
 }: Props) => {
+  const titleId = useId()
+
   return (
     <div
-      className="mb-1 rounded-xl border-t-[0.5px] border-l-[0.5px] border-effects-highlight bg-background-section-burn p-3"
+      className="group/feature-card mb-1 rounded-xl border-s-[0.5px] border-t-[0.5px] border-effects-highlight bg-background-section-burn p-3"
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
       <div className="mb-2 flex items-center gap-2">
         {icon}
         <div className="flex grow items-center system-sm-semibold text-text-secondary">
-          {title}
-          {tooltip && (
-            <Infotip
-              aria-label={typeof tooltip === 'string' ? tooltip : String(title)}
-              className="ml-0.5 size-3.5"
-            >
-              {tooltip}
+          <span id={titleId}>{title}</span>
+          {!!tooltip && (
+            <Infotip>
+              <InfotipTrigger aria-labelledby={titleId} className="ms-0.5" />
+              <InfotipContent aria-labelledby={titleId}>{tooltip}</InfotipContent>
             </Infotip>
           )}
         </div>
-        <Switch disabled={disabled} className="shrink-0" onCheckedChange={state => onChange?.(state)} checked={value} />
+        <Switch
+          aria-labelledby={titleId}
+          disabled={disabled}
+          loading={loading}
+          className="shrink-0"
+          onCheckedChange={(state) => onChange?.(state)}
+          checked={value}
+        />
       </div>
       {description && (
-        <div className="line-clamp-2 min-h-8 system-xs-regular text-text-tertiary">{description}</div>
+        <div className="line-clamp-2 min-h-8 system-xs-regular text-text-tertiary">
+          {description}
+        </div>
       )}
       {children}
     </div>

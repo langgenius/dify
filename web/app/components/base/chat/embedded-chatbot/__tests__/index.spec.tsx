@@ -1,35 +1,29 @@
-import type { ReactElement, RefObject } from 'react'
+import type { ReactElement } from 'react'
 import type { ChatConfig } from '../../types'
-import type { AppData, AppMeta, ConversationItem } from '@/models/share'
-import { screen } from '@testing-library/react'
-import { vi } from 'vitest'
-import { renderWithSystemFeatures } from '@/__tests__/utils/mock-system-features'
-import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
+import type { Theme } from '../theme/theme'
+import type { AppData, ConversationItem } from '@/models/share'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { act, screen } from '@testing-library/react'
+import { vi } from 'vite-plus/test'
+import { createStore, useStore } from 'zustand'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { useEmbeddedChatbot } from '../hooks'
 import EmbeddedChatbot from '../index'
 
 let mockBrandingWorkspaceLogo = ''
-const render = (ui: ReactElement) => renderWithSystemFeatures(ui, {
-  systemFeatures: {
-    branding: { enabled: true, workspace_logo: mockBrandingWorkspaceLogo },
-  },
-})
+const render = (ui: ReactElement) =>
+  renderWithConsoleQuery(ui, {
+    systemFeatures: {
+      branding: { enabled: true, workspace_logo: mockBrandingWorkspaceLogo },
+    },
+  })
 
 vi.mock('../hooks', () => ({
   useEmbeddedChatbot: vi.fn(),
 }))
 
-vi.mock('@/hooks/use-breakpoints', () => ({
-  default: vi.fn(),
-  MediaType: {
-    mobile: 'mobile',
-    tablet: 'tablet',
-    pc: 'pc',
-  },
-}))
-
-vi.mock('@/hooks/use-document-title', () => ({
-  default: vi.fn(),
+vi.mock('@langgenius/dify-ui/use-media-query', () => ({
+  useMediaQuery: vi.fn(),
 }))
 
 vi.mock('../chat-wrapper', () => ({
@@ -39,53 +33,49 @@ vi.mock('../chat-wrapper', () => ({
 
 vi.mock('../header', () => ({
   __esModule: true,
-  default: () => <div>chat header</div>,
-}))
-
-vi.mock('../theme/theme-context', () => ({
-  useThemeContext: vi.fn(() => ({
-    buildTheme: vi.fn(),
-    theme: {
-      backgroundHeaderColorStyle: '',
-    },
-  })),
-}))
-
-const mockIsDify = vi.fn(() => false)
-vi.mock('../utils', () => ({
-  isDify: () => mockIsDify(),
+  default: ({ theme }: { theme?: Theme }) => (
+    <div role="banner">
+      <span>chat header</span>
+      <span aria-label="chat theme">
+        {theme?.primaryColor}:{String(theme?.chatColorThemeInverted)}
+      </span>
+    </div>
+  ),
 }))
 
 type EmbeddedChatbotHookReturn = ReturnType<typeof useEmbeddedChatbot>
 
-const createHookReturn = (overrides: Partial<EmbeddedChatbotHookReturn> = {}): EmbeddedChatbotHookReturn => {
-  const appData: AppData = {
-    app_id: 'app-1',
-    can_replace_logo: true,
-    custom_config: {
-      remove_webapp_brand: false,
-      replace_webapp_logo: '',
-    },
-    enable_site: true,
-    end_user_id: 'user-1',
-    site: {
-      title: 'Embedded App',
-      chat_color_theme: 'blue',
-      chat_color_theme_inverted: false,
-    },
-  }
+const createAppData = (chatColorTheme = 'blue', chatColorThemeInverted = false): AppData => ({
+  app_id: 'app-1',
+  can_replace_logo: true,
+  custom_config: {
+    remove_webapp_brand: false,
+    replace_webapp_logo: '',
+  },
+  enable_site: true,
+  end_user_id: 'user-1',
+  site: {
+    title: 'Embedded App',
+    chat_color_theme: chatColorTheme,
+    chat_color_theme_inverted: chatColorThemeInverted,
+  },
+})
 
+const createHookReturn = (
+  overrides: Partial<EmbeddedChatbotHookReturn> = {},
+): EmbeddedChatbotHookReturn => {
   const base: EmbeddedChatbotHookReturn = {
-    appSourceType: 'webApp' as EmbeddedChatbotHookReturn['appSourceType'],
+    conversationSession: 0,
+    appSourceType: 'webApp',
     isInstalledApp: false,
     appId: 'app-1',
     currentConversationId: '',
     currentConversationItem: undefined,
     removeConversationIdInfo: vi.fn(),
     handleConversationIdInfoChange: vi.fn(),
-    appData,
+    appData: createAppData(),
     appParams: {} as ChatConfig,
-    appMeta: { tool_icons: {} } as AppMeta,
+    appMeta: { tool_icons: {} },
     appPinnedConversationData: { data: [], has_more: false, limit: 20 },
     appConversationData: { data: [], has_more: false, limit: 20 },
     appConversationDataLoading: false,
@@ -96,7 +86,7 @@ const createHookReturn = (overrides: Partial<EmbeddedChatbotHookReturn> = {}): E
     conversationList: [] as ConversationItem[],
     setShowNewConversationItemInList: vi.fn(),
     newConversationInputs: {},
-    newConversationInputsRef: { current: {} } as unknown as RefObject<Record<string, unknown>>,
+    newConversationInputsRef: { current: {} },
     handleNewConversationInputsChange: vi.fn(),
     inputsForms: [],
     handleNewConversation: vi.fn(),
@@ -128,24 +118,61 @@ describe('EmbeddedChatbot index', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockBrandingWorkspaceLogo = ''
-    vi.mocked(useBreakpoints).mockReturnValue(MediaType.mobile)
+    vi.mocked(useMediaQuery).mockReturnValue(true)
     vi.mocked(useEmbeddedChatbot).mockReturnValue(createHookReturn())
   })
 
   describe('Loading and chat content', () => {
     it('should show loading state before chat content', () => {
-      vi.mocked(useEmbeddedChatbot).mockReturnValue(createHookReturn({ appChatListDataLoading: true }))
+      const hookReturn = createStore(() => createHookReturn({ appChatListDataLoading: true }))
+      vi.mocked(useEmbeddedChatbot).mockImplementation(() => useStore(hookReturn))
 
       render(<EmbeddedChatbot />)
 
-      expect(screen.getByRole('status')).toBeInTheDocument()
+      expect(screen.getByRole('progressbar')).toBeInTheDocument()
       expect(screen.queryByText('chat area')).not.toBeInTheDocument()
+      act(() => hookReturn.setState({ appChatListDataLoading: false }))
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+      expect(screen.getByText('chat area')).toBeInTheDocument()
+    })
+  })
+
+  describe('Theme ownership', () => {
+    it('keeps themes isolated between chat roots', () => {
+      vi.mocked(useEmbeddedChatbot)
+        .mockReturnValueOnce(
+          createHookReturn({
+            appData: createAppData('#FF0000'),
+          }),
+        )
+        .mockReturnValueOnce(
+          createHookReturn({
+            appData: createAppData('#00FF00', true),
+          }),
+        )
+
+      render(
+        <>
+          <EmbeddedChatbot />
+          <EmbeddedChatbot />
+        </>,
+      )
+
+      expect(screen.getAllByLabelText('chat theme')).toHaveLength(2)
+      expect(screen.getAllByLabelText('chat theme')[0]).toHaveTextContent('#FF0000:false')
+      expect(screen.getAllByLabelText('chat theme')[1]).toHaveTextContent('#00FF00:true')
     })
 
-    it('should render chat content when loading finishes', () => {
+    it('renders a new theme when site configuration changes', () => {
+      const hookReturn = createStore(() => createHookReturn({ appData: createAppData('#123456') }))
+      vi.mocked(useEmbeddedChatbot).mockImplementation(() => useStore(hookReturn))
       render(<EmbeddedChatbot />)
 
-      expect(screen.getByText('chat area')).toBeInTheDocument()
+      expect(screen.getByLabelText('chat theme')).toHaveTextContent('#123456:false')
+
+      act(() => hookReturn.setState({ appData: createAppData('#654321', true) }))
+
+      expect(screen.getByLabelText('chat theme')).toHaveTextContent('#654321:true')
     })
   })
 
@@ -156,52 +183,62 @@ describe('EmbeddedChatbot index', () => {
       render(<EmbeddedChatbot />)
 
       expect(screen.getByText('share.chat.poweredBy')).toBeInTheDocument()
-      expect(screen.getByAltText('logo')).toHaveAttribute('src', 'https://example.com/workspace-logo.png')
+      expect(screen.getByAltText('logo')).toHaveAttribute(
+        'src',
+        'https://example.com/workspace-logo.png',
+      )
     })
 
     it('should show custom logo when workspace branding logo is unavailable', () => {
-      vi.mocked(useEmbeddedChatbot).mockReturnValue(createHookReturn({
-        appData: {
-          app_id: 'app-1',
-          can_replace_logo: true,
-          custom_config: {
-            remove_webapp_brand: false,
-            replace_webapp_logo: 'https://example.com/custom-logo.png',
+      vi.mocked(useEmbeddedChatbot).mockReturnValue(
+        createHookReturn({
+          appData: {
+            app_id: 'app-1',
+            can_replace_logo: true,
+            custom_config: {
+              remove_webapp_brand: false,
+              replace_webapp_logo: 'https://example.com/custom-logo.png',
+            },
+            enable_site: true,
+            end_user_id: 'user-1',
+            site: {
+              title: 'Embedded App',
+              chat_color_theme: 'blue',
+              chat_color_theme_inverted: false,
+            },
           },
-          enable_site: true,
-          end_user_id: 'user-1',
-          site: {
-            title: 'Embedded App',
-            chat_color_theme: 'blue',
-            chat_color_theme_inverted: false,
-          },
-        },
-      }))
+        }),
+      )
 
       render(<EmbeddedChatbot />)
 
       expect(screen.getByText('share.chat.poweredBy')).toBeInTheDocument()
-      expect(screen.getByAltText('logo')).toHaveAttribute('src', 'https://example.com/custom-logo.png')
+      expect(screen.getByAltText('logo')).toHaveAttribute(
+        'src',
+        'https://example.com/custom-logo.png',
+      )
     })
 
     it('should hide powered by section when branding is removed', () => {
-      vi.mocked(useEmbeddedChatbot).mockReturnValue(createHookReturn({
-        appData: {
-          app_id: 'app-1',
-          can_replace_logo: true,
-          custom_config: {
-            remove_webapp_brand: true,
-            replace_webapp_logo: '',
+      vi.mocked(useEmbeddedChatbot).mockReturnValue(
+        createHookReturn({
+          appData: {
+            app_id: 'app-1',
+            can_replace_logo: true,
+            custom_config: {
+              remove_webapp_brand: true,
+              replace_webapp_logo: '',
+            },
+            enable_site: true,
+            end_user_id: 'user-1',
+            site: {
+              title: 'Embedded App',
+              chat_color_theme: 'blue',
+              chat_color_theme_inverted: false,
+            },
           },
-          enable_site: true,
-          end_user_id: 'user-1',
-          site: {
-            title: 'Embedded App',
-            chat_color_theme: 'blue',
-            chat_color_theme_inverted: false,
-          },
-        },
-      }))
+        }),
+      )
 
       render(<EmbeddedChatbot />)
 
@@ -209,9 +246,8 @@ describe('EmbeddedChatbot index', () => {
     })
 
     it('should not show powered by section on desktop', () => {
-      vi.mocked(useBreakpoints).mockReturnValue(MediaType.pc)
+      vi.mocked(useMediaQuery).mockReturnValue(false)
       vi.mocked(useEmbeddedChatbot).mockReturnValue(createHookReturn({ appData: null }))
-      mockIsDify.mockReturnValue(true)
 
       render(<EmbeddedChatbot />)
 

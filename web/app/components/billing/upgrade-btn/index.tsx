@@ -1,28 +1,28 @@
-'use client'
-import type { CSSProperties, FC } from 'react'
+import type { ComponentProps, MouseEvent } from 'react'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryState } from 'nuqs'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SparklesSoft } from '@/app/components/base/icons/src/public/common'
-import { useModalContext } from '@/context/modal-context'
-import { PremiumBadgeButton } from '../../base/premium-badge'
+import { PremiumBadgeButton } from '@/app/components/base/premium-badge'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
-type Props = {
-  className?: string
-  style?: CSSProperties
-  isFull?: boolean
+type Props = Omit<ComponentProps<'button'>, 'color'> & {
   size?: 's' | 'm' | 'custom'
   isPlain?: boolean
   isShort?: boolean
-  onClick?: () => void
   loc?: string
-  labelKey?: Exclude<I18nKeysWithPrefix<'billing'>, 'plans.community.features' | 'plans.enterprise.features' | 'plans.premium.features'>
+  labelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | 'triggerLimitModal.upgrade'
 }
 
 type GtagHandler = (command: 'event', action: 'click_upgrade_btn', payload: { loc: string }) => void
 
-const UpgradeBtn: FC<Props> = ({
+const UpgradeBtn = ({
   className,
   size = 'm',
   style,
@@ -31,17 +31,20 @@ const UpgradeBtn: FC<Props> = ({
   onClick: _onClick,
   loc,
   labelKey,
-}) => {
-  const { t } = useTranslation()
-  const { setShowPricingModal } = useModalContext()
-  const handleClick = () => {
-    if (_onClick)
-      _onClick()
-    else
-      setShowPricingModal()
-  }
-  const onClick = () => {
-    handleClick()
+  ...props
+}: Props) => {
+  const { t } = useTranslation(['billing'])
+  const { data: deploymentEdition } = useSuspenseQuery({
+    ...systemFeaturesQueryOptions(),
+    select: ({ deployment_edition }) => deployment_edition,
+  })
+  const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
+
+  if (deploymentEdition !== 'CLOUD') return null
+
+  const onClick = (event: MouseEvent<HTMLButtonElement>) => {
+    _onClick?.(event)
+    void setPricing('open')
     const gtag = (window as Window & { gtag?: GtagHandler }).gtag
     if (loc && gtag) {
       gtag('event', 'click_upgrade_btn', {
@@ -50,36 +53,37 @@ const UpgradeBtn: FC<Props> = ({
     }
   }
 
-  const defaultBadgeLabel = t(isShort ? 'upgradeBtn.encourageShort' : 'upgradeBtn.encourage', { ns: 'billing' })
-  const label = labelKey ? t(labelKey, { ns: 'billing' }) : defaultBadgeLabel
+  const defaultBadgeLabel = t(
+    ($) => $[isShort ? 'upgradeBtn.encourageShort' : 'upgradeBtn.encourage'],
+    { ns: 'billing' },
+  )
+  const label = labelKey ? t(($) => $[labelKey], { ns: 'billing' }) : defaultBadgeLabel
 
   if (isPlain) {
     return (
-      <Button
-        className={className}
-        style={style}
-        onClick={onClick}
-      >
-        {labelKey ? label : t('upgradeBtn.plain', { ns: 'billing' })}
+      <Button {...props} className={className} style={style} onClick={onClick}>
+        {labelKey ? label : t(($) => $['upgradeBtn.plain'], { ns: 'billing' })}
       </Button>
     )
   }
 
   return (
     <PremiumBadgeButton
+      {...props}
       size={size}
       color="blue"
       onClick={onClick}
       className={className}
       style={style}
     >
-      <SparklesSoft aria-hidden="true" className="flex h-3.5 w-3.5 items-center py-px pl-[3px] text-components-premium-badge-indigo-text-stop-0" />
+      <span
+        aria-hidden="true"
+        className="i-custom-public-common-sparkles-soft flex h-3.5 w-3.5 items-center bg-clip-content bg-origin-content mask-clip-content mask-origin-content py-px ps-0.75 text-components-premium-badge-indigo-text-stop-0"
+      />
       <div className="system-xs-medium">
-        <span className="p-1">
-          {label}
-        </span>
+        <span className="p-1">{label}</span>
       </div>
     </PremiumBadgeButton>
   )
 }
-export default React.memo(UpgradeBtn)
+export default memo(UpgradeBtn)

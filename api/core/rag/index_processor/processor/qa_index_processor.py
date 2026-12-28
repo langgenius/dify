@@ -1,37 +1,35 @@
-"""Paragraph index processor."""
+"""Question-and-answer index processor."""
 
 import logging
 import re
-import threading
 import uuid
+from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypedDict, override
 
-import pandas as pd
-from flask import Flask, current_app
+from flask import Flask
+from flask.globals import app_ctx
 from sqlalchemy import select
-from werkzeug.datastructures import FileStorage
+from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory
+from core.app.apps.exc import ModerationInvocationError
 from core.entities.knowledge_entities import PreviewDetail
 from core.llm_generator.llm_generator import LLMGenerator
+from core.model_manager import ModelInstance
 from core.rag.cleaner.clean_processor import CleanProcessor
-from core.rag.data_post_processor.data_post_processor import RerankingModelDict
-from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.docstore.dataset_docstore import DatasetDocumentStore
+from core.rag.embedding.token_counter import calculate_segment_token_counts
 from core.rag.entities import Rule
-from core.rag.extractor.entity.extract_setting import ExtractSetting
-from core.rag.extractor.extract_processor import ExtractProcessor
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.index_processor.index_processor_base import BaseIndexProcessor, SummaryIndexSettingDict
 from core.rag.models.document import AttachmentDocument, Document, QAStructureChunk
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from core.tools.utils.text_processing_utils import remove_leading_symbols
 from libs import helper
 from models.account import Account
 from models.dataset import Dataset, DocumentSegment
 from models.dataset import Document as DatasetDocument
-from services.summary_index_service import SummaryIndexService
+from services.knowledge.summaries.adapters import SummaryIndexAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -44,30 +42,38 @@ class QAFormatPreviewDict(TypedDict):
 
 class QAIndexProcessor(BaseIndexProcessor):
     @override
-    def extract(self, extract_setting: ExtractSetting, **kwargs) -> list[Document]:
-        text_docs = ExtractProcessor.extract(
-            extract_setting=extract_setting,
-            is_automatic=(
-                kwargs.get("process_rule_mode") == "automatic" or kwargs.get("process_rule_mode") == "hierarchical"
-            ),
-        )
-        return text_docs
+    def transform(
+        self,
+        documents: list[Document],
+        current_user: Account | None = None,
+        *,
+        process_rule: Mapping[str, object],
+        tenant_id: str,
+        on_upload_file_created: Callable[[str], None],
+        session: Session,
+        embedding_model_instance: ModelInstance | None = None,
+        doc_language: str = "English",
+        preview: bool = False,
+    ) -> list[Document]:
+        """Generate QA chunks in source order, propagating moderation failures from preview and bounded workers.
 
-    @override
-    def transform(self, documents: list[Document], current_user: Account | None = None, **kwargs) -> list[Document]:
-        preview = kwargs.get("preview")
-        process_rule = kwargs.get("process_rule")
+        No partial result is returned after a failed moderation check. Ordinary
+        generation failures retain the formatter's existing best-effort behavior.
+        """
         if not process_rule:
             raise ValueError("No process rule found.")
+        mode = process_rule.get("mode")
+        if not isinstance(mode, str):
+            raise ValueError("Invalid process rule mode.")
         if not process_rule.get("rules"):
             raise ValueError("No rules found in process rule.")
         rules = Rule.model_validate(process_rule.get("rules"))
         splitter = self._get_splitter(
-            processing_rule_mode=process_rule.get("mode"),
+            processing_rule_mode=mode,
             max_tokens=rules.segmentation.max_tokens if rules.segmentation else 0,
             chunk_overlap=rules.segmentation.chunk_overlap if rules.segmentation else 0,
             separator=rules.segmentation.separator if rules.segmentation else "",
-            embedding_model_instance=kwargs.get("embedding_model_instance"),
+            embedding_model_instance=embedding_model_instance,
         )
 
         # Split the text documents into nodes.
@@ -75,7 +81,7 @@ class QAIndexProcessor(BaseIndexProcessor):
         all_qa_documents: list[Document] = []
         for document in documents:
             # document clean
-            document_text = CleanProcessor.clean(document.page_content, kwargs.get("process_rule") or {})
+            document_text = CleanProcessor.clean(document.page_content, dict(process_rule))
             document.page_content = document_text
 
             # parse document to nodes
@@ -93,53 +99,37 @@ class QAIndexProcessor(BaseIndexProcessor):
                     document_node.page_content = remove_leading_symbols(page_content)
                     split_documents.append(document_node)
             all_documents.extend(split_documents)
+        if not isinstance(tenant_id, str) or not tenant_id:
+            raise ValueError("tenant_id is required for QA generation")
+        flask_app = app_ctx.app
         if preview:
             self._format_qa_document(
-                current_app._get_current_object(),  # type: ignore
-                kwargs.get("tenant_id"),  # type: ignore
+                flask_app,
+                tenant_id,
                 all_documents[0],
                 all_qa_documents,
-                kwargs.get("doc_language", "English"),
+                doc_language,
             )
         else:
-            for i in range(0, len(all_documents), 10):
-                threads = []
-                sub_documents = all_documents[i : i + 10]
-                for doc in sub_documents:
-                    document_format_thread = threading.Thread(
-                        target=self._format_qa_document,
-                        kwargs={
-                            "flask_app": current_app._get_current_object(),  # type: ignore
-                            "tenant_id": kwargs.get("tenant_id"),  # type: ignore
-                            "document_node": doc,
-                            "all_qa_documents": all_qa_documents,
-                            "document_language": kwargs.get("doc_language", "English"),
-                        },
-                    )
-                    threads.append(document_format_thread)
-                    document_format_thread.start()
-                for thread in threads:
-                    thread.join()
+            with ThreadPoolExecutor(max_workers=10) as executor:
+                for start in range(0, len(all_documents), 10):
+                    batch = all_documents[start : start + 10]
+                    batch_results: list[list[Document]] = [[] for _ in batch]
+                    futures = [
+                        executor.submit(
+                            self._format_qa_document,
+                            flask_app,
+                            tenant_id,
+                            document,
+                            chunk_results,
+                            doc_language,
+                        )
+                        for document, chunk_results in zip(batch, batch_results, strict=True)
+                    ]
+                    for future, chunk_results in zip(futures, batch_results, strict=True):
+                        future.result()
+                        all_qa_documents.extend(chunk_results)
         return all_qa_documents
-
-    def format_by_template(self, file: FileStorage, **kwargs) -> list[Document]:
-        # check file type
-        if not file.filename or not file.filename.lower().endswith(".csv"):
-            raise ValueError("Invalid file type. Only CSV files are allowed")
-
-        try:
-            # Skip the first row
-            df = pd.read_csv(file)  # type: ignore
-            text_docs = []
-            for _, row in df.iterrows():
-                data = Document(page_content=row.iloc[0], metadata={"answer": row.iloc[1]})
-                text_docs.append(data)
-            if len(text_docs) == 0:
-                raise ValueError("The CSV file is empty.")
-
-        except Exception as e:
-            raise ValueError(str(e))
-        return text_docs
 
     @override
     def load(
@@ -148,76 +138,60 @@ class QAIndexProcessor(BaseIndexProcessor):
         documents: list[Document],
         multimodal_documents: list[AttachmentDocument] | None = None,
         with_keywords: bool = True,
-        **kwargs,
+        *,
+        session: Session,
     ) -> None:
         if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-            vector = Vector(dataset)
+            vector = (
+                self._load_vector_factory(dataset, session)
+                if self._load_vector_factory is not None
+                else Vector(dataset, session=session)
+            )
             vector.create(documents)
             if multimodal_documents and dataset.is_multimodal:
                 vector.create_multimodal(multimodal_documents)
 
     @override
-    def clean(self, dataset: Dataset, node_ids: list[str] | None, with_keywords: bool = True, **kwargs) -> None:
+    def clean(
+        self,
+        dataset: Dataset,
+        node_ids: list[str] | None,
+        with_keywords: bool = True,
+        *,
+        session: Session,
+        delete_summaries: bool = False,
+        delete_child_chunks: bool = False,
+        precomputed_child_node_ids: list[str] | None = None,
+    ) -> None:
         # Note: Summary indexes are now disabled (not deleted) when segments are disabled.
         # This method is called for actual deletion scenarios (e.g., when segment is deleted).
         # For disable operations, disable_summaries_for_segments is called directly in the task.
         # Note: qa_model doesn't generate summaries, but we clean them for completeness
         # Only delete summaries if explicitly requested (e.g., when segment is actually deleted)
-        delete_summaries = kwargs.get("delete_summaries", False)
         if delete_summaries:
             if node_ids:
                 # Find segments by index_node_id
-                with session_factory.create_session() as session:
-                    segments = session.scalars(
-                        select(DocumentSegment).where(
-                            DocumentSegment.dataset_id == dataset.id,
-                            DocumentSegment.index_node_id.in_(node_ids),
-                        )
-                    ).all()
-                    segment_ids = [segment.id for segment in segments]
-                    if segment_ids:
-                        SummaryIndexService.delete_summaries_for_segments(dataset, segment_ids)
+                segments = session.scalars(
+                    select(DocumentSegment).where(
+                        DocumentSegment.dataset_id == dataset.id,
+                        DocumentSegment.index_node_id.in_(node_ids),
+                    )
+                ).all()
+                segment_ids = [segment.id for segment in segments]
+                if segment_ids:
+                    SummaryIndexAdapter.delete_summaries_for_segments(dataset, segment_ids, session=session)
             else:
                 # Delete all summaries for the dataset
-                SummaryIndexService.delete_summaries_for_segments(dataset, None)
+                SummaryIndexAdapter.delete_summaries_for_segments(dataset, None, session=session)
 
-        vector = Vector(dataset)
+        vector = Vector(dataset, session=session)
         if node_ids:
             vector.delete_by_ids(node_ids)
         else:
             vector.delete()
 
     @override
-    def retrieve(
-        self,
-        retrieval_method: RetrievalMethod,
-        query: str,
-        dataset: Dataset,
-        top_k: int,
-        score_threshold: float,
-        reranking_model: RerankingModelDict,
-    ):
-        # Set search parameters.
-        results = RetrievalService.retrieve(
-            retrieval_method=retrieval_method,
-            dataset_id=dataset.id,
-            query=query,
-            top_k=top_k,
-            score_threshold=score_threshold,
-            reranking_model=reranking_model,
-        )
-        # Organize results.
-        docs = []
-        for result in results:
-            metadata = result.metadata
-            metadata["score"] = result.score
-            if result.score >= score_threshold:
-                doc = Document(page_content=result.page_content, metadata=metadata)
-                docs.append(doc)
-        return docs
-
-    @override
-    def index(self, dataset: Dataset, document: DatasetDocument, chunks: Any) -> None:
+    def index(self, dataset: Dataset, document: DatasetDocument, chunks: Any, session: Session) -> None:
         qa_chunks = QAStructureChunk.model_validate(chunks)
         documents = []
         for qa_chunk in qa_chunks.qa_chunks:
@@ -231,11 +205,18 @@ class QAIndexProcessor(BaseIndexProcessor):
             doc = Document(page_content=qa_chunk.question, metadata=metadata)
             documents.append(doc)
         if documents:
+            token_counts = calculate_segment_token_counts(dataset=dataset, documents=documents)
             # save node to document segment
             doc_store = DatasetDocumentStore(dataset=dataset, user_id=document.created_by, document_id=document.id)
-            doc_store.add_documents(docs=documents, save_child=False)
+            doc_store.add_documents(
+                session=session,
+                docs=documents,
+                token_counts=token_counts,
+                save_child=False,
+            )
+            session.commit()
             if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-                vector = Vector(dataset)
+                vector = Vector(dataset, session=session)
                 vector.create(documents)
             else:
                 raise ValueError("Indexing technique must be high quality.")
@@ -260,6 +241,8 @@ class QAIndexProcessor(BaseIndexProcessor):
         preview_texts: list[PreviewDetail],
         summary_index_setting: SummaryIndexSettingDict,
         doc_language: str | None = None,
+        *,
+        session: Session,
     ) -> list[PreviewDetail]:
         """
         QA model doesn't generate summaries, so this method returns preview_texts unchanged.
@@ -270,6 +253,7 @@ class QAIndexProcessor(BaseIndexProcessor):
         return preview_texts
 
     def _format_qa_document(self, flask_app: Flask, tenant_id: str, document_node, all_qa_documents, document_language):
+        """Append generated QA chunks; moderation errors propagate instead of becoming empty chunks."""
         format_documents = []
         if document_node.page_content is None or not document_node.page_content.strip():
             return
@@ -289,6 +273,8 @@ class QAIndexProcessor(BaseIndexProcessor):
                         qa_document.metadata["doc_hash"] = hash
                     qa_documents.append(qa_document)
                 format_documents.extend(qa_documents)
+            except ModerationInvocationError:
+                raise
             except Exception:
                 logger.exception("Failed to format qa document")
 

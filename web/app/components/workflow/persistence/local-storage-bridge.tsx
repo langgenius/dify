@@ -1,57 +1,44 @@
-import { useEffect, useLayoutEffect as useLayoutEffectFromReact } from 'react'
-import { useLocalStorage, useSetLocalStorage } from '@/hooks/use-local-storage'
-import { useStore, useWorkflowStore } from '../store'
+import { useEffect, useLayoutEffect } from 'react'
+import { useStorageValue } from '@/utils/storage'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import {
-  isControlMode,
-  isFiniteNumber,
-  numberStorageOptions,
-  rawStorageOptions,
-  WORKFLOW_NODE_PANEL_WIDTH_KEY,
-  WORKFLOW_OPERATION_MODE_KEY,
-  WORKFLOW_PREVIEW_PANEL_WIDTH_KEY,
-  WORKFLOW_VARIABLE_INSPECT_PANEL_HEIGHT_KEY,
+  controlModeStorage,
+  nodePanelWidthStorage,
+  previewPanelWidthStorage,
+  variableInspectPanelHeightStorage,
 } from './local-storage-options'
 
-const useIsoLayoutEffect = typeof document !== 'undefined'
-  ? useLayoutEffectFromReact
-  : useEffect
-
 export const WorkflowLocalStorageBridge = () => {
-  const [storedNodePanelWidth] = useLocalStorage<number>(WORKFLOW_NODE_PANEL_WIDTH_KEY, undefined, numberStorageOptions)
-  const [storedPreviewPanelWidth] = useLocalStorage<number>(WORKFLOW_PREVIEW_PANEL_WIDTH_KEY, undefined, numberStorageOptions)
-  const [storedVariableInspectPanelHeight] = useLocalStorage<number>(WORKFLOW_VARIABLE_INSPECT_PANEL_HEIGHT_KEY, undefined, numberStorageOptions)
-  const [storedControlMode] = useLocalStorage<string>(WORKFLOW_OPERATION_MODE_KEY, undefined, rawStorageOptions)
+  const storedNodePanelWidth = useStorageValue(nodePanelWidthStorage)
+  const storedPreviewPanelWidth = useStorageValue(previewPanelWidthStorage)
+  const storedVariableInspectPanelHeight = useStorageValue(variableInspectPanelHeightStorage)
+  const storedControlMode = useStorageValue(controlModeStorage)
 
   const workflowStore = useWorkflowStore()
-  const setNodePanelWidth = useStore(state => state.setNodePanelWidth)
-  const setPanelWidth = useStore(state => state.setPanelWidth)
-  const setPreviewPanelWidth = useStore(state => state.setPreviewPanelWidth)
-  const setVariableInspectPanelHeight = useStore(state => state.setVariableInspectPanelHeight)
-  const setControlMode = useStore(state => state.setControlMode)
+  const setNodePanelWidth = useStore((state) => state.setNodePanelWidth)
+  const setPanelWidth = useStore((state) => state.setPanelWidth)
+  const setPreviewPanelWidth = useStore((state) => state.setPreviewPanelWidth)
+  const setVariableInspectPanelHeight = useStore((state) => state.setVariableInspectPanelHeight)
+  const setControlMode = useStore((state) => state.setControlMode)
 
-  const setControlModeStorage = useSetLocalStorage<string>(WORKFLOW_OPERATION_MODE_KEY, rawStorageOptions)
-
-  useIsoLayoutEffect(() => {
-    if (!isFiniteNumber(storedNodePanelWidth))
-      return
+  useLayoutEffect(() => {
+    if (storedNodePanelWidth === null) return
 
     setNodePanelWidth(storedNodePanelWidth)
     setPanelWidth(storedNodePanelWidth)
   }, [setNodePanelWidth, setPanelWidth, storedNodePanelWidth])
 
-  useIsoLayoutEffect(() => {
-    if (isFiniteNumber(storedPreviewPanelWidth))
-      setPreviewPanelWidth(storedPreviewPanelWidth)
+  useLayoutEffect(() => {
+    if (storedPreviewPanelWidth !== null) setPreviewPanelWidth(storedPreviewPanelWidth)
   }, [setPreviewPanelWidth, storedPreviewPanelWidth])
 
-  useIsoLayoutEffect(() => {
-    if (isFiniteNumber(storedVariableInspectPanelHeight))
+  useLayoutEffect(() => {
+    if (storedVariableInspectPanelHeight !== null)
       setVariableInspectPanelHeight(storedVariableInspectPanelHeight)
   }, [setVariableInspectPanelHeight, storedVariableInspectPanelHeight])
 
-  useIsoLayoutEffect(() => {
-    if (isControlMode(storedControlMode))
-      setControlMode(storedControlMode)
+  useLayoutEffect(() => {
+    if (storedControlMode) setControlMode(storedControlMode)
   }, [setControlMode, storedControlMode])
 
   useEffect(() => {
@@ -60,10 +47,10 @@ export const WorkflowLocalStorageBridge = () => {
     return workflowStore.subscribe((state) => {
       if (state.controlMode !== previousControlMode) {
         previousControlMode = state.controlMode
-        setControlModeStorage(state.controlMode)
+        controlModeStorage.set(state.controlMode)
       }
     })
-  }, [setControlModeStorage, workflowStore])
+  }, [workflowStore])
 
   return null
 }

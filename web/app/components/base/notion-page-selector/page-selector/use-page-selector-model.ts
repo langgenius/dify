@@ -1,7 +1,12 @@
 import type { NotionPageSelectionMode } from './types'
 import type { DataSourceNotionPage, DataSourceNotionPageMap } from '@/models/common'
-import { startTransition, useCallback, useDeferredValue, useMemo, useState } from 'react'
-import { buildNotionPageTree, getNextSelectedPageIds, getRootPageIds, getVisiblePageRows } from './utils'
+import { startTransition, useDeferredValue, useMemo, useState } from 'react'
+import {
+  buildNotionPageTree,
+  getNextSelectedPageIds,
+  getRootPageIds,
+  getVisiblePageRows,
+} from './utils'
 
 type UsePageSelectorModelProps = {
   checkedIds: Set<string>
@@ -28,8 +33,8 @@ export const usePageSelectorModel = ({
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set())
   const [localPreviewPageId, setLocalPreviewPageId] = useState('')
 
-  const treeMap = useMemo(() => buildNotionPageTree(list, pagesMap), [list, pagesMap])
-  const rootPageIds = useMemo(() => getRootPageIds(list, pagesMap), [list, pagesMap])
+  const treeMap = buildNotionPageTree(list, pagesMap)
+  const rootPageIds = getRootPageIds(list, pagesMap)
 
   const rows = useMemo(() => {
     return getVisiblePageRows({
@@ -44,38 +49,41 @@ export const usePageSelectorModel = ({
 
   const currentPreviewPageId = previewPageId ?? localPreviewPageId
 
-  const handleToggle = useCallback((pageId: string) => {
+  const handleToggle = (pageId: string) => {
     startTransition(() => {
       setExpandedIds((currentExpandedIds) => {
         const nextExpandedIds = new Set(currentExpandedIds)
 
         if (nextExpandedIds.has(pageId)) {
           nextExpandedIds.delete(pageId)
-          treeMap[pageId]?.descendants.forEach(descendantId => nextExpandedIds.delete(descendantId))
-        }
-        else {
+          treeMap[pageId]?.descendants.forEach((descendantId) =>
+            nextExpandedIds.delete(descendantId),
+          )
+        } else {
           nextExpandedIds.add(pageId)
         }
 
         return nextExpandedIds
       })
     })
-  }, [treeMap])
+  }
 
-  const handleSelect = useCallback((pageId: string) => {
-    onSelect(getNextSelectedPageIds({
-      checkedIds,
-      pageId,
-      searchValue: deferredSearchValue,
-      selectionMode,
-      treeMap,
-    }))
-  }, [checkedIds, deferredSearchValue, onSelect, selectionMode, treeMap])
+  const handleSelect = (pageId: string) => {
+    onSelect(
+      getNextSelectedPageIds({
+        checkedIds,
+        pageId,
+        searchValue: deferredSearchValue,
+        selectionMode,
+        treeMap,
+      }),
+    )
+  }
 
-  const handlePreview = useCallback((pageId: string) => {
+  const handlePreview = (pageId: string) => {
     setLocalPreviewPageId(pageId)
     onPreview?.(pageId)
-  }, [onPreview])
+  }
 
   return {
     currentPreviewPageId,

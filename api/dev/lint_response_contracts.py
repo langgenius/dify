@@ -2,14 +2,14 @@
 
 This checker intentionally stays conservative. It only reports a hard schema
 mismatch when both sides are statically known for the same 2xx status code:
-a documented ``@ns.response(..., Model)`` and an actual ``dump_response(Model, ...)``
-or ``Model.model_validate(...).model_dump()`` return.
+a documented ``@ns.response(..., Model)`` and an actual ``dump_response(Model, ...)``,
+``Model(...).model_dump()``, or ``Model.model_validate(...).model_dump()`` return.
 
 Raw dictionaries, raw lists, ``None`` responses, streaming helpers, missing
 response schemas, and returns with non-literal status codes are classified as
-unknown so reviewers can triage them without blocking unrelated work. The one
-intentional non-schema mismatch is a known body/schema on a no-body status such
-as 204, 205, or 304.
+unknown. Unknown details are hidden by default to keep routine output focused;
+pass ``--include-unknown`` when triaging them. The one intentional non-schema
+mismatch is a known body/schema on a no-body status such as 204, 205, or 304.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
+from enum import StrEnum
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Literal
@@ -28,6 +29,7 @@ from typing import Any, Literal
 HTTP_METHODS = {"delete", "get", "head", "options", "patch", "post", "put"}
 NO_BODY_STATUSES = {HTTPStatus.NO_CONTENT.value, HTTPStatus.RESET_CONTENT.value, HTTPStatus.NOT_MODIFIED.value}
 DEFAULT_CONTROLLER_DIRS = ("controllers/console", "controllers/service_api", "controllers/web")
+IGNORE_COMMENT_MARKERS = ("response-contract:ignore",)
 
 type Classification = Literal["valid", "mismatch", "unknown", "refactorable"]
 type ActualKind = Literal[
@@ -41,6 +43,13 @@ type ActualKind = Literal[
     "unknown",
 ]
 type MethodNode = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+class ModelValueSource(StrEnum):
+    CONSTRUCTOR = "constructor"
+    MODEL_VALIDATE = "model_validate"
+    SERIALIZED = "serialized"
+
 
 HTTP_STATUS_NAMES = {status.name: status.value for status in HTTPStatus}
 HTTP_STATUS_NAMES.update({f"HTTP_{status.value}_{status.name}": status.value for status in HTTPStatus})
@@ -109,18 +118,25 @@ class VariableAssignmentSummary:
     """Track whether a local name is safe to treat as one specific response model."""
 
     known_models: set[str] = field(default_factory=set)
+    known_sources: set[ModelValueSource] = field(default_factory=set)
     has_unknown_assignment: bool = False
 
-    def add_known(self, model: str) -> None:
+    def add_known(self, model: str, source: ModelValueSource) -> None:
         self.known_models.add(model)
+        self.known_sources.add(source)
 
     def add_unknown(self) -> None:
         self.has_unknown_assignment = True
 
-    def single_known_model(self) -> str | None:
+    def single_known_model(self) -> tuple[str, ModelValueSource] | None:
         if self.has_unknown_assignment or len(self.known_models) != 1:
             return None
-        return next(iter(self.known_models))
+        model = next(iter(self.known_models))
+        if self.known_sources == {ModelValueSource.SERIALIZED}:
+            return model, ModelValueSource.SERIALIZED
+        if self.known_sources == {ModelValueSource.CONSTRUCTOR}:
+            return model, ModelValueSource.CONSTRUCTOR
+        return model, ModelValueSource.MODEL_VALIDATE
 
 
 def dotted_name(node: ast.AST) -> str | None:
@@ -234,10 +250,17 @@ def routes_from_decorators(decorators: Iterable[ast.expr]) -> list[str]:
 
 def response_docs_from_decorators(decorators: Iterable[ast.expr]) -> dict[int, DocumentedResponse]:
     docs: dict[int, DocumentedResponse] = {}
+    json_null = False
     for decorator in decorators:
+        if isinstance(decorator, ast.Call) and leaf_name(decorator.func) == "binary_response":
+            flag = keyword_value(decorator, "json_null")
+            json_null = isinstance(flag, ast.Constant) and flag.value is True
         response = documented_response_from_decorator(decorator)
         if response and 200 <= response.status < 300:
             docs[response.status] = response
+    success = docs.get(200)
+    if json_null and success and success.model:
+        docs[200] = DocumentedResponse(status=200, model=f"{success.model} | None", line=success.line)
     return docs
 
 
@@ -249,11 +272,23 @@ def model_name_from_model_validate_call(node: ast.AST) -> str | None:
     return None
 
 
+def model_value_from_model_validate_call(node: ast.AST) -> tuple[str, ModelValueSource] | None:
+    if model_name := model_name_from_model_validate_call(node):
+        return model_name, ModelValueSource.MODEL_VALIDATE
+    return None
+
+
 def model_name_from_constructor_call(node: ast.AST) -> str | None:
     if not isinstance(node, ast.Call):
         return None
     if isinstance(node.func, ast.Name) and is_probable_model_name(node.func.id):
         return node.func.id
+    return None
+
+
+def model_value_from_constructor_call(node: ast.AST) -> tuple[str, ModelValueSource] | None:
+    if model_name := model_name_from_constructor_call(node):
+        return model_name, ModelValueSource.CONSTRUCTOR
     return None
 
 
@@ -272,11 +307,21 @@ def model_name_from_model_value(node: ast.AST) -> str | None:
     return model_name_from_model_validate_call(node) or model_name_from_constructor_call(node)
 
 
-def model_name_from_dump_response(node: ast.AST) -> str | None:
+def model_value_from_model_value(node: ast.AST) -> tuple[str, ModelValueSource] | None:
+    if model := model_name_from_response_call(node):
+        return model, ModelValueSource.SERIALIZED
+    return model_value_from_model_validate_call(node) or model_value_from_constructor_call(node)
+
+
+def model_name_from_response_call(node: ast.AST) -> str | None:
     if not isinstance(node, ast.Call):
         return None
 
     func_name = dotted_name(node.func)
+    if func_name == "audio_binary_response":
+        # The serializer returns JSON null for an unavailable message. A
+        # binary-only 200 declaration must fail the same way as any missing branch.
+        return "AudioBinaryResponse | None"
     if func_name != "dump_response" and not (func_name and func_name.endswith(".dump_response")):
         return None
 
@@ -287,22 +332,29 @@ def model_name_from_dump_response(node: ast.AST) -> str | None:
 
 
 def actual_kind_from_expr(
-    expr: ast.AST | None, variable_models: dict[str, str] | None = None
+    expr: ast.AST | None, variable_models: dict[str, tuple[str, ModelValueSource]] | None = None
 ) -> tuple[ActualKind, str | None]:
     if expr is None:
         return "none", None
 
-    dump_response_model = model_name_from_dump_response(expr)
-    if dump_response_model:
-        return "model", dump_response_model
+    if response_model := model_name_from_response_call(expr):
+        return "model", response_model
+    if isinstance(expr, ast.Name) and variable_models:
+        assignment = variable_models.get(expr.id)
+        if assignment and assignment[1] == ModelValueSource.SERIALIZED:
+            return "model", assignment[0]
 
     if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute) and expr.func.attr == "model_dump":
         dumped_value = expr.func.value
         if isinstance(dumped_value, ast.Name) and variable_models:
-            # A variable dump can match today, but it bypasses dump_response and
-            # is easier to drift; keep it visible as refactorable.
-            model_name = variable_models.get(dumped_value.id)
-            if model_name:
+            model_assignment = variable_models.get(dumped_value.id)
+            if model_assignment:
+                model_name, source = model_assignment
+                if source == ModelValueSource.CONSTRUCTOR:
+                    return "model", model_name
+                # A variable dump from model_validate can match today, but it
+                # bypasses dump_response and is easier to drift; keep it visible
+                # as refactorable.
                 return "model_dump_variable", model_name
 
     model_dump_model = model_name_from_model_dump(expr)
@@ -325,7 +377,9 @@ def actual_kind_from_expr(
     return "unknown", None
 
 
-def actual_response_from_return(return_node: ast.Return, variable_models: dict[str, str]) -> ActualResponse:
+def actual_response_from_return(
+    return_node: ast.Return, variable_models: dict[str, tuple[str, ModelValueSource]]
+) -> ActualResponse:
     status: int | None = 200
     body_expr = return_node.value
 
@@ -354,26 +408,30 @@ def iter_method_nodes(method: MethodNode) -> Iterable[ast.AST]:
 
 
 def target_names(target: ast.AST) -> Iterable[str]:
-    if isinstance(target, ast.Name):
-        yield target.id
-    elif isinstance(target, ast.Tuple | ast.List):
-        for item in target.elts:
-            yield from target_names(item)
+    match target:
+        case ast.Name():
+            yield target.id
+        case ast.Tuple() | ast.List():
+            for item in target.elts:
+                yield from target_names(item)
 
 
 def record_assignment(
-    assignments: defaultdict[str, VariableAssignmentSummary], targets: Iterable[str], model_name: str | None
+    assignments: defaultdict[str, VariableAssignmentSummary],
+    targets: Iterable[str],
+    model_assignment: tuple[str, ModelValueSource] | None,
 ) -> None:
     for target in targets:
-        if model_name is None:
+        if model_assignment is None:
             # Once a name receives an unknown value, later model_dump() calls on it
             # are no longer a reliable signal for the returned schema.
             assignments[target].add_unknown()
         else:
-            assignments[target].add_known(model_name)
+            model_name, source = model_assignment
+            assignments[target].add_known(model_name, source)
 
 
-def variable_model_assignments_for_method(method: MethodNode) -> dict[str, str]:
+def variable_model_assignments_for_method(method: MethodNode) -> dict[str, tuple[str, ModelValueSource]]:
     """Infer local variables that are unambiguously assigned one response model."""
 
     assignments: defaultdict[str, VariableAssignmentSummary] = defaultdict(VariableAssignmentSummary)
@@ -384,10 +442,10 @@ def variable_model_assignments_for_method(method: MethodNode) -> dict[str, str]:
                 record_assignment(
                     assignments,
                     (name for target in targets for name in target_names(target)),
-                    model_name_from_model_value(value),
+                    model_value_from_model_value(value),
                 )
             case ast.AnnAssign(target=target, value=value) if value is not None:
-                record_assignment(assignments, target_names(target), model_name_from_model_value(value))
+                record_assignment(assignments, target_names(target), model_value_from_model_value(value))
             case ast.AugAssign(target=target) | ast.For(target=target) | ast.AsyncFor(target=target):
                 # Mutation and loop targets overwrite prior values with runtime-dependent data.
                 record_assignment(assignments, target_names(target), None)
@@ -398,9 +456,13 @@ def variable_model_assignments_for_method(method: MethodNode) -> dict[str, str]:
             case ast.ExceptHandler(name=name) if name:
                 assignments[name].add_unknown()
             case ast.NamedExpr(target=target, value=value):
-                record_assignment(assignments, target_names(target), model_name_from_model_value(value))
+                record_assignment(assignments, target_names(target), model_value_from_model_value(value))
 
-    return {name: model for name, summary in assignments.items() if (model := summary.single_known_model()) is not None}
+    return {
+        name: assignment
+        for name, summary in assignments.items()
+        if (assignment := summary.single_known_model()) is not None
+    }
 
 
 def actual_responses_for_method(method: MethodNode) -> list[ActualResponse]:
@@ -544,12 +606,57 @@ def iter_controller_files(paths: Iterable[Path]) -> Iterable[Path]:
             yield from sorted(child for child in path.rglob("*.py") if child.is_file())
 
 
+def node_start_lineno(node: ast.ClassDef | MethodNode) -> int:
+    decorator_lines = [decorator.lineno for decorator in node.decorator_list]
+    if decorator_lines:
+        return min(decorator_lines)
+    return node.lineno
+
+
+def line_has_ignore_marker(line: str) -> bool:
+    _, marker, comment = line.partition("#")
+    if not marker:
+        return False
+    normalized = comment.lower()
+    return any(ignore_marker in normalized for ignore_marker in IGNORE_COMMENT_MARKERS)
+
+
+def node_ignore_scan_end_lineno(node: ast.ClassDef | MethodNode) -> int:
+    if isinstance(node, ast.ClassDef):
+        return node.lineno
+    return node.end_lineno or node.lineno
+
+
+def node_has_ignore_comment(lines: Sequence[str], node: ast.ClassDef | MethodNode) -> bool:
+    start = node_start_lineno(node)
+    end = node_ignore_scan_end_lineno(node)
+    if any(line_has_ignore_marker(line) for line in lines[start - 1 : end]):
+        return True
+
+    line_index = start - 2
+    while line_index >= 0:
+        stripped = lines[line_index].strip()
+        if not stripped:
+            line_index -= 1
+            continue
+        if not stripped.startswith("#"):
+            break
+        if line_has_ignore_marker(lines[line_index]):
+            return True
+        line_index -= 1
+    return False
+
+
 def checks_for_file(file_path: Path, repo_root: Path) -> list[ContractCheck]:
-    module = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+    source = file_path.read_text(encoding="utf-8")
+    lines = source.splitlines()
+    module = ast.parse(source, filename=str(file_path))
     checks: list[ContractCheck] = []
 
     for node in module.body:
         if not isinstance(node, ast.ClassDef):
+            continue
+        if node_has_ignore_comment(lines, node):
             continue
 
         class_routes = routes_from_decorators(node.decorator_list)
@@ -557,6 +664,8 @@ def checks_for_file(file_path: Path, repo_root: Path) -> list[ContractCheck]:
 
         for item in node.body:
             if not isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef) or item.name not in HTTP_METHODS:
+                continue
+            if node_has_ignore_comment(lines, item):
                 continue
 
             routes = routes_from_decorators(item.decorator_list) or class_routes
@@ -585,11 +694,12 @@ def checks_for_file(file_path: Path, repo_root: Path) -> list[ContractCheck]:
 
 def as_jsonable(check: ContractCheck) -> dict[str, Any]:
     data = asdict(check)
+    # pyrefly: ignore [bad-assignment]
     data["documented"] = {str(status): model for status, model in check.documented.items()}
     return data
 
 
-def print_text_report(checks: Sequence[ContractCheck], *, include_valid: bool) -> None:
+def print_text_report(checks: Sequence[ContractCheck], *, include_unknown: bool, include_valid: bool) -> None:
     counts = Counter(check.classification for check in checks)
     sys.stdout.write(
         "Response contract lint: "
@@ -601,6 +711,8 @@ def print_text_report(checks: Sequence[ContractCheck], *, include_valid: bool) -
 
     for classification in ("mismatch", "refactorable", "unknown", "valid"):
         filtered = [check for check in checks if check.classification == classification]
+        if classification == "unknown" and not include_unknown:
+            continue
         if classification == "valid" and not include_valid:
             continue
         if not filtered:
@@ -619,6 +731,7 @@ def parse_args() -> argparse.Namespace:
         nargs="*",
         help="Files or directories to lint. Defaults to Flask controller directories.",
     )
+    parser.add_argument("--include-unknown", action="store_true", help="Print unknown route methods in output.")
     parser.add_argument("--include-valid", action="store_true", help="Print valid route methods in text output.")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
     parser.add_argument(
@@ -650,10 +763,16 @@ def main() -> int:
     if args.json:
         grouped = defaultdict(list)
         for check in checks:
+            if check.classification == "unknown" and not args.include_unknown:
+                continue
             grouped[check.classification].append(as_jsonable(check))
         sys.stdout.write(f"{json.dumps(grouped, indent=2, sort_keys=True)}\n")
     else:
-        print_text_report(checks, include_valid=bool(args.include_valid))
+        print_text_report(
+            checks,
+            include_unknown=bool(args.include_unknown),
+            include_valid=bool(args.include_valid),
+        )
 
     has_mismatch = any(check.classification == "mismatch" for check in checks)
     has_unknown = any(check.classification == "unknown" for check in checks)

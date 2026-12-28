@@ -1,41 +1,52 @@
-import { debounce, parseAsArrayOf, parseAsString, useQueryStates } from 'nuqs'
-import { useCallback, useMemo, useState } from 'react'
-import { SNIPPET_LIST_SEARCH_DEBOUNCE_MS } from '../constants'
+import type { SnippetPublishStatus } from '../query-params'
+import { throttle, useQueryStates } from 'nuqs'
+import { useCallback, useMemo } from 'react'
+import { snippetListQueryParsers } from '../query-params'
 
-const snippetListQueryParsers = {
-  tagIDs: parseAsArrayOf(parseAsString, ';')
-    .withDefault([])
-    .withOptions({ history: 'push' }),
-  keywords: parseAsString.withDefault('').withOptions({
-    limitUrlUpdates: debounce(SNIPPET_LIST_SEARCH_DEBOUNCE_MS),
-  }),
-}
+export function useSnippetsQuery() {
+  const [query, setQuery] = useQueryStates(snippetListQueryParsers)
 
-export function useSnippetsQueryState() {
-  const [urlQuery, setUrlQuery] = useQueryStates(snippetListQueryParsers)
-  const [creatorIDs, setCreatorIDs] = useState<string[]>([])
+  const setKeywords = useCallback(
+    (keywords: string) => {
+      void setQuery({ keywords })
+    },
+    [setQuery],
+  )
 
-  const setKeywords = useCallback((keywords: string) => {
-    setUrlQuery({ keywords })
-  }, [setUrlQuery])
+  const setTagIDs = useCallback(
+    (tagIDs: string[]) => {
+      void setQuery({ tagIDs })
+    },
+    [setQuery],
+  )
 
-  const setTagIDs = useCallback((tagIDs: string[]) => {
-    setUrlQuery({ tagIDs })
-  }, [setUrlQuery])
+  const setCreatorIDs = useCallback(
+    (creatorIDs: string[]) => {
+      void setQuery({ creatorIDs })
+    },
+    [setQuery],
+  )
 
-  const handleSetCreatorIDs = useCallback((creatorIDs: string[]) => {
-    setCreatorIDs(creatorIDs)
-  }, [])
+  const setPublishStatus = useCallback(
+    (publishStatus: SnippetPublishStatus) => {
+      void setQuery({ publishStatus })
+    },
+    [setQuery],
+  )
+  const flush = useCallback(
+    () => setQuery(query, { history: 'replace', limitUrlUpdates: throttle(0) }),
+    [query, setQuery],
+  )
 
-  const query = useMemo(() => ({
-    ...urlQuery,
-    creatorIDs,
-  }), [creatorIDs, urlQuery])
-
-  return useMemo(() => ({
-    query,
-    setKeywords,
-    setTagIDs,
-    setCreatorIDs: handleSetCreatorIDs,
-  }), [handleSetCreatorIDs, query, setKeywords, setTagIDs])
+  return useMemo(
+    () => ({
+      query,
+      setKeywords,
+      setTagIDs,
+      setCreatorIDs,
+      setPublishStatus,
+      flush,
+    }),
+    [flush, query, setCreatorIDs, setKeywords, setPublishStatus, setTagIDs],
+  )
 }

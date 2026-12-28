@@ -1,200 +1,326 @@
-"""Unit tests for the conversation-keyed Agent App session store.
-
-Exercises the real ORM round-trip against the project's in-memory SQLite engine
-(per-test create/drop of the unified ``agent_runtime_sessions`` table), so the
-conversation owner path is verified without Postgres.
-"""
-
-from __future__ import annotations
-
-from collections.abc import Generator
+import json
+from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
-from agenton.compositor import CompositorSessionSnapshot
-from agenton.compositor.schemas import LayerSessionSnapshot
-from agenton.layers.base import LifecycleState
-from sqlalchemy import delete
+from dify_agent.protocol import CreateExecutionBindingRequest, CreateExecutionBindingResponse
+from dify_agent.protocol.snapshot import SessionSnapshot
+from pydantic import JsonValue, ValidationError
+from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.apps.agent_app.session_store import AgentAppRuntimeSessionStore, AgentAppSessionScope
-from core.db.session_factory import session_factory
-from models.agent import AgentRuntimeSession, AgentRuntimeSessionOwnerType, AgentRuntimeSessionStatus
+from core.agent.workspace import AgentWorkspaceNotFoundError
+from core.app.apps.agent_app import session_store
+from core.app.apps.agent_app.session_store import AgentAppSessionScope, AgentAppWorkspaceStore
+from core.workflow.file_reference import build_file_reference
+from models.agent import (
+    AgentConfigVersionKind,
+    AgentHomeSnapshot,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+    AgentWorkspaceOwnerType,
+)
+from models.enums import ConversationFromSource
+from models.model import App, AppMode, Conversation
+from models.tools import ToolFile
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from services.agent.workspace_service import AgentWorkspaceService
+from services.errors.file import UploadFileReferenceNotFoundError
+from tests.helpers.unit.model_factories import make_upload_file
 
 
 def _scope(
-    conversation_id: str = "conv-1", agent_id: str = "agent-1", agent_config_snapshot_id: str = "snap-1"
+    *,
+    kind: AgentConfigVersionKind = AgentConfigVersionKind.SNAPSHOT,
+    build_draft_id: str | None = None,
+    home_snapshot_id: str | None = "home-1",
 ) -> AgentAppSessionScope:
     return AgentAppSessionScope(
         tenant_id="tenant-1",
         app_id="app-1",
-        conversation_id=conversation_id,
-        agent_id=agent_id,
-        agent_config_snapshot_id=agent_config_snapshot_id,
+        conversation_id="conversation-1",
+        agent_id="agent-1",
+        agent_config_snapshot_id="config-1",
+        home_snapshot_id=home_snapshot_id,
+        agent_config_version_kind=kind,
+        build_draft_id=build_draft_id,
     )
 
 
-def _snapshot(messages: int = 1) -> CompositorSessionSnapshot:
-    return CompositorSessionSnapshot(
-        layers=[
-            LayerSessionSnapshot(
-                name="history",
-                lifecycle_state=LifecycleState.SUSPENDED,
-                runtime_state={"messages": [{"role": "user", "content": f"m{i}"} for i in range(messages)]},
+def _binding() -> AgentWorkspaceBinding:
+    return AgentWorkspaceBinding(
+        id="binding-1",
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workspace_id="workspace-1",
+        backend_binding_ref="backend-binding-1",
+        agent_id="agent-1",
+        agent_config_version_id="config-1",
+        agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+        base_home_snapshot_id="home-1",
+        session_snapshot=None,
+        pending_form_id=None,
+        pending_tool_call_id=None,
+    )
+
+
+def _persist_conversation(session: Session, *, binding_id: str | None = None) -> Conversation:
+    app = App(
+        id="app-1",
+        tenant_id="tenant-1",
+        name="Agent App",
+        description="",
+        mode=AppMode.AGENT_CHAT,
+        icon_type=None,
+        icon=None,
+        icon_background=None,
+        app_model_config_id=None,
+        workflow_id=None,
+        enable_site=True,
+        enable_api=True,
+        max_active_requests=None,
+        created_by=None,
+    )
+    conversation = Conversation(
+        id="conversation-1",
+        app_id=app.id,
+        app_model_config_id=None,
+        agent_workspace_binding_id=binding_id,
+        model_provider=None,
+        override_model_configs=None,
+        model_id=None,
+        mode=AppMode.AGENT_CHAT,
+        name="Agent conversation",
+        summary=None,
+        _inputs={},
+        introduction="",
+        system_instruction="",
+        invoke_from=None,
+        from_source=ConversationFromSource.API,
+        from_end_user_id="user-1",
+        from_account_id=None,
+        read_at=None,
+        read_account_id=None,
+    )
+    session.add_all([app, conversation])
+    session.commit()
+    return conversation
+
+
+def test_scope_selects_conversation_or_build_draft_workspace_owner() -> None:
+    assert _scope().workspace_owner.owner_type is AgentWorkspaceOwnerType.CONVERSATION
+    build_owner = _scope(
+        kind=AgentConfigVersionKind.BUILD_DRAFT,
+        build_draft_id="build-draft-1",
+    ).workspace_owner
+    assert build_owner.owner_type is AgentWorkspaceOwnerType.BUILD_DRAFT
+    assert build_owner.owner_id == "build-draft-1"
+
+
+@pytest.mark.parametrize("home_snapshot_id", ["home-1", None])
+def test_load_or_create_persists_new_binding_on_caller(
+    monkeypatch: pytest.MonkeyPatch,
+    home_snapshot_id: str | None,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Commit the caller's pointer and its participant together with the configured base Home."""
+    _persist_conversation(sqlite_session)
+    scope = _scope(home_snapshot_id=home_snapshot_id)
+    if home_snapshot_id is not None:
+        sqlite_session.add(
+            AgentHomeSnapshot(
+                id=home_snapshot_id,
+                tenant_id=scope.tenant_id,
+                agent_id=scope.agent_id,
+                snapshot_ref="backend-home-1",
             )
-        ]
+        )
+        sqlite_session.commit()
+    requests: list[CreateExecutionBindingRequest] = []
+
+    def allocate(request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+        requests.append(request)
+        return CreateExecutionBindingResponse(binding_ref="backend-binding-1", workspace_ref="backend-workspace-1")
+
+    monkeypatch.setattr(session_store, "allocate_execution_binding", allocate)
+
+    stored = AgentAppWorkspaceStore().load_or_create(scope)
+
+    (request,) = requests
+    assert stored.binding_id == request.binding_id
+    assert stored.workspace_id == request.workspace_id
+    assert stored.backend_binding_ref == "backend-binding-1"
+    assert request.home_snapshot_ref == ("backend-home-1" if home_snapshot_id is not None else None)
+    with sqlite_session_factory() as observer:
+        caller = observer.get_one(Conversation, scope.conversation_id)
+        workspace = observer.get_one(AgentWorkspace, stored.workspace_id)
+        binding = observer.get_one(AgentWorkspaceBinding, stored.binding_id)
+        assert caller.agent_workspace_binding_id == binding.id
+        assert (workspace.tenant_id, workspace.app_id) == (scope.tenant_id, scope.app_id)
+        assert (workspace.owner_type, workspace.owner_id) == (AgentWorkspaceOwnerType.CONVERSATION, caller.id)
+        assert (binding.workspace_id, binding.agent_id) == (workspace.id, scope.agent_id)
+        assert binding.base_home_snapshot_id == home_snapshot_id
+
+
+def test_load_or_create_uses_exact_caller_binding(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    """Use the stored participant when the caller's Workspace has another binding."""
+    _persist_conversation(sqlite_session, binding_id="binding-1")
+    binding = _binding()
+    workspace = AgentWorkspace(
+        id=binding.workspace_id,
+        tenant_id=binding.tenant_id,
+        app_id=binding.app_id,
+        owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+        owner_id="conversation-1",
+        owner_scope_key="root",
+        backend_workspace_ref="backend-workspace-1",
     )
+    decoy = _binding()
+    decoy.id = "other-binding"
+    decoy.backend_binding_ref = "other-backend-binding"
+    sqlite_session.add_all([workspace, decoy, binding])
+    sqlite_session.commit()
+
+    create = MagicMock()
+    store = AgentAppWorkspaceStore()
+    monkeypatch.setattr(AgentWorkspaceService, "create_binding", create)
+
+    stored = store.load_or_create(_scope())
+
+    assert stored.binding_id == "binding-1"
+    assert stored.backend_binding_ref == "backend-binding-1"
+    create.assert_not_called()
 
 
-@pytest.fixture(autouse=True)
-def _create_table() -> Generator[None, None, None]:
-    engine = session_factory.get_session_maker().kw["bind"]
-    AgentRuntimeSession.__table__.create(bind=engine, checkfirst=True)
-    yield
-    with session_factory.create_session() as session:
-        session.execute(delete(AgentRuntimeSession))
-        session.commit()
-    AgentRuntimeSession.__table__.drop(bind=engine, checkfirst=True)
+def test_normal_conversation_pointer_does_not_create_replacement_binding(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    """An unavailable participant raises before making a replacement binding."""
+    caller = _persist_conversation(sqlite_session, binding_id="unavailable-binding")
+    create = MagicMock()
+    store = AgentAppWorkspaceStore()
+    monkeypatch.setattr(AgentWorkspaceService, "create_binding", create)
+
+    with pytest.raises(AgentWorkspaceNotFoundError, match="Caller participant Binding is unavailable"):
+        store.load_or_create(_scope())
+
+    sqlite_session.refresh(caller)
+    assert caller.agent_workspace_binding_id == "unavailable-binding"
+    create.assert_not_called()
 
 
-def test_load_returns_none_when_no_row():
-    assert AgentAppRuntimeSessionStore().load_active_snapshot(_scope()) is None
+def test_save_snapshot_targets_binding(sqlite_session: Session) -> None:
+    binding = _binding()
+    upload = make_upload_file(tenant_id=binding.tenant_id)
+    sqlite_session.add_all([binding, upload])
+    sqlite_session.commit()
+    snapshot = SessionSnapshot(layers={"history": {"file": build_file_reference(record_id=upload.id)}})
+
+    AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=snapshot)
+
+    sqlite_session.refresh(binding)
+    assert binding.session_snapshot == snapshot.model_dump_json()
 
 
-def test_save_creates_conversation_owned_row_and_round_trips():
-    store = AgentAppRuntimeSessionStore()
-    store.save_active_snapshot(scope=_scope(), backend_run_id="run-1", snapshot=_snapshot(messages=2))
+@pytest.mark.parametrize(
+    ("binding_tenant_id", "status"),
+    [
+        pytest.param("tenant-2", AgentWorkingResourceStatus.ACTIVE, id="foreign-tenant"),
+        pytest.param("tenant-1", AgentWorkingResourceStatus.RETIRED, id="retired"),
+    ],
+)
+def test_save_snapshot_rejects_unavailable_binding(
+    sqlite_session: Session, binding_tenant_id: str, status: AgentWorkingResourceStatus
+) -> None:
+    binding = _binding()
+    binding.tenant_id = binding_tenant_id
+    binding.status = status
+    sqlite_session.add(binding)
+    sqlite_session.commit()
 
-    loaded = store.load_active_snapshot(_scope())
-    assert loaded is not None
-    assert loaded.layers[0].runtime_state["messages"] == [
-        {"role": "user", "content": "m0"},
-        {"role": "user", "content": "m1"},
-    ]
-    with session_factory.create_session() as session:
-        row = session.query(AgentRuntimeSession).one()
-        assert row.owner_type == AgentRuntimeSessionOwnerType.CONVERSATION
-        assert row.conversation_id == "conv-1"
-        assert row.agent_config_snapshot_id == "snap-1"
-        assert row.workflow_run_id is None  # conversation owner leaves workflow cols NULL
-        assert row.backend_run_id == "run-1"
+    with pytest.raises(AgentWorkspaceNotFoundError, match="ACTIVE Binding is unavailable"):
+        AgentAppWorkspaceStore().save_active_snapshot(
+            scope=_scope(), binding_id=binding.id, snapshot=SessionSnapshot(layers={})
+        )
 
-
-def test_save_is_noop_when_snapshot_missing():
-    store = AgentAppRuntimeSessionStore()
-    store.save_active_snapshot(scope=_scope(), backend_run_id="run-x", snapshot=None)
-    with session_factory.create_session() as session:
-        assert session.query(AgentRuntimeSession).count() == 0
-
-
-def test_second_turn_updates_same_conversation_row():
-    store = AgentAppRuntimeSessionStore()
-    store.save_active_snapshot(scope=_scope(), backend_run_id="run-1", snapshot=_snapshot(messages=1))
-    store.save_active_snapshot(scope=_scope(), backend_run_id="run-2", snapshot=_snapshot(messages=3))
-    with session_factory.create_session() as session:
-        rows = session.query(AgentRuntimeSession).all()
-        assert len(rows) == 1
-        assert rows[0].backend_run_id == "run-2"
+    sqlite_session.refresh(binding)
+    assert binding.session_snapshot is None
 
 
-def test_mark_cleaned_then_load_returns_none_and_save_resurrects():
-    store = AgentAppRuntimeSessionStore()
-    store.save_active_snapshot(scope=_scope(), backend_run_id="run-1", snapshot=_snapshot())
-    store.mark_cleaned(scope=_scope(), backend_run_id="cleanup-1")
-    assert store.load_active_snapshot(_scope()) is None
-    # Re-entry revives the row.
-    store.save_active_snapshot(scope=_scope(), backend_run_id="run-2", snapshot=_snapshot(messages=2))
-    with session_factory.create_session() as session:
-        row = session.query(AgentRuntimeSession).one()
-        assert row.status == AgentRuntimeSessionStatus.ACTIVE
-        assert row.cleaned_at is None
-        assert row.backend_run_id == "run-2"
+def test_save_snapshot_rejects_foreign_upload_reference(sqlite_session: Session) -> None:
+    binding = _binding()
+    previous = SessionSnapshot(layers={"history": {"turn": 1}}).model_dump_json()
+    binding.session_snapshot = previous
+    upload = make_upload_file(tenant_id="tenant-2")
+    sqlite_session.add_all([binding, upload])
+    sqlite_session.commit()
+    snapshot = SessionSnapshot(layers={"history": {"file": build_file_reference(record_id=upload.id)}})
+
+    with pytest.raises(UploadFileReferenceNotFoundError):
+        AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=snapshot)
+
+    sqlite_session.refresh(binding)
+    assert binding.session_snapshot == previous
 
 
-def test_distinct_conversations_do_not_collide():
-    store = AgentAppRuntimeSessionStore()
-    store.save_active_snapshot(scope=_scope(conversation_id="conv-A"), backend_run_id="a", snapshot=_snapshot())
-    store.save_active_snapshot(scope=_scope(conversation_id="conv-B"), backend_run_id="b", snapshot=_snapshot())
-    assert store.load_active_snapshot(_scope(conversation_id="conv-A")) is not None
-    assert store.load_active_snapshot(_scope(conversation_id="conv-B")) is not None
-    with session_factory.create_session() as session:
-        assert session.query(AgentRuntimeSession).count() == 2
-
-
-def test_distinct_agent_config_snapshots_keep_only_latest_active_session():
-    store = AgentAppRuntimeSessionStore()
-    store.save_active_snapshot(
-        scope=_scope(agent_config_snapshot_id="snap-1"),
-        backend_run_id="a",
-        snapshot=_snapshot(),
+def test_snapshot_keeps_known_tool_locators_and_validates_typed_uploads(sqlite_session: Session) -> None:
+    binding = _binding()
+    tool = ToolFile(
+        tenant_id=binding.tenant_id,
+        user_id=str(uuid4()),
+        conversation_id=None,
+        file_key="staged-call-output",
+        mimetype="text/plain",
+        name="output.txt",
+        size=4,
     )
-    store.save_active_snapshot(
-        scope=_scope(agent_config_snapshot_id="snap-2"), backend_run_id="b", snapshot=_snapshot(messages=2)
-    )
+    sqlite_session.add_all([binding, tool])
+    sqlite_session.commit()
+    opaque = build_file_reference(record_id=tool.id)
+    stored = SessionSnapshot(layers={"history": {"shell": f"Uploaded {opaque}"}})
+    AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=stored)
+    sqlite_session.refresh(binding)
+    assert binding.session_snapshot == stored.model_dump_json()
 
-    assert store.load_active_snapshot(_scope(agent_config_snapshot_id="snap-1")) is None
-    assert store.load_active_snapshot(_scope(agent_config_snapshot_id="snap-2")) is not None
-    with session_factory.create_session() as session:
-        rows = session.query(AgentRuntimeSession).order_by(AgentRuntimeSession.backend_run_id).all()
-        assert len(rows) == 2
-        assert [row.agent_config_snapshot_id for row in rows] == ["snap-1", "snap-2"]
-        assert [row.status for row in rows] == [AgentRuntimeSessionStatus.CLEANED, AgentRuntimeSessionStatus.ACTIVE]
-
-
-def test_load_for_conversation_resolves_without_agent_or_config_scope():
-    store = AgentAppRuntimeSessionStore()
-    store.save_active_snapshot(scope=_scope(), backend_run_id="run-1", snapshot=_snapshot(messages=2))
-
-    # The inspector only knows tenant/app/conversation, not the agent config version.
-    loaded = store.load_active_snapshot_for_conversation(tenant_id="tenant-1", app_id="app-1", conversation_id="conv-1")
-    assert loaded is not None
-    assert loaded.layers[0].runtime_state["messages"] == [
-        {"role": "user", "content": "m0"},
-        {"role": "user", "content": "m1"},
-    ]
+    typed_as_upload = SessionSnapshot(layers={"history": {"transfer_method": "local_file", "reference": opaque}})
+    with pytest.raises(UploadFileReferenceNotFoundError):
+        AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=typed_as_upload)
 
 
-def test_load_for_conversation_uses_latest_active_snapshot_after_config_change():
-    store = AgentAppRuntimeSessionStore()
-    store.save_active_snapshot(
-        scope=_scope(agent_config_snapshot_id="snap-1"), backend_run_id="a", snapshot=_snapshot()
-    )
-    store.save_active_snapshot(
-        scope=_scope(agent_config_snapshot_id="snap-2"), backend_run_id="b", snapshot=_snapshot(messages=3)
-    )
-
-    loaded = store.load_active_snapshot_for_conversation(tenant_id="tenant-1", app_id="app-1", conversation_id="conv-1")
-
-    assert loaded is not None
-    assert loaded.layers[0].runtime_state["messages"] == [
-        {"role": "user", "content": "m0"},
-        {"role": "user", "content": "m1"},
-        {"role": "user", "content": "m2"},
-    ]
-
-
-def test_load_for_conversation_returns_none_when_cleaned_or_absent():
-    store = AgentAppRuntimeSessionStore()
-    assert (
-        store.load_active_snapshot_for_conversation(tenant_id="tenant-1", app_id="app-1", conversation_id="conv-1")
-        is None
-    )
-
-    store.save_active_snapshot(scope=_scope(), backend_run_id="run-1", snapshot=_snapshot())
-    store.mark_cleaned(scope=_scope(), backend_run_id="cleanup-1")
-    assert (
-        store.load_active_snapshot_for_conversation(tenant_id="tenant-1", app_id="app-1", conversation_id="conv-1")
-        is None
-    )
+def test_dropped_or_invalid_snapshot_slots_cannot_exempt_a_new_upload(sqlite_session: Session) -> None:
+    binding = _binding()
+    foreign = make_upload_file(tenant_id="tenant-2")
+    sqlite_session.add_all([binding, foreign])
+    sqlite_session.commit()
+    history: dict[str, JsonValue] = {"file_kind": "upload_file", "file_id": foreign.id}
+    current = SessionSnapshot(layers={"history": history})
+    for previous in (
+        {"schema_version": 1, "layers": [{"name": "history", "lifecycle_state": "closed", "runtime_state": history}]},
+        {"schema_version": 3, "layers": {"history": history}},
+    ):
+        binding.session_snapshot = json.dumps(previous)
+        sqlite_session.commit()
+        with pytest.raises(UploadFileReferenceNotFoundError):
+            AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=current)
+        sqlite_session.refresh(binding)
+        assert binding.session_snapshot == json.dumps(previous)
 
 
-def test_load_for_conversation_isolates_other_conversations():
-    store = AgentAppRuntimeSessionStore()
-    store.save_active_snapshot(scope=_scope(conversation_id="conv-A"), backend_run_id="a", snapshot=_snapshot())
-
-    assert (
-        store.load_active_snapshot_for_conversation(tenant_id="tenant-1", app_id="app-1", conversation_id="conv-B")
-        is None
-    )
-    assert (
-        store.load_active_snapshot_for_conversation(tenant_id="tenant-1", app_id="app-1", conversation_id="conv-A")
-        is not None
-    )
+def test_invalid_current_snapshot_cannot_replace_saved_state(sqlite_session: Session) -> None:
+    binding = _binding()
+    previous = SessionSnapshot(layers={"history": {"turn": 2}}).model_dump_json()
+    binding.session_snapshot = previous
+    sqlite_session.add(binding)
+    sqlite_session.commit()
+    with pytest.raises(ValidationError):
+        AgentWorkspaceRepository(session=sqlite_session).save_binding_session_snapshot(
+            tenant_id=binding.tenant_id,
+            binding_id=binding.id,
+            session_snapshot='{"schema_version":2,"layers":"broken"}',
+        )
+    assert binding.session_snapshot == previous

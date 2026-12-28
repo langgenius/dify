@@ -1,6 +1,4 @@
-import type {
-  Var,
-} from '../../types'
+import type { Var } from '../../types'
 import type {
   CaseItem,
   HandleAddCondition,
@@ -12,18 +10,12 @@ import type {
   HandleUpdateSubVariableCondition,
   IfElseNodeType,
 } from './types'
-import {
-  useCallback,
-  useMemo,
-  useRef,
-} from 'react'
+import { useRef } from 'react'
 import { useUpdateNodeInternals } from 'reactflow'
-import {
-  useEdgesInteractions,
-  useNodesReadOnly,
-} from '@/app/components/workflow/hooks'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
+import { useEdgesInteractions } from '../../hooks/use-edges-interactions'
+import { useNodesReadOnly } from '../../hooks/use-workflow'
 import {
   addCase,
   addCondition,
@@ -48,34 +40,27 @@ const useConfig = (id: string, payload: IfElseNodeType) => {
   const { handleEdgeDeleteByDeleteBranch } = useEdgesInteractions()
   const { inputs, setInputs } = useNodeCrud<IfElseNodeType>(id, payload)
   const inputsRef = useRef(inputs)
-  const handleInputsChange = useCallback((newInputs: IfElseNodeType) => {
+  const handleInputsChange = (newInputs: IfElseNodeType) => {
     inputsRef.current = newInputs
     setInputs(newInputs)
-  }, [setInputs])
+  }
 
-  const filterVar = useCallback(() => filterAllVars(), [])
+  const filterVar = () => filterAllVars()
 
-  const {
-    availableVars,
-    availableNodesWithParent,
-  } = useAvailableVarList(id, {
+  const { availableVars, availableNodesWithParent } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
     filterVar,
   })
 
-  const filterNumberVar = useCallback((varPayload: Var) => filterNumberVars(varPayload), [])
+  const filterNumberVar = (varPayload: Var) => filterNumberVars(varPayload)
 
-  const {
-    getIsVarFileAttribute,
-  } = useIsVarFileAttribute({
+  const { getIsVarFileAttribute } = useIsVarFileAttribute({
     nodeId: id,
     isInIteration: payload.isInIteration,
     isInLoop: payload.isInLoop,
   })
 
-  const varsIsVarFileAttribute = useMemo(() => {
-    return getVarsIsVarFileAttribute(inputs.cases, getIsVarFileAttribute)
-  }, [inputs.cases, getIsVarFileAttribute])
+  const varsIsVarFileAttribute = getVarsIsVarFileAttribute(inputs.cases, getIsVarFileAttribute)
 
   const {
     availableVars: availableNumberVars,
@@ -85,57 +70,85 @@ const useConfig = (id: string, payload: IfElseNodeType) => {
     filterVar: filterNumberVar,
   })
 
-  const handleAddCase = useCallback(() => {
+  const handleAddCase = () => {
     handleInputsChange(addCase(inputsRef.current))
-  }, [handleInputsChange])
+  }
 
-  const handleRemoveCase = useCallback((caseId: string) => {
+  const handleRemoveCase = (caseId: string) => {
     handleEdgeDeleteByDeleteBranch(id, caseId)
     handleInputsChange(removeCase(inputsRef.current, caseId))
-  }, [handleEdgeDeleteByDeleteBranch, handleInputsChange, id])
+  }
 
-  const handleSortCase = useCallback((newCases: (CaseItem & { id: string })[]) => {
+  const handleSortCase = (newCases: (CaseItem & { id: string })[]) => {
     handleInputsChange(sortCases(inputsRef.current, newCases))
     updateNodeInternals(id)
-  }, [handleInputsChange, id, updateNodeInternals])
+  }
 
-  const handleAddCondition = useCallback<HandleAddCondition>((caseId, valueSelector, varItem) => {
-    handleInputsChange(addCondition({
-      inputs: inputsRef.current,
-      caseId,
-      valueSelector,
-      variable: varItem,
-      isVarFileAttribute: !!getIsVarFileAttribute(valueSelector),
-    }))
-  }, [getIsVarFileAttribute, handleInputsChange])
+  const handleAddCondition: HandleAddCondition = (caseId, valueSelector, varItem) => {
+    handleInputsChange(
+      addCondition({
+        inputs: inputsRef.current,
+        caseId,
+        valueSelector,
+        variable: varItem,
+        isVarFileAttribute: !!getIsVarFileAttribute(valueSelector),
+      }),
+    )
+  }
 
-  const handleRemoveCondition = useCallback<HandleRemoveCondition>((caseId, conditionId) => {
+  const handleRemoveCondition: HandleRemoveCondition = (caseId, conditionId) => {
     handleInputsChange(removeCondition(inputsRef.current, caseId, conditionId))
-  }, [handleInputsChange])
+  }
 
-  const handleUpdateCondition = useCallback<HandleUpdateCondition>((caseId, conditionId, newCondition) => {
+  const handleUpdateCondition: HandleUpdateCondition = (caseId, conditionId, newCondition) => {
     handleInputsChange(updateCondition(inputsRef.current, caseId, conditionId, newCondition))
-  }, [handleInputsChange])
+  }
 
-  const handleToggleConditionLogicalOperator = useCallback<HandleToggleConditionLogicalOperator>((caseId) => {
+  const handleToggleConditionLogicalOperator: HandleToggleConditionLogicalOperator = (caseId) => {
     handleInputsChange(toggleConditionLogicalOperator(inputsRef.current, caseId))
-  }, [handleInputsChange])
+  }
 
-  const handleAddSubVariableCondition = useCallback<HandleAddSubVariableCondition>((caseId: string, conditionId: string, key?: string) => {
+  const handleAddSubVariableCondition: HandleAddSubVariableCondition = (
+    caseId: string,
+    conditionId: string,
+    key?: string,
+  ) => {
     handleInputsChange(addSubVariableCondition(inputsRef.current, caseId, conditionId, key))
-  }, [handleInputsChange])
+  }
 
-  const handleRemoveSubVariableCondition = useCallback((caseId: string, conditionId: string, subConditionId: string) => {
-    handleInputsChange(removeSubVariableCondition(inputsRef.current, caseId, conditionId, subConditionId))
-  }, [handleInputsChange])
+  const handleRemoveSubVariableCondition = (
+    caseId: string,
+    conditionId: string,
+    subConditionId: string,
+  ) => {
+    handleInputsChange(
+      removeSubVariableCondition(inputsRef.current, caseId, conditionId, subConditionId),
+    )
+  }
 
-  const handleUpdateSubVariableCondition = useCallback<HandleUpdateSubVariableCondition>((caseId, conditionId, subConditionId, newSubCondition) => {
-    handleInputsChange(updateSubVariableCondition(inputsRef.current, caseId, conditionId, subConditionId, newSubCondition))
-  }, [handleInputsChange])
+  const handleUpdateSubVariableCondition: HandleUpdateSubVariableCondition = (
+    caseId,
+    conditionId,
+    subConditionId,
+    newSubCondition,
+  ) => {
+    handleInputsChange(
+      updateSubVariableCondition(
+        inputsRef.current,
+        caseId,
+        conditionId,
+        subConditionId,
+        newSubCondition,
+      ),
+    )
+  }
 
-  const handleToggleSubVariableConditionLogicalOperator = useCallback<HandleToggleSubVariableConditionLogicalOperator>((caseId, conditionId) => {
-    handleInputsChange(toggleSubVariableConditionLogicalOperator(inputsRef.current, caseId, conditionId))
-  }, [handleInputsChange])
+  const handleToggleSubVariableConditionLogicalOperator: HandleToggleSubVariableConditionLogicalOperator =
+    (caseId, conditionId) => {
+      handleInputsChange(
+        toggleSubVariableConditionLogicalOperator(inputsRef.current, caseId, conditionId),
+      )
+    }
 
   return {
     readOnly,

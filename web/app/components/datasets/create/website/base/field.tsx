@@ -1,8 +1,6 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { Infotip } from '@/app/components/base/infotip'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { memo, useId } from 'react'
 import Input from './text-input'
 
 type Props = {
@@ -17,7 +15,7 @@ type Props = {
   tooltip?: string
 }
 
-const Field: FC<Props> = ({
+const Field = ({
   className,
   label,
   labelClassName,
@@ -27,28 +25,35 @@ const Field: FC<Props> = ({
   placeholder = '',
   isNumber = false,
   tooltip,
-}) => {
+}: Props) => {
+  const labelId = useId()
+
   return (
     <div className={cn(className)}>
-      <div className="flex py-[7px]">
-        <div className={cn(labelClassName, 'flex h-[16px] items-center text-[13px] font-semibold text-text-secondary')}>
-          {label}
-          {' '}
+      <div className="flex py-1.75">
+        <div
+          id={labelId}
+          className={cn(
+            labelClassName,
+            'flex h-4 items-center text-[13px] font-semibold text-text-secondary',
+          )}
+        >
+          {label}{' '}
         </div>
-        {isRequired && <span className="ml-0.5 text-xs font-semibold text-text-destructive">*</span>}
+        {isRequired && (
+          <span className="ms-0.5 text-xs font-semibold text-text-destructive">*</span>
+        )}
         {tooltip && (
-          <Infotip aria-label={tooltip} className="ml-0.5" popupClassName="w-[200px]">
-            {tooltip}
+          <Infotip>
+            <InfotipTrigger aria-labelledby={labelId} className="ms-0.5" />
+            <InfotipContent aria-labelledby={labelId} className="w-50">
+              {tooltip}
+            </InfotipContent>
           </Infotip>
         )}
       </div>
-      <Input
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        isNumber={isNumber}
-      />
+      <Input value={value} onChange={onChange} placeholder={placeholder} isNumber={isNumber} />
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

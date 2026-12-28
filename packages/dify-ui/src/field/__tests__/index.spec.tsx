@@ -1,16 +1,12 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Checkbox } from '../../checkbox'
 import { CheckboxGroup } from '../../checkbox-group'
-import { FieldsetLegend, FieldsetRoot } from '../../fieldset'
+import { Fieldset, FieldsetLegend } from '../../fieldset'
 import { Form } from '../../form'
-import {
-  FieldControl,
-  FieldDescription,
-  FieldError,
-  FieldItem,
-  FieldLabel,
-  FieldRoot,
-} from '../index'
+import { Input } from '../../input'
+import { Field, FieldDescription, FieldError, FieldItem, FieldLabel } from '../index'
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
 
@@ -19,12 +15,12 @@ describe('Field primitives', () => {
     const onFormSubmit = vi.fn()
     const screen = await render(
       <Form aria-label="profile form" onFormSubmit={onFormSubmit}>
-        <FieldRoot name="email">
+        <Field name="email">
           <FieldLabel>Email</FieldLabel>
-          <FieldControl type="email" required />
+          <Input type="email" required />
           <FieldDescription>Used for account notifications.</FieldDescription>
           <FieldError match="valueMissing">Email is required.</FieldError>
-        </FieldRoot>
+        </Field>
         <button type="submit">Save</button>
       </Form>,
     )
@@ -36,18 +32,16 @@ describe('Field primitives', () => {
     await expect.element(input).toHaveAccessibleDescription('Used for account notifications.')
     expect(label.tagName).toBe('LABEL')
     expect(label).toHaveAttribute('for', asHTMLElement(input.element()).id)
-    expect(asHTMLElement(input.element()).getAttribute('aria-describedby')?.split(' ')).toContain(description.id)
-    await expect.element(input).toHaveClass('rounded-lg', 'system-sm-regular')
-    await expect.element(screen.getByText('Email')).toHaveClass('py-1', 'system-sm-medium')
-    await expect.element(screen.getByText('Used for account notifications.')).toHaveClass('py-0.5', 'body-xs-regular')
+    expect(asHTMLElement(input.element()).getAttribute('aria-describedby')?.split(' ')).toContain(
+      description.id,
+    )
 
-    asHTMLElement(screen.getByRole('button', { name: 'Save' }).element()).click()
+    await screen.getByRole('button', { name: 'Save' }).click()
 
     await vi.waitFor(async () => {
       const error = asHTMLElement(screen.getByText('Email is required.').element())
       await expect.element(screen.getByText('Email is required.')).toBeInTheDocument()
       await expect.element(input).toHaveAttribute('aria-invalid', 'true')
-      await expect.element(input).toHaveClass('data-invalid:border-components-input-border-destructive')
       expect(asHTMLElement(input.element()).getAttribute('aria-describedby')?.split(' ')).toEqual(
         expect.arrayContaining([description.id, error.id]),
       )
@@ -59,24 +53,24 @@ describe('Field primitives', () => {
     const onFormSubmit = vi.fn()
     const screen = await render(
       <Form aria-label="settings form" onFormSubmit={onFormSubmit}>
-        <FieldRoot name="apiKey">
+        <Field name="apiKey">
           <FieldLabel>API key</FieldLabel>
-          <FieldControl defaultValue="sk-test" required />
-        </FieldRoot>
+          <Input defaultValue="sk-test" required />
+        </Field>
         <button type="submit">Save</button>
       </Form>,
     )
 
-    asHTMLElement(screen.getByRole('button', { name: 'Save' }).element()).click()
+    await screen.getByRole('button', { name: 'Save' }).click()
 
     expect(onFormSubmit).toHaveBeenCalledTimes(1)
     expect(onFormSubmit.mock.calls[0]?.[0]).toMatchObject({ apiKey: 'sk-test' })
   })
 
-  it('should support external invalid state without requiring FieldControl', async () => {
+  it('should support external invalid state without requiring a text input', async () => {
     const screen = await render(
-      <FieldRoot name="features" invalid>
-        <FieldsetRoot render={<CheckboxGroup value={['search']} />}>
+      <Field name="features" invalid>
+        <Fieldset render={<CheckboxGroup value={['search']} />}>
           <FieldsetLegend>Features</FieldsetLegend>
           <FieldItem>
             <FieldLabel className="flex items-center gap-2">
@@ -85,42 +79,48 @@ describe('Field primitives', () => {
             </FieldLabel>
           </FieldItem>
           <FieldError match>Choose at least one feature.</FieldError>
-        </FieldsetRoot>
-      </FieldRoot>,
+        </Fieldset>
+      </Field>,
     )
 
     await expect.element(screen.getByRole('group', { name: 'Features' })).toBeInTheDocument()
-    await expect.element(screen.getByRole('checkbox', { name: 'Search' })).toHaveAttribute('aria-checked', 'true')
-    await expect.element(screen.getByText('Choose at least one feature.')).toHaveClass('text-text-destructive', 'body-xs-regular')
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Search' }))
+      .toHaveAttribute('aria-checked', 'true')
   })
 
-  it('should apply design-system control sizes when requested', async () => {
+  it('should expose the read-only state', async () => {
     const screen = await render(
-      <>
-        <FieldRoot name="name">
-          <FieldLabel>Name</FieldLabel>
-          <FieldControl size="large" />
-        </FieldRoot>
-        <FieldRoot name="alias">
-          <FieldLabel>Alias</FieldLabel>
-          <FieldControl size="small" />
-        </FieldRoot>
-      </>,
-    )
-
-    await expect.element(screen.getByRole('textbox', { name: 'Name' })).toHaveClass('rounded-[10px]', 'py-[7px]', 'system-md-regular')
-    await expect.element(screen.getByRole('textbox', { name: 'Alias' })).toHaveClass('rounded-md', 'py-[3px]', 'system-xs-regular')
-  })
-
-  it('should expose the design-system read-only state', async () => {
-    const screen = await render(
-      <FieldRoot name="token">
+      <Field name="token">
         <FieldLabel>Token</FieldLabel>
-        <FieldControl readOnly defaultValue="readonly-token" />
-      </FieldRoot>,
+        <Input readOnly defaultValue="readonly-token" />
+      </Field>,
     )
 
     await expect.element(screen.getByRole('textbox', { name: 'Token' })).toHaveAttribute('readonly')
-    await expect.element(screen.getByRole('textbox', { name: 'Token' })).toHaveClass('read-only:cursor-default', 'read-only:focus:border-transparent')
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across default, invalid, and read-only fields in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="grid w-80 gap-4">
+          <Field name="endpoint">
+            <FieldLabel>Endpoint</FieldLabel>
+            <Input type="url" defaultValue="https://api.example.com" />
+            <FieldDescription>Used as the base URL for extension requests.</FieldDescription>
+          </Field>
+          <Field name="apiKey" invalid>
+            <FieldLabel>API key</FieldLabel>
+            <Input defaultValue="expired-key" />
+            <FieldError match>API key has expired.</FieldError>
+          </Field>
+          <Field name="readonlyEndpoint">
+            <FieldLabel>Read-only endpoint</FieldLabel>
+            <Input readOnly defaultValue="https://api.example.com" />
+            <FieldDescription>This value is managed by the workspace owner.</FieldDescription>
+          </Field>
+        </div>
+      ))
+    })
   })
 })

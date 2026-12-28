@@ -2,326 +2,167 @@
 
 from __future__ import annotations
 
-import uuid
-from unittest.mock import MagicMock, patch
+import logging
 
-# ---------------------------------------------------------------------------
-# compute_trace_id_hex
-# ---------------------------------------------------------------------------
+import pytest
 
+from enterprise.telemetry.telemetry_log import (
+    compute_span_id_hex,
+    compute_trace_id_hex,
+    emit_metric_only_event,
+    emit_telemetry_log,
+)
 
-class TestComputeTraceIdHex:
-    def setup_method(self) -> None:
-        # Clear lru_cache between tests to avoid cross-test pollution
-        from enterprise.telemetry.telemetry_log import compute_trace_id_hex
-
-        compute_trace_id_hex.cache_clear()
-
-    def test_none_returns_empty(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_trace_id_hex
-
-        assert compute_trace_id_hex(None) == ""
-
-    def test_empty_string_returns_empty(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_trace_id_hex
-
-        assert compute_trace_id_hex("") == ""
-
-    def test_already_32_hex_chars_returned_as_is(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_trace_id_hex
-
-        hex_id = "a" * 32
-        assert compute_trace_id_hex(hex_id) == hex_id
-
-    def test_valid_uuid_string_converted_to_32_hex(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_trace_id_hex
-
-        uid = "123e4567-e89b-12d3-a456-426614174000"
-        result = compute_trace_id_hex(uid)
-        assert len(result) == 32
-        assert all(ch in "0123456789abcdef" for ch in result)
-        # Round-trip: int of the UUID should equal the int parsed from result
-        assert int(result, 16) == uuid.UUID(uid).int
-
-    def test_invalid_string_returns_empty(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_trace_id_hex
-
-        assert compute_trace_id_hex("not-a-uuid") == ""
-
-    def test_whitespace_stripped(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_trace_id_hex
-
-        uid = "  123e4567-e89b-12d3-a456-426614174000  "
-        result = compute_trace_id_hex(uid)
-        assert len(result) == 32
-
-    def test_uppercase_uuid_accepted(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_trace_id_hex
-
-        uid = "123E4567-E89B-12D3-A456-426614174000"
-        result = compute_trace_id_hex(uid)
-        assert len(result) == 32
-
-    def test_result_is_cached(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_trace_id_hex
-
-        uid = "123e4567-e89b-12d3-a456-426614174000"
-        r1 = compute_trace_id_hex(uid)
-        r2 = compute_trace_id_hex(uid)
-        assert r1 == r2
-        info = compute_trace_id_hex.cache_info()
-        assert info.hits >= 1
+_UUID_1 = "123e4567-e89b-12d3-a456-426614174000"
+_UUID_2 = "987fbc97-4bed-5078-9f07-9141ba07c9f3"
 
 
-# ---------------------------------------------------------------------------
-# compute_span_id_hex
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (None, ""),
+        ("", ""),
+        ("a" * 32, "a" * 32),
+        (_UUID_1, "123e4567e89b12d3a456426614174000"),
+        (_UUID_2, "987fbc974bed50789f079141ba07c9f3"),
+        (f"  {_UUID_1}  ", "123e4567e89b12d3a456426614174000"),
+        (_UUID_1.upper(), "123e4567e89b12d3a456426614174000"),
+        ("not-a-uuid", ""),
+    ],
+)
+def test_compute_trace_id_hex(source: str | None, expected: str) -> None:
+    assert compute_trace_id_hex(source) == expected
 
 
-class TestComputeSpanIdHex:
-    def setup_method(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_span_id_hex
-
-        compute_span_id_hex.cache_clear()
-
-    def test_none_returns_empty(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_span_id_hex
-
-        assert compute_span_id_hex(None) == ""
-
-    def test_empty_string_returns_empty(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_span_id_hex
-
-        assert compute_span_id_hex("") == ""
-
-    def test_already_16_hex_chars_returned_as_is(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_span_id_hex
-
-        hex_id = "abcdef0123456789"
-        assert compute_span_id_hex(hex_id) == hex_id
-
-    def test_valid_uuid_produces_16_hex_span_id(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_span_id_hex
-
-        uid = "123e4567-e89b-12d3-a456-426614174000"
-        result = compute_span_id_hex(uid)
-        assert len(result) == 16
-        assert all(ch in "0123456789abcdef" for ch in result)
-
-    def test_invalid_string_returns_empty(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_span_id_hex
-
-        assert compute_span_id_hex("not-a-uuid-at-all!") == ""
-
-    def test_result_is_cached(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_span_id_hex
-
-        uid = "123e4567-e89b-12d3-a456-426614174000"
-        compute_span_id_hex(uid)
-        compute_span_id_hex(uid)
-        info = compute_span_id_hex.cache_info()
-        assert info.hits >= 1
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (None, ""),
+        ("", ""),
+        ("abcdef0123456789", "abcdef0123456789"),
+        (_UUID_1, "a456426614174000"),
+        (_UUID_2, "9f079141ba07c9f3"),
+        ("not-a-uuid-at-all!", ""),
+    ],
+)
+def test_compute_span_id_hex(source: str | None, expected: str) -> None:
+    assert compute_span_id_hex(source) == expected
 
 
-# ---------------------------------------------------------------------------
-# emit_telemetry_log
-# ---------------------------------------------------------------------------
+def test_trace_id_is_cached() -> None:
+    compute_trace_id_hex.cache_clear()
+
+    assert compute_trace_id_hex(_UUID_1) == compute_trace_id_hex(_UUID_1)
+    assert compute_trace_id_hex.cache_info().hits >= 1
 
 
-class TestEmitTelemetryLog:
-    def setup_method(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_span_id_hex, compute_trace_id_hex
+def test_span_id_is_cached() -> None:
+    compute_span_id_hex.cache_clear()
 
-        compute_trace_id_hex.cache_clear()
-        compute_span_id_hex.cache_clear()
+    assert compute_span_id_hex(_UUID_1) == compute_span_id_hex(_UUID_1)
+    assert compute_span_id_hex.cache_info().hits >= 1
 
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_logs_info_with_event_name_and_signal(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_telemetry_log
 
-        mock_logger.isEnabledFor.return_value = True
+def _only_record(caplog: pytest.LogCaptureFixture) -> logging.LogRecord:
+    (record,) = caplog.records
+    assert record.levelno == logging.INFO
+    return record
 
+
+def _identity(record: logging.LogRecord) -> dict[str, str]:
+    """Return the correlation and identity fields present on a log record."""
+    fields = ("trace_id", "span_id", "tenant_id", "user_id")
+    return {name: record.__dict__[name] for name in fields if name in record.__dict__}
+
+
+@pytest.mark.parametrize(
+    ("event_name", "signal"), [("dify.workflow.run", "metric_only"), ("test.event", "span_detail")]
+)
+def test_logs_event_name_signal_and_attributes(caplog: pytest.LogCaptureFixture, event_name: str, signal: str) -> None:
+    with caplog.at_level(logging.INFO, logger="dify.telemetry"):
+        emit_telemetry_log(event_name=event_name, attributes={"tenant_id": "t1"}, signal=signal)
+
+    record = _only_record(caplog)
+    assert record.getMessage() == f"telemetry.{signal}"
+    assert record.__dict__["attributes"] == {
+        "dify.event.name": event_name,
+        "dify.event.signal": signal,
+        "tenant_id": "t1",
+    }
+
+
+def test_optional_fields_are_absent_by_default(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO, logger="dify.telemetry"):
+        emit_telemetry_log(event_name="dify.node.run", attributes={"node_type": "code", "elapsed": 0.5})
+
+    record = _only_record(caplog)
+    assert record.getMessage() == "telemetry.metric_only"
+    assert record.__dict__["attributes"] == {
+        "dify.event.name": "dify.node.run",
+        "dify.event.signal": "metric_only",
+        "node_type": "code",
+        "elapsed": 0.5,
+    }
+    assert _identity(record) == {}
+
+
+@pytest.mark.parametrize(
+    ("trace_id_source", "span_id_source", "tenant_id", "user_id", "expected"),
+    [
+        (_UUID_1, None, None, None, {"trace_id": "123e4567e89b12d3a456426614174000"}),
+        ("bad-id", None, None, None, {}),
+        (None, _UUID_1, None, None, {"span_id": "a456426614174000"}),
+        (None, None, "tenant-99", None, {"tenant_id": "tenant-99"}),
+        (None, None, None, "user-42", {"user_id": "user-42"}),
+        (None, None, "t1", "u1", {"tenant_id": "t1", "user_id": "u1"}),
+        (
+            _UUID_1,
+            _UUID_2,
+            None,
+            None,
+            {"trace_id": "123e4567e89b12d3a456426614174000", "span_id": "9f079141ba07c9f3"},
+        ),
+    ],
+)
+def test_identity_fields_are_added_when_provided(
+    caplog: pytest.LogCaptureFixture,
+    trace_id_source: str | None,
+    span_id_source: str | None,
+    tenant_id: str | None,
+    user_id: str | None,
+    expected: dict[str, str],
+) -> None:
+    with caplog.at_level(logging.INFO, logger="dify.telemetry"):
         emit_telemetry_log(
-            event_name="dify.workflow.run",
-            attributes={"tenant_id": "t1"},
-            signal="metric_only",
+            event_name="test.event",
+            attributes={},
+            trace_id_source=trace_id_source,
+            span_id_source=span_id_source,
+            tenant_id=tenant_id,
+            user_id=user_id,
         )
-
-        mock_logger.info.assert_called_once()
-        args, kwargs = mock_logger.info.call_args
-        assert args[0] == "telemetry.%s"
-        assert args[1] == "metric_only"
-        extra = kwargs["extra"]
-        assert extra["attributes"]["dify.event.name"] == "dify.workflow.run"
-        assert extra["attributes"]["dify.event.signal"] == "metric_only"
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_no_log_when_info_disabled(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_telemetry_log
-
-        mock_logger.isEnabledFor.return_value = False
-
-        emit_telemetry_log(event_name="dify.workflow.run", attributes={})
-
-        mock_logger.info.assert_not_called()
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_trace_id_added_to_extra_when_valid_uuid(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_telemetry_log
-
-        mock_logger.isEnabledFor.return_value = True
-        uid = "123e4567-e89b-12d3-a456-426614174000"
-
-        emit_telemetry_log(event_name="test.event", attributes={}, trace_id_source=uid)
-
-        extra = mock_logger.info.call_args.kwargs["extra"]
-        assert "trace_id" in extra
-        assert len(extra["trace_id"]) == 32
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_trace_id_absent_when_invalid_source(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_telemetry_log
-
-        mock_logger.isEnabledFor.return_value = True
-
-        emit_telemetry_log(event_name="test.event", attributes={}, trace_id_source="bad-id")
-
-        extra = mock_logger.info.call_args.kwargs["extra"]
-        assert "trace_id" not in extra
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_span_id_added_to_extra_when_valid_uuid(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_telemetry_log
-
-        mock_logger.isEnabledFor.return_value = True
-        uid = "123e4567-e89b-12d3-a456-426614174000"
-
-        emit_telemetry_log(event_name="test.event", attributes={}, span_id_source=uid)
-
-        extra = mock_logger.info.call_args.kwargs["extra"]
-        assert "span_id" in extra
-        assert len(extra["span_id"]) == 16
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_tenant_id_added_when_provided(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_telemetry_log
-
-        mock_logger.isEnabledFor.return_value = True
-
-        emit_telemetry_log(event_name="test.event", attributes={}, tenant_id="tenant-99")
-
-        extra = mock_logger.info.call_args.kwargs["extra"]
-        assert extra["tenant_id"] == "tenant-99"
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_user_id_added_when_provided(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_telemetry_log
-
-        mock_logger.isEnabledFor.return_value = True
-
-        emit_telemetry_log(event_name="test.event", attributes={}, user_id="user-42")
-
-        extra = mock_logger.info.call_args.kwargs["extra"]
-        assert extra["user_id"] == "user-42"
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_tenant_and_user_id_absent_when_not_provided(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_telemetry_log
-
-        mock_logger.isEnabledFor.return_value = True
-
-        emit_telemetry_log(event_name="test.event", attributes={})
-
-        extra = mock_logger.info.call_args.kwargs["extra"]
-        assert "tenant_id" not in extra
-        assert "user_id" not in extra
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_caller_attributes_merged_into_attrs(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_telemetry_log
-
-        mock_logger.isEnabledFor.return_value = True
-
-        emit_telemetry_log(
-            event_name="dify.node.run",
-            attributes={"node_type": "code", "elapsed": 0.5},
-        )
-
-        extra = mock_logger.info.call_args.kwargs["extra"]
-        assert extra["attributes"]["node_type"] == "code"
-        assert extra["attributes"]["elapsed"] == 0.5
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_signal_span_detail_forwarded(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_telemetry_log
-
-        mock_logger.isEnabledFor.return_value = True
-
-        emit_telemetry_log(event_name="test.event", attributes={}, signal="span_detail")
-
-        args = mock_logger.info.call_args[0]
-        assert args[1] == "span_detail"
-        extra = mock_logger.info.call_args.kwargs["extra"]
-        assert extra["attributes"]["dify.event.signal"] == "span_detail"
-
-
-# ---------------------------------------------------------------------------
-# emit_metric_only_event
-# ---------------------------------------------------------------------------
-
-
-class TestEmitMetricOnlyEvent:
-    def setup_method(self) -> None:
-        from enterprise.telemetry.telemetry_log import compute_span_id_hex, compute_trace_id_hex
-
-        compute_trace_id_hex.cache_clear()
-        compute_span_id_hex.cache_clear()
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_delegates_to_emit_telemetry_log_with_metric_only_signal(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_metric_only_event
-
-        mock_logger.isEnabledFor.return_value = True
-
         emit_metric_only_event(
             event_name="dify.app.created",
             attributes={"app_id": "app-1"},
-            tenant_id="t1",
-            user_id="u1",
+            trace_id_source=trace_id_source,
+            span_id_source=span_id_source,
+            tenant_id=tenant_id,
+            user_id=user_id,
         )
 
-        mock_logger.info.assert_called_once()
-        extra = mock_logger.info.call_args.kwargs["extra"]
-        assert extra["attributes"]["dify.event.signal"] == "metric_only"
-        assert extra["attributes"]["dify.event.name"] == "dify.app.created"
-        assert extra["attributes"]["app_id"] == "app-1"
-        assert extra["tenant_id"] == "t1"
-        assert extra["user_id"] == "u1"
+    record, metric_only_record = caplog.records
+    assert _identity(record) == expected
+    assert _identity(metric_only_record) == expected
+    assert metric_only_record.__dict__["attributes"] == {
+        "dify.event.name": "dify.app.created",
+        "dify.event.signal": "metric_only",
+        "app_id": "app-1",
+    }
 
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_trace_and_span_ids_passed_through(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_metric_only_event
 
-        mock_logger.isEnabledFor.return_value = True
-        uid = "123e4567-e89b-12d3-a456-426614174000"
-
-        emit_metric_only_event(
-            event_name="dify.workflow.run",
-            attributes={},
-            trace_id_source=uid,
-            span_id_source=uid,
-        )
-
-        extra = mock_logger.info.call_args.kwargs["extra"]
-        assert "trace_id" in extra
-        assert "span_id" in extra
-
-    @patch("enterprise.telemetry.telemetry_log.logger")
-    def test_no_log_emitted_when_logger_disabled(self, mock_logger: MagicMock) -> None:
-        from enterprise.telemetry.telemetry_log import emit_metric_only_event
-
-        mock_logger.isEnabledFor.return_value = False
-
+def test_nothing_is_logged_when_info_is_disabled(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING, logger="dify.telemetry"):
+        emit_telemetry_log(event_name="dify.workflow.run", attributes={})
         emit_metric_only_event(event_name="dify.workflow.run", attributes={})
 
-        mock_logger.info.assert_not_called()
+    assert caplog.records == []
