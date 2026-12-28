@@ -1,4 +1,3 @@
-'use client'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import type { ToolPickerScope } from '@/app/components/workflow/block-selector/tool-picker'
 import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
@@ -59,7 +58,8 @@ export function ToolBaseForm({
           )}
         </div>
         <ToolPicker
-          placement="bottom"
+          side="bottom"
+          align="center"
           sideOffset={4}
           trigger={
             <ToolTrigger

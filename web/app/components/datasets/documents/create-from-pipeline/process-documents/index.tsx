@@ -1,4 +1,4 @@
-import * as React from 'react'
+import type { RefObject } from 'react'
 import { generateZodSchema } from '@/app/components/base/form/form-scenarios/base/utils'
 import {
   useConfigurations,
@@ -10,7 +10,7 @@ import { useInputVariables } from './hooks'
 
 type ProcessDocumentsProps = {
   dataSourceNodeId: string
-  ref: React.RefObject<any>
+  ref: RefObject<any>
   isRunning: boolean
   onProcess: () => void
   onPreview: () => void
@@ -48,4 +48,4 @@ const ProcessDocuments = ({
   )
 }
 
-export default React.memo(ProcessDocuments)
+export default ProcessDocuments
