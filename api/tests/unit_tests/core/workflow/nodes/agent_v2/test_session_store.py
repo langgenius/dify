@@ -16,7 +16,7 @@ from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.agent_backend import factory as agent_backend_factory
-from core.agent.workspace import AgentWorkspaceNotFoundError
+from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, AgentWorkspaceNotFoundError
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.node_execution import WorkflowNodeExecution
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
@@ -412,9 +412,11 @@ def test_chatflow_parallel_branches_never_merge_history_or_workspace_and_keep_se
     assert all(request.existing_workspace_ref is None for request in allocations.requests)
 
 
-@pytest.mark.parametrize("continue_agent_session", [True, False])
+@pytest.mark.parametrize(
+    ("conversation_id", "continue_agent_session"), [("conversation-1", True), ("conversation-1", False), (None, True)]
+)
 def test_parallel_branch_first_allocations_can_overlap_without_sharing_resources(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, continue_agent_session: bool
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, conversation_id: str | None, continue_agent_session: bool
 ) -> None:
     """Given overlapping first allocations, each branch commits its own resources without owner-key conflicts."""
     sqlite_session.add_all([_execution_row(), _execution_row(execution_id="parallel-execution")])
@@ -422,7 +424,7 @@ def test_parallel_branch_first_allocations_can_overlap_without_sharing_resources
     store = WorkflowAgentWorkspaceStore()
     first_scope = replace(
         _scope(),
-        conversation_id="conversation-1",
+        conversation_id=conversation_id,
         continue_agent_session=continue_agent_session,
         session_branch="a" * 64,
     )
@@ -862,6 +864,62 @@ def test_load_existing_scope_reads_the_generation_from_the_persisted_binding(sql
     assert scope.workflow_agent_binding_id == "workflow-binding-1"
     assert scope.agent_id == "agent-1"
     assert scope.agent_config_snapshot_id == "config-1"
+
+
+def test_workflow_resume_and_sandbox_access_distinguish_legacy_and_new_iteration_callers(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    legacy = _execution_row(binding_id="binding-1", process_data={"workflow_agent_binding_id": "workflow-binding-1"})
+    binding = _binding_row()
+    history = SessionSnapshot(layers={"history": {"before_upgrade": True}})
+    binding.session_snapshot = history.model_dump_json()
+    sqlite_session.add_all([legacy, _workspace_row(), binding, _execution_row(execution_id="next-item")])
+    sqlite_session.commit()
+    allocations = _record_workspace_allocations(monkeypatch)
+    store = WorkflowAgentWorkspaceStore()
+    item = replace(_scope(), node_execution_id="next-item", session_branch="a" * 64)
+    created = store.load_or_create_node_execution_session(item, home_snapshot_id=None)
+    assert created.workspace_id != binding.workspace_id
+    assert created.session_snapshot is None
+
+    for scope, expected, home, snapshot in [(_scope(), binding, "home-1", history), (item, created, None, None)]:
+        restored = store.load_existing_node_execution_scope(
+            tenant_id=scope.tenant_id,
+            app_id=scope.app_id,
+            workflow_id=scope.workflow_id,
+            workflow_run_id=scope.workflow_run_id,
+            node_id=scope.node_id,
+            node_execution_id=scope.node_execution_id,
+        )
+        assert restored == scope
+        resumed = store.load_or_create_node_execution_session(restored, home_snapshot_id=home)
+        inspected = AgentSandboxRepository._resolve_workflow_binding(
+            tenant_id=scope.tenant_id,
+            app_id=scope.app_id,
+            workflow_run_id="run-1",
+            node_id=scope.node_id,
+            node_execution_id=scope.node_execution_id,
+            session=sqlite_session,
+        )
+        assert resumed.backend_binding_ref == inspected.backend_binding_ref == expected.backend_binding_ref
+        assert resumed.session_snapshot == snapshot
+    assert len(allocations.requests) == 1
+
+
+def test_workflow_reentry_rejects_config_or_home_mismatch_before_attaching_caller(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    sqlite_session.add_all([_execution_row(), _workspace_row(), _binding_row()])
+    sqlite_session.commit()
+    allocations = _record_workspace_allocations(monkeypatch)
+    store = WorkflowAgentWorkspaceStore()
+    for snapshot, home in [("config-2", "home-1"), ("config-1", "home-2")]:
+        with pytest.raises(AgentWorkspaceBindingGenerationMismatchError):
+            store.load_or_create_node_execution_session(
+                replace(_scope(), agent_config_snapshot_id=snapshot), home_snapshot_id=home
+            )
+    assert not allocations.requests
+    assert sqlite_session.get_one(WorkflowNodeExecutionModel, "execution-1").agent_workspace_binding_id is None
 
 
 def test_load_existing_scope_rejects_unavailable_persisted_binding(sqlite_session: Session) -> None:
