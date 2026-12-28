@@ -366,7 +366,7 @@ function Toaster({ toastManager, timeout, limit, side = 'top', labels }: Toaster
           aria-label={resolvedLabels.notifications}
           dir={direction === 'rtl' ? 'rtl' : undefined}
           data-side={side}
-          className="pointer-events-none fixed inset-e-4 z-50 w-90 max-w-[calc(100vw-2rem)] overflow-visible data-[side=bottom]:bottom-[max(1rem,env(safe-area-inset-bottom))] data-[side=top]:top-4 sm:inset-e-8"
+          className="pointer-events-none fixed inset-e-4 z-50 w-90 max-w-[calc(100vw-2rem)] overflow-visible data-[side=bottom]:bottom-4 data-[side=top]:top-4 sm:inset-e-8"
         >
           <ToastList direction={direction} side={side} closeLabel={resolvedLabels.close} />
         </BaseToast.Viewport>
