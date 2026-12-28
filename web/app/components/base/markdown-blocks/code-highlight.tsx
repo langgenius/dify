@@ -1,5 +1,5 @@
 import type { ThemedToken } from '@pierre/highlights'
-import type { CSSProperties, JSX } from 'react'
+import type { CSSProperties, ReactElement } from 'react'
 import { Fragment } from 'react'
 
 const themes = {
@@ -64,7 +64,7 @@ export const highlightCode = async ({
   code,
   language,
   theme,
-}: HighlightCodeOptions): Promise<JSX.Element> => {
+}: HighlightCodeOptions): Promise<ReactElement> => {
   const normalizedLanguage = language.trim().toLowerCase()
   const lang = languageAliases[normalizedLanguage] ?? normalizedLanguage
 

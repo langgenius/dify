@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { NodeWithVar, VarInInspect } from '@/types/workflow'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { VarInInspectType } from '@/types/workflow'
@@ -31,7 +33,7 @@ function makeNodeWithVar(nodeId: string, vars: VarInInspect[]): NodeWithVar {
       title: `Node ${nodeId}`,
       desc: '',
       type: BlockEnum.Code,
-    } as NodeWithVar['nodePayload'],
+    },
     nodeType: BlockEnum.Code,
     title: `Node ${nodeId}`,
     vars,

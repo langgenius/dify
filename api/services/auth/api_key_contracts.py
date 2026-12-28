@@ -1,8 +1,16 @@
-"""Framework-neutral data contracts for API key management."""
+"""Framework-neutral contracts for API keys and authenticated credentials."""
 
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ServiceApiCredential:
+    """Stable database identity of the authenticated key. Never carry its secret."""
+
+    token_id: str
+    is_resource_token: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,6 +21,7 @@ class ApiKeyRecord:
     last_used_at: datetime | None = None
     created_at: datetime | None = None
     dataset_ids: tuple[str, ...] = ()
+    knowledge_space_ids: tuple[str, ...] = ()
 
 
 class ApiKeyCache(Protocol):

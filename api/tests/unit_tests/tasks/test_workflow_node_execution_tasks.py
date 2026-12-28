@@ -1,5 +1,3 @@
-"""SQLite-backed tests for asynchronous workflow node-execution persistence."""
-
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -12,18 +10,48 @@ from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowNodeExecution
 from graphon.entities.workflow_node_execution import WorkflowNodeExecutionMetadataKey
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
 from models import Account
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
+from models.workflow import WorkflowType as ModelWorkflowType
+from services.file_adapters import build_file_service
 from tasks.workflow_node_execution_tasks import (
     _create_node_execution_from_domain,
     _update_node_execution_from_domain,
     save_workflow_node_execution_task,
     save_workflow_node_executions_task,
 )
+
+
+def test_celery_update_preserves_workflow_agent_binding_identity() -> None:
+    stored = WorkflowNodeExecutionModel(
+        process_data='{"workflow_agent_binding_id": "workflow-binding-1"}',
+    )
+    incoming = WorkflowNodeExecution(
+        id="execution-1",
+        workflow_id="workflow-1",
+        node_id="node-1",
+        node_type="agent",
+        title="Agent",
+        index=1,
+        created_at=datetime.now(UTC),
+        process_data={"retry": True},
+    )
+
+    _update_node_execution_from_domain(stored, incoming)
+
+    assert stored.process_data_dict == {
+        "retry": True,
+        "workflow_agent_binding_id": "workflow-binding-1",
+    }
+
+
+"""SQLite-backed tests for asynchronous workflow node-execution persistence."""
+
 
 TENANT_ID = "00000000-0000-0000-0000-000000000010"
 APP_ID = "00000000-0000-0000-0000-000000000020"
@@ -91,7 +119,7 @@ def _stored_execution(
     app_id: str = APP_ID,
     process_data: dict[str, object] | None = None,
 ) -> WorkflowNodeExecutionModel:
-    return WorkflowNodeExecutionModel(
+    run = WorkflowNodeExecutionModel(
         id=execution_id,
         tenant_id=tenant_id,
         app_id=app_id,
@@ -112,11 +140,12 @@ def _stored_execution(
         error=None,
         elapsed_time=0,
         execution_metadata="{}",
-        created_at=datetime(2026, 8, 12, 1),
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by=ACCOUNT_ID,
         finished_at=None,
     )
+    run.created_at = datetime(2026, 8, 12, 1)
+    return run
 
 
 def test_create_helper_builds_real_mapped_model_with_serialized_runtime_values() -> None:
@@ -346,12 +375,8 @@ def test_task_repeated_delivery_updates_one_row(
 
 @pytest.mark.parametrize("writer", ["celery", "celery-batch", "sql", "sql-batch", "sql-data"])
 @pytest.mark.parametrize("existing", [False, True])
-@pytest.mark.parametrize(
-    "status",
-    [WorkflowNodeExecutionStatus.RUNNING, WorkflowNodeExecutionStatus.PAUSED, WorkflowNodeExecutionStatus.RETRY],
-)
 def test_delayed_nonterminal_node_write_cannot_revive_or_insert_a_live_node_after_stop(
-    sqlite_session_factory: sessionmaker[Session], writer: str, existing: bool, status: WorkflowNodeExecutionStatus
+    sqlite_session_factory: sessionmaker[Session], writer: str, existing: bool
 ) -> None:
     finished_at = datetime(2026, 8, 12, 1, 1)
     with sqlite_session_factory.begin() as session:
@@ -361,7 +386,7 @@ def test_delayed_nonterminal_node_write_cannot_revive_or_insert_a_live_node_afte
                 tenant_id=TENANT_ID,
                 app_id=APP_ID,
                 workflow_id=WORKFLOW_ID,
-                type=WorkflowType.WORKFLOW,
+                type=ModelWorkflowType(WorkflowType.WORKFLOW),
                 triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
                 version="1",
                 status=WorkflowExecutionStatus.STOPPED,
@@ -372,47 +397,58 @@ def test_delayed_nonterminal_node_write_cannot_revive_or_insert_a_live_node_afte
                 created_by=ACCOUNT_ID,
             )
         )
-        if existing:
-            node = _stored_execution()
-            node.status = WorkflowNodeExecutionStatus.FAILED
-            node.finished_at = finished_at
-            node.error = "User requested stop"
-            session.add(node)
-    execution = _execution(status=status)
-    if writer.startswith("celery"):
-        kwargs: _ExecutionTaskKwargs = {
-            "tenant_id": TENANT_ID,
-            "app_id": APP_ID,
-            "triggered_from": WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN.value,
-            "creator_user_id": ACCOUNT_ID,
-            "creator_user_role": CreatorUserRole.ACCOUNT.value,
-        }
-        if writer == "celery":
-            assert save_workflow_node_execution_task.run(execution_data=execution.model_dump(), **kwargs)
+    for status in (
+        WorkflowNodeExecutionStatus.RUNNING,
+        WorkflowNodeExecutionStatus.PAUSED,
+        WorkflowNodeExecutionStatus.RETRY,
+    ):
+        with sqlite_session_factory.begin() as session:
+            previous = session.get(WorkflowNodeExecutionModel, EXECUTION_ID)
+            if previous is not None:
+                session.delete(previous)
+                session.flush()
+            if existing:
+                node = _stored_execution()
+                node.status = WorkflowNodeExecutionStatus.FAILED
+                node.finished_at = finished_at
+                node.error = "User requested stop"
+                session.add(node)
+        execution = _execution(status=status)
+        if writer.startswith("celery"):
+            kwargs: _ExecutionTaskKwargs = {
+                "tenant_id": TENANT_ID,
+                "app_id": APP_ID,
+                "triggered_from": WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN.value,
+                "creator_user_id": ACCOUNT_ID,
+                "creator_user_role": CreatorUserRole.ACCOUNT.value,
+            }
+            if writer == "celery":
+                assert save_workflow_node_execution_task.run(execution_data=execution.model_dump(), **kwargs)
+            else:
+                assert save_workflow_node_executions_task.run(executions_data=[execution.model_dump()], **kwargs)
         else:
-            assert save_workflow_node_executions_task.run(executions_data=[execution.model_dump()], **kwargs)
-    else:
-        user = Account(name="Test", email="test@example.com")
-        user.id = ACCOUNT_ID
-        repository = SQLAlchemyWorkflowNodeExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=TENANT_ID,
-            app_id=APP_ID,
-            user=user,
-            triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-        )
-        if writer == "sql":
-            repository.save(execution)
-        elif writer == "sql-batch":
-            repository.save_many([execution])
-        else:
-            repository.save_execution_data(execution)
-    with sqlite_session_factory() as session:
-        stored = session.get(WorkflowNodeExecutionModel, EXECUTION_ID)
-        assert stored is not None
-        assert stored.status == WorkflowNodeExecutionStatus.FAILED
-        assert stored.finished_at == finished_at
-        assert stored.error == "User requested stop"
+            user = Account(name="Test", email="test@example.com")
+            user.id = ACCOUNT_ID
+            repository = SQLAlchemyWorkflowNodeExecutionRepository(
+                session_factory=sqlite_session_factory,
+                tenant_id=TENANT_ID,
+                app_id=APP_ID,
+                user=user,
+                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                files=build_file_service(session_factory=sqlite_session_factory),
+            )
+            if writer == "sql":
+                repository.save(execution)
+            elif writer == "sql-batch":
+                repository.save_many([execution])
+            else:
+                repository._save_execution_data(execution)
+        with sqlite_session_factory() as session:
+            stored = session.get(WorkflowNodeExecutionModel, EXECUTION_ID)
+            assert stored is not None
+            assert stored.status == WorkflowNodeExecutionStatus.FAILED
+            assert stored.finished_at == finished_at
+            assert stored.error == "User requested stop"
 
 
 @pytest.mark.parametrize(
@@ -429,7 +465,7 @@ def test_delayed_write_preserves_node_cleanup_before_workflow_summary_finishes(
                 tenant_id=TENANT_ID,
                 app_id=APP_ID,
                 workflow_id=WORKFLOW_ID,
-                type=WorkflowType.WORKFLOW,
+                type=ModelWorkflowType(WorkflowType.WORKFLOW),
                 triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
                 version="1",
                 status=WorkflowExecutionStatus.RUNNING,

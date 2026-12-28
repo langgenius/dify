@@ -1,14 +1,25 @@
 'use client'
 
 import type * as React from 'react'
-import type { Placement } from '../internal/placement'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
-import { floatingPopupAnimationClassName, positionerClassName } from '../internal/overlay'
-import { parsePlacement } from '../internal/placement'
+import {
+  backdropPositionClassName,
+  floatingPopupAnimationClassName,
+  positionerClassName,
+} from '../internal/overlay'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Groups all parts of a floating popover anchored to a trigger.
+ * Doesn't render its own HTML element.
+ *
+ * Pass `openOnHover` on `PopoverTrigger` to also reveal on hover while keeping click and keyboard
+ * access.
+ *
+ * Upstream: [Base UI Popover](https://base-ui.com/react/components/popover)
+ */
 const Popover = BasePopover.Root
 const PopoverArrow = BasePopover.Arrow
 const PopoverPortal = BasePopover.Portal
@@ -47,31 +58,25 @@ type PopoverBackdropProps = BasePopover.Backdrop.Props
 function PopoverBackdrop({ className, ...props }: PopoverBackdropProps) {
   return (
     <BasePopover.Backdrop
-      className={(state) => cn('fixed inset-0', resolveClassName(className, state))}
+      className={(state) => cn(backdropPositionClassName, resolveClassName(className, state))}
       {...props}
     />
   )
 }
 
-type PopoverPositionerProps = Omit<BasePopover.Positioner.Props, 'side' | 'align'> & {
-  placement?: Placement
+type PopoverPositionerProps = Omit<BasePopover.Positioner.Props, 'sideOffset'> & {
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 8
+   */
+  sideOffset?: BasePopover.Positioner.Props['sideOffset']
 }
 
-function PopoverPositioner({
-  className,
-  placement = 'bottom',
-  sideOffset = 8,
-  alignOffset = 0,
-  ...props
-}: PopoverPositionerProps) {
-  const { side, align } = parsePlacement(placement)
-
+function PopoverPositioner({ className, sideOffset = 8, ...props }: PopoverPositionerProps) {
   return (
     <BasePopover.Positioner
-      side={side}
-      align={align}
       sideOffset={sideOffset}
-      alignOffset={alignOffset}
       className={(state) => cn(positionerClassName, resolveClassName(className, state))}
       {...props}
     />
@@ -85,7 +90,7 @@ function PopoverPopup({ className, ...props }: PopoverPopupProps) {
     <BasePopover.Popup
       className={(state) =>
         cn(
-          'outline-hidden focus:outline-hidden focus-visible:outline-hidden',
+          'max-w-(--available-width) outline-hidden',
           floatingPopupAnimationClassName,
           resolveClassName(className, state),
         )
@@ -96,21 +101,34 @@ function PopoverPopup({ className, ...props }: PopoverPopupProps) {
 }
 
 type PopoverContentProps = Omit<PopoverPopupProps, 'children'> &
-  Pick<PopoverPositionerProps, 'alignOffset' | 'placement' | 'sideOffset'> & {
+  Pick<PopoverPositionerProps, 'alignOffset' | 'side' | 'align' | 'sideOffset'> & {
+    /**
+     * The popover content.
+     */
     children: React.ReactNode
   }
 
+/**
+ * A styled popover surface bundled with a portal and positioner.
+ * Renders a `<div>` element.
+ */
 function PopoverContent({
   children,
-  placement = 'bottom',
-  sideOffset = 8,
-  alignOffset = 0,
+  side,
+  align,
+  sideOffset,
+  alignOffset,
   className,
   ...props
 }: PopoverContentProps) {
   return (
     <PopoverPortal>
-      <PopoverPositioner placement={placement} sideOffset={sideOffset} alignOffset={alignOffset}>
+      <PopoverPositioner
+        side={side}
+        align={align}
+        sideOffset={sideOffset}
+        alignOffset={alignOffset}
+      >
         <PopoverPopup
           className={(state) =>
             cn(

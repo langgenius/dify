@@ -1,8 +1,13 @@
 import type { ContentItemProps } from './type'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo } from 'react'
 import { Markdown } from '@/app/components/base/markdown'
 import HumanInputFieldRenderer from './field-renderer'
+
+const extractFieldName = (str: string): string => {
+  const outputVarRegex = /\{\{#\$output\.([^#]+)#\}\}/
+  const match = outputVarRegex.exec(str)
+  return match ? match[1]! : ''
+}
 
 const ContentItem = ({ content, formInputFields, inputs, onInputChange }: ContentItemProps) => {
   const isInputField = (field: string) => {
@@ -10,19 +15,9 @@ const ContentItem = ({ content, formInputFields, inputs, onInputChange }: Conten
     return outputVarRegex.test(field)
   }
 
-  const extractFieldName = (str: string): string => {
-    const outputVarRegex = /\{\{#\$output\.([^#]+)#\}\}/
-    const match = outputVarRegex.exec(str)
-    return match ? match[1]! : ''
-  }
+  const fieldName = extractFieldName(content)
 
-  const fieldName = useMemo(() => {
-    return extractFieldName(content)
-  }, [content])
-
-  const formInputField = useMemo(() => {
-    return formInputFields.find((field) => field.output_variable_name === fieldName)
-  }, [formInputFields, fieldName])
+  const formInputField = formInputFields.find((field) => field.output_variable_name === fieldName)
 
   if (!isInputField(content)) {
     return <Markdown content={content} />
@@ -41,4 +36,4 @@ const ContentItem = ({ content, formInputFields, inputs, onInputChange }: Conten
   )
 }
 
-export default React.memo(ContentItem)
+export default memo(ContentItem)

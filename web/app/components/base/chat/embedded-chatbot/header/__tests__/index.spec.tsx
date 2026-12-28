@@ -4,7 +4,7 @@ import type { AppData } from '@/models/share'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InputVarType } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createEmbeddedChatbotContextFixture } from '@/test/fixtures/embedded-chatbot'
 import { EmbeddedChatbotContext } from '../../context'
 import Header from '../index'
@@ -15,12 +15,9 @@ const setContext = (value: Partial<EmbeddedChatbotContextValue>) => {
 }
 let mockBranding = { enabled: true, workspace_logo: '' }
 const render = (ui: ReactElement) =>
-  renderWithConsoleQuery(
-    <EmbeddedChatbotContext.Provider value={context}>{ui}</EmbeddedChatbotContext.Provider>,
-    {
-      systemFeatures: { branding: { ...mockBranding } },
-    },
-  )
+  renderWithConsoleQuery(<EmbeddedChatbotContext value={context}>{ui}</EmbeddedChatbotContext>, {
+    systemFeatures: { branding: { ...mockBranding } },
+  })
 
 describe('EmbeddedChatbot Header', () => {
   const defaultAppData: AppData = {
@@ -212,7 +209,7 @@ describe('EmbeddedChatbot Header', () => {
         ...defaultContext,
         currentConversationId: '',
       })
-      render(<Header title="Mobile Chatbot" isMobile allowResetChat />)
+      render(<Header title="Mobile Chatbot" isBelowSm allowResetChat />)
 
       expect(screen.queryByRole('button', { name: 'share.chat.resetChat' })).not.toBeInTheDocument()
     })
@@ -220,7 +217,7 @@ describe('EmbeddedChatbot Header', () => {
     it('should handle mobile expand button', async () => {
       const user = userEvent.setup()
       const mockPostMessage = setupIframe()
-      render(<Header title="Mobile Chatbot" isMobile />)
+      render(<Header title="Mobile Chatbot" isBelowSm />)
 
       await dispatchChatbotConfigMessage('https://parent.com', {
         isToggledByButton: true,

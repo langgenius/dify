@@ -1,13 +1,13 @@
-import type { FC } from 'react'
 import type { ChatItem } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { Markdown } from '@/app/components/base/markdown'
+import { resolveKnowledgeCitationLinks } from './knowledge-citation-links'
 
 type BasicContentProps = {
   item: ChatItem
 }
-const BasicContent: FC<BasicContentProps> = ({ item }) => {
+const BasicContent = ({ item }: BasicContentProps) => {
   const { annotation, content } = item
 
   if (annotation?.logAnnotation) {
@@ -25,6 +25,10 @@ const BasicContent: FC<BasicContentProps> = ({ item }) => {
   if (typeof content === 'string' && /^\\\\\S.*/.test(content) && !/^`.*`$/.test(content)) {
     displayContent = `\`${content}\``
   }
+  // Workflow AgentV2 answers use the ordinary chat renderer. Resolve only
+  // server-issued receipts here as well as in Agent App's activity renderer.
+  if (typeof displayContent === 'string')
+    displayContent = resolveKnowledgeCitationLinks(displayContent, item.citation)
 
   return (
     <Markdown

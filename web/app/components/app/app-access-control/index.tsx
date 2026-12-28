@@ -1,20 +1,17 @@
-'use client'
-
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type {
   AccessControlSubjects,
   AccessControlSubjectsStatus,
 } from './specific-groups-or-members'
-import type { Subject } from '@/models/access-control'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { AccessMode, isAccessMode, SubjectType } from '@/models/access-control'
-import { useAppWhiteListSubjects } from '@/service/access-control'
+import { AccessMode, isAccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
 import { AccessControlForm } from './access-control-form'
+import { selectWhitelistSubjects } from './whitelist-subjects'
 
 const EMPTY_SUBJECTS: AccessControlSubjects = {
   groups: [],
@@ -40,9 +37,14 @@ function AppAccessControlContainer({ app, onClose, onConfirm }: AccessControlPro
       AccessMode.SPECIFIC_GROUPS_MEMBERS,
   )
   const [subjectsDraft, setSubjectsDraft] = useState<AccessControlSubjects>()
-  const subjectsQuery = useAppWhiteListSubjects(
-    app.id,
-    accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS,
+  const subjectsQuery = useQuery(
+    consoleQuery.apps.byAppId.webappAccess.subjects.get.queryOptions({
+      input:
+        accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS
+          ? { params: { app_id: app.id } }
+          : skipToken,
+      select: selectWhitelistSubjects,
+    }),
   )
   const subjects = subjectsDraft ?? subjectsQuery.data ?? EMPTY_SUBJECTS
   const subjectsStatus: AccessControlSubjectsStatus =
@@ -54,7 +56,7 @@ function AppAccessControlContainer({ app, onClose, onConfirm }: AccessControlPro
           ? 'error'
           : 'loading'
   const updateAccessModeMutation = useMutation(
-    consoleQuery.enterprise.webAppAuth.updateWebAppWhitelistSubjects.mutationOptions(),
+    consoleQuery.apps.byAppId.webappAccess.put.mutationOptions(),
   )
   const externalMembersTipHidden =
     systemFeatures.webapp_auth.enabled &&
@@ -71,25 +73,16 @@ function AppAccessControlContainer({ app, onClose, onConfirm }: AccessControlPro
     )
       return
 
-    const submitData: {
-      accessMode: AccessMode
-      subjects?: Pick<Subject, 'subjectId' | 'subjectType'>[]
-    } = { accessMode }
-
-    if (accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS) {
-      submitData.subjects = [
-        ...subjects.groups.map((group) => ({
-          subjectId: group.id,
-          subjectType: SubjectType.GROUP,
-        })),
-        ...subjects.members.map((member) => ({
-          subjectId: member.id,
-          subjectType: SubjectType.ACCOUNT,
-        })),
-      ]
-    }
-
-    await updateAccessModeMutation.mutateAsync({ body: { appId: app.id, ...submitData } })
+    await updateAccessModeMutation.mutateAsync({
+      params: { app_id: app.id },
+      body: {
+        access_mode: accessMode,
+        ...(accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS && {
+          group_ids: subjects.groups.map((group) => group.id),
+          member_ids: subjects.members.map((member) => member.id),
+        }),
+      },
+    })
     toast.success(t(($) => $['accessControlDialog.updateSuccess'], { ns: 'app' }))
     onConfirm?.()
   }
