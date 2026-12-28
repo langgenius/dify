@@ -1,0 +1,112 @@
+// Package worker owns private IPC with one-shot Graphon processes.
+package worker
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"net"
+	"sync"
+	"time"
+
+	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+type frame struct {
+	Type    string          `json:"type"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, emit func(string, []byte), seal func() error) ([]byte, error) {
+	job := &app.InvokeRequest{
+		AppId: req.AppId, RevisionId: req.RevisionId, InlineDsl: req.InlineDsl,
+		RootNodeId: req.RootNodeId, InputsJson: req.InputsJson, RunId: req.RunId,
+	}
+	if p.Hosted() {
+		job.ExecutionMode, job.TriggerDeliveryId = req.ExecutionMode, req.TriggerDeliveryId
+		if req.RevisionId != "" {
+			job.Actor = &app.ActorContext{TenantId: req.Actor.GetTenantId(), EnvironmentId: req.Actor.GetEnvironmentId(), UserId: req.Actor.GetUserId()}
+			job.Generation = req.Generation
+		}
+	}
+	input, err := proto.Marshal(job)
+	if err != nil {
+		return nil, err
+	}
+	if len(input)+len(bundle) > 8<<20 {
+		return nil, errors.New("resolved worker request too large")
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", p.socket)
+	if err != nil {
+		return nil, errors.New("worker pool unavailable")
+	}
+	defer conn.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		conn.SetDeadline(deadline)
+	}
+	// Separate private host data from caller-controlled InvokeRequest fields.
+	header := binary.BigEndian.AppendUint32(nil, uint32(len(input)))
+	header = binary.BigEndian.AppendUint32(header, uint32(len(bundle)))
+	buffers := net.Buffers{header, input, bundle}
+	if _, err := buffers.WriteTo(conn); err != nil {
+		return nil, errors.New("worker request failed")
+	}
+	// Exactly one decision crosses the socket, whether cancellation or
+	// normal completion wins. Leave time for bounded host settlement.
+	conn.SetDeadline(time.Time{})
+	decide := sync.OnceFunc(func() {
+		action := byte('C')
+		switch seal() {
+		case context.Canceled:
+			action = 'S'
+		case context.DeadlineExceeded:
+			action = 'T'
+		}
+		conn.SetDeadline(time.Now().Add(12 * time.Second))
+		if _, err := conn.Write([]byte{action}); err != nil {
+			conn.Close()
+		}
+	})
+	stop := context.AfterFunc(ctx, decide)
+	defer stop()
+	scanner := bufio.NewScanner(conn)
+	scanner.Buffer(nil, 3<<20)
+	return readEvents(scanner, emit, decide)
+}
+
+func readEvents(scanner *bufio.Scanner, emit func(string, []byte), decide func()) ([]byte, error) {
+	var result struct {
+		Outputs json.RawMessage `json:"outputs"`
+		Error   string          `json:"error"`
+	}
+	for scanner.Scan() {
+		var f frame
+		if result.Outputs != nil || json.Unmarshal(scanner.Bytes(), &f) != nil || f.Payload == nil {
+			return nil, errors.New("invalid worker frame")
+		}
+		switch f.Type {
+		case "prepare":
+			decide()
+		case "workflow_stopped":
+			return nil, context.Canceled
+		case "run_context", "workflow_started", "node_started", "node_finished", "node_failed", "text_chunk":
+			emit(f.Type, f.Payload)
+		case "workflow_finished", "workflow_failed":
+			if json.Unmarshal(f.Payload, &result) != nil {
+				return nil, errors.New("invalid worker result")
+			}
+			if f.Type == "workflow_failed" {
+				return nil, errors.New(result.Error)
+			}
+		default:
+			return nil, errors.New("unknown worker event")
+		}
+	}
+	if scanner.Err() != nil || result.Outputs == nil {
+		return nil, errors.New("missing or oversized worker result")
+	}
+	return result.Outputs, nil
+}

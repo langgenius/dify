@@ -1,0 +1,335 @@
+"""One private connection, one authenticated run, one terminal decision."""
+
+import hashlib
+import json
+import os
+import queue
+import select
+import socket
+import threading
+from contextlib import ExitStack
+from multiprocessing.connection import Connection
+
+from dify_app_proto.application.v1.application_pb2 import InvokeRequest
+from dify_app_proto.runtime.v1 import runtime_pb2 as rt
+
+from .execution import execute
+
+
+def encode(kind: str, payload: dict) -> bytes:
+    return (
+        json.dumps(
+            {"type": kind, "payload": payload}, ensure_ascii=False, allow_nan=False
+        )
+        + "\n"
+    ).encode()
+
+
+def run_graph(
+    conn: socket.socket,
+    request: InvokeRequest,
+    context: rt.StartRunContext,
+    invoke=None,
+    save_nodes=None,
+    bundle=None,
+    read_text=None,
+    tool_stream=None,
+) -> tuple[str, dict]:
+    # The control thread remains responsive even if Graphon is blocked in a node.
+    events = queue.Queue(maxsize=32)
+
+    def emit(kind: str, **payload: object) -> None:
+        events.put((kind, payload))
+
+    def run() -> None:
+        try:
+            execute(request, context, emit, invoke, bundle, read_text, tool_stream)
+        except Exception:  # noqa: BLE001 - Graphon errors can contain user inputs and env values.
+            events.put(("workflow_failed", {"error": "invalid workflow or inputs"}))
+
+    threading.Thread(target=run, daemon=True).start()
+    indices: dict[str, int] = {}
+    pending: list[rt.NodeExecution] = []
+    children: dict[str, list[rt.NodeExecution]] = {}
+
+    def stage(entry: rt.NodeExecution) -> None:
+        """Write parent first, including across RPC boundaries; retain original start indices."""
+        pending.append(entry)
+        if len(pending) == 64:
+            save_nodes(pending)
+            pending.clear()
+        for child in children.pop(entry.execution_id, ()):
+            stage(child)
+
+    while not select.select([conn], [], [], 0)[0]:
+        try:
+            kind, payload = events.get(timeout=0.05)
+        except queue.Empty:
+            continue
+        if kind in ("workflow_finished", "workflow_failed"):
+            if kind == "workflow_finished" and children:
+                raise ValueError("Incomplete tool execution")
+            if pending:
+                save_nodes(pending)
+            return kind, payload
+        if save_nodes and kind == "node_started":
+            indices[payload["id"]] = len(indices) + 1
+        if save_nodes and kind in ("node_finished", "node_failed"):
+            entry = rt.NodeExecution(
+                execution_id=payload["id"],
+                node_id=payload["node_id"],
+                index=indices[payload["id"]],
+                status="succeeded" if kind == "node_finished" else "failed",
+                parent_execution_id=payload.get("parent_execution_id", ""),
+                workflow_tool_invocation_id=payload.get(
+                    "workflow_tool_invocation_id", ""
+                ),
+                source_workflow_id=payload.get("source_workflow_id", ""),
+            )
+            if entry.parent_execution_id:
+                children.setdefault(entry.parent_execution_id, []).append(entry)
+            else:
+                stage(entry)
+        if "parent_execution_id" not in payload:
+            conn.sendall(encode(kind, payload))
+    if pending:
+        save_nodes(pending)
+    return "workflow_stopped", {}
+
+
+def authorized(request: InvokeRequest, context: rt.StartRunContext) -> bool:
+    """Require host-confirmed selectors before Graphon sees a cached DSL."""
+    scope = context.authorized_scope
+    if not request.revision_id:
+        return not scope.revision_id
+    return (
+        scope.tenant_id == request.actor.tenant_id
+        and scope.environment_id == request.actor.environment_id
+        and scope.app_id == request.app_id
+        and scope.revision_id == request.revision_id
+        and scope.generation == request.generation
+    )
+
+
+def handle(
+    conn: socket.socket, request: InvokeRequest, port: int, raw_bundle: bytes
+) -> None:
+    # Import gRPC only in a child, after fork. No channels or gRPC threads
+    # are inherited from the forkserver.
+    bundle = rt.RevisionBundle.FromString(raw_bundle)
+    if request.revision_id:
+        if (
+            not port
+            or request.inline_dsl
+            or bundle.revision_id != request.revision_id
+            or not bundle.dsl
+        ):
+            return
+        request.inline_dsl = bundle.dsl
+    elif raw_bundle:
+        return
+    with ExitStack() as resources:
+        client = None
+        context = rt.StartRunContext()
+        if port:
+            import grpc
+            from dify_app_proto.runtime.client import GrpcRuntimeClient
+
+            client = GrpcRuntimeClient(
+                f"127.0.0.1:{port}",
+                grpc.local_channel_credentials(),
+                os.environ.pop("INNER_API_KEY"),
+            )
+            resources.callback(client.close)
+            identity = rt.RunIdentity(
+                scope=rt.RuntimeScope(
+                    tenant_id=request.actor.tenant_id,
+                    environment_id=request.actor.environment_id,
+                    app_id=request.app_id,
+                    revision_id=request.revision_id,
+                    generation=request.generation,
+                ),
+                end_user_id=request.actor.user_id,
+            )
+            try:
+                context = client.state.StartRun(
+                    rt.StartRunRequest(
+                        run_id=request.run_id,
+                        identity=identity,
+                        inputs_json=request.inputs_json,
+                        execution_mode=request.execution_mode,
+                        root_node_id=request.root_node_id,
+                        trigger_delivery_id=request.trigger_delivery_id,
+                    ),
+                    timeout=5,
+                )
+            except grpc.RpcError:
+                conn.sendall(encode("workflow_failed", {"error": "StartRun failed"}))
+                return
+
+        try:
+            allowed = authorized(request, context)
+            if context.bundle_sha256 or bundle.workflow_tools:
+                allowed = (
+                    allowed
+                    and context.bundle_sha256 == hashlib.sha256(raw_bundle).digest()
+                )
+            if client and allowed:
+                conn.sendall(
+                    encode(
+                        "run_context",
+                        {
+                            "conversation_id": context.conversation_id,
+                            "message_id": context.message_id,
+                            "task_id": context.task_id,
+                        },
+                    )
+                )
+            if allowed:
+
+                def invoke(call):
+                    call.identity.CopyFrom(identity)
+                    call.run_id = request.run_id
+                    return client.model.InvokeModelStream(call, timeout=90)
+
+                def tool_stream(call):
+                    call.identity.CopyFrom(identity)
+                    call.run_id = request.run_id
+                    return client.compute.InvokeTool(call, timeout=60)
+
+                def read_text(path, node_id, file_id):
+                    """Use the admitted byte count and reauthorize every read against its caller path."""
+                    from dify_runner_core.tool_files import MAX_TEXT_BYTES
+
+                    (grant,) = (g for g in context.files.grants if g.file_id == file_id)
+                    if grant.size_bytes > MAX_TEXT_BYTES:
+                        raise ValueError("Oversized document")
+                    stream = client.compute.ReadFileStream(
+                        rt.ReadFileRequest(
+                            run_id=request.run_id,
+                            identity=identity,
+                            workflow_tool_path=path,
+                            node_id=node_id,
+                            file_id=file_id,
+                        ),
+                        timeout=30,
+                    )
+                    content = bytearray()
+                    try:
+                        for chunk in stream:
+                            if len(content) + len(chunk.data) > grant.size_bytes:
+                                raise ValueError("Invalid document size")
+                            content.extend(chunk.data)
+                        if len(content) != grant.size_bytes:
+                            raise ValueError("Incomplete document")
+                        return content.decode("utf-8")
+                    finally:
+                        stream.cancel()
+
+                def save_nodes(entries):
+                    client.state.BatchSaveNodeExecutions(
+                        rt.BatchSaveNodeExecutionsRequest(
+                            run_id=request.run_id, identity=identity, executions=entries
+                        ),
+                        timeout=5,
+                    )
+
+                try:
+                    kind, payload = run_graph(
+                        conn,
+                        request,
+                        context,
+                        invoke if client else None,
+                        save_nodes
+                        if client and context.persist_node_executions
+                        else None,
+                        bundle,
+                        read_text if client else None,
+                        tool_stream if client else None,
+                    )
+                except (KeyError, ValueError, RuntimeError):
+                    kind, payload = (
+                        "workflow_failed",
+                        {"error": "Invalid node execution"},
+                    )
+                except Exception as exc:
+                    if not client or not isinstance(exc, grpc.RpcError):
+                        raise
+                    kind, payload = (
+                        "workflow_failed",
+                        {"error": "Node persistence failed"},
+                    )
+            else:
+                kind, payload = "workflow_failed", {"error": "revision scope mismatch"}
+            conn.sendall(encode("prepare", {}))
+            decision = conn.recv(1)
+        except OSError:
+            decision = b""
+        if decision == b"S":
+            kind, payload = "workflow_stopped", {}
+        elif decision == b"T":
+            kind, payload = "workflow_failed", {"error": "execution deadline exceeded"}
+        elif decision != b"C":
+            kind, payload = "workflow_failed", {"error": "runner connection lost"}
+        try:
+            frame = encode(kind, payload)
+            if len(frame) >= 3 << 20:
+                raise ValueError("oversized result")
+        except (ValueError, TypeError):
+            kind, payload = "workflow_failed", {"error": "invalid or oversized result"}
+            frame = encode(kind, payload)
+        if client:
+            statuses = {
+                "workflow_finished": "SUCCEEDED",
+                "workflow_failed": "FAILED",
+                "workflow_stopped": "STOPPED",
+            }
+            try:
+                client.state.FinishRun(
+                    rt.FinishRunRequest(
+                        identity=identity,
+                        run_id=request.run_id,
+                        trigger_delivery_id=request.trigger_delivery_id,
+                        status=statuses[kind],
+                        error=payload.get("error", ""),
+                        outputs_json=json.dumps(
+                            payload["outputs"], ensure_ascii=False
+                        ).encode()
+                        if "outputs" in payload
+                        else b"",
+                    ),
+                    timeout=5,
+                )
+            except grpc.RpcError:
+                frame = encode("workflow_failed", {"error": "FinishRun failed"})
+        if decision:
+            conn.sendall(frame)
+
+
+def serve(listener: socket.socket, port: int, ready: Connection) -> None:
+    ready.send_bytes(b"ready")
+    ready.close()
+    conn, _ = listener.accept()
+    listener.close()
+    # Graphon's execution threads may still be running after explicit stop.
+    # Never allow child exceptions or third-party diagnostics to log run data.
+    with open(os.devnull, "wb") as sink:
+        os.dup2(sink.fileno(), 1)
+        os.dup2(sink.fileno(), 2)
+    try:
+        with conn:
+            header = conn.recv(8, socket.MSG_WAITALL)
+            size = int.from_bytes(header[:4], "big")
+            bundle_size = int.from_bytes(header[4:], "big")
+            if (
+                len(header) == 8
+                and size
+                and size + bundle_size <= 8 << 20
+                and bundle_size <= 4 << 20
+            ):
+                raw = conn.recv(size, socket.MSG_WAITALL)
+                bundle = conn.recv(bundle_size, socket.MSG_WAITALL)
+                if len(raw) == size and len(bundle) == bundle_size:
+                    handle(conn, InvokeRequest.FromString(raw), port, bundle)
+    finally:
+        os._exit(0)

@@ -1,0 +1,214 @@
+package endpoint
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+)
+
+// Events are immutable. A reader waits on changed without holding the lock
+// during network writes, so slow or disconnected observers cannot block a run.
+type session struct {
+	appID       string
+	revisionID  string
+	cancel      context.CancelFunc
+	mu          sync.Mutex
+	state       *app.RunStatusResponse
+	events      []*app.ApplicationEvent
+	replayBytes int
+	changed     chan struct{}
+	done        chan struct{}
+	sealed      bool
+	termination error
+}
+
+func (r *session) appendLocked(kind string, payload []byte) {
+	r.state.LastSeq++
+	event := &app.ApplicationEvent{
+		RunId: r.state.RunId, Seq: r.state.LastSeq, EventType: kind,
+		PayloadJson: payload, TimestampMs: time.Now().UnixMilli(),
+		TaskId: r.state.TaskId, ConversationId: r.state.ConversationId, MessageId: r.state.MessageId,
+	}
+	switch kind {
+	case "workflow_started":
+		start := &app.WorkflowStarted{Id: &event.RunId, Reason: proto.String("initial"), CreatedAt: proto.Int64(event.TimestampMs / 1000)}
+		if r.revisionID != "" {
+			start.WorkflowId = proto.String(r.revisionID)
+		}
+		event.Event = &app.ApplicationEvent_WorkflowStarted{WorkflowStarted: start}
+	case "workflow_finished", "workflow_failed", "workflow_stopped":
+		end := &app.WorkflowFinished{Id: &event.RunId, Status: proto.String(strings.ToLower(r.state.Status)), OutputsJson: r.state.OutputsJson, FinishedAt: proto.Int64(event.TimestampMs / 1000)}
+		if r.revisionID != "" {
+			end.WorkflowId = proto.String(r.revisionID)
+		}
+		if r.state.Error != "" {
+			end.Error = proto.String(r.state.Error)
+		}
+		event.Event = &app.ApplicationEvent_WorkflowFinished{WorkflowFinished: end}
+	case "node_started", "node_finished", "node_failed":
+		node := new(app.NodeEvent)
+		if json.Unmarshal(payload, node) == nil {
+			if kind == "node_started" {
+				r.state.ActiveNodeIds = append(r.state.ActiveNodeIds, node.GetNodeId())
+				event.Event = &app.ApplicationEvent_NodeStarted{NodeStarted: node}
+			} else {
+				if i := slices.Index(r.state.ActiveNodeIds, node.GetNodeId()); i >= 0 {
+					r.state.ActiveNodeIds = slices.Delete(r.state.ActiveNodeIds, i, i+1)
+				}
+				node.Status = proto.String("succeeded")
+				if kind == "node_failed" {
+					node.Status = proto.String("failed")
+				}
+				event.Event = &app.ApplicationEvent_NodeFinished{NodeFinished: node}
+			}
+		}
+	case "text_chunk":
+		text := new(app.TextEvent)
+		if json.Unmarshal(payload, text) == nil {
+			event.Event = &app.ApplicationEvent_TextChunk{TextChunk: text}
+		}
+	}
+	r.events = append(r.events, event)
+	r.replayBytes += proto.Size(event)
+	for len(r.events) > 512 || r.replayBytes > 4<<20 && len(r.events) > 1 {
+		r.replayBytes -= proto.Size(r.events[0])
+		r.events[0] = nil
+		r.events = r.events[1:]
+	}
+	close(r.changed)
+	r.changed = make(chan struct{})
+}
+
+func (r *session) emit(kind string, payload []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if kind == "run_context" {
+		var ids struct {
+			TaskID         string `json:"task_id"`
+			ConversationID string `json:"conversation_id"`
+			MessageID      string `json:"message_id"`
+		}
+		if json.Unmarshal(payload, &ids) == nil {
+			if ids.TaskID != "" {
+				r.state.TaskId = ids.TaskID
+			}
+			r.state.ConversationId = ids.ConversationID
+			r.state.MessageId = ids.MessageID
+		}
+		return
+	}
+	if r.state.Status == "RUNNING" {
+		r.appendLocked(kind, payload)
+	}
+}
+
+// Order Stop and the execution deadline against the worker's FinishRun.
+// Once sealed, a later cancellation cannot change the host's decision.
+func (r *session) seal(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.sealed {
+		r.sealed = true
+		r.termination = ctx.Err()
+		if r.state.Status == "STOPPING" {
+			r.termination = context.Canceled
+		}
+	}
+	return r.termination
+}
+
+func (r *session) finish(outputs []byte, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	kind := "workflow_finished"
+	switch {
+	case r.termination == context.Canceled:
+		r.state.Status, kind = "STOPPED", "workflow_stopped"
+		if err != nil && err != context.Canceled {
+			r.state.Error = err.Error()
+		}
+	case r.termination == context.DeadlineExceeded:
+		r.state.Status, kind, r.state.Error = "FAILED", "workflow_failed", "execution deadline exceeded"
+		if err != nil && err != context.DeadlineExceeded && err.Error() != r.state.Error {
+			r.state.Error += ": " + err.Error()
+		}
+	case err != nil:
+		r.state.Status, kind, r.state.Error = "FAILED", "workflow_failed", err.Error()
+	default:
+		r.state.Status, r.state.OutputsJson = "SUCCEEDED", outputs
+	}
+	r.state.ActiveNodeIds = nil
+	r.state.State = app.RunState(app.RunState_value["RUN_STATE_"+r.state.Status])
+	payload, _ := json.Marshal(struct {
+		Status  string          `json:"status"`
+		Outputs json.RawMessage `json:"outputs,omitempty"`
+		Error   string          `json:"error,omitempty"`
+	}{r.state.Status, r.state.OutputsJson, r.state.Error})
+	r.appendLocked(kind, payload)
+	close(r.done)
+}
+
+func (r *session) snapshot() *app.RunStatusResponse {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return proto.Clone(r.state).(*app.RunStatusResponse)
+}
+
+type eventStream interface {
+	Context() context.Context
+	Send(*app.ApplicationEvent) error
+}
+
+func (r *session) stream(after uint64, stream eventStream) error {
+	formats := metadata.ValueFromIncomingContext(stream.Context(), "x-dify-event-format")
+	typed := len(formats) == 1 && formats[0] == "typed"
+	for {
+		r.mu.Lock()
+		last := r.state.LastSeq
+		base := last - uint64(len(r.events))
+		changed := r.changed
+		if after < base || after > last {
+			r.mu.Unlock()
+			return status.Error(codes.OutOfRange, "cursor outside replay window; refresh run status")
+		}
+		if after < last {
+			event := r.events[after-base]
+			r.mu.Unlock()
+			// Do not mutate shared replay entries. For large payloads, sending
+			// both encodings would exceed the default gRPC receive limit.
+			if typed || proto.Size(event) > 4<<20 {
+				event = proto.Clone(event).(*app.ApplicationEvent)
+				if typed {
+					event.PayloadJson = nil
+				} else {
+					event.Event = nil
+				}
+			}
+			if err := stream.Send(event); err != nil {
+				return err
+			}
+			after++
+		} else {
+			r.mu.Unlock()
+			select {
+			case <-changed:
+			case <-r.done:
+				// The final event and done may become visible together.
+				if after == r.snapshot().LastSeq {
+					return nil
+				}
+			case <-stream.Context().Done():
+				return stream.Context().Err()
+			}
+		}
+	}
+}

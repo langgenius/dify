@@ -1,0 +1,13 @@
+[project]
+name = "dify-runner-worker"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["dify-app-proto==0.1.0", "dify-runner-core==0.1.0", "grpcio>=1.71,<2", "graphon==0.10.0"]
+
+[tool.uv.sources]
+dify-app-proto = { path = "../../dify-app-proto/python", editable = true }
+dify-runner-core = { path = "../python", editable = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.12"]
+build-backend = "uv_build"

@@ -1,0 +1,10 @@
+.PHONY: test test-api
+test:
+	uv run --project worker --python 3.12 \
+		--with grpcio==1.76.0 --with protobuf==5.29.6 go test -count=1 -tags interop ./...
+
+test-api:
+	uv sync --project worker --locked --python 3.12
+	go build -o "$(CURDIR)/worker/.venv/bin/dify-runner" ./cmd/dify-runner
+	cd .. && DIFY_RUNNER_TEST_BINARY="$(CURDIR)/worker/.venv/bin/dify-runner" uv run --project api --no-sync \
+		pytest -q --no-cov api/tests/unit_tests/controllers/test_app_runtime.py

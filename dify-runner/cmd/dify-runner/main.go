@@ -1,0 +1,76 @@
+// Local development endpoint. No network exposure until admission is authenticated.
+package main
+
+import (
+	"flag"
+	"log"
+	"net"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
+	"github.com/langgenius/dify/dify-runner/internal/endpoint"
+	"github.com/langgenius/dify/dify-runner/internal/revision"
+	"github.com/langgenius/dify/dify-runner/internal/worker"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/local"
+)
+
+func main() {
+	port := flag.Int("port", 50051, "loopback gRPC port")
+	limit := flag.Int("workers", 2, "maximum simultaneous Graphon processes")
+	timeout := flag.Duration("timeout", 2*time.Minute, "deadline per execution")
+	python := flag.String("python", "worker/.venv/bin/python", "worker Python interpreter")
+	runtimePort := flag.Int("runtime-port", 0, "local RuntimeInterface gRPC port (0 for standalone)")
+	flag.Parse()
+	key := os.Getenv("INNER_API_KEY")
+	server, err := endpoint.NewGRPCServer(key)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if *limit < 1 || *timeout <= 0 {
+		log.Fatal("workers and timeout must be positive")
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(*port))
+	if err != nil {
+		log.Fatal(err)
+	}
+	var revisions *revision.Store
+	if *runtimePort != 0 {
+		conn, err := grpc.NewClient("passthrough:///127.0.0.1:"+strconv.Itoa(*runtimePort), grpc.WithTransportCredentials(local.NewCredentials()))
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer conn.Close()
+		revisions = revision.New(rt.NewRevisionServiceClient(conn), key)
+	}
+	pool, err := worker.Start(*python, *limit, *runtimePort)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer pool.Close()
+	runner := endpoint.New("local", time.Now().UnixNano(), pool, *limit, *timeout)
+	if revisions != nil {
+		runner.WithRevisions(revisions)
+	}
+	app.RegisterApplicationServiceServer(server, runner)
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-stop:
+		case <-pool.Done():
+			log.Print("worker supervisor exited; stopping admission")
+		}
+		server.GracefulStop()
+	}()
+	log.Printf("epoch=%d local runner listening on %s", runner.Epoch, listener.Addr())
+	if err := server.Serve(listener); err != nil {
+		log.Print(err)
+	}
+	runner.Wait()
+}

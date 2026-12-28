@@ -1,0 +1,269 @@
+// Package endpoint owns the runner's inbound gRPC boundary.
+package endpoint
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"time"
+
+	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	"github.com/langgenius/dify/dify-runner/internal/revision"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+type Executor interface {
+	Run(context.Context, *app.InvokeRequest, []byte, func(string, []byte), func() error) ([]byte, error)
+	Hosted() bool
+	RuntimeEndpoint() string
+}
+
+type Server struct {
+	app.UnimplementedApplicationServiceServer
+	RunnerID  string
+	Epoch     int64
+	executor  Executor
+	timeout   time.Duration
+	limit     int
+	mu        sync.Mutex
+	active    int
+	runs      map[string]*session
+	completed []string
+	inflight  sync.WaitGroup
+	revisions *revision.Store
+	warmups   chan struct{}
+}
+
+// Wait drains detached runs after the gRPC server stops admitting requests.
+func (s *Server) Wait() { s.inflight.Wait() }
+
+func New(id string, epoch int64, executor Executor, limit int, timeout time.Duration) *Server {
+	return &Server{RunnerID: id, Epoch: epoch, executor: executor, limit: limit, timeout: timeout, runs: make(map[string]*session)}
+}
+
+// WithRevisions is configured before registering the endpoint with gRPC.
+func (s *Server) WithRevisions(store *revision.Store) *Server {
+	if !s.executor.Hosted() {
+		panic("published execution requires a host")
+	}
+	s.revisions = store
+	s.warmups = make(chan struct{}, s.limit)
+	return s
+}
+
+func (s *Server) Warmup(ctx context.Context, req *app.WarmupRequest) (*app.WarmupResponse, error) {
+	if s.revisions == nil {
+		return nil, status.Error(codes.Unimplemented, "warmup requires a configured runtime")
+	}
+	k := revision.Key{Tenant: req.TenantId, Environment: req.EnvironmentId, App: req.AppId, Revision: req.RevisionId, Generation: req.Generation}
+	if !k.Valid() {
+		return nil, status.Error(codes.InvalidArgument, "invalid revision selectors")
+	}
+	select {
+	case s.warmups <- struct{}{}:
+		defer func() { <-s.warmups }()
+	default:
+		return nil, status.Error(codes.ResourceExhausted, "warmup capacity exhausted")
+	}
+	if err := s.revisions.Warmup(ctx, k); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, status.Error(codes.Unavailable, "revision warmup failed")
+	}
+	return &app.WarmupResponse{Ready: true}, nil
+}
+
+func (s *Server) HealthCheck(context.Context, *app.HealthCheckRequest) (*app.HealthCheckResponse, error) {
+	return &app.HealthCheckResponse{
+		RunnerId:    s.RunnerID,
+		RunnerEpoch: s.Epoch,
+		Serving:     s.executor != nil,
+	}, nil
+}
+
+func (s *Server) Describe(_ context.Context, req *app.DescribeRequest) (*app.ApplicationDescriptor, error) {
+	descriptor := &app.ApplicationDescriptor{
+		ProtocolVersion: "dify.application.v1", AppId: req.AppId, RevisionId: req.RevisionId, AppMode: "workflow",
+		Capabilities:    []string{"inline_dsl", "start", "invoke", "invoke_stream", "attach_event_stream", "get_run_status", "stop", "typed_events"},
+		SupportedEvents: []string{"workflow_started", "node_started", "node_finished", "node_failed", "workflow_finished", "workflow_failed", "workflow_stopped"},
+	}
+	if s.executor.Hosted() {
+		descriptor.Capabilities = append(descriptor.Capabilities, "execution_state")
+	}
+	if s.revisions != nil {
+		descriptor.Capabilities = append(descriptor.Capabilities, "revision_id", "warmup")
+		descriptor.SupportedEvents = append(descriptor.SupportedEvents, "text_chunk")
+	}
+	return descriptor, nil
+}
+
+func revisionKey(req *app.InvokeRequest) revision.Key {
+	return revision.Key{Tenant: req.Actor.GetTenantId(), Environment: req.Actor.GetEnvironmentId(),
+		App: req.AppId, Revision: req.RevisionId, Generation: req.Generation}
+}
+
+func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
+	if req.AppId == "" || req.RunId == "" || (req.RevisionId == "") == (len(req.InlineDsl) == 0) {
+		return nil, status.Error(codes.InvalidArgument, "require app_id, run_id and exactly one of inline_dsl or revision_id")
+	}
+	if req.RevisionId != "" {
+		if s.revisions == nil {
+			return nil, status.Error(codes.Unimplemented, "revision service unavailable")
+		}
+		if !revisionKey(req).Valid() || req.ExecutionMode == "draft" {
+			return nil, status.Error(codes.InvalidArgument, "published execution requires valid revision selectors")
+		}
+	}
+	if len(req.RunId) > 256 || len(req.AppId) > 256 {
+		return nil, status.Error(codes.InvalidArgument, "identifiers exceed 256 bytes")
+	}
+	switch req.ExecutionMode {
+	case "", "normal", "draft":
+	default:
+		return nil, status.Error(codes.Unimplemented, "unsupported execution mode")
+	}
+	if req.RunToken != "" {
+		return nil, status.Error(codes.InvalidArgument, "run_token is not supported")
+	}
+	if req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.executor.RuntimeEndpoint() {
+		return nil, status.Error(codes.PermissionDenied, "unconfigured runtime endpoint")
+	}
+	if len(req.Files) > 0 || req.CallDepth != 0 || (!s.executor.Hosted() && req.TriggerDeliveryId != "") || req.TargetNodeId != "" ||
+		req.ConversationId != "" || req.ParentMessageId != "" || req.Query != "" {
+		return nil, status.Error(codes.Unimplemented, "unsupported workflow execution options")
+	}
+	var inputs map[string]json.RawMessage
+	if len(req.InputsJson) > 0 && (json.Unmarshal(req.InputsJson, &inputs) != nil || inputs == nil) {
+		return nil, status.Error(codes.InvalidArgument, "inputs_json must be an object")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.runs[req.RunId] != nil {
+		return nil, status.Error(codes.AlreadyExists, "run already admitted")
+	}
+	if s.active >= s.limit {
+		return nil, status.Error(codes.ResourceExhausted, "worker capacity exhausted")
+	}
+	// Admission transfers ownership to the runner, independent of the RPC.
+	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
+	r := &session{appID: req.AppId, revisionID: req.RevisionId, cancel: cancel, changed: make(chan struct{}), done: make(chan struct{}),
+		state: &app.RunStatusResponse{RunId: req.RunId, TaskId: req.RunId, WorkflowId: req.RevisionId, Status: "RUNNING", State: app.RunState_RUN_STATE_RUNNING}}
+	if s.executor.Hosted() {
+		r.state.TaskId = ""
+	}
+	s.runs[req.RunId] = r
+	s.active++
+	s.inflight.Add(1)
+	go s.execute(ctx, r, req)
+	return r, nil
+}
+
+func (s *Server) execute(ctx context.Context, r *session, req *app.InvokeRequest) {
+	defer s.inflight.Done()
+	defer r.cancel()
+	outputs, err := s.run(ctx, r, req)
+	r.seal(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r.finish(outputs, err)
+	s.active--
+	s.completed = append(s.completed, req.RunId)
+	if len(s.completed) > 32 {
+		delete(s.runs, s.completed[0])
+		s.completed = s.completed[1:]
+	}
+}
+
+func (s *Server) run(ctx context.Context, r *session, req *app.InvokeRequest) ([]byte, error) {
+	var bundle []byte
+	if req.RevisionId != "" {
+		var err error
+		bundle, err = s.revisions.Bundle(ctx, revisionKey(req))
+		if err != nil {
+			return nil, err
+		}
+	}
+	return s.executor.Run(ctx, req, bundle, r.emit, func() error { return r.seal(ctx) })
+}
+
+func (s *Server) lookup(id, appID string) (*session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.runs[id]
+	if r == nil || r.appID != appID {
+		return nil, status.Error(codes.NotFound, "unknown run")
+	}
+	return r, nil
+}
+
+func (s *Server) Start(_ context.Context, req *app.InvokeRequest) (*app.StartResponse, error) {
+	if _, err := s.admit(req); err != nil {
+		return nil, err
+	}
+	return &app.StartResponse{RunId: req.RunId, Accepted: true, RunnerEpoch: s.Epoch}, nil
+}
+
+func (s *Server) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.InvokeResponse, error) {
+	r, err := s.admit(req)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-r.done:
+		st := r.snapshot()
+		return &app.InvokeResponse{RunId: st.RunId, TaskId: st.TaskId, WorkflowId: st.WorkflowId, State: st.State, Status: st.Status, OutputsJson: st.OutputsJson, Error: st.Error, PauseReasons: st.PauseReasons}, nil
+	}
+}
+
+func (s *Server) InvokeStream(req *app.InvokeRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
+	r, err := s.admit(req)
+	if err != nil {
+		return err
+	}
+	return r.stream(0, stream)
+}
+
+func (s *Server) AttachEventStream(req *app.AttachStreamRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
+	s.mu.Lock()
+	r := s.runs[req.RunId]
+	s.mu.Unlock()
+	if r == nil || (req.AppId != "" && r.appID != req.AppId) {
+		return status.Error(codes.NotFound, "unknown run")
+	}
+	if req.IncludeStateSnapshot || req.ContinueOnPause {
+		return status.Error(codes.Unimplemented, "only cursor replay is supported")
+	}
+	return r.stream(req.AfterSeq, stream)
+}
+
+func (s *Server) GetRunStatus(_ context.Context, req *app.GetRunStatusRequest) (*app.RunStatusResponse, error) {
+	r, err := s.lookup(req.RunId, req.AppId)
+	if err != nil {
+		return nil, err
+	}
+	return r.snapshot(), nil
+}
+
+func (s *Server) Stop(_ context.Context, req *app.StopRequest) (*app.StopResponse, error) {
+	if req.ExpectedRunnerEpoch != s.Epoch {
+		return nil, status.Error(codes.FailedPrecondition, "runner epoch mismatch")
+	}
+	r, err := s.lookup(req.RunId, req.AppId)
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.state.Status != "RUNNING" || r.sealed {
+		return &app.StopResponse{}, nil
+	}
+	r.state.Status = "STOPPING"
+	r.state.State = app.RunState_RUN_STATE_STOPPING
+	r.cancel()
+	return &app.StopResponse{Accepted: true}, nil
+}
