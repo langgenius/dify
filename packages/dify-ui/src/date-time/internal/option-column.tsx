@@ -1,9 +1,10 @@
 'use client'
 
+import { useValueChanged } from '@base-ui/react/internals/useValueChanged'
 import { useStableCallback } from '@base-ui/utils/useStableCallback'
-import { useTimeout } from '@base-ui/utils/useTimeout'
 import * as React from 'react'
 import { cn } from '../../cn'
+import { useTimeout } from '../../use-timeout'
 
 type OptionColumnProps = {
   label: string
@@ -33,9 +34,9 @@ function OptionColumn({
   const selectedIndex = options.findIndex((option) => option.value === value)
   const tabbableIndex = Math.max(0, selectedIndex)
   const searchRef = React.useRef({ text: '', time: 0, startIndex: 0 })
-  React.useEffect(() => {
+  useValueChanged(normalizeDigits, () => {
     searchRef.current = { text: '', time: 0, startIndex: 0 }
-  }, [normalizeDigits])
+  })
   // At rest the scroll position is the selection. Only scrolls this column starts are positioning.
   const scrollRef = React.useRef<{ moved: boolean; target: number | null }>({
     moved: false,
@@ -122,11 +123,15 @@ function OptionColumn({
   }, [cancelGesture, quietTimer])
 
   // Entry and Now are explicit positioning commands, never scroll-driven selections.
-  React.useLayoutEffect(() => {
+  const scrollToSelected = useStableCallback(() => {
     cancelGesture()
     const selected = ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')
     if (selected) scrollToOption(selected)
-  }, [scrollRequest, cancelGesture, scrollToOption])
+  })
+  React.useLayoutEffect(() => {
+    scrollToSelected()
+  }, [scrollToSelected])
+  useValueChanged(scrollRequest, scrollToSelected)
 
   React.useLayoutEffect(() => {
     if (!focusOnMount) return
@@ -256,7 +261,7 @@ function OptionColumn({
           }}
           className={cn(
             'aria-selected:bg-components-button-ghost-bg-hover',
-            'flex min-h-6 shrink-0 snap-start items-center justify-center rounded-md px-1 system-xs-medium text-text-secondary tabular-nums hover:not-aria-selected:bg-state-base-hover-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid forced-colors:aria-selected:outline forced-colors:aria-selected:outline-[Highlight]',
+            'flex min-h-6 shrink-0 snap-start items-center justify-center rounded-md px-1 system-xs-medium text-text-secondary tabular-nums -outline-offset-2 outline-state-accent-solid hover:not-aria-selected:bg-state-base-hover-subtle focus-visible:outline-2 focus-visible:outline-solid forced-colors:aria-selected:outline forced-colors:aria-selected:outline-[Highlight]',
           )}
         >
           {option.label}

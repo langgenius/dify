@@ -10,7 +10,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { memo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
 import { handleWorkflowMenuKeyDown } from '@/app/components/workflow/shortcuts/handle-workflow-menu-key-down'
@@ -61,7 +61,7 @@ const Operator = ({
       <MenuTrigger
         aria-label={t(($) => $['operation.more'], { ns: 'common' })}
         className={cn(
-          'flex size-8 cursor-pointer items-center justify-center rounded-lg text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary',
+          'flex size-8 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary',
           'data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary',
         )}
         onMouseDown={(event) => {
@@ -134,4 +134,4 @@ const Operator = ({
   )
 }
 
-export default memo(Operator)
+export default Operator

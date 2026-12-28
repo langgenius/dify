@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { VAR_ITEM_TEMPLATE_IN_PIPELINE } from '@/config'
 import { PipelineInputVarType } from '@/models/pipeline'
@@ -61,6 +63,23 @@ describe('input-field editor utils', () => {
     expect(checkboxField.default).toBe(false)
     expect(convertFormDataToINputField(numberField).default_value).toBe(5)
     expect(convertFormDataToINputField(checkboxField).default_value).toBe(false)
+  })
+
+  it.each([
+    [undefined, false],
+    ['', false],
+    [true, true],
+  ] as const)('saves checkbox default %j as %j', (defaultValue, expected) => {
+    const result = convertFormDataToINputField({
+      type: PipelineInputVarType.checkbox,
+      label: 'Enabled',
+      variable: 'enabled',
+      default: defaultValue,
+      required: false,
+      allowedTypesAndExtensions: {},
+    })
+
+    expect(result.default_value).toBe(expected)
   })
 
   it('should fall back to the default input variable template', () => {
