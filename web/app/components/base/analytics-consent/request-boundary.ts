@@ -6,29 +6,31 @@ type CloudAnalyticsRequest = {
   isProd: boolean
   requestHost: string | null
   webPrefix: string | undefined
+  appWebUrl?: string
 }
 
-export function isCloudAnalyticsRequest({
+function getHost(url: string | undefined) {
+  if (!url) return undefined
+  try {
+    return new URL(url).host.toLowerCase()
+  } catch {
+    return undefined
+  }
+}
+
+export function getCloudAnalyticsScope({
   cookieYesSiteKey,
   deploymentEdition,
   isProd,
   requestHost,
   webPrefix,
+  appWebUrl,
 }: CloudAnalyticsRequest) {
-  if (
-    deploymentEdition !== 'CLOUD' ||
-    !isProd ||
-    !cookieYesSiteKey?.trim() ||
-    !requestHost ||
-    !webPrefix
-  )
-    return false
+  if (deploymentEdition !== 'CLOUD' || !isProd || !cookieYesSiteKey?.trim() || !requestHost)
+    return undefined
 
-  try {
-    const expectedHost = new URL(webPrefix).host.toLowerCase()
-    const currentHost = requestHost.split(',')[0]?.trim().toLowerCase()
-    return currentHost === expectedHost
-  } catch {
-    return false
-  }
+  const currentHost = requestHost.split(',')[0]?.trim().toLowerCase()
+  if (currentHost && currentHost === getHost(webPrefix)) return 'console'
+  if (currentHost && currentHost === getHost(appWebUrl)) return 'webapp'
+  return undefined
 }

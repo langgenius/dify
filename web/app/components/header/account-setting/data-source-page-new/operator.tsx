@@ -1,20 +1,13 @@
+import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { Ref } from 'react'
-import type { DataSourceCredential } from './types'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useCallback } from 'react'
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
 
 type OperatorProps = {
-  credentialItem: DataSourceCredential
-  onAction: (action: string, credentialItem: DataSourceCredential) => void
+  credentialItem: DatasourceCredentialResponse
+  onAction: (action: string, credentialItem: DatasourceCredentialResponse) => void
   onRename?: () => void
   triggerRef?: Ref<HTMLButtonElement>
   canUseCredential?: boolean
@@ -30,24 +23,21 @@ const Operator = ({
 }: OperatorProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const { type } = credentialItem
-  const handleAction = useCallback(
-    (action: string, allowed: boolean) => {
-      if (!allowed) return
+  const handleAction = (action: string, allowed: boolean) => {
+    if (!allowed) return
 
-      queueMicrotask(() => {
-        if (action === 'rename') {
-          onRename?.()
-          return
-        }
-        onAction(action, credentialItem)
-      })
-    },
-    [credentialItem, onAction, onRename],
-  )
+    queueMicrotask(() => {
+      if (action === 'rename') {
+        onRename?.()
+        return
+      }
+      onAction(action, credentialItem)
+    })
+  }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
+    <Menu>
+      <MenuTrigger
         render={
           <IconButton
             ref={triggerRef}
@@ -59,8 +49,8 @@ const Operator = ({
           </IconButton>
         }
       />
-      <DropdownMenuContent placement="bottom-end" sideOffset={4} className="min-w-50">
-        <DropdownMenuItem
+      <MenuContent align="end" className="min-w-50">
+        <MenuItem
           disabled={!canUseCredential}
           className="h-auto gap-2 py-2"
           onClick={() => handleAction('setDefault', canUseCredential)}
@@ -69,9 +59,9 @@ const Operator = ({
           <div className="system-sm-semibold text-text-secondary">
             {t(($) => $['auth.setDefault'], { ns: 'plugin' })}
           </div>
-        </DropdownMenuItem>
+        </MenuItem>
         {type === CredentialTypeEnum.OAUTH2 && (
-          <DropdownMenuItem
+          <MenuItem
             disabled={!canManageCredential}
             className="h-auto gap-2 py-2"
             onClick={() => handleAction('rename', canManageCredential)}
@@ -80,10 +70,10 @@ const Operator = ({
             <div className="system-sm-semibold text-text-secondary">
               {t(($) => $['operation.rename'], { ns: 'common' })}
             </div>
-          </DropdownMenuItem>
+          </MenuItem>
         )}
         {type === CredentialTypeEnum.API_KEY && (
-          <DropdownMenuItem
+          <MenuItem
             disabled={!canManageCredential}
             className="h-auto gap-2 py-2"
             onClick={() => handleAction('edit', canManageCredential)}
@@ -92,10 +82,10 @@ const Operator = ({
             <div className="system-sm-semibold text-text-secondary">
               {t(($) => $['operation.edit'], { ns: 'common' })}
             </div>
-          </DropdownMenuItem>
+          </MenuItem>
         )}
         {type === CredentialTypeEnum.OAUTH2 && (
-          <DropdownMenuItem
+          <MenuItem
             disabled={!canManageCredential}
             className="h-auto gap-2 py-2"
             onClick={() => handleAction('change', canManageCredential)}
@@ -104,10 +94,10 @@ const Operator = ({
             <div className="mb-1 system-sm-semibold text-text-secondary">
               {t(($) => $['dataSource.notion.changeAuthorizedPages'], { ns: 'common' })}
             </div>
-          </DropdownMenuItem>
+          </MenuItem>
         )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
+        <MenuSeparator />
+        <MenuItem
           disabled={!canManageCredential}
           variant="destructive"
           className="h-auto gap-2 py-2"
@@ -117,10 +107,10 @@ const Operator = ({
           <div className="system-sm-semibold">
             {t(($) => $['operation.remove'], { ns: 'common' })}
           </div>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   )
 }
 
-export default memo(Operator)
+export default Operator

@@ -3,15 +3,15 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useShallow } from 'zustand/react/shallow'
-import { useStore as useAppStore } from '@/app/components/app/store'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 import { useCollaborativeWorkflow } from '../hooks/use-collaborative-workflow'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useWorkflowHistory } from '../hooks/use-workflow-history'
 import TipPopup from '../operator/tip-popup'
+import { useStore } from '../store/workflow'
+import { useWorkflowHistoryTemporal } from '../workflow-history-store'
 
 type ChangeHistoryEntry = {
   label: string
@@ -30,53 +30,41 @@ const ViewWorkflowHistory = () => {
   const [open, setOpen] = useState(false)
 
   const { nodesReadOnly } = useNodesReadOnly()
-  const { setCurrentLogItem, setShowMessageLogModal } = useAppStore(
-    useShallow((state) => ({
-      appDetail: state.appDetail,
-      setCurrentLogItem: state.setCurrentLogItem,
-      setShowMessageLogModal: state.setShowMessageLogModal,
-    })),
-  )
+  const setMessageLogItem = useStore((state) => state.setMessageLogItem)
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { store, getHistoryLabel } = useWorkflowHistory()
 
-  const { pastStates, futureStates, undo, redo, clear } = store.temporal.getState()
+  const { pastStates, futureStates, undo, redo, clear } = useWorkflowHistoryTemporal()
   const [currentHistoryStateIndex, setCurrentHistoryStateIndex] = useState<number>(0)
 
-  const handleClearHistory = useCallback(() => {
+  const handleClearHistory = () => {
     clear()
     setCurrentHistoryStateIndex(0)
-  }, [clear])
+  }
 
-  const handleSetState = useCallback(
-    ({ index }: ChangeHistoryEntry) => {
-      const diff = currentHistoryStateIndex + index
-      if (diff === 0) return
+  const handleSetState = ({ index }: ChangeHistoryEntry) => {
+    const diff = currentHistoryStateIndex + index
+    if (diff === 0) return
 
-      if (diff < 0) undo(diff * -1)
-      else redo(diff)
+    if (diff < 0) undo(diff * -1)
+    else redo(diff)
 
-      const { edges, nodes } = store.getState()
-      if (edges.length === 0 && nodes.length === 0) return
+    const { edges, nodes } = store.getState()
+    if (edges.length === 0 && nodes.length === 0) return
 
-      const shouldBroadcast = collaborationManager.isConnected()
-      const { setEdges, setNodes } = collaborativeWorkflow.getState()
-      setEdges(edges, shouldBroadcast)
-      setNodes(nodes, shouldBroadcast, 'history:jump')
-      if (collaborationManager.isConnected()) collaborationManager.emitHistoryAction('jump')
-    },
-    [collaborativeWorkflow, currentHistoryStateIndex, redo, store, undo],
-  )
+    const shouldBroadcast = collaborationManager.isConnected()
+    const { setEdges, setNodes } = collaborativeWorkflow.getState()
+    setEdges(edges, shouldBroadcast)
+    setNodes(nodes, shouldBroadcast, 'history:jump')
+    if (collaborationManager.isConnected()) collaborationManager.emitHistoryAction('jump')
+  }
 
-  const calculateStepLabel = useCallback(
-    (index: number) => {
-      if (!index) return
+  const calculateStepLabel = (index: number) => {
+    if (!index) return
 
-      const count = index < 0 ? index * -1 : index
-      return `${index > 0 ? t(($) => $['changeHistory.stepForward'], { ns: 'workflowHistory', count }) : t(($) => $['changeHistory.stepBackward'], { ns: 'workflowHistory', count })}`
-    },
-    [t],
-  )
+    const count = index < 0 ? index * -1 : index
+    return `${index > 0 ? t(($) => $['changeHistory.stepForward'], { ns: 'workflowHistory', count }) : t(($) => $['changeHistory.stepBackward'], { ns: 'workflowHistory', count })}`
+  }
 
   const calculateChangeList: ChangeHistoryList = useMemo(() => {
     const filterList = (
@@ -129,13 +117,10 @@ const ViewWorkflowHistory = () => {
     }
   }, [futureStates, getHistoryLabel, pastStates, store])
 
-  const composeHistoryItemLabel = useCallback(
-    (nodeTitle: string | undefined, baseLabel: string) => {
-      if (!nodeTitle) return baseLabel
-      return `${nodeTitle} ${baseLabel}`
-    },
-    [],
-  )
+  const composeHistoryItemLabel = (nodeTitle: string | undefined, baseLabel: string) => {
+    if (!nodeTitle) return baseLabel
+    return `${nodeTitle} ${baseLabel}`
+  }
 
   return (
     <Popover
@@ -143,6 +128,7 @@ const ViewWorkflowHistory = () => {
       open={open}
       onOpenChange={(nextOpen) => {
         if (nodesReadOnly) return
+        setMessageLogItem(undefined)
         setOpen(nextOpen)
       }}
     >
@@ -162,18 +148,13 @@ const ViewWorkflowHistory = () => {
               focusableWhenDisabled
               aria-label={t(($) => $['changeHistory.title'], { ns: 'workflowHistory' })}
               className="rounded-md"
-              onClick={() => {
-                if (nodesReadOnly) return
-                setCurrentLogItem()
-                setShowMessageLogModal(false)
-              }}
             >
               <span aria-hidden className="i-ri-history-line size-4 shrink-0" />
             </IconButton>
           }
         />
       </TipPopup>
-      <PopoverContent placement="bottom-end" className="border-none bg-transparent shadow-none">
+      <PopoverContent align="end" className="border-none bg-transparent shadow-none">
         <div className="flex max-w-90 min-w-60 flex-col overflow-y-auto rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-xl backdrop-blur-[5px]">
           <div className="sticky top-0 flex items-center justify-between px-4 pt-3">
             <div className="grow text-text-secondary">
@@ -190,10 +171,6 @@ const ViewWorkflowHistory = () => {
                   <span aria-hidden className="i-ri-close-line size-4 text-text-secondary" />
                 </IconButton>
               }
-              onClick={() => {
-                setCurrentLogItem()
-                setShowMessageLogModal(false)
-              }}
             />
           </div>
           <div
@@ -219,7 +196,7 @@ const ViewWorkflowHistory = () => {
                   type="button"
                   key={item?.index}
                   className={cn(
-                    'mb-0.5 flex w-full cursor-pointer rounded-lg px-2 py-1.75 text-left text-text-secondary hover:bg-state-base-hover',
+                    'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start text-text-secondary hover:bg-state-base-hover',
                     item?.index === currentHistoryStateIndex && 'bg-state-base-hover',
                   )}
                   onClick={() => {
@@ -251,7 +228,7 @@ const ViewWorkflowHistory = () => {
                   type="button"
                   key={item?.index}
                   className={cn(
-                    'mb-0.5 flex w-full cursor-pointer rounded-lg px-2 py-1.75 text-left hover:bg-state-base-hover',
+                    'mb-0.5 flex w-full rounded-lg px-2 py-1.75 text-start hover:bg-state-base-hover',
                     item?.index === calculateChangeList.statesCount - 1 && 'bg-state-base-hover',
                   )}
                   onClick={() => {
@@ -283,7 +260,7 @@ const ViewWorkflowHistory = () => {
               <button
                 type="button"
                 className={cn(
-                  'my-0.5 flex w-full cursor-pointer rounded-lg px-2 py-1.75 text-left text-text-secondary',
+                  'my-0.5 flex w-full rounded-lg px-2 py-1.75 text-start text-text-secondary',
                   'hover:bg-state-base-hover',
                 )}
                 onClick={() => {
@@ -313,4 +290,4 @@ const ViewWorkflowHistory = () => {
   )
 }
 
-export default memo(ViewWorkflowHistory)
+export default ViewWorkflowHistory
