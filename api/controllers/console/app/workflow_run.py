@@ -18,6 +18,7 @@ from controllers.console.wraps import (
     RBACPermission,
     model_validate,
 )
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.workflow_run_fields import (
@@ -288,7 +289,8 @@ class WorkflowRunDetailApi(Resource):
         """
         Get workflow run detail
         """
-        workflow_run = application_services().workflow_runs.get_workflow_run(
+        services = application_services()
+        workflow_run = services.workflow_runs.get_workflow_run(
             request_context,
             app_id=app_model.id,
             run_id=str(run_id),
@@ -296,7 +298,18 @@ class WorkflowRunDetailApi(Resource):
         if workflow_run is None:
             raise NotFoundError("Workflow run not found")
 
-        return dump_response(WorkflowRunDetailResponse, workflow_run_response_source(workflow_run, session=session))
+        result = dump_response(WorkflowRunDetailResponse, workflow_run_response_source(workflow_run, session=session))
+        # Only the account that ran the workflow may refresh its own stored previews.
+        if (
+            workflow_run.created_by_role == CreatorUserRole.ACCOUNT
+            and workflow_run.created_by == request_context.account_id
+        ):
+            services.tool_file_downloads.refresh_video_previews(
+                outputs=result["outputs"],
+                tenant_id=request_context.active_workspace_id,
+                user_id=request_context.account_id,
+            )
+        return result
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-runs/<uuid:run_id>/node-executions")

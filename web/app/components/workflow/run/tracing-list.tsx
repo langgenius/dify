@@ -1,9 +1,8 @@
-'use client'
 import type { MouseEvent } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getHoveredParallelId } from './get-hovered-parallel-id'
 import { useCollapsedNodes } from './hooks'
@@ -21,6 +20,7 @@ type TracingListProps = {
   onShowIterationDetail?: (nodeId: string) => void
   onShowLoopDetail?: (nodeId: string) => void
   onShowRetryDetail?: (detail: NodeTracing[]) => void
+  onShowToolCalls?: (nodeId: string) => void
   onShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
 }
 
@@ -35,6 +35,7 @@ const TracingList = ({
   onShowIterationDetail,
   onShowLoopDetail,
   onShowRetryDetail,
+  onShowToolCalls,
   onShowAgentOrToolLog,
 }: TracingListProps) => {
   const { t } = useTranslation(['workflow'])
@@ -45,13 +46,13 @@ const TracingList = ({
   )
   const [hoveredParallel, setHoveredParallel] = useState<string | null>(null)
 
-  const handleParallelMouseEnter = useCallback((id: string) => {
+  const handleParallelMouseEnter = (id: string) => {
     setHoveredParallel(id)
-  }, [])
+  }
 
-  const handleParallelMouseLeave = useCallback((e: MouseEvent) => {
+  const handleParallelMouseLeave = (e: MouseEvent) => {
     setHoveredParallel(getHoveredParallelId(e.relatedTarget))
-  }, [])
+  }
 
   const renderNode = (node: NodeTracing) => {
     const isParallelFirstNode = !!node.parallelDetail?.isParallelStartNode
@@ -130,6 +131,7 @@ const TracingList = ({
           }
           onShowLoopDetail={onShowLoopDetail ? () => onShowLoopDetail(node.id) : undefined}
           onShowRetryDetail={onShowRetryDetail}
+          onShowToolCalls={onShowToolCalls ? () => onShowToolCalls(node.id) : undefined}
           onShowAgentOrToolLog={onShowAgentOrToolLog}
           hideInfo={hideNodeInfo}
           hideProcessDetail={hideNodeProcessDetail}

@@ -330,6 +330,17 @@ class TestCreateInstalledAppWhenAppCreated:
 
 
 @pytest.mark.parametrize("sqlite_session", [(App, Account, Site)], indirect=True)
+def test_create_site_handler_replaces_removed_account_language_with_english(
+    app_model: App, account: Account, sqlite_session: Session
+) -> None:
+    account.interface_language = "fa-IR"
+
+    create_site(app_model, account=account, session=sqlite_session)
+
+    assert sqlite_session.scalar(select(Site.default_language).where(Site.app_id == app_model.id)) == "en-US"
+
+
+@pytest.mark.parametrize("sqlite_session", [(App, Account, Site)], indirect=True)
 def test_create_site_handler_skips_transactionally_initialized_records(
     app_model: App, account: Account, sqlite_session: Session
 ) -> None:

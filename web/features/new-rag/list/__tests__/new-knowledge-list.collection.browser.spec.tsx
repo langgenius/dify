@@ -63,6 +63,7 @@ describe('NewKnowledgeList collection', () => {
       await expect.element(page.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
     })
 
+    // spec: knowledge-spaces/card-contents
     it('links each knowledge space card to its detail shell with summary details', async () => {
       fake.console.knowledgeFs.spaces.get.mockResolvedValue(
         spacesPage([
@@ -140,6 +141,8 @@ describe('NewKnowledgeList collection', () => {
         .not.toBeInTheDocument()
     })
 
+    // spec: knowledge-spaces/a-following-page-fails-to-load
+    // spec: knowledge-spaces/more-knowledge-bases-than-one-page
     it('retries a failed next page from one inline action', async () => {
       const user = userEvent
       fake.console.knowledgeFs.spaces.get
@@ -176,6 +179,7 @@ describe('NewKnowledgeList collection', () => {
       },
     )
 
+    // spec: knowledge-spaces/the-list-cannot-be-loaded
     it('retries other collection failures', async () => {
       const user = userEvent
       fake.console.knowledgeFs.spaces.get

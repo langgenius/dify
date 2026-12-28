@@ -1,11 +1,17 @@
 from collections.abc import Mapping
 from typing import cast
-from unittest.mock import MagicMock
 
 import pytest
-from pytest_mock import MockerFixture
 
+from core.agent.entities import AgentEntity, AgentPromptEntity, AgentToolEntity
+from core.agent.prompt.template import (
+    ENGLISH_REACT_CHAT_AGENT_SCRATCHPAD_TEMPLATES,
+    ENGLISH_REACT_CHAT_PROMPT_TEMPLATES,
+    ENGLISH_REACT_COMPLETION_AGENT_SCRATCHPAD_TEMPLATES,
+    ENGLISH_REACT_COMPLETION_PROMPT_TEMPLATES,
+)
 from core.app.app_config.easy_ui_based_app.agent.manager import AgentConfigManager
+from core.tools.entities.tool_entities import ToolProviderType
 from models.model import AppModelConfigDict
 
 
@@ -14,22 +20,23 @@ def _app_model_config(config: Mapping[str, object]) -> AppModelConfigDict:
     return cast(AppModelConfigDict, config)
 
 
-class TestAgentConfigManagerConvert:
-    @pytest.fixture
-    def base_config(self) -> dict[str, dict[str, object]]:
-        return {
-            "agent_mode": {
-                "enabled": True,
-                "strategy": "cot",
-                "tools": list[object](),
-            },
-            "model": {
-                "provider": "openai",
-                "name": "gpt-4",
-                "mode": "completion",
-            },
+def _agent_config(
+    *,
+    strategy: str = "cot",
+    tools: list[dict[str, object]] | None = None,
+    provider: str = "openai",
+    **agent_mode: object,
+) -> AppModelConfigDict:
+    """Build an enabled agent configuration for a completion-mode model."""
+    return _app_model_config(
+        {
+            "agent_mode": {"enabled": True, "strategy": strategy, "tools": tools or [], **agent_mode},
+            "model": {"provider": provider, "name": "gpt-4", "mode": "completion"},
         }
+    )
 
+
+class TestAgentConfigManagerConvert:
     def test_convert_returns_none_when_agent_mode_missing(self) -> None:
         config = {"model": {"provider": "openai", "name": "gpt-4"}}
 
@@ -37,226 +44,158 @@ class TestAgentConfigManagerConvert:
 
         assert result is None
 
-    @pytest.mark.parametrize("agent_mode_value", [None, {}, {"enabled": False}])
-    def test_convert_returns_none_when_agent_mode_disabled(
-        self, agent_mode_value: dict[str, object] | None, base_config: dict[str, dict[str, object]]
-    ) -> None:
-        config = {**base_config, "agent_mode": agent_mode_value}
+    @pytest.mark.parametrize("agent_mode", [None, {}, {"enabled": False}])
+    def test_convert_returns_none_without_a_strategy(self, agent_mode: dict[str, object] | None) -> None:
+        config = {"agent_mode": agent_mode, "model": {"provider": "openai", "name": "gpt-4", "mode": "completion"}}
 
-        result = AgentConfigManager.convert(_app_model_config(config))
+        assert AgentConfigManager.convert(_app_model_config(config)) is None
 
-        assert result is None
+    @pytest.mark.parametrize("strategy", ["router", "react_router"])
+    def test_convert_router_strategies_return_none(self, strategy: str) -> None:
+        assert AgentConfigManager.convert(_agent_config(strategy=strategy)) is None
 
     @pytest.mark.parametrize(
-        ("strategy_input", "expected_enum"),
+        ("strategy", "provider", "expected_strategy"),
         [
-            ("function_call", "FUNCTION_CALLING"),
-            ("cot", "CHAIN_OF_THOUGHT"),
-            ("react", "CHAIN_OF_THOUGHT"),
+            ("function_call", "openai", AgentEntity.Strategy.FUNCTION_CALLING),
+            ("function_call", "anthropic", AgentEntity.Strategy.FUNCTION_CALLING),
+            ("cot", "openai", AgentEntity.Strategy.CHAIN_OF_THOUGHT),
+            ("react", "openai", AgentEntity.Strategy.CHAIN_OF_THOUGHT),
+            # Old configs carry other strategies; the provider then decides.
+            ("unknown_strategy", "openai", AgentEntity.Strategy.FUNCTION_CALLING),
+            ("unknown_strategy", "anthropic", AgentEntity.Strategy.CHAIN_OF_THOUGHT),
         ],
     )
     def test_convert_strategy_mapping(
-        self, strategy_input: str, expected_enum: str, base_config: dict[str, dict[str, object]]
+        self, strategy: str, provider: str, expected_strategy: AgentEntity.Strategy
     ) -> None:
-        config = base_config.copy()
-        config["agent_mode"] = {
-            "enabled": True,
-            "strategy": strategy_input,
-            "tools": list[object](),
-        }
+        result = AgentConfigManager.convert(_agent_config(strategy=strategy, provider=provider))
 
-        result = AgentConfigManager.convert(_app_model_config(config))
-
-        assert result is not None
-        assert result.strategy.name == expected_enum
-
-    def test_convert_unknown_strategy_openai_defaults_to_function_calling(
-        self, base_config: dict[str, dict[str, object]]
-    ) -> None:
-        config = base_config.copy()
-        config["agent_mode"] = {
-            "enabled": True,
-            "strategy": "unknown_strategy",
-            "tools": list[object](),
-        }
-        config["model"]["provider"] = "openai"
-
-        result = AgentConfigManager.convert(_app_model_config(config))
-
-        assert result is not None
-        assert result.strategy.name == "FUNCTION_CALLING"
-
-    def test_convert_unknown_strategy_non_openai_defaults_to_chain_of_thought(
-        self, base_config: dict[str, dict[str, object]]
-    ) -> None:
-        config = base_config.copy()
-        config["agent_mode"] = {
-            "enabled": True,
-            "strategy": "unknown_strategy",
-            "tools": list[object](),
-        }
-        config["model"]["provider"] = "anthropic"
-
-        result = AgentConfigManager.convert(_app_model_config(config))
-
-        assert result is not None
-        assert result.strategy.name == "CHAIN_OF_THOUGHT"
-
-    def test_convert_skips_disabled_tools(
-        self, mocker: MockerFixture, base_config: dict[str, dict[str, object]]
-    ) -> None:
-        # Patch AgentEntity to bypass pydantic validation
-        mock_agent_entity = mocker.patch(
-            "core.app.app_config.easy_ui_based_app.agent.manager.AgentEntity",
-            return_value=MagicMock(),
+        assert result == AgentEntity(
+            provider=provider,
+            model="gpt-4",
+            strategy=expected_strategy,
+            prompt=AgentPromptEntity(
+                first_prompt=ENGLISH_REACT_COMPLETION_PROMPT_TEMPLATES,
+                next_iteration=ENGLISH_REACT_COMPLETION_AGENT_SCRATCHPAD_TEMPLATES,
+            ),
+            tools=[],
+            max_iteration=10,
         )
 
-        mock_validate = mocker.patch(
-            "core.app.app_config.easy_ui_based_app.agent.manager.AgentToolEntity.model_validate",
-            return_value={
-                "provider_type": "type2",
+    def test_convert_keeps_only_enabled_tools(self) -> None:
+        minimal_tool: dict[str, object] = {
+            "provider_type": "builtin",
+            "provider_id": "time",
+            "tool_name": "current_time",
+            "enabled": True,
+        }
+        tools: list[dict[str, object]] = [
+            {"provider_type": "builtin", "provider_id": "id1", "tool_name": "tool1", "enabled": False},
+            minimal_tool,
+            {
+                "provider_type": "api",
                 "provider_id": "id2",
                 "tool_name": "tool2",
-                "tool_parameters": {},
-                "credential_id": None,
+                "enabled": True,
+                "extra_key": "x",
             },
+            # A complete tool that was never enabled.
+            {
+                "provider_type": "builtin",
+                "provider_id": "id3",
+                "tool_name": "tool3",
+                "tool_parameters": {"city": "Rome"},
+            },
+            {
+                "provider_type": "workflow",
+                "provider_id": "id4",
+                "tool_name": "tool4",
+                "tool_parameters": {"city": "Paris", "offset": 0},
+                "credential_id": "credential-1",
+                "enabled": True,
+            },
+            minimal_tool,
+        ]
+
+        result = AgentConfigManager.convert(_agent_config(tools=tools))
+
+        assert result is not None
+        expected_minimal_tool = AgentToolEntity(
+            provider_type=ToolProviderType.BUILT_IN, provider_id="time", tool_name="current_time"
         )
+        assert result.tools == [
+            expected_minimal_tool,
+            AgentToolEntity(provider_type=ToolProviderType.API, provider_id="id2", tool_name="tool2"),
+            AgentToolEntity(
+                provider_type=ToolProviderType.WORKFLOW,
+                provider_id="id4",
+                tool_name="tool4",
+                tool_parameters={"city": "Paris", "offset": 0},
+                credential_id="credential-1",
+            ),
+            expected_minimal_tool,
+        ]
 
-        config = base_config.copy()
-        config["agent_mode"] = {
-            "enabled": True,
-            "strategy": "cot",
-            "tools": [
-                {
-                    "provider_type": "type1",
-                    "provider_id": "id1",
-                    "tool_name": "tool1",
-                    "enabled": False,
-                },
-                {
-                    "provider_type": "type2",
-                    "provider_id": "id2",
-                    "tool_name": "tool2",
-                    "enabled": True,
-                    "extra_key": "x",
-                },
-            ],
-        }
-
-        AgentConfigManager.convert(_app_model_config(config))
-
-        mock_validate.assert_called_once()
-        mock_agent_entity.assert_called_once()
-
-    def test_convert_tool_requires_minimum_keys(
-        self, mocker: MockerFixture, base_config: dict[str, dict[str, object]]
-    ) -> None:
-        mock_validate = mocker.patch(
-            "core.app.app_config.easy_ui_based_app.agent.manager.AgentToolEntity.model_validate",
-            return_value=MagicMock(),
-        )
-
-        config = base_config.copy()
-        config["agent_mode"] = {
-            "enabled": True,
-            "strategy": "cot",
-            "tools": [
-                {"a": 1, "b": 2},  # insufficient keys
-            ],
-        }
-
-        result = AgentConfigManager.convert(_app_model_config(config))
+    @pytest.mark.parametrize(
+        "tool",
+        [
+            {"a": 1, "b": 2},
+            {"dataset": {"enabled": True, "id": "dataset-1"}},
+            {"provider_type": "builtin", "tool_name": "tool1", "enabled": True},
+        ],
+        ids=["unknown-keys", "old-dataset-tool", "three-keys"],
+    )
+    def test_convert_tool_requires_minimum_keys(self, tool: dict[str, object]) -> None:
+        result = AgentConfigManager.convert(_agent_config(tools=[tool]))
 
         assert result is not None
         assert result.tools == []
-        mock_validate.assert_not_called()
 
-    def test_convert_completion_mode_prompt_defaults(self, base_config: dict[str, dict[str, object]]) -> None:
-        config = base_config.copy()
-        config["agent_mode"]["prompt"] = dict[str, object]()
-        config["model"]["mode"] = "completion"
+    @pytest.mark.parametrize(
+        ("model_mode", "first_prompt", "next_iteration"),
+        [
+            (
+                {"mode": "completion"},
+                ENGLISH_REACT_COMPLETION_PROMPT_TEMPLATES,
+                ENGLISH_REACT_COMPLETION_AGENT_SCRATCHPAD_TEMPLATES,
+            ),
+            ({}, ENGLISH_REACT_COMPLETION_PROMPT_TEMPLATES, ENGLISH_REACT_COMPLETION_AGENT_SCRATCHPAD_TEMPLATES),
+            ({"mode": "chat"}, ENGLISH_REACT_CHAT_PROMPT_TEMPLATES, ENGLISH_REACT_CHAT_AGENT_SCRATCHPAD_TEMPLATES),
+        ],
+        ids=["completion", "mode-missing", "chat"],
+    )
+    def test_convert_prompt_defaults(self, model_mode: dict[str, str], first_prompt: str, next_iteration: str) -> None:
+        def convert_prompt(prompt: dict[str, str] | str) -> AgentPromptEntity | None:
+            result = AgentConfigManager.convert(
+                _app_model_config(
+                    {
+                        "agent_mode": {"enabled": True, "strategy": "cot", "prompt": prompt},
+                        "model": {"provider": "openai", "name": "gpt-4", **model_mode},
+                    }
+                )
+            )
+            assert result is not None
+            return result.prompt
 
-        result = AgentConfigManager.convert(_app_model_config(config))
+        defaults = AgentPromptEntity(first_prompt=first_prompt, next_iteration=next_iteration)
+        assert convert_prompt({}) == defaults
+        assert convert_prompt("prompt saved as text") == defaults
+        assert convert_prompt({"first_prompt": "Custom first"}) == AgentPromptEntity(
+            first_prompt="Custom first", next_iteration=next_iteration
+        )
+        assert convert_prompt({"next_iteration": "Custom next"}) == AgentPromptEntity(
+            first_prompt=first_prompt, next_iteration="Custom next"
+        )
 
-        assert result is not None
-        assert result.prompt is not None
-        assert result.prompt.first_prompt is not None
-        assert result.prompt.next_iteration is not None
-
-    def test_convert_chat_mode_prompt_defaults(self, base_config: dict[str, dict[str, object]]) -> None:
-        config = base_config.copy()
-        config["agent_mode"]["prompt"] = dict[str, object]()
-        config["model"]["mode"] = "chat"
-
-        result = AgentConfigManager.convert(_app_model_config(config))
-
-        assert result is not None
-        assert result.prompt is not None
-        assert result.prompt.first_prompt is not None
-        assert result.prompt.next_iteration is not None
-
-    def test_convert_router_strategy_returns_none(self, base_config: dict[str, dict[str, object]]) -> None:
-        config = base_config.copy()
-        config["agent_mode"] = {
-            "enabled": True,
-            "strategy": "router",
-            "tools": list[object](),
-        }
-
-        result = AgentConfigManager.convert(_app_model_config(config))
-
-        assert result is None
-
-    def test_convert_react_router_strategy_returns_none(self, base_config: dict[str, dict[str, object]]) -> None:
-        config = base_config.copy()
-        config["agent_mode"] = {
-            "enabled": True,
-            "strategy": "react_router",
-            "tools": list[object](),
-        }
-
-        result = AgentConfigManager.convert(_app_model_config(config))
-
-        assert result is None
-
-    def test_convert_max_iteration_default(self, base_config: dict[str, dict[str, object]]) -> None:
-        config = base_config.copy()
-        config["agent_mode"].pop("max_iteration", None)
-
-        result = AgentConfigManager.convert(_app_model_config(config))
-
-        assert result is not None
-        assert result.max_iteration == 10
-
-    def test_convert_custom_max_iteration(self, base_config: dict[str, dict[str, object]]) -> None:
-        config = base_config.copy()
-        config["agent_mode"]["max_iteration"] = 25
-
-        result = AgentConfigManager.convert(_app_model_config(config))
+    def test_convert_custom_max_iteration(self) -> None:
+        result = AgentConfigManager.convert(_agent_config(max_iteration=25))
 
         assert result is not None
         assert result.max_iteration == 25
 
-    def test_convert_missing_model_raises_key_error(self, base_config: dict[str, dict[str, object]]) -> None:
-        config = base_config.copy()
-        del config["model"]
+    def test_convert_missing_model_raises_key_error(self) -> None:
+        config = {"agent_mode": {"enabled": True, "strategy": "cot", "tools": list[object]()}}
 
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match="^'model'$"):
             AgentConfigManager.convert(_app_model_config(config))
-
-    @pytest.mark.parametrize(
-        ("invalid_config", "should_raise"),
-        [
-            (None, True),
-            (123, True),
-            ("", False),
-            ([], False),
-        ],
-    )
-    def test_convert_invalid_input_type_behavior(self, invalid_config: object, should_raise: bool) -> None:
-        if should_raise:
-            with pytest.raises(TypeError):
-                AgentConfigManager.convert(invalid_config)  # type: ignore
-        else:
-            result = AgentConfigManager.convert(invalid_config)  # type: ignore
-            assert result is None

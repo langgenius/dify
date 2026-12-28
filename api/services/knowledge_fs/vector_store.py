@@ -9,9 +9,11 @@ import json
 import math
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
-from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+
+from services.knowledge_fs.search_ids import NATIVE_WINDOW, AuthorizedIds, Identifier, search_windows
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -19,14 +21,9 @@ if TYPE_CHECKING:
     from qdrant_client import QdrantClient
     from qdrant_client.http.models import CollectionInfo, Record
 
+    from services.knowledge_fs.search_deadline import SearchDeadline
     from services.knowledge_fs.vector_store_elasticsearch import ElasticsearchVectorStore
     from services.knowledge_fs.vector_store_weaviate import WeaviateVectorStore
-
-Identifier = Annotated[
-    str,
-    Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"),
-    AfterValidator(str.lower),
-]
 
 TIDB_POINT_ID_FIELD = "knowledgefs_point_id"
 
@@ -74,7 +71,7 @@ class VectorRequest(BaseModel):
     operation: Literal["upsert", "get", "search", "delete"]
     scope: VectorScope
     points: list[VectorPoint] = Field(default_factory=list, max_length=64)
-    ids: list[Identifier] = Field(default_factory=list, max_length=2048)
+    ids: AuthorizedIds = Field(default_factory=list)
     query_vector: list[FiniteFloat] = Field(default_factory=list, max_length=16384)
     limit: int = Field(default=10, ge=1, le=256)
 
@@ -117,6 +114,7 @@ class VectorMatch(TypedDict):
 class VectorResult(TypedDict):
     points: list[dict[str, Any]]
     matches: list[VectorMatch]
+    match_batches: NotRequired[list[list[VectorMatch]]]
 
 
 @contextmanager
@@ -197,19 +195,40 @@ def execute_vector_request(
     payload: VectorRequest,
     *,
     check_admission: bool = True,
+    deadline: "SearchDeadline | None" = None,
 ) -> VectorResult:
     """Write typed names; read and clean up both naming generations.
 
     A scope can contain old points and new points simultaneously. Falling back
     only when the new collection is absent would hide published old documents.
     Missing collections are distinct from backend errors: never turn a failed
-    read or deletion in either namespace into a partial success.
+    read or deletion in either namespace into a partial success. Packed searches reuse
+    the client and preserve separate results for each original provider filter.
     """
+    if check_admission:
+        admit_vector_request(payload)
+    # Keep each native request inside its original authorization and result limits.
+    # One failed window invalidates the entire response, including earlier hits.
+    if len(payload.ids) > NATIVE_WINDOW:
+        return {
+            "points": [],
+            "matches": [],
+            "match_batches": [
+                _execute_window(client, payload.model_copy(update={"ids": window}))["matches"]
+                for window in search_windows(payload.ids, deadline)
+            ],
+        }
+    return _execute_window(client, payload)
+
+
+def _execute_window(
+    client: "QdrantClient | ElasticsearchVectorStore | WeaviateVectorStore",
+    payload: VectorRequest,
+) -> VectorResult:
+    """Execute one validated native window. Reject provider failures before merging any hits."""
     from services.knowledge_fs.vector_store_elasticsearch import ElasticsearchVectorStore
     from services.knowledge_fs.vector_store_weaviate import WeaviateVectorStore
 
-    if check_admission:
-        admit_vector_request(payload)
     names = [payload.scope.collection_name]
     if payload.operation != "upsert":
         names.append(payload.scope.legacy_collection_name)

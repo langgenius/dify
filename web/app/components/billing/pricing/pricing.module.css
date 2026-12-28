@@ -39,7 +39,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url('./assets/background.webp') -830px -806px / 3905.51px 2196.849px no-repeat;
+  background: url('./assets/background.webp') center bottom / cover no-repeat;
   content: '';
   pointer-events: none;
 

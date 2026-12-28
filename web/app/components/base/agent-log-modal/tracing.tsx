@@ -1,4 +1,3 @@
-'use client'
 import type { AgentIterationLogResponse } from '@dify/contracts/api/console/apps/types.gen'
 import Iteration from './iteration'
 
