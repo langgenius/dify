@@ -9,7 +9,7 @@ import { withSelectorKey } from '@/test/i18n-mock'
 import { Resolution, TransferMethod } from '@/types/app'
 import { useTextGenerationBatch } from '../../../hooks/use-text-generation-batch'
 import { TaskStatus } from '../../../types'
-import { useResultRunState } from '../use-result-run-state'
+import { useResultRun } from '../use-result-run-state'
 import { useResultSender } from '../use-result-sender'
 
 // Exercise the actual sender, batch state, request service and SSE parser together.
@@ -73,7 +73,7 @@ function renderBatch(names = ['Alice']) {
     if (!task) throw new Error(`Missing test task ${taskId}`)
     return renderHook(
       ({ controlRetry }) => {
-        const state = useResultRunState({
+        const state = useResultRun({
           appId: 'app-1',
           appSourceType: AppSourceType.webApp,
           isWorkflow: false,
@@ -87,7 +87,7 @@ function renderBatch(names = ['Alice']) {
           inputs: task.params.inputs,
           promptConfig,
           isCallBatchAPI: true,
-          isPC: true,
+          isBelowMd: false,
           visionConfig,
           runState: state,
           notify,
@@ -179,7 +179,7 @@ describe('completion stream error settlement', () => {
     await act(async () => {
       stream.error(new Error('Connection lost'))
     })
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Error: Connection lost'))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('requestErrors.generic.unknown'))
 
     expect(run.completed.mock.calls).toEqual([['Partial answer', 1, false]])
     expect(run.batch.result.current.allTaskList[0]?.status).toBe(TaskStatus.failed)

@@ -1,4 +1,3 @@
-'use client'
 import type { Ref } from 'react'
 import type { Role } from '@/models/access-control'
 import { Button } from '@langgenius/dify-ui/button'
@@ -12,19 +11,23 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import WorkspaceRoleCheckboxList from '../../workspace-role-checkbox-list'
+import WorkspaceRolePicker from '../../workspace-role-picker'
 
 type AssignRolesContentProps = {
   selectedRoles: Role[]
   allowMultipleRoles?: boolean
+  isSubmitting?: boolean
+  submitError?: string
   searchInputRef: Ref<HTMLInputElement>
   onSubmit: (roles: Role[]) => void
 }
 
-const AssignRolesContent = ({
+export const AssignRolesContent = ({
   selectedRoles,
   allowMultipleRoles = true,
   searchInputRef,
+  isSubmitting = false,
+  submitError,
   onSubmit,
 }: AssignRolesContentProps) => {
   const { t } = useTranslation(['common', 'workspaceMembers'])
@@ -49,7 +52,7 @@ const AssignRolesContent = ({
       })
 
   const handleConfirm = () => {
-    if (isConfirmDisabled) return
+    if (isConfirmDisabled || isSubmitting) return
 
     onSubmit(selected)
   }
@@ -59,6 +62,7 @@ const AssignRolesContent = ({
       className="contents"
       onSubmit={(event) => {
         event.preventDefault()
+        event.stopPropagation()
         handleConfirm()
       }}
     >
@@ -68,14 +72,20 @@ const AssignRolesContent = ({
         <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
       </DialogHeader>
 
-      <WorkspaceRoleCheckboxList
+      <WorkspaceRolePicker
         searchInputRef={searchInputRef}
+        readOnly={isSubmitting}
         selectedRoleIds={selectedRoleIds}
         selectedRoles={selected}
         allowMultipleRoles={allowMultipleRoles}
         onSelectedRolesChange={setSelected}
       />
 
+      {submitError && (
+        <p role="alert" className="px-6 pt-2 system-sm-regular text-text-destructive">
+          {submitError}
+        </p>
+      )}
       <DialogFooter>
         {allowMultipleRoles && (
           <div className="me-auto system-xs-regular text-text-tertiary">
@@ -88,12 +98,10 @@ const AssignRolesContent = ({
         <DialogClose render={<Button variant="secondary" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </DialogClose>
-        <Button variant="primary" disabled={isConfirmDisabled} type="submit">
+        <Button variant="primary" loading={isSubmitting} disabled={isConfirmDisabled} type="submit">
           {t(($) => $['operation.confirm'], { ns: 'common' })}
         </Button>
       </DialogFooter>
     </form>
   )
 }
-
-export default AssignRolesContent

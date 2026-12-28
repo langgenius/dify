@@ -28,7 +28,12 @@ class HuaweiObsStorage(BaseStorage):
     @override
     def load_once(self, filename: str) -> bytes:
         # TODO: Huawei SDK lacks proper typing
-        data: bytes = self.client.getObject(bucketName=self.bucket_name, objectKey=filename).body.response.read()  # type: ignore
+        response: Any = self.client.getObject(bucketName=self.bucket_name, objectKey=filename)
+        if response.status == 404 and response.errorCode == "NoSuchKey":
+            raise FileNotFoundError("File not found")
+        if response.status >= 300:
+            raise OSError("OBS read failed")
+        data: bytes = response.body.response.read()
         return data
 
     @override
@@ -48,10 +53,20 @@ class HuaweiObsStorage(BaseStorage):
         return res is not None
 
     @override
-    def delete(self, filename: str):
+    def exists_for_read(self, filename: str) -> bool:
+        """Use the provider status to distinguish missing keys from unreadable objects."""
+        response: Any = self.client.getObjectMetadata(bucketName=self.bucket_name, objectKey=filename)
+        if response.status == 404 and response.errorCode == "NoSuchKey":
+            return False
+        if 200 <= response.status < 300:
+            return True
+        raise RuntimeError("OBS object metadata unavailable")
+
+    @override
+    def delete(self, filename: str) -> None:
         response: Any = self.client.deleteObject(bucketName=self.bucket_name, objectKey=filename)
         if response.status == 404 and response.errorCode == "NoSuchKey":
-            raise FileNotFoundError(filename)
+            return
         if response.status >= 300:
             raise RuntimeError(f"OBS object deletion failed: status={response.status}, code={response.errorCode}")
 

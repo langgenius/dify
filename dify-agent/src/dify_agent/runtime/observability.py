@@ -4,9 +4,10 @@ import asyncio
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal, override
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, override, runtime_checkable
 
 from opentelemetry.context import Context
+from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.trace import (
     INVALID_SPAN,
@@ -93,6 +94,12 @@ class IsolatedTracerProvider(TracerProvider):
         return _IsolatedTracer(delegate, self.client, self.preserve_external_parent)
 
 
+@runtime_checkable
+class _ResourceTracerProvider(Protocol):
+    @property
+    def resource(self) -> Resource: ...
+
+
 @dataclass(frozen=True)
 class _IsolatedTracer(Tracer):
     delegate: Tracer
@@ -103,9 +110,16 @@ class _IsolatedTracer(Tracer):
         parent = get_current_span(context)
         if not parent.get_span_context().is_valid:
             return context
-        if isinstance(parent, ReadableSpan):
-            instance_id = self.client.resource_attributes.get("service.instance.id")
-            if instance_id is not None and parent.resource.attributes.get("service.instance.id") == instance_id:
+        # Logfire's ReadableSpan wrapper can delegate to a NonRecordingSpan,
+        # which propagates a valid context but has no SDK resource.
+        resource = getattr(parent, "resource", None) if isinstance(parent, ReadableSpan) else None
+        if resource is not None:
+            # OpenTelemetry shares service.instance.id across the process, so only
+            # spans from this provider share its SDK Resource instance; look up the
+            # active provider dynamically to follow ProxyTracerProvider re-assignment
+            # and detach when the provider exposes no SDK resource (e.g. NoOpTracerProvider).
+            provider = self.client.config.get_tracer_provider()
+            if isinstance(provider, _ResourceTracerProvider) and resource is provider.resource:
                 return context
         elif self.preserve_external_parent:
             return context
@@ -304,7 +318,9 @@ class _ApplicationRunTracer(_RunScopedTracer):
         # Preserve only this invocation's descendants. Platform spans, a previous
         # invocation, or caller-supplied ambient context must not choose the root.
         if isinstance(current, ReadableSpan):
-            attributes = current.attributes or {}
+            # Logfire also wraps non-recording spans as ReadableSpan. Without
+            # attributes they cannot prove invocation ownership; use the API parent.
+            attributes = getattr(current, "attributes", None) or {}
             current_context = current.get_span_context()
             if (
                 attributes.get(DIFY_TRACING_RUN_ID_ATTRIBUTE) == str(self.tracing.run_id)

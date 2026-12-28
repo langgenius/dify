@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 type TitleProps = {
@@ -15,4 +14,4 @@ const Title = ({ name }: TitleProps) => {
   )
 }
 
-export default React.memo(Title)
+export default Title

@@ -1,17 +1,12 @@
-'use client'
-
 import type { KnowledgeModelCapability } from '../routes'
-import { Button } from '@langgenius/dify-ui/button'
+import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
+import { useOptimisticSearchParams } from 'nuqs/adapters/react-router/v8'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
-import { usePathname, useSearchParams } from '@/next/navigation'
+import { Link, useLocation } from 'react-router'
 import { consoleQuery } from '@/service/console'
 import { newKnowledgeSettingsReturnPath } from '../routes'
-import {
-  knowledgeModelReadinessActionClassName,
-  KnowledgeModelReadinessNotice,
-} from './knowledge-model-readiness-notice'
 
 export function KnowledgeModelReadinessBanner({
   capability,
@@ -24,9 +19,8 @@ export function KnowledgeModelReadinessBanner({
 }) {
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const search = searchParams.toString()
+  const { pathname } = useLocation()
+  const search = useOptimisticSearchParams().toString()
   const returnTo = `${pathname}${search ? `?${search}` : ''}`
   const query = useQuery(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.settings.get.queryOptions({
@@ -52,25 +46,23 @@ export function KnowledgeModelReadinessBanner({
       : t(($) => $['overview.attention.modelReadiness.profilesMissing'])
 
   return (
-    <KnowledgeModelReadinessNotice
-      action={
-        query.isError ? (
-          <Button size="small" onClick={() => void query.refetch()}>
+    <Alert type={isFailure ? 'error' : 'warning'} className={className}>
+      <AlertTitle>{title}</AlertTitle>
+      {description && <AlertDescription>{description}</AlertDescription>}
+      <AlertActions>
+        {query.isError ? (
+          <Button size="sm" onClick={() => void query.refetch()}>
             {tCommon(($) => $['operation.retry'])}
           </Button>
         ) : (
           <Link
-            className={knowledgeModelReadinessActionClassName}
-            href={newKnowledgeSettingsReturnPath(knowledgeSpaceId, { capability, returnTo })}
+            className={buttonVariants({ size: 'sm' })}
+            to={newKnowledgeSettingsReturnPath(knowledgeSpaceId, { capability, returnTo })}
           >
             {t(($) => $['overview.attention.action.configureModels'], { ns: 'knowledgeSpace' })}
           </Link>
-        )
-      }
-      className={className}
-      description={description}
-      title={title}
-      tone={isFailure ? 'destructive' : 'warning'}
-    />
+        )}
+      </AlertActions>
+    </Alert>
   )
 }

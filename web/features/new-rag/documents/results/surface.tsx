@@ -1,17 +1,31 @@
-'use client'
-
+import type { LogicalDocument } from '../models'
+import {
+  AlertDialog,
+  AlertDialogCancelButton,
+  AlertDialogConfirmButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  createAlertDialogHandle,
+} from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { KnowledgeModelReadinessBanner } from '../../components/knowledge-model-readiness-banner'
-import { DocumentsEmpty, DocumentsList } from '../list'
+import { ReindexDocumentDialogContent, RenameDocumentDialogContent } from '../actions-menu'
+import { DocumentsEmpty, DocumentsList, DocumentsToolbar } from '../list'
 import {
   DocumentPermissionRecoveryBoundary,
   DocumentReadPermissionRecovery,
 } from '../permission-recovery/recovery-boundary'
+import { useRemoveDocumentAction } from '../row-actions/use-document-row-actions'
 import { documentsKnowledgeSpaceIdAtom } from '../state/inputs'
 import {
   documentsAtom,
@@ -26,6 +40,7 @@ import {
   resultsAutoPaginationFactsAtom,
   retryDocumentDependenciesAtom,
 } from '../state/recovery'
+import { filterActiveAtom } from '../state/results'
 import { documentCanReadAtom } from '../state/runtime'
 import { DocumentUploadSurface } from '../upload/surface'
 
@@ -104,7 +119,7 @@ function DocumentQueryRecoveryNotice() {
           ref={documentsRetryButtonRef}
           aria-label={`${tCommon(($) => $['operation.retry'])} · ${t(($) => $.documentsErrorDescription)}`}
           loading={documentRecovery.isRefetching}
-          size="small"
+          size="sm"
           onBlur={(event) => {
             if (event.relatedTarget) retryFocusRequestedRef.current = false
           }}
@@ -128,22 +143,17 @@ function DependencyRecoveryBoundary({ children }: { children: React.ReactNode })
   const retryButtonRef = useRef<HTMLButtonElement>(null)
   const recovery = useAtomValueRawSync(dependencyRecoveryFactsAtom)
   const retry = useSetAtom(retryDocumentDependenciesAtom)
-  const { blocking, retryFetching, sourceBlocking, warning } = recovery
-  const identity = [
-    sourceBlocking ? 'sources-blocking' : '',
-    recovery.taskWarning ? 'tasks-warning' : '',
-    recovery.sourceWarning ? 'sources-warning' : '',
-  ].join(':')
+  const { blocking, retryFetching, sourceWarning, taskWarning, warning } = recovery
 
   useEffect(() => {
     if (!retryFocusRequestedRef.current) return
-    if (blocking || warning) {
+    if (blocking || taskWarning || sourceWarning) {
       retryButtonRef.current?.focus()
       return
     }
     retryFocusRequestedRef.current = false
     focusNextRecoveryTarget()
-  }, [blocking, identity, warning])
+  }, [blocking, sourceWarning, taskWarning])
 
   if (!canRead) return children
 
@@ -166,7 +176,7 @@ function DependencyRecoveryBoundary({ children }: { children: React.ReactNode })
             ref={retryButtonRef}
             aria-label={`${tCommon(($) => $['operation.retry'])} · ${description}`}
             loading={retryFetching}
-            size="small"
+            size="sm"
             onBlur={(event) => {
               if (event.relatedTarget) retryFocusRequestedRef.current = false
             }}
@@ -212,11 +222,20 @@ function DependencyRecoveryBoundary({ children }: { children: React.ReactNode })
   )
 }
 
-function DocumentCollectionState() {
+function DocumentCollectionState({
+  onReindex,
+  onRemove,
+  onRename,
+}: {
+  onReindex: (document: LogicalDocument) => void
+  onRemove: (documentId: string, row: HTMLTableRowElement | null) => void
+  onRename: (document: LogicalDocument) => void
+}) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
   const canRead = useAtomValueRawSync(documentCanReadAtom)
   const documents = useAtomValueRawSync(documentsAtom)
+  const filterActive = useAtomValueRawSync(filterActiveAtom)
   const recovery = useAtomValueRawSync(documentCollectionFactsAtom)
   const refetchDocuments = useAtomValueRawSync(documentsQueryRefetchAtom)
   const retryFocusRequestedRef = useRef(false)
@@ -232,7 +251,7 @@ function DocumentCollectionState() {
     focusNextRecoveryTarget()
   }, [canRead, recovery.error, recovery.hasData])
 
-  if (recovery.isPending && canRead)
+  if ((recovery.isPending || (recovery.isPlaceholderData && !documents.length)) && canRead)
     return (
       <div className="flex min-h-64 flex-1 items-center justify-center">
         <LoadingPlaceholder />
@@ -270,21 +289,151 @@ function DocumentCollectionState() {
         </Button>
       </div>
     )
-  return documents.length ? <DocumentsList /> : <DocumentsEmpty />
+  return documents.length || filterActive ? (
+    <DocumentsList onReindex={onReindex} onRemove={onRemove} onRename={onRename} />
+  ) : (
+    <DocumentsEmpty />
+  )
+}
+
+function DocumentSearchToolbar() {
+  const canRead = useAtomValueRawSync(documentCanReadAtom)
+  return canRead ? <DocumentsToolbar /> : null
 }
 
 export function DocumentResultsSurface() {
+  const { t } = useTranslation(['knowledgeSpace'])
+  const { t: tCommon } = useTranslation(['common'])
+  const listRef = useRef<HTMLDivElement>(null)
+  const [renameDialog] = useState(() => createDialogHandle<LogicalDocument>())
+  const [reindexDialog] = useState(() => createDialogHandle<LogicalDocument>())
+  const renamePendingRef = useRef(false)
+  const [deleteDialog] = useState(() =>
+    createAlertDialogHandle<{
+      documentId: string
+      adjacentFocusTargets: HTMLElement[]
+      fallbackFocus: { current: HTMLElement | null }
+    }>(),
+  )
+  const { pending: deleting, run: removeDocument, reset } = useRemoveDocumentAction()
+
   const knowledgeSpaceId = useAtomValueRawSync(documentsKnowledgeSpaceIdAtom)
   return (
-    <DocumentPermissionRecoveryBoundary>
-      <DocumentUploadSurface>
-        <KnowledgeModelReadinessBanner capability="index" knowledgeSpaceId={knowledgeSpaceId} />
-        <ResultsAutoPagination />
-        <DocumentQueryRecoveryNotice />
-        <DependencyRecoveryBoundary>
-          <DocumentCollectionState />
-        </DependencyRecoveryBoundary>
-      </DocumentUploadSurface>
-    </DocumentPermissionRecoveryBoundary>
+    <div
+      ref={listRef}
+      tabIndex={-1}
+      role="region"
+      aria-label={t(($) => $.documents)}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto focus-visible:outline-2 focus-visible:outline-state-accent-solid"
+    >
+      <DocumentPermissionRecoveryBoundary>
+        <DocumentUploadSurface>
+          <KnowledgeModelReadinessBanner capability="index" knowledgeSpaceId={knowledgeSpaceId} />
+          <ResultsAutoPagination />
+          <DocumentQueryRecoveryNotice />
+          <DocumentSearchToolbar />
+          <DependencyRecoveryBoundary>
+            <DocumentCollectionState
+              onReindex={(document) => reindexDialog.openWithPayload(document)}
+              onRemove={(documentId, row) => {
+                const adjacentFocusTargets = getAdjacentFocusTargets(row, (sibling) =>
+                  sibling.querySelector<HTMLAnchorElement>('a[href]'),
+                )
+                deleteDialog.openWithPayload({
+                  documentId,
+                  adjacentFocusTargets,
+                  fallbackFocus: { current: null },
+                })
+              }}
+              onRename={(document) => renameDialog.openWithPayload(document)}
+            />
+          </DependencyRecoveryBoundary>
+        </DocumentUploadSurface>
+      </DocumentPermissionRecoveryBoundary>
+      <Dialog
+        handle={renameDialog}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && renamePendingRef.current)
+            details.cancel()
+        }}
+      >
+        {({ payload }) => (
+          <DialogContent>
+            {payload && (
+              <RenameDocumentDialogContent
+                key={payload.id}
+                document={payload}
+                onPendingChange={(pending) => {
+                  renamePendingRef.current = pending
+                }}
+                onSaved={() => renameDialog.close()}
+              />
+            )}
+          </DialogContent>
+        )}
+      </Dialog>
+      <Dialog handle={reindexDialog}>
+        {({ payload }) => (
+          <DialogContent>
+            {payload && (
+              <ReindexDocumentDialogContent
+                key={payload.id}
+                document={payload}
+                onClose={() => reindexDialog.close()}
+              />
+            )}
+          </DialogContent>
+        )}
+      </Dialog>
+      <AlertDialog
+        handle={deleteDialog}
+        onOpenChange={(open, details) => {
+          if (!open && deleting && details.reason !== 'imperative-action') details.cancel()
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) reset()
+        }}
+      >
+        {({ payload }) => (
+          <AlertDialogContent
+            finalFocus={() => {
+              const fallback = payload?.fallbackFocus.current
+              if (!fallback) return true
+              const target =
+                payload.adjacentFocusTargets.find((element) => element.isConnected) ?? fallback
+              target.focus({ preventScroll: true })
+              return false
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {tCommon(($) => $['operation.deleteConfirmTitle'])}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {tCommon(($) => $['operation.confirmAction'])}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton disabled={deleting}>
+                {tCommon(($) => $['operation.cancel'])}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton
+                loading={deleting}
+                tone="destructive"
+                onClick={async () => {
+                  if (!payload || deleting) return
+                  if (await removeDocument(payload.documentId)) {
+                    payload.fallbackFocus.current = listRef.current
+                    deleteDialog.close()
+                  }
+                }}
+              >
+                {tCommon(($) => $['operation.delete'])}
+              </AlertDialogConfirmButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
+    </div>
   )
 }
