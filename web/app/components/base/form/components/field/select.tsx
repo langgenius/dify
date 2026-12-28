@@ -3,6 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -10,7 +11,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
-import { useFieldContext } from '../..'
+import { useFieldContext } from '../../form-context'
 import Label from '../label'
 
 export type Option = {
@@ -19,17 +20,11 @@ export type Option = {
 }
 
 const getSelectedValue = (value: string | undefined, options: Option[]) => {
-  return options.some(option => option.value === value) ? value : null
+  return options.some((option) => option.value === value) ? value : null
 }
 
 const getDisplayLabel = (value: string | null, options: Option[], placeholder: string) => {
-  return options.find(option => option.value === value)?.label ?? placeholder
-}
-
-type SelectFieldPopupProps = {
-  className?: string
-  title?: string
-  titleClassName?: string
+  return options.find((option) => option.value === value)?.label ?? placeholder
 }
 
 type SelectFieldProps = {
@@ -40,7 +35,6 @@ type SelectFieldProps = {
   className?: string
   placeholder?: string
   disabled?: boolean
-  popupProps?: SelectFieldPopupProps
 }
 
 const SelectField = ({
@@ -51,47 +45,32 @@ const SelectField = ({
   className,
   placeholder,
   disabled,
-  popupProps,
 }: SelectFieldProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const field = useFieldContext<string>()
-  const placeholderText = placeholder || t('placeholder.select', { ns: 'common' })
+  const placeholderText = placeholder || t(($) => $['placeholder.select'], { ns: 'common' })
 
   return (
     <div className={cn('flex flex-col gap-y-0.5', className)}>
-      <Label
-        htmlFor={field.name}
-        label={label}
-        {...(labelOptions ?? {})}
-      />
+      <Label htmlFor={field.name} label={label} {...(labelOptions ?? {})} />
       <Select
         items={options}
         value={getSelectedValue(field.state.value, options)}
         disabled={disabled}
         onValueChange={(next) => {
-          if (next == null)
-            return
+          if (next == null) return
           field.handleChange(next)
           onChange?.(next)
         }}
       >
-        <SelectTrigger id={field.name} className="px-2">
-          <SelectValue placeholder={placeholderText}>
-            {(nextValue: string | null) => getDisplayLabel(nextValue, options, placeholderText)}
+        <SelectTrigger id={field.name}>
+          <SelectValue<string> placeholder={placeholderText}>
+            {(nextValue) => getDisplayLabel(nextValue, options, placeholderText)}
           </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
-        <SelectContent popupClassName={cn('bg-components-panel-bg-blur', popupProps?.className)}>
-          {popupProps?.title && (
-            <div
-              className={cn(
-                'flex h-[22px] items-center px-3 system-xs-medium-uppercase text-text-tertiary',
-                popupProps.titleClassName,
-              )}
-            >
-              {popupProps.title}
-            </div>
-          )}
-          {options.map(option => (
+        <SelectContent className="bg-components-panel-bg-blur">
+          {options.map((option) => (
             <SelectItem key={option.value} value={option.value}>
               <SelectItemText>{option.label}</SelectItemText>
               <SelectItemIndicator />

@@ -1,29 +1,40 @@
 """FastAPI routes for asynchronous agent runs.
 
-Controllers translate known validation and shutdown errors into HTTP status codes.
-Unexpected scheduler or storage failures are intentionally left for FastAPI's
-server-error handling so infrastructure problems are not reported as client input
-errors. Created runs are scheduled in the current process and observed through
-status polling or SSE replay backed by Redis event streams.
+Controllers translate shutdown and admission-conflict errors into HTTP status
+codes. Runtime request failures are intentionally not pre-mapped here: once a request passes DTO
+validation it is accepted for background execution, and bad compositions or
+snapshots fail later through normal run events/status. Unexpected scheduler or
+storage failures are intentionally left for FastAPI's server-error handling so
+infrastructure problems are not reported as client input errors. Blank keys fail
+DTO validation with HTTP 422. Keyed replays return HTTP 202 with the original id
+and current status; mismatched normalized payloads return HTTP 409. Created runs
+are scheduled in the current process and observed through status polling or SSE
+replay backed by Redis event streams.
 """
 
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 
-from dify_agent.protocol.schemas import CreateRunRequest, CreateRunResponse, RunEventsResponse, RunStatusResponse
-from dify_agent.runtime.run_scheduler import RunRequestValidationError, RunScheduler, SchedulerStoppingError
+from dify_agent.protocol.schemas import (
+    CancelRunRequest,
+    CancelRunResponse,
+    CreateRunRequest,
+    CreateRunResponse,
+    RunEventsResponse,
+    RunStatusResponse,
+)
+from dify_agent.runtime.run_scheduler import RunCancellationConflictError, RunScheduler, SchedulerStoppingError
 from dify_agent.server.sse import sse_event_stream
-from dify_agent.storage.redis_run_store import RedisRunStore, RunNotFoundError
+from dify_agent.storage.redis_run_store import IdempotencyConflictError, RedisRunStore, RunNotFoundError
 
 
 def create_runs_router(
     get_store: Callable[[], RedisRunStore],
     get_scheduler: Callable[[], RunScheduler],
 ) -> APIRouter:
-    """Create routes bound to the application's store dependency provider."""
     router = APIRouter(prefix="/runs", tags=["runs"])
 
     async def store_dep() -> RedisRunStore:
@@ -37,12 +48,25 @@ def create_runs_router(
         request: CreateRunRequest,
         scheduler: Annotated[RunScheduler, Depends(scheduler_dep)],
     ) -> CreateRunResponse:
+        """Return HTTP 202 for a new run or exact replay; conflicting keyed requests get 409."""
         try:
             record = await scheduler.create_run(request)
-        except RunRequestValidationError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except SchedulerStoppingError as exc:
             raise HTTPException(status_code=503, detail="run scheduler is shutting down") from exc
+        except IdempotencyConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return CreateRunResponse(run_id=record.run_id, status=record.status)
+
+    @router.get("/admissions/{key_digest}", response_model=CreateRunResponse)
+    async def get_run_admission(
+        key_digest: Annotated[str, Path(pattern=r"^[a-f0-9]{64}$")],
+        store: Annotated[RedisRunStore, Depends(store_dep)],
+    ) -> CreateRunResponse:
+        """Resolve an existing admission after a lost response without starting another run."""
+        try:
+            record = await store.get_admitted_run(key_digest)
+        except RunNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="run admission not found") from exc
         return CreateRunResponse(run_id=record.run_id, status=record.status)
 
     @router.get("/{run_id}", response_model=RunStatusResponse)
@@ -57,7 +81,22 @@ def create_runs_router(
             created_at=record.created_at,
             updated_at=record.updated_at,
             error=record.error,
+            error_type=record.error_type,
         )
+
+    @router.post("/{run_id}/cancel", response_model=CancelRunResponse)
+    async def cancel_run(
+        run_id: str,
+        request: CancelRunRequest,
+        scheduler: Annotated[RunScheduler, Depends(scheduler_dep)],
+    ) -> CancelRunResponse:
+        """Persist cancellation; the owner process observes it and stops its runner."""
+        try:
+            return await scheduler.cancel_run(run_id, request)
+        except RunNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="run not found") from exc
+        except RunCancellationConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @router.get("/{run_id}/events", response_model=RunEventsResponse)
     async def get_run_events(

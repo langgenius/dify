@@ -1,13 +1,12 @@
-import type { ComponentProps, FC } from 'react'
+import type { OnMount } from '@monaco-editor/react'
+import type { HTMLAttributes, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { Editor } from '@monaco-editor/react'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import useTheme from '@/hooks/use-theme'
-import { Theme } from '@/types/app'
+import LazyMonacoEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/lazy-monaco-editor'
+import { useResolvedTheme } from '@/features/theme/hooks'
 
 type CodeEditorProps = {
   value: string
@@ -18,14 +17,20 @@ type CodeEditorProps = {
   hideTopMenu?: boolean
   onFocus?: () => void
   onBlur?: () => void
-  topContent?: React.ReactNode
-} & React.HTMLAttributes<HTMLDivElement>
+  topContent?: ReactNode
+} & HTMLAttributes<HTMLDivElement>
 
-type EditorOnMount = NonNullable<ComponentProps<typeof Editor>['onMount']>
-type MonacoEditor = Parameters<EditorOnMount>[0]
-type Monaco = Parameters<EditorOnMount>[1]
+type MonacoEditor = {
+  getAction: (id: string) => { run: () => unknown } | null
+  layout: () => void
+}
+type Monaco = {
+  editor: {
+    setTheme: (themeName: string) => void
+  }
+}
 
-const CodeEditor: FC<CodeEditorProps> = ({
+const CodeEditor = ({
   value,
   onUpdate,
   showFormatButton = true,
@@ -36,24 +41,22 @@ const CodeEditor: FC<CodeEditorProps> = ({
   className,
   onFocus,
   onBlur,
-}) => {
-  const { t } = useTranslation()
-  const { theme } = useTheme()
+}: CodeEditorProps) => {
+  const { t } = useTranslation(['common'])
+  const theme = useResolvedTheme()
   const monacoRef = useRef<Monaco | null>(null)
   const editorRef = useRef<MonacoEditor | null>(null)
-  const [isMounted, setIsMounted] = React.useState(false)
+  const [isMounted, setIsMounted] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (monacoRef.current) {
-      if (theme === Theme.light)
-        monacoRef.current.editor.setTheme('light-theme')
-      else
-        monacoRef.current.editor.setTheme('dark-theme')
+      if (theme === 'light') monacoRef.current.editor.setTheme('light-theme')
+      else monacoRef.current.editor.setTheme('dark-theme')
     }
   }, [theme])
 
-  const handleEditorDidMount = useCallback<EditorOnMount>((editor, monaco) => {
+  const handleEditorDidMount: OnMount = (editor, monaco) => {
     editorRef.current = editor
     monacoRef.current = monaco
 
@@ -71,7 +74,7 @@ const CodeEditor: FC<CodeEditorProps> = ({
       colors: {
         'editor.background': '#00000000',
         'editor.lineHighlightBackground': '#00000000',
-        'focusBorder': '#00000000',
+        focusBorder: '#00000000',
       },
     })
     monaco.editor.defineTheme('dark-theme', {
@@ -81,26 +84,23 @@ const CodeEditor: FC<CodeEditorProps> = ({
       colors: {
         'editor.background': '#00000000',
         'editor.lineHighlightBackground': '#00000000',
-        'focusBorder': '#00000000',
+        focusBorder: '#00000000',
       },
     })
     monaco.editor.setTheme('light-theme')
     setIsMounted(true)
-  }, [onBlur, onFocus])
+  }
 
-  const formatJsonContent = useCallback(() => {
-    if (editorRef.current)
-      editorRef.current.getAction('editor.action.formatDocument')?.run()
-  }, [])
+  const formatJsonContent = () => {
+    if (editorRef.current) editorRef.current.getAction('editor.action.formatDocument')?.run()
+  }
 
-  const handleEditorChange = useCallback((value: string | undefined) => {
-    if (value !== undefined)
-      onUpdate?.(value)
-  }, [onUpdate])
+  const handleEditorChange = (value: string | undefined) => {
+    if (value !== undefined) onUpdate?.(value)
+  }
 
   const editorTheme = useMemo(() => {
-    if (theme === Theme.light)
-      return 'light-theme'
+    if (theme === 'light') return 'light-theme'
     return 'dark-theme'
   }, [theme])
   useEffect(() => {
@@ -108,8 +108,7 @@ const CodeEditor: FC<CodeEditorProps> = ({
       editorRef.current?.layout()
     })
 
-    if (containerRef.current)
-      resizeObserver.observe(containerRef.current)
+    if (containerRef.current) resizeObserver.observe(containerRef.current)
 
     return () => {
       resizeObserver.disconnect()
@@ -117,9 +116,15 @@ const CodeEditor: FC<CodeEditorProps> = ({
   }, [])
 
   return (
-    <div className={cn('flex h-full flex-col overflow-hidden bg-components-input-bg-normal', hideTopMenu && 'pt-2', className)}>
+    <div
+      className={cn(
+        'flex h-full flex-col overflow-hidden bg-components-input-bg-normal',
+        hideTopMenu && 'pt-2',
+        className,
+      )}
+    >
       {!hideTopMenu && (
-        <div className="flex items-center justify-between pt-1 pr-1 pl-2">
+        <div className="flex items-center justify-between ps-2 pe-1 pt-1">
           <div className="py-0.5 system-xs-semibold-uppercase text-text-secondary">
             <span className="px-1 py-0.5">JSON</span>
           </div>
@@ -127,41 +132,44 @@ const CodeEditor: FC<CodeEditorProps> = ({
             {showFormatButton && (
               <Tooltip>
                 <TooltipTrigger
-                  render={(
+                  render={
                     <button
                       type="button"
-                      aria-label={t('operation.format', { ns: 'common' })}
-                      className="flex h-6 w-6 items-center justify-center"
+                      aria-label={t(($) => $['operation.format'], { ns: 'common' })}
+                      className="flex size-6 items-center justify-center"
                       onClick={formatJsonContent}
                     >
-                      <span aria-hidden className="i-ri-indent-increase h-4 w-4 text-text-tertiary" />
+                      <span
+                        aria-hidden
+                        className="i-ri-indent-increase size-4 text-text-tertiary"
+                      />
                     </button>
-                  )}
+                  }
                 />
-                <TooltipContent>{t('operation.format', { ns: 'common' })}</TooltipContent>
+                <TooltipContent>{t(($) => $['operation.format'], { ns: 'common' })}</TooltipContent>
               </Tooltip>
             )}
             <Tooltip>
               <TooltipTrigger
-                render={(
+                render={
                   <button
                     type="button"
-                    aria-label={t('operation.copy', { ns: 'common' })}
-                    className="flex h-6 w-6 items-center justify-center"
+                    aria-label={t(($) => $['operation.copy'], { ns: 'common' })}
+                    className="flex size-6 items-center justify-center"
                     onClick={() => copy(value)}
                   >
-                    <span aria-hidden className="i-ri-clipboard-line h-4 w-4 text-text-tertiary" />
+                    <span aria-hidden className="i-ri-clipboard-line size-4 text-text-tertiary" />
                   </button>
-                )}
+                }
               />
-              <TooltipContent>{t('operation.copy', { ns: 'common' })}</TooltipContent>
+              <TooltipContent>{t(($) => $['operation.copy'], { ns: 'common' })}</TooltipContent>
             </Tooltip>
           </div>
         </div>
       )}
       {topContent}
-      <div className={cn('relative overflow-hidden', editorWrapperClassName)}>
-        <Editor
+      <div className={cn('relative flex flex-col overflow-hidden', editorWrapperClassName)}>
+        <LazyMonacoEditor
           defaultLanguage="json"
           theme={isMounted ? editorTheme : 'default-theme'} // sometimes not load the default theme
           value={value}
@@ -194,4 +202,4 @@ const CodeEditor: FC<CodeEditorProps> = ({
   )
 }
 
-export default React.memo(CodeEditor)
+export default memo(CodeEditor)

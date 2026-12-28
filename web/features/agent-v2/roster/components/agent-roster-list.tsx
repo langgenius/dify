@@ -1,0 +1,574 @@
+import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { ComponentProps, RefObject } from 'react'
+import {
+  AlertDialog,
+  AlertDialogContent,
+  createAlertDialogHandle,
+} from '@langgenius/dify-ui/alert-dialog'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@langgenius/dify-ui/context-menu'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { useMutation } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
+import {
+  ResourceCard,
+  ResourceCardActions,
+  ResourceCardButton,
+  ResourceCardDescription,
+  ResourceCardFooter,
+  ResourceCardFooterSeparator,
+  ResourceCardFooterText,
+  ResourceCardGrid,
+  ResourceCardLink,
+  ResourceCardStatus,
+  ResourceCardTags,
+} from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
+import { toast } from '@/app/notifications'
+import { getAgentDefaultSection } from '@/features/agent-v2/acl'
+import { referencingApps } from '@/features/agent-v2/agent-references'
+import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
+import { useAgentACLCapabilities, useCanCreateAgents } from '@/features/agent-v2/permissions'
+import useTimestamp from '@/hooks/use-timestamp'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { AgentCardHeader } from './agent-card-header'
+import { AgentRosterSkeleton } from './agent-roster-skeleton'
+import { AgentRosterTags } from './agent-roster-tags'
+import { AgentWorkflowReferencesMenu } from './agent-workflow-references-menu'
+import { DuplicateAgentDialogContent } from './duplicate-agent-dialog'
+import { EditAgentDialogContent } from './edit-agent-dialog'
+
+type AgentRosterListFooterState =
+  | { status: 'none' }
+  | { status: 'load-more'; isLoading: boolean; onLoadMore: () => void }
+  | { status: 'error'; onRetry: () => void }
+
+export type AgentRosterListState =
+  | { status: 'pending' }
+  | { status: 'error'; onRetry: () => void }
+  | {
+      status: 'ready'
+      agents: AgentAppPartial[]
+      emptyState: 'roster' | { type: 'filtered'; onClearFilters: () => void }
+      footer: AgentRosterListFooterState
+      isFetching: boolean
+    }
+
+type AgentRosterListProps = {
+  state: AgentRosterListState
+  onOpenTagManagement: () => void
+} & Pick<ComponentProps<'div'>, 'aria-labelledby'>
+
+type DeleteAgentDialogPayload = {
+  agent: AgentAppPartial
+  fallbackFocus: RefObject<HTMLElement | null>
+  adjacentFocusTargets: HTMLElement[]
+}
+
+const emptyPlaceholderCardIds = Array.from(
+  { length: 16 },
+  (_, index) => `agent-roster-placeholder-card-${index}`,
+)
+
+function AgentRosterPlaceholderState({
+  action,
+  description,
+  role,
+  title,
+}: {
+  action?: { label: string; onClick: () => void }
+  description?: string
+  role?: 'alert' | 'status'
+  title: string
+}) {
+  return (
+    <div className="relative min-h-[calc(100vh-142px)] overflow-hidden">
+      <div
+        className={cn(
+          'pointer-events-none absolute inset-0 grid-rows-4 gap-2.5',
+          RESOURCE_CARD_GRID_CLASS_NAME,
+        )}
+      >
+        {emptyPlaceholderCardIds.map((id) => (
+          <div key={id} className="rounded-xl bg-background-default-lighter opacity-75" />
+        ))}
+      </div>
+      <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-background-body/0 to-background-body" />
+      <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-2">
+        <div className="flex max-w-full flex-col items-center gap-3 text-center system-sm-regular text-text-tertiary">
+          <div
+            role={role}
+            aria-labelledby="agent-roster-placeholder-title"
+            className="flex flex-col items-center gap-3"
+          >
+            <span
+              aria-hidden
+              className="flex size-14 items-center justify-center rounded-xl border border-dashed border-divider-regular bg-components-card-bg p-1 backdrop-blur-md"
+            >
+              <span className="i-ri-robot-line size-6" />
+            </span>
+            <h2 id="agent-roster-placeholder-title">{title}</h2>
+            {description && <p>{description}</p>}
+          </div>
+          {action && (
+            <Button size="sm" variant="secondary" onClick={action.onClick}>
+              {action.label}
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+type AgentCardActionMenuItemsProps = {
+  kind: 'context' | 'menu'
+  isExporting: boolean
+  onDelete?: () => void
+  onDuplicate?: () => void
+  onEdit?: () => void
+  onExport?: () => void
+}
+
+function AgentCardActionMenuItems({
+  kind,
+  isExporting,
+  onDelete,
+  onDuplicate,
+  onEdit,
+  onExport,
+}: AgentCardActionMenuItemsProps) {
+  const { t } = useTranslation(['agentRoster'])
+  const { t: tCommon } = useTranslation(['common'])
+  const { t: tAgent } = useTranslation(['agentV2'])
+  const ActionItem = kind === 'context' ? ContextMenuItem : MenuItem
+  const ActionSeparator = kind === 'context' ? ContextMenuSeparator : MenuSeparator
+
+  return (
+    <>
+      {onEdit && (
+        <ActionItem className="gap-2" onClick={onEdit}>
+          <span aria-hidden className="i-ri-edit-line size-4 shrink-0 text-text-tertiary" />
+          <span>{t(($) => $['roster.editInfo'], { ns: 'agentRoster' })}</span>
+        </ActionItem>
+      )}
+      {onDuplicate && (
+        <ActionItem className="gap-2" onClick={onDuplicate}>
+          <span aria-hidden className="i-ri-file-copy-line size-4 shrink-0 text-text-tertiary" />
+          <span>{tCommon(($) => $['operation.duplicate'])}</span>
+        </ActionItem>
+      )}
+      {onExport && (
+        <ActionItem className="gap-2" disabled={isExporting} onClick={onExport}>
+          <span aria-hidden className="i-ri-download-line size-4 shrink-0 text-text-tertiary" />
+          <span>{tAgent(($) => $.exportAgent)}</span>
+        </ActionItem>
+      )}
+      {onDelete && (onEdit || onDuplicate || onExport) && <ActionSeparator />}
+      {onDelete && (
+        <ActionItem variant="destructive" className="gap-2" onClick={onDelete}>
+          <span aria-hidden className="i-ri-delete-bin-line size-4 shrink-0" />
+          <span>{tCommon(($) => $['operation.delete'])}</span>
+        </ActionItem>
+      )}
+    </>
+  )
+}
+
+function AgentRosterCard({
+  agent,
+  duplicateDialog,
+  editDialog,
+  onDelete,
+  onOpenTagManagement,
+}: {
+  agent: AgentAppPartial
+  duplicateDialog: DialogHandle<AgentAppPartial>
+  editDialog: DialogHandle<AgentAppPartial>
+  onDelete: (item: HTMLLIElement | null) => void
+  onOpenTagManagement: () => void
+}) {
+  const { t } = useTranslation(['agentRoster'])
+  const { t: tApp } = useTranslation(['app'])
+  const { formatTime } = useTimestamp()
+  const itemRef = useRef<HTMLLIElement>(null)
+  const { exportAppDsl, isExporting } = useExportAppDsl()
+  const capabilities = useAgentACLCapabilities(agent.permission_keys)
+  const isPreviewOnly = agent.permission_keys?.length === 1 && capabilities.canPreview
+  const canDuplicate = useCanCreateAgents() && capabilities.canPreview
+  const hasActions =
+    capabilities.canEdit ||
+    canDuplicate ||
+    capabilities.canImportExportDSL ||
+    capabilities.canDelete
+  const defaultSection = getAgentDefaultSection(capabilities)
+  const updatedAt =
+    agent.updated_at != null
+      ? formatTime(
+          agent.updated_at,
+          t(($) => $['roster.dateTimeFormat'], { ns: 'agentRoster' }),
+        )
+      : null
+  const references = referencingApps(
+    agent.id,
+    agent.published_references,
+    agent.agent_app_references,
+  )
+  const referenceCount = references.length || agent.published_reference_count || 0
+  const isDraft = agent.active_config_is_published !== true
+
+  const handleExport = () => {
+    if (!agent.app_id) {
+      toast.error(tApp(($) => $.exportFailed))
+      return
+    }
+
+    return exportAppDsl({
+      format: 'ifpkg',
+      appId: agent.app_id,
+      appName: agent.name,
+    })
+  }
+
+  const showPreviewOnlyAccessWarning = () => {
+    toast.warning(tApp(($) => $.noAccessResourcePermission))
+  }
+
+  const cardContent = (
+    <>
+      <AgentCardHeader icon={agent} name={agent.name} role={agent.role} />
+      <ResourceCardDescription>{agent.description}</ResourceCardDescription>
+    </>
+  )
+
+  return (
+    <ResourceCard
+      ref={itemRef}
+      media="avatar"
+      interactive={!isPreviewOnly || hasActions}
+      className={isPreviewOnly ? 'opacity-60' : undefined}
+    >
+      <ContextMenu>
+        <ContextMenuTrigger
+          render={
+            defaultSection ? (
+              <ResourceCardLink render={<Link to={`/agents/${agent.id}/${defaultSection}`} />}>
+                {cardContent}
+              </ResourceCardLink>
+            ) : isPreviewOnly ? (
+              <ResourceCardButton
+                className="cursor-not-allowed"
+                onClick={showPreviewOnlyAccessWarning}
+              >
+                {cardContent}
+              </ResourceCardButton>
+            ) : (
+              <div className="size-full">{cardContent}</div>
+            )
+          }
+        />
+        {hasActions && (
+          <ContextMenuContent className="min-w-40">
+            <AgentCardActionMenuItems
+              kind="context"
+              isExporting={isExporting}
+              onEdit={capabilities.canEdit ? () => editDialog.openWithPayload(agent) : undefined}
+              onDuplicate={canDuplicate ? () => duplicateDialog.openWithPayload(agent) : undefined}
+              onExport={capabilities.canImportExportDSL ? handleExport : undefined}
+              onDelete={capabilities.canDelete ? () => onDelete(itemRef.current) : undefined}
+            />
+          </ContextMenuContent>
+        )}
+      </ContextMenu>
+      {isDraft && (
+        <ResourceCardStatus>
+          {t(($) => $['roster.usageStatus.draft'], { ns: 'agentRoster' })}
+        </ResourceCardStatus>
+      )}
+      {hasActions && (
+        <ResourceCardActions>
+          <Menu modal={false}>
+            <MenuTrigger
+              render={
+                <IconButton
+                  aria-label={t(($) => $['roster.moreActions'], {
+                    ns: 'agentRoster',
+                    name: agent.name,
+                  })}
+                  size="lg"
+                  className="data-popup-open:bg-state-base-hover"
+                >
+                  <span aria-hidden className="i-ri-more-fill size-4.5" />
+                </IconButton>
+              }
+            />
+            <MenuContent align="end" className="min-w-40">
+              <AgentCardActionMenuItems
+                kind="menu"
+                isExporting={isExporting}
+                onEdit={capabilities.canEdit ? () => editDialog.openWithPayload(agent) : undefined}
+                onDuplicate={
+                  canDuplicate ? () => duplicateDialog.openWithPayload(agent) : undefined
+                }
+                onExport={capabilities.canImportExportDSL ? handleExport : undefined}
+                onDelete={capabilities.canDelete ? () => onDelete(itemRef.current) : undefined}
+              />
+            </MenuContent>
+          </Menu>
+        </ResourceCardActions>
+      )}
+      <ResourceCardTags>
+        <AgentRosterTags
+          id={agent.id}
+          name={agent.name}
+          tags={agent.tags}
+          canEdit={capabilities.canEdit}
+          onOpenTagManagement={onOpenTagManagement}
+        />
+      </ResourceCardTags>
+      <ResourceCardFooter>
+        {references.length > 0 ? (
+          <AgentWorkflowReferencesMenu
+            agentName={agent.name}
+            references={references}
+            referenceCount={referenceCount}
+          />
+        ) : (
+          <div className="flex h-4 shrink-0 items-center gap-1">
+            <span
+              aria-hidden
+              className="i-custom-vender-agent-v2-plan size-3 shrink-0 text-text-tertiary"
+            />
+            <span className="sr-only">
+              {t(($) => $['roster.references.trigger'], { ns: 'agentRoster', name: agent.name })}
+              :{' '}
+            </span>
+            <span className="system-xs-regular text-text-tertiary">{referenceCount}</span>
+          </div>
+        )}
+        {updatedAt && (
+          <>
+            <ResourceCardFooterSeparator />
+            <ResourceCardFooterText>{updatedAt}</ResourceCardFooterText>
+          </>
+        )}
+      </ResourceCardFooter>
+    </ResourceCard>
+  )
+}
+
+export function AgentRosterList({
+  state,
+  onOpenTagManagement,
+  'aria-labelledby': ariaLabelledBy,
+}: AgentRosterListProps) {
+  const { t } = useTranslation(['agentRoster'])
+  const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
+  const isBusy = state.status === 'pending' || (state.status === 'ready' && state.isFetching)
+  const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteAgentDialogPayload>())
+  const [editDialog] = useState(() => createDialogHandle<AgentAppPartial>())
+  const [duplicateDialog] = useState(() => createDialogHandle<AgentAppPartial>())
+  const agentUpdate = useMutation(consoleQuery.agent.byAgentId.put.mutationOptions())
+  const agentCopy = useMutation(consoleQuery.agent.byAgentId.copy.post.mutationOptions())
+  const regionRef = useRef<HTMLDivElement>(null)
+  const deletion = useMutation(
+    consoleQuery.agent.byAgentId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+
+  return (
+    <>
+      <div
+        ref={regionRef}
+        role="region"
+        aria-labelledby={ariaLabelledBy}
+        aria-busy={isBusy}
+        tabIndex={-1}
+        className="min-w-0 grow px-2 pt-2 pb-8 outline-hidden sm:px-8"
+      >
+        {state.status === 'pending' && <AgentRosterSkeleton />}
+        {state.status === 'error' && (
+          <AgentRosterPlaceholderState
+            action={{ label: tCommon(($) => $['operation.retry']), onClick: state.onRetry }}
+            role="alert"
+            title={t(($) => $['roster.loadingError'], { ns: 'agentRoster' })}
+          />
+        )}
+        {state.status === 'ready' &&
+          state.agents.length === 0 &&
+          (state.emptyState === 'roster' ? (
+            <AgentRosterPlaceholderState title={t(($) => $['roster.empty'])} />
+          ) : (
+            <AgentRosterPlaceholderState
+              role="status"
+              title={t(($) => $['roster.emptySearch'])}
+              description={t(($) => $['roster.emptySearchDescription'])}
+              action={{
+                label: t(($) => $['roster.clearFilters']),
+                onClick: state.emptyState.onClearFilters,
+              }}
+            />
+          ))}
+        {state.status === 'ready' && state.agents.length > 0 && (
+          <ResourceCardGrid aria-label={t(($) => $['roster.listLabel'])}>
+            {state.agents.map((agent) => (
+              <AgentRosterCard
+                key={agent.id}
+                agent={agent}
+                duplicateDialog={duplicateDialog}
+                editDialog={editDialog}
+                onOpenTagManagement={onOpenTagManagement}
+                onDelete={(item) => {
+                  deleteDialog.openWithPayload({
+                    agent,
+                    adjacentFocusTargets: getAdjacentResourceCardEntries(item),
+                    fallbackFocus: { current: null },
+                  })
+                }}
+              />
+            ))}
+          </ResourceCardGrid>
+        )}
+        {state.status === 'ready' && state.footer.status === 'error' && (
+          <div
+            className="flex items-center justify-center gap-3 pt-1 system-xs-regular text-text-destructive"
+            role="alert"
+          >
+            <span>{t(($) => $['roster.loadingError'], { ns: 'agentRoster' })}</span>
+            <Button size="sm" variant="secondary" onClick={state.footer.onRetry}>
+              {tCommon(($) => $['operation.retry'])}
+            </Button>
+          </div>
+        )}
+        {state.status === 'ready' && state.footer.status === 'load-more' && (
+          <div className="flex justify-center pt-1">
+            <Button loading={state.footer.isLoading} onClick={state.footer.onLoadMore}>
+              {t(($) => $['roster.loadMore'], { ns: 'agentRoster' })}
+            </Button>
+          </div>
+        )}
+      </div>
+      <Dialog
+        handle={editDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && agentUpdate.isPending && details.reason !== 'imperative-action')
+            details.cancel()
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) agentUpdate.reset()
+        }}
+      >
+        {({ payload }) =>
+          payload && (
+            <EditAgentDialogContent
+              agent={payload}
+              pending={agentUpdate.isPending}
+              onSubmit={(body) => {
+                if (agentUpdate.isPending) return
+                agentUpdate.mutate(
+                  { params: { agent_id: payload.id }, body },
+                  { onSuccess: () => editDialog.close() },
+                )
+              }}
+            />
+          )
+        }
+      </Dialog>
+      <Dialog
+        handle={duplicateDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && agentCopy.isPending && details.reason !== 'imperative-action')
+            details.cancel()
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) agentCopy.reset()
+        }}
+      >
+        {({ payload }) =>
+          payload && (
+            <DuplicateAgentDialogContent
+              agent={payload}
+              pending={agentCopy.isPending}
+              onSubmit={(body) => {
+                if (agentCopy.isPending) return
+                agentCopy.mutate(
+                  { params: { agent_id: payload.id }, body },
+                  { onSuccess: () => duplicateDialog.close() },
+                )
+              }}
+            />
+          )
+        }
+      </Dialog>
+      <AlertDialog
+        handle={deleteDialog}
+        onOpenChange={(open, details) => {
+          if (!open && deletion.isPending && details.reason !== 'imperative-action')
+            details.cancel()
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) deletion.reset()
+        }}
+      >
+        {({ payload }) => (
+          <AlertDialogContent
+            finalFocus={() => {
+              const fallback = payload?.fallbackFocus.current
+              if (!fallback) return true
+              const target =
+                payload.adjacentFocusTargets.find((element) => element.isConnected) ?? fallback
+              target.focus({ preventScroll: true })
+              return false
+            }}
+          >
+            {payload && (
+              <DeleteAgentForm
+                agent={payload.agent}
+                isPending={deletion.isPending}
+                error={
+                  deletion.isError
+                    ? describeRequestError(
+                        deletion.error,
+                        t(($) => $['roster.deleteFailed']),
+                      )
+                    : undefined
+                }
+                onSubmit={() => {
+                  if (deletion.isPending) return
+                  deletion.mutate(
+                    { params: { agent_id: payload.agent.id } },
+                    {
+                      onSuccess: () => {
+                        payload.fallbackFocus.current = regionRef.current
+                        deleteDialog.close()
+                      },
+                    },
+                  )
+                }}
+              />
+            )}
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
+    </>
+  )
+}

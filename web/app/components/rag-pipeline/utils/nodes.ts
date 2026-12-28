@@ -10,7 +10,7 @@ import { CUSTOM_DATA_SOURCE_EMPTY_NODE } from '@/app/components/workflow/nodes/d
 import { CUSTOM_NOTE_NODE } from '@/app/components/workflow/note-node/constants'
 import { NoteTheme } from '@/app/components/workflow/note-node/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { generateNewNode } from '@/app/components/workflow/utils'
+import { generateNewNode } from '@/app/components/workflow/utils/node'
 
 export const processNodesWithoutDataSource = (nodes: Node[], viewport?: Viewport) => {
   let leftNode
@@ -24,8 +24,7 @@ export const processNodesWithoutDataSource = (nodes: Node[], viewport?: Viewport
       }
     }
 
-    if (node!.type === CUSTOM_NODE && !leftNode)
-      leftNode = node
+    if (node!.type === CUSTOM_NODE && !leftNode) leftNode = node
 
     if (node!.type === CUSTOM_NODE && leftNode && node!.position.x < leftNode.position.x)
       leftNode = node
@@ -70,11 +69,7 @@ export const processNodesWithoutDataSource = (nodes: Node[], viewport?: Viewport
       },
     }).newNode
     return {
-      nodes: [
-        newNode,
-        newNoteNode,
-        ...nodes,
-      ],
+      nodes: [newNode, newNoteNode, ...nodes],
       viewport: {
         x: (START_INITIAL_POSITION.x - startX) * (viewport?.zoom || 1),
         y: (START_INITIAL_POSITION.y - startY) * (viewport?.zoom || 1),

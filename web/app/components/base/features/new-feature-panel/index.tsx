@@ -1,22 +1,34 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { InputVar } from '@/app/components/workflow/types'
 import type { PromptVariable } from '@/models/debug'
-import { DrawerCloseButton } from '@langgenius/dify-ui/drawer'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
+import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
-import AnnotationReply from '@/app/components/base/features/new-feature-panel/annotation-reply'
-
-import Citation from '@/app/components/base/features/new-feature-panel/citation'
-import ConversationOpener from '@/app/components/base/features/new-feature-panel/conversation-opener'
-import { FeaturePanelDrawer } from '@/app/components/base/features/new-feature-panel/feature-panel-drawer'
-import FileUpload from '@/app/components/base/features/new-feature-panel/file-upload'
-import FollowUp from '@/app/components/base/features/new-feature-panel/follow-up'
-import ImageUpload from '@/app/components/base/features/new-feature-panel/image-upload'
-import Moderation from '@/app/components/base/features/new-feature-panel/moderation'
-import MoreLikeThis from '@/app/components/base/features/new-feature-panel/more-like-this'
-import SpeechToText from '@/app/components/base/features/new-feature-panel/speech-to-text'
-import TextToSpeech from '@/app/components/base/features/new-feature-panel/text-to-speech'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import AnnotationReply from './annotation-reply'
+import Citation from './citation'
+import ConversationOpener from './conversation-opener'
+import FileUpload from './file-upload'
+import { FollowUp } from './follow-up'
+import ImageUpload from './image-upload'
+import Moderation from './moderation'
+import MoreLikeThis from './more-like-this'
+import ShowThoughts from './show-thoughts'
+import SpeechToText from './speech-to-text'
+import TextToSpeech from './text-to-speech'
 
 type Props = {
   show: boolean
@@ -26,9 +38,42 @@ type Props = {
   onClose: () => void
   inWorkflow?: boolean
   showFileUpload?: boolean
+  showThoughtsToggle?: boolean
+  showModeration?: boolean
+  showAnnotationReply?: boolean
   promptVariables?: PromptVariable[]
   workflowVariables?: InputVar[]
   onAutoAddPromptVariable?: (variable: PromptVariable[]) => void
+  title?: string
+  description?: string
+}
+
+type VoiceFeatureItemsProps = {
+  isChatMode: boolean
+  inWorkflow: boolean
+  disabled: boolean
+  onChange?: OnFeaturesChange
+}
+
+const VoiceFeatureItems = ({
+  isChatMode,
+  inWorkflow,
+  disabled,
+  onChange,
+}: VoiceFeatureItemsProps) => {
+  const { data: speech2textDefaultModel } = useDefaultModel(ModelTypeEnum.speech2text)
+  const { data: text2speechDefaultModel } = useDefaultModel(ModelTypeEnum.tts)
+
+  return (
+    <>
+      {text2speechDefaultModel && (isChatMode || !inWorkflow) && (
+        <TextToSpeech disabled={disabled} onChange={onChange} />
+      )}
+      {isChatMode && speech2textDefaultModel && (
+        <SpeechToText disabled={disabled} onChange={onChange} />
+      )}
+    </>
+  )
 }
 
 const NewFeaturePanel = ({
@@ -39,37 +84,35 @@ const NewFeaturePanel = ({
   onClose,
   inWorkflow = true,
   showFileUpload = true,
+  showThoughtsToggle = false,
+  showModeration = true,
+  showAnnotationReply = true,
   promptVariables,
   workflowVariables,
   onAutoAddPromptVariable,
+  title,
+  description,
 }: Props) => {
-  const { t } = useTranslation()
-  const { data: speech2textDefaultModel } = useDefaultModel(ModelTypeEnum.speech2text)
-  const { data: text2speechDefaultModel } = useDefaultModel(ModelTypeEnum.tts)
+  const [pricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
+  const { t } = useTranslation(['common', 'workflow'])
 
   return (
-    <FeaturePanelDrawer
-      show={show}
-      onClose={onClose}
-      inWorkflow={inWorkflow}
+    <Sheet
+      open={show && pricing !== 'open'}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
     >
-      <div className="flex h-full grow flex-col">
-        {/* header */}
-        <div className="flex shrink-0 justify-between p-4 pb-3">
-          <div>
-            <div className="system-xl-semibold text-text-primary">{t('common.features', { ns: 'workflow' })}</div>
-            <div className="body-xs-regular text-text-tertiary">{t('common.featuresDescription', { ns: 'workflow' })}</div>
-          </div>
-          <DrawerCloseButton
-            aria-label={t('operation.close', { ns: 'common' })}
-            className="h-8 w-8 p-2"
-          />
-        </div>
-        {/* list */}
-        <div className="grow basis-0 overflow-y-auto px-4 pb-4">
-          {!isChatMode && !inWorkflow && (
-            <MoreLikeThis disabled={disabled} onChange={onChange} />
-          )}
+      <SheetContent className="w-105">
+        <SheetHeader>
+          <SheetTitle>{title ?? t(($) => $['common.features'], { ns: 'workflow' })}</SheetTitle>
+          <SheetDescription>
+            {description ?? t(($) => $['common.featuresDescription'], { ns: 'workflow' })}
+          </SheetDescription>
+          <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+        </SheetHeader>
+        <SheetBody>
+          {!isChatMode && !inWorkflow && <MoreLikeThis disabled={disabled} onChange={onChange} />}
           {isChatMode && (
             <ConversationOpener
               disabled={disabled}
@@ -79,27 +122,28 @@ const NewFeaturePanel = ({
               onAutoAddPromptVariable={onAutoAddPromptVariable}
             />
           )}
-          {isChatMode && (
-            <FollowUp disabled={disabled} onChange={onChange} />
-          )}
-          {text2speechDefaultModel && (isChatMode || !inWorkflow) && (
-            <TextToSpeech disabled={disabled} onChange={onChange} />
-          )}
-          {isChatMode && speech2textDefaultModel && (
-            <SpeechToText disabled={disabled} onChange={onChange} />
-          )}
+          {isChatMode && <FollowUp disabled={disabled} onChange={onChange} />}
+          <VoiceFeatureItems
+            isChatMode={isChatMode}
+            inWorkflow={inWorkflow}
+            disabled={disabled}
+            onChange={onChange}
+          />
           {showFileUpload && isChatMode && <FileUpload disabled={disabled} onChange={onChange} />}
           {showFileUpload && !isChatMode && <ImageUpload disabled={disabled} onChange={onChange} />}
-          {isChatMode && (
-            <Citation disabled={disabled} onChange={onChange} />
+          {isChatMode && <Citation disabled={disabled} onChange={onChange} />}
+          {isChatMode && showThoughtsToggle && (
+            <ShowThoughts disabled={disabled} onChange={onChange} />
           )}
-          {(isChatMode || !inWorkflow) && <Moderation disabled={disabled} onChange={onChange} />}
-          {!inWorkflow && isChatMode && (
+          {showModeration && (isChatMode || !inWorkflow) && (
+            <Moderation disabled={disabled} onChange={onChange} />
+          )}
+          {showAnnotationReply && !inWorkflow && isChatMode && (
             <AnnotationReply disabled={disabled} onChange={onChange} />
           )}
-        </div>
-      </div>
-    </FeaturePanelDrawer>
+        </SheetBody>
+      </SheetContent>
+    </Sheet>
   )
 }
 

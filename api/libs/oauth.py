@@ -4,11 +4,14 @@ import json
 import logging
 import urllib.parse
 from dataclasses import dataclass
-from typing import NotRequired, TypedDict
+from typing import NotRequired, TypedDict, override
 
 import httpx
-from pydantic import TypeAdapter, ValidationError
+from itsdangerous import BadData, URLSafeTimedSerializer
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from configs import dify_config
+from constants.account_auth import LoginMode
 from core.helper.http_client_pooling import get_pooled_http_client
 
 logger = logging.getLogger(__name__)
@@ -34,6 +37,34 @@ class OAuthState(TypedDict, total=False):
     invite_token: str
     timezone: str
     language: str
+    redirect_url: str
+
+
+ACCOUNT_OAUTH_STATE_PREFIX = "account_oauth."
+ACCOUNT_OAUTH_STATE_MAX_AGE = 600
+
+
+class AccountOAuthState(BaseModel):
+    mode: LoginMode
+    provider: str
+    nonce: str
+    context: OAuthState
+
+
+def encode_account_oauth_state(state: AccountOAuthState) -> str:
+    serializer = URLSafeTimedSerializer(dify_config.SECRET_KEY, salt="account-oauth-login")
+    return ACCOUNT_OAUTH_STATE_PREFIX + serializer.dumps(state.model_dump(mode="json"))
+
+
+def decode_account_oauth_state(state: str) -> AccountOAuthState:
+    if not state.startswith(ACCOUNT_OAUTH_STATE_PREFIX):
+        raise ValueError("Invalid Account OAuth state.")
+    serializer = URLSafeTimedSerializer(dify_config.SECRET_KEY, salt="account-oauth-login")
+    try:
+        payload = serializer.loads(state.removeprefix(ACCOUNT_OAUTH_STATE_PREFIX), max_age=ACCOUNT_OAUTH_STATE_MAX_AGE)
+        return AccountOAuthState.model_validate(payload)
+    except (BadData, ValidationError) as exc:
+        raise ValueError("Invalid or expired Account OAuth state.") from exc
 
 
 class GitHubEmailRecord(TypedDict, total=False):
@@ -72,6 +103,7 @@ def encode_oauth_state(
     invite_token: str | None = None,
     timezone: str | None = None,
     language: str | None = None,
+    redirect_url: str | None = None,
 ) -> str | None:
     state: OAuthState = {}
     if invite_token:
@@ -80,6 +112,8 @@ def encode_oauth_state(
         state["timezone"] = timezone
     if language:
         state["language"] = language
+    if redirect_url:
+        state["redirect_url"] = redirect_url
     if not state:
         return None
 
@@ -95,7 +129,7 @@ def decode_oauth_state(state: str | None) -> OAuthState:
         padded_state = state + "=" * (-len(state) % 4)
         raw_state = base64.urlsafe_b64decode(padded_state.encode("ascii")).decode("utf-8")
         return OAUTH_STATE_ADAPTER.validate_python(json.loads(raw_state))
-    except (binascii.Error, ValueError, UnicodeDecodeError, json.JSONDecodeError, ValidationError):
+    except (binascii.Error, ValueError):
         return {}
 
 
@@ -122,6 +156,8 @@ class OAuth:
         invite_token: str | None = None,
         timezone: str | None = None,
         language: str | None = None,
+        redirect_url: str | None = None,
+        state: str | None = None,
     ) -> str:
         raise NotImplementedError()
 
@@ -145,22 +181,31 @@ class GitHubOAuth(OAuth):
     _USER_INFO_URL = "https://api.github.com/user"
     _EMAIL_INFO_URL = "https://api.github.com/user/emails"
 
+    @override
     def get_authorization_url(
         self,
         invite_token: str | None = None,
         timezone: str | None = None,
         language: str | None = None,
+        redirect_url: str | None = None,
+        state: str | None = None,
     ) -> str:
         params = {
             "client_id": self.client_id,
             "redirect_uri": self.redirect_uri,
             "scope": "user:email",  # Request only basic user information
         }
-        state = encode_oauth_state(invite_token=invite_token, timezone=timezone, language=language)
+        state = state or encode_oauth_state(
+            invite_token=invite_token,
+            timezone=timezone,
+            language=language,
+            redirect_url=redirect_url,
+        )
         if state:
             params["state"] = state
         return f"{self._AUTH_URL}?{urllib.parse.urlencode(params)}"
 
+    @override
     def get_access_token(self, code: str) -> str:
         data = {
             "client_id": self.client_id,
@@ -179,6 +224,7 @@ class GitHubOAuth(OAuth):
 
         return access_token
 
+    @override
     def get_raw_user_info(self, token: str) -> JsonObject:
         headers = {"Authorization": f"token {token}"}
         response = _http_client.get(self._USER_INFO_URL, headers=headers)
@@ -219,6 +265,7 @@ class GitHubOAuth(OAuth):
 
         return ""
 
+    @override
     def _transform_user_info(self, raw_info: JsonObject) -> OAuthUserInfo:
         payload = GITHUB_RAW_USER_INFO_ADAPTER.validate_python(raw_info)
         email = payload.get("email") or ""
@@ -238,11 +285,14 @@ class GoogleOAuth(OAuth):
     _TOKEN_URL = "https://oauth2.googleapis.com/token"
     _USER_INFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 
+    @override
     def get_authorization_url(
         self,
         invite_token: str | None = None,
         timezone: str | None = None,
         language: str | None = None,
+        redirect_url: str | None = None,
+        state: str | None = None,
     ) -> str:
         params = {
             "client_id": self.client_id,
@@ -250,11 +300,17 @@ class GoogleOAuth(OAuth):
             "redirect_uri": self.redirect_uri,
             "scope": "openid email",
         }
-        state = encode_oauth_state(invite_token=invite_token, timezone=timezone, language=language)
+        state = state or encode_oauth_state(
+            invite_token=invite_token,
+            timezone=timezone,
+            language=language,
+            redirect_url=redirect_url,
+        )
         if state:
             params["state"] = state
         return f"{self._AUTH_URL}?{urllib.parse.urlencode(params)}"
 
+    @override
     def get_access_token(self, code: str) -> str:
         data = {
             "client_id": self.client_id,
@@ -274,12 +330,14 @@ class GoogleOAuth(OAuth):
 
         return access_token
 
+    @override
     def get_raw_user_info(self, token: str) -> JsonObject:
         headers = {"Authorization": f"Bearer {token}"}
         response = _http_client.get(self._USER_INFO_URL, headers=headers)
         response.raise_for_status()
         return _json_object(response)
 
+    @override
     def _transform_user_info(self, raw_info: JsonObject) -> OAuthUserInfo:
         payload = GOOGLE_RAW_USER_INFO_ADAPTER.validate_python(raw_info)
         return OAuthUserInfo(id=str(payload["sub"]), name="", email=payload["email"])

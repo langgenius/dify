@@ -4,6 +4,20 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}/console/api` | (string & {})
 }
 
+export type SimpleResultResponse = {
+  result: string
+}
+
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
 export type PostLogoutData = {
   body?: never
   path?: never
@@ -11,10 +25,14 @@ export type PostLogoutData = {
   url: '/logout'
 }
 
+export type PostLogoutErrors = {
+  default: ErrorResponse
+}
+
+export type PostLogoutError = PostLogoutErrors[keyof PostLogoutErrors]
+
 export type PostLogoutResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SimpleResultResponse
 }
 
 export type PostLogoutResponse = PostLogoutResponses[keyof PostLogoutResponses]

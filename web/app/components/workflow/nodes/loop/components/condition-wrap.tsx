@@ -1,15 +1,20 @@
-'use client'
-import type { FC } from 'react'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
-import type { Condition, HandleAddCondition, HandleAddSubVariableCondition, HandleRemoveCondition, handleRemoveSubVariableCondition, HandleToggleConditionLogicalOperator, HandleToggleSubVariableConditionLogicalOperator, HandleUpdateCondition, HandleUpdateSubVariableCondition, LogicalOperator } from '../types'
+import type {
+  Condition,
+  HandleAddCondition,
+  HandleAddSubVariableCondition,
+  HandleRemoveCondition,
+  handleRemoveSubVariableCondition,
+  HandleToggleConditionLogicalOperator,
+  HandleToggleSubVariableConditionLogicalOperator,
+  HandleUpdateCondition,
+  HandleUpdateSubVariableCondition,
+  LogicalOperator,
+} from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Select, SelectContent, SelectItem, SelectItemText, SelectTrigger } from '@langgenius/dify-ui/select'
-import {
-  RiAddLine,
-} from '@remixicon/react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '../../../types'
 import { useGetAvailableVars } from '../../variable-assigner/hooks'
@@ -36,7 +41,9 @@ type Props = {
   availableVars: NodeOutPutVar[]
 }
 
-const ConditionWrap: FC<Props> = ({
+export type ConditionWrapProps = Props
+
+const ConditionWrap = ({
   isSubVariable,
   conditionId,
   conditions,
@@ -53,22 +60,21 @@ const ConditionWrap: FC<Props> = ({
   handleToggleSubVariableConditionLogicalOperator,
   availableNodes = [],
   availableVars = [],
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['workflowLogic'])
 
   const getAvailableVars = useGetAvailableVars()
 
-  const filterNumberVar = useCallback((varPayload: Var) => {
+  const filterNumberVar = (varPayload: Var) => {
     return varPayload.type === VarType.number
-  }, [])
+  }
 
-  const subVarOptions = SUB_VARIABLES.map(item => ({
+  const subVarOptions = SUB_VARIABLES.map((item) => ({
     name: item,
     value: item,
   }))
 
-  if (!conditions)
-    return <div />
+  if (!conditions) return <div />
 
   return (
     <>
@@ -76,78 +82,72 @@ const ConditionWrap: FC<Props> = ({
         <div
           className={cn(
             'group relative rounded-[10px] bg-components-panel-bg',
-            !isSubVariable && 'min-h-[40px] px-3 py-1',
+            !isSubVariable && 'min-h-10 px-3 py-1',
             isSubVariable && 'px-1 py-2',
           )}
         >
-          {
-            conditions && !!conditions.length && (
-              <div className="mb-2">
-                <ConditionList
-                  disabled={readOnly}
-                  conditionId={conditionId}
-                  conditions={conditions}
-                  logicalOperator={logicalOperator}
-                  onUpdateCondition={handleUpdateCondition}
-                  onRemoveCondition={handleRemoveCondition}
-                  onToggleConditionLogicalOperator={handleToggleConditionLogicalOperator}
-                  nodeId={id}
-                  availableNodes={availableNodes}
-                  numberVariables={getAvailableVars(id, '', filterNumberVar)}
-                  onAddSubVariableCondition={handleAddSubVariableCondition}
-                  onRemoveSubVariableCondition={handleRemoveSubVariableCondition}
-                  onUpdateSubVariableCondition={handleUpdateSubVariableCondition}
-                  onToggleSubVariableConditionLogicalOperator={handleToggleSubVariableConditionLogicalOperator}
-                  isSubVariable={isSubVariable}
-                  availableVars={availableVars}
-                />
-              </div>
-            )
-          }
-
-          <div className={cn(
-            'flex items-center justify-between pr-[30px]',
-            !conditions.length && !isSubVariable && 'mt-1',
-            !conditions.length && isSubVariable && 'mt-2',
-            conditions.length > 1 && !isSubVariable && 'ml-[60px]',
+          {conditions && !!conditions.length && (
+            <div className="mb-2">
+              <ConditionList
+                disabled={readOnly}
+                conditionId={conditionId}
+                conditions={conditions}
+                logicalOperator={logicalOperator}
+                onUpdateCondition={handleUpdateCondition}
+                onRemoveCondition={handleRemoveCondition}
+                onToggleConditionLogicalOperator={handleToggleConditionLogicalOperator}
+                nodeId={id}
+                availableNodes={availableNodes}
+                numberVariables={getAvailableVars(id, '', filterNumberVar)}
+                onAddSubVariableCondition={handleAddSubVariableCondition}
+                onRemoveSubVariableCondition={handleRemoveSubVariableCondition}
+                onUpdateSubVariableCondition={handleUpdateSubVariableCondition}
+                onToggleSubVariableConditionLogicalOperator={
+                  handleToggleSubVariableConditionLogicalOperator
+                }
+                isSubVariable={isSubVariable}
+                availableVars={availableVars}
+                renderConditionWrap={renderConditionWrap}
+              />
+            </div>
           )}
+
+          <div
+            className={cn(
+              'flex items-center justify-between pe-7.5',
+              !conditions.length && !isSubVariable && 'mt-1',
+              !conditions.length && isSubVariable && 'mt-2',
+              conditions.length > 1 && !isSubVariable && 'ms-15',
+            )}
           >
-            {isSubVariable
-              ? (
-                  <Select
-                    value={null}
-                    disabled={readOnly}
-                    onValueChange={value => value && handleAddSubVariableCondition?.(conditionId!, value)}
-                  >
-                    <SelectTrigger
-                      render={<div />}
-                      nativeButton={false}
-                      className="border-0 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden"
+            {isSubVariable ? (
+              <Menu disabled={readOnly}>
+                <MenuTrigger
+                  render={
+                    <Button size="sm" disabled={readOnly}>
+                      <span aria-hidden="true" className="i-ri-add-line size-3.5" />
+                      {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
+                    </Button>
+                  }
+                />
+                <MenuContent align="start" className="w-41.25">
+                  {subVarOptions.map((option) => (
+                    <MenuItem
+                      key={option.value}
+                      onClick={() => handleAddSubVariableCondition?.(conditionId!, option.value)}
                     >
-                      <Button
-                        size="small"
-                        disabled={readOnly}
-                      >
-                        <RiAddLine className="mr-1 h-3.5 w-3.5" />
-                        {t('nodes.ifElse.addSubVariable', { ns: 'workflow' })}
-                      </Button>
-                    </SelectTrigger>
-                    <SelectContent popupClassName="w-[165px]" listClassName="max-h-none p-1">
-                      {subVarOptions.map(option => (
-                        <SelectItem key={option.value} value={option.value}>
-                          <SelectItemText>{option.name}</SelectItemText>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )
-              : (
-                  <ConditionAdd
-                    disabled={readOnly}
-                    variables={availableVars}
-                    onSelectVariable={handleAddCondition!}
-                  />
-                )}
+                      {option.name}
+                    </MenuItem>
+                  ))}
+                </MenuContent>
+              </Menu>
+            ) : (
+              <ConditionAdd
+                disabled={readOnly}
+                variables={availableVars}
+                onSelectVariable={handleAddCondition!}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -155,4 +155,10 @@ const ConditionWrap: FC<Props> = ({
   )
 }
 
-export default React.memo(ConditionWrap)
+const MemoConditionWrap = memo(ConditionWrap)
+
+function renderConditionWrap(props: ConditionWrapProps) {
+  return <MemoConditionWrap {...props} />
+}
+
+export default MemoConditionWrap

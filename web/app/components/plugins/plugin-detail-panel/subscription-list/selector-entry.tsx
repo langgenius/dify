@@ -1,52 +1,48 @@
-'use client'
-import type { SimpleSubscription } from './types'
+import type { SimpleSubscription, TriggerPlugin } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine, RiWebhookLine } from '@remixicon/react'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SubscriptionList } from '@/app/components/plugins/plugin-detail-panel/subscription-list'
-import { SubscriptionListMode } from './types'
-import { useSubscriptionList } from './use-subscription-list'
+import { triggerSubscriptionsQueryOptions } from '@/service/trigger-queries'
+import { SubscriptionSelectorView } from './selector-view'
 
 type SubscriptionTriggerButtonProps = {
+  provider: string
   selectedId?: string
   isOpen?: boolean
   className?: string
 }
 
-const SubscriptionTriggerButton: React.FC<SubscriptionTriggerButtonProps> = ({
+const SubscriptionTriggerButton = ({
+  provider,
   selectedId,
   isOpen = false,
   className,
-}) => {
-  const { t } = useTranslation()
-  const { subscriptions } = useSubscriptionList()
+}: SubscriptionTriggerButtonProps) => {
+  const { t } = useTranslation(['pluginTrigger'])
+  const { data: subscriptions } = useQuery(triggerSubscriptionsQueryOptions(provider))
 
   const statusConfig = useMemo(() => {
     if (!selectedId) {
       if (isOpen) {
         return {
-          label: t('subscription.selectPlaceholder', { ns: 'pluginTrigger' }),
+          label: t(($) => $['subscription.selectPlaceholder'], { ns: 'pluginTrigger' }),
           color: 'yellow' as const,
         }
       }
       return {
-        label: t('subscription.noSubscriptionSelected', { ns: 'pluginTrigger' }),
+        label: t(($) => $['subscription.noSubscriptionSelected'], { ns: 'pluginTrigger' }),
         color: 'red' as const,
       }
     }
 
     if (subscriptions && subscriptions.length > 0) {
-      const selectedSubscription = subscriptions.find(sub => sub.id === selectedId)
+      const selectedSubscription = subscriptions.find((sub) => sub.id === selectedId)
 
       if (!selectedSubscription) {
         return {
-          label: t('subscription.subscriptionRemoved', { ns: 'pluginTrigger' }),
+          label: t(($) => $['subscription.subscriptionRemoved'], { ns: 'pluginTrigger' }),
           color: 'red' as const,
         }
       }
@@ -58,7 +54,7 @@ const SubscriptionTriggerButton: React.FC<SubscriptionTriggerButtonProps> = ({
     }
 
     return {
-      label: t('subscription.noSubscriptionSelected', { ns: 'pluginTrigger' }),
+      label: t(($) => $['subscription.noSubscriptionSelected'], { ns: 'pluginTrigger' }),
       color: 'red' as const,
     }
   }, [selectedId, subscriptions, t, isOpen])
@@ -73,13 +69,25 @@ const SubscriptionTriggerButton: React.FC<SubscriptionTriggerButtonProps> = ({
         className,
       )}
     >
-      <RiWebhookLine className={cn('h-3.5 w-3.5 shrink-0 text-text-secondary', statusConfig.color === 'red' && 'text-components-button-destructive-secondary-text')} />
-      <span className={cn('truncate system-xs-medium text-components-button-ghost-text', statusConfig.color === 'red' && 'text-components-button-destructive-secondary-text')}>
+      <span
+        aria-hidden="true"
+        className={cn(
+          'i-ri-webhook-line size-3.5 shrink-0 text-text-secondary',
+          statusConfig.color === 'red' && 'text-components-button-destructive-secondary-text',
+        )}
+      />
+      <span
+        className={cn(
+          'truncate system-xs-medium text-components-button-ghost-text',
+          statusConfig.color === 'red' && 'text-components-button-destructive-secondary-text',
+        )}
+      >
         {statusConfig.label}
       </span>
-      <RiArrowDownSLine
+      <span
+        aria-hidden="true"
         className={cn(
-          'ml-auto h-4 w-4 shrink-0 text-text-quaternary transition-transform',
+          'ms-auto i-ri-arrow-down-s-line size-4 shrink-0 text-text-quaternary transition-transform',
           isOpen && 'rotate-180',
           statusConfig.color === 'red' && 'text-components-button-destructive-secondary-text',
         )}
@@ -88,35 +96,41 @@ const SubscriptionTriggerButton: React.FC<SubscriptionTriggerButtonProps> = ({
   )
 }
 
-export const SubscriptionSelectorEntry = ({ selectedId, onSelect }: {
+export const SubscriptionSelectorEntry = ({
+  plugin,
+  selectedId,
+  onSelect,
+}: {
+  plugin: TriggerPlugin
   selectedId?: string
-  onSelect: (v: SimpleSubscription, callback?: () => void) => void
+  onSelect: (subscription: SimpleSubscription) => void
 }) => {
   const [isOpen, setIsOpen] = useState(false)
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger
-        render={(
-          <div>
+        render={(props, state) => (
+          <div {...props}>
             <SubscriptionTriggerButton
+              provider={plugin.provider}
               selectedId={selectedId}
-              isOpen={isOpen}
+              isOpen={state.open}
             />
           </div>
         )}
       />
       <PopoverContent
-        placement="bottom-start"
+        align="start"
         sideOffset={4}
-        popupClassName="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
+        className="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
       >
         <div className="rounded-xl border border-components-panel-border bg-components-panel-bg shadow-lg">
-          <SubscriptionList
-            mode={SubscriptionListMode.SELECTOR}
+          <SubscriptionSelectorView
+            plugin={plugin}
             selectedId={selectedId}
-            onSelect={(...args) => {
-              onSelect(...args)
+            onSelect={(subscription) => {
+              onSelect(subscription)
               setIsOpen(false)
             }}
           />

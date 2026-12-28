@@ -2,19 +2,16 @@
 
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
+import {
+  zAccountBannedError,
+  zAccountInFreezeError,
+  zEmailDomainSuspendedError,
+  zPasswordResetRateLimitExceededError,
+} from './zod.gen.ts'
+import { zPostResetPasswordBody, zPostResetPasswordResponse } from './zod.gen.ts'
 
-import { zPostResetPasswordBody, zPostResetPasswordResponse } from './zod.gen'
-
-/**
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
- */
 export const post = oc
   .route({
-    deprecated: true,
-    description:
-      'Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postResetPassword',
@@ -23,6 +20,12 @@ export const post = oc
   })
   .input(z.object({ body: zPostResetPasswordBody }))
   .output(zPostResetPasswordResponse)
+  .errors({
+    account_banned: { status: 400, data: zAccountBannedError },
+    account_in_freeze: { status: 400, data: zAccountInFreezeError },
+    email_domain_suspended: { status: 400, data: zEmailDomainSuspendedError },
+    password_reset_rate_limit_exceeded: { status: 429, data: zPasswordResetRateLimitExceededError },
+  })
 
 export const resetPassword = {
   post,

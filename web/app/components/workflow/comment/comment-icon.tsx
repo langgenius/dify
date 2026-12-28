@@ -1,269 +1,380 @@
-'use client'
-
-import type { FC, PointerEvent as ReactPointerEvent } from 'react'
-import type { WorkflowCommentList } from '@/contract/console/workflow-comment'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import type { WorkflowCommentBasic } from '@dify/contracts/api/console/apps/types.gen'
+import type { PopoverHandle } from '@langgenius/dify-ui/popover'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useSuspenseQuery } from '@tanstack/react-query'
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useReactFlow, useViewport } from 'reactflow'
-import { UserAvatarList } from '@/app/components/base/user-avatar-list'
-import { useAppContext } from '@/context/app-context'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { getKeyboardMovement } from '../utils/keyboard-movement'
+import { CommentMarker } from './comment-marker'
 import CommentPreview from './comment-preview'
+import { getCommentMarkerId } from './marker-id'
+import { getCommentParticipants } from './participants'
 
 type CommentIconProps = {
-  comment: WorkflowCommentList
-  onClick: () => void
+  comment: WorkflowCommentBasic
+  /** The canvas's comment thread popover; the marker is one of its triggers. */
+  threadHandle: PopoverHandle<unknown>
   isActive?: boolean
-  onPositionUpdate?: (position: { x: number, y: number }) => void
+  /** Called with the marker's comment, so the canvas can pass one stable handler to all. */
+  onPositionUpdate?: (commentId: string, position: { x: number; y: number }) => void
+  /** Called with the marker's comment when its preview opens, a sign its thread may open next. */
+  onPreview?: (commentId: string) => void
 }
 
-export const CommentIcon: FC<CommentIconProps> = memo(({ comment, onClick, isActive = false, onPositionUpdate }) => {
-  const { flowToScreenPosition, screenToFlowPosition } = useReactFlow()
-  const viewport = useViewport()
-  const { userProfile } = useAppContext()
-  const isAuthor = comment.created_by_account?.id === userProfile?.id
-  const [showPreview, setShowPreview] = useState(false)
-  const [dragPosition, setDragPosition] = useState<{ x: number, y: number } | null>(null)
-  const [isDragging, setIsDragging] = useState(false)
-  const dragStateRef = useRef<{
-    offsetX: number
-    offsetY: number
-    startX: number
-    startY: number
-    hasMoved: boolean
-  } | null>(null)
-
-  const workflowContainerRect = typeof document !== 'undefined'
-    ? document.getElementById('workflow-container')?.getBoundingClientRect()
-    : null
-  const containerLeft = workflowContainerRect?.left ?? 0
-  const containerTop = workflowContainerRect?.top ?? 0
-
-  const screenPosition = useMemo(() => {
-    return flowToScreenPosition({
-      x: comment.position_x,
-      y: comment.position_y,
+export const CommentIcon = memo(
+  ({ comment, threadHandle, isActive = false, onPositionUpdate, onPreview }: CommentIconProps) => {
+    const markerId = getCommentMarkerId(comment.id)
+    const { t } = useTranslation(['workflow'])
+    const descriptionId = useId()
+    const { flowToScreenPosition, screenToFlowPosition } = useReactFlow()
+    const viewport = useViewport()
+    const { data: currentUserId } = useSuspenseQuery({
+      ...userProfileQueryOptions(),
+      select: (data) => data.profile.id,
     })
-  }, [comment.position_x, comment.position_y, viewport.x, viewport.y, viewport.zoom, flowToScreenPosition])
+    const isAuthor = comment.created_by_account?.id === currentUserId
+    const [showPreview, setShowPreview] = useState(false)
+    const previewOpen = showPreview && !isActive
+    // The preview mounts when it opens and unmounts once its close animation finishes, so it
+    // can animate both ways without every hovered marker keeping a hidden preview.
+    const [previewMounted, setPreviewMounted] = useState(false)
+    if (previewOpen && !previewMounted) setPreviewMounted(true)
+    const previewRef = useRef<HTMLDivElement>(null)
+    useEffect(() => {
+      if (previewOpen || !previewMounted) return
+      const element = previewRef.current
+      let aborted = false
+      const unmount = () => {
+        if (!aborted) setPreviewMounted(false)
+      }
+      // As Base UI does: give the close transition a frame to register, wait for every
+      // animation on the preview, and look again if one is replaced; reopening aborts.
+      const waitForAnimations = () => {
+        if (!element || typeof element.getAnimations !== 'function') return unmount()
+        Promise.all(element.getAnimations().map((animation) => animation.finished)).then(
+          unmount,
+          () => {
+            if (!aborted) waitForAnimations()
+          },
+        )
+      }
+      const frame = requestAnimationFrame(waitForAnimations)
+      return () => {
+        aborted = true
+        cancelAnimationFrame(frame)
+      }
+    }, [previewOpen, previewMounted])
+    const [dragPosition, setDragPosition] = useState<{ x: number; y: number } | null>(null)
+    // Where the marker was dropped, in canvas coordinates, for the comment it was dropped as. The
+    // new position reaches the comment a few frames later, so the marker stays where it was
+    // dropped until its comment changes: to that position, or back if the move fails.
+    const [drop, setDrop] = useState<{
+      position: { x: number; y: number }
+      comment: WorkflowCommentBasic
+    } | null>(null)
+    if (drop && drop.comment !== comment) setDrop(null)
+    const [isDragging, setIsDragging] = useState(false)
+    const keyboardPositionRef = useRef<{ x: number; y: number } | null>(null)
+    const dragEndedRef = useRef(false)
+    const finishKeyboardMove = () => {
+      const position = keyboardPositionRef.current
+      if (!position) return
+      keyboardPositionRef.current = null
+      setDragPosition(null)
+      if (!onPositionUpdate) return
+      setDrop({ position, comment })
+      onPositionUpdate(comment.id, position)
+    }
+    const dragStateRef = useRef<{
+      offsetX: number
+      offsetY: number
+      startX: number
+      startY: number
+      hasMoved: boolean
+    } | null>(null)
 
-  const effectiveScreenPosition = dragPosition ?? screenPosition
-  const canvasPosition = useMemo(() => ({
-    x: effectiveScreenPosition.x - containerLeft,
-    y: effectiveScreenPosition.y - containerTop,
-  }), [effectiveScreenPosition.x, effectiveScreenPosition.y, containerLeft, containerTop])
-  const cursorClass = useMemo(() => {
-    if (!isAuthor)
-      return 'cursor-pointer'
-    if (isActive)
-      return isDragging ? 'cursor-grabbing' : ''
-    return isDragging ? 'cursor-grabbing' : 'cursor-pointer'
-  }, [isActive, isAuthor, isDragging])
-
-  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0)
-      return
-
-    event.stopPropagation()
-    event.preventDefault()
-
-    if (!isAuthor) {
-      if (event.currentTarget.dataset.role !== 'comment-preview')
-        setShowPreview(false)
-      return
+    const activeFlowPosition =
+      dragPosition ??
+      (drop && drop.comment === comment
+        ? drop.position
+        : { x: comment.position_x, y: comment.position_y })
+    const canvasPosition = {
+      x: activeFlowPosition.x * viewport.zoom + viewport.x,
+      y: activeFlowPosition.y * viewport.zoom + viewport.y,
     }
 
-    dragStateRef.current = {
-      offsetX: event.clientX - screenPosition.x,
-      offsetY: event.clientY - screenPosition.y,
-      startX: event.clientX,
-      startY: event.clientY,
-      hasMoved: false,
+    const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+      if (event.button !== 0) return
+      dragEndedRef.current = false
+
+      event.stopPropagation()
+      event.preventDefault()
+
+      if (!isAuthor) {
+        if (event.currentTarget.dataset.role !== 'comment-preview') setShowPreview(false)
+        return
+      }
+
+      const baseFlowPosition =
+        drop && drop.comment === comment
+          ? drop.position
+          : { x: comment.position_x, y: comment.position_y }
+      const startScreenPosition = flowToScreenPosition(baseFlowPosition)
+      dragStateRef.current = {
+        offsetX: event.clientX - startScreenPosition.x,
+        offsetY: event.clientY - startScreenPosition.y,
+        startX: event.clientX,
+        startY: event.clientY,
+        hasMoved: false,
+      }
+
+      setDragPosition(baseFlowPosition)
+      setIsDragging(false)
+
+      if (event.currentTarget.dataset.role !== 'comment-preview') setShowPreview(false)
+
+      if (event.currentTarget.setPointerCapture)
+        event.currentTarget.setPointerCapture(event.pointerId)
     }
 
-    setDragPosition(screenPosition)
-    setIsDragging(false)
+    const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+      const dragState = dragStateRef.current
+      if (!dragState) return
 
-    if (event.currentTarget.dataset.role !== 'comment-preview')
+      event.stopPropagation()
+      event.preventDefault()
+
+      const nextX = event.clientX - dragState.offsetX
+      const nextY = event.clientY - dragState.offsetY
+
+      if (!dragState.hasMoved) {
+        const distance = Math.hypot(
+          event.clientX - dragState.startX,
+          event.clientY - dragState.startY,
+        )
+        if (distance > 4) {
+          dragState.hasMoved = true
+          setIsDragging(true)
+        }
+      }
+
+      setDragPosition(screenToFlowPosition({ x: nextX, y: nextY }))
+    }
+
+    const finishDrag = (event: ReactPointerEvent<HTMLElement>) => {
+      const dragState = dragStateRef.current
+      if (!dragState) return false
+
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+        event.currentTarget.releasePointerCapture(event.pointerId)
+
+      dragStateRef.current = null
+      setDragPosition(null)
+      setIsDragging(false)
+      return dragState.hasMoved
+    }
+
+    const handlePointerUp = (event: ReactPointerEvent<HTMLElement>) => {
+      event.stopPropagation()
+      event.preventDefault()
+
+      const finalFlowPosition =
+        dragPosition ??
+        (drop && drop.comment === comment
+          ? drop.position
+          : { x: comment.position_x, y: comment.position_y })
+      const didDrag = finishDrag(event)
+
       setShowPreview(false)
 
-    if (event.currentTarget.setPointerCapture)
-      event.currentTarget.setPointerCapture(event.pointerId)
-  }, [isAuthor, screenPosition])
-
-  const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const dragState = dragStateRef.current
-    if (!dragState)
-      return
-
-    event.stopPropagation()
-    event.preventDefault()
-
-    const nextX = event.clientX - dragState.offsetX
-    const nextY = event.clientY - dragState.offsetY
-
-    if (!dragState.hasMoved) {
-      const distance = Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY)
-      if (distance > 4) {
-        dragState.hasMoved = true
-        setIsDragging(true)
+      if (didDrag) {
+        // Only a drag on the marker itself is followed by a click on it to swallow.
+        dragEndedRef.current = event.currentTarget.dataset.role === 'comment-marker'
+        if (onPositionUpdate) {
+          setDrop({ position: finalFlowPosition, comment })
+          onPositionUpdate(comment.id, finalFlowPosition)
+        }
+      } else if (event.currentTarget.dataset.role === 'comment-preview' && !isActive) {
+        threadHandle.open(markerId)
       }
     }
 
-    setDragPosition({ x: nextX, y: nextY })
-  }, [])
+    const handlePointerCancel = (event: ReactPointerEvent<HTMLElement>) => {
+      event.stopPropagation()
+      event.preventDefault()
+      finishDrag(event)
+    }
 
-  const finishDrag = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const dragState = dragStateRef.current
-    if (!dragState)
-      return false
-
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId))
-      event.currentTarget.releasePointerCapture(event.pointerId)
-
-    dragStateRef.current = null
-    setDragPosition(null)
-    setIsDragging(false)
-    return dragState.hasMoved
-  }, [])
-
-  const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    event.stopPropagation()
-    event.preventDefault()
-
-    const finalScreenPosition = dragPosition ?? screenPosition
-    const didDrag = finishDrag(event)
-
-    setShowPreview(false)
-
-    if (didDrag) {
-      if (onPositionUpdate) {
-        const flowPosition = screenToFlowPosition({
-          x: finalScreenPosition.x,
-          y: finalScreenPosition.y,
-        })
-        onPositionUpdate(flowPosition)
+    // A preview dismissed with Escape stays closed until the pointer moves anywhere outside
+    // the marker; otherwise the marker revealed under the pointer would reopen it.
+    const dismissedRef = useRef(false)
+    const stopDismissalRef = useRef<() => void>(undefined)
+    const dismissPreview = useCallback(() => {
+      dismissedRef.current = true
+      setShowPreview(false)
+      stopDismissalRef.current?.()
+      const handlePointerMove = (event: PointerEvent) => {
+        // The closing preview still covers the marker while it animates out.
+        const marker = document.getElementById(markerId)
+        if (
+          event.target instanceof Node &&
+          (marker?.contains(event.target) || previewRef.current?.contains(event.target))
+        )
+          return
+        stopDismissalRef.current?.()
       }
+      document.addEventListener('pointermove', handlePointerMove)
+      stopDismissalRef.current = () => {
+        dismissedRef.current = false
+        document.removeEventListener('pointermove', handlePointerMove)
+        stopDismissalRef.current = undefined
+      }
+    }, [markerId])
+    useEffect(() => () => stopDismissalRef.current?.(), [])
+    const openPreview = () => {
+      if (isActive || isDragging || dismissedRef.current) return
+      setShowPreview(true)
+      onPreview?.(comment.id)
     }
-    else if (!isActive) {
-      onClick()
+
+    // Content shown on hover can be dismissed without moving the pointer (WCAG 1.4.13).
+    useEffect(() => {
+      if (!previewOpen) return
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') dismissPreview()
+      }
+      document.addEventListener('keydown', handleKeyDown)
+      return () => document.removeEventListener('keydown', handleKeyDown)
+    }, [dismissPreview, previewOpen])
+
+    const handleMouseLeave = () => {
+      setShowPreview(false)
     }
-  }, [dragPosition, finishDrag, isActive, onClick, onPositionUpdate, screenPosition, screenToFlowPosition])
 
-  const handlePointerCancel = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    event.stopPropagation()
-    event.preventDefault()
-    finishDrag(event)
-  }, [finishDrag])
+    const participants = getCommentParticipants(comment)
 
-  const handleMouseEnter = useCallback(() => {
-    if (isActive || isDragging)
-      return
-    setShowPreview(true)
-  }, [isActive, isDragging])
+    const pointerEventHandlers = {
+      onPointerDown: handlePointerDown,
+      onPointerMove: handlePointerMove,
+      onPointerUp: handlePointerUp,
+      onPointerCancel: handlePointerCancel,
+    }
 
-  const handleMouseLeave = useCallback(() => {
-    setShowPreview(false)
-  }, [])
-
-  const participants = useMemo(() => {
-    const list = comment.participants ?? []
-    const author = comment.created_by_account
-    if (!author)
-      return [...list]
-    const rest = list.filter(user => user.id !== author.id)
-    return [author, ...rest]
-  }, [comment.created_by_account, comment.participants])
-
-  // Calculate dynamic width based on number of participants
-  const participantCount = participants.length
-  const maxVisible = Math.min(3, participantCount)
-  const showCount = participantCount > 3
-  const avatarSize = 24
-  const avatarSpacing = 4 // -space-x-1 is about 4px overlap
-
-  // Width calculation: first avatar + (additional avatars * (size - spacing)) + padding
-  const dynamicWidth = Math.max(40, // minimum width
-    8 + avatarSize + Math.max(0, (showCount ? 2 : maxVisible - 1)) * (avatarSize - avatarSpacing) + 8)
-
-  const pointerEventHandlers = useMemo(() => ({
-    onPointerDown: handlePointerDown,
-    onPointerMove: handlePointerMove,
-    onPointerUp: handlePointerUp,
-    onPointerCancel: handlePointerCancel,
-  }), [handlePointerCancel, handlePointerDown, handlePointerMove, handlePointerUp])
-
-  return (
-    <>
-      <div
-        className="absolute z-10"
-        style={{
-          left: canvasPosition.x,
-          top: canvasPosition.y,
-          transform: 'translate(-50%, -50%)',
-        }}
-        data-role="comment-marker"
-        {...pointerEventHandlers}
-      >
-        <div
-          className={cursorClass}
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
-        >
-          <div
-            className="relative h-10 rounded-tl-full rounded-tr-full rounded-br-full"
-            style={{ width: dynamicWidth }}
-          >
-            <div className={`absolute inset-[6px] overflow-hidden rounded-tl-full rounded-tr-full rounded-br-full border bg-components-panel-bg transition-shadow ${
-              isActive
-                ? 'border-primary-500 ring-1 ring-primary-500'
-                : 'border-components-panel-border'
-            }`}
+    return (
+      <>
+        <PopoverTrigger
+          handle={threadHandle}
+          id={markerId}
+          render={
+            <IconButton
+              aria-label={t(($) => $['keyboard.openComment'], {
+                name: comment.created_by_account?.name ?? '',
+              })}
+              className="nokey absolute size-auto -translate-y-full rounded-[13.5px] rounded-es-[3px] p-0 hover:bg-transparent"
             >
-              <div className="flex h-full w-full items-center justify-center px-1">
-                <UserAvatarList
-                  users={participants}
-                  maxVisible={3}
-                  size="sm"
-                  className="-translate-y-[1.5px]"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Preview panel */}
-      {showPreview && !isActive && (
-        <div
-          className="absolute z-20"
+              <CommentMarker
+                participants={participants}
+                selected={isActive}
+                className={
+                  isAuthor && isDragging
+                    ? 'cursor-grabbing'
+                    : isAuthor && isActive
+                      ? undefined
+                      : 'cursor-pointer'
+                }
+              />
+            </IconButton>
+          }
+          aria-describedby={isAuthor && onPositionUpdate ? descriptionId : undefined}
           style={{
-            left: (effectiveScreenPosition.x - containerLeft) - dynamicWidth / 2,
-            top: (effectiveScreenPosition.y - containerTop) + 20,
-            transform: 'translateY(-100%)',
+            left: canvasPosition.x,
+            top: canvasPosition.y,
           }}
-          data-role="comment-preview"
+          data-role="comment-marker"
           {...pointerEventHandlers}
-          onMouseEnter={() => setShowPreview(true)}
-          onMouseLeave={() => setShowPreview(false)}
-        >
-          <CommentPreview
-            comment={comment}
-            onClick={() => {
-              setShowPreview(false)
-              onClick()
+          onMouseOver={(event) => {
+            // A closing preview can unmount under the cursor without a mouseout, which
+            // React needs to synthesize mouseenter from another element in the canvas.
+            const from = event.relatedTarget
+            if (from instanceof Node && event.currentTarget.contains(from)) return
+            openPreview()
+          }}
+          onMouseLeave={handleMouseLeave}
+          onClick={(event) => {
+            if (dragEndedRef.current) {
+              dragEndedRef.current = false
+              event.preventBaseUIHandler()
+              return
+            }
+            if (event.detail === 0) finishKeyboardMove()
+          }}
+          // Keyboard focus previews the comment like hovering does.
+          onFocus={(event) => {
+            if (event.currentTarget.matches(':focus-visible')) openPreview()
+          }}
+          onBlur={() => {
+            finishKeyboardMove()
+            stopDismissalRef.current?.()
+            setShowPreview(false)
+          }}
+          onKeyUp={(event) => {
+            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key))
+              finishKeyboardMove()
+          }}
+          onKeyDown={(event) => {
+            const delta = getKeyboardMovement(event)
+            if (!delta || !isAuthor || !onPositionUpdate) return
+            event.preventDefault()
+            event.stopPropagation()
+            // The preview sits over the marker; moving it should show where it goes.
+            setShowPreview(false)
+            const current = keyboardPositionRef.current ?? {
+              x: comment.position_x,
+              y: comment.position_y,
+            }
+            const next = { x: current.x + delta.x, y: current.y + delta.y }
+            keyboardPositionRef.current = next
+            setDragPosition(next)
+          }}
+        />
+        {isAuthor && onPositionUpdate && (
+          <span id={descriptionId} className="sr-only" aria-live="polite">
+            {t(($) => $['keyboard.moveHelp'])}{' '}
+            {t(($) => $['keyboard.position'], { x: comment.position_x, y: comment.position_y })}
+          </span>
+        )}
+
+        {/* Preview panel */}
+        {previewMounted && (
+          <div
+            data-open={previewOpen || undefined}
+            ref={previewRef}
+            className="absolute z-1 origin-bottom-left -translate-y-full transition-[opacity,scale,visibility] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] not-data-open:invisible not-data-open:opacity-0 not-data-open:duration-100 motion-safe:not-data-open:scale-95 starting:opacity-0 motion-safe:starting:scale-95"
+            style={{
+              left: canvasPosition.x,
+              top: canvasPosition.y,
             }}
-          />
-        </div>
-      )}
-    </>
-  )
-}, (prevProps, nextProps) => {
-  return (
-    prevProps.comment.id === nextProps.comment.id
-    && prevProps.comment.position_x === nextProps.comment.position_x
-    && prevProps.comment.position_y === nextProps.comment.position_y
-    && prevProps.onClick === nextProps.onClick
-    && prevProps.isActive === nextProps.isActive
-    && prevProps.onPositionUpdate === nextProps.onPositionUpdate
-  )
-})
+            data-role="comment-preview"
+            {...pointerEventHandlers}
+            onMouseEnter={openPreview}
+            onMouseLeave={handleMouseLeave}
+          >
+            <CommentPreview
+              comment={comment}
+              onClick={() => {
+                setShowPreview(false)
+                threadHandle.open(markerId)
+              }}
+            />
+          </div>
+        )}
+      </>
+    )
+  },
+)
 
 CommentIcon.displayName = 'CommentIcon'

@@ -10,13 +10,27 @@ export type TagBindingPayload = {
   type: TagType
 }
 
+export type SimpleResultResponse = {
+  result: string
+}
+
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
 export type TagBindingRemovePayload = {
   tag_ids: Array<string>
   target_id: string
   type: TagType
 }
 
-export type TagType = 'app' | 'knowledge'
+export type TagType = 'agent' | 'app' | 'knowledge' | 'skill' | 'snippet'
 
 export type PostTagBindingsData = {
   body: TagBindingPayload
@@ -25,10 +39,14 @@ export type PostTagBindingsData = {
   url: '/tag-bindings'
 }
 
+export type PostTagBindingsErrors = {
+  default: ErrorResponse
+}
+
+export type PostTagBindingsError = PostTagBindingsErrors[keyof PostTagBindingsErrors]
+
 export type PostTagBindingsResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SimpleResultResponse
 }
 
 export type PostTagBindingsResponse = PostTagBindingsResponses[keyof PostTagBindingsResponses]
@@ -40,11 +58,16 @@ export type PostTagBindingsRemoveData = {
   url: '/tag-bindings/remove'
 }
 
-export type PostTagBindingsRemoveResponses = {
-  200: {
-    [key: string]: unknown
-  }
+export type PostTagBindingsRemoveErrors = {
+  default: ErrorResponse
 }
 
-export type PostTagBindingsRemoveResponse
-  = PostTagBindingsRemoveResponses[keyof PostTagBindingsRemoveResponses]
+export type PostTagBindingsRemoveError =
+  PostTagBindingsRemoveErrors[keyof PostTagBindingsRemoveErrors]
+
+export type PostTagBindingsRemoveResponses = {
+  200: SimpleResultResponse
+}
+
+export type PostTagBindingsRemoveResponse =
+  PostTagBindingsRemoveResponses[keyof PostTagBindingsRemoveResponses]

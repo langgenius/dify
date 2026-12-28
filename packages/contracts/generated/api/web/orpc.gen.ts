@@ -2,17 +2,143 @@
 
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
-
 import {
+  zAccountBannedError,
+  zAccountInFreezeError,
+  zAccountNotFoundError,
+  zAgentNotPublishedError,
+  zAgentVersionNotFoundError,
+  zAlreadySubmittedError,
+  zAppMoreLikeThisDisabledError,
+  zAppSuggestedQuestionsAfterAnswerDisabledError,
+  zAppUnavailableError,
+  zAudioTooLargeError,
+  zAuthenticationFailedError,
+  zCompletionRequestError,
+  zConnectionClaimPreflightFailedError,
+  zConnectionClaimUnavailableError,
+  zConnectionConfigurationInvalidError,
+  zConnectionConflictError,
+  zConnectionCredentialsInvalidError,
+  zConnectionCredentialsUnavailableError,
+  zConnectionNotFoundError,
+  zConnectionOauthFailedError,
+  zConnectionReauthorizationRequiredError,
+  zConnectionRequiredError,
+  zConnectionRevisionChangedError,
+  zConversationCursorNotFoundError,
+  zConversationFirstMessageNotFoundError,
+  zConversationNotFoundError,
+  zCredentialCheckUnavailableError,
+  zCurrentPasswordIncorrectError,
+  zEmailAlreadyInUseError,
+  zEmailChangeLimitError,
+  zEmailChangeRateLimitExceededError,
+  zEmailCodeError,
+  zEmailDomainSuspendedError,
+  zEmailPasswordResetLimitError,
+  zEmailSendIpLimitError,
+  zEndUserBusyError,
+  zEndUserLoginRequiredError,
+  zExpiredError,
+  zFileExtensionBlockedError,
+  zFileTooLargeError,
+  zFilenameNotExistsError,
+  zHumanInputAccessDeliveryFailedError,
+  zHumanInputAccessRateLimitExceededError,
+  zHumanInputChallengeExpiredError,
+  zHumanInputChallengeStaleError,
+  zHumanInputFormExpiredError,
+  zHumanInputFormNotFoundError,
+  zHumanInputFormSubmittedError,
+  zHumanInputInvalidOtpError,
+  zHumanInputV2UnavailableError,
+  zInvalidAccountPasswordError,
+  zInvalidEmailError,
+  zInvalidFormDataError,
+  zInvalidInputError,
+  zInvalidOrExpiredTokenError,
+  zInvalidParamError,
+  zInvalidUploadTokenError,
+  zMalformedUploadTokenError,
+  zMessageFeedbackRatingRequiredError,
+  zModelCurrentlyNotSupportError,
+  zNoAudioUploadedError,
+  zNoFileUploadedError,
+  zNotChatAppError,
+  zNotCompletionAppError,
+  zNotWorkflowAppError,
+  zPasswordMismatchError,
+  zPasswordResetRateLimitExceededError,
+  zProviderNotInitializeError,
+  zProviderQuotaExceededError,
+  zRateLimitError,
+  zRemoteFileAccessDeniedError,
+  zRemoteFileInvalidResponseError,
+  zRemoteFileInvalidUrlError,
+  zRemoteFileNotFoundError,
+  zRemoteFileUnavailableError,
+  zRemoteFileUrlBlockedError,
+  zRepeatPasswordNotMatchError,
+  zSpeechToTextDisabledError,
+  zTooManyFilesError,
+  zTriggerWorkflowServiceModeUnavailableError,
+  zUnsupportedAudioTypeError,
+  zUnsupportedFileTypeError,
+  zUploadTokenRequiredError,
+  zWebFormRateLimitExceededError,
+  zWebLoginUnavailableError,
+  zWebappResourcesChangedError,
+  zWorkflowNotActiveError,
+} from './zod.gen.ts'
+import {
+  zDeleteConnectionsByConnectionIdPath,
+  zDeleteConnectionsByConnectionIdResponse,
   zDeleteConversationsByCIdPath,
   zDeleteConversationsByCIdResponse,
+  zDeleteMeAppsByAppIdFavoritePath,
+  zDeleteMeAppsByAppIdFavoriteResponse,
+  zDeleteMeAppsByAppIdPath,
+  zDeleteMeAppsByAppIdResponse,
+  zDeleteMeConnectionsByConnectionKeyPath,
+  zDeleteMeConnectionsByConnectionKeyResponse,
   zDeleteSavedMessagesByMessageIdPath,
   zDeleteSavedMessagesByMessageIdResponse,
+  zGetAccountProfileResponse,
+  zGetConnectionsAssetQuery,
+  zGetConnectionsAssetResponse,
+  zGetConnectionsByConnectionIdPath,
+  zGetConnectionsByConnectionIdResponse,
+  zGetConnectionsByConnectionIdRevisionPath,
+  zGetConnectionsByConnectionIdRevisionResponse,
+  zGetConnectionsConfigurationQuery,
+  zGetConnectionsConfigurationResponse,
+  zGetConnectionsCredentialSchemaQuery,
+  zGetConnectionsCredentialSchemaResponse,
+  zGetConnectionsQuery,
+  zGetConnectionsReadmeQuery,
+  zGetConnectionsReadmeResponse,
+  zGetConnectionsResponse,
   zGetConversationsQuery,
   zGetConversationsResponse,
   zGetFormHumanInputByFormTokenPath,
   zGetFormHumanInputByFormTokenResponse,
+  zGetFormHumanInputV2ByFormTokenPath,
+  zGetFormHumanInputV2ByFormTokenResponse,
+  zGetFormHumanInputV2PublicByFormTokenPath,
+  zGetFormHumanInputV2PublicByFormTokenResponse,
+  zGetLoginStatusQuery,
   zGetLoginStatusResponse,
+  zGetMeAppsQuery,
+  zGetMeAppsResponse,
+  zGetMeConnectionsByConnectionKeyAppsPath,
+  zGetMeConnectionsByConnectionKeyAppsQuery,
+  zGetMeConnectionsByConnectionKeyAppsResponse,
+  zGetMeConnectionsProvidersByProviderConnectionsPath,
+  zGetMeConnectionsProvidersByProviderConnectionsQuery,
+  zGetMeConnectionsProvidersByProviderConnectionsResponse,
+  zGetMeConnectionsQuery,
+  zGetMeConnectionsResponse,
   zGetMessagesByMessageIdMoreLikeThisPath,
   zGetMessagesByMessageIdMoreLikeThisQuery,
   zGetMessagesByMessageIdMoreLikeThisResponse,
@@ -22,6 +148,7 @@ import {
   zGetMessagesResponse,
   zGetMetaResponse,
   zGetParametersResponse,
+  zGetPassportQuery,
   zGetPassportResponse,
   zGetRemoteFilesByUrlPath,
   zGetRemoteFilesByUrlResponse,
@@ -35,10 +162,28 @@ import {
   zGetWebappPermissionResponse,
   zGetWorkflowByTaskIdEventsPath,
   zGetWorkflowByTaskIdEventsResponse,
+  zPatchAccountProfileBody,
+  zPatchAccountProfileResponse,
+  zPatchConnectionsByConnectionIdBody,
+  zPatchConnectionsByConnectionIdPath,
+  zPatchConnectionsByConnectionIdResponse,
   zPatchConversationsByCIdPinPath,
   zPatchConversationsByCIdPinResponse,
   zPatchConversationsByCIdUnpinPath,
   zPatchConversationsByCIdUnpinResponse,
+  zPostAccountChangeEmailBody,
+  zPostAccountChangeEmailCheckEmailUniqueBody,
+  zPostAccountChangeEmailCheckEmailUniqueResponse,
+  zPostAccountChangeEmailResetBody,
+  zPostAccountChangeEmailResetResponse,
+  zPostAccountChangeEmailResponse,
+  zPostAccountChangeEmailValidityBody,
+  zPostAccountChangeEmailValidityResponse,
+  zPostAccountPasswordBody,
+  zPostAccountPasswordResponse,
+  zPostAccountSessionBody,
+  zPostAccountSessionResponse,
+  zPostAudioToTextBody,
   zPostAudioToTextResponse,
   zPostChatMessagesBody,
   zPostChatMessagesByTaskIdStopPath,
@@ -48,6 +193,16 @@ import {
   zPostCompletionMessagesByTaskIdStopPath,
   zPostCompletionMessagesByTaskIdStopResponse,
   zPostCompletionMessagesResponse,
+  zPostConnectionsBody,
+  zPostConnectionsByConnectionIdReauthorizeBody,
+  zPostConnectionsByConnectionIdReauthorizePath,
+  zPostConnectionsByConnectionIdReauthorizeResponse,
+  zPostConnectionsOauthAuthorizationUrlBody,
+  zPostConnectionsOauthAuthorizationUrlResponse,
+  zPostConnectionsPreflightBody,
+  zPostConnectionsPreflightResponse,
+  zPostConnectionsResponse,
+  zPostConversationsByCIdNameBody,
   zPostConversationsByCIdNamePath,
   zPostConversationsByCIdNameQuery,
   zPostConversationsByCIdNameResponse,
@@ -55,6 +210,7 @@ import {
   zPostEmailCodeLoginResponse,
   zPostEmailCodeLoginValidityBody,
   zPostEmailCodeLoginValidityResponse,
+  zPostFilesUploadBody,
   zPostFilesUploadResponse,
   zPostForgotPasswordBody,
   zPostForgotPasswordResetsBody,
@@ -62,16 +218,47 @@ import {
   zPostForgotPasswordResponse,
   zPostForgotPasswordValidityBody,
   zPostForgotPasswordValidityResponse,
+  zPostFormHumanInputByFormTokenBody,
   zPostFormHumanInputByFormTokenPath,
   zPostFormHumanInputByFormTokenResponse,
+  zPostFormHumanInputByFormTokenUploadTokenPath,
+  zPostFormHumanInputByFormTokenUploadTokenResponse,
+  zPostFormHumanInputV2ByFormTokenBody,
+  zPostFormHumanInputV2ByFormTokenPath,
+  zPostFormHumanInputV2ByFormTokenResponse,
+  zPostFormHumanInputV2PublicByFormTokenAccessRequestBody,
+  zPostFormHumanInputV2PublicByFormTokenAccessRequestPath,
+  zPostFormHumanInputV2PublicByFormTokenAccessRequestResponse,
+  zPostFormHumanInputV2PublicByFormTokenBody,
+  zPostFormHumanInputV2PublicByFormTokenPath,
+  zPostFormHumanInputV2PublicByFormTokenResponse,
+  zPostFormHumanInputV2PublicByFormTokenUploadTokenPath,
+  zPostFormHumanInputV2PublicByFormTokenUploadTokenResponse,
+  zPostHumanInputFormsFilesBody,
+  zPostHumanInputFormsFilesResponse,
+  zPostHumanInputV2FilesBody,
+  zPostHumanInputV2FilesHeaders,
+  zPostHumanInputV2FilesRemoteBody,
+  zPostHumanInputV2FilesRemoteHeaders,
+  zPostHumanInputV2FilesRemoteResponse,
+  zPostHumanInputV2FilesResponse,
   zPostLoginBody,
   zPostLoginResponse,
   zPostLogoutResponse,
+  zPostMessagesByMessageIdFeedbacksBody,
   zPostMessagesByMessageIdFeedbacksPath,
   zPostMessagesByMessageIdFeedbacksQuery,
   zPostMessagesByMessageIdFeedbacksResponse,
+  zPostMigrationClaimablePassportsBody,
+  zPostMigrationClaimablePassportsResponse,
+  zPostMigrationClaimBody,
+  zPostMigrationClaimResponse,
+  zPostPassportBody,
+  zPostPassportHeaders,
+  zPostPassportResponse,
+  zPostRemoteFilesUploadBody,
   zPostRemoteFilesUploadResponse,
-  zPostSavedMessagesQuery,
+  zPostSavedMessagesBody,
   zPostSavedMessagesResponse,
   zPostTextToAudioBody,
   zPostTextToAudioResponse,
@@ -79,22 +266,229 @@ import {
   zPostWorkflowsRunResponse,
   zPostWorkflowsTasksByTaskIdStopPath,
   zPostWorkflowsTasksByTaskIdStopResponse,
-} from './zod.gen'
+  zPutConnectionsConfigurationBody,
+  zPutConnectionsConfigurationResponse,
+  zPutMeAppsByAppIdFavoritePath,
+  zPutMeAppsByAppIdFavoriteResponse,
+} from './zod.gen.ts'
+
+/**
+ * Check email availability for an admitted Account; do not mutate accounts or tokens
+ */
+export const post = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAccountChangeEmailCheckEmailUnique',
+    path: '/account/change-email/check-email-unique',
+    summary: 'Check email availability for an admitted Account; do not mutate accounts or tokens',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostAccountChangeEmailCheckEmailUniqueBody }))
+  .output(zPostAccountChangeEmailCheckEmailUniqueResponse)
+  .errors({
+    account_in_freeze: { status: 400, data: zAccountInFreezeError },
+    email_already_in_use: { status: 400, data: zEmailAlreadyInUseError },
+    email_domain_suspended: { status: 400, data: zEmailDomainSuspendedError },
+  })
+
+export const checkEmailUnique = {
+  post,
+}
+
+/**
+ * Change only the admitted Account's verified address; failures preserve identity and memberships
+ */
+export const post2 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAccountChangeEmailReset',
+    path: '/account/change-email/reset',
+    summary:
+      "Change only the admitted Account's verified address; failures preserve identity and memberships",
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostAccountChangeEmailResetBody }))
+  .output(zPostAccountChangeEmailResetResponse)
+  .errors({
+    account_in_freeze: { status: 400, data: zAccountInFreezeError },
+    account_not_found: { status: 400, data: zAccountNotFoundError },
+    email_already_in_use: { status: 400, data: zEmailAlreadyInUseError },
+    email_domain_suspended: { status: 400, data: zEmailDomainSuspendedError },
+    invalid_or_expired_token: { status: 400, data: zInvalidOrExpiredTokenError },
+  })
+
+export const reset = {
+  post: post2,
+}
+
+/**
+ * Verify this Account's challenge and promote its token without changing identity
+ */
+export const post3 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAccountChangeEmailValidity',
+    path: '/account/change-email/validity',
+    summary: "Verify this Account's challenge and promote its token without changing identity",
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostAccountChangeEmailValidityBody }))
+  .output(zPostAccountChangeEmailValidityResponse)
+  .errors({
+    email_change_limit: { status: 429, data: zEmailChangeLimitError },
+    email_code_error: { status: 400, data: zEmailCodeError },
+    invalid_email: { status: 400, data: zInvalidEmailError },
+    invalid_or_expired_token: { status: 400, data: zInvalidOrExpiredTokenError },
+  })
+
+export const validity = {
+  post: post3,
+}
+
+/**
+ * Send an old/new-email challenge for the cookie Account; no profile changes occur
+ */
+export const post4 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAccountChangeEmail',
+    path: '/account/change-email',
+    summary: 'Send an old/new-email challenge for the cookie Account; no profile changes occur',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostAccountChangeEmailBody }))
+  .output(zPostAccountChangeEmailResponse)
+  .errors({
+    account_not_found: { status: 400, data: zAccountNotFoundError },
+    email_change_rate_limit_exceeded: { status: 429, data: zEmailChangeRateLimitExceededError },
+    email_send_ip_limit: { status: 429, data: zEmailSendIpLimitError },
+    invalid_email: { status: 400, data: zInvalidEmailError },
+    invalid_or_expired_token: { status: 400, data: zInvalidOrExpiredTokenError },
+  })
+
+export const changeEmail = {
+  post: post4,
+  checkEmailUnique,
+  reset,
+  validity,
+}
+
+/**
+ * Set or change the admitted Account's password when password login is enabled
+ *
+ * A same-origin Account cookie is required. Existing credentials require the
+ * current password; confirmation and policy failures leave credentials unchanged.
+ */
+export const post5 = oc
+  .route({
+    description:
+      'A same-origin Account cookie is required. Existing credentials require the\ncurrent password; confirmation and policy failures leave credentials unchanged.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAccountPassword',
+    path: '/account/password',
+    summary: "Set or change the admitted Account's password when password login is enabled",
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostAccountPasswordBody }))
+  .output(zPostAccountPasswordResponse)
+  .errors({
+    current_password_incorrect: { status: 400, data: zCurrentPasswordIncorrectError },
+    invalid_account_password: { status: 400, data: zInvalidAccountPasswordError },
+    repeat_password_not_match: { status: 400, data: zRepeatPasswordNotMatchError },
+  })
+
+export const password = {
+  post: post5,
+}
+
+/**
+ * Return private settings for an admitted Account; unavailable Accounts return 401 without caching
+ *
+ * Get personal Account settings using the WebApp Account cookie, without App or workspace scope.
+ */
+export const get = oc
+  .route({
+    description:
+      'Get personal Account settings using the WebApp Account cookie, without App or workspace scope.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getAccountProfile',
+    path: '/account/profile',
+    summary:
+      'Return private settings for an admitted Account; unavailable Accounts return 401 without caching',
+    tags: ['web'],
+  })
+  .output(zGetAccountProfileResponse)
+
+/**
+ * Update submitted profile fields for a same-origin Account cookie, without changing identity or membership
+ */
+export const patch = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PATCH',
+    operationId: 'patchAccountProfile',
+    path: '/account/profile',
+    summary:
+      'Update submitted profile fields for a same-origin Account cookie, without changing identity or membership',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPatchAccountProfileBody }))
+  .output(zPatchAccountProfileResponse)
+
+export const profile = {
+  get,
+  patch,
+}
+
+/**
+ * Require the WebApp Origin and a portal code bound to this verifier
+ *
+ * Success sets only the Web Account cookie, never a Console token or App Passport.
+ * Rejected origins, invalid proofs, and replays do not set any cookies.
+ */
+export const post6 = oc
+  .route({
+    description:
+      'Success sets only the Web Account cookie, never a Console token or App Passport.\nRejected origins, invalid proofs, and replays do not set any cookies.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAccountSession',
+    path: '/account/session',
+    summary: 'Require the WebApp Origin and a portal code bound to this verifier',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostAccountSessionBody }))
+  .output(zPostAccountSessionResponse)
+  .errors({
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+    web_login_unavailable: { status: 503, data: zWebLoginUnavailableError },
+  })
+
+export const session = {
+  post: post6,
+}
+
+export const account = {
+  changeEmail,
+  password,
+  profile,
+  session,
+}
 
 /**
  * Convert audio to text
  *
  * Convert audio file to text using speech-to-text service.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post = oc
+export const post7 = oc
   .route({
-    deprecated: true,
-    description:
-      'Convert audio file to text using speech-to-text service.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Convert audio file to text using speech-to-text service.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAudioToText',
@@ -102,24 +496,30 @@ export const post = oc
     summary: 'Convert audio to text',
     tags: ['web'],
   })
+  .input(z.object({ body: zPostAudioToTextBody }))
   .output(zPostAudioToTextResponse)
+  .errors({
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    audio_too_large: { status: 413, data: zAudioTooLargeError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
+    unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
+  })
 
 export const audioToText = {
-  post,
+  post: post7,
 }
 
 /**
  * Stop a running chat message task.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post2 = oc
+export const post8 = oc
   .route({
-    deprecated: true,
-    description:
-      'Stop a running chat message task.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Stop a running chat message task.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postChatMessagesByTaskIdStop',
@@ -128,9 +528,10 @@ export const post2 = oc
   })
   .input(z.object({ params: zPostChatMessagesByTaskIdStopPath }))
   .output(zPostChatMessagesByTaskIdStopResponse)
+  .errors({ not_chat_app: { status: 400, data: zNotChatAppError } })
 
 export const stop = {
-  post: post2,
+  post: post8,
 }
 
 export const byTaskId = {
@@ -139,16 +540,10 @@ export const byTaskId = {
 
 /**
  * Create a chat message for conversational applications.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post3 = oc
+export const post9 = oc
   .route({
-    deprecated: true,
-    description:
-      'Create a chat message for conversational applications.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Create a chat message for conversational applications.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postChatMessages',
@@ -157,24 +552,46 @@ export const post3 = oc
   })
   .input(z.object({ body: zPostChatMessagesBody }))
   .output(zPostChatMessagesResponse)
+  .errors({
+    agent_not_published: { status: 400, data: zAgentNotPublishedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_credentials_invalid: { status: 400, data: zConnectionCredentialsInvalidError },
+    connection_credentials_unavailable: {
+      status: 503,
+      data: zConnectionCredentialsUnavailableError,
+    },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_required: { status: 400, data: zConnectionRequiredError },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    end_user_busy: { status: 409, data: zEndUserBusyError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    rate_limit_error: { status: 429, data: zRateLimitError },
+    webapp_resources_changed: { status: 409, data: zWebappResourcesChangedError },
+  })
 
 export const chatMessages = {
-  post: post3,
+  post: post9,
   byTaskId,
 }
 
 /**
  * Stop a running completion message task.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post4 = oc
+export const post10 = oc
   .route({
-    deprecated: true,
-    description:
-      'Stop a running completion message task.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Stop a running completion message task.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postCompletionMessagesByTaskIdStop',
@@ -183,9 +600,10 @@ export const post4 = oc
   })
   .input(z.object({ params: zPostCompletionMessagesByTaskIdStopPath }))
   .output(zPostCompletionMessagesByTaskIdStopResponse)
+  .errors({ not_completion_app: { status: 400, data: zNotCompletionAppError } })
 
 export const stop2 = {
-  post: post4,
+  post: post10,
 }
 
 export const byTaskId2 = {
@@ -194,16 +612,10 @@ export const byTaskId2 = {
 
 /**
  * Create a completion message for text generation applications.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post5 = oc
+export const post11 = oc
   .route({
-    deprecated: true,
-    description:
-      'Create a completion message for text generation applications.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Create a completion message for text generation applications.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postCompletionMessages',
@@ -212,24 +624,403 @@ export const post5 = oc
   })
   .input(z.object({ body: zPostCompletionMessagesBody }))
   .output(zPostCompletionMessagesResponse)
+  .errors({
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    not_completion_app: { status: 400, data: zNotCompletionAppError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 export const completionMessages = {
-  post: post5,
+  post: post11,
   byTaskId: byTaskId2,
 }
 
 /**
- * Rename a specific conversation with a custom name or auto-generate one.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
+ * Read a plugin README asset for a published personal Connection requirement.
  */
-export const post6 = oc
+export const get2 = oc
   .route({
-    deprecated: true,
+    description: 'Read a plugin README asset for a published personal Connection requirement.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getConnectionsAsset',
+    path: '/connections/asset',
+    tags: ['web'],
+  })
+  .input(z.object({ query: zGetConnectionsAssetQuery }))
+  .output(zGetConnectionsAssetResponse)
+  .errors({
+    agent_not_published: { status: 400, data: zAgentNotPublishedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+  })
+
+export const asset = {
+  get: get2,
+}
+
+/**
+ * Read saved choices and whether authorization must be renewed, without checking credentials.
+ */
+export const get3 = oc
+  .route({
     description:
-      'Rename a specific conversation with a custom name or auto-generate one.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+      'Read saved choices and whether authorization must be renewed, without checking credentials.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getConnectionsConfiguration',
+    path: '/connections/configuration',
+    tags: ['web'],
+  })
+  .input(z.object({ query: zGetConnectionsConfigurationQuery.optional() }).optional())
+  .output(zGetConnectionsConfigurationResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+  })
+
+/**
+ * Replace saved choices and explicitly approve their authorization contract atomically.
+ */
+export const put = oc
+  .route({
+    description:
+      'Replace saved choices and explicitly approve their authorization contract atomically.',
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putConnectionsConfiguration',
+    path: '/connections/configuration',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPutConnectionsConfigurationBody }))
+  .output(zPutConnectionsConfigurationResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const configuration = {
+  get: get3,
+  put,
+}
+
+/**
+ * Read API-key form fields for an authorized published tool node; no credential values.
+ */
+export const get4 = oc
+  .route({
+    description:
+      'Read API-key form fields for an authorized published tool node; no credential values.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getConnectionsCredentialSchema',
+    path: '/connections/credential-schema',
+    tags: ['web'],
+  })
+  .input(z.object({ query: zGetConnectionsCredentialSchemaQuery }))
+  .output(zGetConnectionsCredentialSchemaResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const credentialSchema = {
+  get: get4,
+}
+
+export const post12 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postConnectionsOauthAuthorizationUrl',
+    path: '/connections/oauth/authorization-url',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostConnectionsOauthAuthorizationUrlBody }))
+  .output(zPostConnectionsOauthAuthorizationUrlResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_credentials_unavailable: {
+      status: 503,
+      data: zConnectionCredentialsUnavailableError,
+    },
+    connection_oauth_failed: { status: 400, data: zConnectionOauthFailedError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const authorizationUrl = {
+  post: post12,
+}
+
+export const oauth = {
+  authorizationUrl,
+}
+
+export const post13 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postConnectionsPreflight',
+    path: '/connections/preflight',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostConnectionsPreflightBody }))
+  .output(zPostConnectionsPreflightResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_credentials_unavailable: {
+      status: 503,
+      data: zConnectionCredentialsUnavailableError,
+    },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const preflight = {
+  post: post13,
+}
+
+/**
+ * Read plugin documentation for a published personal Connection requirement.
+ */
+export const get5 = oc
+  .route({
+    description: 'Read plugin documentation for a published personal Connection requirement.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getConnectionsReadme',
+    path: '/connections/readme',
+    tags: ['web'],
+  })
+  .input(z.object({ query: zGetConnectionsReadmeQuery }))
+  .output(zGetConnectionsReadmeResponse)
+  .errors({
+    agent_not_published: { status: 400, data: zAgentNotPublishedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+  })
+
+export const readme = {
+  get: get5,
+}
+
+export const post14 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postConnectionsByConnectionIdReauthorize',
+    path: '/connections/{connection_id}/reauthorize',
+    tags: ['web'],
+  })
+  .input(
+    z.object({
+      body: zPostConnectionsByConnectionIdReauthorizeBody,
+      params: zPostConnectionsByConnectionIdReauthorizePath,
+    }),
+  )
+  .output(zPostConnectionsByConnectionIdReauthorizeResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_credentials_unavailable: {
+      status: 503,
+      data: zConnectionCredentialsUnavailableError,
+    },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_oauth_failed: { status: 400, data: zConnectionOauthFailedError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const reauthorize = {
+  post: post14,
+}
+
+/**
+ * Read a Provider revision for an owned Connection, independently of published tool nodes.
+ */
+export const get6 = oc
+  .route({
+    description:
+      'Read a Provider revision for an owned Connection, independently of published tool nodes.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getConnectionsByConnectionIdRevision',
+    path: '/connections/{connection_id}/revision',
+    tags: ['web'],
+  })
+  .input(z.object({ params: zGetConnectionsByConnectionIdRevisionPath }))
+  .output(zGetConnectionsByConnectionIdRevisionResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const revision = {
+  get: get6,
+}
+
+/**
+ * Disconnect locally and remove live selections, then attempt OAuth revocation against the original plugin artifact and Client. Remote failures never undo local deletion or fall back to installed versions.
+ */
+export const delete_ = oc
+  .route({
+    description:
+      'Disconnect locally and remove live selections, then attempt OAuth revocation against the original plugin artifact and Client. Remote failures never undo local deletion or fall back to installed versions.',
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteConnectionsByConnectionId',
+    path: '/connections/{connection_id}',
+    successStatus: 204,
+    tags: ['web'],
+  })
+  .input(z.object({ params: zDeleteConnectionsByConnectionIdPath }))
+  .output(zDeleteConnectionsByConnectionIdResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const get7 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getConnectionsByConnectionId',
+    path: '/connections/{connection_id}',
+    tags: ['web'],
+  })
+  .input(z.object({ params: zGetConnectionsByConnectionIdPath }))
+  .output(zGetConnectionsByConnectionIdResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const patch2 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PATCH',
+    operationId: 'patchConnectionsByConnectionId',
+    path: '/connections/{connection_id}',
+    tags: ['web'],
+  })
+  .input(
+    z.object({
+      body: zPatchConnectionsByConnectionIdBody,
+      params: zPatchConnectionsByConnectionIdPath,
+    }),
+  )
+  .output(zPatchConnectionsByConnectionIdResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_credentials_invalid: { status: 400, data: zConnectionCredentialsInvalidError },
+    connection_credentials_unavailable: {
+      status: 503,
+      data: zConnectionCredentialsUnavailableError,
+    },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const byConnectionId = {
+  delete: delete_,
+  get: get7,
+  patch: patch2,
+  reauthorize,
+  revision,
+}
+
+export const get8 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getConnections',
+    path: '/connections',
+    tags: ['web'],
+  })
+  .input(z.object({ query: zGetConnectionsQuery.optional() }).optional())
+  .output(zGetConnectionsResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const post15 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postConnections',
+    path: '/connections',
+    successStatus: 201,
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostConnectionsBody }))
+  .output(zPostConnectionsResponse)
+  .errors({
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_credentials_invalid: { status: 400, data: zConnectionCredentialsInvalidError },
+    connection_credentials_unavailable: {
+      status: 503,
+      data: zConnectionCredentialsUnavailableError,
+    },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const connections = {
+  get: get8,
+  post: post15,
+  asset,
+  configuration,
+  credentialSchema,
+  oauth,
+  preflight,
+  readme,
+  byConnectionId,
+}
+
+/**
+ * Rename a specific conversation with a custom name or auto-generate one.
+ */
+export const post16 = oc
+  .route({
+    description: 'Rename a specific conversation with a custom name or auto-generate one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postConversationsByCIdName',
@@ -238,28 +1029,31 @@ export const post6 = oc
   })
   .input(
     z.object({
+      body: zPostConversationsByCIdNameBody,
       params: zPostConversationsByCIdNamePath,
       query: zPostConversationsByCIdNameQuery.optional(),
     }),
   )
   .output(zPostConversationsByCIdNameResponse)
+  .errors({
+    conversation_first_message_not_found: {
+      status: 404,
+      data: zConversationFirstMessageNotFoundError,
+    },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+  })
 
 export const name = {
-  post: post6,
+  post: post16,
 }
 
 /**
  * Pin a specific conversation to keep it at the top of the list.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const patch = oc
+export const patch3 = oc
   .route({
-    deprecated: true,
-    description:
-      'Pin a specific conversation to keep it at the top of the list.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Pin a specific conversation to keep it at the top of the list.',
     inputStructure: 'detailed',
     method: 'PATCH',
     operationId: 'patchConversationsByCIdPin',
@@ -268,23 +1062,22 @@ export const patch = oc
   })
   .input(z.object({ params: zPatchConversationsByCIdPinPath }))
   .output(zPatchConversationsByCIdPinResponse)
+  .errors({
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+  })
 
 export const pin = {
-  patch,
+  patch: patch3,
 }
 
 /**
- * Unpin a specific conversation to remove it from the top of the list.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
+ * Remove the current user's pin. Succeeds when the conversation is already unpinned.
  */
-export const patch2 = oc
+export const patch4 = oc
   .route({
-    deprecated: true,
     description:
-      'Unpin a specific conversation to remove it from the top of the list.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+      "Remove the current user's pin. Succeeds when the conversation is already unpinned.",
     inputStructure: 'detailed',
     method: 'PATCH',
     operationId: 'patchConversationsByCIdUnpin',
@@ -293,15 +1086,19 @@ export const patch2 = oc
   })
   .input(z.object({ params: zPatchConversationsByCIdUnpinPath }))
   .output(zPatchConversationsByCIdUnpinResponse)
+  .errors({
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+  })
 
 export const unpin = {
-  patch: patch2,
+  patch: patch4,
 }
 
 /**
  * Delete a specific conversation.
  */
-export const delete_ = oc
+export const delete2 = oc
   .route({
     description: 'Delete a specific conversation.',
     inputStructure: 'detailed',
@@ -313,9 +1110,13 @@ export const delete_ = oc
   })
   .input(z.object({ params: zDeleteConversationsByCIdPath }))
   .output(zDeleteConversationsByCIdResponse)
+  .errors({
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+  })
 
 export const byCId = {
-  delete: delete_,
+  delete: delete2,
   name,
   pin,
   unpin,
@@ -323,42 +1124,35 @@ export const byCId = {
 
 /**
  * Retrieve paginated list of conversations for a chat application.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get = oc
+export const get9 = oc
   .route({
-    deprecated: true,
-    description:
-      'Retrieve paginated list of conversations for a chat application.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Retrieve paginated list of conversations for a chat application.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getConversations',
     path: '/conversations',
     tags: ['web'],
   })
-  .input(z.object({ query: zGetConversationsQuery.optional() }))
+  .input(z.object({ query: zGetConversationsQuery.optional() }).optional())
   .output(zGetConversationsResponse)
+  .errors({
+    conversation_cursor_not_found: { status: 404, data: zConversationCursorNotFoundError },
+    conversation_not_found: { status: 404, data: zConversationNotFoundError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+  })
 
 export const conversations = {
-  get,
+  get: get9,
   byCId,
 }
 
 /**
  * Verify email code and complete login
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post7 = oc
+export const post17 = oc
   .route({
-    deprecated: true,
-    description:
-      'Verify email code and complete login\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Verify email code and complete login',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postEmailCodeLoginValidity',
@@ -367,23 +1161,23 @@ export const post7 = oc
   })
   .input(z.object({ body: zPostEmailCodeLoginValidityBody }))
   .output(zPostEmailCodeLoginValidityResponse)
+  .errors({
+    account_banned: { status: 400, data: zAccountBannedError },
+    authentication_failed: { status: 401, data: zAuthenticationFailedError },
+    email_code_error: { status: 400, data: zEmailCodeError },
+    invalid_email: { status: 400, data: zInvalidEmailError },
+  })
 
-export const validity = {
-  post: post7,
+export const validity2 = {
+  post: post17,
 }
 
 /**
  * Send email verification code for login
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post8 = oc
+export const post18 = oc
   .route({
-    deprecated: true,
-    description:
-      'Send email verification code for login\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Send email verification code for login',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postEmailCodeLogin',
@@ -392,10 +1186,11 @@ export const post8 = oc
   })
   .input(z.object({ body: zPostEmailCodeLoginBody }))
   .output(zPostEmailCodeLoginResponse)
+  .errors({ authentication_failed: { status: 401, data: zAuthenticationFailedError } })
 
 export const emailCodeLogin = {
-  post: post8,
-  validity,
+  post: post18,
+  validity: validity2,
 }
 
 /**
@@ -423,11 +1218,12 @@ export const emailCodeLogin = {
  * FilenameNotExistsError: File has no filename
  * FileTooLargeError: File exceeds size limit
  * UnsupportedFileTypeError: File type not supported
+ * BlockedFileExtensionError: File extension is blocked
  */
-export const post9 = oc
+export const post19 = oc
   .route({
     description:
-      'Upload a file for use in web applications\nAccepts file uploads for use within web applications, supporting\nmultiple file types with automatic validation and storage.\n\nArgs:\n    app_model: The associated application model\n    end_user: The end user uploading the file\n\nForm Parameters:\n    file: The file to upload (required)\n    source: Optional source type (datasets or None)\n\nReturns:\n    dict: File information including ID, URL, and metadata\n    int: HTTP status code 201 for success\n\nRaises:\n    NoFileUploadedError: No file provided in request\n    TooManyFilesError: Multiple files provided (only one allowed)\n    FilenameNotExistsError: File has no filename\n    FileTooLargeError: File exceeds size limit\n    UnsupportedFileTypeError: File type not supported',
+      'Upload a file for use in web applications\nAccepts file uploads for use within web applications, supporting\nmultiple file types with automatic validation and storage.\n\nArgs:\n    app_model: The associated application model\n    end_user: The end user uploading the file\n\nForm Parameters:\n    file: The file to upload (required)\n    source: Optional source type (datasets or None)\n\nReturns:\n    dict: File information including ID, URL, and metadata\n    int: HTTP status code 201 for success\n\nRaises:\n    NoFileUploadedError: No file provided in request\n    TooManyFilesError: Multiple files provided (only one allowed)\n    FilenameNotExistsError: File has no filename\n    FileTooLargeError: File exceeds size limit\n    UnsupportedFileTypeError: File type not supported\n    BlockedFileExtensionError: File extension is blocked',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postFilesUpload',
@@ -436,10 +1232,19 @@ export const post9 = oc
     summary: 'Upload a file for use in web applications',
     tags: ['web'],
   })
+  .input(z.object({ body: zPostFilesUploadBody }))
   .output(zPostFilesUploadResponse)
+  .errors({
+    file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
+    file_too_large: { status: 413, data: zFileTooLargeError },
+    filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+    no_file_uploaded: { status: 400, data: zNoFileUploadedError },
+    too_many_files: { status: 400, data: zTooManyFilesError },
+    unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
+  })
 
 export const upload = {
-  post: post9,
+  post: post19,
 }
 
 export const files = {
@@ -448,16 +1253,10 @@ export const files = {
 
 /**
  * Reset user password with verification token
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post10 = oc
+export const post20 = oc
   .route({
-    deprecated: true,
-    description:
-      'Reset user password with verification token\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Reset user password with verification token',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postForgotPasswordResets',
@@ -466,23 +1265,22 @@ export const post10 = oc
   })
   .input(z.object({ body: zPostForgotPasswordResetsBody }))
   .output(zPostForgotPasswordResetsResponse)
+  .errors({
+    authentication_failed: { status: 401, data: zAuthenticationFailedError },
+    invalid_or_expired_token: { status: 400, data: zInvalidOrExpiredTokenError },
+    password_mismatch: { status: 400, data: zPasswordMismatchError },
+  })
 
 export const resets = {
-  post: post10,
+  post: post20,
 }
 
 /**
  * Verify password reset token validity
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post11 = oc
+export const post21 = oc
   .route({
-    deprecated: true,
-    description:
-      'Verify password reset token validity\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Verify password reset token validity',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postForgotPasswordValidity',
@@ -491,23 +1289,23 @@ export const post11 = oc
   })
   .input(z.object({ body: zPostForgotPasswordValidityBody }))
   .output(zPostForgotPasswordValidityResponse)
+  .errors({
+    email_code_error: { status: 400, data: zEmailCodeError },
+    email_password_reset_limit: { status: 429, data: zEmailPasswordResetLimitError },
+    invalid_email: { status: 400, data: zInvalidEmailError },
+    invalid_or_expired_token: { status: 400, data: zInvalidOrExpiredTokenError },
+  })
 
-export const validity2 = {
-  post: post11,
+export const validity3 = {
+  post: post21,
 }
 
 /**
  * Send password reset email
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post12 = oc
+export const post22 = oc
   .route({
-    deprecated: true,
-    description:
-      'Send password reset email\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Send password reset email',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postForgotPassword',
@@ -516,27 +1314,231 @@ export const post12 = oc
   })
   .input(z.object({ body: zPostForgotPasswordBody }))
   .output(zPostForgotPasswordResponse)
+  .errors({
+    authentication_failed: { status: 401, data: zAuthenticationFailedError },
+    email_send_ip_limit: { status: 429, data: zEmailSendIpLimitError },
+    password_reset_rate_limit_exceeded: { status: 429, data: zPasswordResetRateLimitExceededError },
+  })
 
 export const forgotPassword = {
-  post: post12,
+  post: post22,
   resets,
-  validity: validity2,
+  validity: validity3,
+}
+
+/**
+ * Issue email proof in the page's language, or English when the locale is omitted
+ */
+export const post23 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postFormHumanInputV2PublicByFormTokenAccessRequest',
+    path: '/form/human-input/v2/public/{form_token}/access-request',
+    summary: "Issue email proof in the page's language, or English when the locale is omitted",
+    tags: ['web'],
+  })
+  .input(
+    z.object({
+      body: zPostFormHumanInputV2PublicByFormTokenAccessRequestBody.optional(),
+      params: zPostFormHumanInputV2PublicByFormTokenAccessRequestPath,
+    }),
+  )
+  .output(zPostFormHumanInputV2PublicByFormTokenAccessRequestResponse)
+  .errors({
+    human_input_access_delivery_failed: { status: 503, data: zHumanInputAccessDeliveryFailedError },
+    human_input_access_rate_limit_exceeded: {
+      status: 429,
+      data: zHumanInputAccessRateLimitExceededError,
+    },
+    human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+    human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
+    human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+    human_input_v2_unavailable: { status: 503, data: zHumanInputV2UnavailableError },
+  })
+
+export const accessRequest = {
+  post: post23,
+}
+
+export const post24 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postFormHumanInputV2PublicByFormTokenUploadToken',
+    path: '/form/human-input/v2/public/{form_token}/upload-token',
+    tags: ['web'],
+  })
+  .input(z.object({ params: zPostFormHumanInputV2PublicByFormTokenUploadTokenPath }))
+  .output(zPostFormHumanInputV2PublicByFormTokenUploadTokenResponse)
+  .errors({
+    human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+    human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
+    human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+    invalid_upload_token: { status: 403, data: zInvalidUploadTokenError },
+  })
+
+export const uploadToken = {
+  post: post24,
+}
+
+/**
+ * Read a public v2 form definition by delivery token without an OTP or login session.
+ */
+export const get10 = oc
+  .route({
+    description:
+      'Read a public v2 form definition by delivery token without an OTP or login session.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getFormHumanInputV2PublicByFormToken',
+    path: '/form/human-input/v2/public/{form_token}',
+    tags: ['web'],
+  })
+  .input(z.object({ params: zGetFormHumanInputV2PublicByFormTokenPath }))
+  .output(zGetFormHumanInputV2PublicByFormTokenResponse)
+  .errors({
+    human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+    human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
+    human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+  })
+
+/**
+ * Submit a form with inputs, an action, and email verification proof.
+ */
+export const post25 = oc
+  .route({
+    description: 'Submit a form with inputs, an action, and email verification proof.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postFormHumanInputV2PublicByFormToken',
+    path: '/form/human-input/v2/public/{form_token}',
+    tags: ['web'],
+  })
+  .input(
+    z.object({
+      body: zPostFormHumanInputV2PublicByFormTokenBody,
+      params: zPostFormHumanInputV2PublicByFormTokenPath,
+    }),
+  )
+  .output(zPostFormHumanInputV2PublicByFormTokenResponse)
+  .errors({
+    human_input_challenge_expired: { status: 400, data: zHumanInputChallengeExpiredError },
+    human_input_challenge_stale: { status: 400, data: zHumanInputChallengeStaleError },
+    human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+    human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
+    human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+    human_input_invalid_otp: { status: 400, data: zHumanInputInvalidOtpError },
+    human_input_v2_unavailable: { status: 503, data: zHumanInputV2UnavailableError },
+    invalid_input: { status: 400, data: zInvalidInputError },
+    workflow_not_active: { status: 409, data: zWorkflowNotActiveError },
+  })
+
+export const byFormToken = {
+  get: get10,
+  post: post25,
+  accessRequest,
+  uploadToken,
+}
+
+export const public_ = {
+  byFormToken,
+}
+
+/**
+ * Read a v2 form using the original EndUser's Web App passport.
+ */
+export const get11 = oc
+  .route({
+    description: "Read a v2 form using the original EndUser's Web App passport.",
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getFormHumanInputV2ByFormToken',
+    path: '/form/human-input/v2/{form_token}',
+    tags: ['web'],
+  })
+  .input(z.object({ params: zGetFormHumanInputV2ByFormTokenPath }))
+  .output(zGetFormHumanInputV2ByFormTokenResponse)
+  .errors({
+    already_submitted: { status: 409, data: zAlreadySubmittedError },
+    expired: { status: 410, data: zExpiredError },
+  })
+
+/**
+ * Submit a v2 form using the original EndUser's Web App passport.
+ */
+export const post26 = oc
+  .route({
+    description: "Submit a v2 form using the original EndUser's Web App passport.",
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postFormHumanInputV2ByFormToken',
+    path: '/form/human-input/v2/{form_token}',
+    tags: ['web'],
+  })
+  .input(
+    z.object({
+      body: zPostFormHumanInputV2ByFormTokenBody,
+      params: zPostFormHumanInputV2ByFormTokenPath,
+    }),
+  )
+  .output(zPostFormHumanInputV2ByFormTokenResponse)
+  .errors({
+    already_submitted: { status: 409, data: zAlreadySubmittedError },
+    expired: { status: 410, data: zExpiredError },
+    invalid_input: { status: 400, data: zInvalidInputError },
+    workflow_not_active: { status: 409, data: zWorkflowNotActiveError },
+  })
+
+export const byFormToken2 = {
+  get: get11,
+  post: post26,
+}
+
+export const v2 = {
+  public: public_,
+  byFormToken: byFormToken2,
+}
+
+/**
+ * Issue an upload token for a human input form
+ *
+ * Issue an upload token for an active human input form
+ * POST /api/form/human_input/<form_token>/upload-token
+ */
+export const post27 = oc
+  .route({
+    description:
+      'Issue an upload token for an active human input form\nPOST /api/form/human_input/<form_token>/upload-token',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postFormHumanInputByFormTokenUploadToken',
+    path: '/form/human_input/{form_token}/upload-token',
+    summary: 'Issue an upload token for a human input form',
+    tags: ['web'],
+  })
+  .input(z.object({ params: zPostFormHumanInputByFormTokenUploadTokenPath }))
+  .output(zPostFormHumanInputByFormTokenUploadTokenResponse)
+  .errors({
+    human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+    human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+    web_form_rate_limit_exceeded: { status: 429, data: zWebFormRateLimitExceededError },
+  })
+
+export const uploadToken2 = {
+  post: post27,
 }
 
 /**
  * Get human input form definition by token
  *
+ * Get a human input form definition by token
  * GET /api/form/human_input/<form_token>
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get2 = oc
+export const get12 = oc
   .route({
-    deprecated: true,
     description:
-      'GET /api/form/human_input/<form_token>\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+      'Get a human input form definition by token\nGET /api/form/human_input/<form_token>',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getFormHumanInputByFormToken',
@@ -546,10 +1548,16 @@ export const get2 = oc
   })
   .input(z.object({ params: zGetFormHumanInputByFormTokenPath }))
   .output(zGetFormHumanInputByFormTokenResponse)
+  .errors({
+    human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+    human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+    web_form_rate_limit_exceeded: { status: 429, data: zWebFormRateLimitExceededError },
+  })
 
 /**
  * Submit human input form by token
  *
+ * Submit a human input form by token
  * POST /api/form/human_input/<form_token>
  *
  * Request body:
@@ -559,16 +1567,11 @@ export const get2 = oc
  * },
  * "action": "Approve"
  * }
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post13 = oc
+export const post28 = oc
   .route({
-    deprecated: true,
     description:
-      'POST /api/form/human_input/<form_token>\n\nRequest body:\n{\n    "inputs": {\n        "content": "User input content"\n    },\n    "action": "Approve"\n}\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+      'Submit a human input form by token\nPOST /api/form/human_input/<form_token>\n\nRequest body:\n{\n    "inputs": {\n        "content": "User input content"\n    },\n    "action": "Approve"\n}',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postFormHumanInputByFormToken',
@@ -576,16 +1579,29 @@ export const post13 = oc
     summary: 'Submit human input form by token',
     tags: ['web'],
   })
-  .input(z.object({ params: zPostFormHumanInputByFormTokenPath }))
+  .input(
+    z.object({
+      body: zPostFormHumanInputByFormTokenBody,
+      params: zPostFormHumanInputByFormTokenPath,
+    }),
+  )
   .output(zPostFormHumanInputByFormTokenResponse)
+  .errors({
+    human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+    human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+    invalid_form_data: { status: 400, data: zInvalidFormDataError },
+    web_form_rate_limit_exceeded: { status: 429, data: zWebFormRateLimitExceededError },
+  })
 
-export const byFormToken = {
-  get: get2,
-  post: post13,
+export const byFormToken3 = {
+  get: get12,
+  post: post28,
+  uploadToken: uploadToken2,
 }
 
 export const humanInput = {
-  byFormToken,
+  v2,
+  byFormToken: byFormToken3,
 }
 
 export const form = {
@@ -593,43 +1609,174 @@ export const form = {
 }
 
 /**
- * Check login status
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
+ * Upload one local file or remote URL file for a HITL human input form
  */
-export const get3 = oc
+export const post29 = oc
   .route({
-    deprecated: true,
-    description:
-      'Check login status\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postHumanInputFormsFiles',
+    path: '/human-input-forms/files',
+    successStatus: 201,
+    summary: 'Upload one local file or remote URL file for a HITL human input form',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostHumanInputFormsFilesBody.optional() }).optional())
+  .output(zPostHumanInputFormsFilesResponse)
+  .errors({
+    file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
+    file_too_large: { status: 413, data: zFileTooLargeError },
+    filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+    human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+    human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+    invalid_upload_token: { status: 403, data: zInvalidUploadTokenError },
+    malformed_upload_token: { status: 400, data: zMalformedUploadTokenError },
+    no_file_uploaded: { status: 400, data: zNoFileUploadedError },
+    remote_file_access_denied: { status: 400, data: zRemoteFileAccessDeniedError },
+    remote_file_invalid_response: { status: 502, data: zRemoteFileInvalidResponseError },
+    remote_file_invalid_url: { status: 400, data: zRemoteFileInvalidUrlError },
+    remote_file_not_found: { status: 404, data: zRemoteFileNotFoundError },
+    remote_file_unavailable: { status: 502, data: zRemoteFileUnavailableError },
+    remote_file_url_blocked: { status: 400, data: zRemoteFileUrlBlockedError },
+    too_many_files: { status: 400, data: zTooManyFilesError },
+    unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
+    upload_token_required: { status: 401, data: zUploadTokenRequiredError },
+  })
+
+export const files2 = {
+  post: post29,
+}
+
+export const humanInputForms = {
+  files: files2,
+}
+
+/**
+ * Fetch a remote file using a v2 upload grant.
+ */
+export const post30 = oc
+  .route({
+    description: 'Fetch a remote file using a v2 upload grant.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postHumanInputV2FilesRemote',
+    path: '/human-input/v2/files/remote',
+    successStatus: 201,
+    tags: ['web'],
+  })
+  .input(
+    z.object({
+      body: zPostHumanInputV2FilesRemoteBody,
+      headers: zPostHumanInputV2FilesRemoteHeaders,
+    }),
+  )
+  .output(zPostHumanInputV2FilesRemoteResponse)
+  .errors({
+    file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
+    file_too_large: { status: 413, data: zFileTooLargeError },
+    filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+    human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+    human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
+    human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+    invalid_upload_token: { status: 403, data: zInvalidUploadTokenError },
+    malformed_upload_token: { status: 400, data: zMalformedUploadTokenError },
+    no_file_uploaded: { status: 400, data: zNoFileUploadedError },
+    remote_file_access_denied: { status: 400, data: zRemoteFileAccessDeniedError },
+    remote_file_invalid_response: { status: 502, data: zRemoteFileInvalidResponseError },
+    remote_file_invalid_url: { status: 400, data: zRemoteFileInvalidUrlError },
+    remote_file_not_found: { status: 404, data: zRemoteFileNotFoundError },
+    remote_file_unavailable: { status: 502, data: zRemoteFileUnavailableError },
+    remote_file_url_blocked: { status: 400, data: zRemoteFileUrlBlockedError },
+    too_many_files: { status: 400, data: zTooManyFilesError },
+    unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
+    upload_token_required: { status: 401, data: zUploadTokenRequiredError },
+  })
+
+export const remote = {
+  post: post30,
+}
+
+/**
+ * Upload a file or a remote URL using a v2 upload grant.
+ */
+export const post31 = oc
+  .route({
+    description: 'Upload a file or a remote URL using a v2 upload grant.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postHumanInputV2Files',
+    path: '/human-input/v2/files',
+    successStatus: 201,
+    tags: ['web'],
+  })
+  .input(
+    z.object({
+      body: zPostHumanInputV2FilesBody.optional(),
+      headers: zPostHumanInputV2FilesHeaders,
+    }),
+  )
+  .output(zPostHumanInputV2FilesResponse)
+  .errors({
+    file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
+    file_too_large: { status: 413, data: zFileTooLargeError },
+    filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+    human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+    human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
+    human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+    invalid_upload_token: { status: 403, data: zInvalidUploadTokenError },
+    malformed_upload_token: { status: 400, data: zMalformedUploadTokenError },
+    no_file_uploaded: { status: 400, data: zNoFileUploadedError },
+    remote_file_access_denied: { status: 400, data: zRemoteFileAccessDeniedError },
+    remote_file_invalid_response: { status: 502, data: zRemoteFileInvalidResponseError },
+    remote_file_invalid_url: { status: 400, data: zRemoteFileInvalidUrlError },
+    remote_file_not_found: { status: 404, data: zRemoteFileNotFoundError },
+    remote_file_unavailable: { status: 502, data: zRemoteFileUnavailableError },
+    remote_file_url_blocked: { status: 400, data: zRemoteFileUrlBlockedError },
+    too_many_files: { status: 400, data: zTooManyFilesError },
+    unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
+    upload_token_required: { status: 401, data: zUploadTokenRequiredError },
+  })
+
+export const files3 = {
+  post: post31,
+  remote,
+}
+
+export const v22 = {
+  files: files3,
+}
+
+export const humanInput2 = {
+  v2: v22,
+}
+
+/**
+ * Check login status
+ */
+export const get13 = oc
+  .route({
+    description: 'Check login status',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getLoginStatus',
     path: '/login/status',
     tags: ['web'],
   })
+  .input(z.object({ query: zGetLoginStatusQuery.optional() }).optional())
   .output(zGetLoginStatusResponse)
 
 export const status = {
-  get: get3,
+  get: get13,
 }
 
 /**
  * Authenticate user and login
  *
  * Authenticate user for web application access
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post14 = oc
+export const post32 = oc
   .route({
-    deprecated: true,
-    description:
-      'Authenticate user for web application access\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Authenticate user for web application access',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postLogin',
@@ -639,24 +1786,22 @@ export const post14 = oc
   })
   .input(z.object({ body: zPostLoginBody }))
   .output(zPostLoginResponse)
+  .errors({
+    account_banned: { status: 400, data: zAccountBannedError },
+    authentication_failed: { status: 401, data: zAuthenticationFailedError },
+  })
 
 export const login = {
-  post: post14,
+  post: post32,
   status,
 }
 
 /**
  * Logout user from web application
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post15 = oc
+export const post33 = oc
   .route({
-    deprecated: true,
-    description:
-      'Logout user from web application\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Logout user from web application',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postLogout',
@@ -666,21 +1811,199 @@ export const post15 = oc
   .output(zPostLogoutResponse)
 
 export const logout = {
-  post: post15,
+  post: post33,
+}
+
+export const delete3 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteMeAppsByAppIdFavorite',
+    path: '/me/apps/{app_id}/favorite',
+    successStatus: 204,
+    tags: ['web'],
+  })
+  .input(z.object({ params: zDeleteMeAppsByAppIdFavoritePath }))
+  .output(zDeleteMeAppsByAppIdFavoriteResponse)
+
+export const put2 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putMeAppsByAppIdFavorite',
+    path: '/me/apps/{app_id}/favorite',
+    successStatus: 204,
+    tags: ['web'],
+  })
+  .input(z.object({ params: zPutMeAppsByAppIdFavoritePath }))
+  .output(zPutMeAppsByAppIdFavoriteResponse)
+
+export const favorite = {
+  delete: delete3,
+  put: put2,
+}
+
+/**
+ * Remove an App from personal recent and favorite lists without deleting its data. A new accepted execution restores the recent entry. Shared discovery remains available.
+ */
+export const delete4 = oc
+  .route({
+    description:
+      'Remove an App from personal recent and favorite lists without deleting its data. A new accepted execution restores the recent entry. Shared discovery remains available.',
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteMeAppsByAppId',
+    path: '/me/apps/{app_id}',
+    successStatus: 204,
+    tags: ['web'],
+  })
+  .input(z.object({ params: zDeleteMeAppsByAppIdPath }))
+  .output(zDeleteMeAppsByAppIdResponse)
+
+export const byAppId = {
+  delete: delete4,
+  favorite,
+}
+
+/**
+ * List accessible Chat, Completion, legacy Agent, Chatflow, Workflow and Agent WebApps using the WebApp Account login cookie. Recent use and favorites are personal WebApp preferences independent of Console stars. No App Passport or workspace membership is required.
+ */
+export const get14 = oc
+  .route({
+    description:
+      'List accessible Chat, Completion, legacy Agent, Chatflow, Workflow and Agent WebApps using the WebApp Account login cookie. Recent use and favorites are personal WebApp preferences independent of Console stars. No App Passport or workspace membership is required.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getMeApps',
+    path: '/me/apps',
+    tags: ['web'],
+  })
+  .input(z.object({ query: zGetMeAppsQuery.optional() }).optional())
+  .output(zGetMeAppsResponse)
+
+export const apps = {
+  get: get14,
+  byAppId,
+}
+
+/**
+ * List personal Connections grouped by Provider, account label and Connection type. Connections without an account label form individual groups. WebApp counts include only accessible Apps.
+ */
+export const get15 = oc
+  .route({
+    description:
+      'List personal Connections grouped by Provider, account label and Connection type. Connections without an account label form individual groups. WebApp counts include only accessible Apps.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getMeConnectionsProvidersByProviderConnections',
+    path: '/me/connections/providers/{provider}/connections',
+    tags: ['web'],
+  })
+  .input(
+    z.object({
+      params: zGetMeConnectionsProvidersByProviderConnectionsPath,
+      query: zGetMeConnectionsProvidersByProviderConnectionsQuery.optional(),
+    }),
+  )
+  .output(zGetMeConnectionsProvidersByProviderConnectionsResponse)
+
+export const connections2 = {
+  get: get15,
+}
+
+export const byProvider = {
+  connections: connections2,
+}
+
+export const providers = {
+  byProvider,
+}
+
+/**
+ * List accessible WebApps associated with a Connection group from a Provider's list.
+ */
+export const get16 = oc
+  .route({
+    description:
+      "List accessible WebApps associated with a Connection group from a Provider's list.",
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getMeConnectionsByConnectionKeyApps',
+    path: '/me/connections/{connection_key}/apps',
+    tags: ['web'],
+  })
+  .input(
+    z.object({
+      params: zGetMeConnectionsByConnectionKeyAppsPath,
+      query: zGetMeConnectionsByConnectionKeyAppsQuery.optional(),
+    }),
+  )
+  .output(zGetMeConnectionsByConnectionKeyAppsResponse)
+  .errors({ connection_not_found: { status: 404, data: zConnectionNotFoundError } })
+
+export const apps2 = {
+  get: get16,
+}
+
+/**
+ * Disconnect all owned Connections matching a group key from a Provider's list. Cookie-authenticated browser mutations require the configured WebApp Origin.
+ */
+export const delete5 = oc
+  .route({
+    description:
+      "Disconnect all owned Connections matching a group key from a Provider's list. Cookie-authenticated browser mutations require the configured WebApp Origin.",
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteMeConnectionsByConnectionKey',
+    path: '/me/connections/{connection_key}',
+    successStatus: 204,
+    tags: ['web'],
+  })
+  .input(z.object({ params: zDeleteMeConnectionsByConnectionKeyPath }))
+  .output(zDeleteMeConnectionsByConnectionKeyResponse)
+  .errors({
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+  })
+
+export const byConnectionKey = {
+  delete: delete5,
+  apps: apps2,
+}
+
+/**
+ * List personal Connection Providers with localized labels, descriptions, public icons and Connection-group counts across owned tenants. Guests are excluded. Unavailable Providers retain their counts with a Provider-ID label, an empty description and null icons. No App associations are loaded.
+ */
+export const get17 = oc
+  .route({
+    description:
+      'List personal Connection Providers with localized labels, descriptions, public icons and Connection-group counts across owned tenants. Guests are excluded. Unavailable Providers retain their counts with a Provider-ID label, an empty description and null icons. No App associations are loaded.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getMeConnections',
+    path: '/me/connections',
+    tags: ['web'],
+  })
+  .input(z.object({ query: zGetMeConnectionsQuery.optional() }).optional())
+  .output(zGetMeConnectionsResponse)
+
+export const connections3 = {
+  get: get17,
+  providers,
+  byConnectionKey,
+}
+
+export const me = {
+  apps,
+  connections: connections3,
 }
 
 /**
  * Submit feedback (like/dislike) for a specific message.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post16 = oc
+export const post34 = oc
   .route({
-    deprecated: true,
-    description:
-      'Submit feedback (like/dislike) for a specific message.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Submit feedback (like/dislike) for a specific message.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postMessagesByMessageIdFeedbacks',
@@ -689,28 +2012,27 @@ export const post16 = oc
   })
   .input(
     z.object({
+      body: zPostMessagesByMessageIdFeedbacksBody,
       params: zPostMessagesByMessageIdFeedbacksPath,
       query: zPostMessagesByMessageIdFeedbacksQuery.optional(),
     }),
   )
   .output(zPostMessagesByMessageIdFeedbacksResponse)
+  .errors({
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    message_feedback_rating_required: { status: 400, data: zMessageFeedbackRatingRequiredError },
+  })
 
 export const feedbacks = {
-  post: post16,
+  post: post34,
 }
 
 /**
  * Generate a new completion similar to an existing message (completion apps only).
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get4 = oc
+export const get18 = oc
   .route({
-    deprecated: true,
-    description:
-      'Generate a new completion similar to an existing message (completion apps only).\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Generate a new completion similar to an existing message (completion apps only).',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getMessagesByMessageIdMoreLikeThis',
@@ -724,23 +2046,27 @@ export const get4 = oc
     }),
   )
   .output(zGetMessagesByMessageIdMoreLikeThisResponse)
+  .errors({
+    app_more_like_this_disabled: { status: 403, data: zAppMoreLikeThisDisabledError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    not_completion_app: { status: 400, data: zNotCompletionAppError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 export const moreLikeThis = {
-  get: get4,
+  get: get18,
 }
 
 /**
- * Get suggested follow-up questions after a message (chat apps only).
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
+ * Get suggested follow-up questions after a message (chat apps only). If no usable model can be resolved or the model call to generate questions fails, the response is HTTP 200 with an empty data list. Model invocation failures during history token counting instead return HTTP 400 with `completion_request_error`.
  */
-export const get5 = oc
+export const get19 = oc
   .route({
-    deprecated: true,
     description:
-      'Get suggested follow-up questions after a message (chat apps only).\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+      'Get suggested follow-up questions after a message (chat apps only). If no usable model can be resolved or the model call to generate questions fails, the response is HTTP 200 with an empty data list. Model invocation failures during history token counting instead return HTTP 400 with `completion_request_error`.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getMessagesByMessageIdSuggestedQuestions',
@@ -749,9 +2075,22 @@ export const get5 = oc
   })
   .input(z.object({ params: zGetMessagesByMessageIdSuggestedQuestionsPath }))
   .output(zGetMessagesByMessageIdSuggestedQuestionsResponse)
+  .errors({
+    agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
+    app_suggested_questions_after_answer_disabled: {
+      status: 403,
+      data: zAppSuggestedQuestionsAfterAnswerDisabledError,
+    },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 export const suggestedQuestions = {
-  get: get5,
+  get: get19,
 }
 
 export const byMessageId = {
@@ -762,16 +2101,10 @@ export const byMessageId = {
 
 /**
  * Retrieve paginated list of messages from a conversation in a chat application.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get6 = oc
+export const get20 = oc
   .route({
-    deprecated: true,
-    description:
-      'Retrieve paginated list of messages from a conversation in a chat application.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Retrieve paginated list of messages from a conversation in a chat application.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getMessages',
@@ -780,9 +2113,13 @@ export const get6 = oc
   })
   .input(z.object({ query: zGetMessagesQuery }))
   .output(zGetMessagesResponse)
+  .errors({
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    not_chat_app: { status: 400, data: zNotChatAppError },
+  })
 
 export const messages = {
-  get: get6,
+  get: get20,
   byMessageId,
 }
 
@@ -790,16 +2127,10 @@ export const messages = {
  * Get app meta
  *
  * Retrieve the metadata for a specific app.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get7 = oc
+export const get21 = oc
   .route({
-    deprecated: true,
-    description:
-      'Retrieve the metadata for a specific app.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Retrieve the metadata for a specific app.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getMeta',
@@ -808,25 +2139,70 @@ export const get7 = oc
     tags: ['web'],
   })
   .output(zGetMetaResponse)
+  .errors({ app_unavailable: { status: 400, data: zAppUnavailableError } })
 
 export const meta = {
-  get: get7,
+  get: get21,
+}
+
+/**
+ * Claim up to 50 anonymous browser Passports across Web Apps for one authenticated Account. Submit Guest Passports in passports, with one Account Web login proof in its HttpOnly cookie or Authorization. Complete the login handoff through /api/passport before asking the user to confirm Claim. Validate every source Passport and Account App admission before any transfer or identity creation. Preflight failures return 400 connection_claim_preflight_failed with details.failures indexed by input. An unavailable preflight dependency returns 503; neither failure starts a transfer. Items run in input order with independent transactions; every item returns its index and success or failure. Before transfer, request cancellation of persisted unfinished Guest Workflow/Chatflow Runs through the existing stop flow, then poll until no unfinished Guest Runs remain. The batch shares a five-second readiness window with 100ms polling outside migration transactions. Timeout returns migration_not_ready (nested status 409) for that item without transferring its resources. Stop failure also prevents that Passport from transferring resources. Each Passport atomically transfers Connections, files and all conversations with their personal state. Run terminal status is checked again inside each transfer transaction. Ordinary Chatbot Apps transfer committed history without stopping or waiting for generation. In-flight Chatbot requests may fail after transfer; uncommitted answers may be lost. Their history reads and writes recheck the original caller's current conversation ownership. Existing model calls or streams are not guaranteed to stop immediately. Legacy agent configurations and non-Chatbot Guest history remain unsupported for Chatbot Claim. Concurrent migration or identity updates may report end_user_busy without waiting. Web execution registers each Run under the shared identity fence before launch. Transfer takes the exclusive fence and rechecks unfinished Runs before changing ownership. Success includes the App code, Account App Passport, transferred counts and accepted stop count. Cancellation is not rolled back if the subsequent migration fails. Keep the Guest Passport to retry remaining resources with the same Account. The Guest Passport is not bound to the Account by migration. Retries transfer only resources still owned by the Guest; empty resource categories report zero. New Guest resources are included. Account defaults take precedence; Conversation IDs, history and execution provenance are preserved. Resubmit the same batch or retry failed items separately; no cross-App atomicity is provided.
+ */
+export const post35 = oc
+  .route({
+    description:
+      "Claim up to 50 anonymous browser Passports across Web Apps for one authenticated Account. Submit Guest Passports in passports, with one Account Web login proof in its HttpOnly cookie or Authorization. Complete the login handoff through /api/passport before asking the user to confirm Claim. Validate every source Passport and Account App admission before any transfer or identity creation. Preflight failures return 400 connection_claim_preflight_failed with details.failures indexed by input. An unavailable preflight dependency returns 503; neither failure starts a transfer. Items run in input order with independent transactions; every item returns its index and success or failure. Before transfer, request cancellation of persisted unfinished Guest Workflow/Chatflow Runs through the existing stop flow, then poll until no unfinished Guest Runs remain. The batch shares a five-second readiness window with 100ms polling outside migration transactions. Timeout returns migration_not_ready (nested status 409) for that item without transferring its resources. Stop failure also prevents that Passport from transferring resources. Each Passport atomically transfers Connections, files and all conversations with their personal state. Run terminal status is checked again inside each transfer transaction. Ordinary Chatbot Apps transfer committed history without stopping or waiting for generation. In-flight Chatbot requests may fail after transfer; uncommitted answers may be lost. Their history reads and writes recheck the original caller's current conversation ownership. Existing model calls or streams are not guaranteed to stop immediately. Legacy agent configurations and non-Chatbot Guest history remain unsupported for Chatbot Claim. Concurrent migration or identity updates may report end_user_busy without waiting. Web execution registers each Run under the shared identity fence before launch. Transfer takes the exclusive fence and rechecks unfinished Runs before changing ownership. Success includes the App code, Account App Passport, transferred counts and accepted stop count. Cancellation is not rolled back if the subsequent migration fails. Keep the Guest Passport to retry remaining resources with the same Account. The Guest Passport is not bound to the Account by migration. Retries transfer only resources still owned by the Guest; empty resource categories report zero. New Guest resources are included. Account defaults take precedence; Conversation IDs, history and execution provenance are preserved. Resubmit the same batch or retry failed items separately; no cross-App atomicity is provided.",
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postMigrationClaim',
+    path: '/migration/claim',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostMigrationClaimBody }))
+  .output(zPostMigrationClaimResponse)
+  .errors({
+    connection_claim_preflight_failed: { status: 400, data: zConnectionClaimPreflightFailedError },
+    connection_claim_unavailable: { status: 503, data: zConnectionClaimUnavailableError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+  })
+
+export const claim = {
+  post: post35,
+}
+
+/**
+ * Check anonymous Passports held by this browser across Web Apps without changing identity or data. Submit local candidates; return request indices, App names/codes and current Connection/conversation counts. Invalid, expired, duplicate, Account and SSO candidates are omitted. No Account login is required. Unavailable, disabled and unpublished Web Apps are filtered out. Zero-Connection Guest Passports are included. Supports Workflow, Chatflow and ordinary Chatbot Apps; other App modes are omitted. Chatbot Apps with legacy agent configurations or non-Chatbot Guest history are omitted. conversation_count counts Chatflow/Chatbot history; Workflow normally has none. connection_count counts all currently Guest-owned Connections, including ones needing reconnection. This is advisory: actual Claim rechecks ownership and Account App admission.
+ */
+export const post36 = oc
+  .route({
+    description:
+      'Check anonymous Passports held by this browser across Web Apps without changing identity or data. Submit local candidates; return request indices, App names/codes and current Connection/conversation counts. Invalid, expired, duplicate, Account and SSO candidates are omitted. No Account login is required. Unavailable, disabled and unpublished Web Apps are filtered out. Zero-Connection Guest Passports are included. Supports Workflow, Chatflow and ordinary Chatbot Apps; other App modes are omitted. Chatbot Apps with legacy agent configurations or non-Chatbot Guest history are omitted. conversation_count counts Chatflow/Chatbot history; Workflow normally has none. connection_count counts all currently Guest-owned Connections, including ones needing reconnection. This is advisory: actual Claim rechecks ownership and Account App admission.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postMigrationClaimablePassports',
+    path: '/migration/claimable-passports',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostMigrationClaimablePassportsBody }))
+  .output(zPostMigrationClaimablePassportsResponse)
+
+export const claimablePassports = {
+  post: post36,
+}
+
+export const migration = {
+  claim,
+  claimablePassports,
 }
 
 /**
  * Retrieve app parameters
  *
  * Retrieve the parameters for a specific app.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get8 = oc
+export const get22 = oc
   .route({
-    deprecated: true,
-    description:
-      'Retrieve the parameters for a specific app.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Retrieve the parameters for a specific app.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getParameters',
@@ -835,33 +2211,54 @@ export const get8 = oc
     tags: ['web'],
   })
   .output(zGetParametersResponse)
+  .errors({
+    agent_not_published: { status: 400, data: zAgentNotPublishedError },
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+  })
 
 export const parameters = {
-  get: get8,
+  get: get22,
 }
 
 /**
  * Get authentication passport for web application access
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get9 = oc
+export const get23 = oc
   .route({
-    deprecated: true,
-    description:
-      'Get authentication passport for web application access\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Get authentication passport for web application access',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getPassport',
     path: '/passport',
     tags: ['web'],
   })
+  .input(z.object({ query: zGetPassportQuery.optional() }).optional())
   .output(zGetPassportResponse)
+  .errors({ end_user_login_required: { status: 401, data: zEndUserLoginRequiredError } })
+
+/**
+ * Redeem a one-use S256 PKCE login code after returning to /webapp-signin. Returns the App Passport and sets the Web-only Account login proof in an HttpOnly cookie. Account Passports require the matching WebApp login cookie on subsequent requests.
+ */
+export const post37 = oc
+  .route({
+    description:
+      'Redeem a one-use S256 PKCE login code after returning to /webapp-signin. Returns the App Passport and sets the Web-only Account login proof in an HttpOnly cookie. Account Passports require the matching WebApp login cookie on subsequent requests.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postPassport',
+    path: '/passport',
+    tags: ['web'],
+  })
+  .input(z.object({ body: zPostPassportBody, headers: zPostPassportHeaders }))
+  .output(zPostPassportResponse)
+  .errors({
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+    web_login_unavailable: { status: 503, data: zWebLoginUnavailableError },
+  })
 
 export const passport = {
-  get: get9,
+  get: get23,
+  post: post37,
 }
 
 /**
@@ -883,14 +2280,19 @@ export const passport = {
  * int: HTTP status code 201 for success
  *
  * Raises:
- * RemoteFileUploadError: Failed to fetch file from remote URL
+ * RemoteFileInvalidUrlError: Remote file URL is invalid
+ * RemoteFileUrlBlockedError: Remote file URL is blocked
+ * RemoteFileNotFoundError: Remote file does not exist
+ * RemoteFileAccessDeniedError: Remote file requires authorization
+ * RemoteFileUnavailableError: Remote file is unavailable
+ * RemoteFileInvalidResponseError: Remote file response is invalid
  * FileTooLargeError: File exceeds size limit
  * UnsupportedFileTypeError: File type not supported
  */
-export const post17 = oc
+export const post38 = oc
   .route({
     description:
-      'Upload a file from a remote URL\nDownloads a file from the provided remote URL and uploads it\nto the platform storage for use in web applications.\n\nArgs:\n    app_model: The associated application model\n    end_user: The end user making the request\n\nJSON Parameters:\n    url: The remote URL to download the file from (required)\n\nReturns:\n    dict: File information including ID, signed URL, and metadata\n    int: HTTP status code 201 for success\n\nRaises:\n    RemoteFileUploadError: Failed to fetch file from remote URL\n    FileTooLargeError: File exceeds size limit\n    UnsupportedFileTypeError: File type not supported',
+      'Upload a file from a remote URL\nDownloads a file from the provided remote URL and uploads it\nto the platform storage for use in web applications.\n\nArgs:\n    app_model: The associated application model\n    end_user: The end user making the request\n\nJSON Parameters:\n    url: The remote URL to download the file from (required)\n\nReturns:\n    dict: File information including ID, signed URL, and metadata\n    int: HTTP status code 201 for success\n\nRaises:\n    RemoteFileInvalidUrlError: Remote file URL is invalid\n    RemoteFileUrlBlockedError: Remote file URL is blocked\n    RemoteFileNotFoundError: Remote file does not exist\n    RemoteFileAccessDeniedError: Remote file requires authorization\n    RemoteFileUnavailableError: Remote file is unavailable\n    RemoteFileInvalidResponseError: Remote file response is invalid\n    FileTooLargeError: File exceeds size limit\n    UnsupportedFileTypeError: File type not supported',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postRemoteFilesUpload',
@@ -899,10 +2301,22 @@ export const post17 = oc
     summary: 'Upload a file from a remote URL',
     tags: ['web'],
   })
+  .input(z.object({ body: zPostRemoteFilesUploadBody }))
   .output(zPostRemoteFilesUploadResponse)
+  .errors({
+    file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
+    file_too_large: { status: 413, data: zFileTooLargeError },
+    remote_file_access_denied: { status: 400, data: zRemoteFileAccessDeniedError },
+    remote_file_invalid_response: { status: 502, data: zRemoteFileInvalidResponseError },
+    remote_file_invalid_url: { status: 400, data: zRemoteFileInvalidUrlError },
+    remote_file_not_found: { status: 404, data: zRemoteFileNotFoundError },
+    remote_file_unavailable: { status: 502, data: zRemoteFileUnavailableError },
+    remote_file_url_blocked: { status: 400, data: zRemoteFileUrlBlockedError },
+    unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
+  })
 
 export const upload2 = {
-  post: post17,
+  post: post38,
 }
 
 /**
@@ -923,7 +2337,7 @@ export const upload2 = {
  * Raises:
  * HTTPException: If the remote file cannot be accessed
  */
-export const get10 = oc
+export const get24 = oc
   .route({
     description:
       'Get information about a remote file\nRetrieves basic information about a file located at a remote URL,\nincluding content type and content length.\n\nArgs:\n    app_model: The associated application model\n    end_user: The end user making the request\n    url: URL-encoded path to the remote file\n\nReturns:\n    dict: Remote file information including type and length\n\nRaises:\n    HTTPException: If the remote file cannot be accessed',
@@ -936,9 +2350,17 @@ export const get10 = oc
   })
   .input(z.object({ params: zGetRemoteFilesByUrlPath }))
   .output(zGetRemoteFilesByUrlResponse)
+  .errors({
+    remote_file_access_denied: { status: 400, data: zRemoteFileAccessDeniedError },
+    remote_file_invalid_response: { status: 502, data: zRemoteFileInvalidResponseError },
+    remote_file_invalid_url: { status: 400, data: zRemoteFileInvalidUrlError },
+    remote_file_not_found: { status: 404, data: zRemoteFileNotFoundError },
+    remote_file_unavailable: { status: 502, data: zRemoteFileUnavailableError },
+    remote_file_url_blocked: { status: 400, data: zRemoteFileUrlBlockedError },
+  })
 
 export const byUrl = {
-  get: get10,
+  get: get24,
 }
 
 export const remoteFiles = {
@@ -949,7 +2371,7 @@ export const remoteFiles = {
 /**
  * Remove a message from saved messages.
  */
-export const delete2 = oc
+export const delete6 = oc
   .route({
     description: 'Remove a message from saved messages.',
     inputStructure: 'detailed',
@@ -961,56 +2383,47 @@ export const delete2 = oc
   })
   .input(z.object({ params: zDeleteSavedMessagesByMessageIdPath }))
   .output(zDeleteSavedMessagesByMessageIdResponse)
+  .errors({ not_completion_app: { status: 400, data: zNotCompletionAppError } })
 
 export const byMessageId2 = {
-  delete: delete2,
+  delete: delete6,
 }
 
 /**
  * Retrieve paginated list of saved messages for a completion application.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get11 = oc
+export const get25 = oc
   .route({
-    deprecated: true,
-    description:
-      'Retrieve paginated list of saved messages for a completion application.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Retrieve paginated list of saved messages for a completion application.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getSavedMessages',
     path: '/saved-messages',
     tags: ['web'],
   })
-  .input(z.object({ query: zGetSavedMessagesQuery.optional() }))
+  .input(z.object({ query: zGetSavedMessagesQuery.optional() }).optional())
   .output(zGetSavedMessagesResponse)
+  .errors({ not_completion_app: { status: 400, data: zNotCompletionAppError } })
 
 /**
  * Save a specific message for later reference.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post18 = oc
+export const post39 = oc
   .route({
-    deprecated: true,
-    description:
-      'Save a specific message for later reference.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Save a specific message for later reference.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postSavedMessages',
     path: '/saved-messages',
     tags: ['web'],
   })
-  .input(z.object({ query: zPostSavedMessagesQuery }))
+  .input(z.object({ body: zPostSavedMessagesBody }))
   .output(zPostSavedMessagesResponse)
+  .errors({ not_completion_app: { status: 400, data: zNotCompletionAppError } })
 
 export const savedMessages = {
-  get: get11,
-  post: post18,
+  get: get25,
+  post: post39,
   byMessageId: byMessageId2,
 }
 
@@ -1018,16 +2431,10 @@ export const savedMessages = {
  * Retrieve app site info
  *
  * Retrieve app site information and configuration.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get12 = oc
+export const get26 = oc
   .route({
-    deprecated: true,
-    description:
-      'Retrieve app site information and configuration.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Retrieve app site information and configuration.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getSite',
@@ -1038,65 +2445,48 @@ export const get12 = oc
   .output(zGetSiteResponse)
 
 export const site = {
-  get: get12,
+  get: get26,
 }
 
 /**
- * Get system feature flags and configuration
+ * Get the non-sensitive bootstrap snapshot exposed before authentication
  *
- * Get system feature flags and configuration
- * Returns the current system feature flags and configuration
- * that control various functionalities across the platform.
- *
- * Returns:
- * dict: System feature configuration object
- *
+ * Get the non-sensitive bootstrap snapshot exposed before Console or Web authentication. This is not a general feature registry.
  * This endpoint is akin to the `SystemFeatureApi` endpoint in api/controllers/console/feature.py,
  * except it is intended for use by the web app, instead of the console dashboard.
  *
- * NOTE: This endpoint is unauthenticated by design, as it provides system features
- * data required for webapp initialization.
- *
- * Authentication would create circular dependency (can't authenticate without webapp loading).
- *
- * Only non-sensitive configuration data should be returned by this endpoint.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
+ * Authentication configuration must be available before the authentication flow can be selected.
+ * No Account, App Passport, or app code is required. Return the configured
+ * Web console endpoint URL, independent of login enablement, so clients can
+ * compose the Account sign-in route. Preserve deployment base paths.
+ * Read deployment settings without issuing credentials or changing state;
+ * feature-query failures propagate unchanged.
  */
-export const get13 = oc
+export const get27 = oc
   .route({
-    deprecated: true,
     description:
-      'Get system feature flags and configuration\nReturns the current system feature flags and configuration\nthat control various functionalities across the platform.\n\nReturns:\n    dict: System feature configuration object\n\nThis endpoint is akin to the `SystemFeatureApi` endpoint in api/controllers/console/feature.py,\nexcept it is intended for use by the web app, instead of the console dashboard.\n\nNOTE: This endpoint is unauthenticated by design, as it provides system features\ndata required for webapp initialization.\n\nAuthentication would create circular dependency (can\'t authenticate without webapp loading).\n\nOnly non-sensitive configuration data should be returned by this endpoint.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+      'Get the non-sensitive bootstrap snapshot exposed before Console or Web authentication. This is not a general feature registry.\nThis endpoint is akin to the `SystemFeatureApi` endpoint in api/controllers/console/feature.py,\nexcept it is intended for use by the web app, instead of the console dashboard.\n\nAuthentication configuration must be available before the authentication flow can be selected.\nNo Account, App Passport, or app code is required. Return the configured\nWeb console endpoint URL, independent of login enablement, so clients can\ncompose the Account sign-in route. Preserve deployment base paths.\nRead deployment settings without issuing credentials or changing state;\nfeature-query failures propagate unchanged.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getSystemFeatures',
     path: '/system-features',
-    summary: 'Get system feature flags and configuration',
+    summary: 'Get the non-sensitive bootstrap snapshot exposed before authentication',
     tags: ['web'],
   })
   .output(zGetSystemFeaturesResponse)
 
 export const systemFeatures = {
-  get: get13,
+  get: get27,
 }
 
 /**
  * Convert text to audio
  *
  * Convert text to audio using text-to-speech service.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post19 = oc
+export const post40 = oc
   .route({
-    deprecated: true,
-    description:
-      'Convert text to audio using text-to-speech service.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Convert text to audio using text-to-speech service.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postTextToAudio',
@@ -1106,48 +2496,44 @@ export const post19 = oc
   })
   .input(z.object({ body: zPostTextToAudioBody }))
   .output(zPostTextToAudioResponse)
+  .errors({
+    app_unavailable: { status: 400, data: zAppUnavailableError },
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 export const textToAudio = {
-  post: post19,
+  post: post40,
 }
 
 /**
  * Retrieve the access mode for a web application (public or restricted).
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get14 = oc
+export const get28 = oc
   .route({
-    deprecated: true,
-    description:
-      'Retrieve the access mode for a web application (public or restricted).\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Retrieve the access mode for a web application (public or restricted).',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWebappAccessMode',
     path: '/webapp/access-mode',
     tags: ['web'],
   })
-  .input(z.object({ query: zGetWebappAccessModeQuery.optional() }))
+  .input(z.object({ query: zGetWebappAccessModeQuery.optional() }).optional())
   .output(zGetWebappAccessModeResponse)
+  .errors({ invalid_param: { status: 400, data: zInvalidParamError } })
 
 export const accessMode = {
-  get: get14,
+  get: get28,
 }
 
 /**
  * Check if user has permission to access a web application.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const get15 = oc
+export const get29 = oc
   .route({
-    deprecated: true,
-    description:
-      'Check if user has permission to access a web application.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Check if user has permission to access a web application.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWebappPermission',
@@ -1158,7 +2544,7 @@ export const get15 = oc
   .output(zGetWebappPermissionResponse)
 
 export const permission = {
-  get: get15,
+  get: get29,
 }
 
 export const webapp = {
@@ -1173,15 +2559,13 @@ export const webapp = {
  *
  * Returns Server-Sent Events stream.
  *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
+ * Requires a run owned by the current app and end user. Pending V1 forms
+ * expose only Web App recipient tokens; invalid ownership returns 404.
  */
-export const get16 = oc
+export const get30 = oc
   .route({
-    deprecated: true,
     description:
-      'GET /api/workflow/<task_id>/events\n\nReturns Server-Sent Events stream.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+      'GET /api/workflow/<task_id>/events\n\nReturns Server-Sent Events stream.\n\nRequires a run owned by the current app and end user. Pending V1 forms\nexpose only Web App recipient tokens; invalid ownership returns 404.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkflowByTaskIdEvents',
@@ -1191,9 +2575,10 @@ export const get16 = oc
   })
   .input(z.object({ params: zGetWorkflowByTaskIdEventsPath }))
   .output(zGetWorkflowByTaskIdEventsResponse)
+  .errors({ invalid_param: { status: 400, data: zInvalidParamError } })
 
 export const events = {
-  get: get16,
+  get: get30,
 }
 
 export const byTaskId3 = {
@@ -1207,17 +2592,12 @@ export const workflow = {
 /**
  * Run workflow
  *
- * Execute a workflow with provided inputs and files.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
+ * Execute a workflow with provided inputs and files. With Account Passport enabled, current resource ownership is rechecked and the Run is registered before execution. Admission can reject identity contention or resources changed since preparation. Queued failures use the existing event stream; synchronous conflicts return 409. Refresh and retry.
  */
-export const post20 = oc
+export const post41 = oc
   .route({
-    deprecated: true,
     description:
-      'Execute a workflow with provided inputs and files.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+      'Execute a workflow with provided inputs and files. With Account Passport enabled, current resource ownership is rechecked and the Run is registered before execution. Admission can reject identity contention or resources changed since preparation. Queued failures use the existing event stream; synchronous conflicts return 409. Refresh and retry.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postWorkflowsRun',
@@ -1227,25 +2607,49 @@ export const post20 = oc
   })
   .input(z.object({ body: zPostWorkflowsRunBody }))
   .output(zPostWorkflowsRunResponse)
+  .errors({
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
+    connection_conflict: { status: 409, data: zConnectionConflictError },
+    connection_credentials_invalid: { status: 400, data: zConnectionCredentialsInvalidError },
+    connection_credentials_unavailable: {
+      status: 503,
+      data: zConnectionCredentialsUnavailableError,
+    },
+    connection_not_found: { status: 404, data: zConnectionNotFoundError },
+    connection_reauthorization_required: {
+      status: 409,
+      data: zConnectionReauthorizationRequiredError,
+    },
+    connection_required: { status: 400, data: zConnectionRequiredError },
+    connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
+    credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+    end_user_busy: { status: 409, data: zEndUserBusyError },
+    end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    not_workflow_app: { status: 400, data: zNotWorkflowAppError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    rate_limit_error: { status: 429, data: zRateLimitError },
+    trigger_workflow_service_mode_unavailable: {
+      status: 403,
+      data: zTriggerWorkflowServiceModeUnavailableError,
+    },
+    webapp_resources_changed: { status: 409, data: zWebappResourcesChangedError },
+  })
 
 export const run = {
-  post: post20,
+  post: post41,
 }
 
 /**
  * Stop workflow task
  *
  * Stop a running workflow task.
- *
- * Generated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.
- *
- * @deprecated
  */
-export const post21 = oc
+export const post42 = oc
   .route({
-    deprecated: true,
-    description:
-      'Stop a running workflow task.\n\nGenerated contract types may be inaccurate because backend OpenAPI annotations are incomplete. Do not migrate callers until the generated contract is accurate.',
+    description: 'Stop a running workflow task.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postWorkflowsTasksByTaskIdStop',
@@ -1255,9 +2659,10 @@ export const post21 = oc
   })
   .input(z.object({ params: zPostWorkflowsTasksByTaskIdStopPath }))
   .output(zPostWorkflowsTasksByTaskIdStopResponse)
+  .errors({ not_workflow_app: { status: 400, data: zNotWorkflowAppError } })
 
 export const stop3 = {
-  post: post21,
+  post: post42,
 }
 
 export const byTaskId4 = {
@@ -1274,18 +2679,24 @@ export const workflows = {
 }
 
 export const contract = {
+  account,
   audioToText,
   chatMessages,
   completionMessages,
+  connections,
   conversations,
   emailCodeLogin,
   files,
   forgotPassword,
   form,
+  humanInputForms,
+  humanInput: humanInput2,
   login,
   logout,
+  me,
   messages,
   meta,
+  migration,
   parameters,
   passport,
   remoteFiles,

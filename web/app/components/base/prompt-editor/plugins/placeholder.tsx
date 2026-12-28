@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const Placeholder = ({
@@ -12,18 +11,19 @@ const Placeholder = ({
   value?: ReactNode
   className?: string
 }) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
 
   return (
-    <div className={cn(
-      'pointer-events-none absolute top-0 left-0 h-full w-full text-sm text-components-input-text-placeholder select-none',
-      compact ? 'text-[13px] leading-5' : 'text-sm leading-6',
-      className,
-    )}
+    <div
+      className={cn(
+        'pointer-events-none absolute inset-s-0 top-0 size-full text-sm text-components-input-text-placeholder select-none',
+        compact ? 'text-[13px] leading-5' : 'text-sm/6',
+        className,
+      )}
     >
-      {value || t('promptEditor.placeholder', { ns: 'common' })}
+      {value || t(($) => $['promptEditor.placeholder'], { ns: 'common' })}
     </div>
   )
 }
 
-export default memo(Placeholder)
+export default Placeholder

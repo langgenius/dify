@@ -1,143 +1,98 @@
 # @langgenius/dify-ui
 
-Shared UI primitives, design tokens, CSS-first Tailwind styles, and the `cn()` utility consumed by Dify's `web/` app.
+Independent UI primitives, design tokens, CSS-first Tailwind styles, and the `cn()` utility for
+Dify products.
 
-The primitives are thin, opinionated wrappers around [Base UI] headless components, styled with `cva` + `cn` and Dify design tokens.
+Most interactive primitives are thin, opinionated wrappers around [Base UI] headless components.
+Dify-authored primitives use semantic HTML, `cva`, `cn`, and Dify design tokens. Documentation lives
+at [ui.langgenius.app].
 
-> `private: true` — this package is consumed by `web/` via the pnpm workspace and is not published to npm. Treat the API as internal to Dify, but stable within the workspace.
+## Usage
 
-## Installation
-
-Already wired as a workspace dependency in `web/package.json`. Nothing to install.
-
-For a new workspace consumer, add:
+Inside the Dify monorepo, packages consume the source through the workspace protocol:
 
 ```jsonc
 {
   "dependencies": {
-    "@langgenius/dify-ui": "workspace:*"
-  }
+    "@langgenius/dify-ui": "workspace:*",
+  },
 }
 ```
 
-## Imports
+Other projects install the published package together with its peer dependencies:
 
-Always import from a **subpath export** — there is no barrel:
+```sh
+pnpm add @langgenius/dify-ui @base-ui/react react react-dom tailwindcss
+```
 
-```ts
+Import from a public subpath. The package intentionally has no root barrel:
+
+```tsx
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { Drawer, DrawerPopup, DrawerTrigger } from '@langgenius/dify-ui/drawer'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import '@langgenius/dify-ui/styles.css' // once, in the app root
+import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Input } from '@langgenius/dify-ui/input'
+import '@langgenius/dify-ui/styles.css'
 ```
 
-Importing from `@langgenius/dify-ui` (no subpath) is intentionally not supported — it keeps tree-shaking trivial and makes Storybook / test coverage attribution per-primitive.
+Import `styles.css` once from the consumer's root stylesheet or entrypoint. Host applications also
+need Tailwind `@source` scanning for the installed package, `data-theme="light"` or
+`data-theme="dark"` on `<html>`, and `isolation: isolate` on the app root for portaled overlays —
+see the [Installation guide] (or `docs/get-started/installation.md` in the published package).
 
 ## Primitives
 
-| Category | Subpath                                                                                                                                                        | Notes                                             |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Overlay  | `./alert-dialog`, `./autocomplete`, `./combobox`, `./context-menu`, `./dialog`, `./drawer`, `./dropdown-menu`, `./popover`, `./select`, `./toast`, `./tooltip` | Portalled. See [Overlay & portal contract] below. |
-| Form     | `./autocomplete`, `./combobox`, `./number-field`, `./slider`, `./switch`                                                                                       | Controlled / uncontrolled per Base UI defaults.   |
-| Layout   | `./scroll-area`                                                                                                                                                | Custom-styled scrollbar over the host viewport.   |
-| Media    | `./avatar`, `./button`                                                                                                                                         | Button exposes `cva` variants.                    |
+Every primitive is published as a kebab-case subpath matching its page slug (for example,
+`@langgenius/dify-ui/button`). Rather than duplicating the full catalog here, use the
+single-source-of-truth index for the complete list of available primitives and utilities:
 
-Utilities:
+- **Published package**: `docs/llms.txt` (generated from the documentation site for the installed version)
+- **Online**: [`llms.txt`][llms index] (`https://ui.langgenius.app/llms.txt`) or [ui.langgenius.app]
+- **Monorepo**: [`packages/dify-ui-docs`][docs site] (under [Components] and [Utilities]) and `package.json#exports`
 
-- `./cn` — `clsx` + `tailwind-merge` wrapper. Use this for conditional class composition.
-- `./styles.css` — the one CSS entry that ships the design tokens, theme variables, and project utilities/components. Import it once from the app root.
+## Utilities
 
-## Tailwind CSS v4 integration
+- `./styles.css` provides design tokens, theme variables, the `dark` variant, and shared utilities.
+- `./csp-provider` exports Base UI `CSPProvider` to apply a `nonce` to inline `<style>` and `<script>` tags rendered by components, or disable inline `<style>` elements.
+- `./direction-provider` exports Base UI `DirectionProvider` and `useDirection`. Set HTML `dir` as well for CSS layout; pickers propagate their resolved direction to their trigger and portaled content.
+- Composition and React helper subpaths (such as `./cn`, `./merge-props`, and `./use-render`) are listed in `docs/llms.txt`, [`llms.txt`][llms index], and [Utilities].
 
-This package uses Tailwind CSS v4's CSS-first configuration model. Consumers should import Tailwind from their own root stylesheet, then import this package's CSS entry:
+## Documentation
 
-```css
-@import 'tailwindcss';
-@import '@langgenius/dify-ui/styles.css';
-```
+The documentation site in [`packages/dify-ui-docs`][docs site] is the single source for usage,
+component contracts, and contributor guidance. Its content lives in Markdown files:
 
-If a consumer uses Dify UI source files through the workspace, add an explicit source so Tailwind can detect utility classes:
+| Section        | Content                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| [Guides]       | Cross-component contracts: accessible names, forms, overlays, selection, and styling.     |
+| [Components]   | One page per primitive: usage guidelines, anatomy, examples, keyboard, and API reference. |
+| [Utilities]    | Composition and React utilities exported from public subpaths.                            |
+| [Contributing] | Public API authoring and package testing for Dify UI maintainers.                         |
 
-```css
-@source '../packages/dify-ui/src';
-```
+For AI assistants and external repositories, version-matched Markdown documentation ships inside the
+published package under `docs/` — start with `node_modules/@langgenius/dify-ui/docs/llms.txt` and
+read only the `.md` pages your task needs instead of inspecting `dist/`. Online, start with
+[`llms.txt`][llms index] and append `.md` to any documentation URL (for example
+`https://ui.langgenius.app/components/button.md`) to fetch its rendered Markdown with examples and
+API tables, or use [`llms-full.txt`][llms full] for the full site in one file.
 
-## Overlay & portal contract
+Upstream behavior remains owned by the [Base UI documentation].
 
-Overlay primitives render their floating surfaces inside a [Base UI Portal] attached to `document.body`. This is the Base UI default — see the upstream [Portals][Base UI Portal] docs for the underlying behavior. Convenience content components such as `DialogContent`, `PopoverContent`, and `SelectContent` own their portal internally; primitives with explicit portal anatomy such as `Drawer` expose the matching `DrawerPortal` part so consumers can compose the full Base UI structure.
+## Contributing
 
-### Root isolation requirement
+[Package rules][component authoring rules] own the package boundary and contributor guidance.
+For a known contract, go directly to its page in [Guides] or [Components].
 
-The host app **must** establish an isolated stacking context at its root so the portalled overlay layer is not clipped or re-ordered by ancestor `transform` / `filter` / `contain` styles. In the Dify web app this is done in `web/app/layout.tsx`:
-
-```tsx
-<body>
-  <div className="isolate h-full">{children}</div>
-</body>
-```
-
-Equivalent: any root element with `isolation: isolate` in CSS. Without it, overlays can be visually clipped on Safari when a descendant creates a new stacking context.
-
-### z-index layering
-
-Every overlay primitive uses a single, shared z-index. Do **not** override it at call sites.
-
-| Layer                                                                                                               | z-index | Where                                                                      |
-| ------------------------------------------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------- |
-| Overlays (Dialog, AlertDialog, Autocomplete, Combobox, Drawer, Popover, DropdownMenu, ContextMenu, Select, Tooltip) | `z-50`  | Positioner / Backdrop                                                      |
-| Toast viewport                                                                                                      | `z-60`  | One layer above overlays so notifications are never hidden under a dialog. |
-
-Rationale: Dify UI owns the normal application overlay layer. Overlay primitives share `z-50` and **rely on DOM order** for stacking — the portal mounted later wins. Toast owns `z-60` so notifications remain visible above dialogs, popovers, and other portalled surfaces without falling back to `z-9999`.
-
-See `[web/docs/overlay.md](../../web/docs/overlay.md)` for the web app overlay best practices.
-
-### Rules
-
-- Never add ad hoc `z-*` overrides on primitives from this package. If something is getting clipped, fix the parent overlay structure instead of raising the child primitive.
-- Never create an extra manual portal on top of our primitives — use the exported content / portal parts such as `DialogContent`, `PopoverContent`, and `DrawerPortal`. Base UI handles focus management, scroll-locking, and dismissal.
-- When a primitive needs additional presentation chrome (e.g. a custom backdrop), add it **inside** the exported component, not at call sites.
-
-### Tooltip, infotip, and popover semantics
-
-- Use `Tooltip` only for short, non-interactive visual labels. The trigger must already have visible text or an `aria-label`; the tooltip is not the accessible name and must not contain links, buttons, forms, or structured prose.
-- Use `Popover` for explanatory content, long text, rich layout, or anything users may need to reach on touch or with assistive technology. In `web/`, the `Infotip` wrapper is the preferred pattern for a `?` help glyph backed by `Popover`.
-- Pick a `placement` and let the primitive own spacing. Avoid per-call-site offsets unless the component API explicitly needs a measured layout exception.
-- When passing a Base UI trigger `render` prop, render a real `<button type="button">` for button-like triggers. If a Popover trigger must render a `div`, `span`, or another non-button element, pass `nativeButton={false}`.
-
-## Development
-
-- `pnpm -C packages/dify-ui test` — Vitest unit tests for primitives.
-- `pnpm -C packages/dify-ui storybook` — Storybook on the default port. Each primitive has `index.stories.tsx`.
-- `pnpm -C packages/dify-ui type-check` — `tsgo --noEmit` for this package only.
-
-### Disabling Animations In Tests
-
-Base UI can wait for `element.getAnimations()` to finish before it unmounts overlays, panels, and transition-driven components. Browser-based test runners can make that timing unstable, especially when tests assert final DOM state rather than animation behavior.
-
-Set the Base UI test flag in a Vitest setup file to skip those waits:
-
-```ts
-(
-  globalThis as typeof globalThis & {
-    BASE_UI_ANIMATIONS_DISABLED: boolean
-  }
-).BASE_UI_ANIMATIONS_DISABLED = true
-```
-
-`packages/dify-ui/vitest.setup.ts` already applies this for primitive tests.
-
-See `[AGENTS.md](./AGENTS.md)` for:
-
-- Component authoring rules (one-component-per-folder, `cva` + `cn`, relative imports inside the package, subpath imports from consumers).
-- Figma `--radius/`* token → Tailwind `rounded-*` class mapping.
-
-## Not part of this package
-
-- Application state (`jotai`, `zustand`), data fetching (`ky`, `@tanstack/react-query`, `@orpc/*`), i18n (`next-i18next` / `react-i18next`), and routing (`next`) all live in `web/`. This package has zero dependencies on them and must stay that way so it can eventually be consumed by other apps or extracted.
-- Business components (chat, workflow, dataset views, etc.). Those belong in `web/app/components/...`.
-
-[Base UI Portal]: https://base-ui.com/react/overview/quick-start#portals
+[Base UI documentation]: https://base-ui.com/llms.txt
 [Base UI]: https://base-ui.com/react
-[Overlay & portal contract]: #overlay--portal-contract
+[Components]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/components
+[Contributing]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/contributing
+[Guides]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/guides
+[Installation guide]: https://ui.langgenius.app/get-started/installation
+[Utilities]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs/content/utilities
+[component authoring rules]: https://github.com/langgenius/dify/blob/main/packages/dify-ui/AGENTS.md
+[docs site]: https://github.com/langgenius/dify/tree/main/packages/dify-ui-docs
+[llms full]: https://ui.langgenius.app/llms-full.txt
+[llms index]: https://ui.langgenius.app/llms.txt
+[ui.langgenius.app]: https://ui.langgenius.app

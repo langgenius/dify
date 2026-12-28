@@ -11,20 +11,35 @@ export type DevProxyCorsConfig = {
 
 export type CookieNameMatcher = string | RegExp
 
+type CookieRewriteLocalScope = 'target-origin'
+
 export type CookieRewriteOptions = {
   hostPrefixCookies?: readonly CookieNameMatcher[]
+  localCookieScope?: CookieRewriteLocalScope
+  csrfHeader?: {
+    cookieName: string
+    headerName: string
+  }
 }
 
 export type DevProxyRoute = {
   paths: string | readonly string[]
   target: string
+  requestHeaders?: Readonly<Record<string, string>>
   cookieRewrite?: CookieRewriteOptions | false
+}
+
+export type DevProxySessionImportConfig = {
+  refreshPath: string
+  cookieName: string
+  redirectTo: string
 }
 
 export type DevProxyConfig = {
   server?: DevProxyServerConfig
   routes: readonly DevProxyRoute[]
   cors?: DevProxyCorsConfig
+  sessionImport?: DevProxySessionImportConfig
 }
 
 export type DevProxyCliOptions = {
@@ -32,6 +47,7 @@ export type DevProxyCliOptions = {
   envFile?: string
   host?: string
   port?: string
+  watch?: boolean
   help?: boolean
 }
 
@@ -44,7 +60,7 @@ export type ResolvedDevProxyServerOptions = {
   port: number
 }
 
-export type CreateDevProxyAppOptions = Pick<DevProxyConfig, 'routes' | 'cors'> & {
+export type CreateDevProxyAppOptions = Pick<DevProxyConfig, 'routes' | 'cors' | 'sessionImport'> & {
   fetchImpl?: typeof globalThis.fetch
   logger?: Pick<Console, 'error'>
 }

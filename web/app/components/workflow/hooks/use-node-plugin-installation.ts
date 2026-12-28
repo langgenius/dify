@@ -2,21 +2,16 @@ import type { DataSourceNodeType } from '../nodes/data-source/types'
 import type { ToolNodeType } from '../nodes/tool/types'
 import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
 import type { CommonNodeType } from '../types'
-import { useCallback, useMemo } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { CollectionType } from '@/app/components/tools/types'
-import { useInvalidDataSourceList } from '@/service/use-pipeline'
-import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-  useInvalidToolsByType,
-} from '@/service/use-tools'
-import {
-  useAllTriggerPlugins,
-  useInvalidateAllTriggerPlugins,
-} from '@/service/use-triggers'
-import { useStore } from '../store'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-query-key'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import {
   matchDataSource,
@@ -42,21 +37,45 @@ const NOOP_INSTALLATION: InstallationState = {
   shouldDim: false,
 }
 
-const useToolInstallation = (data: ToolNodeType, enabled: boolean): InstallationState => {
+const useToolInstallation = (
+  data: ToolNodeType,
+  enabled: boolean,
+  canInstallPlugin: boolean,
+): InstallationState => {
   const isBuiltIn = enabled && data.provider_type === CollectionType.builtIn
   const isCustom = enabled && data.provider_type === CollectionType.custom
   const isWorkflow = enabled && data.provider_type === CollectionType.workflow
   const isMcp = enabled && data.provider_type === CollectionType.mcp
 
-  const builtInQuery = useAllBuiltInTools(isBuiltIn)
-  const customQuery = useAllCustomTools(isCustom)
-  const workflowQuery = useAllWorkflowTools(isWorkflow)
-  const mcpQuery = useAllMCPTools(isMcp)
-  const invalidateTools = useInvalidToolsByType(enabled ? data.provider_type : undefined)
+  const builtInQuery = useQuery(
+    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      enabled: isBuiltIn,
+      select: selectToolsWithProvider,
+    }),
+  )
+  const customQuery = useQuery(
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({
+      enabled: isCustom,
+      select: selectToolsWithProvider,
+    }),
+  )
+  const workflowQuery = useQuery(
+    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      enabled: isWorkflow,
+      select: selectToolsWithProvider,
+    }),
+  )
+  const mcpQuery = useQuery(
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+      enabled: isMcp,
+      select: selectToolsWithProvider,
+    }),
+  )
+  const queryClient = useQueryClient()
+  const toolListQueryKey = enabled ? getToolListQueryKey(data.provider_type) : undefined
 
   const collectionInfo = useMemo(() => {
-    if (!enabled)
-      return undefined
+    if (!enabled) return undefined
 
     switch (data.provider_type) {
       case CollectionType.builtIn:
@@ -101,19 +120,17 @@ const useToolInstallation = (data: ToolNodeType, enabled: boolean): Installation
 
   const { plugin_id, provider_id, provider_name } = data
   const matchedCollection = useMemo(() => {
-    if (!collection || !collection.length)
-      return undefined
+    if (!collection || !collection.length) return undefined
 
     return matchToolInCollection(collection, { plugin_id, provider_id, provider_name })
   }, [collection, plugin_id, provider_id, provider_name])
 
   const uniqueIdentifier = data.plugin_unique_identifier || data.plugin_id || data.provider_id
-  const canInstall = Boolean(data.plugin_unique_identifier)
+  const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
-  const onInstallSuccess = useCallback(() => {
-    if (invalidateTools)
-      invalidateTools()
-  }, [invalidateTools])
+  const onInstallSuccess = () => {
+    if (toolListQueryKey) void invalidateQueryKeys(queryClient, [toolListQueryKey])
+  }
 
   const shouldDim = (!!collectionInfo && !isResolved) || (isResolved && !matchedCollection)
 
@@ -127,27 +144,32 @@ const useToolInstallation = (data: ToolNodeType, enabled: boolean): Installation
   }
 }
 
-const useTriggerInstallation = (data: PluginTriggerNodeType, enabled: boolean): InstallationState => {
-  const triggerPluginsQuery = useAllTriggerPlugins(enabled)
-  const invalidateTriggers = useInvalidateAllTriggerPlugins()
+const useTriggerInstallation = (
+  data: PluginTriggerNodeType,
+  enabled: boolean,
+  canInstallPlugin: boolean,
+): InstallationState => {
+  const triggerPluginsQuery = useQuery(allTriggerPluginsQueryOptions(enabled))
+  const queryClient = useQueryClient()
 
   const triggerProviders = triggerPluginsQuery.data
   const isLoading = triggerPluginsQuery.isLoading
 
   const { plugin_id, provider_id, provider_name } = data
   const matchedProvider = useMemo(() => {
-    if (!triggerProviders || !triggerProviders.length)
-      return undefined
+    if (!triggerProviders || !triggerProviders.length) return undefined
 
     return matchTriggerProvider(triggerProviders, { plugin_id, provider_id, provider_name })
   }, [plugin_id, provider_id, provider_name, triggerProviders])
 
   const uniqueIdentifier = data.plugin_unique_identifier || data.plugin_id || data.provider_id
-  const canInstall = Boolean(data.plugin_unique_identifier)
+  const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
-  const onInstallSuccess = useCallback(() => {
-    invalidateTriggers()
-  }, [invalidateTriggers])
+  const onInstallSuccess = () => {
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
+    ])
+  }
 
   const shouldDim = isLoading || (!isLoading && !!triggerProviders && !matchedProvider)
 
@@ -161,24 +183,27 @@ const useTriggerInstallation = (data: PluginTriggerNodeType, enabled: boolean): 
   }
 }
 
-const useDataSourceInstallation = (data: DataSourceNodeType, _enabled: boolean): InstallationState => {
-  const dataSourceList = useStore(s => s.dataSourceList)
-  const invalidateDataSourceList = useInvalidDataSourceList()
+const useDataSourceInstallation = (
+  data: DataSourceNodeType,
+  _enabled: boolean,
+  canInstallPlugin: boolean,
+): InstallationState => {
+  const queryClient = useQueryClient()
+  const dataSourceList = useStore((s) => s.dataSourceList)
 
   const { plugin_unique_identifier, plugin_id, provider_name } = data
   const matchedPlugin = useMemo(() => {
-    if (!dataSourceList || !dataSourceList.length)
-      return undefined
+    if (!dataSourceList || !dataSourceList.length) return undefined
 
     return matchDataSource(dataSourceList, { plugin_unique_identifier, plugin_id, provider_name })
   }, [dataSourceList, plugin_id, plugin_unique_identifier, provider_name])
 
   const uniqueIdentifier = data.plugin_unique_identifier || data.plugin_id
-  const canInstall = Boolean(data.plugin_unique_identifier)
+  const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
-  const onInstallSuccess = useCallback(() => {
-    invalidateDataSourceList()
-  }, [invalidateDataSourceList])
+  const onInstallSuccess = () => {
+    void invalidateQueryKeys(queryClient, [consoleQuery.rag.pipelines.datasourcePlugins.get.key()])
+  }
 
   const hasLoadedList = dataSourceList !== undefined
 
@@ -198,17 +223,23 @@ export const useNodePluginInstallation = (data: CommonNodeType): InstallationSta
   const isTool = data.type === BlockEnum.Tool
   const isTrigger = data.type === BlockEnum.TriggerPlugin
   const isDataSource = data.type === BlockEnum.DataSource
+  const { canInstall: canInstallPlugin } = usePluginAccess()
 
-  const toolInstallation = useToolInstallation(data as ToolNodeType, isTool)
-  const triggerInstallation = useTriggerInstallation(data as PluginTriggerNodeType, isTrigger)
-  const dataSourceInstallation = useDataSourceInstallation(data as DataSourceNodeType, isDataSource)
+  const toolInstallation = useToolInstallation(data as ToolNodeType, isTool, canInstallPlugin)
+  const triggerInstallation = useTriggerInstallation(
+    data as PluginTriggerNodeType,
+    isTrigger,
+    canInstallPlugin,
+  )
+  const dataSourceInstallation = useDataSourceInstallation(
+    data as DataSourceNodeType,
+    isDataSource,
+    canInstallPlugin,
+  )
 
-  if (isTool)
-    return toolInstallation
-  if (isTrigger)
-    return triggerInstallation
-  if (isDataSource)
-    return dataSourceInstallation
+  if (isTool) return toolInstallation
+  if (isTrigger) return triggerInstallation
+  if (isDataSource) return dataSourceInstallation
 
   return NOOP_INSTALLATION
 }

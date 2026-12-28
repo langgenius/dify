@@ -43,15 +43,26 @@ class AnalyticdbVectorBySqlConfig(BaseModel):
 
 
 class AnalyticdbVectorBySql:
-    def __init__(self, collection_name: str, config: AnalyticdbVectorBySqlConfig):
+    def __init__(
+        self,
+        collection_name: str,
+        config: AnalyticdbVectorBySqlConfig,
+        *,
+        initialized_pool: psycopg2.pool.SimpleConnectionPool | None = None,
+    ) -> None:
+        """Borrow the caller's pool for a database and namespace they have already initialized.
+
+        The caller owns that pool's lifetime. Without a pool, bootstrap from config and propagate setup errors.
+        """
         self._collection_name = collection_name.lower()
         self.databaseName = "knowledgebase"
         self.config = config
         self.table_name = f"{self.config.namespace}.{self._collection_name}"
-        self.pool = None
-        self._initialize()
-        if not self.pool:
-            self.pool = self._create_connection_pool()
+        self.pool = initialized_pool
+        if initialized_pool is None:
+            self._initialize()
+            if self.pool is None:
+                self.pool = self._create_connection_pool()
 
     def _initialize(self):
         cache_key = f"vector_initialize_{self.config.host}"
@@ -75,7 +86,7 @@ class AnalyticdbVectorBySql:
         )
 
     @contextmanager
-    def _get_cursor(self) -> Generator[Any, None, None]:  # Changed from Iterator[Any]
+    def _get_cursor(self) -> Generator[Any]:  # Changed from Iterator[Any]
         assert self.pool is not None, "Connection pool is not initialized"
         conn = self.pool.getconn()
         cur = conn.cursor()
@@ -144,7 +155,7 @@ class AnalyticdbVectorBySql:
                     f"id text PRIMARY KEY,"
                     f"vector real[], ref_doc_id text, page_content text, metadata_ jsonb, "
                     f"to_tsvector TSVECTOR"
-                    f") WITH (fillfactor=70) DISTRIBUTED BY (id);"
+                    f") DISTRIBUTED BY (id);"
                 )
                 if embedding_dimension is not None:
                     index_name = f"{self._collection_name}_embedding_idx"
@@ -153,7 +164,7 @@ class AnalyticdbVectorBySql:
                         cur.execute(
                             f"CREATE INDEX {index_name} ON {self.table_name} USING ann(vector) "
                             f"WITH(dim='{embedding_dimension}', distancemeasure='{self.config.metrics}', "
-                            f"pq_enable=0, external_storage=0)"
+                            f"pq_enable=0)"
                         )
                         cur.execute(f"CREATE INDEX ON {self.table_name} USING gin(to_tsvector)")
                     except Exception as e:
@@ -212,7 +223,7 @@ class AnalyticdbVectorBySql:
         if not isinstance(top_k, int) or top_k <= 0:
             raise ValueError("top_k must be a positive integer")
         document_ids_filter = kwargs.get("document_ids_filter")
-        where_clause = "WHERE 1=1"
+        where_clause = "WHERE 1=1 "
         if document_ids_filter:
             document_ids = ", ".join(f"'{id}'" for id in document_ids_filter)
             where_clause += f"AND metadata_->>'document_id' IN ({document_ids})"
