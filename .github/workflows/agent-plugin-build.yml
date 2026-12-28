@@ -1,0 +1,186 @@
+name: Agent plugin build
+
+# Decides what to build (release/resolve.py), builds the plugin, and tests the built
+# plugin on every platform difyctl ships for. Read-only: publishing lives in
+# agent-plugin-release.yml. Pull request checks call this too, and never publish.
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Dify release being published (release runs only)
+        required: false
+        type: string
+        default: ''
+      rollback_to:
+        description: Earlier published plugin version to republish
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: Build and test only
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      publish:
+        description: Whether the caller may publish the built plugin
+        value: ${{ jobs.resolve.outputs.publish }}
+      version:
+        description: The plugin version that was built
+        value: ${{ jobs.resolve.outputs.version }}
+      difyctl_tag:
+        description: Dify release whose difyctl the plugin installs
+        value: ${{ jobs.resolve.outputs.difyctl_tag }}
+      source_commit:
+        description: Commit the plugin was built from (the earlier published commit, for a rollback)
+        value: ${{ jobs.resolve.outputs.source_commit }}
+      stable_head:
+        description: Head of agent-plugin-stable when the run started, or empty
+        value: ${{ jobs.resolve.outputs.stable_head }}
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PLUGIN_ARTIFACT: agent-plugin
+
+jobs:
+  resolve:
+    name: Decide what to build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.resolve.outputs.build }}
+      publish: ${{ steps.resolve.outputs.publish }}
+      version: ${{ steps.resolve.outputs.version }}
+      difyctl_tag: ${{ steps.resolve.outputs.difyctl_tag }}
+      rollback_commit: ${{ steps.resolve.outputs.rollback_commit }}
+      source_commit: ${{ steps.resolve.outputs.source_commit }}
+      stable_head: ${{ steps.resolve.outputs.stable_head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+
+      - name: Resolve
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ROLLBACK_TO: ${{ inputs.rollback_to }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set --
+          if [ "$DRY_RUN" = "true" ]; then set -- --dry-run; fi
+          python connectors/agent-plugin/release/resolve.py --release-tag "$RELEASE_TAG" --rollback-to "$ROLLBACK_TO" "$@"
+
+  build:
+    name: Build
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+
+      - name: Build the plugin
+        env:
+          DIFYCTL_TAG: ${{ needs.resolve.outputs.difyctl_tag }}
+          PLUGIN_VERSION: ${{ needs.resolve.outputs.version }}
+          ROLLBACK_COMMIT: ${{ needs.resolve.outputs.rollback_commit }}
+        run: |
+          if [ -n "$ROLLBACK_COMMIT" ]; then
+            git fetch --quiet origin "$ROLLBACK_COMMIT"
+            mkdir -p "$RUNNER_TEMP/old"
+            git archive "$ROLLBACK_COMMIT" connectors/agent-plugin | tar -x -C "$RUNNER_TEMP/old"
+            python connectors/agent-plugin/release/build.py --rollback-tree "$RUNNER_TEMP/old/connectors/agent-plugin" \
+              --plugin-version "$PLUGIN_VERSION" --out dist
+          else
+            python connectors/agent-plugin/release/build.py --release-tag "$DIFYCTL_TAG" \
+              --plugin-version "$PLUGIN_VERSION" --out dist
+          fi
+          # A tar keeps the hidden .claude-plugin/ and .codex-plugin/ folders, which upload-artifact drops.
+          tar -C dist -cf "$PLUGIN_ARTIFACT.tar" connectors
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PLUGIN_ARTIFACT }}
+          path: ${{ env.PLUGIN_ARTIFACT }}.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: Test (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every platform difyctl ships for: Linux x64/ARM64, macOS Apple Silicon/Intel, Windows x64.
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: connectors/agent-plugin/release
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.PLUGIN_ARTIFACT }}
+
+      - name: Unpack
+        shell: bash
+        run: mkdir built && tar -xf "$PLUGIN_ARTIFACT.tar" -C built
+
+      - name: Install difyctl through the plugin, then status and doctor
+        shell: bash
+        run: python connectors/agent-plugin/release/smoke.py --plugin-root built/connectors/agent-plugin
+
+      # Windows: users without python3 run the scripts through the py launcher; check that path too.
+      - name: Same checks through the py launcher (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          py -3 --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          py -3 connectors/agent-plugin/release/smoke.py --plugin-root built/connectors/agent-plugin --skip-install
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          py -3 built/connectors/agent-plugin/scripts/dify_server.py where
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  validate:
+    name: Plugin validation
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.PLUGIN_ARTIFACT }}
+
+      - name: Claude Code plugin checks (the ones the plugin directory runs)
+        run: |
+          mkdir built && tar -xf "$PLUGIN_ARTIFACT.tar" -C built
+          npm install --global --silent @anthropic-ai/claude-code
+          claude plugin validate built/connectors/agent-plugin --profile directory

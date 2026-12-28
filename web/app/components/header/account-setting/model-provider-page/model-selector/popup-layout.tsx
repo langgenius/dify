@@ -24,8 +24,8 @@ export function ModelSelectorSearchHeader({
   return (
     <div className="shrink-0 bg-components-panel-bg px-2 pt-2 pb-1">
       <SearchInput
-        aria-label={t(($) => $['form.searchModel'], { ns: 'modelProvider' }) || ''}
-        placeholder={t(($) => $['form.searchModel'], { ns: 'modelProvider' }) || ''}
+        aria-label={t(($) => $['form.searchModel'], { ns: 'modelProvider' })}
+        placeholder={t(($) => $['form.searchModel'], { ns: 'modelProvider' })}
         value={inputValue}
         onValueChange={onInputValueChange}
       />
@@ -80,8 +80,8 @@ export function ShowIncompatibleModelsButton({
   return (
     <Button
       variant="ghost"
-      size="medium"
-      className="h-10 w-full justify-start rounded-none px-4 text-left system-xs-regular text-text-tertiary"
+      size="md"
+      className="h-10 w-full justify-start rounded-none px-4 text-start system-xs-regular text-text-tertiary"
       onClick={onClick}
     >
       <span className="min-w-0 truncate">
@@ -104,7 +104,7 @@ export function ModelProviderSettingsFooter({ onOpenSettings }: ModelProviderSet
     <div className="shrink-0 border-t border-divider-subtle p-1">
       <Button
         variant="ghost"
-        size="medium"
+        size="md"
         className="w-full justify-start gap-2 px-3 py-1 text-text-tertiary"
         onClick={onOpenSettings}
       >

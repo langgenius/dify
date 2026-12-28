@@ -1,10 +1,13 @@
-'use client'
-
+import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
+import { Navigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
-import { initialEdges, initialNodes } from '@/app/components/workflow/utils'
+import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
+import { snippetIdentityAtom } from '@/app/components/workflow/editor-resource/state'
+import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
+import { isNotFoundError } from '@/service/http-error'
 import SnippetLayout from './components/snippet-layout'
 import SnippetMain from './components/snippet-main'
 import { useSnippetInit } from './hooks/use-snippet-init'
@@ -23,8 +26,9 @@ const SnippetPageLoading = ({ snippetId }: SnippetPageProps) => {
   )
 }
 
-const SnippetPage = ({ snippetId }: SnippetPageProps) => {
-  const { data, isLoading } = useSnippetInit(snippetId)
+const SnippetPage = () => {
+  const { snippetId } = useAtomValue(snippetIdentityAtom)
+  const { data, error, isLoading } = useSnippetInit(snippetId)
   const publishedNodesData = useMemo(() => {
     if (!data) return []
 
@@ -46,6 +50,11 @@ const SnippetPage = ({ snippetId }: SnippetPageProps) => {
     return initialEdges(data.draft.graph.edges, data.draft.graph.nodes)
   }, [data])
 
+  if (error) {
+    if (isNotFoundError(error)) return <Navigate to="/snippets" replace />
+    throw error
+  }
+
   if (!data || isLoading) {
     return <SnippetPageLoading snippetId={snippetId} />
   }
@@ -58,8 +67,6 @@ const SnippetPage = ({ snippetId }: SnippetPageProps) => {
     <SnippetLayout snippetId={snippetId} snippet={data.snippet} section="orchestrate">
       <WorkflowWithDefaultContext edges={initialWorkflowEdgesData} nodes={initialWorkflowNodesData}>
         <SnippetMain
-          key={snippetId}
-          snippetId={snippetId}
           payload={data.published}
           draftPayload={data.draft}
           hasInitialDraftChanges={data.hasDraftChanges}
@@ -78,9 +85,11 @@ const SnippetPage = ({ snippetId }: SnippetPageProps) => {
 
 const SnippetPageWrapper = ({ snippetId }: SnippetPageProps) => {
   return (
-    <WorkflowContextProvider key={snippetId}>
-      <SnippetPage snippetId={snippetId} />
-    </WorkflowContextProvider>
+    <EditorResourceScope resource={{ kind: 'snippet', snippetId }}>
+      <WorkflowContextProvider>
+        <SnippetPage />
+      </WorkflowContextProvider>
+    </EditorResourceScope>
   )
 }
 
