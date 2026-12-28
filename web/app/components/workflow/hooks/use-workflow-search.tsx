@@ -23,7 +23,7 @@ export const useWorkflowSearch = () => {
   const { handleNodeSelect } = useNodesInteractions()
 
   // Filter and process nodes for search
-  const toolNeeds = useMemo(() => getWorkflowToolCollectionNeeds(nodes), [nodes])
+  const toolNeeds = getWorkflowToolCollectionNeeds(nodes)
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       enabled: toolNeeds.buildIn,

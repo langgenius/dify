@@ -14,9 +14,8 @@ import { getWorkflowEntryNode } from '../utils/workflow-entry'
 export const useDynamicTestRunOptions = (): TestRunOptions => {
   const { t } = useTranslation(['workflow'])
   const nodes = useNodes()
-  const hasTriggerPluginNode = useMemo(
-    () => nodes.some((node) => (node.data as CommonNodeType)?.type === BlockEnum.TriggerPlugin),
-    [nodes],
+  const hasTriggerPluginNode = nodes.some(
+    (node) => (node.data as CommonNodeType)?.type === BlockEnum.TriggerPlugin,
   )
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(hasTriggerPluginNode))
 

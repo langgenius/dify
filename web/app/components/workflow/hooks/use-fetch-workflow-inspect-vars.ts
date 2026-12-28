@@ -38,7 +38,7 @@ export const useSetWorkflowVarsWithValue = () => {
   const { handleCancelAllNodeSuccessStatus } = useNodesInteractionsWithoutSync()
   const { schemaTypeDefinitions } = useMatchSchemaType()
   const nodes = useNodes()
-  const toolNeeds = useMemo(() => getWorkflowToolCollectionNeeds(nodes), [nodes])
+  const toolNeeds = getWorkflowToolCollectionNeeds(nodes)
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       enabled: toolNeeds.buildIn,

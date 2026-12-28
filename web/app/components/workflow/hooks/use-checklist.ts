@@ -275,30 +275,28 @@ export const useChecklist = (
     [contactQuery.data, contactQuery.isError, contactQuery.isSuccess],
   )
   const { nodesMap: nodesExtraData } = useNodesMetaData()
-  const nodeQueryNeeds = useMemo(() => {
-    let hasInlineAgent = false
-    let hasLegacyAgent = false
-    let hasTriggerPlugin = false
-    let hasLLM = false
-    let hasKnowledgeBase = false
-    for (const node of nodes) {
-      const type = node.data?.type
-      if (type === BlockEnum.TriggerPlugin) hasTriggerPlugin = true
-      else if (type === BlockEnum.LLM) hasLLM = true
-      else if (type === BlockEnum.KnowledgeBase) hasKnowledgeBase = true
-      else if (type === BlockEnum.Agent) {
-        if (isAgentV2NodeData(node.data)) hasInlineAgent = true
-        else if (!isExternalAgentWorkflowPreviewData(node.data)) hasLegacyAgent = true
-      }
+  let hasInlineAgent = false
+  let hasLegacyAgent = false
+  let hasTriggerPlugin = false
+  let hasLLM = false
+  let hasKnowledgeBase = false
+  for (const node of nodes) {
+    const type = node.data?.type
+    if (type === BlockEnum.TriggerPlugin) hasTriggerPlugin = true
+    else if (type === BlockEnum.LLM) hasLLM = true
+    else if (type === BlockEnum.KnowledgeBase) hasKnowledgeBase = true
+    else if (type === BlockEnum.Agent) {
+      if (isAgentV2NodeData(node.data)) hasInlineAgent = true
+      else if (!isExternalAgentWorkflowPreviewData(node.data)) hasLegacyAgent = true
     }
-    return {
-      tools: getWorkflowToolCollectionNeeds(nodes, hasInlineAgent),
-      hasLegacyAgent,
-      hasTriggerPlugin,
-      hasLLM,
-      hasKnowledgeBase,
-    }
-  }, [nodes])
+  }
+  const nodeQueryNeeds = {
+    tools: getWorkflowToolCollectionNeeds(nodes, hasInlineAgent),
+    hasLegacyAgent,
+    hasTriggerPlugin,
+    hasLLM,
+    hasKnowledgeBase,
+  }
   const { data: buildInTools, isError: buildInToolsError } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
       enabled: nodeQueryNeeds.tools.buildIn,
@@ -915,28 +913,26 @@ export const useChecklistBeforePublish = ({
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const store = useStoreApi()
   const nodes = useNodes()
-  const publishQueryNeeds = useMemo(() => {
-    let hasLegacyAgent = false
-    let hasLLM = false
-    let hasKnowledgeBase = false
-    for (const node of nodes) {
-      const type = node.data?.type
-      if (type === BlockEnum.LLM) hasLLM = true
-      else if (type === BlockEnum.KnowledgeBase) hasKnowledgeBase = true
-      else if (
-        type === BlockEnum.Agent &&
-        !isAgentV2NodeData(node.data) &&
-        !isExternalAgentWorkflowPreviewData(node.data)
-      )
-        hasLegacyAgent = true
-    }
-    return {
-      tools: getWorkflowToolCollectionNeeds(nodes),
-      hasLegacyAgent,
-      hasLLM,
-      hasKnowledgeBase,
-    }
-  }, [nodes])
+  let hasPublishLegacyAgent = false
+  let hasPublishLLM = false
+  let hasPublishKnowledgeBase = false
+  for (const node of nodes) {
+    const type = node.data?.type
+    if (type === BlockEnum.LLM) hasPublishLLM = true
+    else if (type === BlockEnum.KnowledgeBase) hasPublishKnowledgeBase = true
+    else if (
+      type === BlockEnum.Agent &&
+      !isAgentV2NodeData(node.data) &&
+      !isExternalAgentWorkflowPreviewData(node.data)
+    )
+      hasPublishLegacyAgent = true
+  }
+  const publishQueryNeeds = {
+    tools: getWorkflowToolCollectionNeeds(nodes),
+    hasLegacyAgent: hasPublishLegacyAgent,
+    hasLLM: hasPublishLLM,
+    hasKnowledgeBase: hasPublishKnowledgeBase,
+  }
   const { setNodes } = useCollaborativeWorkflow()
   const { nodesMap: nodesExtraData } = useNodesMetaData()
   const { data: strategyProviders } = useQuery(

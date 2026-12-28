@@ -27,7 +27,6 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -482,10 +481,7 @@ export const Workflow = memo(
       enabled: canUsePointAndTalk,
     })
     const pointAndTalkActive = canUsePointAndTalk && pointAndTalkApp === resource.appId
-    const toolCollectionNeeds = useMemo(
-      () => getWorkflowToolCollectionNeeds(currentNodes, pointAndTalkActive),
-      [currentNodes, pointAndTalkActive],
-    )
+    const toolCollectionNeeds = getWorkflowToolCollectionNeeds(currentNodes, pointAndTalkActive)
     const { data: buildInTools } = useQuery(
       consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
         enabled: toolCollectionNeeds.buildIn,
