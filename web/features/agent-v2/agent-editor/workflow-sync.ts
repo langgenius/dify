@@ -5,15 +5,14 @@ import type {
   ComposerSavePayloadWritable,
   WorkflowAgentComposerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { CallChange } from './use-call-agent-change'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
-import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import debounce from 'es-toolkit/compat/debounce'
 import { omit, pick } from 'es-toolkit/object'
 import isEqual from 'fast-deep-equal'
 import { useStore as useJotaiStore, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { v4 as uuid } from 'uuid'
 import { reportRequestError } from '@/app/query-error-toast'
 import {
   agentSoulConfigToFormState,
@@ -28,17 +27,11 @@ import {
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { useStableCallback } from '@/hooks/use-stable-callback'
 import { consoleQuery } from '@/service/console'
-import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
+import { getHttpErrorStatus } from '@/service/http-error'
 import { canAdvanceComposerBaseline, SERVER_OWNED_DRAFT_FIELDS } from './composer-baseline'
-import { callAgentCardOptions } from './configuration/call-agents/queries'
+import { useCallAgentChange } from './use-call-agent-change'
 
 const DRAFT_AUTOSAVE_WAIT = 5000
-
-type CallChange =
-  | { type: 'add'; target: CallTargetIdentity }
-  | { type: 'remove'; previous: AgentCallCandidateRef }
-  | { type: 'replace'; previous: AgentCallCandidateRef; target: CallTargetIdentity }
-  | { type: 'temporary'; enabled: boolean }
 
 type ComposerWrite =
   | CallChange
@@ -73,28 +66,6 @@ function nodeSaveBody(
   }
 }
 
-function updateCalls(
-  composer: WorkflowAgentComposerResponse,
-  change: Exclude<CallChange, { type: 'add' }>,
-) {
-  const soul = omit(composer.agent_soul, ['config_files'])
-  if (change.type === 'temporary')
-    return nodeSaveBody(composer, { ...soul, allow_temporary_agents: change.enabled })
-
-  const candidates = [...(soul.call_agents ?? [])]
-  const index = candidates.findIndex(
-    ({ kind, agent_id }) => kind === change.previous.kind && agent_id === change.previous.agent_id,
-  )
-  if (index < 0) return
-  if (change.type === 'replace') {
-    if (candidates.some(({ agent_id }) => agent_id === change.target.id)) return
-    candidates[index] = { kind: change.target.kind, agent_id: change.target.id }
-  } else {
-    candidates.splice(index, 1)
-  }
-  return nodeSaveBody(composer, { ...soul, call_agents: candidates })
-}
-
 export function useWorkflowInlineAgentConfigureSync({
   resource,
   composer,
@@ -125,7 +96,7 @@ export function useWorkflowInlineAgentConfigureSync({
   const store = useJotaiStore()
   const queryClient = useQueryClient()
   const draftBaselineRef = useRef(composer)
-  const pendingAddsRef = useRefWithInit(() => new Map<string, ComposerSavePayloadWritable>())
+  const saveCallChange = useCallAgentChange()
   const setSavedDraft = useSetAtom(agentComposerSavedDraftAtom)
   const baseConfigRef = useRef(baseConfig)
   const currentModelRef = useRef(currentModel)
@@ -223,15 +194,25 @@ export function useWorkflowInlineAgentConfigureSync({
       const options = appComposerOptions(resource.appId, nodeId)
       const current = queryClient.getQueryData(options.queryKey) ?? composer
       if (current && !canEditInlineAgent(current)) return
-      const previous = draftBaselineRef.current ?? current
-      let body: ComposerSavePayloadWritable | undefined
-      let addKey: string | undefined
-      if (command.type === 'draft') {
+      if (command.type !== 'draft') {
+        if (!current) return
+        const updated = await saveCallChange(command, current, {
+          parent: { appId: resource.appId, nodeId },
+          canEdit: (state) => enabledRef.current && canEditInlineAgent(state),
+          update: nodeSaveBody,
+          save: (body) => saveAppComposerSilently({ params, body }),
+          refresh: readLatestComposer,
+          onConflict: adoptServerDraft,
+        })
+        if (!updated) return
+        saved = updated
+      } else {
+        const previous = draftBaselineRef.current ?? current
         // Delegation is saved independently, never replay a stale list from a queued draft.
         const config = command.replaceFiles
           ? omit(command.config, ['call_agents', 'allow_temporary_agents'])
           : omit(command.config, SERVER_OWNED_DRAFT_FIELDS)
-        body = nodeSaveBody(current, config)
+        const body = nodeSaveBody(current, config)
         // Do not authorize an old local prompt with another editor's new revision.
         if (
           previous &&
@@ -241,61 +222,33 @@ export function useWorkflowInlineAgentConfigureSync({
         ) {
           body.expected_config_revision = previous.config_revision
         }
-      } else {
-        if (!current || !enabledRef.current) return
-        if (command.type === 'add') {
-          const { kind, id } = command.target
-          addKey = `${kind}:${id}`
-          body = pendingAddsRef.current.get(addKey) ?? {
-            variant: 'workflow',
-            save_strategy: 'add_call_agent',
-            candidate_kind: kind,
-            candidate_agent_id: id,
-            expected_config_revision: current.config_revision ?? '0',
-            idempotency_key: uuid(),
+        try {
+          saved = await saveAppComposerSilently({ params, body })
+        } catch (error) {
+          const status = getHttpErrorStatus(error)
+          const latest =
+            status === 409 ? await readLatestComposer().catch(() => undefined) : undefined
+          const draft = !command.replaceFiles
+          // A canvas save can advance the revision without changing the Agent.
+          // Retry once, rebuilding the request with the latest Task and binding.
+          if (
+            draft &&
+            previous &&
+            latest?.config_revision &&
+            body.expected_config_revision &&
+            latest.config_revision !== body.expected_config_revision &&
+            canEditInlineAgent(latest) &&
+            canAdvanceComposerBaseline(previous.agent_soul, latest.agent_soul, command.config)
+          ) {
+            saved = await saveAppComposer({
+              params,
+              body: nodeSaveBody(latest, omit(command.config, SERVER_OWNED_DRAFT_FIELDS)),
+            })
+          } else {
+            if (latest) adoptServerDraft(latest)
+            if (draft) reportRequestError(error)
+            throw error
           }
-          pendingAddsRef.current.set(addKey, body)
-        } else {
-          body = updateCalls(current, command)
-          if (!body) return
-          if (command.type === 'replace') {
-            await queryClient.query(
-              callAgentCardOptions({ appId: resource.appId, nodeId }, command.target),
-            )
-          }
-        }
-      }
-
-      if (readOnlyRef.current) return
-      try {
-        saved = await saveAppComposerSilently({ params, body })
-        if (addKey) pendingAddsRef.current.delete(addKey)
-      } catch (error) {
-        const status = getHttpErrorStatus(error)
-        if (addKey && status !== undefined && !isTransientHttpError(error))
-          pendingAddsRef.current.delete(addKey)
-        const latest =
-          status === 409 ? await readLatestComposer().catch(() => undefined) : undefined
-        const draft = command.type === 'draft' && !command.replaceFiles
-        // A canvas save can advance the revision without changing the Agent.
-        // Retry once, rebuilding the request with the latest Task and binding.
-        if (
-          draft &&
-          previous &&
-          latest?.config_revision &&
-          body.expected_config_revision &&
-          latest.config_revision !== body.expected_config_revision &&
-          canEditInlineAgent(latest) &&
-          canAdvanceComposerBaseline(previous.agent_soul, latest.agent_soul, command.config)
-        ) {
-          saved = await saveAppComposer({
-            params,
-            body: nodeSaveBody(latest, omit(command.config, SERVER_OWNED_DRAFT_FIELDS)),
-          })
-        } else {
-          if (latest) adoptServerDraft(latest)
-          if (draft) reportRequestError(error)
-          throw error
         }
       }
     }
@@ -368,15 +321,7 @@ export function useWorkflowInlineAgentConfigureSync({
   }, [debouncedSaveDraft, getAgentSoulDraft, saveComposer, store])
   const persistCallChange = async (command: CallChange) => {
     if (command.type === 'remove' || command.type === 'replace') debouncedSaveDraft.cancel()
-    const saved = await saveComposer(command)
-    if (!saved) return false
-    // A replay can return an old receipt alongside a newer removal.
-    return (
-      command.type !== 'add' ||
-      !!saved.agent_soul.call_agents?.some(
-        ({ kind, agent_id }) => kind === command.target.kind && agent_id === command.target.id,
-      )
-    )
+    return !!(await saveComposer(command))
   }
 
   const pendingCallRef = useRef<Promise<boolean> | null>(null)
