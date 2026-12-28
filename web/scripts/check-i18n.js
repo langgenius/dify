@@ -1,18 +1,22 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { findMissingKeys, getTranslationSourceKey } from '@dify/tooling/i18n-plurals'
-import { EXTENSION_PACKAGES } from '../extensions/catalog.ts'
 import data from '../i18n/languages.ts'
 import { findValueIssues, formatValueIssue } from './check-i18n-values.ts'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const repoRoot = path.resolve(__dirname, '../..')
-const allLocalesDirs = [
-  path.resolve(__dirname, '../i18n/locales'),
-  ...Object.values(EXTENSION_PACKAGES).map((pkg) => path.join(repoRoot, pkg.localesDir)),
-]
+
+const extensionCatalogPath = path.resolve(__dirname, '../extensions/catalog.ts')
+const extensionLocalesDirs = fs.existsSync(extensionCatalogPath)
+  ? Object.values((await import(pathToFileURL(extensionCatalogPath).href)).EXTENSION_PACKAGES).map(
+      (pkg) => path.join(repoRoot, pkg.localesDir),
+    )
+  : []
+
+const allLocalesDirs = [path.resolve(__dirname, '../i18n/locales'), ...extensionLocalesDirs]
 
 function resolveLocaleFilePath(language, fileName) {
   for (const dir of allLocalesDirs) {
