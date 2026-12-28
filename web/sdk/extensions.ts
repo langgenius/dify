@@ -3,5 +3,4 @@ export type {
   DatasetSettingsSectionExtension,
   DifyWebExtension,
   IntegrationSectionExtension,
-  IntegrationSectionLayoutRenderer,
 } from '@/extensions/types'
