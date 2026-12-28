@@ -22,6 +22,7 @@ def test_email_code_login_rejects_persisted_banned_account(
     db_session_with_containers.commit()
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
     monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
+    monkeypatch.setattr(wraps.SystemFeatureService, "is_email_code_login_enabled", lambda: True)
 
     with (
         flask_app_with_containers.test_request_context(

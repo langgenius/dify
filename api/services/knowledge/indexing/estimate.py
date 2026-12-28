@@ -1,14 +1,14 @@
 """Indexing-estimate application service and its consumer-owned ports."""
 
 from collections.abc import Mapping, Sequence
-from typing import NamedTuple, Never, Protocol
+from typing import Never, Protocol
 
 from core.entities.knowledge_entities import IndexingEstimate
-from core.rag.extractor.entity.extract_setting import ExtractSetting
 from machinery.context import RequestContext
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.credential_gateway import DatasourceCredentialError
 from services.data_source.entities.notion_import import NotionPageType
+from services.extraction.contracts import ExtractSetting
 from services.knowledge.dataset_access import DatasetAccess, DatasetNotFoundError
 from services.knowledge.entities.indexing_estimate import (
     NewEstimateSource,
@@ -16,58 +16,17 @@ from services.knowledge.entities.indexing_estimate import (
     NotionEstimateSource,
     UploadFileEstimateSource,
     WebsiteEstimateSource,
+    WebsiteJobSelection,
     normalize_process_rule,
 )
+from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
+from services.knowledge.indexing.contracts import DatasetEstimateRecord, EstimateDocumentRecord, StoredSource
 from services.knowledge.indexing.errors import (
     IndexingInputSourceError,
     SourceCredentialUnavailableError,
     UnsupportedStoredSourceError,
 )
-from services.knowledge.resource_scope import DatasetRef, DocumentRef
-
-
-class DatasetEstimateRecord(NamedTuple):
-    """Dataset state required to estimate stored documents."""
-
-    id: str
-    workspace_id: str
-    indexing_technique: str | None
-
-
-class EstimateDocumentRecord(NamedTuple):
-    """Document state required by the stored-document estimate use case."""
-
-    id: str
-    workspace_id: str
-    dataset_id: str
-    data_source_type: str
-    data_source_info: Mapping[str, object] | None
-    indexing_status: str
-    doc_form: str
-    doc_language: str | None
-    dataset_process_rule_id: str | None
-
-    @property
-    def ref(self) -> DocumentRef:
-        return DatasetRef(self.workspace_id, self.dataset_id).document(self.id)
-
-
-class StoredSource(NamedTuple):
-    """A persisted extraction source bound to its owning document."""
-
-    document_ref: DocumentRef
-    source_type: str
-    source_info: Mapping[str, object] | None
-    document_model: str
-
-    @classmethod
-    def from_document(cls, document: EstimateDocumentRecord) -> "StoredSource":
-        return cls(
-            document_ref=document.ref,
-            source_type=document.data_source_type,
-            source_info=document.data_source_info,
-            document_model=document.doc_form,
-        )
+from services.moderation_service import ModerationError
 
 
 class EstimateDocumentReader(Protocol):
@@ -107,8 +66,7 @@ class WebsiteEstimateSourceResolver(Protocol):
         self,
         *,
         workspace_id: str,
-        provider: str,
-        job_id: str,
+        job: WebsiteJobSelection,
         url: str,
         mode: str,
         only_main_content: bool,
@@ -134,7 +92,9 @@ class IndexingEstimateRunner(Protocol):
         doc_language: str = "English",
         dataset_id: str | None = None,
         indexing_technique: str = "economy",
-    ) -> IndexingEstimate: ...
+    ) -> IndexingEstimate:
+        """Return previews; propagate ModerationError without converting it to a generic estimate failure."""
+        ...
 
 
 class IndexingEstimateApplicationError(Exception):
@@ -302,8 +262,7 @@ class IndexingEstimateApplicationService:
         if isinstance(source, WebsiteEstimateSource):
             return self._websites.resolve_selection(
                 workspace_id=context.active_workspace_id,
-                provider=source.provider,
-                job_id=source.job_id,
+                job=source.job,
                 url=source.url,
                 mode=source.mode,
                 only_main_content=source.only_main_content,
@@ -329,7 +288,15 @@ class IndexingEstimateApplicationService:
 
     @staticmethod
     def _translate_error(error: Exception) -> Never:
-        if isinstance(error, (IndexingEstimateApplicationError, CredentialRefreshUnavailableError)):
+        """Preserve application and moderation failures; translate only source and unexpected errors."""
+        if isinstance(
+            error,
+            (
+                IndexingEstimateApplicationError,
+                CredentialRefreshUnavailableError,
+                ModerationError,
+            ),
+        ):
             raise error
         if isinstance(error, UnsupportedStoredSourceError):
             raise UnsupportedEstimateSourceError(error.source_type) from error

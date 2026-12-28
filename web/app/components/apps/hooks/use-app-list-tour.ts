@@ -34,7 +34,7 @@ export function useAppListTour({
   const resolveGuideGroup = useSetAtom(resolveStepByStepTourGuideGroupAtom)
   const derivedGuideGroup = canCreateApp
     ? showFirstEmptyState
-      ? 'studioEmpty'
+      ? 'studioEmptyLegacy'
       : hasAnyApp
         ? 'studioWithApps'
         : undefined

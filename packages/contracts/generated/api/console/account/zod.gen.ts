@@ -169,6 +169,7 @@ export const zAccountResponse = z.object({
   avatar_url: z.string().nullable(),
   created_at: z.int().nullish(),
   email: z.string(),
+  first_workspace_created_at: z.int().nullish(),
   id: z.string(),
   interface_language: z.string().nullish(),
   interface_theme: z.string().nullish(),
@@ -266,6 +267,7 @@ export const zEmailCodeAccountDeletionRateLimitExceededError = zErrorResponse.an
  */
 export const zEducationStatusResponse = z.object({
   allow_refresh: z.boolean(),
+  can_redeem_discount: z.boolean(),
   expire_at: z.int().nullable(),
   is_student: z.boolean(),
   result: z.boolean(),
@@ -426,6 +428,14 @@ export const zMissingInvitationCodeError = zErrorResponse.and(
 )
 
 /**
+ * AccountMcpServerResponse
+ */
+export const zAccountMcpServerResponse = z.object({
+  mcp_enabled: z.boolean(),
+  mcp_url: z.string(),
+})
+
+/**
  * AccountPasswordPayload
  */
 export const zAccountPasswordPayload = z.object({
@@ -476,6 +486,27 @@ export const zPersonalAccessTokenCreatedResponse = z.object({
   version: z.int(),
   workspace_count: z.int(),
   workspace_scope_mode: z.enum(['all', 'none', 'selected']),
+})
+
+/**
+ * AccountProfileResponse
+ */
+export const zAccountProfileResponse = z.object({
+  avatar: z.string().nullish(),
+  avatar_url: z.string().nullable(),
+  created_at: z.int().nullish(),
+  email: z.string(),
+  first_workspace_created_at: z.int().nullish(),
+  has_owned_tenant: z.boolean().nullish(),
+  has_tenant: z.boolean().nullish(),
+  id: z.string(),
+  interface_language: z.string().nullish(),
+  interface_theme: z.string().nullish(),
+  is_password_set: z.boolean(),
+  last_login_at: z.int().nullish(),
+  last_login_ip: z.string().nullish(),
+  name: z.string(),
+  timezone: z.string().nullish(),
 })
 
 /**
@@ -531,6 +562,27 @@ export const zAccountIntegrateResponse = z.object({
  */
 export const zAccountIntegrateListResponse = z.object({
   data: z.array(zAccountIntegrateResponse),
+})
+
+/**
+ * AccountMcpConnectionResponse
+ */
+export const zAccountMcpConnectionResponse = z.object({
+  created_at: z.iso.datetime(),
+  expires_at: z.iso.datetime().nullable(),
+  id: z.string(),
+  last_used_at: z.iso.datetime().nullish(),
+  name: z.string(),
+  scopes: z.array(z.string()),
+  workspace_id: z.string().nullable(),
+})
+
+/**
+ * AccountMcpConnectionsResponse
+ */
+export const zAccountMcpConnectionsResponse = z.object({
+  data: z.array(zAccountMcpConnectionResponse),
+  limit: z.int(),
 })
 
 /**
@@ -670,6 +722,27 @@ export const zAccountResponseWritable = z.object({
   avatar: z.string().nullish(),
   created_at: z.int().nullish(),
   email: z.string(),
+  first_workspace_created_at: z.int().nullish(),
+  id: z.string(),
+  interface_language: z.string().nullish(),
+  interface_theme: z.string().nullish(),
+  is_password_set: z.boolean(),
+  last_login_at: z.int().nullish(),
+  last_login_ip: z.string().nullish(),
+  name: z.string(),
+  timezone: z.string().nullish(),
+})
+
+/**
+ * AccountProfileResponse
+ */
+export const zAccountProfileResponseWritable = z.object({
+  avatar: z.string().nullish(),
+  created_at: z.int().nullish(),
+  email: z.string(),
+  first_workspace_created_at: z.int().nullish(),
+  has_owned_tenant: z.boolean().nullish(),
+  has_tenant: z.boolean().nullish(),
   id: z.string(),
   interface_language: z.string().nullish(),
   interface_theme: z.string().nullish(),
@@ -776,6 +849,25 @@ export const zPostAccountInitResponse = zSimpleResultResponse
  */
 export const zGetAccountIntegratesResponse = zAccountIntegrateListResponse
 
+/**
+ * Success
+ */
+export const zGetAccountMcpServerResponse = zAccountMcpServerResponse
+
+/**
+ * Success
+ */
+export const zGetAccountMcpServerConnectionsResponse = zAccountMcpConnectionsResponse
+
+export const zDeleteAccountMcpServerConnectionsByGrantIdPath = z.object({
+  grant_id: z.string(),
+})
+
+/**
+ * Disconnected
+ */
+export const zDeleteAccountMcpServerConnectionsByGrantIdResponse = z.void()
+
 export const zPostAccountPasswordBody = zAccountPasswordPayload
 
 /**
@@ -861,7 +953,7 @@ export const zPatchAccountPersonalAccessTokensByTokenIdResponse = zPersonalAcces
 /**
  * Success
  */
-export const zGetAccountProfileResponse = zAccountResponse
+export const zGetAccountProfileResponse = zAccountProfileResponse
 
 export const zPatchAccountProfileBody = zAccountProfilePatchPayload
 

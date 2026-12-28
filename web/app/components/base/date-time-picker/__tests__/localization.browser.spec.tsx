@@ -21,12 +21,34 @@ import {
   TimePickerTrigger,
 } from '@/app/components/base/date-time-picker/time-picker'
 import { I18nDirectionProvider } from '@/app/components/provider/i18n-direction'
+import ar from '@/i18n/locales/ar-TN/time.json'
 import en from '@/i18n/locales/en-US/time.json'
-import fa from '@/i18n/locales/fa-IR/time.json'
-import lo from '@/i18n/locales/lo-LA/time.json'
 import zh from '@/i18n/locales/zh-Hans/time.json'
 
 vi.unmock('react-i18next')
+
+const localeRequests = vi.hoisted(() => {
+  const deferred = () => {
+    let resolve!: () => void
+    const promise = new Promise<void>((done) => {
+      resolve = done
+    })
+    return { promise, resolve }
+  }
+  return { german: deferred(), germanStarted: deferred(), italian: deferred() }
+})
+
+// boundary: Delay real locale modules to exercise a language change during code loading.
+vi.mock('@daypicker/react/locale/de', async (importOriginal) => {
+  localeRequests.germanStarted.resolve()
+  await localeRequests.german.promise
+  return importOriginal()
+})
+// boundary: Delay the Italian locale module so a later language change can overtake it.
+vi.mock('@daypicker/react/locale/it', async (importOriginal) => {
+  await localeRequests.italian.promise
+  return importOriginal()
+})
 
 beforeEach(async () => {
   document.documentElement.dir = 'ltr'
@@ -48,8 +70,7 @@ async function createI18n(language = 'en-US') {
     resources: {
       'en-US': { time: en },
       'zh-Hans': { time: zh },
-      'fa-IR': { time: fa },
-      'lo-LA': { time: lo },
+      'ar-TN': { time: ar },
     },
     interpolation: { escapeValue: false },
     react: { useSuspense: false },
@@ -111,21 +132,21 @@ it('updates time formatting and popup labels from the application language witho
   await userEvent.click(screen.getByRole('button', { name: 'Time 下午1:30' }))
   await expect.element(screen.getByRole('listbox', { name: zh['picker.hour'] })).toBeInTheDocument()
   await expect.element(screen.getByRole('button', { name: zh['operation.ok'] })).toBeInTheDocument()
-  await i18n.changeLanguage('fa-IR')
-  await expect.element(screen.getByRole('button', { name: /Time ۱:۳۰/ })).toBeInTheDocument()
+  await i18n.changeLanguage('ar-TN')
+  await expect.element(screen.getByRole('button', { name: /Time 1:30 م/ })).toBeInTheDocument()
   await expect
-    .element(screen.getByRole('listbox', { name: fa['picker.hour'] }))
+    .element(screen.getByRole('listbox', { name: ar['picker.hour'] }))
     .toHaveAttribute('aria-orientation', 'vertical')
   await expect
-    .element(screen.getByRole('option', { name: '۱' }))
+    .element(screen.getByRole('option', { name: '1' }))
     .toHaveAttribute('aria-selected', 'true')
   await expect
-    .element(screen.getByRole('option', { name: '۳۰' }))
+    .element(screen.getByRole('option', { name: '30' }))
     .toHaveAttribute('aria-selected', 'true')
 })
 
 it('localizes the calendar from the application language while preserving label overrides', async () => {
-  const i18n = await createI18n('fa-IR')
+  const i18n = await createI18n('ar-TN')
   const screen = await render(
     <I18nextProvider i18n={i18n}>
       <I18nDirectionProvider syncDocument>
@@ -142,25 +163,17 @@ it('localizes the calendar from the application language while preserving label 
     .element(screen.getByRole('button', { name: 'Next billing month' }))
     .toBeInTheDocument()
   await userEvent.click(
-    screen.getByRole('button', { name: new RegExp(fa['picker.chooseMonthAndYear']) }),
+    screen.getByRole('button', { name: new RegExp(ar['picker.chooseMonthAndYear']) }),
   )
   await expect
-    .element(screen.getByRole('option', { name: 'ژانویه' }))
+    .element(screen.getByRole('option', { name: 'جانفي' }))
     .toHaveAttribute('aria-selected', 'true')
 })
 
-it.each([
-  ['zh-Hans', '今天，2026年9月28日 星期一，已选择'],
-  [
-    'lo-LA',
-    new Intl.DateTimeFormat('lo-LA', { dateStyle: 'full', timeZone: 'UTC' }).format(
-      new Date('2026-09-28T12:00:00Z'),
-    ),
-  ],
-])('preserves localized calendar names and today semantics for %s', async (language, dayLabel) => {
+it('preserves localized calendar names and today semantics', async () => {
   vi.setSystemTime(new Date('2026-09-28T12:00:00Z'))
   try {
-    const i18n = await createI18n(language)
+    const i18n = await createI18n('zh-Hans')
     const screen = await render(
       <I18nextProvider i18n={i18n}>
         <DatePicker
@@ -175,7 +188,7 @@ it.each([
     )
     await userEvent.click(screen.getByRole('button', { name: /^Date / }))
     await expect
-      .element(screen.getByRole('button', { name: `28: ${dayLabel}` }))
+      .element(screen.getByRole('button', { name: '28: 今天，2026年9月28日 星期一，已选择' }))
       .toHaveAttribute('aria-current', 'date')
     await expect.element(screen.getByRole('gridcell', { selected: true })).toBeInTheDocument()
     await expect
@@ -199,6 +212,102 @@ function TimeOwner() {
     </>
   )
 }
+
+// Each language is a separate deferred asset; exercise its mapping through the calendar's
+// selected day's accessible name, which must update from the temporary English fallback.
+it.each([
+  ['zh-Hant', '星期一'],
+  ['ja-JP', '月曜日'],
+  ['ko-KR', '월요일'],
+  ['fr-FR', 'lundi'],
+  ['es-ES', 'lunes'],
+  ['pt-BR', 'segunda-feira'],
+  ['ru-RU', 'понедельник'],
+  ['pl-PL', 'poniedziałek'],
+  ['nl-NL', 'maandag'],
+  ['tr-TR', 'Pazartesi'],
+  ['vi-VN', 'Thứ Hai'],
+  ['id-ID', 'Senin'],
+  ['th-TH', 'วันจันทร์'],
+  ['ar-TN', 'الاثنين'],
+  ['ro-RO', 'luni'],
+])('loads accessible calendar weekday names for %s', async (language, monday) => {
+  const i18n = await createI18n(language)
+  const screen = await render(
+    <I18nextProvider i18n={i18n}>
+      <DatePicker defaultValue="2025-01-13">
+        <DatePickerLabel>Date</DatePickerLabel>
+        <DatePickerTrigger />
+        <DatePickerContent />
+      </DatePicker>
+    </I18nextProvider>,
+  )
+  await screen.getByRole('button', { name: /^Date / }).click()
+  await expect
+    .element(
+      screen.getByRole('gridcell', { selected: true }).getByRole('button', {
+        name: new RegExp(monday),
+      }),
+    )
+    .toBeVisible()
+})
+
+it('keeps an English calendar usable when the application language has no calendar locale', async () => {
+  const i18n = await createI18n('en-GB')
+  const screen = await render(
+    <I18nextProvider i18n={i18n}>
+      <DatePicker defaultValue="2025-01-13">
+        <DatePickerLabel>Date</DatePickerLabel>
+        <DatePickerTrigger />
+        <DatePickerContent />
+      </DatePicker>
+    </I18nextProvider>,
+  )
+  await screen.getByRole('button', { name: /^Date / }).click()
+  await expect
+    .element(
+      screen.getByRole('gridcell', { selected: true }).getByRole('button', { name: /Monday/ }),
+    )
+    .toBeVisible()
+})
+
+it('preserves the selected date and current language when an older locale finishes loading', async () => {
+  const i18n = await createI18n('de-DE')
+  const screen = await render(
+    <I18nextProvider i18n={i18n}>
+      <form aria-label="Appointment">
+        <DatePicker name="date" defaultValue="2025-01-15">
+          <DatePickerLabel>Date</DatePickerLabel>
+          <DatePickerTrigger />
+          <DatePickerContent />
+        </DatePicker>
+      </form>
+    </I18nextProvider>,
+  )
+  await localeRequests.germanStarted.promise
+  await screen.getByRole('button', { name: /^Date / }).click()
+  await expect.element(screen.getByRole('dialog')).toBeVisible()
+  await i18n.changeLanguage('it-IT')
+  localeRequests.italian.resolve()
+  await screen.getByRole('button', { name: /Choose month and year/ }).click()
+  await expect
+    .element(screen.getByRole('option', { name: 'gennaio' }))
+    .toHaveAttribute('aria-selected', 'true')
+
+  localeRequests.german.resolve()
+  await import('@daypicker/react/locale/de')
+  await expect
+    .element(screen.getByRole('option', { name: 'gennaio' }))
+    .toHaveAttribute('aria-selected', 'true')
+  const form = screen.getByRole('form', { name: 'Appointment' }).element()
+  if (!(form instanceof HTMLFormElement)) throw new TypeError('Expected the appointment form')
+  expect(new FormData(form).get('date')).toBe('2025-01-15')
+  await userEvent.keyboard('{Escape}')
+  await expect.element(screen.getByRole('option', { name: 'gennaio' })).not.toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  await expect.element(screen.getByRole('button', { name: /^Date / })).toHaveFocus()
+})
 
 it('localizes dismissal and retains the saved time through a real close and reopen', async () => {
   const i18n = await createI18n('zh-Hans')

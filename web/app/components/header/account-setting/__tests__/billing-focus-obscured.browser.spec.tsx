@@ -1,7 +1,9 @@
 import { userEvent } from 'vite-plus/test/browser'
+import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { renderBillingSettings } from './billing-browser-fixture'
 
 it('keeps View Plan exposed when keyboard focus scrolls back from the bottom of Billing', async () => {
+  onTestFinished(guardUnexpectedFetch())
   const { dialog, viewPlan, viewport } = await renderBillingSettings()
 
   // Native scroll-on-focus previously placed View Plan underneath the sticky Billing heading.
@@ -13,9 +15,7 @@ it('keeps View Plan exposed when keyboard focus scrolls back from the bottom of 
   await userEvent.tab()
   await expect.element(viewPlan).toHaveFocus()
 
-  const description = dialog.getByText(
-    'Only team owner and team admin can subscribe and view billing information',
-  )
+  const description = dialog.getByText('View your current plan and usage.')
   await expect.element(description).toBeVisible()
   const actionRect = viewPlan.element().getBoundingClientRect()
   const descriptionRect = description.element().getBoundingClientRect()
