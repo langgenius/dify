@@ -3,9 +3,9 @@ import { QueryClient, QueryErrorResetBoundary } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import ConsoleError from '@/app/(console)/error'
-import AppError from '@/app/error'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import AppError from '../routes/app-error'
+import { ConsoleError } from '../routes/console/console-error'
 
 const refresh = vi.hoisted(() => vi.fn())
 vi.mock('@/service/refresh-token', () => ({ refreshAccessTokenOrReLogin: refresh }))

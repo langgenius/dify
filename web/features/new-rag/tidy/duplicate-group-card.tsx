@@ -1,5 +1,3 @@
-'use client'
-
 import type { CardProps, Evidence } from './card-parts'
 import type { DuplicateGroup } from './review'
 import { Button } from '@langgenius/dify-ui/button'
@@ -47,7 +45,7 @@ export function DuplicateGroupCard({
         count: group.documentIds.length,
         title: titleOf(newest),
       })}
-      meter={<MatchMeter value={1} label={t(($) => $['tidy.identical'])} />}
+      meter={<MatchMeter percent={100} label={t(($) => $['tidy.identical'])} />}
       stale={stale}
       onDismiss={editable ? dismissAll : undefined}
       aside={

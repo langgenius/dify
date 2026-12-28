@@ -1,4 +1,3 @@
-'use client'
 import type { MeterProps, MeterTone } from '@langgenius/dify-ui/meter'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'

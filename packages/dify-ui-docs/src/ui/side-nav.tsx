@@ -115,7 +115,7 @@ function SideNavItem({ section, slug, current, onClick, children }: SideNavItemP
         className={cn(
           'docs-small relative flex min-h-8 items-center rounded-lg px-3 py-1 text-text-secondary not-aria-[current=page]:hover:bg-state-base-hover not-aria-[current=page]:hover:text-text-primary active:bg-state-base-active',
           'aria-[current=page]:bg-state-accent-active aria-[current=page]:font-medium aria-[current=page]:text-text-accent',
-          'forced-colors:aria-[current=page]:before:absolute forced-colors:aria-[current=page]:before:inset-y-1.5 forced-colors:aria-[current=page]:before:start-0 forced-colors:aria-[current=page]:before:border-s-2 forced-colors:aria-[current=page]:before:border-[Highlight]',
+          'forced-colors:aria-[current=page]:before:absolute forced-colors:aria-[current=page]:before:inset-y-1.5 forced-colors:aria-[current=page]:before:inset-s-0 forced-colors:aria-[current=page]:before:border-s-2 forced-colors:aria-[current=page]:before:border-[Highlight]',
           insetFocusRingClassName,
         )}
       >

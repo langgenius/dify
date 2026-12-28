@@ -1,4 +1,3 @@
-'use client'
 import type { ComponentProps } from 'react'
 import type { Plugin, VersionProps } from '../../../types'
 import { memo } from 'react'

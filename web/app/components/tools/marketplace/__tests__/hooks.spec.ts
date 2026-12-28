@@ -126,6 +126,14 @@ it('clears search results and restores collections when filters are removed', as
   )
   expect(result.current.page).toBe(1)
 })
+it('reports loading from the start, before the installed plugins are known', async () => {
+  requests.installed.mockReturnValue(new Promise(() => {}))
+  const { result } = renderMarketplace()
+  expect(result.current.isLoading).toBe(true)
+  await waitFor(() => expect(requests.installed).toHaveBeenCalled())
+  expect(result.current.isLoading).toBe(true)
+  expect(requests.collections).not.toHaveBeenCalled()
+})
 it('reports loading until the requested first page arrives', async () => {
   const pending = createDeferred<ReturnType<typeof response>>()
   requests.search.mockReturnValue(pending.promise)

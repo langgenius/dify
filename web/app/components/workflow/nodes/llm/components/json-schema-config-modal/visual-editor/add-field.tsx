@@ -1,5 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMittContext } from './mitt-context'
 import { useVisualEditorStore } from './store'
@@ -9,18 +8,19 @@ const AddField = () => {
   const setIsAddingNewField = useVisualEditorStore((state) => state.setIsAddingNewField)
   const { emit } = useMittContext()
 
-  const handleAddField = useCallback(() => {
+  const handleAddField = () => {
     setIsAddingNewField(true)
     // fix: when user change the last property type, the 'hoveringProperty' value will be reset by 'setHoveringPropertyDebounced(null)', that cause the EditCard not showing
+    // setIsAddingNewField unmounts this button, so the timer must not be tied to its lifetime.
     setTimeout(() => {
       emit('addField', { path: [] })
     }, 100)
-  }, [setIsAddingNewField, emit])
+  }
 
   return (
     <div className="py-2 ps-5">
       <Button
-        size="small"
+        size="sm"
         variant="secondary-accent"
         className="flex items-center"
         onClick={handleAddField}
@@ -32,4 +32,4 @@ const AddField = () => {
   )
 }
 
-export default memo(AddField)
+export default AddField

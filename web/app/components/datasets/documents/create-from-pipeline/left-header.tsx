@@ -1,11 +1,9 @@
 import type { Step } from './step-indicator'
 import { cn } from '@langgenius/dify-ui/cn'
 import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useParams } from 'react-router'
 import Effect from '@/app/components/base/effect'
-import Link from '@/next/link'
-import { useParams } from '@/next/navigation'
 import StepIndicator from './step-indicator'
 
 type LeftHeaderProps = {
@@ -31,7 +29,7 @@ const LeftHeader = ({ steps, title, currentStep }: LeftHeaderProps) => {
       {currentStep !== steps.length && (
         <Link
           aria-label={t(($) => $['operation.back'], { ns: 'common' })}
-          href={`/datasets/${datasetId}/documents`}
+          to={`/datasets/${datasetId}/documents`}
           replace
           className={cn(
             iconButtonVariants({ variant: 'secondary-accent', size: 'xl' }),
@@ -46,4 +44,4 @@ const LeftHeader = ({ steps, title, currentStep }: LeftHeaderProps) => {
   )
 }
 
-export default memo(LeftHeader)
+export default LeftHeader

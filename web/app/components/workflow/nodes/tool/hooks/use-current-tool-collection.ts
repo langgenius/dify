@@ -43,9 +43,7 @@ const useCurrentToolCollection = (
     }
   }, [buildInTools, customTools, mcpTools, providerType, workflowTools])
 
-  const currCollection = useMemo(() => {
-    return currentTools.find((item) => matchesProviderReference(item, providerId))
-  }, [currentTools, providerId])
+  const currCollection = currentTools.find((item) => matchesProviderReference(item, providerId))
 
   return {
     currentTools,

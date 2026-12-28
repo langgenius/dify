@@ -1,10 +1,11 @@
 import type { ChecklistItem } from '../../hooks/use-checklist'
-import type { BlockEnum } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { PopoverClose } from '@langgenius/dify-ui/popover'
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '../../block-icon'
+import { EditInConsoleLink } from '../../nodes/agent-v2/components/edit-in-console-link'
+import { BlockEnum } from '../../types'
 import { ItemIndicator } from './item-indicator'
 
 type ChecklistSubItem = {
@@ -56,7 +57,12 @@ export const ChecklistNodeGroup = memo(
             const content = (
               <>
                 <ItemIndicator />
-                <span className="min-w-0 grow truncate text-xs/4 text-text-warning">
+                <span
+                  className={cn(
+                    'min-w-0 grow text-xs/4 text-text-warning',
+                    item.type === BlockEnum.AgentV2 ? 'wrap-anywhere' : 'truncate',
+                  )}
+                >
                   {sub.message}
                 </span>
                 {goToEnabled && (
@@ -97,6 +103,11 @@ export const ChecklistNodeGroup = memo(
             )
           })}
         </div>
+        {item.editAgentId && (
+          <div className="flex px-2 pb-2">
+            <EditInConsoleLink agentId={item.editAgentId} />
+          </div>
+        )}
       </div>
     )
   },

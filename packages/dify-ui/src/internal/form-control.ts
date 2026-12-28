@@ -30,10 +30,22 @@ export const textControlGroupClassName = [
   'data-disabled:hover:border-transparent data-disabled:hover:bg-components-input-bg-disabled',
 ]
 
-// The input inside `textControlGroupClassName`: the group owns the surface, so the input is bare.
-// Its horizontal padding belongs to the layout around it.
+export const textControlRadiusBySize = {
+  sm: 'rounded-md',
+  md: 'rounded-lg',
+  lg: 'rounded-[10px]',
+} as const
+
+export const textControlLineBySize = {
+  sm: 'py-0.75 system-xs-regular',
+  md: 'py-1.75 system-sm-regular',
+  lg: 'py-1.75 system-md-regular',
+} as const
+
+// A bare input inside a group that draws its own field surface.
+// Its padding and type scale belong to the size of the group around it.
 export const textControlGroupInputClassName = [
-  'w-0 min-w-0 flex-1 appearance-none rounded-none border-0 bg-transparent py-1.75 system-sm-regular text-components-input-text-filled caret-primary-600 outline-hidden',
+  'w-0 min-w-0 flex-1 appearance-none rounded-none border-0 bg-transparent text-components-input-text-filled caret-primary-600 outline-hidden',
   'placeholder:text-components-input-text-placeholder',
   'read-only:cursor-default',
   'disabled:cursor-not-allowed disabled:text-components-input-text-filled-disabled',
