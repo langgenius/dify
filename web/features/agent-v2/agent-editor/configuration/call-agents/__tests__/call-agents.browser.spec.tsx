@@ -187,6 +187,50 @@ it('keeps the selected source and search term when loading the next page of agen
   expect(onAdd).toHaveBeenCalledExactlyOnceWith(next.target)
 })
 
+it('shares a roster read across rows and resolves renamed agents by ID outside its first page', async () => {
+  const other = {
+    ...publishedAgent,
+    name: 'Earlier name',
+    target: { ...publishedAgent.target, id: '11111111-1111-4111-8111-111111111114' },
+  }
+  const { agent } = fake.console
+  agent.byAgentId.composer.callAgents.get.mockReturnValue({
+    items: [publishedAgent, other],
+    has_more: false,
+    can_connect_external: false,
+  })
+  agent.inviteOptions.get.mockReturnValue({
+    data: [
+      {
+        id: publishedAgent.target.id,
+        name: 'Renamed research agent',
+        role: publishedAgentRole,
+        icon_type: 'emoji',
+        icon: '🦊',
+        description: '',
+        agent_kind: 'dify_agent',
+        scope: 'roster',
+        source: 'workflow',
+        status: 'active',
+      },
+    ],
+    has_more: true,
+    page: 1,
+    limit: 1,
+    total: 2,
+  })
+  const { add, picker } = await setup(candidates)
+  await expect.element(page.getByRole('listitem').getByText('🦊')).toBeVisible()
+  await add.click()
+  await expect.element(picker.getByText('🦊')).toBeVisible()
+  await expect.element(picker.getByText('Planning')).toBeVisible()
+  expect(agent.inviteOptions.get).toHaveBeenCalledOnce()
+  expect(agent.inviteOptions.get.mock.calls[0]?.[0]?.query?.keyword).toBeUndefined()
+  expect(agent.byAgentId.get).toHaveBeenCalledExactlyOnceWith({
+    params: { agent_id: other.target.id },
+  })
+})
+
 it('centers a name without a role and keeps the External badge below its name', async () => {
   fake.console.agent.inviteOptions.get.mockReturnValueOnce({
     data: [],

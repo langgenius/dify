@@ -28,6 +28,7 @@ import {
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { networkError, setupFakeApi } from '@/test/fake-api'
+import { createAgentFixture } from '@/test/fixtures/agent'
 import { createTestNavigation } from '@/test/navigation'
 import { AgentCallAgents } from '..'
 
@@ -116,6 +117,7 @@ export function setupCallAgentsApi() {
           }),
         },
         byAgentId: {
+          get: ({ params }) => createAgentFixture({ id: params.agent_id, role: 'Planning' }),
           composer: {
             get: () =>
               zAgentAppComposerResponse.parse({
