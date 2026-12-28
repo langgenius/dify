@@ -229,11 +229,18 @@ it('opens Thinking from the Chatflow logs route and shows calls for the selected
     .click()
   const dialog = page.getByRole('dialog')
   await expect.element(dialog.getByText(answer.content)).toBeVisible()
-  await dialog.getByRole('button', { name: /Thinking/ }).click()
+  const thinking = dialog.getByRole('button', { name: /Thinking/ })
+  await expect.element(thinking).toBeVisible()
+  const tools = fake.console.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get
+  expect(tools).not.toHaveBeenCalled()
+  await thinking.click()
   await expect.element(dialog.getByRole('button', { name: 'Inventory lookup' })).toBeVisible()
   await dialog.getByRole('button', { name: /Delivery analyst/ }).click()
   await expect.element(dialog.getByText(task)).toBeVisible()
   await expect.element(dialog.getByText(result)).toBeVisible()
+  expect(tools).toHaveBeenCalledExactlyOnceWith({
+    params: { app_id: TEST_APP_ID, run_id: workflowRunId },
+  })
 })
 
 it('announces loading once for two nodes and keeps the answer and Thinking trigger visible', async () => {
@@ -309,6 +316,15 @@ it('expands the recorded tool and delegated task while keeping the final Chatflo
   await expect.element(page.getByText(answer.content)).toBeVisible()
 })
 
+it('still discovers a tools-only turn when the delegated call index is empty', async () => {
+  getRunLog().agentCallNodeExecutions.get.mockImplementationOnce(() => ({ data: [] }))
+  const { thinking, agent } = await renderAnswer()
+  await thinking.click()
+  await expect.element(page.getByRole('button', { name: 'Inventory lookup' })).toBeVisible()
+  await expect.element(agent).not.toBeInTheDocument()
+  expect(getRunLog().nodeExecutions.byNodeExecutionId.agentCalls.get).not.toHaveBeenCalled()
+})
+
 it.each(['calls', 'tools', 'both'])(
   'retries only the failed activity indexes for %s without hiding the answer',
   async (failed) => {
@@ -325,12 +341,13 @@ it.each(['calls', 'tools', 'both'])(
       })
     }
     const { thinking, agent } = await renderAnswer()
+    if (failed === 'tools') await thinking.click()
     const retry = page.getByRole('button', { name: 'Retry' })
     await expect.element(retry).toBeVisible()
     await expect.element(page.getByText(answer.content)).toBeVisible()
     await retry.click()
     await expect.element(retry).not.toBeInTheDocument()
-    await thinking.click()
+    if (failed !== 'tools') await thinking.click()
     await expect.element(agent).toBeVisible()
     await expect.element(page.getByRole('button', { name: 'Inventory lookup' })).toBeVisible()
     await expect.element(page.getByText(answer.content)).toBeVisible()
