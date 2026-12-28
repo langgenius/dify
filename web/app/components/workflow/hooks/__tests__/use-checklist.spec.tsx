@@ -1926,6 +1926,7 @@ describe('HITL contact recipient availability', () => {
         const connections = useWorkflowConnections()
         return {
           checklist: useChecklist(graphNodes, connections).needWarningNodes,
+          run: useWorkflowRunValidation(),
           publish: useChecklistBeforePublish(),
         }
       },
@@ -1933,6 +1934,9 @@ describe('HITL contact recipient availability', () => {
     )
 
     expect(result.current.checklist).toEqual([])
+    expect(result.current.run.hasValidationErrors).toBe(false)
+    expect(result.current.run.isValidationPending).toBe(true)
+    expect(result.current.run.validateBeforeRun()).toBe(false)
 
     let publishResult: boolean | undefined
     const publishPromise = act(async () => {
@@ -1946,6 +1950,83 @@ describe('HITL contact recipient availability', () => {
     })
     await publishPromise
     expect(publishResult).toBe(true)
+    await waitFor(() => expect(result.current.run.isValidationPending).toBe(false))
+  })
+
+  it('keeps run validation blocked when a required catalog lookup fails or is invalidated while refetching', async () => {
+    let resolveRefetch!: (value: { data: { provider: string }[]; plugins: unknown[] }) => void
+    resolveModelProvidersSummary
+      .mockRejectedValueOnce(new Error('Provider service unavailable'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRefetch = resolve
+          }),
+      )
+
+    const queryClient = createChecklistQueryClient()
+    queryClient.removeQueries({
+      queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
+    })
+
+    const startNode = createInputNode()
+    const llmNode = createNode({
+      id: 'llm',
+      data: {
+        ...llmDefault.defaultValue,
+        type: BlockEnum.LLM,
+        title: 'LLM',
+        model: {
+          provider: 'langgenius/openai/openai',
+          name: 'gpt-4o-mini',
+          mode: 'chat',
+          completion_params: {},
+        },
+        prompt_template: [{ role: PromptRole.user, text: 'hello' }],
+      },
+    })
+    const edges = [createEdge({ source: 'start', target: 'llm' })]
+
+    const { wrapper } = createChecklistWrapper(
+      { nodes: [startNode, llmNode], edges },
+      { queryClient },
+    )
+    const { result } = renderHook(() => useWorkflowRunValidation(), { wrapper })
+
+    await waitFor(() => expect(resolveModelProvidersSummary).toHaveBeenCalledTimes(1))
+    expect(result.current.hasValidationErrors).toBe(false)
+    expect(result.current.isValidationPending).toBe(true)
+    expect(result.current.validateBeforeRun()).toBe(false)
+
+    // Seed a cached catalog, then invalidate it: while replacement is in flight, run stays blocked.
+    act(() => {
+      queryClient.setQueryData(
+        consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
+        {
+          data: [{ provider: 'langgenius/openai/openai' }],
+          plugins: [],
+        } as never,
+      )
+    })
+    await waitFor(() => expect(result.current.isValidationPending).toBe(false))
+
+    act(() => {
+      void queryClient.invalidateQueries({
+        queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
+      })
+    })
+    await waitFor(() => expect(resolveModelProvidersSummary).toHaveBeenCalledTimes(2))
+    expect(result.current.isValidationPending).toBe(true)
+    expect(result.current.validateBeforeRun()).toBe(false)
+
+    await act(async () => {
+      resolveRefetch({
+        data: [{ provider: 'langgenius/openai/openai' }],
+        plugins: [],
+      })
+    })
+    await waitFor(() => expect(result.current.isValidationPending).toBe(false))
+    expect(result.current.validateBeforeRun()).toBe(true)
   })
 
   it('aborts publish with a request error instead of a missing-model error when model providers fail to load', async () => {

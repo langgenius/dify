@@ -81,6 +81,7 @@ import { useWorkflowRefreshDraft } from './hooks/use-workflow-refresh-draft'
 import { useWorkflowSearch } from './hooks/use-workflow-search'
 import CustomNode from './nodes'
 import useMatchSchemaType from './nodes/_base/components/variable/use-match-schema-type'
+import { toNodeOutputVars } from './nodes/_base/components/variable/utils'
 import CustomDataSourceEmptyNode from './nodes/data-source-empty'
 import { CUSTOM_DATA_SOURCE_EMPTY_NODE } from './nodes/data-source-empty/constants'
 import CustomIterationStartNode from './nodes/iteration-start'
@@ -521,6 +522,7 @@ export const Workflow = memo(
     }, [pointAndTalkActive, closePointAndTalk])
     const [isLoadedVars, setIsLoadedVars] = useState(false)
     const [vars, setVars] = useState<VarInInspect[]>([])
+    const hydratedVarsRef = useRef<VarInInspect[] | null>(null)
     useEffect(() => {
       ;(async () => {
         if (!getEditorResourceId(resource)) return
@@ -533,24 +535,76 @@ export const Workflow = memo(
         }
       })()
     }, [resource])
+    const hydrateInitialInspectVars = useEffectEvent((initialVars: VarInInspect[]) => {
+      if (!schemaTypeDefinitions) return
+      void fetchInspectVars({
+        passInVars: true,
+        vars: initialVars,
+        passedInAllPluginInfoList: {
+          buildInTools: buildInTools || [],
+          customTools: customTools || [],
+          workflowTools: workflowTools || [],
+          mcpTools: mcpTools || [],
+          dataSourceList: dataSourceList ?? [],
+        },
+        passedInSchemaTypeDefinitions: schemaTypeDefinitions,
+      })
+    })
     useEffect(() => {
-      if (schemaTypeDefinitions && isLoadedVars) {
-        fetchInspectVars({
-          passInVars: true,
-          vars,
-          passedInAllPluginInfoList: {
-            buildInTools: buildInTools || [],
-            customTools: customTools || [],
-            workflowTools: workflowTools || [],
-            mcpTools: mcpTools || [],
-            dataSourceList: dataSourceList ?? [],
-          },
-          passedInSchemaTypeDefinitions: schemaTypeDefinitions,
+      if (!schemaTypeDefinitions || !isLoadedVars) return
+      if (hydratedVarsRef.current === vars) return
+      hydratedVarsRef.current = vars
+      hydrateInitialInspectVars(vars)
+    }, [schemaTypeDefinitions, isLoadedVars, vars])
+    useEffect(() => {
+      if (!schemaTypeDefinitions || !isLoadedVars || hydratedVarsRef.current !== vars) return
+      const { nodesWithInspectVars, setNodesWithInspectVars } = workflowStore.getState()
+      if (nodesWithInspectVars.length === 0) return
+
+      const nodeArr = store.getState().getNodes()
+      const allNodesOutputVars = toNodeOutputVars(
+        nodeArr,
+        false,
+        () => true,
+        [],
+        [],
+        [],
+        {
+          buildInTools: buildInTools || [],
+          customTools: customTools || [],
+          workflowTools: workflowTools || [],
+          mcpTools: mcpTools || [],
+          dataSourceList: dataSourceList ?? [],
+        },
+        schemaTypeDefinitions,
+      )
+
+      let hasChanges = false
+      const nextNodes = nodesWithInspectVars.map((nodeWithVar) => {
+        const nodeVar = allNodesOutputVars.find((item) => item.nodeId === nodeWithVar.nodeId)
+        let nodeChanged = false
+        const nextVars = nodeWithVar.vars.map((item) => {
+          const schemaType = nodeVar
+            ? nodeVar.vars.find((v) => v.variable === item.name)?.schemaType
+            : ''
+          if (item.schemaType === schemaType) return item
+          nodeChanged = true
+          return {
+            ...item,
+            schemaType,
+          }
         })
-      }
+        if (!nodeChanged) return nodeWithVar
+        hasChanges = true
+        return {
+          ...nodeWithVar,
+          vars: nextVars,
+        }
+      })
+
+      if (hasChanges) setNodesWithInspectVars(nextNodes)
     }, [
       schemaTypeDefinitions,
-      fetchInspectVars,
       isLoadedVars,
       vars,
       customTools,
@@ -558,6 +612,8 @@ export const Workflow = memo(
       workflowTools,
       mcpTools,
       dataSourceList,
+      workflowStore,
+      store,
     ])
 
     if (IS_DEV) {

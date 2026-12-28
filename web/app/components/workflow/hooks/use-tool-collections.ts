@@ -3,6 +3,11 @@ import { useQuery } from '@tanstack/react-query'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { consoleQuery } from '@/service/console'
 
+const isToolQueryUnready = (
+  required: boolean,
+  query: { isPending: boolean; isFetching: boolean; isError: boolean },
+) => required && (query.isPending || query.isFetching || query.isError)
+
 export const useToolCollections = (needs: ToolCollectionNeeds) => {
   const buildInQuery = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
@@ -30,10 +35,10 @@ export const useToolCollections = (needs: ToolCollectionNeeds) => {
   )
 
   const isToolsPending =
-    (needs.buildIn && buildInQuery.data === undefined && buildInQuery.isPending) ||
-    (needs.custom && customQuery.data === undefined && customQuery.isPending) ||
-    (needs.workflow && workflowQuery.data === undefined && workflowQuery.isPending) ||
-    (needs.mcp && mcpQuery.data === undefined && mcpQuery.isPending)
+    isToolQueryUnready(needs.buildIn, buildInQuery) ||
+    isToolQueryUnready(needs.custom, customQuery) ||
+    isToolQueryUnready(needs.workflow, workflowQuery) ||
+    isToolQueryUnready(needs.mcp, mcpQuery)
 
   return {
     buildInTools: buildInQuery.data,

@@ -19,6 +19,7 @@ const mockHandleWorkflowRunAllTriggersInWorkflow = vi.fn()
 const mockHandleStopRun = vi.fn()
 const mockUseWorkflowRunValidation = vi.fn()
 let mockWarningNodes: Array<{ id: string }> = []
+let mockIsValidationPending = false
 let mockDynamicOptions: TestRunOptions
 
 vi.mock('../../hooks/use-checklist', async (importOriginal) => {
@@ -31,6 +32,7 @@ vi.mock('../../hooks/use-checklist', async (importOriginal) => {
       return {
         warningNodes: mockWarningNodes,
         hasValidationErrors: mockWarningNodes.length > 0,
+        isValidationPending: mockIsValidationPending,
       }
     },
   }
@@ -63,6 +65,7 @@ vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
 beforeEach(() => {
   vi.clearAllMocks()
   mockWarningNodes = []
+  mockIsValidationPending = false
   mockDynamicOptions = {
     userInput: {
       id: 'start',
@@ -173,4 +176,19 @@ it('does not re-render or re-run validation when streaming text chunks arrive, a
       )
   })
   expect(screen.getByRole('button', { name: /workflow.common.run/ })).toBeEnabled()
+})
+
+it('disables Test Run with a loading hint instead of an unconnected error while validation catalogs are pending', async () => {
+  const user = userEvent.setup()
+  mockIsValidationPending = true
+  renderWorkflowComponent(<RunMode />)
+
+  const run = screen.getByRole('button', { name: /workflow.common.run/ })
+  expect(run).toHaveAttribute('aria-disabled', 'true')
+  await user.hover(run)
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('common.loading')
+  expect(screen.getByRole('tooltip')).not.toHaveTextContent('workflow.common.needConnectTip')
+  await user.click(run)
+  await user.keyboard('{Alt>}r{/Alt}')
+  expect(mockHandleWorkflowStartRunInWorkflow).not.toHaveBeenCalled()
 })

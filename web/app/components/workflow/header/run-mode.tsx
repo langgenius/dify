@@ -30,7 +30,7 @@ const isWorkflowStopEvent = (value: EventEmitterValue) =>
   typeof value !== 'string' && value.type === EVENT_WORKFLOW_STOP
 
 const RunMode = ({ text, disabled = false }: RunModeProps) => {
-  const { t } = useTranslation(['workflow', 'workflowDebug'])
+  const { t } = useTranslation(['common', 'workflow', 'workflowDebug'])
   const {
     handleWorkflowStartRunInWorkflow,
     handleWorkflowTriggerScheduleRunInWorkflow,
@@ -40,7 +40,11 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   } = useWorkflowStartRun()
   const { handleStopRun } = useWorkflowRun()
   const workflowStore = useWorkflowStore()
-  const { hasValidationErrors, warningNodes } = useWorkflowRunValidation()
+  const {
+    hasValidationErrors,
+    isValidationPending = false,
+    warningNodes,
+  } = useWorkflowRunValidation()
   const status = useStore((s) => s.workflowRunningData?.result.status)
   const isWaitingForExternalAgent = useStore((s) => {
     const run = s.workflowRunningData
@@ -52,7 +56,8 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   const isListening = useStore((s) => s.isListening)
   const canRun = useHooksStore((s) => s.accessControl.canRun)
   const isRunUnavailable = disabled || !canRun
-  const isRunDisabled = isRunUnavailable || hasValidationErrors
+  const isRunBlocked = hasValidationErrors || isValidationPending
+  const isRunDisabled = isRunUnavailable || isRunBlocked
 
   const isRunning =
     status === WorkflowRunningStatus.Running || isListening || isWaitingForExternalAgent
@@ -140,13 +145,21 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
     <div className="flex items-center gap-x-px">
       {isRunUnavailable ? (
         disabledRunButton
-      ) : hasValidationErrors && !isRunning ? (
+      ) : isRunBlocked && !isRunning ? (
         <Tooltip>
           <TooltipTrigger render={disabledRunButton} />
           <TooltipContent id={validationHintId} role="tooltip">
-            {firstWarning?.title && <div className="system-xs-semibold">{firstWarning.title}</div>}
-            {firstWarning?.errorMessages[0] ??
-              t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
+            {hasValidationErrors ? (
+              <>
+                {firstWarning?.title && (
+                  <div className="system-xs-semibold">{firstWarning.title}</div>
+                )}
+                {firstWarning?.errorMessages[0] ??
+                  t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
+              </>
+            ) : (
+              t(($) => $.loading, { ns: 'common' })
+            )}
           </TooltipContent>
         </Tooltip>
       ) : isRunning ? (
