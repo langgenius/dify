@@ -29,7 +29,6 @@ vi.mock('@/service/share', async (importOriginal) => {
 const requiredInput = {
   'text-input': { variable: 'topic', label: 'Topic', required: true },
 }
-const EmbeddedChatbotContextProvider = EmbeddedChatbotContext.Provider
 
 function FormOwner({ initiallyCollapsed = false }: { initiallyCollapsed?: boolean }) {
   const owner = useEmbeddedChatbot(AppSourceType.webApp)
@@ -37,13 +36,13 @@ function FormOwner({ initiallyCollapsed = false }: { initiallyCollapsed?: boolea
   const contextValue: EmbeddedChatbotContextValue = {
     ...owner,
     appData: (owner.appData as AppData | undefined) ?? null,
-    isMobile: false,
+    isBelowSm: false,
   }
 
   return (
-    <EmbeddedChatbotContextProvider value={contextValue}>
+    <EmbeddedChatbotContext value={contextValue}>
       <InputsFormNode collapsed={collapsed} setCollapsed={setCollapsed} />
-    </EmbeddedChatbotContextProvider>
+    </EmbeddedChatbotContext>
   )
 }
 

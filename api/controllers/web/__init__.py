@@ -4,7 +4,12 @@ from flask import Blueprint
 from flask_restx import Namespace
 
 from controllers.common.app_access_error import register_app_access_error_metadata
-from controllers.common.errors import InternalServerError, NotFoundError, UnauthorizedError
+from controllers.common.errors import (
+    InternalServerError,
+    NotFoundError,
+    UnauthorizedError,
+    register_moderation_error_handlers,
+)
 from controllers.console.error import NotInitValidateError, NotSetupError
 from controllers.web.error import (
     WebAppAccessServiceUnavailableError,
@@ -23,6 +28,7 @@ api = ExternalApi(
     title="Web API",
     description="Public APIs for web applications including file uploads, chat interactions, and app management",
 )
+register_moderation_error_handlers(api)
 # The passport guard on every Web API resource raises these; the web client answers them
 # centrally (sign-in redirect, access-denied and not-found pages), so no operation lists them.
 # ``not_found``, ``unauthorized`` and ``internal_server_error`` are the codes Werkzeug's own
@@ -47,9 +53,14 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     """Load route modules after their namespaces and schema models exist."""
 
     from . import (
+        account,
+        account_email,
         app,
         audio,
         completion,
+        connection_oauth,
+        connection_preflight,
+        connections,
         conversation,
         feature,
         files,
@@ -60,7 +71,9 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         human_input_v2,
         human_input_v2_file_upload,
         login,
+        me,
         message,
+        migration,
         passport,
         remote_files,
         saved_message,
@@ -70,9 +83,14 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     )
 
     return (
+        account,
+        account_email,
         app,
         audio,
         completion,
+        connection_oauth,
+        connection_preflight,
+        connections,
         conversation,
         feature,
         files,
@@ -83,7 +101,9 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         human_input_v2,
         human_input_v2_file_upload,
         login,
+        me,
         message,
+        migration,
         passport,
         remote_files,
         saved_message,
@@ -94,9 +114,14 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
 
 (
+    account,
+    account_email,
     app,
     audio,
     completion,
+    connection_oauth,
+    connection_preflight,
+    connections,
     conversation,
     feature,
     files,
@@ -107,7 +132,9 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     human_input_v2,
     human_input_v2_file_upload,
     login,
+    me,
     message,
+    migration,
     passport,
     remote_files,
     saved_message,
@@ -119,11 +146,16 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 api.add_namespace(web_ns)
 
 __all__ = [
+    "account",
+    "account_email",
     "api",
     "app",
     "audio",
     "bp",
     "completion",
+    "connection_oauth",
+    "connection_preflight",
+    "connections",
     "conversation",
     "feature",
     "files",
@@ -134,6 +166,7 @@ __all__ = [
     "human_input_v2",
     "human_input_v2_file_upload",
     "login",
+    "me",
     "message",
     "passport",
     "remote_files",

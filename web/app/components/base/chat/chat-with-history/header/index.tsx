@@ -13,16 +13,20 @@ import {
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiEditBoxLine, RiLayoutRight2Line, RiResetLeftLine } from '@remixicon/react'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import ViewFormDropdown from '@/app/components/base/chat/chat-with-history/inputs-form/view-form-dropdown'
 import RenameModal from '@/app/components/base/chat/chat-with-history/sidebar/rename-modal'
+import { InstalledConnectionControls } from '@/app/components/explore/installed-app/connections'
+import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
+import WebAppConnectionControls from '@/app/components/share/connections/webapp-connection-controls'
+import MyAppsLink from '@/app/components/share/my-apps-link'
 import { useChatWithHistoryContext } from '../context'
 import Operation from './operation'
 
 const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> }) => {
+  const signInRequired = useOptionalWebAppConnections()?.status === 'sign-in-required'
   const {
     appData,
     currentConversationId,
@@ -46,45 +50,39 @@ const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> 
 
   const [showConfirm, setShowConfirm] = useState<ConversationItem | null>(null)
   const [showRename, setShowRename] = useState<ConversationItem | null>(null)
-  const handleOperate = useCallback(
-    (type: string) => {
-      if (type === 'pin') handlePinConversation(currentConversationId)
+  const handleOperate = (type: string) => {
+    if (type === 'pin') handlePinConversation(currentConversationId)
 
-      if (type === 'unpin') handleUnpinConversation(currentConversationId)
+    if (type === 'unpin') handleUnpinConversation(currentConversationId)
 
-      if (type === 'delete') setShowConfirm(currentConversationItem as any)
+    if (type === 'delete') setShowConfirm(currentConversationItem as any)
 
-      if (type === 'rename') setShowRename(currentConversationItem as any)
-    },
-    [
-      currentConversationId,
-      currentConversationItem,
-      handlePinConversation,
-      handleUnpinConversation,
-    ],
-  )
-  const handleCancelConfirm = useCallback(() => {
+    if (type === 'rename') setShowRename(currentConversationItem as any)
+  }
+  const handleCancelConfirm = () => {
     setShowConfirm(null)
-  }, [])
-  const handleDelete = useCallback(() => {
+  }
+  const handleDelete = () => {
     /* v8 ignore next -- defensive guard; onConfirm is only reachable when showConfirm is truthy. @preserve */
     if (showConfirm) handleDeleteConversation(showConfirm.id, { onSuccess: handleCancelConfirm })
-  }, [showConfirm, handleDeleteConversation, handleCancelConfirm])
-  const handleCancelRename = useCallback(() => {
+  }
+  const handleCancelRename = () => {
     setShowRename(null)
-  }, [])
-  const handleRename = useCallback(
-    (newName: string) => {
-      /* v8 ignore next -- defensive guard; onSave is only reachable when showRename is truthy. @preserve */
-      if (showRename)
-        handleRenameConversation(showRename.id, newName, { onSuccess: handleCancelRename })
-    },
-    [showRename, handleRenameConversation, handleCancelRename],
-  )
+  }
+  const handleRename = (newName: string) => {
+    /* v8 ignore next -- defensive guard; onSave is only reachable when showRename is truthy. @preserve */
+    if (showRename)
+      handleRenameConversation(showRename.id, newName, { onSuccess: handleCancelRename })
+  }
 
   return (
     <>
-      <div className="flex h-14 shrink-0 items-center justify-between p-3">
+      <div
+        className={cn(
+          'flex h-14 shrink-0 items-center justify-between p-3',
+          signInRequired && !isSidebarCollapsed && 'hidden',
+        )}
+      >
         <div
           inert={!isSidebarCollapsed}
           aria-hidden={!isSidebarCollapsed}
@@ -100,9 +98,10 @@ const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> 
             size="lg"
             onClick={() => handleSidebarCollapse(false)}
           >
-            <RiLayoutRight2Line aria-hidden="true" className="h-4.5 w-4.5" />
+            <span aria-hidden="true" className="i-ri-layout-right-2-line h-4.5 w-4.5" />
           </IconButton>
-          <div className="mr-1 shrink-0">
+          <MyAppsLink className="shrink-0" />
+          <div className="me-1 shrink-0">
             <AppIcon size="large" icon={appData?.site} />
           </div>
           {!currentConversationId && (
@@ -136,10 +135,10 @@ const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> 
                     <IconButton
                       aria-label={t(($) => $['chat.newChatTip'], { ns: 'share' })}
                       size="lg"
-                      disabled={!currentConversationId || isResponding}
+                      disabled={!currentConversationId || isResponding || signInRequired}
                       onClick={handleNewConversation}
                     >
-                      <RiEditBoxLine aria-hidden="true" className="h-4.5 w-4.5" />
+                      <span aria-hidden="true" className="i-ri-edit-box-line h-4.5 w-4.5" />
                     </IconButton>
                   </div>
                 }
@@ -149,6 +148,8 @@ const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> 
           )}
         </div>
         <div className="flex items-center gap-1">
+          <InstalledConnectionControls isResponding={isResponding} />
+          <WebAppConnectionControls isResponding={isResponding} showSignIn={false} />
           {currentConversationId && (
             <Tooltip>
               <TooltipTrigger
@@ -156,9 +157,10 @@ const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> 
                   <IconButton
                     aria-label={t(($) => $['chat.resetChat'], { ns: 'share' })}
                     size="lg"
+                    disabled={signInRequired}
                     onClick={handleNewConversation}
                   >
-                    <RiResetLeftLine aria-hidden="true" className="h-4.5 w-4.5" />
+                    <span aria-hidden="true" className="i-ri-reset-left-line h-4.5 w-4.5" />
                   </IconButton>
                 }
               />
@@ -175,7 +177,7 @@ const Header = ({ toggleButtonRef }: { toggleButtonRef?: Ref<HTMLButtonElement> 
               {t(($) => $['chat.deleteConversation.title'], { ns: 'share' })}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {t(($) => $['chat.deleteConversation.content'], { ns: 'share' }) || ''}
+              {t(($) => $['chat.deleteConversation.content'], { ns: 'share' })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
