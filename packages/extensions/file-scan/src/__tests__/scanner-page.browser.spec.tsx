@@ -2,7 +2,7 @@ import type {
   FileScanProviderResponse,
   FileScanProviderTypeResponse,
 } from '@dify/contracts/api/console/file-scan/types.gen'
-import { apiError, createConsoleQueryWrapper, installFakeApi } from '@dify/web-sdk/testing'
+import { apiError, createConsoleQueryWrapper, installFakeApi } from '@dify/web-test-utils'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { FileScanProvidersPage } from '../scanner-page'

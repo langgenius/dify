@@ -248,7 +248,7 @@ export const lintConfig = {
       },
     },
     {
-      // Extension production code must not import test-only SDK helpers.
+      // Extension production code must not import test-only utilities.
       files: ['packages/extensions/**/*.{ts,cts,mts,tsx}'],
       excludeFiles: [
         'packages/extensions/**/__tests__/**',
@@ -267,13 +267,46 @@ export const lintConfig = {
                   'Extension packages must not import CE internals directly. Import host capabilities from @dify/web-sdk/*, @dify/contracts/*, or @langgenius/dify-ui/*.',
               },
               {
-                group: ['@dify/web-sdk/testing', '@dify/web-sdk/testing-browser'],
+                group: ['@dify/web-test-utils', '@dify/web-test-utils/*'],
                 message:
-                  'Extension production code must not import test-only helpers from @dify/web-sdk/testing*.',
+                  'Extension production code must not import test-only helpers from @dify/web-test-utils.',
               },
             ],
           },
         ),
+      },
+    },
+    {
+      // Unit tests run in happy-dom/node and must not import vitest/browser helpers.
+      files: ['packages/extensions/**/*.spec.{ts,tsx}', 'packages/extensions/**/*.test.{ts,tsx}'],
+      excludeFiles: ['packages/extensions/**/*.browser.spec.{ts,tsx}'],
+      rules: {
+        'no-restricted-imports': restrictImports(
+          webExtensionHostRestrictedImports,
+          nextThemesRestrictedImport,
+          {
+            patterns: [
+              {
+                group: ['@/*', '~@/*', '**/web/app/*', '**/web/features/*', '**/web/service/*'],
+                message:
+                  'Extension tests must not import CE internals directly. Import test helpers from @dify/web-test-utils.',
+              },
+              {
+                group: ['@dify/web-test-utils/browser'],
+                message:
+                  'Non-browser unit tests must not import @dify/web-test-utils/browser (it loads vitest/browser). Use @dify/web-test-utils instead.',
+              },
+            ],
+          },
+        ),
+      },
+    },
+    {
+      // `activeExtensions` is a build-time constant array from `virtual:dify-extensions`,
+      // so iterating its flattened extension lists calls React hooks in a fixed order every render.
+      files: ['web/extensions/registry.ts'],
+      rules: {
+        'react-hooks/rules-of-hooks': 'off',
       },
     },
     {
