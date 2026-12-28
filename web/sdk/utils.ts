@@ -1,11 +1,6 @@
 export { buildIntegrationPath } from '@/app/components/integrations/routes'
-export {
-  API_PREFIX,
-  IS_PROD,
-  LOCALE_COOKIE_NAME,
-  ZENDESK_FIELD_IDS,
-  ZENDESK_WIDGET_KEY,
-} from '@/config'
+export { API_PREFIX, IS_PROD, LOCALE_COOKIE_NAME } from '@/config'
+export { env } from '@/env'
 export { setLocaleOnClient } from '@/i18n/client'
 export type { Locale } from '@/i18n/locale'
 export { normalizeLocale } from '@/i18n/locale'

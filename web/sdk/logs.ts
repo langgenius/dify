@@ -6,10 +6,6 @@ export type {
   WorkflowLogQuery,
 } from '@/app/components/app/workflow-log/log-filters'
 export { toWorkflowLogFilters } from '@/app/components/app/workflow-log/log-filters'
-export type { AgentLogSourcePickerProps } from '@/features/agent-v2/agent-detail/logs/components/source-picker'
-export { AgentLogSourcePicker } from '@/features/agent-v2/agent-detail/logs/components/source-picker'
-export type { AgentLogFilters } from '@/features/agent-v2/agent-detail/logs/log-filters'
-export { agentLogPeriods, toAgentLogQuery } from '@/features/agent-v2/agent-detail/logs/log-filters'
 export { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 export { logIdentityLabels } from '@/features/logs/filters/log-identity'
 export { LogIdentityField } from '@/features/logs/filters/log-identity-picker'

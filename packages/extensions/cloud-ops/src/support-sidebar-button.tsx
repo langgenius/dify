@@ -1,11 +1,11 @@
 import { consoleQuery } from '@dify/web-sdk/console'
 import { toast } from '@dify/web-sdk/notifications'
 import { systemFeaturesQueryOptions } from '@dify/web-sdk/state'
-import { ZENDESK_WIDGET_KEY } from '@dify/web-sdk/utils'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { ZENDESK_WIDGET_KEY } from './config'
 import { zendeskRuntime } from './zendesk/runtime'
 
 const sidebarItemClassName =

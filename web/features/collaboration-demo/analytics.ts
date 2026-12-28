@@ -1,4 +1,4 @@
-import { trackEvent } from '@dify/web-sdk/analytics'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 
 type TourStep = 'members' | 'comment' | 'playback'
 

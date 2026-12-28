@@ -35,9 +35,9 @@ vi.mock('@dify-ext/cloud-ops/zendesk/runtime', () => ({
 }))
 
 // boundary: the widget key is supplied by the deployment environment.
-vi.mock('@/config', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/config')>()),
+vi.mock('@dify-ext/cloud-ops/config', () => ({
   ZENDESK_WIDGET_KEY: 'zendesk-key',
+  ZENDESK_FIELD_IDS: { ENVIRONMENT: '', VERSION: '', EMAIL: '', WORKSPACE_ID: '', PLAN: '' },
 }))
 
 function TestGotoAnythingDialog() {

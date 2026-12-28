@@ -129,9 +129,13 @@ vi.mock('@/config', async (importOriginal) => {
       return mockConfig.ENABLE_HITL_IM
     },
     SUPPORT_EMAIL_ADDRESS: '',
-    ZENDESK_WIDGET_KEY: 'test-key',
   }
 })
+
+vi.mock('@dify-ext/cloud-ops/config', () => ({
+  ZENDESK_WIDGET_KEY: 'test-key',
+  ZENDESK_FIELD_IDS: { ENVIRONMENT: '', VERSION: '', EMAIL: '', WORKSPACE_ID: '', PLAN: '' },
+}))
 
 let mockWorkspaces: TenantListItemResponse[] = []
 

@@ -1,4 +1,4 @@
-import type { AccessPoint } from '@dify/web-sdk/ui'
+import type { AccessPoint } from '@dify/web-sdk/models'
 import type { AccessControlAssignment } from './chip-status'
 import type { AccessControlAppIcon } from './index'
 import { AppIcon } from '@dify/web-sdk/ui'

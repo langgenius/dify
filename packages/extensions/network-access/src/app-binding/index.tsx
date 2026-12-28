@@ -23,7 +23,7 @@ import {
 } from '@dify-ext/network-access/policy-editor/policy-form-analytics'
 import { pricingQueryParamName, pricingQueryParser } from '@dify/web-sdk/billing'
 import { consoleQuery, useRequestErrorMessage } from '@dify/web-sdk/console'
-import { settingsQueryParamName, settingsQueryParser } from '@dify/web-sdk/ui'
+import { settingsQueryParamName, settingsQueryParser } from '@dify/web-sdk/routing'
 import {
   AlertDialog,
   AlertDialogCancelButton,

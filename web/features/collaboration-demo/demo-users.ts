@@ -1,5 +1,5 @@
-import type { Collaborator } from '@dify/web-sdk/workflow'
-import { COLLABORATOR_COLORS } from '@dify/web-sdk/workflow'
+import type { Collaborator } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
+import { COLLABORATOR_COLORS } from '@/app/components/workflow/collaboration/utils/user-color'
 
 export const demoUsers = {
   alex: { id: 'alex', name: 'Alex', color: COLLABORATOR_COLORS[0] },

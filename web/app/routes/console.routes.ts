@@ -1,7 +1,6 @@
 import type { ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 import type { RouteHandle } from './handle'
-import { getExtensionRoutes } from '@/extensions/routes'
 import { searchParamsToRecord } from '@/utils/url-path'
 import { consoleDatasetsRoute } from './console-datasets.routes'
 import { ConsoleNotFound } from './console/not-found'
@@ -56,7 +55,16 @@ export const consoleRoutes: RouteObject = {
         title: routeTitle('navigation', ($) => $['menus.apps']),
       } satisfies RouteHandle,
     },
-    ...getExtensionRoutes('console'),
+    {
+      path: 'collaboration-demo',
+      lazy: {
+        Component: () => import('./console/collaboration-demo.route').then((m) => m.Component),
+      },
+      handle: {
+        title: routeTitle('collaborationDemo', ($) => $.title),
+        startup: { shell: 'none' },
+      } satisfies RouteHandle,
+    },
     {
       path: 'contacts',
       lazy: {

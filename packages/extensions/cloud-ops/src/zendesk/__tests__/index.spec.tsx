@@ -11,10 +11,13 @@ const mocks = vi.hoisted(() => ({
   scriptProps: vi.fn(),
 }))
 
-vi.mock('@/config', () => ({
+vi.mock('../../config', () => ({
   get ZENDESK_WIDGET_KEY() {
     return mockZendeskWidgetKey
   },
+}))
+
+vi.mock('@/config', () => ({
   get IS_PROD() {
     return mockIsProd
   },

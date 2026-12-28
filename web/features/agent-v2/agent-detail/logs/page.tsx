@@ -223,8 +223,28 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
               <ExtensionSlot
                 name="logs.agent.export"
                 agentId={agentId}
-                currentFilters={effectiveFilters}
-                sourcePicker={sourcePicker}
+                initialFilters={effectiveFilters}
+                periodOptions={agentLogPeriods.map((period) => ({
+                  value: period,
+                  label: t(($) => $[`agentDetail.logs.filters.period.${period}`]),
+                }))}
+                buildQuery={(filters, tz, now) =>
+                  toAgentLogQuery(filters as typeof effectiveFilters, tz, now)
+                }
+                renderSourcePicker={({ onValueChange, value }) => (
+                  <AgentLogSourcePicker
+                    {...sourcePicker}
+                    variant="field"
+                    value={value}
+                    onValueChange={onValueChange}
+                  />
+                )}
+                resolveSourceNames={(sourceIds) => {
+                  const sourceOptions = sourcePicker.groups.flatMap((group) => group.sources ?? [])
+                  return sourceIds.map(
+                    (id) => sourceOptions.find((source) => source.id === id)?.app_name ?? id,
+                  )
+                }}
                 identityOptions={identityOptions}
                 planState={planState}
                 timezone={timezone}

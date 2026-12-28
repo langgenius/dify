@@ -1,6 +1,7 @@
 import { systemFeaturesQueryOptions } from '@dify/web-sdk/state'
-import { getRuntimeCspNonce, IS_PROD, ZENDESK_WIDGET_KEY } from '@dify/web-sdk/utils'
+import { getRuntimeCspNonce, IS_PROD } from '@dify/web-sdk/utils'
 import { useQuery } from '@tanstack/react-query'
+import { ZENDESK_WIDGET_KEY } from '../config'
 import { ZendeskScript } from './script'
 
 export function Zendesk() {

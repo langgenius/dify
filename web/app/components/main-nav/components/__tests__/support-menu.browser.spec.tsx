@@ -28,17 +28,29 @@ vi.mock('@dify-ext/cloud-ops/zendesk/runtime', () => ({
 }))
 
 // boundary: build-time public support configuration is varied to cover each external destination.
-vi.mock('@/config', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/config')>()
+vi.mock('@dify-ext/cloud-ops/config', () => {
   const dynamicZendeskWidgetKey = {
     trim: () => boundary.config.zendeskWidgetKey.trim(),
   }
   return {
-    ...actual,
-    SUPPORT_EMAIL_ADDRESS: 'help@example.com',
     get ZENDESK_WIDGET_KEY() {
       return dynamicZendeskWidgetKey
     },
+    ZENDESK_FIELD_IDS: {
+      ENVIRONMENT: '',
+      VERSION: '',
+      EMAIL: '',
+      WORKSPACE_ID: '',
+      PLAN: '',
+    },
+  }
+})
+
+vi.mock('@/config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/config')>()
+  return {
+    ...actual,
+    SUPPORT_EMAIL_ADDRESS: 'help@example.com',
   }
 })
 

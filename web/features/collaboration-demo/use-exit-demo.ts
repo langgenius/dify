@@ -1,6 +1,6 @@
-import { flushEvents } from '@dify/web-sdk/analytics'
 import { useQueryStates } from 'nuqs'
 import { useNavigate } from 'react-router'
+import { flushEvents } from '@/app/components/base/amplitude/utils'
 import { demoSearchParams } from './query-params'
 
 function openedFromSameOrigin() {

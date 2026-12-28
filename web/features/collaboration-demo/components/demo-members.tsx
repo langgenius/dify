@@ -1,5 +1,6 @@
-import { CollaboratorAvatar, CollaboratorPill } from '@dify/web-sdk/workflow'
 import { useTranslation } from 'react-i18next'
+import { CollaboratorAvatar } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
+import { CollaboratorPill } from '@/app/components/workflow/collaboration/components/collaborator-pill'
 import { demoUsers } from '../demo-users'
 
 const members = [demoUsers.alex, demoUsers.sam]

@@ -6,10 +6,10 @@ import {
   systemFeaturesQueryOptions,
   userProfileQueryOptions,
 } from '@dify/web-sdk/state'
-import { ZENDESK_FIELD_IDS } from '@dify/web-sdk/utils'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef } from 'react'
+import { ZENDESK_FIELD_IDS } from './config'
 import { zendeskRuntime } from './zendesk/runtime'
 
 type ZendeskSyncState = {

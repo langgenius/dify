@@ -1,11 +1,15 @@
 import type { Ref } from 'react'
-import { TipPopup, toolbarClassName, toolbarModeToggleClassName } from '@dify/web-sdk/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { useTranslation } from 'react-i18next'
+import TipPopup from '@/app/components/workflow/operator/tip-popup'
+import {
+  toolbarClassName,
+  toolbarModeToggleClassName,
+} from '@/app/components/workflow/operator/toolbar-styles'
 import { DemoMembers } from './demo-members'
 
 type DemoHeaderProps = {

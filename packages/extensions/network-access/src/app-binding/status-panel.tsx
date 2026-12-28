@@ -1,5 +1,5 @@
 import type { AccessControlAnalyticsContext } from '@dify-ext/network-access/analytics'
-import type { AccessPoint } from '@dify/web-sdk/ui'
+import type { AccessPoint } from '@dify/web-sdk/models'
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { AccessControlDraft, AccessControlPolicy } from './draft'
 import type { AccessControlAppIcon } from './index'

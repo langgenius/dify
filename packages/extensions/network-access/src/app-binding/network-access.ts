@@ -2,9 +2,9 @@ import type {
   AppNetworkAccessGroupBindingResponse,
   AppNetworkAccessGroupResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { AccessPoint } from '@dify/web-sdk/ui'
+import type { AccessPoint } from '@dify/web-sdk/models'
 import type { AccessControlDraft } from './draft'
-import { ACCESS_POINT_ORDER } from '@dify/web-sdk/ui'
+import { ACCESS_POINT_ORDER } from '@dify/web-sdk/models'
 import { createDefaultAccessControlDraft } from './draft'
 
 export type NetworkAccessPoint = AppNetworkAccessGroupResponse['available_access_points'][number]

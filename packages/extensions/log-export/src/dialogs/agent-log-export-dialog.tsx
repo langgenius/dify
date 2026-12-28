@@ -1,25 +1,15 @@
 import type { LogExportSubmission } from '@dify-ext/log-export/types'
 import type { LogExportIdentityLabel } from '@dify/contracts/api/console/agent/types.gen'
 import type { consoleClient } from '@dify/web-sdk/console'
-import type {
-  AgentLogFilters,
-  AgentLogSourcePickerProps,
-  CloudSandboxPlanState,
-} from '@dify/web-sdk/logs'
+import type { CloudSandboxPlanState } from '@dify/web-sdk/logs'
+import type { ReactNode } from 'react'
 import { LogExportTrigger } from '@dify-ext/log-export/dialog'
 import { LogExportSession } from '@dify-ext/log-export/session'
 import { useLogExportOpen } from '@dify-ext/log-export/use-log-export'
 import { inclusiveAgentLogEnd } from '@dify-ext/log-export/utils'
 import { zAgentLogExportCreatePayload } from '@dify/contracts/api/console/agent/zod.gen'
 import { consoleQuery } from '@dify/web-sdk/console'
-import {
-  agentLogPeriods,
-  AgentLogSourcePicker,
-  LogIdentityField,
-  logIdentityLabels,
-  LogTimeRangePicker,
-  toAgentLogQuery,
-} from '@dify/web-sdk/logs'
+import { LogIdentityField, logIdentityLabels, LogTimeRangePicker } from '@dify/web-sdk/logs'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Field } from '@langgenius/dify-ui/field'
 import { useQuery } from '@tanstack/react-query'
@@ -32,10 +22,33 @@ const bodySchema = zAgentLogExportCreatePayload.strict()
 
 type CreateInput = Parameters<typeof consoleClient.agent.byAgentId.logExports.post>[0]
 
+type AgentLogFilterState = {
+  period: string
+  customRange?: { start: string; end: string }
+  sources: string[]
+  identities: LogExportIdentityLabel[]
+}
+
 type AgentLogExportDialogProps = {
   agentId: string
-  currentFilters: AgentLogFilters
-  sourcePicker: Pick<AgentLogSourcePickerProps, 'groups' | 'isLoading' | 'isError' | 'onRetry'>
+  initialFilters: AgentLogFilterState
+  periodOptions: Array<{ value: string; label: string }>
+  buildQuery: (
+    filters: AgentLogFilterState,
+    timezone: string,
+    now?: number,
+  ) => {
+    account_ids?: string[]
+    end?: string
+    end_user_ids?: string[]
+    sources?: string[]
+    start?: string
+  }
+  renderSourcePicker: (props: {
+    value: string[]
+    onValueChange: (sources: string[]) => void
+  }) => ReactNode
+  resolveSourceNames: (sourceIds: readonly string[]) => string[]
   identityOptions: LogExportIdentityLabel[]
   planState: CloudSandboxPlanState
   timezone: string
@@ -43,8 +56,11 @@ type AgentLogExportDialogProps = {
 
 function AgentLogExportSession({
   agentId,
-  currentFilters,
-  sourcePicker,
+  initialFilters,
+  periodOptions,
+  buildQuery,
+  renderSourcePicker,
+  resolveSourceNames,
   identityOptions,
   planState,
   timezone,
@@ -58,8 +74,8 @@ function AgentLogExportSession({
   lastSubmission: LogExportSubmission<CreateInput> | null
   onSubmitted: (submission: LogExportSubmission<CreateInput>) => void
 }) {
-  const { t } = useTranslation(['appLog', 'agentV2'])
-  const [selection, setSelection] = useState<AgentLogFilters>(currentFilters)
+  const { t } = useTranslation(['appLog'])
+  const [selection, setSelection] = useState<AgentLogFilterState>(initialFilters)
   const [openedAt] = useState(() => Date.now())
   const params = { agent_id: agentId }
   const { data: appName = '' } = useQuery(
@@ -68,8 +84,7 @@ function AgentLogExportSession({
       select: (agent) => agent.name,
     }),
   )
-  const query = toAgentLogQuery(selection, timezone, openedAt)
-  const sourceOptions = sourcePicker.groups.flatMap((group) => group.sources ?? [])
+  const query = buildQuery(selection, timezone, openedAt)
 
   return (
     <LogExportSession
@@ -97,14 +112,12 @@ function AgentLogExportSession({
         return {
           start: task.filters.start,
           end: inclusiveAgentLogEnd(task.filters.end),
-          sources: task.filters.sources.map(
-            (id) => sourceOptions.find((source) => source.id === id)?.app_name ?? id,
-          ),
+          sources: resolveSourceNames(task.filters.sources),
           identities: logIdentityLabels(task.filters, task.identity_labels ?? []),
         }
       }}
       createBody={(counts) => ({
-        ...toAgentLogQuery(selection, timezone),
+        ...buildQuery(selection, timezone),
         estimated_rows: counts?.rows,
         identity_labels: selection.identities.length ? selection.identities : undefined,
       })}
@@ -114,10 +127,7 @@ function AgentLogExportSession({
           <LogTimeRangePicker
             variant="field"
             value={selection}
-            options={agentLogPeriods.map((period) => ({
-              value: period,
-              label: t(($) => $[`agentDetail.logs.filters.period.${period}`], { ns: 'agentV2' }),
-            }))}
+            options={periodOptions}
             timezone={timezone}
             onChange={({ period, customRange }) =>
               setSelection((previous) => ({ ...previous, period, customRange }))
@@ -126,12 +136,10 @@ function AgentLogExportSession({
             allowCustom={!requiresUpgrade}
           />
           <Field disabled={disabled}>
-            <AgentLogSourcePicker
-              {...sourcePicker}
-              variant="field"
-              value={selection.sources}
-              onValueChange={(sources) => setSelection((previous) => ({ ...previous, sources }))}
-            />
+            {renderSourcePicker({
+              value: selection.sources,
+              onValueChange: (sources) => setSelection((previous) => ({ ...previous, sources })),
+            })}
           </Field>
           <Field disabled={disabled}>
             <LogIdentityField

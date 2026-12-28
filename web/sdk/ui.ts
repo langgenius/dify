@@ -7,9 +7,3 @@ export { MarkdownWithDirective } from '@/app/components/base/markdown-with-direc
 export { default as PremiumBadge } from '@/app/components/base/premium-badge'
 export { SecretInput } from '@/app/components/base/secret-input'
 export { TextLink } from '@/app/components/base/text-link'
-export {
-  settingsQueryParamName,
-  settingsQueryParser,
-} from '@/app/components/header/account-setting/query-params'
-export type { AccessPoint } from '@/models/app-access-point'
-export { ACCESS_POINT_ORDER } from '@/models/app-access-point'

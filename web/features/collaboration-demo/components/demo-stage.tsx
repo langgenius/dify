@@ -1,18 +1,13 @@
 import type { TourOutcome } from '../analytics'
 import type { DemoEndState } from '../end-state'
-import {
-  createTimeline,
-  isFinished,
-  isPlaying,
-  TimelineContext,
-  useTimeline,
-  WorkflowPreview,
-} from '@dify/web-sdk/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { createTimeline, isFinished, isPlaying } from '@/app/components/base/timeline/timeline'
+import { TimelineContext, useTimeline } from '@/app/components/base/timeline/use-timeline'
+import WorkflowPreview from '@/app/components/workflow/workflow-preview'
 import { createDemoGraph } from '../demo-graph'
 import { demoUsers } from '../demo-users'
 import { DemoViewportFit } from '../demo-viewport'

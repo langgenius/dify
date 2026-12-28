@@ -1,13 +1,16 @@
 import type { DemoEndState } from '../end-state'
-import { pricingQueryParamName, pricingQueryParser } from '@dify/web-sdk/billing'
-import { currentWorkspaceIdAtom } from '@dify/web-sdk/state'
-import { trackCollabUpgradePrompt } from '@dify/web-sdk/workflow'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
+import { trackCollabUpgradePrompt } from '@/app/components/workflow/collaboration/analytics'
+import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 
 type DemoEndPanelProps = {
   state: DemoEndState

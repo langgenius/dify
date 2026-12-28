@@ -1,11 +1,7 @@
-import type { Edge, Node } from '@dify/web-sdk/workflow'
-import {
-  BlockEnum,
-  ComparisonOperator,
-  CUSTOM_EDGE,
-  CUSTOM_NODE,
-  LogicalOperator,
-} from '@dify/web-sdk/workflow'
+import type { Edge, Node } from '@/app/components/workflow/types'
+import { CUSTOM_EDGE, CUSTOM_NODE } from '@/app/components/workflow/constants'
+import { ComparisonOperator, LogicalOperator } from '@/app/components/workflow/nodes/if-else/types'
+import { BlockEnum } from '@/app/components/workflow/types'
 
 export type DemoNodeTitles = {
   start: string

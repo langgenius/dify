@@ -1,25 +1,5 @@
 import type { DemoUserId } from '../demo-users'
 import type { CursorAnchor } from '../playback-script'
-import {
-  CollaboratorCursor,
-  CommentComposerActions,
-  CommentComposerField,
-  CommentComposerFrame,
-  commentDraftPlacement,
-  CommentMarker,
-  CommentMessage,
-  CommentReplyBar,
-  CommentThreadItem,
-  CommentThreadList,
-  commentThreadPlacement,
-  CommentThreadPopup,
-  getCommentPopupBounds,
-  isFinished,
-  isPlaying,
-  NodeEditorAvatars,
-  useTimeline,
-  useTimelineWrite,
-} from '@dify/web-sdk/workflow'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import {
   createPopoverHandle,
@@ -32,6 +12,28 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore, useStoreApi, useViewport } from 'reactflow'
+import { isFinished, isPlaying } from '@/app/components/base/timeline/timeline'
+import { useTimeline, useTimelineWrite } from '@/app/components/base/timeline/use-timeline'
+import { CollaboratorCursor } from '@/app/components/workflow/collaboration/components/collaborator-cursor'
+import { NodeEditorAvatars } from '@/app/components/workflow/collaboration/components/node-editors'
+import {
+  CommentComposerActions,
+  CommentComposerField,
+  CommentComposerFrame,
+} from '@/app/components/workflow/comment/comment-composer'
+import { CommentMarker } from '@/app/components/workflow/comment/comment-marker'
+import {
+  commentDraftPlacement,
+  commentThreadPlacement,
+  getCommentPopupBounds,
+} from '@/app/components/workflow/comment/popup-placement'
+import {
+  CommentMessage,
+  CommentReplyBar,
+  CommentThreadItem,
+  CommentThreadList,
+  CommentThreadPopup,
+} from '@/app/components/workflow/comment/thread-view'
 import { demoNodePositions } from '../demo-graph'
 import { demoUsers } from '../demo-users'
 import {

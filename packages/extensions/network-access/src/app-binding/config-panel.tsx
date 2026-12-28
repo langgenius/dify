@@ -1,6 +1,6 @@
 import type { AccessControlAnalyticsContext } from '@dify-ext/network-access/analytics'
 import type { NetworkAccessGroupCurrentIpCheckResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { AccessPoint } from '@dify/web-sdk/ui'
+import type { AccessPoint } from '@dify/web-sdk/models'
 import type { SubmitEvent } from 'react'
 import type { AccessControlDraft, AccessControlPolicy } from './draft'
 import type { AccessControlAppIcon } from './index'

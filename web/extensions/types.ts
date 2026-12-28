@@ -24,8 +24,6 @@ import type { Resources } from '@/app/components/base/chat/chat/citation'
 import type { DatasetCardItem } from '@/app/components/datasets/list/dataset-card/types'
 import type { AccountSettingTab } from '@/app/components/header/account-setting/constants'
 import type { IntegrationSidebarNavItemData } from '@/app/components/integrations/sidebar-nav-item'
-import type { AgentLogSourcePickerProps } from '@/features/agent-v2/agent-detail/logs/components/source-picker'
-import type { AgentLogFilters } from '@/features/agent-v2/agent-detail/logs/log-filters'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import type { ConsolePolicies, ConsoleQuery } from '@/service/console/policies/types'
 
@@ -79,8 +77,34 @@ export type ExtensionSlotMap = {
   /** Agent log export dialog button. */
   'logs.agent.export': {
     agentId: string
-    currentFilters: AgentLogFilters
-    sourcePicker: Pick<AgentLogSourcePickerProps, 'groups' | 'isLoading' | 'isError' | 'onRetry'>
+    initialFilters: {
+      period: string
+      customRange?: { start: string; end: string }
+      sources: string[]
+      identities: AgentLogExportIdentityLabel[]
+    }
+    periodOptions: Array<{ value: string; label: string }>
+    buildQuery: (
+      filters: {
+        period: string
+        customRange?: { start: string; end: string }
+        sources: string[]
+        identities: AgentLogExportIdentityLabel[]
+      },
+      timezone: string,
+      now?: number,
+    ) => {
+      account_ids?: string[]
+      end?: string
+      end_user_ids?: string[]
+      sources?: string[]
+      start?: string
+    }
+    renderSourcePicker: (props: {
+      value: string[]
+      onValueChange: (sources: string[]) => void
+    }) => ReactNode
+    resolveSourceNames: (sourceIds: readonly string[]) => string[]
     identityOptions: AgentLogExportIdentityLabel[]
     planState: CloudSandboxPlanState
     timezone: string

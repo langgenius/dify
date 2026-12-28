@@ -7,3 +7,5 @@ export {
   PluginIdentityArtwork,
   default as PluginIdentityIcon,
 } from '@/app/components/plugins/marketplace/plugin-identity-icon'
+export type { AccessPoint } from '@/models/app-access-point'
+export { ACCESS_POINT_ORDER } from '@/models/app-access-point'

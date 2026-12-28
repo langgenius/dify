@@ -2,7 +2,6 @@ export const DIFY_EXTENSION_IDS = [
   'education',
   'file-scan',
   'new-rag',
-  'collaboration-demo',
   'custom-branding',
   'cloud-ops',
   'network-access',
@@ -48,13 +47,6 @@ export const EXTENSION_PACKAGES: Record<DifyExtensionId, ExtensionPackageMeta> =
     routesFile: 'packages/extensions/new-rag/src/routes-manifest.ts',
     policiesFile: 'packages/extensions/new-rag/src/policies.ts',
     queryGroupsFile: 'packages/extensions/new-rag/src/query-groups.ts',
-  },
-  'collaboration-demo': {
-    id: 'collaboration-demo',
-    packageName: '@dify-ext/collaboration-demo',
-    packageDir: 'packages/extensions/collaboration-demo',
-    localesDir: 'packages/extensions/collaboration-demo/locales',
-    routesFile: 'packages/extensions/collaboration-demo/src/routes.ts',
   },
   'custom-branding': {
     id: 'custom-branding',

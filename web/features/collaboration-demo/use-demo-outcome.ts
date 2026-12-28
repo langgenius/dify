@@ -1,12 +1,12 @@
+import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import {
   billingPermissionsErrorAtom,
   billingPermissionsLoadingAtom,
   canChangePlanAtom,
-} from '@dify/web-sdk/billing'
-import { consoleQuery } from '@dify/web-sdk/console'
-import { currentWorkspaceLoadingAtom } from '@dify/web-sdk/state'
-import { useQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
+} from '@/app/components/billing/permissions'
+import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
+import { consoleQuery } from '@/service/console'
 import { getDemoEndState } from './end-state'
 
 export function useDemoOutcome() {

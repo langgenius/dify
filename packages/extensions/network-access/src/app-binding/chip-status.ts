@@ -1,5 +1,5 @@
 import type { AppNetworkAccessGroupStatusResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { AccessPoint } from '@dify/web-sdk/ui'
+import type { AccessPoint } from '@dify/web-sdk/models'
 import type { AccessControlDraft } from './draft'
 
 export type AccessControlAssignment = {

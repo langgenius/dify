@@ -1,7 +1,7 @@
-import type { Waypoint } from '@dify/web-sdk/workflow'
 import type { DemoNodeId } from './demo-graph'
 import type { DemoUserId } from './demo-users'
-import { easeInOut, pathAt } from '@dify/web-sdk/workflow'
+import type { Waypoint } from '@/app/components/base/timeline/path'
+import { easeInOut, pathAt } from '@/app/components/base/timeline/path'
 
 type Point = { x: number; y: number }
 export type CursorAnchor = Point | 'reply'
