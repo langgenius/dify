@@ -550,6 +550,66 @@ describe('useAgentConfigureSync', () => {
     expect(fresh).not.toEqual(initial)
   })
 
+  it.each(['remove', 'replace'])(
+    'saves a newly mentioned Agent before %s in the same queue slot',
+    async (action) => {
+      const mentioned = { kind: reviewAgent.kind, agent_id: reviewAgent.id }
+      const composerState = createComposerState({ call_agents: [mentioned] }, 'r1')
+      const { result, store } = renderUseAgentConfigureSync({ composerState })
+      const prompt = `Ask [§agent:${reviewAgent.id}:Review§]`
+      const saved = createComposerState(
+        { call_agents: [mentioned], prompt: { system_prompt: prompt } },
+        'r2',
+      )
+      const remaining = action === 'remove' ? [] : [replacedCallableAgent]
+      if (action === 'replace') callableCardQueryFn.mockResolvedValueOnce(replacementAgentCard)
+      composerPutMutationFn
+        .mockResolvedValueOnce(saved)
+        .mockResolvedValueOnce(
+          createComposerState({ ...saved.agent_soul, call_agents: remaining }, 'r3'),
+        )
+      act(() => store.set(agentComposerPromptAtom, prompt))
+      await act(async () => {
+        const change =
+          action === 'remove'
+            ? result.current.removeCallAgent(mentioned)
+            : result.current.replaceCallAgent(mentioned, replacementCallableAgent)
+        await expect(change).resolves.toBe(true)
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+
+      expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
+      const [first, second] = composerPutMutationFn.mock.calls
+      expect(first?.[0].body).toMatchObject({
+        expected_config_revision: 'r1',
+        agent_soul: { prompt: { system_prompt: prompt } },
+      })
+      expect(first?.[0].body.agent_soul).not.toHaveProperty('call_agents')
+      expect(second?.[0].body).toMatchObject({
+        expected_config_revision: 'r2',
+        agent_soul: { prompt: { system_prompt: prompt }, call_agents: remaining },
+      })
+    },
+  )
+
+  it('keeps a mentioned target when saving the new mention fails', async () => {
+    const target = { kind: reviewAgent.kind, agent_id: reviewAgent.id }
+    const composerState = createComposerState({ call_agents: [target] }, 'r1')
+    const { result, store } = renderUseAgentConfigureSync({ composerState })
+    const prompt = `Ask [§agent:${reviewAgent.id}:Review§]`
+    const failure = new Error('Unavailable')
+    composerPutMutationFn.mockRejectedValueOnce(failure)
+    act(() => store.set(agentComposerPromptAtom, prompt))
+    await act(async () => {
+      await expect(result.current.removeCallAgent(target)).rejects.toBe(failure)
+    })
+    expect(composerPutMutationFn).toHaveBeenCalledOnce()
+    expect(composerPutMutationFn.mock.calls[0]?.[0].body.agent_soul).not.toHaveProperty(
+      'call_agents',
+    )
+    expect(store.get(agentComposerPromptAtom)).toBe(prompt)
+  })
+
   it('removes only the selected reference from the shared Composer draft', async () => {
     const target = { agent_id: 'agent-2', kind: 'external' } as const
     const kept = { agent_id: 'agent-3', kind: 'dify' } as const

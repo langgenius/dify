@@ -46,6 +46,7 @@ import {
   getCallAgentPublishIssues,
   showCallAgentPublishError,
 } from './configuration/call-agents/publish-validation'
+import { getPromptAgentReferences } from './configuration/prompt-editor/agent-references'
 import { useToolPreflight } from './use-tool-preflight'
 
 const DRAFT_AUTOSAVE_WAIT = 5000
@@ -315,13 +316,15 @@ export function useAgentConfigureSync({
     [observedComposerRef, setSavedDraft],
   )
 
-  const saveAgentCall = async (command: AgentCallCommand) => {
+  const saveAgentCall = async (command: AgentCallCommand, flushed?: ComposerDraftBaseline) => {
     if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
 
     const composer =
+      flushed ??
       (command.type === 'replace'
         ? undefined
-        : queryClient.getQueryData(composerOptions.queryKey)) ?? (await readLatestComposer())
+        : queryClient.getQueryData(composerOptions.queryKey)) ??
+      (await readLatestComposer())
     const { target } = command
     const candidateId = command.type === 'remove' ? command.target.agent_id : command.target.id
     const candidateKey = `${target.kind}:${candidateId}`
@@ -450,18 +453,7 @@ export function useAgentConfigureSync({
     }
   }
 
-  const writeComposer = async (command: ComposerSaveCommand) => {
-    const conflict = store.get(draftConflictAtom)
-    if (conflict) {
-      if ('type' in command || command.silent === false) throw conflict
-      return false
-    }
-    if ('type' in command) {
-      return command.type === 'set-allow-temporary-agents'
-        ? saveAllowTemporaryAgents(command.enabled)
-        : saveAgentCall(command)
-    }
-
+  const writeDraft = async (command: DraftSave) => {
     const { configSnapshot, draftBaseline, keepalive, publish = false, silent = true } = command
     let permissions = getCurrentPermissions()
     if (publish) {
@@ -548,6 +540,37 @@ export function useAgentConfigureSync({
     return true
   }
 
+  const writeComposer = async (command: ComposerSaveCommand) => {
+    const conflict = store.get(draftConflictAtom)
+    if (conflict) {
+      if ('type' in command || command.silent === false) throw conflict
+      return false
+    }
+    if (!('type' in command)) return writeDraft(command)
+    if (command.type === 'set-allow-temporary-agents')
+      return saveAllowTemporaryAgents(command.enabled)
+
+    if (command.type !== 'add') {
+      const draft = store.get(agentComposerDraftAtom)
+      const previous = command.type === 'remove' ? command.target : command.previous
+      if (
+        draft.prompt !== store.get(agentComposerSavedDraftAtom)?.prompt &&
+        getPromptAgentReferences(draft.prompt).has(previous.agent_id.toLowerCase())
+      ) {
+        // Saving a new mention can add its target. Persist it before removing the
+        // target, without releasing the queue slot or replaying unrelated drafts.
+        const saved = await writeDraft({
+          configSnapshot: getAgentSoulDraft(),
+          draftBaseline: draft,
+          silent: false,
+        })
+        if (!saved) return false
+        return saveAgentCall(command, observedComposerRef.current)
+      }
+    }
+    return saveAgentCall(command)
+  }
+
   const { saveComposer, pendingWritesRef } = useComposerSaveQueue(writeComposer)
 
   const { isPending: isPublishing, mutateAsync: runPublishTransaction } = useMutation(
@@ -572,7 +595,7 @@ export function useAgentConfigureSync({
   )
 
   const autosaveDraft = useStableCallback(() => {
-    if (!enabledRef.current) return
+    if (!enabledRef.current || !store.get(isAgentComposerDirtyAtom)) return
     void saveComposer({
       configSnapshot: getAgentSoulDraft(),
       draftBaseline: store.get(agentComposerDraftAtom),
