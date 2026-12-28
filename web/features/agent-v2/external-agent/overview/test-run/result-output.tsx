@@ -79,6 +79,7 @@ function SignedResultFile({
   const download = useMutation({
     retry: false,
     gcTime: 0,
+    meta: { errorToast: false },
     mutationFn: async ({ url, controller }: { url: string; controller: AbortController }) => {
       // Signed file bytes are public to the bearer URL; never forward Console credentials.
       // oxlint-disable-next-line no-restricted-globals -- Download bytes from the signed URL returned by the generated access API; this is not a handwritten Console endpoint.
@@ -90,7 +91,7 @@ function SignedResultFile({
     },
   })
   const url = link.data?.file_id === fileId ? link.data.url : ''
-  const protocol = URL.parse(url, globalThis.location?.href)?.protocol
+  const protocol = URL.parse(url, window.location.href)?.protocol
   const available =
     !link.isError &&
     !link.isFetching &&
@@ -115,7 +116,7 @@ function SignedResultFile({
         )}
         <Button
           type="button"
-          size="small"
+          size="sm"
           variant="secondary"
           disabled={!available || download.isPending}
           loading={download.isPending}

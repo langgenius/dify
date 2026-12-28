@@ -55,7 +55,7 @@
   "connections.setup.required_other": "Sunt necesare toate cele {{count}} de conexiuni.",
   "connections.setup.selectConnection": "Selectează o conexiune",
   "connections.setup.startUsingApp": "Începe să folosești aplicația",
-  "connections.setup.title": "Conectează servicii pentru a începe conversația",
+  "connections.setup.title": "Conectează servicii pentru a începe să folosești această aplicație",
   "generation.batchFailed.info": "{{num}} execuții eșuate",
   "generation.batchFailed.outputPlaceholder": "Niciun conținut de ieșire",
   "generation.batchFailed.retry": "Reîncercați",

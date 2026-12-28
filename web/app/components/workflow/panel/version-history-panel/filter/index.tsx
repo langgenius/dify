@@ -1,7 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useCallback } from 'react'
 import { WorkflowVersionFilterOptions } from '../../../types'
 import FilterItem from './filter-item'
 import FilterSwitch from './filter-switch'
@@ -22,12 +21,9 @@ const Filter = ({
 }: FilterProps) => {
   const options = useFilterOptions()
 
-  const handleOnClick = useCallback(
-    (value: WorkflowVersionFilterOptions) => {
-      onClickFilterItem(value)
-    },
-    [onClickFilterItem],
-  )
+  const handleOnClick = (value: WorkflowVersionFilterOptions) => {
+    onClickFilterItem(value)
+  }
 
   const isFiltering = filterValue !== WorkflowVersionFilterOptions.all || isOnlyShowNamedVersions
 

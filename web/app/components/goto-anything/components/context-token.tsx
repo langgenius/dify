@@ -1,5 +1,3 @@
-'use client'
-
 import type { CommandOption } from '../command-options'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'

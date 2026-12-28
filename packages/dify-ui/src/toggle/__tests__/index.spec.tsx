@@ -50,7 +50,7 @@ describe('Toggle', () => {
           <Toggle
             defaultPressed
             className="data-pressed:bg-state-accent-active data-pressed:text-text-accent"
-            render={<Button size="small" variant="tertiary" />}
+            render={<Button size="sm" variant="tertiary" />}
           >
             Pin to sidebar
           </Toggle>

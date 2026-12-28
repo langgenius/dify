@@ -2,9 +2,10 @@
 
 A connection (``models.oauth.OAuthGrant``) is either an OAuth authorization of one MCP client or one
 personal token. It belongs to one account in one workspace and covers the knowledge bases chosen
-for it. Its bearer lives in ``oauth_access_tokens`` as the ``dfok_`` token type (one row per
-connection, rotated in place), so it shares the account's token list, revocation path and audit
-trail with the other account tokens while carrying only the ``knowledge:read`` scope.
+for it. Its bearer lives in ``oauth_access_tokens`` as a ``dfoa_`` account token whose ``grant_id``
+names the connection (one row per connection, rotated in place), so it shares the account's token
+list, revocation path and audit trail with the other account tokens while carrying only the
+``knowledge:read`` scope.
 """
 
 from datetime import datetime

@@ -8,7 +8,7 @@ import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import MainNavLayout from '../main-nav-layout'
 
@@ -39,7 +39,6 @@ it.each([
         <ThemeProvider defaultPreference="light">
           <HotkeysProvider defaultOptions={{ hotkey: { platform: 'mac' } }}>
             <MainNavLayout
-              initialDetailSidebarMode="expand"
               detailSidebar={
                 <DetailSidebarFrame
                   renderTop={() => <div>Detail sidebar</div>}
@@ -80,7 +79,6 @@ it('skips navigation into main via fragment navigation without capturing pointer
           <HotkeysProvider defaultOptions={{ hotkey: { platform: 'mac' } }}>
             <div className="flex h-dvh flex-col">
               <MainNavLayout
-                initialDetailSidebarMode="expand"
                 detailSidebar={
                   <DetailSidebarFrame
                     renderTop={() => <button type="button">Sidebar action</button>}

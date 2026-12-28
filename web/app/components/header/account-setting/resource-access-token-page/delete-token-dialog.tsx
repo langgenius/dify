@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogContentProps } from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialogBody,
@@ -29,7 +27,7 @@ export function DeleteTokenDialogContent({
   const { t } = useTranslation(['common', 'accountSettings'])
 
   return (
-    <AlertDialogContent backdropProps={{ forceRender: true }} finalFocus={finalFocus}>
+    <AlertDialogContent finalFocus={finalFocus}>
       <AlertDialogHeader>
         <AlertDialogTitle>
           {t(($) => $['resourceAccessToken.deleteTitle'], { ns: 'accountSettings' })}

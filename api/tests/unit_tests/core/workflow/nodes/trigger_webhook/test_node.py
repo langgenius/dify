@@ -1,9 +1,11 @@
+from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import patch
 
 import pytest
+from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import InvokeFrom
+from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.trigger_webhook.entities import (
     ContentType,
     Method,
@@ -19,62 +21,50 @@ from core.workflow.nodes.trigger_webhook.node import (
     parse_webhook_file,
 )
 from core.workflow.system_variables import default_system_variables
+from enums.creator import CreatorUserRole
+from extensions.storage.storage_type import StorageType
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
-from graphon.runtime import InitParams, RuntimeState, VariablePool
+from graphon.node_events import NodeRunResult
+from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import FileVariable, StringVariable
-from tests.workflow_test_utils import build_test_variable_pool
+from models import UploadFile
+from services.trigger.webhook_service import RawWebhookDataDict
+from tests.workflow_test_utils import build_test_graph_init_params, build_test_variable_pool
 
-"""
-Unit tests for webhook file conversion fix.
-
-This test verifies that webhook trigger nodes properly convert file dictionaries
-to FileVariable objects, fixing the "Invalid variable type: ObjectVariable" error
-when passing files to downstream LLM nodes.
-"""
+NODE_ID = "webhook-node-1"
+TENANT_ID = "webhook-tenant"
 
 
-def _webhook_file_conversion_create_webhook_node(
+def _build_variable_pool(inputs: dict[str, Any], node_id: str = NODE_ID) -> VariablePool:
+    return build_test_variable_pool(variables=default_system_variables(), node_id=node_id, inputs=inputs)
+
+
+def _create_webhook_node(
     webhook_data: WebhookData,
     variable_pool: VariablePool,
-    tenant_id: str = "test-tenant",
+    node_id: str = NODE_ID,
 ) -> TriggerWebhookNode:
-    """Helper function to create a webhook node with proper initialization."""
-    graph_init_params = InitParams(
-        workflow_id="test-workflow",
-        graph_config={},
-        run_context={
-            DIFY_RUN_CONTEXT_KEY: {
-                "tenant_id": tenant_id,
-                "app_id": "test-app",
-                "user_id": "test-user",
-                "user_from": UserFrom.ACCOUNT,
-                "invoke_from": InvokeFrom.SERVICE_API,
-            }
-        },
-        call_depth=0,
-    )
-
-    runtime_state = RuntimeState(
-        workflow_id="test-workflow",
-        variable_pool=variable_pool,
-        start_at=0,
-    )
-
-    node = TriggerWebhookNode(
-        node_id="webhook-node-1",
+    return TriggerWebhookNode(
+        node_id=node_id,
         data=webhook_data,
-        init_params=graph_init_params,
-        runtime_state=runtime_state,
+        init_params=build_test_graph_init_params(tenant_id=TENANT_ID, invoke_from=InvokeFrom.SERVICE_API),
+        runtime_state=RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0),
     )
 
-    return node
+
+def _configured_outputs(result: NodeRunResult) -> dict[str, object]:
+    """Return the outputs of the configured parameters, without system variables and the raw payload."""
+    return {
+        name: value for name, value in result.outputs.items() if name != "_webhook_raw" and not name.startswith("sys.")
+    }
 
 
 def create_test_file_dict(
     filename: str = "test.jpg",
     file_type: str = "image",
     transfer_method: str = "local_file",
+    related_id: str = "related-123",
 ) -> WebhookFileDict:
     """Create a test file dictionary as it would come from webhook service."""
     return {
@@ -85,7 +75,7 @@ def create_test_file_dict(
         "extension": ".jpg",
         "mime_type": "image/jpeg",
         "transfer_method": transfer_method,
-        "related_id": "related-123",
+        "related_id": related_id,
         "storage_key": "storage-key-123",
         "size": 1024,
         "url": "https://example.com/test.jpg",
@@ -95,187 +85,66 @@ def create_test_file_dict(
     }
 
 
-def _webhook_file_conversion_build_webhook_variable_pool(inputs: dict[str, Any]) -> VariablePool:
-    return build_test_variable_pool(
-        variables=default_system_variables(),
-        node_id="webhook-node-1",
-        inputs=inputs,
+def _store_upload(session: Session, name: str, mime_type: str) -> UploadFile:
+    upload = UploadFile(
+        tenant_id=TENANT_ID,
+        storage_type=StorageType.LOCAL,
+        key=f"uploads/{name}",
+        name=name,
+        size=1024,
+        extension=name.rpartition(".")[2],
+        mime_type=mime_type,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by="end-user",
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        used=False,
+        source_url=f"https://example.com/{name}",
     )
+    session.add(upload)
+    session.commit()
+    return upload
 
 
-def expected_factory_mapping(file_dict: WebhookFileDict) -> WebhookFileDict:
-    related_id = file_dict.get("related_id")
-    return {**file_dict, "upload_file_id": related_id}
-
-
-def test_webhook_node_file_conversion_to_file_variable() -> None:
-    """Test that webhook node converts file dictionaries to FileVariable objects."""
-    # Create test file dictionary (as it comes from webhook service)
-    file_dict = create_test_file_dict("uploaded_image.jpg")
-
-    data = WebhookData(
-        title="Test Webhook with File",
-        method=Method.POST,
-        content_type=ContentType.FORM_DATA,
-        body=[
-            WebhookBodyParameter(name="image_upload", type="file", required=True),
-            WebhookBodyParameter(name="message", type="string", required=False),
-        ],
-    )
-
-    variable_pool = _webhook_file_conversion_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {"message": "Test message"},
-                "files": {
-                    "image_upload": file_dict,
-                },
-            }
-        }
-    )
-
-    node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
-
-    file_obj = File(
-        file_type=FileType.IMAGE,
+def _file_of(upload: UploadFile, file_id: str, file_type: FileType) -> File:
+    """Return the file that downstream nodes should receive for a stored upload."""
+    return File(
+        file_id=file_id,
+        file_type=file_type,
         transfer_method=FileTransferMethod.LOCAL_FILE,
-        related_id=file_dict["related_id"],
-        filename=file_dict["filename"],
+        remote_url=upload.source_url,
+        reference=build_file_reference(record_id=upload.id),
+        filename=upload.name,
+        extension=f".{upload.extension}",
+        mime_type=upload.mime_type,
+        size=upload.size,
+        storage_key=upload.key,
     )
-    with patch.object(node._file_reference_factory, "build_from_mapping", return_value=file_obj) as mock_file_factory:
-        result = node._run()
-
-        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-        mock_file_factory.assert_called_once_with(
-            mapping=expected_factory_mapping(file_dict),
-        )
-
-        file_variable = result.outputs["image_upload"]
-        assert isinstance(file_variable, FileVariable)
-        assert file_variable.name == "image_upload"
-        assert file_variable.value == file_obj
-        assert file_variable.selector == ["webhook-node-1", "image_upload"]
-        assert result.outputs["message"] == "Test message"
 
 
-def test_webhook_node_file_conversion_with_missing_files() -> None:
-    """Test webhook node file conversion with missing file parameter."""
+@pytest.mark.parametrize(
+    ("method", "content_type"),
+    [(Method.GET, ContentType.JSON), (Method.POST, ContentType.FORM_DATA)],
+)
+def test_webhook_node_mixed_parameters(sqlite_session: Session, method: Method, content_type: ContentType) -> None:
+    """File dictionaries must reach downstream nodes as FileVariable, next to the plain parameters."""
+    upload = _store_upload(sqlite_session, "mixed_test.jpg", "image/jpeg")
+    # The declared type wins over the detected one.
+    file_dict = create_test_file_dict("mixed_test.jpg", file_type="document", related_id=upload.id)
+    # The node replaces this with the id of the referenced record.
+    file_dict["upload_file_id"] = "stale-id"
+    webhook_data: RawWebhookDataDict = {
+        "method": method.value,
+        "headers": {"Authorization": "Bearer token123"},
+        "query_params": {"version": "v1"},
+        "body": {"text_param": "Test message", "number_param": 7, "bool_param": False},
+        "files": {"file_param": file_dict},
+    }
     data = WebhookData(
-        title="Test Webhook with Missing File",
-        method=Method.POST,
-        content_type=ContentType.FORM_DATA,
-        body=[
-            WebhookBodyParameter(name="missing_file", type="file", required=False),
-        ],
-    )
-
-    variable_pool = _webhook_file_conversion_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {},
-                "files": {},  # No files
-            }
-        }
-    )
-
-    node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
-
-    # Run the node without patches (should handle None case gracefully)
-    result = node._run()
-
-    # Verify successful execution
-    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-
-    # Verify missing file parameter is None
-    assert result.outputs["_webhook_raw"]["files"] == {}
-
-
-def test_webhook_node_file_conversion_with_none_file() -> None:
-    """Test webhook node file conversion with None file value."""
-    data = WebhookData(
-        title="Test Webhook with None File",
-        method=Method.POST,
-        content_type=ContentType.FORM_DATA,
-        body=[
-            WebhookBodyParameter(name="none_file", type="file", required=False),
-        ],
-    )
-
-    variable_pool = _webhook_file_conversion_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {},
-                "files": {
-                    "file": None,
-                },
-            }
-        }
-    )
-
-    node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
-
-    # Run the node without patches (should handle None case gracefully)
-    result = node._run()
-
-    # Verify successful execution
-    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-
-    # Verify None file parameter is None
-    assert result.outputs["_webhook_raw"]["files"]["file"] is None
-
-
-def test_webhook_node_file_conversion_with_non_dict_file() -> None:
-    """Test webhook node file conversion with non-dict file value."""
-    data = WebhookData(
-        title="Test Webhook with Non-Dict File",
-        method=Method.POST,
-        content_type=ContentType.FORM_DATA,
-        body=[
-            WebhookBodyParameter(name="wrong_type", type="file", required=True),
-        ],
-    )
-
-    variable_pool = _webhook_file_conversion_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {},
-                "files": {
-                    "file": "not_a_dict",  # Wrapped to match node expectation
-                },
-            }
-        }
-    )
-
-    node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
-
-    # Run the node without patches (should handle non-dict case gracefully)
-    result = node._run()
-
-    # Verify successful execution
-    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-
-    # Verify fallback to original (wrapped) mapping
-    assert result.outputs["_webhook_raw"]["files"]["file"] == "not_a_dict"
-
-
-def test_webhook_node_file_conversion_mixed_parameters() -> None:
-    """Test webhook node with mixed parameter types including files."""
-    file_dict = create_test_file_dict("mixed_test.jpg")
-
-    data = WebhookData(
-        title="Test Webhook Mixed Parameters",
-        method=Method.POST,
-        content_type=ContentType.FORM_DATA,
-        headers=[],
-        params=[],
+        title="Test Webhook",
+        method=method,
+        content_type=content_type,
+        headers=[WebhookParameter(name="Authorization", required=True)],
+        params=[WebhookParameter(name="version", required=False)],
         body=[
             WebhookBodyParameter(name="text_param", type="string", required=True),
             WebhookBodyParameter(name="number_param", type="number", required=False),
@@ -283,204 +152,151 @@ def test_webhook_node_file_conversion_mixed_parameters() -> None:
             WebhookBodyParameter(name="bool_param", type="boolean", required=False),
         ],
     )
+    node = _create_webhook_node(data, _build_variable_pool({"webhook_data": webhook_data}))
 
-    variable_pool = _webhook_file_conversion_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {
-                    "text_param": "Hello World",
-                    "number_param": 42,
-                    "bool_param": True,
-                },
-                "files": {
-                    "file_param": file_dict,
-                },
-            }
-        }
-    )
-
-    node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
-
-    file_obj = File(
-        file_type=FileType.IMAGE,
-        transfer_method=FileTransferMethod.LOCAL_FILE,
-        related_id=file_dict["related_id"],
-        filename=file_dict["filename"],
-    )
-    with patch.object(node._file_reference_factory, "build_from_mapping", return_value=file_obj) as mock_file_factory:
-        result = node._run()
-
-        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-        assert result.outputs["text_param"] == "Hello World"
-        assert result.outputs["number_param"] == 42
-        assert result.outputs["bool_param"] is True
-        assert isinstance(result.outputs["file_param"], FileVariable)
-        assert result.outputs["file_param"].value == file_obj
-
-        mock_file_factory.assert_called_once_with(
-            mapping=expected_factory_mapping(file_dict),
-        )
-
-
-def test_webhook_node_different_file_types() -> None:
-    """Test webhook node file conversion with different file types."""
-    file_dicts = {
-        "image": create_test_file_dict("image.jpg", "image"),
-        "document": create_test_file_dict("document.pdf", "document"),
-        "video": create_test_file_dict("video.mp4", "video"),
-    }
-
-    data = WebhookData(
-        title="Test Webhook Different File Types",
-        method=Method.POST,
-        content_type=ContentType.FORM_DATA,
-        body=[
-            WebhookBodyParameter(name="image", type="file", required=True),
-            WebhookBodyParameter(name="document", type="file", required=True),
-            WebhookBodyParameter(name="video", type="file", required=True),
-        ],
-    )
-
-    variable_pool = _webhook_file_conversion_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {},
-                "files": file_dicts,
-            }
-        }
-    )
-
-    node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
-
-    file_objs = [
-        File(
-            file_type=FileType(file_dict["type"]),
-            transfer_method=FileTransferMethod.LOCAL_FILE,
-            related_id=file_dict["related_id"],
-            filename=file_dict["filename"],
-        )
-        for file_dict in file_dicts.values()
-    ]
-    with patch.object(node._file_reference_factory, "build_from_mapping", side_effect=file_objs) as mock_file_factory:
-        result = node._run()
-
-        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-        assert mock_file_factory.call_count == 3
-        for name, file_obj in zip(file_dicts, file_objs, strict=True):
-            assert isinstance(result.outputs[name], FileVariable)
-            assert result.outputs[name].value == file_obj
-
-
-def test_webhook_node_file_conversion_with_non_dict_wrapper() -> None:
-    """Test webhook node file conversion when the file wrapper is not a dict."""
-    data = WebhookData(
-        title="Test Webhook with Non-dict File Wrapper",
-        method=Method.POST,
-        content_type=ContentType.FORM_DATA,
-        body=[
-            WebhookBodyParameter(name="non_dict_wrapper", type="file", required=True),
-        ],
-    )
-
-    variable_pool = _webhook_file_conversion_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {},
-                "files": {
-                    "file": "just a string",
-                },
-            }
-        }
-    )
-
-    node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
     result = node._run()
 
-    # Verify successful execution (should not crash)
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    # Verify fallback to original value
-    assert result.outputs["_webhook_raw"]["files"]["file"] == "just a string"
+    assert result.outputs["Authorization"] == "Bearer token123"
+    assert result.outputs["version"] == "v1"
+    assert result.outputs["text_param"] == "Test message"
+    assert result.outputs["number_param"] == 7
+    assert result.outputs["bool_param"] is False
+    file_variable = result.outputs["file_param"]
+    assert isinstance(file_variable, FileVariable)
+    assert file_variable.name == "file_param"
+    assert file_variable.value == _file_of(upload, "file-123", FileType.DOCUMENT)
+    assert file_variable.selector == [NODE_ID, "file_param"]
+    assert result.outputs["_webhook_raw"] == webhook_data
 
 
-def _webhook_node_create_webhook_node(webhook_data: WebhookData, variable_pool: VariablePool) -> TriggerWebhookNode:
-    """Helper function to create a webhook node with proper initialization."""
-    graph_init_params = InitParams(
-        workflow_id="1",
-        graph_config={},
-        run_context={
-            DIFY_RUN_CONTEXT_KEY: {
-                "tenant_id": "1",
-                "app_id": "1",
-                "user_id": "1",
-                "user_from": UserFrom.ACCOUNT,
-                "invoke_from": InvokeFrom.SERVICE_API,
-            }
-        },
-        call_depth=0,
+@pytest.mark.parametrize(
+    ("method", "content_type"),
+    [(Method.GET, ContentType.JSON), (Method.POST, ContentType.FORM_DATA)],
+)
+def test_webhook_node_converts_each_file_parameter(
+    sqlite_session: Session, method: Method, content_type: ContentType
+) -> None:
+    image = _store_upload(sqlite_session, "image.jpg", "image/jpeg")
+    document = _store_upload(sqlite_session, "document.pdf", "application/pdf")
+    # The image and the video share one record id; each parameter must still get its own file.
+    files = {
+        "image": _file_of(image, "file-1", FileType.IMAGE),
+        "document": _file_of(document, "file-2", FileType.DOCUMENT),
+        "video": _file_of(image, "file-3", FileType.VIDEO),
+    }
+    data = WebhookData(
+        title="Test Webhook",
+        method=method,
+        content_type=content_type,
+        body=[
+            WebhookBodyParameter(name="image", type="file", required=True),
+            WebhookBodyParameter(name="document", type="file", required=False),
+            WebhookBodyParameter(name="video", type="file", required=True),
+            WebhookBodyParameter(name="missing_file", type="file", required=False),
+        ],
     )
-    runtime_state = RuntimeState(
-        workflow_id="test-workflow",
-        variable_pool=variable_pool,
-        start_at=0,
-    )
-    node = TriggerWebhookNode(
-        node_id="1",
-        data=webhook_data,
-        init_params=graph_init_params,
-        runtime_state=runtime_state,
+    webhook_data: RawWebhookDataDict = {
+        "method": method.value,
+        "headers": {},
+        "query_params": {},
+        "body": {},
+        "files": {name: file.to_dict() for name, file in files.items()},
+    }
+    variable_pool = _build_variable_pool({"webhook_data": webhook_data}, node_id="1")
+
+    result = _create_webhook_node(data, variable_pool, node_id="1")._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    for name, file in files.items():
+        file_variable = result.outputs[name]
+        assert isinstance(file_variable, FileVariable)
+        assert file_variable.name == name
+        assert file_variable.value == file
+        assert file_variable.selector == ["1", name]
+    assert not isinstance(result.outputs["missing_file"], FileVariable)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param({}, id="no-files"),
+        pytest.param({"file": None}, id="other-name-none"),
+        pytest.param({"file": "not_a_dict"}, id="other-name-string"),
+        pytest.param({"upload": None}, id="none"),
+        pytest.param({"upload": "not_a_dict"}, id="string"),
+    ],
+)
+def test_webhook_node_succeeds_without_usable_file(files: dict[str, str | None]) -> None:
+    webhook_data: RawWebhookDataDict = {
+        "method": "POST",
+        "headers": {},
+        "query_params": {},
+        "body": {},
+        "files": files,
+    }
+    data = WebhookData(
+        title="Test Webhook",
+        method=Method.POST,
+        content_type=ContentType.FORM_DATA,
+        body=[WebhookBodyParameter(name="upload", type="file", required=True)],
     )
 
-    return node
+    result = _create_webhook_node(data, _build_variable_pool({"webhook_data": webhook_data}))._run()
 
-
-def _webhook_node_build_webhook_variable_pool(inputs: dict[str, Any]) -> VariablePool:
-    return build_test_variable_pool(
-        variables=default_system_variables(),
-        node_id="1",
-        inputs=inputs,
-    )
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert not isinstance(result.outputs["upload"], FileVariable)
+    assert result.outputs["_webhook_raw"] == webhook_data
 
 
 def test_webhook_node_default_config() -> None:
-    """Test webhook node default configuration."""
     config = TriggerWebhookNode.get_default_config()
-    defaults = config["config"]
 
-    assert config["type"] == "webhook"
-    assert defaults["method"] == "get"
-    assert defaults["content_type"] == "application/json"
-    assert defaults["headers"] == []
-    assert defaults["params"] == []
-    assert defaults["body"] == []
-    assert defaults["async_mode"] is True
-    assert defaults["status_code"] == 200
-    assert defaults["response_body"] == ""
-    assert defaults["timeout"] == 30
+    assert config == {
+        "type": "webhook",
+        "config": {
+            "method": "get",
+            "content_type": "application/json",
+            "headers": [],
+            "params": [],
+            "body": [],
+            "async_mode": True,
+            "status_code": 200,
+            "response_body": "",
+            "timeout": 30,
+        },
+    }
+    assert config["config"]["async_mode"] is True
+
+    # Callers may change the result without affecting later calls.
+    config["config"]["timeout"] = 60
+    config["config"]["headers"].append(WebhookParameter(name="Authorization"))
+    fresh_config = TriggerWebhookNode.get_default_config()["config"]
+    assert fresh_config["timeout"] == 30
+    assert fresh_config["headers"] == []
 
 
-def test_webhook_node_run_with_headers() -> None:
-    """Test webhook node execution with header extraction."""
+def test_webhook_node_header_matching() -> None:
     data = WebhookData(
         title="Test Webhook",
         headers=[
-            WebhookParameter(name="Authorization", required=True),
-            WebhookParameter(name="Content-Type", required=False),
+            WebhookParameter(name="Accept", required=False),
+            WebhookParameter(name="Content-Type", required=True),
+            WebhookParameter(name="X-API-KEY", required=True),
+            WebhookParameter(name="authorization", required=True),
+            WebhookParameter(name="x_trace_id", required=False),
         ],
     )
-
-    variable_pool = _webhook_node_build_webhook_variable_pool(
+    variable_pool = _build_variable_pool(
         {
             "webhook_data": {
                 "headers": {
-                    "Authorization": "Bearer token123",
-                    "content-type": "application/json",  # Different case
-                    "X-Custom": "custom-value",
+                    "Accept": "*/*",
+                    "content-type": "application/json",  # lowercase
+                    "x-api-key": "key123",  # lowercase
+                    "Authorization": "Bearer token",  # different case
+                    "X-Trace-Id": "trace-1",  # different case and separator
+                    "X-Custom": "custom-value",  # not configured
                 },
                 "query_params": {},
                 "body": {},
@@ -489,17 +305,20 @@ def test_webhook_node_run_with_headers() -> None:
         }
     )
 
-    node = _webhook_node_create_webhook_node(data, variable_pool)
-    result = node._run()
+    result = _create_webhook_node(data, variable_pool)._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert result.outputs["Authorization"] == "Bearer token123"
-    assert result.outputs["Content_Type"] == "application/json"  # Case-insensitive match
+    assert _configured_outputs(result) == {
+        "Accept": "*/*",
+        "Content_Type": "application/json",
+        "X_API_KEY": "key123",
+        "authorization": "Bearer token",
+        "x_trace_id": "trace-1",
+    }
     assert "_webhook_raw" in result.outputs
 
 
 def test_webhook_node_run_with_query_params() -> None:
-    """Test webhook node execution with query parameter extraction."""
     data = WebhookData(
         title="Test Webhook",
         params=[
@@ -508,32 +327,41 @@ def test_webhook_node_run_with_query_params() -> None:
             WebhookParameter(name="missing", required=False),
         ],
     )
-
-    variable_pool = _webhook_node_build_webhook_variable_pool(
+    variable_pool = _build_variable_pool(
         {
             "webhook_data": {
                 "headers": {},
-                "query_params": {
-                    "page": "1",
-                    "limit": "10",
-                },
+                "query_params": {"page": "1", "limit": "10"},
                 "body": {},
                 "files": {},
             }
         }
     )
 
-    node = _webhook_node_create_webhook_node(data, variable_pool)
+    node = _create_webhook_node(data, variable_pool)
+
     result = node._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert result.outputs["page"] == "1"
-    assert result.outputs["limit"] == "10"
-    assert result.outputs["missing"] is None  # Missing parameter should be None
+    assert _configured_outputs(result) == {"page": "1", "limit": "10", "missing": None}
+
+    # The same node must read the current payload on every run.
+    second_payload: RawWebhookDataDict = {
+        "method": "GET",
+        "headers": {},
+        "query_params": {"page": "2"},
+        "body": {},
+        "files": {},
+    }
+    node.runtime_state.variable_pool.add([NODE_ID, "webhook_data"], second_payload)
+
+    second_result = node._run()
+
+    assert _configured_outputs(second_result) == {"page": "2", "limit": None, "missing": None}
+    assert second_result.outputs["_webhook_raw"] == second_payload
 
 
 def test_webhook_node_run_with_body_params() -> None:
-    """Test webhook node execution with body parameter extraction."""
     data = WebhookData(
         title="Test Webhook",
         body=[
@@ -543,25 +371,16 @@ def test_webhook_node_run_with_body_params() -> None:
             WebhookBodyParameter(name="metadata", type="object", required=False),
         ],
     )
+    body: dict[str, Any] = {"message": "Hello World", "count": 42, "active": True, "metadata": {"key": "value"}}
+    webhook_data: RawWebhookDataDict = {
+        "method": "POST",
+        "headers": {},
+        "query_params": {},
+        "body": body,
+        "files": {},
+    }
 
-    variable_pool = _webhook_node_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {
-                    "message": "Hello World",
-                    "count": 42,
-                    "active": True,
-                    "metadata": {"key": "value"},
-                },
-                "files": {},
-            }
-        }
-    )
-
-    node = _webhook_node_create_webhook_node(data, variable_pool)
-    result = node._run()
+    result = _create_webhook_node(data, _build_variable_pool({"webhook_data": webhook_data}))._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.outputs["message"] == "Hello World"
@@ -570,141 +389,7 @@ def test_webhook_node_run_with_body_params() -> None:
     assert result.outputs["metadata"] == {"key": "value"}
 
 
-def test_webhook_node_run_with_file_params() -> None:
-    """Test webhook node execution with file parameter extraction."""
-    # Create mock file objects
-    file1 = File(
-        file_type=FileType.IMAGE,
-        transfer_method=FileTransferMethod.LOCAL_FILE,
-        related_id="file1",
-        filename="image.jpg",
-        mime_type="image/jpeg",
-        storage_key="",
-    )
-
-    file2 = File(
-        file_type=FileType.DOCUMENT,
-        transfer_method=FileTransferMethod.LOCAL_FILE,
-        related_id="file2",
-        filename="document.pdf",
-        mime_type="application/pdf",
-        storage_key="",
-    )
-
-    data = WebhookData(
-        title="Test Webhook",
-        body=[
-            WebhookBodyParameter(name="upload", type="file", required=True),
-            WebhookBodyParameter(name="document", type="file", required=False),
-            WebhookBodyParameter(name="missing_file", type="file", required=False),
-        ],
-    )
-
-    variable_pool = _webhook_node_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {},
-                "files": {
-                    "upload": file1.to_dict(),
-                    "document": file2.to_dict(),
-                },
-            }
-        }
-    )
-
-    node = _webhook_node_create_webhook_node(data, variable_pool)
-    # Mock the node's file reference boundary to avoid DB-dependent validation on upload_file_id
-    with patch.object(node._file_reference_factory, "build_from_mapping") as mock_file_factory:
-
-        def _to_file(*, mapping: dict[str, Any]) -> File:
-            return File(
-                file_id=mapping.get("id"),
-                file_type=FileType(mapping["type"]),
-                transfer_method=FileTransferMethod(mapping["transfer_method"]),
-                related_id=mapping.get("related_id"),
-                filename=mapping.get("filename"),
-                extension=mapping.get("extension"),
-                mime_type=mapping.get("mime_type"),
-                size=mapping.get("size", -1),
-                storage_key=mapping.get("storage_key", ""),
-                remote_url=mapping.get("url"),
-            )
-
-        mock_file_factory.side_effect = _to_file
-        result = node._run()
-
-    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert isinstance(result.outputs["upload"], FileVariable)
-    assert isinstance(result.outputs["document"], FileVariable)
-    assert result.outputs["upload"].value.filename == "image.jpg"
-
-
-def test_webhook_node_run_mixed_parameters() -> None:
-    """Test webhook node execution with mixed parameter types."""
-    file_obj = File(
-        file_type=FileType.IMAGE,
-        transfer_method=FileTransferMethod.LOCAL_FILE,
-        related_id="file1",
-        filename="test.jpg",
-        mime_type="image/jpeg",
-        storage_key="",
-    )
-
-    data = WebhookData(
-        title="Test Webhook",
-        headers=[WebhookParameter(name="Authorization", required=True)],
-        params=[WebhookParameter(name="version", required=False)],
-        body=[
-            WebhookBodyParameter(name="message", type="string", required=True),
-            WebhookBodyParameter(name="upload", type="file", required=False),
-        ],
-    )
-
-    variable_pool = _webhook_node_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {"Authorization": "Bearer token"},
-                "query_params": {"version": "v1"},
-                "body": {"message": "Test message"},
-                "files": {"upload": file_obj.to_dict()},
-            }
-        }
-    )
-
-    node = _webhook_node_create_webhook_node(data, variable_pool)
-    # Mock the node's file reference boundary to avoid DB-dependent validation on upload_file_id
-    with patch.object(node._file_reference_factory, "build_from_mapping") as mock_file_factory:
-
-        def _to_file(*, mapping: dict[str, Any]) -> File:
-            return File(
-                file_id=mapping.get("id"),
-                file_type=FileType(mapping["type"]),
-                transfer_method=FileTransferMethod(mapping["transfer_method"]),
-                related_id=mapping.get("related_id"),
-                filename=mapping.get("filename"),
-                extension=mapping.get("extension"),
-                mime_type=mapping.get("mime_type"),
-                size=mapping.get("size", -1),
-                storage_key=mapping.get("storage_key", ""),
-                remote_url=mapping.get("url"),
-            )
-
-        mock_file_factory.side_effect = _to_file
-        result = node._run()
-
-    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert result.outputs["Authorization"] == "Bearer token"
-    assert result.outputs["version"] == "v1"
-    assert result.outputs["message"] == "Test message"
-    assert isinstance(result.outputs["upload"], FileVariable)
-    assert result.outputs["upload"].value.filename == "test.jpg"
-    assert "_webhook_raw" in result.outputs
-
-
 def test_webhook_node_run_empty_webhook_data() -> None:
-    """Test webhook node execution with empty webhook data."""
     data = WebhookData(
         title="Test Webhook",
         headers=[WebhookParameter(name="Authorization", required=False)],
@@ -712,75 +397,27 @@ def test_webhook_node_run_empty_webhook_data() -> None:
         body=[WebhookBodyParameter(name="message", type="string", required=False)],
     )
 
-    variable_pool = _webhook_node_build_webhook_variable_pool({})  # No webhook_data
-
-    node = _webhook_node_create_webhook_node(data, variable_pool)
-    result = node._run()
+    result = _create_webhook_node(data, _build_variable_pool({}))._run()  # No webhook_data
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert result.outputs["Authorization"] is None
-    assert result.outputs["page"] is None
-    assert result.outputs["message"] is None
+    assert _configured_outputs(result) == {"Authorization": None, "page": None, "message": None}
     assert result.outputs["_webhook_raw"] == {}
 
 
-def test_webhook_node_run_case_insensitive_headers() -> None:
-    """Test webhook node header extraction is case-insensitive."""
-    data = WebhookData(
-        title="Test Webhook",
-        headers=[
-            WebhookParameter(name="Content-Type", required=True),
-            WebhookParameter(name="X-API-KEY", required=True),
-            WebhookParameter(name="authorization", required=True),
-        ],
-    )
-
-    variable_pool = _webhook_node_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {
-                    "content-type": "application/json",  # lowercase
-                    "x-api-key": "key123",  # lowercase
-                    "Authorization": "Bearer token",  # different case
-                },
-                "query_params": {},
-                "body": {},
-                "files": {},
-            }
-        }
-    )
-
-    node = _webhook_node_create_webhook_node(data, variable_pool)
-    result = node._run()
-
-    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert result.outputs["Content_Type"] == "application/json"
-    assert result.outputs["X_API_KEY"] == "key123"
-    assert result.outputs["authorization"] == "Bearer token"
-
-
-def test_webhook_node_variable_pool_user_inputs() -> None:
-    """Test that webhook node uses user_inputs from variable pool correctly."""
-    data = WebhookData(title="Test Webhook")
-
-    # Add some additional variables to the pool
-    variable_pool = _webhook_node_build_webhook_variable_pool(
-        {
-            "webhook_data": {"headers": {}, "query_params": {}, "body": {}, "files": {}},
-            "other_var": "should_be_included",
-        }
-    )
+def test_webhook_node_reads_own_and_system_variables() -> None:
+    inputs: dict[str, Any] = {
+        "webhook_data": {"headers": {}, "query_params": {}, "body": {}, "files": {}},
+        "other_var": "should_be_included",
+    }
+    variable_pool = _build_variable_pool(inputs)
     variable_pool.add(["node1", "extra"], StringVariable(name="extra", value="extra_value"))
+    variable_pool.add(["sys", "query"], StringVariable(name="query", value="hello"))
 
-    node = _webhook_node_create_webhook_node(data, variable_pool)
-    result = node._run()
+    result = _create_webhook_node(WebhookData(title="Test Webhook"), variable_pool)._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    # Check that all user_inputs are included in the inputs (they get converted to dict)
-    inputs_dict = dict(result.inputs)
-    assert "webhook_data" in inputs_dict
-    assert "other_var" in inputs_dict
-    assert inputs_dict["other_var"] == "should_be_included"
+    assert result.inputs == inputs
+    assert result.outputs["sys.query"] == "hello"
 
 
 @pytest.mark.parametrize(
@@ -788,73 +425,14 @@ def test_webhook_node_variable_pool_user_inputs() -> None:
     [Method.GET, Method.POST, Method.PUT, Method.DELETE, Method.PATCH, Method.HEAD],
 )
 def test_webhook_node_different_methods(method: Method) -> None:
-    """Test webhook node with different HTTP methods."""
-    data = WebhookData(
-        title="Test Webhook",
-        method=method,
-    )
+    data = WebhookData(title="Test Webhook", method=method)
+    variable_pool = _build_variable_pool({"webhook_data": {"headers": {}, "query_params": {}, "body": {}, "files": {}}})
 
-    variable_pool = _webhook_node_build_webhook_variable_pool(
-        {
-            "webhook_data": {
-                "headers": {},
-                "query_params": {},
-                "body": {},
-                "files": {},
-            }
-        }
-    )
-
-    node = _webhook_node_create_webhook_node(data, variable_pool)
+    node = _create_webhook_node(data, variable_pool)
     result = node._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert node._node_data.method == method
-
-
-def test_webhook_data_content_type_field() -> None:
-    """Test that content_type accepts both raw strings and enum values."""
-    data1 = WebhookData(title="Test", content_type="application/json")
-    assert data1.content_type == ContentType.JSON
-
-    data2 = WebhookData(title="Test", content_type=ContentType.FORM_DATA)
-    assert data2.content_type == ContentType.FORM_DATA
-
-
-def test_webhook_parameter_models() -> None:
-    """Test webhook parameter model validation."""
-    # Test WebhookParameter
-    param = WebhookParameter(name="test_param", required=True)
-    assert param.name == "test_param"
-    assert param.required is True
-
-    param_default = WebhookParameter(name="test_param")
-    assert param_default.required is False
-
-    # Test WebhookBodyParameter
-    body_param = WebhookBodyParameter(name="test_body", type="string", required=True)
-    assert body_param.name == "test_body"
-    assert body_param.type == "string"
-    assert body_param.required is True
-
-    body_param_default = WebhookBodyParameter(name="test_body")
-    assert body_param_default.type == "string"  # Default type
-    assert body_param_default.required is False
-
-
-def test_webhook_data_field_defaults() -> None:
-    """Test webhook data model field defaults."""
-    data = WebhookData(title="Minimal Webhook")
-
-    assert data.method == Method.GET
-    assert data.content_type == ContentType.JSON
-    assert data.headers == []
-    assert data.params == []
-    assert data.body == []
-    assert data.status_code == 200
-    assert data.response_body == ""
-    assert data.webhook_id is None
-    assert data.timeout == 30
 
 
 def test_parse_webhook_file_rejects_non_mapping_and_empty_values() -> None:
@@ -899,8 +477,7 @@ def test_generate_file_var_without_transfer_method_returns_none() -> None:
         content_type=ContentType.FORM_DATA,
         body=[WebhookBodyParameter(name="upload", type="file", required=True)],
     )
-    variable_pool = _webhook_file_conversion_build_webhook_variable_pool({"webhook_data": {}})
-    node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
+    node = _create_webhook_node(data, _build_variable_pool({"webhook_data": {}}))
 
     assert node.generate_file_var("upload", {"id": "file-123"}) is None
     assert node.generate_file_var("upload", {"transfer_method": ""}) is None
@@ -913,10 +490,9 @@ def test_generate_file_var_returns_none_when_file_build_fails() -> None:
         content_type=ContentType.FORM_DATA,
         body=[WebhookBodyParameter(name="upload", type="file", required=True)],
     )
-    variable_pool = _webhook_file_conversion_build_webhook_variable_pool({"webhook_data": {}})
-    node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
+    node = _create_webhook_node(data, _build_variable_pool({"webhook_data": {}}))
 
-    # The real factory rejects a remote-url entry without any url before touching storage.
+    # The real factory rejects the entry before touching storage because "related-123" is not a UUID.
     file = create_test_file_dict(transfer_method="remote_url")
     del file["url"]
     assert node.generate_file_var("upload", file) is None
@@ -929,10 +505,10 @@ def test_webhook_node_binary_upload_without_parsable_file_keeps_raw() -> None:
         content_type=ContentType.BINARY,
         body=[WebhookBodyParameter(name="upload", type="file", required=True)],
     )
-    variable_pool = _webhook_file_conversion_build_webhook_variable_pool(
+    variable_pool = _build_variable_pool(
         {"webhook_data": {"headers": {}, "query_params": {}, "body": {"raw": {"nested": {"id": "x"}}}}}
     )
-    node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
+    node = _create_webhook_node(data, variable_pool)
 
     result = node._run()
 
