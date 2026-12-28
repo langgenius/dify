@@ -25,7 +25,10 @@ const coverageOnlyExecuted = process.env.DIFY_TEST_COVERAGE_ONLY_EXECUTED === 't
 const skipI18nAnalysis = process.env.DIFY_SKIP_I18N_ANALYSIS === 'true'
 const enabledLocalesDirs = [
   fileURLToPath(new URL('./i18n/locales', import.meta.url)),
-  ...enabledExtensionIds.map((extId) => path.join(repoRoot, EXTENSION_PACKAGES[extId].localesDir)),
+  ...enabledExtensionIds
+    .map((extId) => EXTENSION_PACKAGES[extId].localesDir)
+    .filter((dir): dir is string => Boolean(dir))
+    .map((dir) => path.join(repoRoot, dir)),
 ]
 const localeFiles = () =>
   i18nLocaleFilesPlugin({

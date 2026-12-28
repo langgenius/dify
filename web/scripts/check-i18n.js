@@ -11,9 +11,9 @@ const repoRoot = path.resolve(__dirname, '../..')
 
 const extensionCatalogPath = path.resolve(__dirname, '../extensions/catalog.ts')
 const extensionLocalesDirs = fs.existsSync(extensionCatalogPath)
-  ? Object.values((await import(pathToFileURL(extensionCatalogPath).href)).EXTENSION_PACKAGES).map(
-      (pkg) => path.join(repoRoot, pkg.localesDir),
-    )
+  ? Object.values((await import(pathToFileURL(extensionCatalogPath).href)).EXTENSION_PACKAGES)
+      .filter((pkg) => pkg.localesDir)
+      .map((pkg) => path.join(repoRoot, pkg.localesDir))
   : []
 
 const allLocalesDirs = [path.resolve(__dirname, '../i18n/locales'), ...extensionLocalesDirs]

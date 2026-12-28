@@ -1,10 +1,9 @@
+import type { CapturedLogExportDownload } from '@dify-ext/log-export/__tests__/test-helpers'
 import type {
   ConversationLogExportLatestTaskResponse,
   ConversationWithSummary,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
-import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
-import { page, userEvent } from 'vite-plus/test/browser'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
@@ -13,7 +12,8 @@ import {
   mockLogExportDownloadHref,
   mockLogExportDownloadUrlResponse,
   useFakeLogExportTimers,
-} from '@/features/log-export/__tests__/test-helpers'
+} from '@dify-ext/log-export/__tests__/test-helpers'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { hold, setupFakeApi } from '@/test/fake-api'
 import { logsStateCache } from '../list-query'

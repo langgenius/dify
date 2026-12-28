@@ -20,7 +20,6 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import GridMask from '@/app/components/base/grid-mask'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
-import s from '@/app/components/custom/style.module.css'
 import AddCredentialInLoadBalancing from '@/app/components/header/account-setting/model-provider-page/model-auth/add-credential-in-load-balancing'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
@@ -286,7 +285,7 @@ const ModelLoadBalancingConfigs = ({
       {modelLoadBalancingEnabled === false && deploymentEdition === 'CLOUD' && (
         <GridMask canvasClassName="rounded-xl!">
           <div className="mt-2 flex h-14 items-center justify-between rounded-xl border-[0.5px] border-components-panel-border px-4 shadow-md">
-            <div className={cn('text-gradient text-sm/tight font-semibold', s.textGradient)}>
+            <div className="bg-[linear-gradient(92deg,#2250f2_-29.55%,#0ebcf3_75.22%)] bg-clip-text text-sm/tight font-semibold text-transparent">
               {t(($) => $['modelProvider.upgradeForLoadBalancing'], { ns: 'modelProvider' })}
             </div>
             <UpgradeBtn />

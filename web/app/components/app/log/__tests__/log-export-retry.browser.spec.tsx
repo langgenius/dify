@@ -1,11 +1,11 @@
 import type { ConversationLogExportLatestTaskResponse } from '@dify/contracts/api/console/apps/types.gen'
-import { page, userEvent } from 'vite-plus/test/browser'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
   logExportResultDismissHandlers,
   mockLogExportDownloadUrlResponse,
-} from '@/features/log-export/__tests__/test-helpers'
+} from '@dify-ext/log-export/__tests__/test-helpers'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
 import { logsStateCache } from '../list-query'

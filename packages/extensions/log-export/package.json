@@ -1,0 +1,34 @@
+{
+  "name": "@dify-ext/log-export",
+  "version": "0.0.0-private",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@dify/contracts": "workspace:*",
+    "@langgenius/dify-ui": "workspace:*",
+    "@orpc/client": "catalog:",
+    "@orpc/tanstack-query": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "dayjs": "catalog:",
+    "es-toolkit": "catalog:",
+    "i18next": "catalog:",
+    "jotai": "catalog:",
+    "nuqs": "catalog:",
+    "react": "catalog:",
+    "react-i18next": "catalog:",
+    "react-router": "catalog:",
+    "uuid": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "vitest-browser-react": "catalog:"
+  }
+}

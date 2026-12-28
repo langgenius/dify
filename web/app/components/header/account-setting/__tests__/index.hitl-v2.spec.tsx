@@ -114,7 +114,7 @@ vi.mock('@/app/components/billing/billing-page', () => ({
   default: () => <div data-testid="billing-page" />,
 }))
 
-vi.mock('@/app/components/custom/custom-page', () => ({
+vi.mock('@dify-ext/custom-branding/custom-page', () => ({
   __esModule: true,
   default: () => <div>custom.custom</div>,
 }))

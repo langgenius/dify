@@ -252,10 +252,11 @@ export const lintConfig = {
       },
     },
     {
-      // Host SDK facade intentionally re-exports stable host capabilities for extensions.
-      files: ['web/sdk/**/*.{ts,tsx}'],
+      // Host SDK facade & slot contracts intentionally bridge stable host capabilities for extensions.
+      files: ['web/sdk/**/*.{ts,tsx}', 'web/extensions/types.ts'],
       rules: {
         'no-barrel-files/no-barrel-files': 'off',
+        'dify/feature-boundary': 'off',
       },
     },
     {

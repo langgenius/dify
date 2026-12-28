@@ -9,8 +9,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
+import { ExtensionSlot } from '@/extensions/slot'
 import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
-import { AccessControlEntry } from '@/features/network-access/app-binding'
 import { consoleQuery } from '@/service/console'
 import { AgentDetailSectionSurface } from '../section-surface'
 import { ServiceApiAccessCard } from './components/service-api-access-card'
@@ -55,7 +55,8 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
           </p>
         </div>
         {agent?.app_id && !agent.hidden_app_backed && capabilities.canViewAccessPoint && (
-          <AccessControlEntry
+          <ExtensionSlot
+            name="access-point.network-access"
             appId={agent.app_id}
             appMode="agent"
             isPublished={agent.access_ready === true}

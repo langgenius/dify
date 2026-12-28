@@ -4,7 +4,6 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
-import { zendeskRuntime } from '@/app/components/base/zendesk/runtime'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -16,6 +15,7 @@ import {
 import { generateMailToLink } from '@/app/components/header/utils/util'
 import { toast } from '@/app/notifications'
 import { SUPPORT_EMAIL_ADDRESS, ZENDESK_WIDGET_KEY } from '@/config'
+import { hasExtensionSupportChat, openExtensionSupportChat } from '@/extensions/registry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 
@@ -45,10 +45,11 @@ export default function ContactSupport({
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const isPaidCloudPlan =
     deploymentEdition === 'CLOUD' && (plan === 'professional' || plan === 'team')
-  const hasZendeskWidget = deploymentEdition === 'CLOUD' && Boolean(ZENDESK_WIDGET_KEY.trim())
+  const hasZendeskWidget =
+    deploymentEdition === 'CLOUD' && Boolean(ZENDESK_WIDGET_KEY.trim()) && hasExtensionSupportChat()
   const label = t(($) => $['userProfile.contactSupport'], { ns: 'common' })
   const openZendesk = () => {
-    void zendeskRuntime.open(deploymentEdition).catch(() => {
+    void openExtensionSupportChat(deploymentEdition).catch(() => {
       toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
     })
   }

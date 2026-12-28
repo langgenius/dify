@@ -23,7 +23,7 @@ import { detailSidebarModeAtom } from '../state'
 const boundary = vi.hoisted(() => ({ openZendesk: vi.fn() }))
 
 // boundary: Zendesk loads a third-party widget outside the test page.
-vi.mock('@/app/components/base/zendesk/runtime', () => ({
+vi.mock('@dify-ext/cloud-ops/zendesk/runtime', () => ({
   zendeskRuntime: { open: boundary.openZendesk },
 }))
 

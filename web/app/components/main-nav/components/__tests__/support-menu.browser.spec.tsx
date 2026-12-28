@@ -1,9 +1,9 @@
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
+import { zendeskRuntime } from '@dify-ext/cloud-ops/zendesk/runtime'
 import { Menu, MenuContent, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { zendeskRuntime } from '@/app/components/base/zendesk/runtime'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
@@ -23,7 +23,7 @@ const boundary = vi.hoisted(() => ({
 }))
 
 // boundary: Zendesk loads a third-party script and widget outside the test page.
-vi.mock('@/app/components/base/zendesk/runtime', () => ({
+vi.mock('@dify-ext/cloud-ops/zendesk/runtime', () => ({
   zendeskRuntime: { open: boundary.openZendesk },
 }))
 

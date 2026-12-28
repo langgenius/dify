@@ -1,8 +1,6 @@
+import type { CapturedLogExportDownload } from '@dify-ext/log-export/__tests__/test-helpers'
 import type { ConversationLogExportLatestTaskResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
-import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
-import { focusManager } from '@tanstack/react-query'
-import { page, userEvent } from 'vite-plus/test/browser'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
@@ -10,7 +8,9 @@ import {
   expectedLogExportDownload,
   logExportResultDismissHandlers,
   useFakeLogExportTimers,
-} from '@/features/log-export/__tests__/test-helpers'
+} from '@dify-ext/log-export/__tests__/test-helpers'
+import { focusManager } from '@tanstack/react-query'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
 import { logsStateCache } from '../list-query'

@@ -1,0 +1,28 @@
+{
+  "name": "@dify-ext/custom-branding",
+  "version": "0.0.0-private",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./locales/*": "./locales/*",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@dify/contracts": "workspace:*",
+    "@langgenius/dify-ui": "workspace:*",
+    "@tanstack/react-query": "catalog:",
+    "i18next": "catalog:",
+    "jotai": "catalog:",
+    "nuqs": "catalog:",
+    "react": "catalog:",
+    "react-i18next": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "vitest-browser-react": "catalog:"
+  }
+}

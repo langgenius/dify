@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { ExtensionSlot } from '@/extensions/slot'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import {
@@ -27,7 +28,6 @@ import Filter from './filter'
 import List from './list'
 import { buildWorkflowLogQuery, defaultWorkflowLogQueryParams } from './list-query'
 import { getWorkflowLogIdentities, useWorkflowLogFilterOptions } from './log-filters'
-import { WorkflowLogExportDialog } from './workflow-log-export-dialog'
 
 export type ILogsProps = {
   appDetail: AppDetailWithSite
@@ -130,7 +130,8 @@ const Logs = ({ appDetail }: ILogsProps) => {
           )}
           {canExportLogs && timezone && (
             <div className="ms-auto shrink-0">
-              <WorkflowLogExportDialog
+              <ExtensionSlot
+                name="logs.workflow.export"
                 appId={appDetail.id}
                 appName={appDetail.name}
                 filterOptions={filterOptions}

@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { ExtensionSlot } from '@/extensions/slot'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
 import { resolveLogTimePeriod } from '@/features/logs/filters/log-time-range'
@@ -18,7 +19,6 @@ import { useLogReadReceipts } from '@/features/logs/use-log-read-receipts'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
-import { ConversationLogExportDialog } from './conversation-log-export-dialog'
 import Filter from './filter'
 import List from './list'
 import { buildAppLogQuery, defaultLogQueryParams, logsStateCache } from './list-query'
@@ -158,7 +158,8 @@ const Logs = ({ appDetail }: ILogsProps) => {
           )}
           {canExportLogs && timezone && (
             <div className="ms-auto shrink-0">
-              <ConversationLogExportDialog
+              <ExtensionSlot
+                name="logs.conversation.export"
                 appId={appDetail.id}
                 appName={appDetail.name}
                 appMode={appDetail.mode}

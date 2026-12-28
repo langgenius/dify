@@ -15,7 +15,10 @@ const webRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const repoRoot = path.resolve(webRoot, '..')
 const allLocalesDirs = [
   path.join(webRoot, 'i18n/locales'),
-  ...Object.values(EXTENSION_PACKAGES).map((pkg) => path.join(repoRoot, pkg.localesDir)),
+  ...Object.values(EXTENSION_PACKAGES)
+    .map((pkg) => pkg.localesDir)
+    .filter((dir): dir is string => Boolean(dir))
+    .map((dir) => path.join(repoRoot, dir)),
 ]
 
 function resolveNamespaceFile(namespace: string): string {

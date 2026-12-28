@@ -15,14 +15,18 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import BillingPage from '@/app/components/billing/billing-page'
 import { canViewBillingAtom } from '@/app/components/billing/permissions'
-import CustomPage from '@/app/components/custom/custom-page'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { currentWorkspaceAtom, isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
+import {
+  currentWorkspaceAtom,
+  currentWorkspaceLoadingAtom,
+  isCurrentWorkspaceOwnerAtom,
+} from '@/context/workspace-state'
 import { env } from '@/env'
+import { hasExtensionSlot } from '@/extensions/registry'
+import { ExtensionSlot } from '@/extensions/slot'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { isContactsImPlatformEnabled } from '@/features/contacts/im-platform/feature-flag'
-import { canReadNetworkAccessAtom } from '@/features/network-access/permissions'
 import {
   resourceAccessConfigAvailable,
   systemFeaturesQueryOptions,
@@ -30,7 +34,6 @@ import {
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import { ACCOUNT_SETTING_TAB } from './constants'
-import IpPoliciesPage from './ip-policies-page'
 import { MembersPage } from './members-page'
 import MenuDialog from './menu-dialog'
 import PreferencePage from './preference-page'
@@ -104,6 +107,7 @@ function AccountSettingContent({
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
+  const currentWorkspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const canViewBilling = useAtomValue(canViewBillingAtom)
   const canViewWorkflowLogArchives = useAtomValue(canViewWorkflowLogArchivesAtom)
@@ -117,7 +121,15 @@ function AccountSettingContent({
     canManageChannels &&
     featuresQuery.isSuccess &&
     isContactsImPlatformEnabled(selectIMCentrallyManaged(featuresQuery.data))
-  const canViewIpPolicies = useAtomValue(canReadNetworkAccessAtom)
+  const canViewIpPolicies =
+    hasExtensionSlot('settings.ip-policies') &&
+    !currentWorkspaceLoading &&
+    systemFeatures.deployment_edition === 'CLOUD' &&
+    Boolean(currentWorkspace.id) &&
+    (currentWorkspace.role === 'owner' ||
+      currentWorkspace.role === 'admin' ||
+      currentWorkspace.role === 'editor')
+  const hasCustomBrandingExtension = hasExtensionSlot('settings.custom-branding')
   const activeMenu = (() => {
     if (activeTab === ACCOUNT_SETTING_TAB.IP_POLICIES && !canViewIpPolicies)
       return ACCOUNT_SETTING_TAB.MEMBERS
@@ -228,7 +240,10 @@ function AccountSettingContent({
 
     if (canViewBilling) visibleTabs.push(ACCOUNT_SETTING_TAB.BILLING)
 
-    if (enableReplaceWebAppLogo || systemFeatures.deployment_edition === 'CLOUD')
+    if (
+      hasCustomBrandingExtension &&
+      (enableReplaceWebAppLogo || systemFeatures.deployment_edition === 'CLOUD')
+    )
       visibleTabs.push(ACCOUNT_SETTING_TAB.CUSTOM)
 
     if (canViewWorkflowLogArchives) visibleTabs.push(ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES)
@@ -364,7 +379,9 @@ function AccountSettingContent({
                             organizationId={currentWorkspace.id}
                           />
                         )}
-                      {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
+                      {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && (
+                        <ExtensionSlot name="settings.ip-policies" />
+                      )}
                       {deferredMenu === ACCOUNT_SETTING_TAB.ACCESS_TOKEN && (
                         <ResourceAccessTokenPage />
                       )}
@@ -372,7 +389,9 @@ function AccountSettingContent({
                       {deferredMenu === ACCOUNT_SETTING_TAB.WORKFLOW_LOG_ARCHIVES && (
                         <WorkflowLogArchivesPage />
                       )}
-                      {deferredMenu === ACCOUNT_SETTING_TAB.CUSTOM && <CustomPage />}
+                      {deferredMenu === ACCOUNT_SETTING_TAB.CUSTOM && (
+                        <ExtensionSlot name="settings.custom-branding" />
+                      )}
                       {deferredMenu === ACCOUNT_SETTING_TAB.PREFERENCES && <PreferencePage />}
                     </div>
                   </ScrollAreaContent>

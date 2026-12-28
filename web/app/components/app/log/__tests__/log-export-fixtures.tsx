@@ -2,9 +2,9 @@ import type {
   AppDetailWithSite,
   ConversationWithSummary,
 } from '@dify/contracts/api/console/apps/types.gen'
+import { logExportAccountId } from '@dify-ext/log-export/__tests__/test-helpers'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { logExportAccountId } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'

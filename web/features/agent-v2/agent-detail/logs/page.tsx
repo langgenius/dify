@@ -14,6 +14,7 @@ import { Sort } from '@/app/components/base/sort'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { ExtensionSlot } from '@/extensions/slot'
 import { agentLogLocationParsers } from '@/features/logs/agent-log-location'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { useLogIdentityOptions } from '@/features/logs/filters/log-identity'
@@ -30,7 +31,6 @@ import { AgentDetailSectionSurface } from '../section-surface'
 import { AgentLogDetailPanel } from './components/log-detail-panel'
 import { AgentLogsTable } from './components/logs-table'
 import { AgentLogSourcePicker } from './components/source-picker'
-import { AgentLogExportDialog } from './log-export-dialog'
 import {
   agentLogPeriods,
   defaultAgentLogFilters,
@@ -220,7 +220,8 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
 
           {canExportLogs && timezone && (
             <div className="ms-auto shrink-0">
-              <AgentLogExportDialog
+              <ExtensionSlot
+                name="logs.agent.export"
                 agentId={agentId}
                 currentFilters={effectiveFilters}
                 sourcePicker={sourcePicker}

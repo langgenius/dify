@@ -11,7 +11,7 @@ import { useAtomValue } from 'jotai'
 import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useTranslation } from 'react-i18next'
 import { permissionContextAtom } from '@/context/permission-state'
-import { AccessControlEntry } from '@/features/network-access/app-binding'
+import { ExtensionSlot } from '@/extensions/slot'
 import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -118,7 +118,8 @@ function AccessPointContent({
               {t(($) => $['appMenus.accessPoint'], { ns: 'common' })}
             </h1>
             {appInfo && (
-              <AccessControlEntry
+              <ExtensionSlot
+                name="access-point.network-access"
                 appId={appId}
                 appMode={appInfo.mode}
                 isPublished={Boolean(

@@ -1,8 +1,8 @@
 import { createElement, Fragment, Suspense } from 'react'
 import { useMatches, useRouteError } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { Zendesk } from '@/app/components/base/zendesk'
 import MainNavLayout from '@/app/components/main-nav/main-nav-layout'
+import { ExtensionSlot } from '@/extensions/slot'
 import { useRouteErrorRecovery } from '../error-recovery'
 import { getMatchedDetailSidebar } from '../handle'
 import { RouteOutlet } from '../helpers'
@@ -38,7 +38,7 @@ export function Component() {
           </ConsoleContextProviders>
         </div>
       </ConsoleRuntimeProviders>
-      <Zendesk />
+      <ExtensionSlot name="console.layout.mounts" />
     </Fragment>
   )
 }

@@ -1,13 +1,32 @@
+import type { LogExportIdentityLabel as AgentLogExportIdentityLabel } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AppDetailWithSite,
+  AppMode,
+  LogExportIdentityLabel,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type {
   KnowledgeBasesConsentAnswer,
   McpAuthorizationResponse,
 } from '@dify/contracts/api/console/mcp/types.gen'
+import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ComponentType, ReactNode, RefObject } from 'react'
 import type { RouteObject } from 'react-router'
 import type { DifyExtensionId } from './catalog'
+import type {
+  LogFilterOptions as ConversationLogFilterOptions,
+  QueryParam as ConversationLogQueryParam,
+} from '@/app/components/app/log/log-filters'
+import type {
+  WorkflowLogFilterOptions,
+  WorkflowLogQuery,
+} from '@/app/components/app/workflow-log/log-filters'
+import type { AppIconProps } from '@/app/components/base/app-icon'
 import type { Resources } from '@/app/components/base/chat/chat/citation'
 import type { DatasetCardItem } from '@/app/components/datasets/list/dataset-card/types'
 import type { IntegrationSidebarNavItemData } from '@/app/components/integrations/sidebar-nav-item'
+import type { AgentLogSourcePickerProps } from '@/features/agent-v2/agent-detail/logs/components/source-picker'
+import type { AgentLogFilters } from '@/features/agent-v2/agent-detail/logs/log-filters'
+import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import type { ConsolePolicies, ConsoleQuery } from '@/service/console/policies/types'
 
 export type RouteMountPoint = 'standalone' | 'console' | 'console.datasets'
@@ -17,6 +36,54 @@ export type ExtensionSlotMap = {
   'apps.list.overlay': Record<never, never>
   /** Extra action buttons rendered in the billing plan summary card header. */
   'billing.plan.actions': Record<never, never>
+  /** Global mounts rendered outside ConsoleContextProviders in ConsoleLayout (e.g. Zendesk widget). */
+  'console.layout.mounts': Record<never, never>
+  /** Global overlays/notifications mounted inside ConsoleGlobalMounts. */
+  'console.global.mounts': Record<never, never>
+  /** External service sync hooks mounted inside ExternalServiceSync. */
+  'console.external-service-sync': Record<never, never>
+  /** Custom branding settings tab content. */
+  'settings.custom-branding': Record<never, never>
+  /** IP policies / network access settings tab content. */
+  'settings.ip-policies': Record<never, never>
+  /** Network access control entry button on app/agent access pages. */
+  'access-point.network-access': {
+    appId: string
+    appMode: AppMode
+    appIcon: AppIconProps['icon']
+    canEditBinding: boolean
+    isPublished: boolean
+  }
+  /** Conversation log export dialog button. */
+  'logs.conversation.export': {
+    appId: string
+    appName: string
+    appMode: AppDetailWithSite['mode']
+    currentQueryParams: ConversationLogQueryParam
+    filterOptions: ConversationLogFilterOptions
+    identityOptions: LogExportIdentityLabel[]
+    planState: CloudSandboxPlanState
+    timezone: string
+  }
+  /** Workflow log export dialog button. */
+  'logs.workflow.export': {
+    appId: string
+    appName: string
+    currentQueryParams: WorkflowLogQuery
+    filterOptions: WorkflowLogFilterOptions
+    identityOptions: LogExportIdentityLabel[]
+    planState: CloudSandboxPlanState
+    timezone: string
+  }
+  /** Agent log export dialog button. */
+  'logs.agent.export': {
+    agentId: string
+    currentFilters: AgentLogFilters
+    sourcePicker: Pick<AgentLogSourcePickerProps, 'groups' | 'isLoading' | 'isError' | 'onRetry'>
+    identityOptions: AgentLogExportIdentityLabel[]
+    planState: CloudSandboxPlanState
+    timezone: string
+  }
   /** Replaces the datasets list root shell when KnowledgeFS / New RAG is installed. */
   'datasets.list.root': {
     legacyList: ReactNode
@@ -157,5 +224,6 @@ export type DifyWebExtension = {
   billingPricingOffer?: BillingPricingOfferExtension
   uploadScanFeedback?: UploadScanFeedbackExtension
   explainsMcpAuthorizeError?: (error: unknown) => boolean
+  openSupportChat?: (deploymentEdition: DeploymentEdition) => Promise<void>
   queryPolicies?: (query: ConsoleQuery) => Partial<ConsolePolicies>
 }

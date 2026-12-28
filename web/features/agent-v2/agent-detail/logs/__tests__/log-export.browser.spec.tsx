@@ -1,8 +1,5 @@
+import type { CapturedLogExportDownload } from '@dify-ext/log-export/__tests__/test-helpers'
 import type { AgentLogListResponse } from '@dify/contracts/api/console/agent/types.gen'
-import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
-import { I18nextProvider } from 'react-i18next'
-import { page, userEvent } from 'vite-plus/test/browser'
-import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
@@ -11,7 +8,10 @@ import {
   logExportResultDismissHandlers,
   mockLogExportDownloadHref,
   mockLogExportDownloadUrlResponse,
-} from '@/features/log-export/__tests__/test-helpers'
+} from '@dify-ext/log-export/__tests__/test-helpers'
+import { I18nextProvider } from 'react-i18next'
+import { page, userEvent } from 'vite-plus/test/browser'
+import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import { consoleQuery } from '@/service/console'
 import { createFeaturesFixture } from '@/test/console/features-fixture'

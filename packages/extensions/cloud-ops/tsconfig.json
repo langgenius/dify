@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig/react.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@/*": ["../../../web/*"],
+      "@dify/web-sdk/*": ["../../../web/sdk/*"],
+      "@dify-ext/cloud-ops": ["./src/index.ts"],
+      "@dify-ext/cloud-ops/*": ["./src/*"],
+      "#i18n": ["../../../web/i18n/lib.client.ts"]
+    },
+    "resolveJsonModule": true,
+    "types": ["vite/client", "vite-plus/test/globals", "vite-plus/test/matchers", "node"]
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "../../../web/types/i18n.d.ts",
+    "../../../web/global.d.ts",
+    "../../../web/extensions/virtual.d.ts"
+  ]
+}

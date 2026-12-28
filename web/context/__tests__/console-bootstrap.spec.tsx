@@ -1,5 +1,6 @@
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ReactNode } from 'react'
+import { zendeskRuntime } from '@dify-ext/cloud-ops/zendesk/runtime'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { Provider as JotaiProvider, useAtomValue } from 'jotai'
@@ -9,7 +10,6 @@ import { Suspense } from 'react'
 import { flushRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
 import { setUserId, setUserProperties } from '@/app/components/base/amplitude/utils'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { zendeskRuntime } from '@/app/components/base/zendesk/runtime'
 import { ExternalServiceSync } from '@/app/routes/console/external-service-sync'
 import { ZENDESK_FIELD_IDS } from '@/config'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -122,7 +122,7 @@ vi.mock('@/app/components/base/amplitude/registration-tracking', () => ({
   subscribeRegistrationSuccess: () => () => {},
 }))
 
-vi.mock('@/app/components/base/zendesk/runtime', () => ({
+vi.mock('@dify-ext/cloud-ops/zendesk/runtime', () => ({
   zendeskRuntime: {
     setConversationFields: vi.fn(),
   },

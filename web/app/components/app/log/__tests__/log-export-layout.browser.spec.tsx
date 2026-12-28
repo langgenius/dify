@@ -1,10 +1,10 @@
 import type { ConversationWithSummary } from '@dify/contracts/api/console/apps/types.gen'
-import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import {
   logExportAccountId,
   logExportResultDismissHandlers,
-} from '@/features/log-export/__tests__/test-helpers'
+} from '@dify-ext/log-export/__tests__/test-helpers'
+import { page } from 'vite-plus/test/browser'
+import { render } from 'vitest-browser-react'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import time from '@/i18n/locales/en-US/time.json'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'

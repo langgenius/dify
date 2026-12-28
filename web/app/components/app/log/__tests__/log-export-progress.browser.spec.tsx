@@ -1,13 +1,9 @@
+import type { CapturedLogExportDownload } from '@dify-ext/log-export/__tests__/test-helpers'
 import type {
   ConversationLogExportLatestTaskResponse,
   ConversationLogExportStatusResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { ComponentProps } from 'react'
-import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
-import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
-import { toast } from '@/app/notifications'
-import { AppToaster } from '@/app/notifications/app-toaster'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
@@ -15,7 +11,11 @@ import {
   expectedLogExportDownload,
   logExportResultDismissHandlers,
   useFakeLogExportTimers,
-} from '@/features/log-export/__tests__/test-helpers'
+} from '@dify-ext/log-export/__tests__/test-helpers'
+import { page } from 'vite-plus/test/browser'
+import { render } from 'vitest-browser-react'
+import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { logsStateCache } from '../list-query'

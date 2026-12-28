@@ -1,4 +1,13 @@
-export const DIFY_EXTENSION_IDS = ['education', 'file-scan', 'new-rag'] as const
+export const DIFY_EXTENSION_IDS = [
+  'education',
+  'file-scan',
+  'new-rag',
+  'collaboration-demo',
+  'custom-branding',
+  'cloud-ops',
+  'network-access',
+  'log-export',
+] as const
 export type DifyExtensionId = (typeof DIFY_EXTENSION_IDS)[number]
 
 export type ExtensionPackageMeta = {
@@ -6,8 +15,8 @@ export type ExtensionPackageMeta = {
   readonly packageName: string
   /** Relative to repository root. */
   readonly packageDir: string
-  /** Relative to repository root. */
-  readonly localesDir: string
+  /** Relative to repository root, if the extension owns dedicated i18n namespaces. */
+  readonly localesDir?: string
   /** Route file relative to repository root, if the extension registers routes. */
   readonly routesFile?: string
   /** Query-policy file relative to repository root, kept UI-free to avoid consoleQuery cycles. */
@@ -39,6 +48,35 @@ export const EXTENSION_PACKAGES: Record<DifyExtensionId, ExtensionPackageMeta> =
     routesFile: 'packages/extensions/new-rag/src/routes-manifest.ts',
     policiesFile: 'packages/extensions/new-rag/src/policies.ts',
     queryGroupsFile: 'packages/extensions/new-rag/src/query-groups.ts',
+  },
+  'collaboration-demo': {
+    id: 'collaboration-demo',
+    packageName: '@dify-ext/collaboration-demo',
+    packageDir: 'packages/extensions/collaboration-demo',
+    localesDir: 'packages/extensions/collaboration-demo/locales',
+    routesFile: 'packages/extensions/collaboration-demo/src/routes.ts',
+  },
+  'custom-branding': {
+    id: 'custom-branding',
+    packageName: '@dify-ext/custom-branding',
+    packageDir: 'packages/extensions/custom-branding',
+    localesDir: 'packages/extensions/custom-branding/locales',
+  },
+  'cloud-ops': {
+    id: 'cloud-ops',
+    packageName: '@dify-ext/cloud-ops',
+    packageDir: 'packages/extensions/cloud-ops',
+  },
+  'network-access': {
+    id: 'network-access',
+    packageName: '@dify-ext/network-access',
+    packageDir: 'packages/extensions/network-access',
+  },
+  'log-export': {
+    id: 'log-export',
+    packageName: '@dify-ext/log-export',
+    packageDir: 'packages/extensions/log-export',
+    routesFile: 'packages/extensions/log-export/src/routes.ts',
   },
 }
 

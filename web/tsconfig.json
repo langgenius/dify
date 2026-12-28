@@ -16,7 +16,21 @@
       "@dify-ext/file-scan/*": ["../packages/extensions/file-scan/src/*"],
       "@dify-ext/new-rag": ["../packages/extensions/new-rag/src/index.ts"],
       "@dify-ext/new-rag/locales/*": ["../packages/extensions/new-rag/locales/*"],
-      "@dify-ext/new-rag/*": ["../packages/extensions/new-rag/src/*"]
+      "@dify-ext/new-rag/*": ["../packages/extensions/new-rag/src/*"],
+      "@dify-ext/collaboration-demo": ["../packages/extensions/collaboration-demo/src/index.ts"],
+      "@dify-ext/collaboration-demo/locales/*": [
+        "../packages/extensions/collaboration-demo/locales/*"
+      ],
+      "@dify-ext/collaboration-demo/*": ["../packages/extensions/collaboration-demo/src/*"],
+      "@dify-ext/custom-branding": ["../packages/extensions/custom-branding/src/index.ts"],
+      "@dify-ext/custom-branding/locales/*": ["../packages/extensions/custom-branding/locales/*"],
+      "@dify-ext/custom-branding/*": ["../packages/extensions/custom-branding/src/*"],
+      "@dify-ext/cloud-ops": ["../packages/extensions/cloud-ops/src/index.ts"],
+      "@dify-ext/cloud-ops/*": ["../packages/extensions/cloud-ops/src/*"],
+      "@dify-ext/network-access": ["../packages/extensions/network-access/src/index.ts"],
+      "@dify-ext/network-access/*": ["../packages/extensions/network-access/src/*"],
+      "@dify-ext/log-export": ["../packages/extensions/log-export/src/index.ts"],
+      "@dify-ext/log-export/*": ["../packages/extensions/log-export/src/*"]
     },
     "resolveJsonModule": true,
     "types": ["vite/client", "vite-plus/test/globals", "vite-plus/test/matchers", "node"]

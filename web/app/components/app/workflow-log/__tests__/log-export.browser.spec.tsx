@@ -1,10 +1,8 @@
+import type { CapturedLogExportDownload } from '@dify-ext/log-export/__tests__/test-helpers'
 import type {
   WorkflowAppLogPartialResponse,
   WorkflowLogExportLatestTaskResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { CapturedLogExportDownload } from '@/features/log-export/__tests__/test-helpers'
-import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
@@ -13,7 +11,9 @@ import {
   logExportResultDismissHandlers,
   mockLogExportDownloadHref,
   mockLogExportDownloadUrlResponse,
-} from '@/features/log-export/__tests__/test-helpers'
+} from '@dify-ext/log-export/__tests__/test-helpers'
+import { page, userEvent } from 'vite-plus/test/browser'
+import { render } from 'vitest-browser-react'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
