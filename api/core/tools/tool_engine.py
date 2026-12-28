@@ -10,13 +10,12 @@ from typing import Any, cast
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import ToolInvoked, json_safe
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from yarl import URL
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
-from core.db.session_factory import sessionmaker_for
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import (
     ToolInvokeMessage,
@@ -135,7 +134,7 @@ class ToolEngine:
                 agent_message=message,
                 invoke_from=invoke_from,
                 user_id=user_id,
-                session_maker=sessionmaker_for(session),
+                session=session,
             )
 
             plain_text = ToolEngine.tool_response_to_str(message_list)
@@ -384,40 +383,36 @@ class ToolEngine:
         invoke_from: InvokeFrom,
         user_id: str,
         *,
-        session_maker: sessionmaker[Session],
+        session: Session,
     ) -> list[str]:
         """
-        Create message files produced by a tool call.
+        Create message files produced by a tool call on the caller-owned session.
 
-        Tool file persistence is a side effect of agent execution. Use an
-        independent transaction so this helper never commits or closes the
-        caller's request-scoped session.
+        The caller owns the transaction and commits the added rows.
 
         :return: message file ids
         """
         result = []
+        for message in tool_messages:
+            # extract tool file id from url
+            tool_file_id = message.url.split("/")[-1].split(".")[0]
+            message_file = MessageFile(
+                message_id=agent_message.id,
+                type=ToolEngine._resolve_tool_file_type(message),
+                transfer_method=FileTransferMethod.TOOL_FILE,
+                belongs_to=MessageFileBelongsTo.ASSISTANT,
+                url=message.url,
+                upload_file_id=tool_file_id,
+                created_by_role=(
+                    CreatorUserRole.ACCOUNT
+                    if invoke_from in {InvokeFrom.EXPLORE, InvokeFrom.DEBUGGER}
+                    else CreatorUserRole.END_USER
+                ),
+                created_by=user_id,
+            )
 
-        with session_maker() as session, session.begin():
-            for message in tool_messages:
-                # extract tool file id from url
-                tool_file_id = message.url.split("/")[-1].split(".")[0]
-                message_file = MessageFile(
-                    message_id=agent_message.id,
-                    type=ToolEngine._resolve_tool_file_type(message),
-                    transfer_method=FileTransferMethod.TOOL_FILE,
-                    belongs_to=MessageFileBelongsTo.ASSISTANT,
-                    url=message.url,
-                    upload_file_id=tool_file_id,
-                    created_by_role=(
-                        CreatorUserRole.ACCOUNT
-                        if invoke_from in {InvokeFrom.EXPLORE, InvokeFrom.DEBUGGER}
-                        else CreatorUserRole.END_USER
-                    ),
-                    created_by=user_id,
-                )
-
-                session.add(message_file)
-                result.append(message_file.id)
+            session.add(message_file)
+            result.append(message_file.id)
 
         return result
 
