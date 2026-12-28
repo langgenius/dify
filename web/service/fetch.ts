@@ -1,35 +1,49 @@
 import type { AfterResponseHook, BeforeRequestHook, Hooks } from 'ky'
-import type { IOtherOptions } from './base'
 import type { RequestGuard } from './request-guard'
+import type { OnUploadProgress } from './xhr-fetch'
 import Cookies from 'js-cookie'
+// oxlint-disable-next-line no-restricted-imports -- Low-level HTTP transport primitive wraps ky as the shared client boundary.
 import ky from 'ky'
 import {
   API_PREFIX,
-  APP_VERSION,
   CSRF_COOKIE_NAME,
   CSRF_HEADER_NAME,
-  IS_MARKETPLACE,
   PASSPORT_HEADER_NAME,
   PUBLIC_API_PREFIX,
   WEB_APP_SHARE_CODE_HEADER_NAME,
 } from '@/config'
-import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
 import { markErrorHandled } from './handled-error'
 import { httpErrorFromResponse, isHttpErrorStatus } from './http-error'
 import { captureRequestGuard } from './request-guard'
 import { getWebAppPublicApiPath, resolveWebAppAddress } from './webapp-address'
 import { captureWebAppAuthSession, getWebAppAccessToken, getWebAppPassport } from './webapp-auth'
 
+export type IOtherOptions = {
+  isPublicAPI?: boolean
+  /** Account-wide Web APIs authenticate with the login Cookie, without an App Passport. */
+  isWebAppAccountAPI?: boolean
+  needAllResponseContent?: boolean
+  /** Lets the caller handle a regular 401 without triggering Console session recovery. */
+  handleUnauthorizedLocally?: boolean
+  /** If true, behaves like standard fetch: no URL prefix, returns raw Response */
+  fetchCompat?: boolean
+  request?: Request
+  /** Sends the request over XHR to report request-body upload progress. */
+  onUploadProgress?: OnUploadProgress
+  /**
+   * `false` lifts the time limit on the response headers. Event streams send their headers with
+   * the first frame, which can take longer than the limit; abort them through their signal.
+   */
+  timeout?: false
+}
+
 const TIME_OUT = 100000
 
 const ContentType = {
   json: 'application/json',
-  stream: 'text/event-stream',
   audio: 'audio/mpeg',
-  form: 'application/x-www-form-urlencoded; charset=UTF-8',
   download: 'application/octet-stream', // for download
   downloadZip: 'application/zip', // for download
-  upload: 'multipart/form-data', // for upload
 }
 
 type FetchOptionType = Omit<RequestInit, 'body'> & {
@@ -89,7 +103,7 @@ const baseClient = ky.create({
   timeout: TIME_OUT,
 })
 
-/** @deprecated Use generated contract clients for new APIs. Special transports require a scoped lint exception. */
+/** Internal low-level HTTP primitive used by the shared request transport in `./base`. */
 async function base<T>(
   url: string,
   options: FetchOptionType = {},
@@ -115,11 +129,7 @@ async function base<T>(
 
   const {
     isPublicAPI = false,
-    isMarketplaceAPI = false,
-    bodyStringify = true,
     needAllResponseContent,
-    deleteContentType,
-    getAbortController,
     fetchCompat = false,
     request,
     onUploadProgress,
@@ -134,27 +144,12 @@ async function base<T>(
   }
 
   const headers = new Headers(headersFromProps || {})
-
-  let base: string
-  if (isMarketplaceAPI) base = MARKETPLACE_API_PREFIX
-  else if (isPublicAPI) base = PUBLIC_API_PREFIX
-  else base = API_PREFIX
-
-  if (getAbortController) {
-    const abortController = new AbortController()
-    getAbortController(abortController)
-    options.signal = abortController.signal
-  }
+  const apiBase = isPublicAPI ? PUBLIC_API_PREFIX : API_PREFIX
 
   const fetchPathname = isPublicAPI
-    ? base + getWebAppPublicApiPath(resolveWebAppAddress(), url)
-    : base + (url.startsWith('/') ? url : `/${url}`)
-  if (!isMarketplaceAPI) headers.set(CSRF_HEADER_NAME, Cookies.get(CSRF_COOKIE_NAME()) || '')
-
-  if (deleteContentType) headers.delete('Content-Type')
-
-  // ! For Marketplace API, help to filter tags added in new version
-  if (isMarketplaceAPI) headers.set('X-Dify-Version', !IS_MARKETPLACE ? APP_VERSION : '999.0.0')
+    ? apiBase + getWebAppPublicApiPath(resolveWebAppAddress(), url)
+    : apiBase + (url.startsWith('/') ? url : `/${url}`)
+  headers.set(CSRF_HEADER_NAME, Cookies.get(CSRF_COOKIE_NAME()) || '')
 
   const client = baseClient.extend({
     hooks: {
@@ -175,13 +170,13 @@ async function base<T>(
   const res = await client(request ? request.clone() : fetchPathname, {
     ...init,
     headers,
-    credentials: isMarketplaceAPI ? 'omit' : options.credentials || 'include',
+    credentials: options.credentials || 'include',
     retry: {
       methods: [],
     },
     // Event streams and uploads with progress (as the legacy XHR) have no client-side timeout.
     ...(timeout === false || onUploadProgress ? { timeout: false as const } : {}),
-    ...(bodyStringify && !fetchCompat ? { json: body } : { body: body as BodyInit }),
+    ...(!fetchCompat ? { json: body } : { body: body as BodyInit }),
     searchParams: !fetchCompat ? params : undefined,
     async fetch(resource: RequestInfo | URL, options?: RequestInit) {
       if (resource instanceof Request && options) {
@@ -195,6 +190,7 @@ async function base<T>(
         const { createXhrFetch } = await import('./xhr-fetch')
         return createXhrFetch(onUploadProgress)(resource, options)
       }
+      // oxlint-disable-next-line no-restricted-properties -- Low-level HTTP transport delegates non-progress requests to the browser fetch API.
       return globalThis.fetch(resource, options)
     },
   })
@@ -211,34 +207,6 @@ async function base<T>(
   const result = (await res.json()) as T
   assertAuthSessionCurrent()
   return result
-}
-
-/**
- * Fire-and-forget POST with `keepalive: true` for use during page unload.
- * Includes credentials, Authorization (if available), and CSRF header
- * so the request is authenticated, matching the headers sent by the
- * standard `base()` fetch wrapper.
- * @deprecated New keepalive transports require a scoped lint exception.
- */
-export function postWithKeepalive(url: string, body: Record<string, unknown>): void {
-  const headers = new Headers({
-    'Content-Type': ContentType.json,
-    [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME()) || '',
-  })
-
-  // Add Authorization header if an access token is available
-  const accessToken = getWebAppAccessToken()
-  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
-
-  globalThis
-    .fetch(url, {
-      method: 'POST',
-      keepalive: true,
-      credentials: 'include',
-      headers,
-      body: JSON.stringify(body),
-    })
-    .catch(() => {})
 }
 
 export { base }

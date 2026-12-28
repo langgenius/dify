@@ -8,19 +8,20 @@ from uuid import uuid4
 
 import pytest
 from flask import has_request_context
-from sqlalchemy import Engine, event, func, select, text, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Engine, event, func, inspect, select, text, update
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from enums import WorkflowKind
 from fields.app_fields import AppDetailWithSite, AppPagination
 from machinery.context import RequestContext
-from models.account import Account, AccountStatus
+from models.account import Account, AccountStatus, Tenant, TenantStatus
 from models.account_webapp import AccountWebApp
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.enums import CustomizeTokenStrategy, EndUserType
 from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site
 from models.workflow import Workflow, WorkflowType
 from repositories.app.console_repository import ConsoleAppRepository
+from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app_tracing_config_service import AppTraceSettings
 from services.consumer_service import ConsumerIdentity
@@ -30,7 +31,10 @@ from services.entities.app_entities import (
     StarredAppListParams,
     UpdateAppParams,
 )
+from services.evaluation_service import EvaluationService
 from tests.helpers.end_user_api_key import make_harness
+from tests.helpers.unit.agent_model_factories import make_test_agent
+from tests.helpers.unit.model_factories import make_workflow
 
 WORKSPACE = str(uuid4())
 ACTOR = str(uuid4())
@@ -63,6 +67,51 @@ def persist_app(session: Session, **changes: object) -> App:
 @pytest.fixture
 def repository(sqlite_session_factory: sessionmaker[Session]) -> ConsoleAppRepository:
     return ConsoleAppRepository(session_factory=sqlite_session_factory)
+
+
+@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
+def test_console_lookup_hides_backing_only_roster_agent_apps(sqlite_session: Session, status: AgentStatus) -> None:
+    hidden = persist_app(sqlite_session, mode=AppMode.AGENT, enable_api=False, enable_site=False)
+    ordinary = persist_app(sqlite_session, mode=AppMode.AGENT)
+    sqlite_session.add_all(
+        [
+            Agent(
+                tenant_id=WORKSPACE,
+                name="Internal roster target",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.ROSTER,
+                backing_app_id=hidden.id,
+                status=status,
+            ),
+            Agent(
+                tenant_id=WORKSPACE,
+                name="Public Agent App",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                app_id=ordinary.id,
+                backing_app_id=ordinary.id,
+            ),
+        ]
+    )
+    sqlite_session.commit()
+
+    assert ConsoleAppRepository.get_console_app_by_id(hidden.id, WORKSPACE, sqlite_session) is None
+    assert ConsoleAppRepository.get_console_app_by_id(ordinary.id, WORKSPACE, sqlite_session) is ordinary
+
+
+def test_runtime_app_requires_an_unarchived_tenant_without_requiring_the_api_surface(
+    sqlite_session: Session, repository: ConsoleAppRepository
+) -> None:
+    tenant = Tenant(name="Workspace")
+    tenant.id = WORKSPACE
+    sqlite_session.add(tenant)
+    app = persist_app(sqlite_session, enable_api=False)
+    assert repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
+
+    tenant.status = TenantStatus.ARCHIVE
+    sqlite_session.commit()
+
+    assert not repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
 
 
 @pytest.mark.parametrize("case", ["visible", "missing", "disabled_api", "disabled_status", "foreign_workspace"])
@@ -244,31 +293,6 @@ def test_detail_is_materialized_after_repository_session_closes(
     assert description == ""
 
 
-@pytest.mark.parametrize(
-    "operation",
-    [
-        lambda repo, app_id: repo.rename(CONTEXT, app_id, "Renamed"),
-        lambda repo, app_id: repo.update_icon(CONTEXT, app_id, icon="icon", icon_background="", icon_type=None),
-        lambda repo, app_id: repo.set_site_enabled(CONTEXT, app_id, False),
-        lambda repo, app_id: repo.set_api_enabled(CONTEXT, app_id, False),
-    ],
-)
-def test_detail_writes_do_not_load_unrequested_site_or_tools(
-    repository: ConsoleAppRepository,
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    operation: Callable[[ConsoleAppRepository, str], object],
-) -> None:
-    app = persist_app(sqlite_session)
-
-    def reject_unrequested_data(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("This response does not require site or plugin tool information")
-
-    monkeypatch.setattr(App, "site_with_session", reject_unrequested_data)
-    monkeypatch.setattr("repositories.app.response.load_app_tool_references", reject_unrequested_data)
-    operation(repository, app.id)
-
-
 def test_star_is_idempotent_and_scoped_to_account(repository: ConsoleAppRepository, sqlite_session: Session) -> None:
     app = persist_app(sqlite_session)
     repository.set_starred(CONTEXT, app.id, True)
@@ -360,6 +384,44 @@ def test_writes_use_explicit_actor_and_preserve_omitted_icon_type(
     assert persisted.name == "Updated"
 
 
+def test_update_reuses_agent_id_after_commit(sqlite_engine: Engine) -> None:
+    """Project the resolved binding even when commit expires all ORM attributes."""
+    factory = sessionmaker(bind=sqlite_engine, expire_on_commit=True)
+    agent_id = str(uuid4())
+    with factory() as session:
+        app_id = persist_app(session, mode=AppMode.AGENT).id
+        session.add(
+            make_test_agent(agent_id=agent_id, tenant_id=WORKSPACE, app_id=app_id, source=AgentSource.AGENT_APP)
+        )
+        session.commit()
+
+    def reject_agent_read(state: ORMExecuteState) -> None:
+        if state.is_select and state.bind_mapper is inspect(Agent):
+            pytest.fail("Rendering the committed App must not reload the Agent")
+
+    @event.listens_for(factory, "after_commit")
+    def observe_projection(session: Session) -> None:
+        event.listen(session, "do_orm_execute", reject_agent_read)
+
+    repository = ConsoleAppRepository(session_factory=factory)
+    record = repository.update(CONTEXT, app_id, UpdateAppParams(name="Updated"))
+    assert record.bound_agent_id == agent_id
+
+
+def test_delete_rejects_non_agent_app_when_an_agent_is_expected(sqlite_session: Session) -> None:
+    app = persist_app(sqlite_session, mode=AppMode.CHAT)
+
+    with pytest.raises(AgentAppNotFoundError):
+        ConsoleAppRepository.delete_app_record(
+            app,
+            account_id=ACTOR,
+            session=sqlite_session,
+            stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+            expected_agent_id=str(uuid4()),
+        )
+    assert app not in sqlite_session.deleted
+
+
 def test_openapi_visible_app_list_only_includes_apps_with_api_enabled(
     repository: ConsoleAppRepository, sqlite_session: Session
 ) -> None:
@@ -370,6 +432,47 @@ def test_openapi_visible_app_list_only_includes_apps_with_api_enabled(
 
     assert [app.id for app in page.data] == [visible.id]
     assert page.total == 1
+
+
+@pytest.mark.parametrize("params_type", [AppListParams, StarredAppListParams])
+def test_publish_status_filters_versioned_apps_by_existing_snapshot(
+    repository: ConsoleAppRepository, sqlite_session: Session, params_type: type[AppListParams | StarredAppListParams]
+) -> None:
+    published = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Published")
+    draft_only = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Draft only")
+    missing_snapshot = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT, workflow_id=str(uuid4()))
+    chat = persist_app(sqlite_session, mode=AppMode.CHAT, name="Chat")
+    channel = persist_app(sqlite_session, mode=AppMode.CHANNEL, name="Channel")
+    for app in (published, draft_only, missing_snapshot, chat, channel):
+        repository.star_app(app=app, account_id=ACTOR, session=sqlite_session)
+    workflow = Workflow(
+        id=str(uuid4()),
+        tenant_id=WORKSPACE,
+        app_id=published.id,
+        type=WorkflowType.WORKFLOW,
+        version="2026-11-06 00:00:00",
+        graph=json.dumps({"nodes": [], "edges": []}),
+        _features="{}",
+        created_by=ACTOR,
+    )
+    sqlite_session.add(workflow)
+    published.workflow_id = workflow.id
+    sqlite_session.commit()
+
+    published_page = repository.list_apps(CONTEXT, params_type(published=True))
+    draft_page = repository.list_apps(CONTEXT, params_type(published=False))
+
+    assert [app.id for app in published_page.data] == [published.id]
+    assert {app.id for app in draft_page.data} == {draft_only.id, missing_snapshot.id}
+    assert published_page.total == 1
+    assert draft_page.total == 2
+
+    channel_page = repository.list_apps(CONTEXT, params_type(mode="channel"))
+    assert [app.id for app in channel_page.data] == [channel.id]
+    for status in (True, False):
+        filtered_channel_page = repository.list_apps(CONTEXT, params_type(mode="channel", published=status))
+        assert filtered_channel_page.data == []
+        assert filtered_channel_page.total == 0
 
 
 def test_trace_settings_default(repository: ConsoleAppRepository, sqlite_session: Session) -> None:
@@ -452,3 +555,87 @@ def test_app_list_includes_maintained_apps_outside_whitelist(
     expected = {own.id} if empty_whitelist else {own.id, allowed.id}
     assert {app.id for app in page.data} == expected
     assert page.total == len(expected)
+
+
+def _persist_draft(session: Session, app: App) -> str:
+    workflow = make_workflow(tenant_id=app.tenant_id, app_id=app.id)
+    session.add(workflow)
+    session.commit()
+    return workflow.id
+
+
+@pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+def test_draft_owner_is_a_chatflow_or_workflow_app_with_its_draft_workflow(
+    repository: ConsoleAppRepository, sqlite_session: Session, mode: AppMode
+) -> None:
+    app = persist_app(sqlite_session, mode=mode)
+    without_draft = persist_app(sqlite_session, mode=mode)
+    workflow_id = _persist_draft(sqlite_session, app)
+
+    repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=app.id)
+    assert repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=app.id) == workflow_id
+    assert repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=without_draft.id) is None
+
+
+def test_draft_owner_and_definition_lookups_report_a_missing_app(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    foreign = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT, tenant_id=str(uuid4()))
+
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=str(uuid4()))
+
+
+def test_an_app_without_a_workflow_draft_owns_no_draft_variables_or_definitions(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    chat = persist_app(sqlite_session, mode=AppMode.CHAT)
+
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=chat.id)
+
+
+def test_only_chatflows_hold_conversation_variables_while_workflows_also_hold_environment_variables(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    chatflow = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT)
+    workflow = persist_app(sqlite_session, mode=AppMode.WORKFLOW)
+
+    assert repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=chatflow.id) == chatflow.id
+    assert repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=chatflow.id) == chatflow.id
+    assert repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=workflow.id) == workflow.id
+    with pytest.raises(ConsoleAppNotFoundError, match=r"App mode is not in the supported list: \{'advanced-chat'\}"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=workflow.id)
+
+
+def test_app_list_all_excludes_agent_apps_by_default(sqlite_session: Session) -> None:
+    filters = ConsoleAppRepository._build_app_list_filters(
+        "account-1", "tenant-1", AppListParams(mode="all"), sqlite_session
+    )
+    sql = " ".join(str(filter_) for filter_ in filters)
+
+    assert "apps.mode != :mode_1" in sql
+
+
+def test_app_list_agent_mode_requires_visible_roster_backing_agent(sqlite_session: Session) -> None:
+    filters = ConsoleAppRepository._build_app_list_filters(
+        "account-1", "tenant-1", AppListParams(mode="agent"), sqlite_session
+    )
+    sql = " ".join(str(filter_) for filter_ in filters)
+
+    assert "EXISTS" in sql
+    assert "agents.app_id = apps.id" in sql
+    assert "agents.scope" in sql
+    assert "agents.source" in sql

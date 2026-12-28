@@ -6,7 +6,7 @@ vi.mock('../cookieyes-consent-bridge', () => ({
   CookieYesConsentBridge: () => <span data-testid="cookieyes-consent-bridge" />,
 }))
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/lazy-amplitude-provider', () => ({
   default: () => <span data-testid="console-amplitude-provider" />,
 }))
 

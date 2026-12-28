@@ -2,7 +2,7 @@
 CLI command modules extracted from `commands.py`.
 """
 
-from .account import create_tenant, reset_email, reset_password
+from .account import backfill_account_normalized_email, create_tenant, reset_email, reset_password
 from .data_migration import (
     data_migrate,
     export_migration_data,
@@ -41,7 +41,7 @@ from .retention import (
     cleanup_orphaned_draft_variables,
     clear_free_plan_tenant_expired_logs,
     delete_archived_workflow_runs,
-    export_app_messages,
+    export_app_logs,
     restore_workflow_runs,
 )
 from .storage import clear_orphaned_file_records, file_usage, migrate_oss, remove_orphaned_files_on_storage
@@ -64,6 +64,7 @@ __all__ = [
     "add_qdrant_index",
     "archive_workflow_runs",
     "archive_workflow_runs_plan",
+    "backfill_account_normalized_email",
     "backfill_plugin_auto_upgrade",
     "backfill_workflow_run_archive_bundles",
     "clean_expired_messages",
@@ -75,7 +76,7 @@ __all__ = [
     "create_tenant",
     "data_migrate",
     "delete_archived_workflow_runs",
-    "export_app_messages",
+    "export_app_logs",
     "export_migration_data",
     "export_migration_data_template",
     "extract_plugins",

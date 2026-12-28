@@ -15,7 +15,7 @@ import { useWebAppStore } from '@/context/web-app-context'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { installFakeApi, route } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { CONVERSATION_ID_INFO, TAB_CONVERSATION_ID_INFO } from '../../../constants'
 import { createChatHistoryTestEnvironment } from '../../__tests__/chat-history-test-env'
 import { createChatConnections } from '../../__tests__/connection-fixture'
@@ -98,7 +98,7 @@ export function setupSidebarBrowser() {
     })
     onTestFinished(fake)
     const oldUrl = window.location.href
-    window.history.replaceState({}, '', '/')
+    window.history.replaceState({}, '', '/chat/app-1')
     onTestFinished(() => {
       window.history.replaceState({}, '', oldUrl)
     })
@@ -123,11 +123,13 @@ export function setupSidebarBrowser() {
     connections: ConnectionsState = createChatConnections(),
     installedAppInfo?: InstalledAppResponse,
   ) {
+    const routeUrl = installedAppInfo ? `/explore/installed/${installedAppInfo.id}` : '/chat/app-1'
     const { Owner, queryClient } = createChatHistoryTestEnvironment({
       currentConversationId: '1',
       conversations,
       pinnedConversations,
       appInfo,
+      url: routeUrl,
       ...options,
     })
     const { wrapper: QueryProvider } = createConsoleQueryWrapper({
@@ -137,14 +139,13 @@ export function setupSidebarBrowser() {
     function InstalledOwner({ children, displayProps }: Parameters<typeof Owner>[0]) {
       const value = useChatWithHistory(installedAppInfo)
       return (
-        // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector exposes a Provider component, not a renderable React 19 Context.
-        <ChatWithHistoryContext.Provider value={{ ...value, isBelowSm: false, ...displayProps }}>
+        <ChatWithHistoryContext value={{ ...value, isBelowSm: false, ...displayProps }}>
           {children}
-        </ChatWithHistoryContext.Provider>
+        </ChatWithHistoryContext>
       )
     }
     const HistoryOwner = installedAppInfo ? InstalledOwner : Owner
-    const { NavigationProvider } = createTestNavigation({ url: '/chat/app-1' })
+    const { NavigationProvider } = createTestNavigation({ url: routeUrl })
     const view = (displayProps = options.ownerProps) => (
       <NavigationProvider>
         <QueryProvider>

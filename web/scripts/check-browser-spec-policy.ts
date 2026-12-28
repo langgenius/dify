@@ -1,4 +1,3 @@
-import type { Dirent } from 'node:fs'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,12 +25,7 @@ const MOCK_ALLOWLIST: MockAllowance[] = []
 const LINE_ALLOWLIST: LineAllowance[] = []
 
 // Specs that need a navigation export `createTestNavigation` cannot provide.
-const NAVIGATION_MOCK_ALLOWLIST: LineAllowance[] = [
-  {
-    path: 'app/components/provider/__tests__/i18n-hydration.browser.spec.tsx',
-    reason: 'collects useServerInsertedHTML callbacks while server-rendering the same tree',
-  },
-]
+const NAVIGATION_MOCK_ALLOWLIST: LineAllowance[] = []
 
 export type PolicyViolation = {
   kind:
@@ -56,7 +50,14 @@ type SourceAnalysis = {
 }
 
 const browserSpecPattern = /\.browser\.spec\.[cm]?[jt]sx?$/
-const skippedDirectories = new Set(['.git', '.next', '.turbo', 'coverage', 'node_modules'])
+const skippedDirectories = new Set([
+  '.cloudflare',
+  '.git',
+  '.turbo',
+  'coverage',
+  'dist',
+  'node_modules',
+])
 
 function mockAllowanceKey(path: string, specifier: string, occurrence: number) {
   return `${path}\0${specifier}\0${occurrence}`
@@ -85,11 +86,8 @@ function resolveWebModule(specifier: string, specPath: string) {
   return target?.replace(/\.[cm]?[jt]sx?$/, '')
 }
 
-// `next/navigation` itself or the `@/next/navigation` re-export, from any spec location.
-export function isNavigationMockSpecifier(specifier: string, specPath = '') {
-  return (
-    specifier === 'next/navigation' || resolveWebModule(specifier, specPath) === 'next/navigation'
-  )
+export function isNavigationMockSpecifier(specifier: string) {
+  return specifier === 'react-router'
 }
 
 export function isServiceMockSpecifier(specifier: string, specPath = '') {
@@ -289,7 +287,7 @@ export function analyzeBrowserSpec(
           message: `mocks ${specifier}; serve API data with installFakeApi/setupFakeApi from @/test/fake-api instead`,
         })
       }
-      const navigationMock = Boolean(specifier && isNavigationMockSpecifier(specifier, path))
+      const navigationMock = Boolean(specifier && isNavigationMockSpecifier(specifier))
       if (specifier && navigationMock) {
         if (navigationAllowed) observedNavigationAllowance = true
         else {
@@ -298,7 +296,7 @@ export function analyzeBrowserSpec(
             path,
             line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
             specifier,
-            message: `mocks ${specifier}; render inside createTestNavigation's NavigationProvider from @/test/next-navigation instead`,
+            message: `mocks ${specifier}; render inside createTestNavigation's NavigationProvider from @/test/navigation instead`,
           })
         }
       }
@@ -345,7 +343,7 @@ export function analyzeBrowserSpec(
 }
 
 function browserSpecsIn(directory: string): string[] {
-  const entries = readdirSync(directory, { withFileTypes: true }) as Dirent[]
+  const entries = readdirSync(directory, { withFileTypes: true })
   return entries.flatMap((entry) => {
     const path = resolve(directory, entry.name)
     if (entry.isDirectory()) return skippedDirectories.has(entry.name) ? [] : browserSpecsIn(path)

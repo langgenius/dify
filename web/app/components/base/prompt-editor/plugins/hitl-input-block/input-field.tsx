@@ -12,8 +12,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import TypeSelector from '@/app/components/app/configuration/config-var/config-modal/type-select'
 import ConfigSelect from '@/app/components/app/configuration/config-var/config-select'
@@ -35,6 +34,10 @@ const SAVE_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 const i18nPrefix = 'nodes.humanInput.insertInputField'
 
+function focusOutputVariableNameInput(input: HTMLInputElement | null) {
+  input?.focus()
+}
+
 type InputFieldProps = {
   nodeId: string
   isEdit: boolean
@@ -43,42 +46,40 @@ type InputFieldProps = {
   onChange: (newPayload: FormInputItem) => void
   onCancel: () => void
 }
-const InputField: React.FC<InputFieldProps> = ({
+const InputField = ({
   nodeId,
   isEdit,
   payload,
   unavailableVariableNames = [],
   onChange,
   onCancel,
-}) => {
+}: InputFieldProps) => {
   const formatForDisplay = useFormatForDisplay()
   const rootRef = useRef<HTMLFormElement>(null)
-  const outputVariableNameInputId = React.useId()
-  const optionsErrorId = React.useId()
+  const outputVariableNameInputId = useId()
+  const optionsErrorId = useId()
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'workflowHumanInput'])
   const [tempPayload, setTempPayload] = useState<FormInputItem>(
     () => payload || createDefaultParagraphFormInput(),
   )
-  const fieldTypeItems = useMemo<TypeSelectItem[]>(() => {
-    return [
-      {
-        name: t(($) => $['variableConfig.paragraph'], { ns: 'appDebug' }),
-        value: InputVarType.paragraph,
-      },
-      {
-        name: t(($) => $['variableConfig.select'], { ns: 'appDebug' }),
-        value: InputVarType.select,
-      },
-      {
-        name: t(($) => $['variableConfig.single-file'], { ns: 'appDebug' }),
-        value: InputVarType.singleFile,
-      },
-      {
-        name: t(($) => $['variableConfig.multi-files'], { ns: 'appDebug' }),
-        value: InputVarType.multiFiles,
-      },
-    ]
-  }, [t])
+  const fieldTypeItems: TypeSelectItem[] = [
+    {
+      name: t(($) => $['variableConfig.paragraph'], { ns: 'appDebug' }),
+      value: InputVarType.paragraph,
+    },
+    {
+      name: t(($) => $['variableConfig.select'], { ns: 'appDebug' }),
+      value: InputVarType.select,
+    },
+    {
+      name: t(($) => $['variableConfig.single-file'], { ns: 'appDebug' }),
+      value: InputVarType.singleFile,
+    },
+    {
+      name: t(($) => $['variableConfig.multi-files'], { ns: 'appDebug' }),
+      value: InputVarType.multiFiles,
+    },
+  ]
   const paragraphPayload = useMemo<ParagraphFormInput>(() => {
     if (isParagraphFormInput(tempPayload)) {
       return {
@@ -99,9 +100,7 @@ const InputField: React.FC<InputFieldProps> = ({
     if (unavailableVariableNameSet.has(name)) return 'variableNameDuplicated'
     return null
   }, [tempPayload.output_variable_name, unavailableVariableNameSet])
-  const nameValid = useMemo(() => {
-    return !!tempPayload.output_variable_name.trim() && !variableNameError
-  }, [tempPayload.output_variable_name, variableNameError])
+  const nameValid = !!tempPayload.output_variable_name.trim() && !variableNameError
 
   let optionsError = ''
   if (isSelectFormInput(tempPayload) && tempPayload.option_source.type === 'constant') {
@@ -120,7 +119,7 @@ const InputField: React.FC<InputFieldProps> = ({
     }
   }
 
-  const handleSave = useCallback(() => {
+  const handleSave = () => {
     if (!nameValid || optionsError) return
     if (isFileListFormInput(tempPayload)) {
       const value = tempPayload.number_limits ?? 5
@@ -133,32 +132,29 @@ const InputField: React.FC<InputFieldProps> = ({
       }
     }
     onChange(tempPayload)
-  }, [nameValid, onChange, optionsError, tempPayload])
-  const handleTypeChange = useCallback((item: TypeSelectItem) => {
+  }
+  const handleTypeChange = (item: TypeSelectItem) => {
     setTempPayload((prev) =>
       createDefaultFormInputByType(item.value as FormInputItem['type'], prev.output_variable_name),
     )
-  }, [])
-  const handleDefaultValueChange = useCallback(
-    (key: keyof StringDefault) => {
-      return (value: ValueSelector | string) => {
-        const nextValue = produce(paragraphPayload, (draft) => {
-          if (key === 'selector') {
-            draft.default.type = 'variable'
-            draft.default.selector = value as ValueSelector
-          } else if (key === 'value') {
-            draft.default.type = 'constant'
-            draft.default.value = value as string
-          } else if (key === 'type') {
-            draft.default.type = value as 'constant' | 'variable'
-          }
-        })
-        setTempPayload(nextValue)
-      }
-    },
-    [paragraphPayload],
-  )
-  const handleSelectOptionsChange = useCallback((options: string[]) => {
+  }
+  const handleDefaultValueChange = (key: keyof StringDefault) => {
+    return (value: ValueSelector | string) => {
+      const nextValue = produce(paragraphPayload, (draft) => {
+        if (key === 'selector') {
+          draft.default.type = 'variable'
+          draft.default.selector = value as ValueSelector
+        } else if (key === 'value') {
+          draft.default.type = 'constant'
+          draft.default.value = value as string
+        } else if (key === 'type') {
+          draft.default.type = value as 'constant' | 'variable'
+        }
+      })
+      setTempPayload(nextValue)
+    }
+  }
+  const handleSelectOptionsChange = (options: string[]) => {
     setTempPayload((prev) => {
       if (!isSelectFormInput(prev)) return prev
 
@@ -171,8 +167,8 @@ const InputField: React.FC<InputFieldProps> = ({
         },
       }
     })
-  }, [])
-  const handleSelectOptionSourceTypeChange = useCallback((isVariable: boolean) => {
+  }
+  const handleSelectOptionSourceTypeChange = (isVariable: boolean) => {
     setTempPayload((prev) => {
       if (!isSelectFormInput(prev)) return prev
 
@@ -184,8 +180,8 @@ const InputField: React.FC<InputFieldProps> = ({
         },
       }
     })
-  }, [])
-  const handleSelectOptionSourceSelectorChange = useCallback((selector: ValueSelector | string) => {
+  }
+  const handleSelectOptionSourceSelectorChange = (selector: ValueSelector | string) => {
     setTempPayload((prev) => {
       if (!isSelectFormInput(prev)) return prev
 
@@ -198,8 +194,8 @@ const InputField: React.FC<InputFieldProps> = ({
         },
       }
     })
-  }, [])
-  const handleFilePayloadChange = useCallback((payload: UploadFileSetting) => {
+  }
+  const handleFilePayloadChange = (payload: UploadFileSetting) => {
     setTempPayload((prev) => {
       if (!isFileFormInput(prev)) return prev
 
@@ -210,8 +206,8 @@ const InputField: React.FC<InputFieldProps> = ({
         allowed_file_upload_methods: payload.allowed_file_upload_methods,
       }
     })
-  }, [])
-  const handleFileListPayloadChange = useCallback((payload: UploadFileSetting) => {
+  }
+  const handleFileListPayloadChange = (payload: UploadFileSetting) => {
     setTempPayload((prev) => {
       if (!isFileListFormInput(prev)) return prev
 
@@ -223,7 +219,7 @@ const InputField: React.FC<InputFieldProps> = ({
         number_limits: payload.max_length,
       }
     })
-  }, [])
+  }
 
   // Let child React handlers commit their input before claiming the field shortcut.
   useHotkey(
@@ -296,6 +292,7 @@ const InputField: React.FC<InputFieldProps> = ({
             <span className="relative system-xs-regular text-text-destructive-secondary">*</span>
           </label>
           <Input
+            ref={focusOutputVariableNameInput}
             id={outputVariableNameInputId}
             className="mt-1.5"
             placeholder={t(($) => $[`${i18nPrefix}.saveResponseAsPlaceholder`], {
@@ -305,8 +302,6 @@ const InputField: React.FC<InputFieldProps> = ({
             onChange={(e) => {
               setTempPayload((prev) => ({ ...prev, output_variable_name: e.target.value }))
             }}
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- The field appears in a dialog opened by an explicit edit action and is the primary editing target.
-            autoFocus
           />
           {tempPayload.output_variable_name && variableNameError && (
             <div className="mt-1 px-1 system-xs-regular text-text-destructive-secondary">

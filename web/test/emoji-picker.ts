@@ -26,7 +26,7 @@ export function renderWithEmoji(ui: ReactNode, options: RenderOptions = {}) {
 export function mockEmojiData() {
   beforeEach(() => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input)
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       if (!/^\/.*emoji\/emojibase-17\.0\.0\/en\/(?:data|messages)\.json$/.test(url))
         throw new Error(`Unexpected emoji data URL: ${url}`)
       return new Response(JSON.stringify(url.endsWith('/messages.json') ? messages : data))

@@ -1,20 +1,34 @@
+import type { ReactNode } from 'react'
 import type { FileUpload } from '@/app/components/base/features/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { VoiceRecorder } from '@/app/components/base/voice-input/recorder'
-import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as rtlRenderWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { FeaturesProvider } from '@/app/components/base/features/context'
+import { uploadPublicFile } from '@/app/components/base/file-uploader/public-upload'
 import { transcribeAudio } from '@/app/components/base/voice-input/api'
 import { startVoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import ChatInputArea from '../index'
 
-const render = (ui: React.ReactNode) => {
+const navigation = createTestNavigation({
+  url: '/chat/test-token',
+  params: { token: 'test-token' },
+})
+const rtlRender = createRouterTestRenderer(rtlRenderWithoutRouter, navigation)
+
+const render = (ui: ReactNode) => {
   const { wrapper: ConsoleWrapper } = createConsoleQueryWrapper()
   return rtlRender(ui, {
     wrapper: ({ children }) => (
@@ -46,17 +60,23 @@ vi.mock('@/app/components/base/voice-input/recorder', () => ({
 
 vi.mock('@/app/components/base/voice-input/api', () => ({ transcribeAudio: vi.fn() }))
 
+// boundary: the public WebApp upload request.
+vi.mock('@/app/components/base/file-uploader/public-upload', () => ({
+  uploadPublicFile: vi.fn(),
+}))
+
 const { initialFiles, mockNotify } = vi.hoisted(() => ({
   initialFiles: { value: [] as FileEntity[] },
   mockNotify: vi.fn(),
 }))
 
 // Seed the real store at the provider boundary; preserve its subscription and reset behavior.
-vi.mock('@/app/components/base/file-uploader/store', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/app/components/base/file-uploader/store')>()
+vi.mock('@/app/components/base/file-uploader/provider', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/app/components/base/file-uploader/provider')>()
   return {
     ...actual,
-    FileContextProvider: ({ children }: { children: React.ReactNode }) => (
+    FileContextProvider: ({ children }: { children: ReactNode }) => (
       <actual.FileContextProvider value={initialFiles.value}>{children}</actual.FileContextProvider>
     ),
   }
@@ -75,15 +95,6 @@ vi.mock('@/app/notifications', () => ({
     warning: (message: string) => mockNotify({ type: 'warning', message }),
     info: (message: string) => mockNotify({ type: 'info', message }),
   },
-}))
-
-// ---------------------------------------------------------------------------
-// Next.js navigation
-// ---------------------------------------------------------------------------
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: 'test-token' }),
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/test',
 }))
 
 // ---------------------------------------------------------------------------
@@ -135,8 +146,8 @@ const makeFile = (overrides: Partial<FileEntity> = {}): FileEntity =>
 // Helpers
 // ---------------------------------------------------------------------------
 const getTextarea = () =>
-  (screen.queryByPlaceholderText(/inputPlaceholder/i) ||
-    screen.queryByPlaceholderText(/inputDisabledPlaceholder/i)) as HTMLTextAreaElement | null
+  screen.queryByPlaceholderText<HTMLTextAreaElement>(/inputPlaceholder/i) ||
+  screen.queryByPlaceholderText<HTMLTextAreaElement>(/inputDisabledPlaceholder/i)
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -252,7 +263,11 @@ describe('ChatInputArea', () => {
       const user = userEvent.setup()
       const onSend = vi.fn()
       initialFiles.value = [
-        makeFile({ supportFileType: SupportUploadFileTypes.image, progress: -1 }),
+        makeFile({
+          supportFileType: SupportUploadFileTypes.image,
+          progress: -1,
+          base64Url: 'data:image/png;base64,abc',
+        }),
         makeFile({
           id: 'report',
           name: 'report.pdf',
@@ -390,6 +405,97 @@ describe('ChatInputArea', () => {
 
       expect(textarea).toHaveValue('Pasted text')
     })
+
+    it('validates a file dropped on the input like a picked file', () => {
+      render(<ChatInputArea visionConfig={mockVisionConfig} />)
+      const file = new File(['x'], 'notes.exe', { type: 'application/x-msdownload' })
+
+      fireEvent.drop(getTextarea()!, { dataTransfer: { types: ['Files'], files: [file] } })
+
+      expect(mockNotify).toHaveBeenCalledWith({
+        type: 'error',
+        message: 'common.fileUploader.fileExtensionNotSupport application/x-msdownload',
+      })
+    })
+
+    it('keeps the input interactive while ignoring file drops when upload is disabled', () => {
+      render(<ChatInputArea visionConfig={{ enabled: false }} />)
+      const textarea = getTextarea()!
+      const files = [
+        new File(['a'], 'a.png', { type: 'image/png' }),
+        new File(['b'], 'b.png', { type: 'image/png' }),
+      ]
+
+      expect(textarea).toBeEnabled()
+      fireEvent.dragEnter(textarea, { dataTransfer: { types: ['Files'], files } })
+      expect(textarea.closest('[data-dragging]')).toBeNull()
+
+      fireEvent.drop(textarea, { dataTransfer: { types: ['Files'], files } })
+      expect(mockNotify).not.toHaveBeenCalled()
+    })
+
+    describe('Dropping files against the attachment limit', () => {
+      const imageConfig: FileUpload = {
+        ...mockVisionConfig,
+        allowed_file_types: [SupportUploadFileTypes.image],
+      }
+      const image = (name: string) => new File([name], name, { type: 'image/png' })
+      const dropFiles = (files: File[]) =>
+        fireEvent.drop(getTextarea()!, { dataTransfer: { types: ['Files'], files } })
+
+      beforeEach(() => {
+        vi.mocked(uploadPublicFile).mockReturnValue(new Promise(() => {}))
+      })
+
+      it('rejects a multi-file drop with a count error when no limit is configured', () => {
+        render(<ChatInputArea visionConfig={{ ...imageConfig, number_limits: undefined }} />)
+
+        dropFiles([image('a.png'), image('b.png')])
+
+        expect(mockNotify).toHaveBeenCalledWith({
+          type: 'error',
+          message: 'datasetCreation.stepOne.uploader.validation.count',
+        })
+        expect(uploadPublicFile).not.toHaveBeenCalled()
+      })
+
+      it('uploads only as many dropped files as the remaining attachment slots', async () => {
+        initialFiles.value = [
+          makeFile({ id: 'first', name: 'first.png' }),
+          makeFile({ id: 'second', name: 'second.png' }),
+        ]
+        render(<ChatInputArea visionConfig={{ ...imageConfig, number_limits: 3 }} />)
+        const dropped = [image('a.png'), image('b.png')]
+
+        dropFiles(dropped)
+
+        await waitFor(() => expect(uploadPublicFile).toHaveBeenCalled())
+        expect(uploadPublicFile).toHaveBeenCalledTimes(1)
+        expect(uploadPublicFile).toHaveBeenCalledWith(dropped[0], expect.any(Function))
+      })
+
+      it('ignores drops while the attachments are full and accepts one once a slot frees', async () => {
+        const user = userEvent.setup()
+        initialFiles.value = [makeFile({ id: 'only', name: 'only.png' })]
+        render(<ChatInputArea visionConfig={{ ...imageConfig, number_limits: 1 }} />)
+        const textarea = getTextarea()!
+        const ignored = image('ignored.png')
+        const accepted = image('accepted.png')
+
+        fireEvent.dragEnter(textarea, { dataTransfer: { types: ['Files'], files: [ignored] } })
+        expect(textarea.closest('[data-dragging]')).toBeNull()
+        dropFiles([ignored])
+
+        await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
+        dropFiles([accepted])
+
+        await waitFor(() =>
+          expect(uploadPublicFile).toHaveBeenCalledWith(accepted, expect.any(Function)),
+        )
+        expect(uploadPublicFile).toHaveBeenCalledTimes(1)
+        expect(mockNotify).not.toHaveBeenCalled()
+      })
+    })
   })
 
   // -------------------------------------------------------------------------
@@ -521,7 +627,7 @@ describe('ChatInputArea', () => {
       )
     })
 
-    it('should toast the generic message when transcription fails without a response', async () => {
+    it('should toast the network reason when transcription fails without a response', async () => {
       const user = userEvent.setup({ delay: null })
       vi.mocked(transcribeAudio).mockRejectedValueOnce(new TypeError('Failed to fetch'))
       render(
@@ -538,7 +644,7 @@ describe('ChatInputArea', () => {
       await waitFor(() =>
         expect(mockNotify).toHaveBeenCalledWith({
           type: 'error',
-          message: 'common.api.actionFailed',
+          message: 'requestErrors.generic.network',
         }),
       )
     })

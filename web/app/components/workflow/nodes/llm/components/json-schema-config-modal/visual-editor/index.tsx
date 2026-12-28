@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { SchemaRoot } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSchemaNodeOperations } from './hooks'
@@ -12,7 +11,7 @@ export type VisualEditorProps = {
   onChange?: (schema: SchemaRoot) => void
 }
 
-const VisualEditor: FC<VisualEditorProps> = (props) => {
+const VisualEditor = (props: VisualEditorProps) => {
   const { className, schema, readOnly } = props
   useSchemaNodeOperations(props)
 

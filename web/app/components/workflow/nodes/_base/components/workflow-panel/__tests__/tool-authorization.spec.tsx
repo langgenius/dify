@@ -98,7 +98,7 @@ const setup = ({
   actions,
   readOnly = false,
 }: { nodes?: Node[]; edges?: Edge[]; actions?: ReactNode; readOnly?: boolean } = {}) => {
-  const { queryClient, wrapper: ConsoleQueryWrapper } = createConsoleQueryWrapper({
+  const { queryClient } = createConsoleQueryWrapper({
     features: { end_user_auth_enabled: true },
     workspacePermissionKeys: ['credential.use', 'credential.create', 'credential.manage'],
   })
@@ -122,29 +122,28 @@ const setup = ({
     graph = state
   }
   const content = (nodeId = 'node-1') => (
-    <ConsoleQueryWrapper>
-      <UrlState>
-        <TooltipProvider delay={0} closeDelay={0}>
-          <GraphProbe onReady={onReady} />
-          <section aria-label="Current node authorization">
-            <ToolAuthorization
-              key={nodeId}
-              nodeId={nodeId}
-              providerId="provider-id-a"
-              pluginPayload={{ category: 'tool', provider: 'provider-a' }}
-              nodeAuth={{
-                providerName: 'Example provider',
-                onAuthorizationItemClick: mocks.workspaceSelection,
-              }}
-              showAuthorizationTabs
-            />
-          </section>
-          {actions}
-        </TooltipProvider>
-      </UrlState>
-    </ConsoleQueryWrapper>
+    <UrlState>
+      <TooltipProvider delay={0}>
+        <GraphProbe onReady={onReady} />
+        <section aria-label="Current node authorization">
+          <ToolAuthorization
+            key={nodeId}
+            nodeId={nodeId}
+            providerId="provider-id-a"
+            pluginPayload={{ category: 'tool', provider: 'provider-a' }}
+            nodeAuth={{
+              providerName: 'Example provider',
+              onAuthorizationItemClick: mocks.workspaceSelection,
+            }}
+            showAuthorizationTabs
+          />
+        </section>
+        {actions}
+      </TooltipProvider>
+    </UrlState>
   )
   const rendered = renderWorkflowFlowComponent(content(), {
+    queryClient,
     nodes,
     edges,
     initialStoreState: { canvasReadOnly: readOnly },
@@ -584,7 +583,7 @@ describe('Workflow tool authorization persistence', () => {
     document.addEventListener('workflow:select-node', onSelect, { once: true })
     await user.click(screen.getByRole('button', { name: locateLabel }))
     expect(onSelect).toHaveBeenCalledOnce()
-    expect((onSelect.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({
+    expect((onSelect.mock.calls[0]?.[0] as CustomEvent | undefined)?.detail).toEqual({
       nodeId: 'source',
       focus: true,
     })

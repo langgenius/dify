@@ -16,8 +16,8 @@ import click
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from core.db.session_factory import get_session_maker
 from enums import CloudPlan, DeploymentEdition
-from extensions.ext_database import db
 from repositories.api_workflow_run_repository import (
     APIWorkflowRunRepository,
     RunsWithRelatedCountsDict,
@@ -27,6 +27,7 @@ from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWo
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.billing_client.billing import SubscriptionPlanItem
 from services.billing_service import BillingService
+from services.external_agents.retention import ExternalDeletionKind
 
 logger = logging.getLogger(__name__)
 
@@ -243,7 +244,7 @@ class WorkflowRunCleanup:
             # Lazy import to avoid circular dependencies during module import
             from repositories.workflow.factory import WorkflowRepositoryFactory
 
-            session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+            session_maker = get_session_maker()
             self.workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
 
     def run(self) -> None:
@@ -391,6 +392,10 @@ class WorkflowRunCleanup:
                     continue
 
                 try:
+                    from extensions.application_services.external_agent_lifecycle import fence_external_parent
+
+                    for target_ref in target_refs:
+                        fence_external_parent(target_ref.tenant_id, ExternalDeletionKind.WORKFLOW_RUN, target_ref.id)
                     delete_start = time.monotonic()
                     counts = self.workflow_run_repo.delete_runs_with_related_by_ids(
                         target_run_ids,

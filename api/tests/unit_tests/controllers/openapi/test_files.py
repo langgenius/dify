@@ -55,7 +55,7 @@ def _file_service(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 def _context(caller: Account, session: Session) -> Context:
-    context = Context(account_subject(), session, {})
+    context = Context(account_subject(), session, {}, grant_scopes=frozenset())
     context._caller = caller
     context._workspace = make_tenant(tenant_id="tenant-1")
     return context

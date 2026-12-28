@@ -18,6 +18,7 @@ from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from models import (
     AgentDebugConversation,
+    App,
     Conversation,
     ConversationVariable,
     HumanInputForm,
@@ -36,6 +37,7 @@ from models.agent import AgentWorkingResourceStatus, AgentWorkspace, AgentWorksp
 from models.human_input import HumanInputDelivery, HumanInputFormRecipient
 from models.tools import ToolConversationVariables, ToolFile
 from repositories.file.upload_file_repository import UploadFileRepository
+from services.external_agents.retention import ExternalDeletionKind
 from services.file_adapters import build_upload_file_reclaimer
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
@@ -73,9 +75,23 @@ def _cleanup_conversation_related_data(conversation_id: str) -> bool:
     retains the durable ``file_key`` needed by the next retry. Retired Workspaces
     are rediscovered on retry even if the Conversation removal already committed.
     An active Conversation returns False and leaves its resources untouched.
+    External attempts are fenced using the trusted soft-deleted parent before
+    the destructive transaction; Workspace collection follows its commit.
     """
 
     sessions = session_factory.get_session_maker()
+    # The soft-deleted row is the broker-outage recovery marker. Resolve its
+    # trusted tenant before opening the destructive/storage transaction.
+    with sessions() as lookup:
+        tenant_id = lookup.scalar(
+            select(App.tenant_id)
+            .join(Conversation, Conversation.app_id == App.id)
+            .where(Conversation.id == conversation_id, Conversation.is_deleted.is_(True))
+        )
+    if tenant_id is not None:
+        from extensions.application_services.external_agent_lifecycle import fence_external_parent
+
+        fence_external_parent(tenant_id, ExternalDeletionKind.CONVERSATION, conversation_id)
     upload_files = UploadFileRepository(session_factory=sessions)
     upload_reclaimer = build_upload_file_reclaimer(session_factory=sessions, files=upload_files)
     with sessions() as session:

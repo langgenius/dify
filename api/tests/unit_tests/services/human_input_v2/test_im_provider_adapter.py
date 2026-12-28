@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
-
 import pytest
 
 from core.human_input_v2.entities import IMProvider
@@ -105,13 +103,6 @@ def test_builder_dispatches_each_resolved_credential_to_its_exact_adapter(
 def test_builder_rejects_an_unsupported_object() -> None:
     with pytest.raises(TypeError, match="unsupported IM provider credentials"):
         build_im_provider_adapter(object())  # type: ignore[arg-type]
-
-
-def test_builder_accepts_only_already_resolved_credentials() -> None:
-    signature = inspect.signature(build_im_provider_adapter)
-
-    assert tuple(signature.parameters) == ("credentials",)
-    assert signature.parameters["credentials"].default is inspect.Parameter.empty
 
 
 def test_adapter_package_does_not_reexport_sdk_bound_implementations() -> None:

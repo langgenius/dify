@@ -17,7 +17,8 @@ from core.app.entities.app_invoke_entities import (
     get_credit_usage_app_type,
     get_credit_usage_created_by,
 )
-from core.entities.provider_entities import ProviderQuotaType, QuotaUnit, SystemConfiguration
+from core.entities.provider_entities import QuotaUnit, SystemConfiguration
+from enums.provider import ProviderQuotaType
 from events.message_event import message_was_created
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client, redis_fallback

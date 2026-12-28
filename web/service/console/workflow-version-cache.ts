@@ -129,7 +129,7 @@ export async function syncAppWorkflowVersionCaches(
       queryClient.cancelQueries({ queryKey: publishedWorkflowQuery.queryKey, exact: true }),
       queryClient.cancelQueries({ queryKey: versionListKey }),
     ])
-  queryClient.setQueryData<WorkflowResponse>(publishedWorkflowQuery.queryKey, (workflow) =>
+  queryClient.setQueryData(publishedWorkflowQuery.queryKey, (workflow) =>
     workflow?.id === updatedWorkflow.id ? updatedWorkflow : workflow,
   )
   queryClient.setQueriesData<InfiniteData<WorkflowPaginationResponse>>(
@@ -168,9 +168,8 @@ export async function syncWorkflowDeploymentCaches(
       queryClient.cancelQueries({ queryKey: environmentDeploymentsQuery.queryKey, exact: true }),
       queryClient.cancelQueries({ queryKey: deploymentDetailKey }),
     ])
-  queryClient.setQueryData<ListEnvironmentDeploymentsResponse>(
-    environmentDeploymentsQuery.queryKey,
-    (data) => syncEnvironmentDeployments(data, updatedWorkflow),
+  queryClient.setQueryData(environmentDeploymentsQuery.queryKey, (data) =>
+    syncEnvironmentDeployments(data, updatedWorkflow),
   )
   queryClient.setQueriesData<GetEnvironmentDeploymentResponse>(
     { queryKey: deploymentDetailKey },
