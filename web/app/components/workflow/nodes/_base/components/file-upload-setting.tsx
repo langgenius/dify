@@ -1,24 +1,22 @@
-'use client'
-import type { FC } from 'react'
 import type { UploadFileSetting } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { FieldItem, FieldLabel, Field as FormField } from '@langgenius/dify-ui/field'
+import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
+import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Field from '@/app/components/app/configuration/config-var/config-modal/field'
-import { useFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
-import { useFileUploadConfig } from '@/service/use-common'
+import ConfigField from '@/app/components/app/configuration/config-var/config-modal/field'
+import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
+import { consoleQuery } from '@/service/console'
 import { TransferMethod } from '@/types/app'
 import { formatFileSize } from '@/utils/format'
 import { SupportUploadFileTypes } from '../../../types'
 import FileTypeItem from './file-type-item'
 import InputNumberWithSlider from './input-number-with-slider'
 
-type Props = Readonly<{
+type Props = {
   payload: UploadFileSetting
   isMultiple: boolean
   inFeaturePanel?: boolean
@@ -28,17 +26,17 @@ type Props = Readonly<{
     message: string
   }
   onChange: (payload: UploadFileSetting) => void
-}>
+}
 
-const FileUploadSetting: FC<Props> = ({
+const FileUploadSetting = ({
   payload,
   isMultiple,
   inFeaturePanel = false,
   hideSupportFileType = false,
   validationError,
   onChange,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['appDebug'])
   const errorId = useId()
   const typeErrorId = validationError?.field === 'allowed_file_types' ? errorId : undefined
   const customFileTypesErrorId =
@@ -50,44 +48,38 @@ const FileUploadSetting: FC<Props> = ({
     allowed_file_types = [],
     allowed_file_extensions = [],
   } = payload
-  const { data: fileUploadConfigResponse } = useFileUploadConfig()
+  const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
   const { imgSizeLimit, docSizeLimit, audioSizeLimit, videoSizeLimit, maxFileUploadLimit } =
-    useFileSizeLimit(fileUploadConfigResponse)
+    getFileSizeLimit(fileUploadConfigResponse)
 
-  const handleSupportFileTypeChange = useCallback(
-    (type: SupportUploadFileTypes) => {
-      const newPayload = produce(payload, (draft) => {
-        if (type === SupportUploadFileTypes.custom) {
-          if (!draft.allowed_file_types.includes(SupportUploadFileTypes.custom))
-            draft.allowed_file_types = [SupportUploadFileTypes.custom]
-          else draft.allowed_file_types = draft.allowed_file_types.filter((v) => v !== type)
-        } else {
-          draft.allowed_file_types = draft.allowed_file_types.filter(
-            (v) => v !== SupportUploadFileTypes.custom,
-          )
-          if (draft.allowed_file_types.includes(type))
-            draft.allowed_file_types = draft.allowed_file_types.filter((v) => v !== type)
-          else draft.allowed_file_types.push(type)
-        }
-      })
-      onChange(newPayload)
-    },
-    [onChange, payload],
-  )
+  const handleSupportFileTypeChange = (type: SupportUploadFileTypes) => {
+    const newPayload = produce(payload, (draft) => {
+      if (type === SupportUploadFileTypes.custom) {
+        if (!draft.allowed_file_types.includes(SupportUploadFileTypes.custom))
+          draft.allowed_file_types = [SupportUploadFileTypes.custom]
+        else draft.allowed_file_types = draft.allowed_file_types.filter((v) => v !== type)
+      } else {
+        draft.allowed_file_types = draft.allowed_file_types.filter(
+          (v) => v !== SupportUploadFileTypes.custom,
+        )
+        if (draft.allowed_file_types.includes(type))
+          draft.allowed_file_types = draft.allowed_file_types.filter((v) => v !== type)
+        else draft.allowed_file_types.push(type)
+      }
+    })
+    onChange(newPayload)
+  }
 
-  const handleUploadMethodChange = useCallback(
-    (method: TransferMethod | null) => {
-      if (method === null) return
-      const newPayload = produce(payload, (draft) => {
-        draft.allowed_file_upload_methods =
-          method === TransferMethod.all
-            ? [TransferMethod.local_file, TransferMethod.remote_url]
-            : [method]
-      })
-      onChange(newPayload)
-    },
-    [onChange, payload],
-  )
+  const handleUploadMethodChange = (method: TransferMethod | null) => {
+    if (method === null) return
+    const newPayload = produce(payload, (draft) => {
+      draft.allowed_file_upload_methods =
+        method === TransferMethod.all
+          ? [TransferMethod.local_file, TransferMethod.remote_url]
+          : [method]
+    })
+    onChange(newPayload)
+  }
 
   const selectedMethod = allowed_file_upload_methods.includes(TransferMethod.local_file)
     ? allowed_file_upload_methods.includes(TransferMethod.remote_url)
@@ -105,35 +97,29 @@ const FileUploadSetting: FC<Props> = ({
     { value: TransferMethod.all, label: t(($) => $['variableConfig.both'], { ns: 'appDebug' }) },
   ]
 
-  const handleCustomFileTypesChange = useCallback(
-    (customFileTypes: string[]) => {
-      const newPayload = produce(payload, (draft) => {
-        draft.allowed_file_extensions = customFileTypes.map((v) => {
-          return v
-        })
+  const handleCustomFileTypesChange = (customFileTypes: string[]) => {
+    const newPayload = produce(payload, (draft) => {
+      draft.allowed_file_extensions = customFileTypes.map((v) => {
+        return v
       })
-      onChange(newPayload)
-    },
-    [onChange, payload],
-  )
+    })
+    onChange(newPayload)
+  }
 
-  const handleMaxUploadNumLimitChange = useCallback(
-    (value: number) => {
-      const normalizedValue = Number.isFinite(value)
-        ? Math.min(Math.max(value, 1), maxFileUploadLimit)
-        : value
-      const newPayload = produce(payload, (draft) => {
-        draft.max_length = normalizedValue
-      })
-      onChange(newPayload)
-    },
-    [maxFileUploadLimit, onChange, payload],
-  )
+  const handleMaxUploadNumLimitChange = (value: number) => {
+    const normalizedValue = Number.isFinite(value)
+      ? Math.min(Math.max(value, 1), maxFileUploadLimit)
+      : value
+    const newPayload = produce(payload, (draft) => {
+      draft.max_length = normalizedValue
+    })
+    onChange(newPayload)
+  }
 
   return (
-    <div>
+    <div className="flex flex-col gap-4">
       {!inFeaturePanel && (
-        <Field
+        <ConfigField
           title={t(($) => $['variableConfig.file.supportFileTypes'], { ns: 'appDebug' })}
           errorMessage={validationError?.message}
           errorId={errorId}
@@ -149,10 +135,10 @@ const FileUploadSetting: FC<Props> = ({
                 key={type}
                 type={
                   type as
-                    | SupportUploadFileTypes.image
-                    | SupportUploadFileTypes.document
-                    | SupportUploadFileTypes.audio
-                    | SupportUploadFileTypes.video
+                    | typeof SupportUploadFileTypes.image
+                    | typeof SupportUploadFileTypes.document
+                    | typeof SupportUploadFileTypes.audio
+                    | typeof SupportUploadFileTypes.video
                 }
                 selected={allowed_file_types.includes(type)}
                 onToggle={handleSupportFileTypeChange}
@@ -169,9 +155,9 @@ const FileUploadSetting: FC<Props> = ({
               customFileTypesErrorId={customFileTypesErrorId}
             />
           </div>
-        </Field>
+        </ConfigField>
       )}
-      <FormField className="mt-4">
+      <Field>
         <Fieldset
           className="flex flex-col items-stretch gap-0"
           render={
@@ -181,7 +167,7 @@ const FileUploadSetting: FC<Props> = ({
             />
           }
         >
-          <FieldsetLegend className="mb-0 py-0 system-sm-semibold leading-8!">
+          <FieldsetLegend className="system-sm-semibold leading-8">
             {t(($) => $['variableConfig.uploadFileTypes'], { ns: 'appDebug' })}
           </FieldsetLegend>
           <div className="grid grid-cols-3 gap-2">
@@ -191,9 +177,8 @@ const FileUploadSetting: FC<Props> = ({
                   <RadioItem<TransferMethod>
                     value={method.value}
                     className={cn(
-                      'flex h-8 w-full cursor-default items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:shadow-xs',
-                      selectedMethod !== method.value &&
-                        'cursor-pointer hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+                      'flex h-8 w-full cursor-default items-center justify-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 system-sm-regular text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:shadow-xs',
+                      'data-unchecked:cursor-pointer data-unchecked:hover:border-components-option-card-option-border-hover data-unchecked:hover:bg-components-option-card-option-bg-hover data-unchecked:hover:shadow-xs',
                     )}
                   >
                     <span>{method.label}</span>
@@ -203,12 +188,9 @@ const FileUploadSetting: FC<Props> = ({
             ))}
           </div>
         </Fieldset>
-      </FormField>
+      </Field>
       {isMultiple && (
-        <Field
-          className="mt-4"
-          title={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })!}
-        >
+        <ConfigField title={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })}>
           <div>
             <div className="mb-1.5 body-xs-regular text-text-tertiary">
               {t(($) => $['variableConfig.maxNumberTip'], {
@@ -221,7 +203,7 @@ const FileUploadSetting: FC<Props> = ({
             </div>
 
             <InputNumberWithSlider
-              label={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })!}
+              label={t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' })}
               value={max_length}
               defaultValue={1}
               min={1}
@@ -229,12 +211,11 @@ const FileUploadSetting: FC<Props> = ({
               onChange={handleMaxUploadNumLimitChange}
             />
           </div>
-        </Field>
+        </ConfigField>
       )}
       {inFeaturePanel && !hideSupportFileType && (
-        <Field
+        <ConfigField
           title={t(($) => $['variableConfig.file.supportFileTypes'], { ns: 'appDebug' })}
-          className="mt-4"
           errorMessage={validationError?.message}
           errorId={errorId}
         >
@@ -249,10 +230,10 @@ const FileUploadSetting: FC<Props> = ({
                 key={type}
                 type={
                   type as
-                    | SupportUploadFileTypes.image
-                    | SupportUploadFileTypes.document
-                    | SupportUploadFileTypes.audio
-                    | SupportUploadFileTypes.video
+                    | typeof SupportUploadFileTypes.image
+                    | typeof SupportUploadFileTypes.document
+                    | typeof SupportUploadFileTypes.audio
+                    | typeof SupportUploadFileTypes.video
                 }
                 selected={allowed_file_types.includes(type)}
                 onToggle={handleSupportFileTypeChange}
@@ -269,9 +250,9 @@ const FileUploadSetting: FC<Props> = ({
               customFileTypesErrorId={customFileTypesErrorId}
             />
           </div>
-        </Field>
+        </ConfigField>
       )}
     </div>
   )
 }
-export default React.memo(FileUploadSetting)
+export default memo(FileUploadSetting)

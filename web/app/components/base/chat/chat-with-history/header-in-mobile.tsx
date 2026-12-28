@@ -1,25 +1,38 @@
 import type { ConversationItem } from '@/models/share'
 import {
   AlertDialog,
-  AlertDialogActions,
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
   AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useCallback, useState } from 'react'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+  SheetTrigger,
+} from '@langgenius/dify-ui/sheet'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import InputsFormContent from '@/app/components/base/chat/chat-with-history/inputs-form/content'
-import RenameModal from '@/app/components/base/chat/chat-with-history/sidebar/rename-modal'
+import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
+import WebAppConnectionControls from '@/app/components/share/connections/webapp-connection-controls'
 import { useChatWithHistoryContext } from './context'
-import MobileOperationDropdown from './header/mobile-operation-dropdown'
+import MobileOperationMenu from './header/mobile-operation-menu'
 import Operation from './header/operation'
+import InputsFormContent from './inputs-form/content'
 import Sidebar from './sidebar'
+import RenameModal from './sidebar/rename-modal'
 
 const HeaderInMobile = () => {
+  const signInRequired = useOptionalWebAppConnections()?.status === 'sign-in-required'
   const {
     appData,
     currentConversationId,
@@ -32,149 +45,123 @@ const HeaderInMobile = () => {
     handleRenameConversation,
     conversationRenaming,
     inputsForms,
+    isResponding,
   } = useChatWithHistoryContext()
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'layout', 'share'])
   const isPin = pinnedConversationList.some((item) => item.id === currentConversationId)
   const [showConfirm, setShowConfirm] = useState<ConversationItem | null>(null)
   const [showRename, setShowRename] = useState<ConversationItem | null>(null)
-  const handleOperate = useCallback(
-    (type: string) => {
-      if (type === 'pin') handlePinConversation(currentConversationId)
+  const handleOperate = (type: string) => {
+    if (type === 'pin') handlePinConversation(currentConversationId)
 
-      if (type === 'unpin') handleUnpinConversation(currentConversationId)
+    if (type === 'unpin') handleUnpinConversation(currentConversationId)
 
-      if (type === 'delete') setShowConfirm(currentConversationItem as any)
+    if (type === 'delete') setShowConfirm(currentConversationItem as any)
 
-      if (type === 'rename') setShowRename(currentConversationItem as any)
-    },
-    [
-      currentConversationId,
-      currentConversationItem,
-      handlePinConversation,
-      handleUnpinConversation,
-    ],
-  )
-  const handleCancelConfirm = useCallback(() => {
+    if (type === 'rename') setShowRename(currentConversationItem as any)
+  }
+  const handleCancelConfirm = () => {
     setShowConfirm(null)
-  }, [])
-  const handleDelete = useCallback(() => {
+  }
+  const handleDelete = () => {
     /* v8 ignore next 2 -- @preserve */
     if (showConfirm) handleDeleteConversation(showConfirm.id, { onSuccess: handleCancelConfirm })
-  }, [showConfirm, handleDeleteConversation, handleCancelConfirm])
-  const handleCancelRename = useCallback(() => {
+  }
+  const handleCancelRename = () => {
     setShowRename(null)
-  }, [])
-  const handleRename = useCallback(
-    (newName: string) => {
-      /* v8 ignore next 2 -- @preserve */
-      if (showRename)
-        handleRenameConversation(showRename.id, newName, { onSuccess: handleCancelRename })
-    },
-    [showRename, handleRenameConversation, handleCancelRename],
-  )
-  const [showSidebar, setShowSidebar] = useState(false)
+  }
+  const handleRename = (newName: string) => {
+    /* v8 ignore next 2 -- @preserve */
+    if (showRename)
+      handleRenameConversation(showRename.id, newName, { onSuccess: handleCancelRename })
+  }
   const [showChatSettings, setShowChatSettings] = useState(false)
 
   return (
     <>
-      <div className="flex shrink-0 items-center gap-1 bg-mask-top2bottom-gray-50-to-transparent px-2 py-3">
-        <IconButton
-          aria-label={t(($) => $['sidebar.expandSidebar'], { ns: 'layout' })}
-          size="lg"
-          className="shrink-0"
-          onClick={() => setShowSidebar(true)}
-        >
-          <div aria-hidden="true" className="i-ri-menu-line h-4.5 w-4.5" />
-        </IconButton>
-        <div className="flex grow items-center justify-center">
-          {!currentConversationId && (
-            <>
-              <AppIcon
-                className="mr-2"
-                size="tiny"
-                icon={appData?.site.icon}
-                iconType={appData?.site.icon_type}
-                imageUrl={appData?.site.icon_url}
-                background={appData?.site.icon_background}
+      <Sheet>
+        <div className="flex shrink-0 items-center gap-1 bg-mask-top2bottom-gray-50-to-transparent px-2 py-3">
+          <SheetTrigger
+            render={
+              <IconButton
+                aria-label={t(($) => $['sidebar.expandSidebar'], { ns: 'layout' })}
+                size="lg"
+                className="shrink-0"
+              >
+                <div aria-hidden="true" className="i-ri-menu-line size-4.5" />
+              </IconButton>
+            }
+          />
+          <div className="flex grow items-center justify-center">
+            {!currentConversationId && (
+              <>
+                <AppIcon className="me-2" size="tiny" icon={appData?.site} />
+                <div className="truncate system-md-semibold text-text-secondary">
+                  {appData?.site.title}
+                </div>
+              </>
+            )}
+            {currentConversationId && (
+              <Operation
+                title={currentConversationItem?.name || ''}
+                isPinned={!!isPin}
+                togglePin={() => handleOperate(isPin ? 'unpin' : 'pin')}
+                isShowDelete
+                isShowRenameConversation
+                onRenameConversation={() => handleOperate('rename')}
+                onDelete={() => handleOperate('delete')}
               />
-              <div className="truncate system-md-semibold text-text-secondary">
-                {appData?.site.title}
-              </div>
-            </>
-          )}
-          {currentConversationId && (
-            <Operation
-              title={currentConversationItem?.name || ''}
-              isPinned={!!isPin}
-              togglePin={() => handleOperate(isPin ? 'unpin' : 'pin')}
-              isShowDelete
-              isShowRenameConversation
-              onRenameConversation={() => handleOperate('rename')}
-              onDelete={() => handleOperate('delete')}
-            />
-          )}
+            )}
+          </div>
+          <WebAppConnectionControls isResponding={isResponding} showSignIn={false} />
+          <MobileOperationMenu
+            handleResetChat={handleNewConversation}
+            handleViewChatSettings={() => setShowChatSettings(true)}
+            hideViewChatSettings={inputsForms.length < 1}
+            resetDisabled={signInRequired}
+          />
         </div>
-        <MobileOperationDropdown
-          handleResetChat={handleNewConversation}
-          handleViewChatSettings={() => setShowChatSettings(true)}
-          hideViewChatSettings={inputsForms.length < 1}
-        />
-      </div>
-      {showSidebar && (
-        <div
-          className="fixed inset-0 z-50 flex bg-background-overlay p-1"
-          onClick={() => setShowSidebar(false)}
-          data-testid="mobile-sidebar-overlay"
-        >
-          <div
-            className="flex h-full w-[calc(100vw-40px)] rounded-xl bg-components-panel-bg shadow-lg backdrop-blur-xs"
-            onClick={(e) => e.stopPropagation()}
-            data-testid="sidebar-content"
-          >
+        <SheetContent side="start" className="w-80">
+          <SheetHeader>
+            <SheetTitle className="sr-only">
+              {appData?.site.title || t(($) => $['sidebar.expandSidebar'], { ns: 'layout' })}
+            </SheetTitle>
+            <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1">
             <Sidebar />
           </div>
-        </div>
-      )}
-      {showChatSettings && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-background-overlay p-1"
-          onClick={() => setShowChatSettings(false)}
-          data-testid="mobile-chat-settings-overlay"
-        >
-          <div
-            className="flex h-full w-[calc(100vw-40px)] flex-col rounded-xl bg-components-panel-bg shadow-lg backdrop-blur-xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-3 rounded-t-2xl border-b border-divider-subtle px-4 py-3">
-              <div className="i-custom-public-other-message-3-fill size-6 shrink-0" />
-              <div className="grow system-xl-semibold text-text-secondary">
-                {t(($) => $['chat.chatSettingsTitle'], { ns: 'share' })}
-              </div>
-            </div>
-            <div className="p-4">
-              <InputsFormContent />
-            </div>
-          </div>
-        </div>
-      )}
+        </SheetContent>
+      </Sheet>
+      <Sheet open={showChatSettings} onOpenChange={setShowChatSettings}>
+        <SheetContent side="end" className="w-96">
+          <SheetHeader>
+            <SheetTitle>{t(($) => $['chat.chatSettingsTitle'], { ns: 'share' })}</SheetTitle>
+            <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          </SheetHeader>
+          <SheetBody>
+            <InputsFormContent />
+          </SheetBody>
+        </SheetContent>
+      </Sheet>
       <AlertDialog open={!!showConfirm} onOpenChange={(open) => !open && handleCancelConfirm()}>
         <AlertDialogContent>
-          <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-            <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
               {t(($) => $['chat.deleteConversation.title'], { ns: 'share' })}
             </AlertDialogTitle>
-            <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
-              {t(($) => $['chat.deleteConversation.content'], { ns: 'share' }) || ''}
+            <AlertDialogDescription>
+              {t(($) => $['chat.deleteConversation.content'], { ns: 'share' })}
             </AlertDialogDescription>
-          </div>
-          <AlertDialogActions>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
             <AlertDialogCancelButton>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
             <AlertDialogConfirmButton onClick={handleDelete}>
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
-          </AlertDialogActions>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       {showRename && (

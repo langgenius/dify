@@ -1,12 +1,22 @@
 import type { AnyFieldApi } from '@tanstack/react-form'
-import type { FieldState, FormSchema, TypeWithI18N } from '@/app/components/base/form/types'
+import type { FieldState, FormSchema } from '@/app/components/base/form/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Input } from '@langgenius/dify-ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
+import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -14,47 +24,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { useStore } from '@tanstack/react-form'
-import { isValidElement, memo, useCallback, useId, useMemo } from 'react'
+import { useSelector } from '@tanstack/react-form'
+import { useQuery } from '@tanstack/react-query'
+import { isValidElement, memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FormItemValidateStatusEnum, FormTypeEnum } from '@/app/components/base/form/types'
-import { Infotip } from '@/app/components/base/infotip'
-import Input from '@/app/components/base/input'
+import { secretInputProps } from '@/app/components/base/secret-input/secret-input-props'
+import { TextLink } from '@/app/components/base/text-link'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
-import { useTriggerPluginDynamicOptions } from '@/service/use-triggers'
-
-const getExtraProps = (type: FormTypeEnum) => {
-  switch (type) {
-    case FormTypeEnum.secretInput:
-      return { type: 'password', autoComplete: 'new-password' }
-    case FormTypeEnum.textNumber:
-      return { type: 'number' }
-    default:
-      return { type: 'text' }
-  }
-}
-
-const getTranslatedContent = ({
-  content,
-  render,
-}: {
-  content:
-    | React.ReactNode
-    | string
-    | null
-    | undefined
-    | TypeWithI18N<string>
-    | Record<string, string>
-  render: (content: TypeWithI18N<string> | Record<string, string>) => string
-}): string => {
-  if (isValidElement(content) || typeof content === 'string') return content as string
-
-  if (typeof content === 'object' && content !== null)
-    return render(content as TypeWithI18N<string>)
-
-  return ''
-}
+import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
+import { matchesShowOn } from '../../utils/show-on'
+import { getTranslatedContent } from '../../utils/translated-content'
 
 type SelectOption = {
   label: string
@@ -85,7 +67,7 @@ const VALIDATE_STATUS_STYLE_MAP: Record<
   },
   [FormItemValidateStatusEnum.Warning]: {
     componentClassName:
-      'border-components-input-border-warning focus:border-components-input-border-warning',
+      'border-components-input-border-warning focus:border-components-input-border-warning has-[input:focus]:border-components-input-border-warning',
     textClassName: 'text-text-warning',
     infoFieldName: 'warnings',
   },
@@ -124,8 +106,15 @@ const BaseField = ({
   onChange,
   fieldState,
 }: BaseFieldProps) => {
+  const inputFieldTypes: readonly FormTypeEnum[] = [
+    FormTypeEnum.textInput,
+    FormTypeEnum.secretInput,
+    FormTypeEnum.textNumber,
+  ]
+  const textFieldTypes: readonly FormTypeEnum[] = [FormTypeEnum.textInput, FormTypeEnum.secretInput]
+
   const renderI18nObject = useRenderI18nObject()
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const {
     name,
     label,
@@ -148,7 +137,7 @@ const BaseField = ({
   const labelId = `${controlId}-label`
   const descriptionId = `${controlId}-description`
   const messageId = `${controlId}-message`
-  const meta = useStore(field.form.store, (state) => state.fieldMeta[field.name])
+  const meta = useSelector(field.form.store, (state) => state.fieldMeta[field.name])
   // Nonempty external errors take priority; clearing them restores client validation.
   const errors = fieldState?.errors?.length ? fieldState.errors : meta?.isTouched ? meta.errors : []
   const validateStatus =
@@ -169,11 +158,8 @@ const BaseField = ({
   }
   const isDynamicSelect = formItemType === FormTypeEnum.dynamicSelect
   const isSelect = formItemType === FormTypeEnum.select || isDynamicSelect
-  const isSingleControl = [
-    FormTypeEnum.textInput,
-    FormTypeEnum.secretInput,
-    FormTypeEnum.textNumber,
-  ].includes(formItemType)
+  const isSingleControl = inputFieldTypes.includes(formItemType)
+  const hasCustomLabel = isValidElement(label)
 
   const [
     translatedLabel,
@@ -199,33 +185,24 @@ const BaseField = ({
     return Array.from(variables)
   }, [options])
 
-  const watchedValues = useStore(field.form.store, (s) => {
+  const watchedValues = useSelector(field.form.store, (s) => {
     const result: Record<string, unknown> = {}
     for (const variable of watchedVariables) result[variable] = s.values[variable]
 
     return result
   })
 
-  const memorizedOptions = useMemo(() => {
-    return (
-      options
-        ?.filter((option) => {
-          if (!option.show_on?.length) return true
+  const memorizedOptions =
+    options
+      ?.filter((option) => matchesShowOn(option.show_on, watchedValues))
+      .map((option) => {
+        return {
+          label: getTranslatedContent({ content: option.label, render: renderI18nObject }),
+          value: option.value,
+        }
+      }) || []
 
-          return option.show_on.every((condition) => {
-            return watchedValues[condition.variable] === condition.value
-          })
-        })
-        .map((option) => {
-          return {
-            label: getTranslatedContent({ content: option.label, render: renderI18nObject }),
-            value: option.value,
-          }
-        }) || []
-    )
-  }, [options, renderI18nObject, watchedValues])
-
-  const value = useStore(field.form.store, (s) => s.values[field.name])
+  const value = useSelector(field.form.store, (s) => s.values[field.name])
   const stringValue = typeof value === 'string' ? value : undefined
   const booleanValue = typeof value === 'boolean' ? value : undefined
 
@@ -233,15 +210,17 @@ const BaseField = ({
     data: dynamicOptionsData,
     isLoading: isDynamicOptionsLoading,
     error: dynamicOptionsError,
-  } = useTriggerPluginDynamicOptions(
-    dynamicSelectParams || {
-      plugin_id: '',
-      provider: '',
-      action: '',
-      parameter: '',
-      credential_id: '',
-    },
-    formItemType === FormTypeEnum.dynamicSelect,
+  } = useQuery(
+    triggerPluginDynamicOptionsQueryOptions(
+      dynamicSelectParams || {
+        plugin_id: '',
+        provider: '',
+        action: '',
+        parameter: '',
+        credential_id: '',
+      },
+      formItemType === FormTypeEnum.dynamicSelect,
+    ),
   )
 
   const dynamicOptions = useMemo(() => {
@@ -252,13 +231,10 @@ const BaseField = ({
     }))
   }, [dynamicOptionsData, renderI18nObject])
 
-  const handleChange = useCallback(
-    (value: unknown) => {
-      field.handleChange(value)
-      onChange?.(field.name, value)
-    },
-    [field, onChange],
-  )
+  const handleChange = (value: unknown) => {
+    field.handleChange(value)
+    onChange?.(field.name, value)
+  }
   const dynamicPlaceholder = isDynamicOptionsLoading
     ? t(($) => $['dynamicSelect.loading'], { ns: 'common' })
     : translatedPlaceholder
@@ -273,60 +249,128 @@ const BaseField = ({
   const selectPlaceholder = isDynamicSelect ? dynamicPlaceholder : translatedPlaceholder
   const handleSelectChange = isDynamicSelect ? field.handleChange : handleChange
   const selectDisabled = disabled || (isDynamicSelect && isDynamicOptionsLoading)
+  const textInputProps = {
+    id: controlId,
+    name: field.name,
+    ...controlProps,
+    value: stringValue ?? '',
+    onValueChange: handleChange,
+    onBlur: field.handleBlur,
+    disabled,
+    placeholder: translatedPlaceholder,
+    ...(formItemType === FormTypeEnum.secretInput ? secretInputProps : {}),
+  }
 
   const content = (
     <>
       <div className={cn(fieldClassName)}>
         <div className={cn(labelClassName, formLabelClassName)}>
           {isSelect ? (
-            <SelectLabel className="inline p-0 text-inherit [font:inherit]">
-              {translatedLabel || name}
+            <SelectLabel
+              className={cn('inline p-0 text-inherit [font:inherit]', hasCustomLabel && 'w-full')}
+            >
+              <span id={labelId}>{translatedLabel || name}</span>
             </SelectLabel>
           ) : isSingleControl ? (
-            <label id={labelId} htmlFor={controlId}>
+            <label
+              id={labelId}
+              htmlFor={controlId}
+              className={hasCustomLabel ? 'w-full' : undefined}
+            >
               {translatedLabel || name}
             </label>
           ) : (
-            <span id={labelId}>{translatedLabel || name}</span>
+            <span id={labelId} className={hasCustomLabel ? 'w-full' : undefined}>
+              {translatedLabel || name}
+            </span>
           )}
-          {required && !isValidElement(label) && (
-            <span aria-hidden="true" className="ml-1 text-text-destructive-secondary">
+          {required && !hasCustomLabel && (
+            <span aria-hidden="true" className="ms-1 text-text-destructive-secondary">
               *
             </span>
           )}
           {translatedTooltip && (
-            <Infotip aria-label={translatedTooltip} className="ml-0.5" popupClassName="w-[200px]">
-              {translatedTooltip}
+            <Infotip>
+              <InfotipTrigger aria-labelledby={labelId} className="ms-0.5" />
+              <InfotipContent aria-labelledby={labelId} className="w-50">
+                {translatedTooltip}
+              </InfotipContent>
             </Infotip>
           )}
         </div>
         <div className={cn(inputContainerClassName)} data-form-field={field.name}>
-          {[FormTypeEnum.textInput, FormTypeEnum.secretInput, FormTypeEnum.textNumber].includes(
-            formItemType,
-          ) && (
-            <Input
-              id={controlId}
-              name={field.name}
-              {...controlProps}
-              className={cn(
-                inputClassName,
-                VALIDATE_STATUS_STYLE_MAP[validateStatus as FormItemValidateStatusEnum]
-                  ?.componentClassName,
+          {textFieldTypes.includes(formItemType) && (
+            <Field
+              className="contents"
+              invalid={validateStatus === FormItemValidateStatusEnum.Error}
+            >
+              {showCopy ? (
+                <InputGroup
+                  className={cn(
+                    inputClassName,
+                    VALIDATE_STATUS_STYLE_MAP[validateStatus as FormItemValidateStatusEnum]
+                      ?.componentClassName,
+                  )}
+                >
+                  <InputGroupInput {...textInputProps} />
+                  <InputGroupAddon align="inline-end">
+                    <CopyFeedback
+                      content={stringValue ?? ''}
+                      render={(props) => <InputGroupButton {...props} />}
+                    />
+                  </InputGroupAddon>
+                </InputGroup>
+              ) : (
+                <Input
+                  {...textInputProps}
+                  className={cn(
+                    inputClassName,
+                    VALIDATE_STATUS_STYLE_MAP[validateStatus as FormItemValidateStatusEnum]
+                      ?.componentClassName,
+                  )}
+                />
               )}
-              value={value || ''}
-              onChange={(e) => {
-                handleChange(e.target.value)
-              }}
-              onBlur={field.handleBlur}
-              disabled={disabled}
-              placeholder={translatedPlaceholder}
-              {...getExtraProps(formItemType)}
-              showCopyIcon={showCopy}
-            />
+            </Field>
+          )}
+          {formItemType === FormTypeEnum.textNumber && (
+            <Field
+              className="contents"
+              invalid={validateStatus === FormItemValidateStatusEnum.Error}
+            >
+              <NumberField
+                name={field.name}
+                step="any"
+                value={value == null || value === '' ? null : Number(value)}
+                disabled={disabled}
+                onValueChange={(value) => handleChange(value)}
+              >
+                <NumberFieldGroup
+                  className={cn(
+                    inputClassName,
+                    validateStatus === FormItemValidateStatusEnum.Warning &&
+                      VALIDATE_STATUS_STYLE_MAP[FormItemValidateStatusEnum.Warning]
+                        .componentClassName,
+                  )}
+                >
+                  <NumberFieldInput
+                    id={controlId}
+                    {...controlProps}
+                    onBlur={field.handleBlur}
+                    placeholder={translatedPlaceholder}
+                  />
+                  {showCopy && (
+                    <CopyFeedback
+                      content={value == null ? '' : String(value)}
+                      className="me-0.5 shrink-0 self-center hover:bg-transparent"
+                    />
+                  )}
+                </NumberFieldGroup>
+              </NumberField>
+            </Field>
           )}
           {isSelect && (
             <>
-              <SelectTrigger id={controlId} {...controlProps} className="px-2">
+              <SelectTrigger id={controlId} {...controlProps}>
                 {multiple ? (
                   <SelectValue<string, true> placeholder={selectPlaceholder}>
                     {(selectedValue) =>
@@ -345,6 +389,7 @@ const BaseField = ({
                     }
                   </SelectValue>
                 )}
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent
                 className={cn('bg-components-panel-bg-blur', !isDynamicSelect && 'max-h-80')}
@@ -373,6 +418,7 @@ const BaseField = ({
               {...controlProps}
               aria-labelledby={labelId}
               name={field.name}
+              disabled={disabled}
               title={name}
               value={value}
               onChange={(v) => field.handleChange(v)}
@@ -401,7 +447,7 @@ const BaseField = ({
                   >
                     <FieldLabel
                       className={cn(
-                        'hover:bg-components-option-card-option-hover-bg hover:border-components-option-card-option-hover-border flex h-8 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-components-input-border-active',
+                        'flex h-8 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg p-2 system-sm-regular text-text-secondary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-components-input-border-active',
                         value === option.value &&
                           'border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg text-text-primary shadow-xs',
                         disabled && 'cursor-not-allowed opacity-50',
@@ -409,7 +455,7 @@ const BaseField = ({
                       )}
                     >
                       {formSchema.showRadioUI && (
-                        <Radio className="mr-2" value={option.value} disabled={disabled} />
+                        <Radio className="me-2" value={option.value} disabled={disabled} />
                       )}
                       {!formSchema.showRadioUI && (
                         <Radio className="sr-only" value={option.value} disabled={disabled} />
@@ -436,14 +482,14 @@ const BaseField = ({
               >
                 <FieldsetLegend className="sr-only">{translatedLabel || name}</FieldsetLegend>
                 <FieldItem>
-                  <FieldLabel className="flex items-center gap-1.5 system-sm-regular text-text-secondary">
-                    <Radio value={true} />
+                  <FieldLabel className="flex cursor-pointer items-center gap-1.5 system-sm-regular text-text-secondary">
+                    <Radio value={true} disabled={disabled} />
                     True
                   </FieldLabel>
                 </FieldItem>
                 <FieldItem>
-                  <FieldLabel className="flex items-center gap-1.5 system-sm-regular text-text-secondary">
-                    <Radio value={false} />
+                  <FieldLabel className="flex cursor-pointer items-center gap-1.5 system-sm-regular text-text-secondary">
+                    <Radio value={false} disabled={disabled} />
                     False
                   </FieldLabel>
                 </FieldItem>
@@ -471,42 +517,42 @@ const BaseField = ({
         </div>
       )}
       {url && (
-        <a
-          className="mt-4 flex items-center system-xs-regular text-text-accent"
-          href={url}
-          target="_blank"
-        >
-          <span className="break-all">{translatedHelp}</span>
-          <div className="ml-1 i-ri-external-link-line size-3 shrink-0" />
-        </a>
+        <TextLink className="mt-4 block body-xs-regular break-all" href={url} target="_blank">
+          {translatedHelp}
+        </TextLink>
       )}
     </>
   )
 
   if (!isSelect) return content
 
-  return multiple ? (
-    <Select<string, true>
-      multiple
-      items={selectOptions}
-      value={Array.isArray(value) ? value : []}
-      disabled={selectDisabled}
-      onValueChange={handleSelectChange}
-    >
-      {content}
-    </Select>
-  ) : (
-    <Select<string>
-      items={selectOptions}
-      value={getSingleSelectValue(value, selectOptions)}
-      disabled={selectDisabled}
-      onValueChange={(next) => {
-        if (next == null) return
-        handleSelectChange(next)
-      }}
-    >
-      {content}
-    </Select>
+  // Keeps the hidden input Select renders after its content out of the form's `space-y` margins.
+  return (
+    <div>
+      {multiple ? (
+        <Select<string, true>
+          multiple
+          items={selectOptions}
+          value={Array.isArray(value) ? value : []}
+          disabled={selectDisabled}
+          onValueChange={handleSelectChange}
+        >
+          {content}
+        </Select>
+      ) : (
+        <Select<string>
+          items={selectOptions}
+          value={getSingleSelectValue(value, selectOptions)}
+          disabled={selectDisabled}
+          onValueChange={(next) => {
+            if (next == null) return
+            handleSelectChange(next)
+          }}
+        >
+          {content}
+        </Select>
+      )}
+    </div>
   )
 }
 
