@@ -1,47 +1,55 @@
-'use client'
-
 import type { PanelProps } from '@/app/components/workflow/panel'
-import type { SnippetInputField } from '@/models/snippet'
-import dynamic from 'next/dynamic'
-import { memo, useMemo } from 'react'
+import type { InputVar } from '@/models/pipeline'
+import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { lazy, memo, Suspense, useMemo } from 'react'
+import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
+import { snippetIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import Panel from '@/app/components/workflow/panel'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
+import { consoleQuery } from '@/service/console'
 
-const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {
-  ssr: false,
-})
-const SnippetRunPanel = dynamic(() => import('./snippet-run-panel'), {
-  ssr: false,
-})
+const Record = lazy(() => import('@/app/components/workflow/panel/record'))
+const SnippetRunPanel = lazy(() => import('./snippet-run-panel'))
 
 type SnippetWorkflowPanelProps = {
-  snippetId: string
-  fields: SnippetInputField[]
-}
+  fields: InputVar[]
+} & Pick<NonNullable<PanelProps['versionHistoryPanelProps']>, 'onExportDSL'>
 
 const SnippetPanelOnRight = ({ fields }: Pick<SnippetWorkflowPanelProps, 'fields'>) => {
+  const { snippetId } = useAtomValue(snippetIdentityAtom)
+  const { data: isEvaluationVisible = false } = useQuery(
+    consoleQuery.features.get.queryOptions({ select: selectEvaluationEntryVisible }),
+  )
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
 
   return (
     <>
-      {historyWorkflowData && <Record />}
-      {showDebugAndPreviewPanel && <SnippetRunPanel fields={fields} />}
+      {historyWorkflowData && (
+        <Suspense fallback={null}>
+          <Record />
+        </Suspense>
+      )}
+      {showDebugAndPreviewPanel && (
+        <Suspense fallback={null}>
+          <SnippetRunPanel
+            fields={fields}
+            evaluationHref={isEvaluationVisible ? `/snippets/${snippetId}/evaluation` : undefined}
+          />
+        </Suspense>
+      )}
     </>
   )
 }
 
-const SnippetWorkflowPanel = ({ snippetId, fields }: SnippetWorkflowPanelProps) => {
+const SnippetWorkflowPanel = ({ fields, onExportDSL }: SnippetWorkflowPanelProps) => {
   const versionHistoryPanelProps = useMemo(() => {
     return {
-      getVersionListUrl: `/snippets/${snippetId}/workflows`,
-      deleteVersionUrl: (versionId: string) => `/snippets/${snippetId}/workflows/${versionId}`,
-      restoreVersionUrl: (versionId: string) =>
-        `/snippets/${snippetId}/workflows/${versionId}/restore`,
-      updateVersionUrl: (versionId: string) => `/snippets/${snippetId}/workflows/${versionId}`,
       latestVersionId: '',
+      onExportDSL,
     }
-  }, [snippetId])
+  }, [onExportDSL])
 
   const panelProps: PanelProps = useMemo(() => {
     return {

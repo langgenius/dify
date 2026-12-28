@@ -1,25 +1,24 @@
+import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type {
   MetadataBatchEditToServer,
   MetadataItemInBatchEdit,
   MetadataItemWithEdit,
   MetadataItemWithValue,
 } from '../types'
-import type { SimpleDocumentDetail } from '@/models/datasets'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { mapAsync } from 'es-toolkit'
 import { t } from 'i18next'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { useBatchUpdateDocMetadata } from '@/service/knowledge/use-metadata'
 import { DataType, UpdateType } from '../types'
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
-  docList: Pick<SimpleDocumentDetail, 'id' | 'doc_metadata'>[]
+  docList: Pick<DocumentWithSegmentsResponse, 'id' | 'doc_metadata'>[]
   selectedDocumentIds?: string[]
   onUpdate: () => void
-}>
+}
 const useBatchEditDocumentMetadata = ({
   datasetId,
   docList,
@@ -87,7 +86,7 @@ const useBatchEditDocumentMetadata = ({
               },
               staleTime: 0,
               retry: false,
-              context: { silent: true },
+              meta: { errorToast: false },
             }),
           )
           // Adapt the generated response to the metadata editor's supported field types.
@@ -216,9 +215,13 @@ const useBatchEditDocumentMetadata = ({
     })
     return res
   }
-  const { mutateAsync } = useBatchUpdateDocMetadata()
+  const { mutateAsync: updateDocumentMetadata } = useMutation(
+    consoleQuery.datasets.byDatasetId.documents.metadata.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
   const handleSave = async (
-    editedList: MetadataItemInBatchEdit[],
+    editedList: MetadataItemWithEdit[],
     addedList: MetadataItemInBatchEdit[],
     isApplyToAllSelectDocument: boolean,
   ) => {
@@ -226,9 +229,9 @@ const useBatchEditDocumentMetadata = ({
     const { requestId } = activeSession
     const backendList = formateToBackendList(editedList, addedList, isApplyToAllSelectDocument)
     try {
-      await mutateAsync({
-        dataset_id: activeSession.datasetId,
-        metadata_list: backendList,
+      await updateDocumentMetadata({
+        params: { dataset_id: activeSession.datasetId },
+        body: { operation_data: backendList },
       })
       if (requestId !== requestIdRef.current) return
       onUpdate()
