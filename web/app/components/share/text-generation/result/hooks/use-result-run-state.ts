@@ -1,8 +1,8 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { FeedbackType } from '@/app/components/base/chat/chat/type'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
-import { useBoolean } from 'ahooks'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { reportRequestError } from '@/app/query-error-toast'
 import {
   captureAppAccessScope,
   hasAppAccessError,
@@ -15,6 +15,7 @@ import {
   stopWorkflowMessage,
   updateFeedback,
 } from '@/service/share'
+import { getErrorMessage } from '@/utils/error-message'
 
 type Notify = (payload: { type: 'error'; message: string }) => void
 
@@ -87,7 +88,7 @@ const runControlReducer = (state: RunControlState, action: RunControlAction): Ru
   }
 }
 
-export const useResultRunState = ({
+export const useResultRun = ({
   appId,
   appSourceType,
   controlStopResponding,
@@ -95,8 +96,14 @@ export const useResultRunState = ({
   notify,
   onRunControlChange,
 }: UseResultRunStateOptions): ResultRunStateController => {
-  const [isResponding, { setTrue: setRespondingTrue, setFalse: setRespondingFalse }] =
-    useBoolean(false)
+  const [isResponding, setIsResponding] = useState(false)
+  const [prevControlStopResponding, setPrevControlStopResponding] = useState(controlStopResponding)
+  if (prevControlStopResponding !== controlStopResponding) {
+    setPrevControlStopResponding(controlStopResponding)
+    if (controlStopResponding) setIsResponding(false)
+  }
+  const setRespondingTrue = useCallback(() => setIsResponding(true), [])
+  const setRespondingFalse = useCallback(() => setIsResponding(false), [])
   const [completionResState, setCompletionResState] = useState<string>('')
   const completionResRef = useRef<string>('')
   const [workflowProcessDataState, setWorkflowProcessDataState] = useState<WorkflowProcess>()
@@ -159,17 +166,22 @@ export const useResultRunState = ({
   const handleFeedback = useCallback(
     async (nextFeedback: FeedbackType) => {
       if (!messageId) return
-      await updateFeedback(
-        {
-          messageId,
-          body: {
-            rating: nextFeedback.rating,
-            content: nextFeedback.content,
+      try {
+        await updateFeedback(
+          {
+            messageId,
+            body: {
+              rating: nextFeedback.rating,
+              content: nextFeedback.content,
+            },
           },
-        },
-        appSourceType,
-        appId,
-      )
+          appSourceType,
+          appId,
+        )
+      } catch (error) {
+        reportRequestError(error)
+        throw error
+      }
       setFeedback(nextFeedback)
     },
     [appId, appSourceType, messageId],
@@ -189,20 +201,14 @@ export const useResultRunState = ({
     const abortController = abortControllerRef.current
     setIsStopping(true)
     try {
-      if (isWorkflow)
-        await stopWorkflowMessage(appId!, currentTaskId, appSourceType, appId || '', {
-          silent: true,
-        })
-      else
-        await stopChatMessageResponding(appId!, currentTaskId, appSourceType, appId || '', {
-          silent: true,
-        })
+      if (isWorkflow) await stopWorkflowMessage(appId!, currentTaskId, appSourceType, appId || '')
+      else await stopChatMessageResponding(appId!, currentTaskId, appSourceType, appId || '')
 
       if (isCurrentRequest()) abortController?.abort()
     } catch (error) {
       if (!isCurrentRequest() || isAppAccessError(error)) return
 
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error) ?? String(error)
       notify({ type: 'error', message })
     } finally {
       if (isCurrentRequest()) setIsStopping(false)
@@ -227,12 +233,11 @@ export const useResultRunState = ({
 
     if (controlStopResponding) {
       abortCurrentRequest()
-      setRespondingFalse()
       resetRunState()
     }
 
     return abortCurrentRequest
-  }, [controlStopResponding, resetRunState, setRespondingFalse])
+  }, [controlStopResponding, resetRunState])
 
   useEffect(() => {
     if (!onRunControlChange) return
