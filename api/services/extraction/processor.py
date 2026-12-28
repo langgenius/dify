@@ -1,7 +1,7 @@
 import re
 import tempfile
 from pathlib import Path
-from typing import Literal, overload
+from typing import Literal, Protocol, overload
 from urllib.parse import unquote, urlsplit
 
 from configs import dify_config
@@ -24,8 +24,10 @@ from core.rag.extractor.unstructured.unstructured_pptx_extractor import Unstruct
 from core.rag.extractor.unstructured.unstructured_xml_extractor import UnstructuredXmlExtractor
 from core.rag.extractor.word_extractor import WordExtractor
 from core.rag.models.document import Document
+from domain.website_crawl.job_ref import WebsiteJobRef
 from extensions.ext_storage import storage
-from services.data_source.website_service import WebsiteService
+from services.data_source.website_crawl.contracts import CrawledPage, WebsiteSourceMode
+from services.data_source.website_crawl.errors import WebsiteCrawlError
 from services.extraction.contracts import DatasourceType, ExtractionResult, ExtractSetting, ImageWriter
 
 SUPPORT_URL_CONTENT_TYPES = ["application/pdf", "text/plain", "application/json"]
@@ -33,6 +35,14 @@ USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124"
     " Safari/537.36"
 )
+
+
+class WebsitePageReader(Protocol):
+    """Reads the pages of a website source through the provider instance the source was recorded on."""
+
+    def read_source_page(
+        self, job_ref: WebsiteJobRef, url: str, *, mode: WebsiteSourceMode, only_main_content: bool
+    ) -> CrawledPage | None: ...
 
 
 class ExtractProcessor:
@@ -86,7 +96,7 @@ class ExtractProcessor:
         file_path: str | None = None,
         *,
         image_writer: ImageWriter | None = None,
-        website_service: WebsiteService | None = None,
+        website_pages: WebsitePageReader | None = None,
         capture_source_version: bool = False,
     ) -> ExtractionResult[Document]:
         if extract_setting.datasource_type == DatasourceType.FILE:
@@ -200,31 +210,30 @@ class ExtractProcessor:
         elif extract_setting.datasource_type == DatasourceType.WEBSITE:
             assert extract_setting.website_info is not None, "website_info is required"
             info = extract_setting.website_info
-            if info.job_ref.provider not in {"firecrawl", "watercrawl", "jinareader"}:
-                raise ValueError(f"Unsupported website provider: {info.job_ref.provider}")
-            if info.mode not in {"crawl", "scrape"}:
+            try:
+                mode = WebsiteSourceMode(info.mode)
+            except ValueError:
                 return ExtractionResult(documents=[])
-            if website_service is None:
+            if website_pages is None:
                 raise ValueError("Website extraction requires a website service")
-            if info.job_ref.provider == "jinareader":
-                data = website_service.get_crawl_url_data_by_ref(info.job_ref, info.url, use_job=info.mode == "crawl")
-                content_key, source_key = "content", "url"
-            elif info.mode == "crawl":
-                data = website_service.get_crawl_url_data_by_ref(info.job_ref, info.url)
-                content_key, source_key = "markdown", "source_url"
-            else:
-                data = website_service.get_scrape_url_data_by_ref(info.job_ref, info.url, info.only_main_content)
-                content_key, source_key = "markdown", "source_url"
-            if data is None:
+            try:
+                page = website_pages.read_source_page(
+                    info.job_ref, info.url, mode=mode, only_main_content=info.only_main_content
+                )
+            except WebsiteCrawlError as error:
+                raise ValueError(str(error)) from error
+            if page is None:
                 return ExtractionResult(documents=[])
+            if page.markdown is None:
+                raise ValueError("Website page has no content")
             return ExtractionResult(
                 documents=[
                     Document(
-                        page_content=data.get(content_key, ""),
+                        page_content=page.markdown,
                         metadata={
-                            "source_url": data.get(source_key),
-                            "description": data.get("description"),
-                            "title": data.get("title"),
+                            "source_url": page.source_url,
+                            "description": page.description,
+                            "title": page.title,
                         },
                     )
                 ],

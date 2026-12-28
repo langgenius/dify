@@ -1,7 +1,7 @@
 import type { NodeTracing } from '@/types/workflow'
-import { Button } from '@langgenius/dify-ui/button'
-import { RiArrowRightSLine, RiRestartFill } from '@remixicon/react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useTranslation } from 'react-i18next'
+import { LogSubItemTrigger } from '../log-sub-item-trigger'
 
 type RetryLogTriggerProps = {
   nodeInfo: NodeTracing
@@ -18,20 +18,10 @@ const RetryLogTrigger = ({ nodeInfo, onShowRetryResultList }: RetryLogTriggerPro
   }
 
   return (
-    <Button
-      className="mb-1 flex w-full items-center justify-between"
-      variant="tertiary"
-      onClick={handleShowRetryResultList}
-    >
-      <div className="flex items-center">
-        <RiRestartFill className="me-0.5 size-4 shrink-0 text-components-button-tertiary-text" />
-        {t(($) => $['nodes.common.retry.retries'], {
-          ns: 'workflow',
-          num: retryDetail?.length ?? 0,
-        })}
-      </div>
-      <RiArrowRightSLine className="size-4 shrink-0 text-components-button-tertiary-text" />
-    </Button>
+    <LogSubItemTrigger icon="i-ri-restart-fill" onClick={handleShowRetryResultList}>
+      {t(($) => $['nodes.common.retry.retriesLabel'], { ns: 'workflow' })}
+      <Badge size="xs">{retryDetail?.length ?? 0}</Badge>
+    </LogSubItemTrigger>
   )
 }
 

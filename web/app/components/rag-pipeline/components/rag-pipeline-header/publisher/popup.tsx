@@ -13,35 +13,29 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowRightUpLine, RiPlayCircleLine, RiTerminalBoxLine } from '@remixicon/react'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useCallback, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { Link, useParams } from 'react-router'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import PremiumBadge from '@/app/components/base/premium-badge'
+import { TextLink } from '@/app/components/base/text-link'
 import {
   pricingQueryParamName,
   pricingQueryParser,
 } from '@/app/components/billing/pricing/query-params'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useChecklistBeforePublish } from '@/app/components/workflow/hooks/use-checklist'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import {
-  workspacePermissionKeysAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
-import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -71,18 +65,13 @@ export function Popup({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
   })
-  const { datasetId } = useParams()
+  const { datasetId } = useParams<{ datasetId: string }>()
   const publishedAt = useStore((s) => s.publishedAt)
   const draftUpdatedAt = useStore((s) => s.draftUpdatedAt)
   const pipelineId = useAtomValue(knowledgePipelineIdentityAtom).pipelineId
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
-  const mutateDatasetRes = useDatasetDetailContextWithSelector((s) => s.mutateDatasetRes)
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const { dataset, mutateDatasetRes } = useDatasetDetailContext()
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const [published, setPublished] = useState(false)
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const { handleCheckBeforePublish } = useChecklistBeforePublish()
@@ -99,19 +88,16 @@ export function Popup({
   )
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const apiReferenceUrl = useDatasetApiAccessUrl()
-  const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: dataset?.maintainer,
-    workspacePermissionKeys,
-  }).canUse
+  const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset, permissionContext).canUse
   const isAddDocumentsDisabled =
-    !publishedAt || isLoadingWorkspacePermissionKeys || !canAddDocumentsToDataset
-  const [localConfirmVisible, { setFalse: hideLocalConfirm, setTrue: showLocalConfirm }] =
-    useBoolean(false)
+    !publishedAt || isLoadingPermissionContext || !canAddDocumentsToDataset
+  const [localConfirmVisible, setLocalConfirmVisible] = useState(false)
+  const showLocalConfirm = useCallback(() => setLocalConfirmVisible(true), [])
+  const hideLocalConfirm = useCallback(() => setLocalConfirmVisible(false), [])
   const confirmVisible = controlledConfirmVisible ?? localConfirmVisible
   const showConfirm = onShowConfirm ?? showLocalConfirm
   const hideConfirm = onHideConfirm ?? hideLocalConfirm
-  const [publishing, { setFalse: hidePublishing, setTrue: showPublishing }] = useBoolean(false)
+  const [publishing, setPublishing] = useState(false)
   const handleHideConfirm = useCallback(() => {
     hideConfirm()
     onRequestClose?.()
@@ -128,7 +114,7 @@ export function Popup({
             return
           }
           startedPublishing = true
-          showPublishing()
+          setPublishing(true)
           const res = await publishWorkflow({
             params: { pipeline_id: pipelineId },
           })
@@ -139,24 +125,25 @@ export function Popup({
             app_name: params?.title || '',
           })
           if (res) {
+            const toastId = `publish-pipeline:${datasetId}`
             toast.success(
               t(($) => $['publishPipeline.success.message'], { ns: 'datasetPipeline' }),
               {
+                id: toastId,
                 description: (
-                  <div className="system-xs-regular text-text-secondary">
-                    <Trans
-                      i18nKey={($) => $['publishPipeline.success.tip']}
-                      ns="datasetPipeline"
-                      components={{
-                        CustomLink: (
-                          <Link
-                            className="system-xs-medium text-text-accent"
-                            href={`/datasets/${datasetId}/documents`}
-                          ></Link>
-                        ),
-                      }}
-                    />
-                  </div>
+                  <Trans
+                    i18nKey={($) => $['publishPipeline.success.tip']}
+                    ns="datasetPipeline"
+                    components={{
+                      CustomLink: (
+                        <TextLink
+                          className="system-xs-medium"
+                          render={<Link to={`/datasets/${datasetId}/documents`} />}
+                          onClick={() => toast.dismiss(toastId)}
+                        />
+                      ),
+                    }}
+                  />
                 ),
               },
             )
@@ -170,7 +157,7 @@ export function Popup({
             t(($) => $['publishPipeline.error.message'], { ns: 'datasetPipeline' }),
         )
       } finally {
-        if (startedPublishing) hidePublishing()
+        if (startedPublishing) setPublishing(false)
         if (confirmVisible) handleHideConfirm()
       }
     },
@@ -179,7 +166,6 @@ export function Popup({
       handleCheckBeforePublish,
       publishedAt,
       confirmVisible,
-      showPublishing,
       publishWorkflow,
       pipelineId,
       datasetId,
@@ -187,7 +173,6 @@ export function Popup({
       t,
       workflowStore,
       mutateDatasetRes,
-      hidePublishing,
       handleHideConfirm,
     ],
   )
@@ -237,7 +222,7 @@ export function Popup({
         ) : (
           <div className="flex items-center system-sm-medium text-text-secondary">
             {t(($) => $['common.autoSaved'], { ns: 'workflow' })} ·
-            {Boolean(draftUpdatedAt) && formatTimeFromNow(draftUpdatedAt!)}
+            {Boolean(draftUpdatedAt) && formatTimeFromNow(draftUpdatedAt)}
           </div>
         )}
         <Button
@@ -270,29 +255,29 @@ export function Popup({
             disabled
           >
             <div className="flex grow items-center">
-              <RiPlayCircleLine className="me-2 size-4" />
+              <span aria-hidden="true" className="me-2 i-ri-play-circle-line size-4" />
               {t(($) => $['common.goToAddDocuments'], { ns: 'pipeline' })}
             </div>
-            <RiArrowRightUpLine className="size-4 shrink-0" />
+            <span aria-hidden="true" className="i-ri-arrow-right-up-line size-4 shrink-0" />
           </Button>
         ) : (
           <Link
-            href={`/datasets/${datasetId}/documents/create-from-pipeline`}
+            to={`/datasets/${datasetId}/documents/create-from-pipeline`}
             className={cn(
               buttonVariants({ variant: 'tertiary' }),
               'mb-1 w-full hover:bg-state-accent-hover hover:text-text-accent',
             )}
           >
             <div className="flex grow items-center">
-              <RiPlayCircleLine className="me-2 size-4" />
+              <span aria-hidden="true" className="me-2 i-ri-play-circle-line size-4" />
               {t(($) => $['common.goToAddDocuments'], { ns: 'pipeline' })}
             </div>
-            <RiArrowRightUpLine className="size-4 shrink-0" />
+            <span aria-hidden="true" className="i-ri-arrow-right-up-line size-4 shrink-0" />
           </Link>
         )}
         {publishedAt ? (
           <Link
-            href={apiReferenceUrl}
+            to={apiReferenceUrl}
             target="_blank"
             rel="noopener noreferrer"
             className={cn(
@@ -301,10 +286,10 @@ export function Popup({
             )}
           >
             <div className="flex grow items-center">
-              <RiTerminalBoxLine className="me-2 size-4" />
+              <span aria-hidden="true" className="me-2 i-ri-terminal-box-line size-4" />
               {t(($) => $['common.accessAPIReference'], { ns: 'workflow' })}
             </div>
-            <RiArrowRightUpLine className="size-4 shrink-0" />
+            <span aria-hidden="true" className="i-ri-arrow-right-up-line size-4 shrink-0" />
           </Link>
         ) : (
           <Button
@@ -313,10 +298,10 @@ export function Popup({
             disabled
           >
             <div className="flex grow items-center">
-              <RiTerminalBoxLine className="me-2 size-4" />
+              <span aria-hidden="true" className="me-2 i-ri-terminal-box-line size-4" />
               {t(($) => $['common.accessAPIReference'], { ns: 'workflow' })}
             </div>
-            <RiArrowRightUpLine className="size-4 shrink-0" />
+            <span aria-hidden="true" className="i-ri-arrow-right-up-line size-4 shrink-0" />
           </Button>
         )}
         <Separator className="my-2 h-[0.5px]" />

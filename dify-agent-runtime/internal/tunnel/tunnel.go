@@ -548,6 +548,86 @@ func (m *Manager) lookupByToken(token string) *Tunnel {
 	return t
 }
 
+func (m *Manager) firstConnectedTunnel() *Tunnel {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.closed {
+		return nil
+	}
+	for _, t := range m.byID {
+		if t == nil {
+			continue
+		}
+		t.mu.Lock()
+		connected := !t.closed && t.conn != nil
+		t.mu.Unlock()
+		if connected {
+			return t
+		}
+	}
+	return nil
+}
+
+// isPublicDifyctlMetadataRequest identifies read-only difyctl discovery
+// endpoints that may route over an active tunnel without a caller token.
+func isPublicDifyctlMetadataRequest(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	return r.URL.Path == "/difyctl/openapi/v1/_catalog" || r.URL.Path == "/difyctl/openapi/v1/_version"
+}
+
+// extractDifyctlToken extracts the per-run tunnel token for /difyctl/* requests,
+// accepting either X-Dify-Tunnel-Token or standard Authorization: Bearer <token>
+// (used by unmodified difyctl). Non-Bearer Authorization headers are marked
+// present with an empty token so callers fail closed with 401.
+func extractDifyctlToken(r *http.Request) (token string, present bool) {
+	if raw := strings.TrimSpace(r.Header.Get(HeaderTunnelToken)); raw != "" {
+		return raw, true
+	}
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if auth == "" {
+		return "", false
+	}
+	scheme, rest, ok := strings.Cut(auth, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", true
+	}
+	return strings.TrimSpace(rest), true
+}
+
+func (m *Manager) resolveProxyTunnel(r *http.Request) (*Tunnel, int, string, string) {
+	if strings.HasPrefix(r.URL.Path, "/difyctl/") {
+		rawToken, hasAuth := extractDifyctlToken(r)
+		if !hasAuth {
+			// Allow unauthenticated GET /_catalog and /_version to fall back to any connected tunnel.
+			if isPublicDifyctlMetadataRequest(r) {
+				if t := m.firstConnectedTunnel(); t != nil {
+					return t, 0, "", ""
+				}
+				return nil, http.StatusServiceUnavailable, "tunnel_unavailable", "No active agent stub tunnel is connected"
+			}
+			return nil, http.StatusUnauthorized, "tunnel_unauthorized", "Missing tunnel token"
+		}
+		if rawToken == "" {
+			return nil, http.StatusUnauthorized, "tunnel_unauthorized", "Invalid tunnel token"
+		}
+		if t := m.lookupByToken(rawToken); t != nil {
+			return t, 0, "", ""
+		}
+		return nil, http.StatusUnauthorized, "tunnel_unauthorized", "Invalid tunnel token"
+	}
+
+	rawToken := strings.TrimSpace(r.Header.Get(HeaderTunnelToken))
+	if rawToken == "" {
+		return nil, http.StatusUnauthorized, "tunnel_unauthorized", "Missing tunnel token"
+	}
+	if t := m.lookupByToken(rawToken); t != nil {
+		return t, 0, "", ""
+	}
+	return nil, http.StatusUnauthorized, "tunnel_unauthorized", "Invalid tunnel token"
+}
+
 func (m *Manager) acquireConn(ctx context.Context, t *Tunnel) (*http.ClientConn, string, error) {
 	deadline := time.NewTimer(m.pendingWaitTimeout)
 	defer deadline.Stop()
@@ -582,14 +662,9 @@ func (m *Manager) acquireConn(ctx context.Context, t *Tunnel) (*http.ClientConn,
 }
 
 func (m *Manager) serveProxyHTTP(w http.ResponseWriter, r *http.Request) {
-	rawToken := strings.TrimSpace(r.Header.Get(HeaderTunnelToken))
-	if rawToken == "" {
-		writeProxyDetailError(w, http.StatusUnauthorized, "tunnel_unauthorized", "Missing tunnel token")
-		return
-	}
-	t := m.lookupByToken(rawToken)
+	t, status, errCode, errMsg := m.resolveProxyTunnel(r)
 	if t == nil {
-		writeProxyDetailError(w, http.StatusUnauthorized, "tunnel_unauthorized", "Invalid tunnel token")
+		writeProxyDetailError(w, status, errCode, errMsg)
 		return
 	}
 
@@ -609,7 +684,11 @@ func (m *Manager) serveProxyHTTP(w http.ResponseWriter, r *http.Request) {
 			pr.Out.URL.Scheme = "http"
 			pr.Out.URL.Host = "agent-stub.local"
 			pr.Out.Host = "agent-stub.local"
+			// Unconditionally strip sandbox-supplied auth headers before forwarding
+			// over the tunnel so local tunnel tokens never leak upstream and callers
+			// cannot spoof upstream Bearer credentials.
 			pr.Out.Header.Del(HeaderTunnelToken)
+			pr.Out.Header.Del("Authorization")
 			// ReverseProxy already strips RFC 2616 and Connection-listed hop-by-hop headers;
 			// clear HTTP/2-forbidden connection/upgrade/te headers defensively.
 			pr.Out.Header.Del("Connection")

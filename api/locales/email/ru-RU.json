@@ -150,6 +150,14 @@
     "mention": "{commenter_name} упоминает вас в приложении «{app_name}».",
     "reply": "Чтобы ответить на комментарий, [link]откройте {application_title}[/link]."
   },
+  "log_export_ready": {
+    "subject": "Экспорт журналов готов",
+    "logo_alt": "Логотип Dify",
+    "ready": "CSV-файл с журналами готов к скачиванию.",
+    "app_ready": "CSV-файл с журналами приложения «{app_name}» готов к скачиванию.",
+    "button": "Скачать CSV",
+    "expiration": "Файл доступен до {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "Dify: уведомление об автоматическом отключении документов базы знаний",
     "logo_alt": "Логотип Dify",

@@ -32,11 +32,19 @@ from controllers.openapi._mcp_protocol import (
     request_id_of,
     success,
 )
-from controllers.openapi._mcp_tools import MCP_INSTRUCTIONS, McpCaller, Unauthenticated, run_tool, tool_list
+from controllers.openapi._mcp_tools import (
+    MCP_INSTRUCTIONS,
+    McpCaller,
+    MoreAccessNeeded,
+    Unauthenticated,
+    run_tool,
+    tool_list,
+)
+from controllers.openapi.auth.grant_access import openapi_challenge
 from controllers.openapi.auth.router import admit_bearer
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
-from libs.oauth_bearer import extract_bearer
+from libs.token import extract_bearer_token
 from services.dsl_content import DSL_MAX_SIZE
 
 PROTOCOL_VERSION_HEADER: Final = "MCP-Protocol-Version"
@@ -88,12 +96,12 @@ def _accepted() -> Response:
 def _admit() -> None:
     """Run ``admit_bearer``; its other errors propagate as for any operation.
 
-    Postcondition: a missing or invalid bearer answers 401 with ``UNAUTHORIZED_BODY``, as a tool call's 401 does.
+    Postcondition: a missing or invalid bearer raises ``Unauthenticated``, as a tool call's 401 does.
     """
     try:
         admit_bearer()
     except Unauthorized as error:
-        raise Unauthorized(UNAUTHORIZED_BODY["message"]) from error
+        raise Unauthenticated({}) from error
 
 
 def _initialize(call: _Call) -> dict[str, Any]:
@@ -109,7 +117,7 @@ def _initialize(call: _Call) -> dict[str, Any]:
 def _list_tools(call: _Call) -> dict[str, Any]:
     """Precondition: ``call`` holds a ``tools/list`` request, inside a Flask request.
 
-    Postcondition: the bearer was admitted and the reply lists the four tools; raises as ``_admit`` does.
+    Postcondition: the bearer was admitted and the reply lists the five tools; raises as ``_admit`` does.
     """
     _admit()
     return success(call.request_id, mcp_types.ListToolsResult(tools=tool_list()))
@@ -118,8 +126,9 @@ def _list_tools(call: _Call) -> dict[str, Any]:
 def _call_tool(call: _Call) -> dict[str, Any]:
     """Precondition: ``call`` holds a ``tools/call`` request, inside a Flask request.
 
-    Postcondition: an INVALID_PARAMS error for a name that is not one of the four tools, else
-    the tool's result; raises ``Unauthenticated`` when the operation answers 401.
+    Postcondition: an INVALID_PARAMS error for a name that is not one of the five tools, else
+    the tool's result; raises ``Unauthenticated`` when the operation answers 401 and
+    ``MoreAccessNeeded`` when it answers 403 with a challenge.
     """
     params = call.message.params
     if params.name not in {tool.name for tool in tool_list()}:
@@ -164,10 +173,14 @@ class OpenApiMcpApi(Resource):
         before any login check); a body above the cap sent without a ``Content-Length`` (chunked) is
         cut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is
         read, when an ``Origin`` header is present and is neither this server's own nor in
-        ``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). ``initialize`` and ``tools/list``
-        answer as any request on this surface does, with its error body and headers: 401 for a missing
-        or invalid bearer, 429 with Retry-After above the per-token limit, 403 for a broken licence, 503
-        when bearer login is off. ``ping``, notifications and ``dify_find`` have no login check.
+        ``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). A missing or invalid bearer, on
+        ``initialize``, ``tools/list`` or the op a ``tools/call`` runs, answers 401 with a challenge
+        that points to this server's sign-in. A sign-in that lacks the access the op of a ``tools/call`` needs
+        answers the op's 403 with its challenge, so the client can sign in again for that access; an op's other
+        403 is a tool error. Otherwise ``initialize`` and ``tools/list`` answer as any
+        request on this surface does, with its error body and headers: 429 with Retry-After above the
+        per-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping``, notifications,
+        ``dify_find`` and ``dify_skill`` have no login check.
         """
         # response-contract:ignore MCP route returns a Flask Response built from a JSON-RPC message
         if not dify_config.OPENAPI_MCP_ENABLED:
@@ -208,7 +221,7 @@ class OpenApiMcpApi(Resource):
             return _accepted()
         caller = McpCaller(
             authorization=request.headers.get(AUTHORIZATION_HEADER),
-            token=extract_bearer(request),
+            token=extract_bearer_token(request),
             trace_id=request.headers.get(TRACE_ID_HEADER),
             protocol_version=protocol_version,
         )
@@ -217,4 +230,7 @@ class OpenApiMcpApi(Resource):
         try:
             return _json_response(handler(call))
         except Unauthenticated as error:
-            return _json_response(UNAUTHORIZED_BODY, HTTPStatus.UNAUTHORIZED, error.headers)
+            # The operation's own challenge names no MCP server; the client signs in to this one.
+            return _json_response(UNAUTHORIZED_BODY, HTTPStatus.UNAUTHORIZED, {**error.headers, **openapi_challenge()})
+        except MoreAccessNeeded as error:
+            return _json_response(error.body, HTTPStatus.FORBIDDEN, error.headers)

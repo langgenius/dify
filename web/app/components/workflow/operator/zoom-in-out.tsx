@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import {
   Menu,
   MenuCheckboxItem,
@@ -10,9 +9,9 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useAtomValue } from 'jotai'
-import { Fragment, memo, useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useReactFlow, useViewport } from 'reactflow'
+import { useReactFlow, useStore } from 'reactflow'
 import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor-resource/state'
 import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowReadOnly } from '../hooks/use-workflow'
@@ -44,7 +43,7 @@ type ZoomInOutProps = {
   isCommentMode?: boolean
 }
 
-const ZoomInOut: FC<ZoomInOutProps> = ({
+const ZoomInOut = ({
   showMiniMap = true,
   onToggleMiniMap,
   showUserCursors = true,
@@ -52,11 +51,11 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
   showUserComments = true,
   onToggleUserComments,
   isCommentMode = false,
-}) => {
+}: ZoomInOutProps) => {
   const { t } = useTranslation(['workflow'])
   const [open, setOpen] = useState(false)
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow()
-  const { zoom } = useViewport()
+  const zoom = useStore((state) => state.transform[2])
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { workflowReadOnly, getWorkflowReadOnly } = useWorkflowReadOnly()
   const isCollaborationEnabled = useAtomValue(editorCollaborationEnabledAtom)
@@ -116,19 +115,7 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
   ]
 
   const handleZoom = (type: ZoomType) => {
-    if (workflowReadOnly) return
-
-    if (type === ZoomType.zoomToFit) fitView()
-
-    if (type === ZoomType.zoomTo25) zoomTo(0.25)
-
-    if (type === ZoomType.zoomTo50) zoomTo(0.5)
-
-    if (type === ZoomType.zoomTo75) zoomTo(0.75)
-
-    if (type === ZoomType.zoomTo100) zoomTo(1)
-
-    if (type === ZoomType.zoomTo200) zoomTo(2)
+    if (getWorkflowReadOnly()) return
 
     if (type === ZoomType.toggleUserComments) {
       if (!isCommentMode) onToggleUserComments?.()
@@ -146,6 +133,12 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
       return
     }
 
+    if (type === ZoomType.zoomToFit) fitView()
+    if (type === ZoomType.zoomTo25) zoomTo(0.25)
+    if (type === ZoomType.zoomTo50) zoomTo(0.5)
+    if (type === ZoomType.zoomTo75) zoomTo(0.75)
+    if (type === ZoomType.zoomTo100) zoomTo(1)
+    if (type === ZoomType.zoomTo200) zoomTo(2)
     handleSyncWorkflowDraft()
   }
 
@@ -173,6 +166,7 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
 
               e.stopPropagation()
               zoomOut()
+              handleSyncWorkflowDraft()
             }}
           >
             <span
@@ -183,7 +177,7 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
         </TipPopup>
         <Menu open={open} onOpenChange={setOpen}>
           <MenuTrigger
-            disabled={getWorkflowReadOnly()}
+            disabled={workflowReadOnly}
             className="flex h-8 w-8.5 items-center justify-center rounded-lg system-sm-medium text-text-tertiary hover:bg-black/5 hover:text-text-secondary data-popup-open:bg-black/5 data-popup-open:text-text-secondary"
           >
             {Number.parseFloat(`${zoom * 100}`).toFixed(0)}%
@@ -279,6 +273,7 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
 
               e.stopPropagation()
               zoomIn()
+              handleSyncWorkflowDraft()
             }}
           >
             <span
@@ -292,4 +287,4 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
   )
 }
 
-export default memo(ZoomInOut)
+export default ZoomInOut

@@ -1,4 +1,5 @@
 import json
+import queue
 import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator
@@ -9,6 +10,7 @@ from typing import override
 import pytest
 
 from configs import dify_config
+from core.app.apps import streaming_utils
 from core.app.entities.task_entities import StreamEvent
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import CreatorUserRole
@@ -290,12 +292,30 @@ def test_after_launch_runs_before_the_graph_frames_are_read() -> None:
     assert order == ["after_launch", "read"]
 
 
+def _use_virtual_stream_clock(monkeypatch: pytest.MonkeyPatch, harness: Harness, run: CoreRunStream) -> None:
+    """Advance harness.clock on empty subscription receives instead of blocking in real time."""
+    monkeypatch.setattr(streaming_utils.time, "time", harness.clock.monotonic)
+
+    def virtual_receive(timeout: float | None = 0.1) -> bytes | None:
+        try:
+            return run.subscription._queue.get_nowait()
+        except queue.Empty:
+            if timeout is not None:
+                harness.clock.sleep(timeout)
+            return None
+
+    monkeypatch.setattr(run.subscription, "receive", virtual_receive)
+
+
 # Graph jobs: the start call
 
 
-def test_a_graph_job_holds_no_subscription_or_app_slot_after_the_start_call_while_its_run_goes_on() -> None:
-    harness = _harness(real_clock=True)
+def test_a_graph_job_holds_no_subscription_or_app_slot_after_the_start_call_while_its_run_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _harness()
     run = CoreRunStream()
+    _use_virtual_stream_clock(monkeypatch, harness, run)
 
     def launch(plan: RunPlan | None) -> Iterable[str]:
         assert plan is not None
@@ -310,18 +330,21 @@ def test_a_graph_job_holds_no_subscription_or_app_slot_after_the_start_call_whil
     assert run.enqueued == 1
 
 
-def test_a_queued_silent_run_answers_within_twice_the_wait_and_one_second() -> None:
-    harness = _harness(real_clock=True)
+def test_a_queued_silent_run_answers_within_twice_the_wait_and_one_second(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _harness()
     run = CoreRunStream()
+    _use_virtual_stream_clock(monkeypatch, harness, run)
     wait_seconds = 1
 
-    began = time.monotonic()
+    began = harness.clock.monotonic()
     view = _start(
         harness,
         lambda plan: run.frames(idle_timeout=plan.idle_timeout_seconds if plan else 0),
         wait_seconds=wait_seconds,
     )
-    held = time.monotonic() - began
+    held = harness.clock.monotonic() - began
 
     assert view.status is JobStatus.RUNNING
     assert held < 2 * wait_seconds + CORE_RECEIVE_SECONDS + SLACK_SECONDS
@@ -332,8 +355,9 @@ def test_a_queued_silent_run_answers_within_twice_the_wait_and_one_second() -> N
 def test_a_wait_of_zero_still_enqueues_the_run(channel_type: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """The service's own enqueue-on-subscribe, for each PUBSUB_REDIS_CHANNEL_TYPE, under core's stream."""
     monkeypatch.setattr(dify_config, "PUBSUB_REDIS_CHANNEL_TYPE", channel_type)
-    harness = _harness(real_clock=True)
+    harness = _harness()
     run = CoreRunStream()
+    _use_virtual_stream_clock(monkeypatch, harness, run)
     enqueued: list[str] = []
 
     def launch(plan: RunPlan | None) -> Iterable[str]:
@@ -661,6 +685,49 @@ def test_a_stop_right_after_the_start_call_reaches_the_run_once_its_row_exists()
 
 
 # Waiting
+
+
+@pytest.mark.parametrize("retry_start", [False, True], ids=["wait", "idempotent-start"])
+def test_wait_observes_a_chatflow_reply_saved_without_a_run_row(retry_start: bool) -> None:
+    harness = _harness()
+    opening = _opening(AppMode.ADVANCED_CHAT, key="annotation")
+    launches = Launches()
+    pending = _start(harness, launches, opening=opening)
+    assert pending.status is JobStatus.RUNNING
+
+    def save_reply_during_sleep(seconds: float) -> None:
+        harness.clock.sleep(seconds)
+        harness.results.messages.setdefault(
+            (OWNER.app_id, "msg-1"),
+            MessageResult(message_id="msg-1", conversation_id="conv-1", answer="preset answer", saved=True),
+        )
+        harness.store.record_ids(pending.record.key, JobIds(message_id="msg-1", conversation_id="conv-1"))
+        harness.store.settle(pending.record.key, JobEnding(status=JobStatus.SUCCEEDED))
+
+    service = RunJobService(
+        store=harness.store,
+        results=harness.results,
+        tasks=harness.tasks,
+        run_time_limit=RUN_TIME_LIMIT,
+        paused_job_life=PAUSED_JOB_LIFE,
+        sleep=save_reply_during_sleep,
+        monotonic=harness.clock.monotonic,
+        now=harness.clock.utc_now,
+    )
+    if retry_start:
+        view = service.start(opening, launches, wait_seconds=3, after_launch=lambda: None)
+    else:
+        view = service.wait(OWNER, pending.record.id, wait_seconds=3)
+
+    assert view.record.id == pending.record.id
+    assert (view.status, view.answer, view.message_id, view.conversation_id) == (
+        JobStatus.SUCCEEDED,
+        "preset answer",
+        "msg-1",
+        "conv-1",
+    )
+    assert harness.clock.slept == [POLL_INTERVAL_SECONDS]
+    assert launches.count == 1
 
 
 def test_wait_looks_once_a_second_and_gives_up_after_wait_seconds() -> None:

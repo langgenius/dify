@@ -2,7 +2,6 @@ import type { ExternalAgentDetailResponse } from '@dify/contracts/api/console/ex
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { toExternalAgentOverview } from '@/features/agent-v2/external-agent/model'
 import { EditExternalAgentConnection } from '@/features/agent-v2/external-agent/overview/edit-connection'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
@@ -14,6 +13,7 @@ import {
 } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
+import { render } from '@/test/render-with-router'
 import { createExternalOperation, createExternalVerification } from './external-connection-fixture'
 
 export const dialog = () => page.getByRole('dialog', { name: 'Edit connection', exact: true })
@@ -90,7 +90,7 @@ export function createEditConnectionFixture({ date }: { date?: string } = {}) {
       interpolation: { escapeValue: false },
     })
     const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
-      currentWorkspace: { role: 'owner' },
+      currentWorkspace: { role: 'owner', plan: 'team' },
       accountProfile: { id: '11111111-1111-4111-8111-111111111111' },
     })
     onTestFinished(() => queryClient.clear())

@@ -1,23 +1,21 @@
-import type { FC } from 'react'
 import type { NodeProps } from '../types'
 import type { VarInInspect } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiCloseLine } from '@remixicon/react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { VarInInspectType } from '@/types/workflow'
 import useCurrentVars from '../hooks/use-inspect-vars-crud'
 import useMatchSchemaType from '../nodes/_base/components/variable/use-match-schema-type'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import Empty from './empty'
 import Left from './left'
 import Listening from './listening'
 import styles from './panel.module.css'
 import Right from './right'
+import { EVENT_WORKFLOW_STOP } from './types'
 
 export type currentVarType = {
   nodeId: string
@@ -28,7 +26,7 @@ export type currentVarType = {
   nodeData: NodeProps['data']
 }
 
-const Panel: FC = () => {
+const Panel = () => {
   const { t } = useTranslation(['common', 'workflowDebug'])
 
   const setShowVariableInspectPanel = useStore((s) => s.setShowVariableInspectPanel)
@@ -139,20 +137,17 @@ const Panel: FC = () => {
     return !targetNode.isValueFetched
   }, [currentNodeInfo, nodesWithInspectVars])
 
-  const handleNodeVarSelect = useCallback(
-    (node: currentVarType) => {
-      setCurrentFocusNodeId(node.nodeId)
-      setCurrentVarId(node.var.id)
-    },
-    [setCurrentFocusNodeId, setCurrentVarId],
-  )
+  const handleNodeVarSelect = (node: currentVarType) => {
+    setCurrentFocusNodeId(node.nodeId)
+    setCurrentVarId(node.var.id)
+  }
 
   const { isLoading, schemaTypeDefinitions } = useMatchSchemaType()
   const { eventEmitter } = useEventEmitterContextContext()
 
-  const handleStopListening = useCallback(() => {
-    eventEmitter?.emit({ type: EVENT_WORKFLOW_STOP } as any)
-  }, [eventEmitter])
+  const handleStopListening = () => {
+    eventEmitter?.emit({ type: EVENT_WORKFLOW_STOP })
+  }
 
   useEffect(() => {
     if (currentFocusNodeId && currentVarId && !isLoading) {
@@ -182,7 +177,7 @@ const Panel: FC = () => {
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={() => setShowVariableInspectPanel(false)}
           >
-            <RiCloseLine aria-hidden className="size-4" />
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
           </IconButton>
         </div>
         <div className="grow p-2">
@@ -203,7 +198,7 @@ const Panel: FC = () => {
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={() => setShowVariableInspectPanel(false)}
           >
-            <RiCloseLine aria-hidden className="size-4" />
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
           </IconButton>
         </div>
         <div className="grow p-2">
@@ -229,7 +224,13 @@ const Panel: FC = () => {
           handleOpenMenu={() => setShowLeftPanel(true)}
         />
       </div>
-      {showLeftPanel && <div className={styles.backdrop} onClick={() => setShowLeftPanel(false)} />}
+      {showLeftPanel && (
+        <div
+          aria-hidden="true"
+          className={styles.backdrop}
+          onClick={() => setShowLeftPanel(false)}
+        />
+      )}
     </div>
   )
 }

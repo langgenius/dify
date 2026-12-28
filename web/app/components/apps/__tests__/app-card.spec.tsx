@@ -11,17 +11,24 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { toast } from '@/app/notifications'
-import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { captureDownloads } from '@/test/download'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { AppCard } from '../app-card'
 import { AppListDialogs } from '../app-list-dialogs'
 import { StarredAppCard } from '../starred-app-card'
+
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const api = vi.hoisted(() => ({
   appDetail: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.get>(),
@@ -37,7 +44,10 @@ const api = vi.hoisted(() => ({
   >(),
   tags: vi.fn<typeof import('@/service/console').consoleClient.tags.get>(),
   bind: vi.fn<typeof import('@/service/console').consoleClient.tagBindings.post>(),
-  access: vi.fn<typeof import('@/service/share').getUserCanAccess>(),
+  access:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.enterprise.webAppAuth.isUserAllowedToAccessWebApp
+    >(),
   installedRequest:
     vi.fn<(url: string, init: RequestInit, options: { request: Request }) => Promise<Response>>(),
 }))
@@ -57,6 +67,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.export.get': api.export,
       'apps.byAppId.workflows.draft.environmentVariables.get': api.env,
       'tags.get': api.tags,
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': api.access,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'tagBindings.post': api.bind,
@@ -67,16 +78,11 @@ vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: api.installedRequest,
 }))
-vi.mock('@/service/share', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/share')>()),
-  getUserCanAccess: api.access,
-}))
 const onDelete = vi.fn<ComponentProps<typeof AppCard>['onDelete']>()
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }))
 
 let mockWebappAuthEnabled = false
 let mockRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 const mockConsoleState = {
   userProfile: { id: 'user-1' },
   workspacePermissionKeys: ['app.create_and_management'] as string[],
@@ -100,6 +106,7 @@ const render = (ui: ReactElement) =>
       systemFeatures: {
         webapp_auth: { enabled: mockWebappAuthEnabled },
         rbac_enabled: mockRbacEnabled,
+        deployment_edition: mockDeploymentEdition,
       },
     },
   )
@@ -209,6 +216,7 @@ describe('AppCard', () => {
     api.access.mockReset().mockResolvedValue({ result: true })
     mockWebappAuthEnabled = false
     mockRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     mockConsoleState.userProfile = { id: 'user-1' }
     mockConsoleState.workspacePermissionKeys = ['app.create_and_management']
   })
@@ -332,7 +340,7 @@ describe('AppCard', () => {
         params: { app_id: mockApp.id },
       })
     })
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 
   it('should unstar the app from the filled star action', async () => {
@@ -584,6 +592,80 @@ describe('AppCard', () => {
     expect(toast.error).toHaveBeenCalledWith('app.notPublishedYet')
   })
 
+  it('does not show a publish status for a workflow app with a published version', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow' as const,
+          workflow: { id: 'workflow-1', type: 'workflow' },
+        })}
+      />,
+    )
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Test App' })).toHaveAccessibleDescription(
+      'Test app description',
+    )
+  })
+
+  it('does not show a publish status for a starred workflow app with a published version', () => {
+    render(
+      <StarredAppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow' as const,
+          workflow: { id: 'workflow-1', type: 'workflow' },
+        })}
+      />,
+    )
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Test App' })).not.toHaveAttribute('aria-describedby')
+  })
+
+  it('shows the unpublished status for a workflow app without a published version', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow',
+          workflow: undefined,
+          description: '',
+          permission_keys: [AppACLPermission.Preview],
+        })}
+      />,
+    )
+
+    expect(screen.getByTestId('app-publish-status')).toHaveTextContent(
+      'workflow.common.unpublished',
+    )
+    expect(screen.getByRole('button', { name: 'Test App' })).toHaveAccessibleDescription(
+      'workflow.common.unpublished',
+    )
+  })
+
+  it('does not show a publish status for chat apps', () => {
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp()} />)
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+  })
+
+  it('does not show a publish status for evaluation workflows', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({ mode: 'workflow' as const, workflow_kind: 'evaluation' })}
+      />,
+    )
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+  })
+
   it('closes the popup and reports an empty installed list', async () => {
     const user = userEvent.setup()
     api.installedRequest.mockResolvedValueOnce(
@@ -658,6 +740,25 @@ describe('AppCard', () => {
     expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
   })
 
+  it('should hide resource access option on Cloud even when RBAC is enabled', async () => {
+    mockWebappAuthEnabled = true
+    const user = userEvent.setup()
+    mockDeploymentEdition = 'CLOUD'
+    const appWithAccessConfigPermission = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.Delete],
+    })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={appWithAccessConfigPermission} />)
+
+    await user.click(getOperationsTrigger())
+
+    await waitFor(() => {
+      expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
+  })
+
   it('should navigate to app access config when resource access is clicked', async () => {
     mockWebappAuthEnabled = true
     const user = userEvent.setup()
@@ -671,16 +772,15 @@ describe('AppCard', () => {
     await user.click(getOperationsTrigger())
     await user.click(await screen.findByText('navigation.settings.resourceAccess'))
 
-    expect(mockPush).toHaveBeenCalledWith('/app/test-app-id/access-config')
+    expect(testNavigation.router.push).toHaveBeenCalledWith('/app/test-app-id/access-config')
   })
 
   it.each([
-    { permissions: [AppACLPermission.Edit], workspace: [], allowed: true },
-    { permissions: [AppACLPermission.ViewLayout], workspace: ['app.tag.manage'], allowed: true },
-    { permissions: [AppACLPermission.ViewLayout], workspace: [], allowed: false },
+    { permissions: [AppACLPermission.Edit], workspace: [] },
+    { permissions: [AppACLPermission.ViewLayout], workspace: ['app.tag.manage'] },
   ])(
-    'binds tags only with app edit or workspace tag permission: %j',
-    async ({ permissions, workspace, allowed }) => {
+    'binds tags with app edit or workspace tag permission: %j',
+    async ({ permissions, workspace }) => {
       const user = userEvent.setup()
       mockConsoleState.workspacePermissionKeys = workspace
       render(
@@ -690,24 +790,36 @@ describe('AppCard', () => {
           app={createMockApp({ maintainer: 'another-user', permission_keys: permissions })}
         />,
       )
-      const trigger = screen.getByRole('combobox')
-      if (!allowed) {
-        expect(trigger).toBeDisabled()
-        await user.click(trigger)
-        expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
-        expect(api.bind).not.toHaveBeenCalled()
-        return
-      }
-      await user.click(trigger)
+      await user.click(screen.getByRole('combobox'))
       await user.click(await screen.findByRole('option', { name: 'Tag 1' }))
       await user.keyboard('{Escape}')
       await waitFor(() => expect(api.bind).toHaveBeenCalledOnce())
       expect(api.bind.mock.calls[0]![0]).toEqual({
         body: { tag_ids: ['tag1'], target_id: 'test-app-id', type: 'app' },
       })
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(testNavigation.router.push).not.toHaveBeenCalled()
     },
   )
+
+  it('disables tag binding without app edit or workspace tag permission', async () => {
+    const user = userEvent.setup()
+    mockConsoleState.workspacePermissionKeys = []
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          maintainer: 'another-user',
+          permission_keys: [AppACLPermission.ViewLayout],
+        })}
+      />,
+    )
+    const trigger = screen.getByRole('combobox')
+    expect(trigger).toBeDisabled()
+    await user.click(trigger)
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(api.bind).not.toHaveBeenCalled()
+  })
 
   it('refreshes selected tag names from the shared tag query', async () => {
     const app = createMockApp({ tags: [{ id: 'tag1', name: 'Tag 1', type: 'app' }] })
@@ -803,7 +915,9 @@ describe('AppCard', () => {
     await user.clear(name)
     await user.type(name, 'Copied App')
     await user.click(within(dialog).getByRole('button', { name: /app\.duplicate/ }))
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/new-app-id/configuration'))
+    await waitFor(() =>
+      expect(testNavigation.router.push).toHaveBeenCalledWith('/app/new-app-id/configuration'),
+    )
     expect(api.copy).toHaveBeenCalledWith({
       params: { app_id: mockApp.id },
       body: { name: 'Copied App', icon_type: 'emoji', icon: '🤖', icon_background: '#FFEAD5' },
@@ -819,7 +933,7 @@ describe('AppCard', () => {
     const dialog = await screen.findByRole('dialog', { name: 'app.duplicateTitle' })
     await user.click(within(dialog).getByRole('button', { name: /app\.duplicate/ }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Copy failed')
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 
   it.each(['chat', 'completion'] as const)(
@@ -833,7 +947,9 @@ describe('AppCard', () => {
       await user.clear(name)
       await user.type(name, 'Converted App')
       await user.click(within(dialog).getByRole('button', { name: 'app.switchStart' }))
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/converted-app/workflow'))
+      await waitFor(() =>
+        expect(testNavigation.router.push).toHaveBeenCalledWith('/app/converted-app/workflow'),
+      )
       expect(api.convert).toHaveBeenCalledWith({
         params: { app_id: mockApp.id },
         body: { name: 'Converted App', icon_type: 'emoji', icon: '🤖', icon_background: '#FFEAD5' },
@@ -843,22 +959,30 @@ describe('AppCard', () => {
     },
   )
 
-  it.each(['chat', 'workflow', 'advanced-chat'] as const)(
-    'downloads the %s DSL and checks environment variables only for workflow modes',
+  async function expectExportAppDsl(mode: 'chat' | 'workflow' | 'advanced-chat') {
+    const user = userEvent.setup()
+    const downloads = captureDownloads()
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode })} />)
+    await chooseAction(user, 'app.exportApp')
+    await waitFor(() => expect(downloads).toHaveLength(1))
+    expect(downloads[0]!.filename).toBe('Test App.yml')
+    expect(await downloads[0]!.blob.text()).toBe('kind: app')
+    expect(api.export).toHaveBeenCalledWith({
+      params: { app_id: mockApp.id },
+      query: { include_secret: false },
+    })
+  }
+
+  it('downloads the chat DSL without checking environment variables', async () => {
+    await expectExportAppDsl('chat')
+    expect(api.env).not.toHaveBeenCalled()
+  })
+
+  it.each(['workflow', 'advanced-chat'] as const)(
+    'downloads the %s DSL and checks environment variables',
     async (mode) => {
-      const user = userEvent.setup()
-      const downloads = captureDownloads()
-      render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode })} />)
-      await chooseAction(user, 'app.exportApp')
-      await waitFor(() => expect(downloads).toHaveLength(1))
-      expect(downloads[0]!.filename).toBe('Test App.yml')
-      expect(await downloads[0]!.blob.text()).toBe('kind: app')
-      expect(api.export).toHaveBeenCalledWith({
-        params: { app_id: mockApp.id },
-        query: { include_secret: false },
-      })
-      if (mode === 'chat') expect(api.env).not.toHaveBeenCalled()
-      else expect(api.env).toHaveBeenCalledWith({ params: { app_id: mockApp.id } })
+      await expectExportAppDsl(mode)
+      expect(api.env).toHaveBeenCalledWith({ params: { app_id: mockApp.id } })
     },
   )
 
@@ -967,7 +1091,7 @@ describe('AppCard', () => {
     expect(api.export).not.toHaveBeenCalled()
   })
 
-  it.each([true, false])('waits for webapp access before exposing Explore: %s', async (result) => {
+  async function resolveWebappAccessInOpenMenu(result: boolean) {
     const user = userEvent.setup()
     const pending = createDeferred<{ result: boolean }>()
     mockWebappAuthEnabled = true
@@ -976,12 +1100,18 @@ describe('AppCard', () => {
     await user.click(getOperationsTrigger())
     await screen.findByRole('menu')
     expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
-    await waitFor(() => expect(api.access).toHaveBeenCalledWith(mockApp.id, true))
+    await waitFor(() => expect(api.access).toHaveBeenCalledWith({ query: { appId: mockApp.id } }))
     await act(async () => pending.resolve({ result }))
-    if (result)
-      expect(await screen.findByRole('menuitem', { name: 'app.openInExplore' })).toBeInTheDocument()
-    else
-      expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
+  }
+
+  it('exposes Explore after webapp access resolves to true', async () => {
+    await resolveWebappAccessInOpenMenu(true)
+    expect(await screen.findByRole('menuitem', { name: 'app.openInExplore' })).toBeInTheDocument()
+  })
+
+  it('keeps Explore hidden after webapp access resolves to false', async () => {
+    await resolveWebappAccessInOpenMenu(false)
+    expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
   })
 
   it('shows the publish requirement for a workflow even while webapp access is pending', async () => {
@@ -1066,7 +1196,7 @@ describe('AppCard', () => {
       try {
         fireEvent.focus(starredLink)
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
+          await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
         })
         expect(api.appDetail).toHaveBeenCalledTimes(1)
         expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: starredApp.id })

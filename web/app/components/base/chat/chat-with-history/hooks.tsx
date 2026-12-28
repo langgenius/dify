@@ -1,11 +1,12 @@
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ExtraContent } from '../chat/type'
-import type { Callback, ChatConfig, ChatItem, OnFeedback } from '../types'
+import type { Callback, ChatConfig, ChatItem, ChatItemInTree, OnFeedback } from '../types'
 import type { AppData, ConversationItem } from '@/models/share'
 import type { HumanInputFilledFormData, HumanInputFormData } from '@/types/workflow'
 import {
   hashKey,
+  queryOptions,
   useIsMutating,
   useMutation,
   useQuery,
@@ -16,9 +17,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   useConversationSelection,
-  useWebAppSidebarCollapseState,
+  webAppSidebarStateStorage,
 } from '@/app/components/base/chat/storage'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
+import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
 import { InputVarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -41,14 +43,15 @@ import {
 } from '@/service/share'
 import {
   EnvironmentConversationNotFoundError,
-  shareChatListQueryOptions,
+  shareChatListQuery,
   shareConversationNameQueryOptions,
   shareConversationsQueryOptions,
   shareQueryKeys,
 } from '@/service/share-queries'
 import { getWebAppConversationScopeId, resolveWebAppAddress } from '@/service/webapp-address'
 import { TransferMethod } from '@/types/app'
-import { addFileInfos, sortAgentSorts } from '../../../tools/utils'
+import { useStorageValue } from '@/utils/storage'
+import { readHistoryAgentCalls } from '../chat/agent-call-history'
 import { enrichSubmittedHumanInputFormData } from '../chat/answer/human-input-content/submitted-utils'
 import {
   buildChatItemTree,
@@ -61,6 +64,8 @@ import {
 } from '../utils'
 
 type ConversationListQueryKey = ReturnType<typeof shareConversationsQueryOptions>['queryKey']
+
+const EMPTY_CHAT_CONFIG = {} as ChatConfig
 
 type PendingMembershipAction = {
   id: number
@@ -430,6 +435,7 @@ function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boo
     newChatList.push({
       id: item.id,
       content: item.answer,
+      agent_calls: isNewAgent ? readHistoryAgentCalls(item) : undefined,
       agent_thoughts: addFileInfos(
         item.agent_thoughts ? sortAgentSorts(item.agent_thoughts) : item.agent_thoughts,
         item.message_files,
@@ -456,6 +462,33 @@ function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boo
   })
   return newChatList
 }
+
+type ChatHistory = {
+  tree: ChatItemInTree[]
+  inputs?: Record<string, unknown>
+}
+
+export function chatHistoryQueryOptions(
+  params: Parameters<typeof shareChatListQuery>[0],
+  isNewAgent: boolean,
+) {
+  const query = shareChatListQuery(params, {
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+  return queryOptions({
+    ...query,
+    queryKey: [...query.queryKey, 'history', isNewAgent] as const,
+    queryFn: async (): Promise<ChatHistory> => {
+      const { data } = await query.queryFn()
+      return {
+        tree: buildChatItemTree(getFormattedChatList(data, { isNewAgent })),
+        inputs: data.at(-1)?.inputs,
+      }
+    },
+  })
+}
+
 export const useChatWithHistory = (
   installedAppInfo?: InstalledAppResponse,
   { isNewAgent = false }: { isNewAgent?: boolean } = {},
@@ -508,14 +541,12 @@ export const useChatWithHistory = (
     }
     setLocaleFromProps()
   }, [appData])
-  const [storedSidebarCollapseState, setStoredSidebarCollapseState] =
-    useWebAppSidebarCollapseState()
-  const sidebarCollapseState = storedSidebarCollapseState === 'collapsed'
+  const sidebarCollapseState = useStorageValue(webAppSidebarStateStorage) === 'collapsed'
   const handleSidebarCollapse = useCallback(
     (state: boolean) => {
-      if (appId) setStoredSidebarCollapseState(state ? 'collapsed' : 'expanded')
+      if (appId) webAppSidebarStateStorage.set(state ? 'collapsed' : 'expanded')
     },
-    [appId, setStoredSidebarCollapseState],
+    [appId],
   )
   const { currentConversationId, handleConversationIdInfoChange } = useConversationSelection({
     scopeId: isInstalledApp || appData?.end_user_id ? conversationScopeId : '',
@@ -527,32 +558,40 @@ export const useChatWithHistory = (
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
   }, [currentConversationId, newConversationId])
-  const pinnedConversationListQueryOptions = shareConversationsQueryOptions(
-    {
-      appSourceType,
-      appId,
-      pinned: true,
-      limit: 100,
-    },
-    {
-      enabled: !!appId,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    },
+  const pinnedConversationListQueryOptions = useMemo(
+    () =>
+      shareConversationsQueryOptions(
+        {
+          appSourceType,
+          appId,
+          pinned: true,
+          limit: 100,
+        },
+        {
+          enabled: !!appId,
+          refetchOnWindowFocus: false,
+          refetchOnReconnect: false,
+        },
+      ),
+    [appSourceType, appId],
   )
   const { data: appPinnedConversationData } = useQuery(pinnedConversationListQueryOptions)
-  const conversationListQueryOptions = shareConversationsQueryOptions(
-    {
-      appSourceType,
-      appId,
-      pinned: false,
-      limit: 100,
-    },
-    {
-      enabled: !!appId,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    },
+  const conversationListQueryOptions = useMemo(
+    () =>
+      shareConversationsQueryOptions(
+        {
+          appSourceType,
+          appId,
+          pinned: false,
+          limit: 100,
+        },
+        {
+          enabled: !!appId,
+          refetchOnWindowFocus: false,
+          refetchOnReconnect: false,
+        },
+      ),
+    [appSourceType, appId],
   )
   const { data: appConversationData, isLoading: appConversationDataLoading } = useQuery(
     conversationListQueryOptions,
@@ -562,17 +601,9 @@ export const useChatWithHistory = (
     error: appChatListError,
     isLoading: appChatListDataLoading,
   } = useQuery(
-    shareChatListQueryOptions(
-      {
-        conversationId: chatShouldReloadKey,
-        appSourceType,
-        appId,
-      },
-      {
-        enabled: !!chatShouldReloadKey,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
-      },
+    chatHistoryQueryOptions(
+      { conversationId: chatShouldReloadKey, appSourceType, appId },
+      isNewAgent,
     ),
   )
   const queryClient = useQueryClient()
@@ -589,35 +620,26 @@ export const useChatWithHistory = (
   ])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
+  const [prevAppChatListError, setPrevAppChatListError] = useState<unknown>(null)
+  if (prevAppChatListError !== appChatListError) {
+    setPrevAppChatListError(appChatListError)
+    if (appChatListError instanceof EnvironmentConversationNotFoundError) {
+      setNewConversationId('')
+      setClearChatList(true)
+    }
+  }
   useEffect(() => {
-    if (!(appChatListError instanceof EnvironmentConversationNotFoundError)) return
-
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- A missing Environment conversation resets the active conversation.
-    setNewConversationId('')
-    handleConversationIdInfoChange('')
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- A missing Environment conversation must clear the rendered chat.
-    setClearChatList(true)
+    if (appChatListError instanceof EnvironmentConversationNotFoundError)
+      handleConversationIdInfoChange('')
   }, [appChatListError, handleConversationIdInfoChange])
-  const appPrevChatTree = useMemo(
-    () =>
-      currentConversationId && appChatListData?.data.length
-        ? buildChatItemTree(getFormattedChatList(appChatListData.data, { isNewAgent }))
-        : [],
-    [appChatListData, currentConversationId, isNewAgent],
-  )
+  const appPrevChatTree = useMemo(() => appChatListData?.tree ?? [], [appChatListData])
   const [showNewConversationItemInList, setShowNewConversationItemInList] = useState(false)
   const pinnedConversationList = useMemo(() => {
     return appPinnedConversationData?.data || []
   }, [appPinnedConversationData])
   const { t } = useTranslation(['appDebug', 'common', 'share'])
-  const newConversationInputsRef = useRef<Record<string, any>>({})
-  const [newConversationInputs, setNewConversationInputs] = useState<Record<string, any>>({})
   const [initInputs, setInitInputs] = useState<Record<string, any>>({})
   const [initUserVariables, setInitUserVariables] = useState<Record<string, any>>({})
-  const handleNewConversationInputsChange = useCallback((newInputs: Record<string, any>) => {
-    newConversationInputsRef.current = newInputs
-    setNewConversationInputs(newInputs)
-  }, [])
   const inputsForms = useMemo(() => {
     return (appParams?.user_input_form || [])
       .filter((item: any) => !item.external_data_tool)
@@ -692,6 +714,31 @@ export const useChatWithHistory = (
         }
       })
   }, [initInputs, appParams])
+  const defaultNewConversationInputs = useMemo(() => {
+    const conversationInputs: Record<string, any> = {}
+    inputsForms.forEach((item: any) => {
+      conversationInputs[item.variable] = item.default === '' ? null : (item.default ?? null)
+    })
+    return conversationInputs
+  }, [inputsForms])
+  const [newConversationInputs, setNewConversationInputs] = useState<Record<string, any>>(
+    defaultNewConversationInputs,
+  )
+  const [prevDefaultNewConversationInputs, setPrevDefaultNewConversationInputs] = useState(
+    defaultNewConversationInputs,
+  )
+  if (prevDefaultNewConversationInputs !== defaultNewConversationInputs) {
+    setPrevDefaultNewConversationInputs(defaultNewConversationInputs)
+    setNewConversationInputs(defaultNewConversationInputs)
+  }
+  const newConversationInputsRef = useRef<Record<string, any>>(newConversationInputs)
+  useEffect(() => {
+    newConversationInputsRef.current = newConversationInputs
+  }, [newConversationInputs])
+  const handleNewConversationInputsChange = useCallback((newInputs: Record<string, any>) => {
+    newConversationInputsRef.current = newInputs
+    setNewConversationInputs(newInputs)
+  }, [])
   const allInputsHidden = useMemo(() => {
     return inputsForms.length > 0 && inputsForms.every((item) => item.hide === true)
   }, [inputsForms])
@@ -704,14 +751,6 @@ export const useChatWithHistory = (
       setInitUserVariables(userVariables)
     })()
   }, [])
-  useEffect(() => {
-    const conversationInputs: Record<string, any> = {}
-    inputsForms.forEach((item: any) => {
-      conversationInputs[item.variable] = item.default === '' ? null : (item.default ?? null)
-    })
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- New input definitions reset the editable conversation defaults.
-    handleNewConversationInputsChange(conversationInputs)
-  }, [handleNewConversationInputsChange, inputsForms])
   const conversationList = useMemo(() => {
     const data = (appConversationData?.data ?? []).slice()
     if (showNewConversationItemInList && data[0]?.id !== '') {
@@ -730,20 +769,48 @@ export const useChatWithHistory = (
       conversationItem = pinnedConversationList.find((item) => item.id === currentConversationId)
     return conversationItem
   }, [conversationList, currentConversationId, pinnedConversationList])
+  // A conversation without messages starts from the new-conversation inputs as they were when it
+  // was selected or its messages changed; later edits to those inputs must not overwrite it.
+  const [newInputsSnapshot, setNewInputsSnapshot] = useState({
+    appChatListData,
+    currentConversationId,
+    inputs: newConversationInputs,
+  })
+  let startingInputs = newInputsSnapshot.inputs
+  if (
+    newInputsSnapshot.appChatListData !== appChatListData ||
+    newInputsSnapshot.currentConversationId !== currentConversationId
+  ) {
+    startingInputs = newConversationInputs
+    setNewInputsSnapshot({
+      appChatListData,
+      currentConversationId,
+      inputs: newConversationInputs,
+    })
+  }
   const currentConversationLatestInputs = useMemo(() => {
-    if (!currentConversationId || !appChatListData?.data.length)
-      return newConversationInputsRef.current || {}
-    return appChatListData.data.slice().pop().inputs || {}
-  }, [appChatListData, currentConversationId])
+    if (!currentConversationId || !appChatListData?.tree.length) return startingInputs
+    return appChatListData.inputs ?? {}
+  }, [appChatListData, currentConversationId, startingInputs])
   const [currentConversationInputs, setCurrentConversationInputs] = useState<Record<string, any>>(
     currentConversationLatestInputs || {},
   )
   const currentConversationItemId = currentConversationItem?.id
-  useEffect(() => {
+  const [prevCurrentConversationSync, setPrevCurrentConversationSync] = useState({
+    id: currentConversationItemId,
+    latestInputs: currentConversationLatestInputs,
+  })
+  if (
+    prevCurrentConversationSync.id !== currentConversationItemId ||
+    prevCurrentConversationSync.latestInputs !== currentConversationLatestInputs
+  ) {
+    setPrevCurrentConversationSync({
+      id: currentConversationItemId,
+      latestInputs: currentConversationLatestInputs,
+    })
     if (currentConversationItemId !== undefined)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect -- Selected conversation changes intentionally resync the editable input snapshot.
       setCurrentConversationInputs(currentConversationLatestInputs || {})
-  }, [currentConversationItemId, currentConversationLatestInputs])
+  }
   const checkInputsRequired = useCallback(
     (silent?: boolean) => {
       if (allInputsHidden) return true
@@ -1338,7 +1405,7 @@ export const useChatWithHistory = (
     currentConversationItem,
     handleConversationIdInfoChange,
     appData,
-    appParams: appParams || ({} as ChatConfig),
+    appParams: appParams || EMPTY_CHAT_CONFIG,
     appMeta,
     appPinnedConversationData,
     appConversationData,

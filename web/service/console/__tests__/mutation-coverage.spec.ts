@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { consoleRouterContract } from '@dify/contracts/console'
 import { describe, expect, it } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
@@ -14,7 +16,12 @@ function collectProcedures(node: unknown, path: string[] = []): Procedure[] {
   if (!isTree(node)) return []
   const definition = node['~orpc']
   if (isTree(definition) && isTree(definition.route))
-    return [{ path, method: String(definition.route.method ?? 'POST') }]
+    return [
+      {
+        path,
+        method: typeof definition.route.method === 'string' ? definition.route.method : 'POST',
+      },
+    ]
   return Object.entries(node).flatMap(([segment, child]) =>
     collectProcedures(child, [...path, segment]),
   )
@@ -34,9 +41,7 @@ type MutationPolicy = {
 function mutationPolicyOf(path: string[]): MutationPolicy | undefined {
   let node: unknown = policies
   for (const segment of path) node = isTree(node) ? node[segment] : undefined
-  return isTree(node) && isTree(node.mutationOptions)
-    ? (node.mutationOptions as MutationPolicy)
-    : undefined
+  return isTree(node) && isTree(node.mutationOptions) ? node.mutationOptions : undefined
 }
 
 const startsWith = (path: string[], prefix: string) => {

@@ -1,13 +1,12 @@
-import type { ReactElement, ReactNode } from 'react'
+import type { ComponentProps, ReactElement } from 'react'
 import type { PluginDeclaration, PluginDetail } from '../../types'
-import { screen, within } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
-import { PluginPageContext } from '../../plugin-page/context'
+import { renderWithConsoleQuery } from '@/test/console/render'
+import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { PluginCategoryEnum, PluginSource } from '../../types'
-import PluginItem from '../index'
+import Item from '../index'
 
 const mockEnableMarketplace = vi.fn(() => true)
 
@@ -15,7 +14,6 @@ const mockTheme = vi.fn(() => 'light')
 vi.mock('@/features/theme/hooks', () => ({
   useResolvedTheme: () => mockTheme(),
 }))
-const PluginPageContextProvider = PluginPageContext.Provider
 
 const mockLangGeniusVersionInfo = vi.fn(() => ({
   current_env: '',
@@ -33,40 +31,21 @@ const createLangGeniusVersionInfo = (currentVersion: string) => ({
   version: '',
 })
 
-function PluginPageBoundary({ children }: { children: ReactNode }) {
-  const [selectedItem, setSelectedItem] = useState<
-    { type: 'plugin'; id: string } | { type: 'builtinTool'; id: string }
-  >()
-  return (
-    <PluginPageContextProvider
-      value={{
-        selectedItem,
-        setSelectedItem,
-        filters: { categories: [], tags: [], searchQuery: '' },
-        setFilters: () => {},
-        activeTab: 'plugins',
-        setActiveTab: () => {},
-        options: [],
-      }}
-    >
-      <output aria-label="selected plugin">
-        {selectedItem ? `${selectedItem.type}:${selectedItem.id}` : 'none'}
-      </output>
-      {children}
-    </PluginPageContextProvider>
-  )
-}
+const noop = () => {}
+const PluginItem = (props: Partial<ComponentProps<typeof Item>> & { plugin: PluginDetail }) => (
+  <Item isSelected={false} onDelete={noop} onSelect={noop} {...props} />
+)
 
-const render = (ui: ReactElement) => {
-  const wrap = (element: ReactElement) => <PluginPageBoundary>{element}</PluginPageBoundary>
-  const rendered = renderWithConsoleQuery(wrap(ui), {
+const render = createNuqsTestRenderer((ui: ReactElement, permissionKeys: string[] = []) =>
+  renderWithConsoleQuery(ui, {
+    features: { plugin_github_install_enabled: true },
     accountProfileMeta: {
       currentVersion: mockLangGeniusVersionInfo().current_version,
     },
     systemFeatures: { enable_marketplace: mockEnableMarketplace() },
-  })
-  return { ...rendered, rerender: (element: ReactElement) => rendered.rerender(wrap(element)) }
-}
+    workspacePermissionKeys: permissionKeys,
+  }),
+)
 
 const createPluginDeclaration = (
   overrides: Partial<PluginDeclaration> = {},
@@ -131,39 +110,53 @@ beforeEach(() => {
 })
 
 describe('Installed plugin card', () => {
+  const renderPluginForSource = (source: PluginSource, label: string, version: string) => {
+    render(
+      <PluginItem
+        plugin={createPluginDetail({
+          source,
+          version: '2.0.0',
+          meta: { repo: 'owner/repo', version: '1.5.0', package: 'pkg.difypkg' },
+        })}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Test Plugin' })).toBeInTheDocument()
+    expect(screen.getByText('Test plugin description')).toBeInTheDocument()
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText(version)).toBeInTheDocument()
+  }
+
   it.each([
-    { source: PluginSource.github, label: 'GitHub', version: '1.5.0', author: true },
-    { source: PluginSource.marketplace, label: 'marketplace', version: '2.0.0', author: true },
-    { source: PluginSource.local, label: 'Local Plugin', version: '2.0.0', author: false },
-    { source: PluginSource.debugging, label: 'Debugging Plugin', version: '2.0.0', author: false },
+    {
+      source: PluginSource.github,
+      label: 'GitHub',
+      version: '1.5.0',
+      href: 'https://github.com/owner/repo',
+    },
+    {
+      source: PluginSource.marketplace,
+      label: 'marketplace',
+      version: '2.0.0',
+      href: expect.stringContaining('/plugins/test-author/test-plugin'),
+    },
   ])(
-    'shows the source and correct installed version for $source plugins',
-    ({ source, label, version, author }) => {
-      render(
-        <PluginItem
-          plugin={createPluginDetail({
-            source,
-            version: '2.0.0',
-            meta: { repo: 'owner/repo', version: '1.5.0', package: 'pkg.difypkg' },
-          })}
-        />,
-      )
-      expect(screen.getByRole('button', { name: 'Test Plugin' })).toBeInTheDocument()
-      expect(screen.getByText('Test plugin description')).toBeInTheDocument()
-      expect(screen.getByText(label)).toBeInTheDocument()
-      expect(screen.getByText(version)).toBeInTheDocument()
-      expect(!!screen.queryByText('test-author')).toBe(author)
-      if (source === PluginSource.github)
-        expect(screen.getByRole('link', { name: /GitHub/ })).toHaveAttribute(
-          'href',
-          'https://github.com/owner/repo',
-        )
-      else if (source === PluginSource.marketplace)
-        expect(screen.getByRole('link', { name: /marketplace/ })).toHaveAttribute(
-          'href',
-          expect.stringContaining('/plugins/test-author/test-plugin'),
-        )
-      else expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    'shows the source, author, link, and installed version for $source plugins',
+    ({ source, label, version, href }) => {
+      renderPluginForSource(source, label, version)
+      expect(screen.getByText('test-author')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: new RegExp(label) })).toHaveAttribute('href', href)
+    },
+  )
+
+  it.each([
+    { source: PluginSource.local, label: 'Local Plugin' },
+    { source: PluginSource.debugging, label: 'Debugging Plugin' },
+  ])(
+    'shows the source and installed version without author or link for $source plugins',
+    ({ source, label }) => {
+      renderPluginForSource(source, label, '2.0.0')
+      expect(screen.queryByText('test-author')).not.toBeInTheDocument()
+      expect(screen.queryByRole('link')).not.toBeInTheDocument()
     },
   )
 
@@ -216,51 +209,30 @@ describe('Installed plugin card', () => {
         />,
       )
       expect(!!screen.queryByText('plugin.deprecated')).toBe(expected)
-      if (!enabled)
-        expect(screen.queryByRole('link', { name: /marketplace/ })).not.toBeInTheDocument()
+      expect(!!screen.queryByRole('link', { name: /marketplace/ })).toBe(
+        source === PluginSource.marketplace && enabled,
+      )
     },
   )
 
   it('selects the plugin from the card and keeps its actions separate', async () => {
     const user = userEvent.setup()
     const onDelete = vi.fn()
-    render(
-      <>
-        <section aria-label="Other plugin card">
-          <PluginItem
-            plugin={createPluginDetail({
-              id: 'plugin-2',
-              plugin_id: 'plugin-2',
-              declaration: createPluginDeclaration({
-                name: 'other-plugin',
-                label: { en_US: 'Other Plugin' } as PluginDeclaration['label'],
-              }),
-            })}
-          />
-        </section>
-        <section aria-label="Test plugin card">
-          <PluginItem plugin={createPluginDetail()} onDelete={onDelete} />
-        </section>
-      </>,
-    )
-    const otherPlugin = within(screen.getByRole('region', { name: 'Other plugin card' }))
-    const testPlugin = within(screen.getByRole('region', { name: 'Test plugin card' }))
-    const otherCard = otherPlugin.getByRole('button', { name: 'Other Plugin' })
+    const onSelect = vi.fn()
+    render(<PluginItem plugin={createPluginDetail()} onDelete={onDelete} onSelect={onSelect} />, [
+      'plugin.delete',
+    ])
+    const card = screen.getByRole('button', { name: 'Test Plugin' })
     await user.tab()
-    expect(otherCard).toHaveFocus()
+    expect(card).toHaveFocus()
     await user.keyboard('{Enter}')
-    expect(screen.getByRole('status', { name: 'selected plugin' })).toHaveTextContent(
-      'plugin:plugin-2',
-    )
-    const card = testPlugin.getByRole('button', { name: 'Test Plugin' })
-    const action = testPlugin.getByRole('button', { name: 'plugin.action.delete' })
+    expect(onSelect).toHaveBeenCalledOnce()
+    const action = screen.getByRole('button', { name: 'plugin.action.delete' })
     expect(card).not.toContainElement(action)
-    expect(card).not.toContainElement(testPlugin.getByRole('link', { name: /marketplace/ }))
+    expect(card).not.toContainElement(screen.getByRole('link', { name: /marketplace/ }))
     await user.click(action)
     expect(onDelete).toHaveBeenCalledOnce()
-    expect(screen.getByRole('status', { name: 'selected plugin' })).toHaveTextContent(
-      'plugin:plugin-2',
-    )
+    expect(onSelect).toHaveBeenCalledOnce()
   })
 
   it.each([
@@ -276,13 +248,10 @@ describe('Installed plugin card', () => {
   ])(
     'exposes permitted actions for $source (delete: $canDelete, update: $canUpdate)',
     ({ source, canDelete, canUpdate, update, info }) => {
-      render(
-        <PluginItem
-          plugin={createPluginDetail({ source })}
-          canDeletePlugin={canDelete}
-          canUpdatePlugin={canUpdate}
-        />,
-      )
+      render(<PluginItem plugin={createPluginDetail({ source })} />, [
+        ...(canDelete ? ['plugin.delete'] : []),
+        ...(canUpdate ? ['plugin.install'] : []),
+      ])
       expect(!!screen.queryByRole('button', { name: 'plugin.action.delete' })).toBe(canDelete)
       expect(!!screen.queryByRole('button', { name: 'plugin.action.checkForUpdates' })).toBe(update)
       expect(!!screen.queryByRole('button', { name: 'plugin.action.pluginInfo' })).toBe(info)
@@ -308,10 +277,7 @@ describe('Installed plugin card', () => {
         })}
       />,
     )
-    expect(screen.getByRole('presentation')).toHaveAttribute(
-      'src',
-      expect.stringContaining(expected),
-    )
+    expect(screen.getByAltText('')).toHaveAttribute('src', expect.stringContaining(expected))
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 })

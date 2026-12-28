@@ -5,26 +5,26 @@ from __future__ import annotations
 import io
 import json
 from collections.abc import Callable
-from typing import Protocol
 
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
 from werkzeug.test import EnvironBuilder, TestResponse, run_wsgi_app
 
+from constants.oauth_bearer import TokenType
+from controllers.common.bearer_rate_limit import _BearerRateLimited
 from controllers.openapi import account as account_module
 from controllers.openapi import mcp as mcp_module
 from controllers.openapi._mcp_call import OpCall, OpResult
-from controllers.openapi._mcp_tools import MCP_INSTRUCTIONS
-from controllers.openapi.auth import router as router_module
+from controllers.openapi._mcp_tools import MCP_INSTRUCTIONS, SKILL_TOOL
+from controllers.openapi.auth import grant_access as grant_access_module
 from controllers.openapi.mcp import MCP_MAX_BODY_BYTES
 from core.mcp import types as mcp_types
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import AuthContext, InvalidBearerError
-from libs.rate_limit import _BearerRateLimited
+from services.authorization_server.contracts import BearerVerifier, VerifiedBearer
 from services.entities.feature_entities import LicenseStatus
-from tests.helpers.unit.controllers.openapi.auth._world import system_features
+from tests.helpers.unit.controllers.openapi.auth._world import GRANT_ACCESS_SERVICES, system_features, verifying_with
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 MCP_PATH = "/openapi/v1/mcp"
@@ -99,21 +99,10 @@ def test_initialize_tools_list_and_tools_call_without_a_token_are_http_401_with_
     assert response.headers["WWW-Authenticate"]
 
 
-class _RefusingAuthenticator:
-    def __init__(self, error: Exception) -> None:
-        self.error = error
+def test_initialize_with_a_token_that_is_not_real_is_http_401(admitted_bearer: AdmittedWorld) -> None:
+    headers = {**admitted_bearer.headers, "Authorization": "Bearer dfoa_never_issued"}
 
-    def authenticate(self, _token: str) -> AuthContext:
-        raise self.error
-
-
-def test_initialize_with_a_token_that_is_not_real_is_http_401(
-    admitted_bearer: AdmittedWorld, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    refusing = _RefusingAuthenticator(InvalidBearerError("no such token"))
-    monkeypatch.setattr("controllers.openapi.auth.router.get_authenticator", lambda: refusing)
-
-    response = _post(admitted_bearer.client, _initialize(), admitted_bearer.headers)
+    response = _post(admitted_bearer.client, _initialize(), headers)
 
     assert response.status_code == 401
     assert response.get_json() == UNAUTHORIZED_BODY
@@ -134,8 +123,10 @@ def test_initialize_runs_no_operation(admitted_bearer: AdmittedWorld, monkeypatc
 def test_a_rate_limited_token_answers_429_with_retry_after(
     admitted_bearer: AdmittedWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    limited = _RefusingAuthenticator(_BearerRateLimited(5))
-    monkeypatch.setattr("controllers.openapi.auth.router.get_authenticator", lambda: limited)
+    def limited(_token: str) -> None:
+        raise _BearerRateLimited(5)
+
+    monkeypatch.setattr("controllers.openapi.auth.router.enforce_bearer_rate_limit", limited)
 
     response = _post(admitted_bearer.client, _initialize(), admitted_bearer.headers)
 
@@ -199,6 +190,24 @@ def test_an_unknown_tool_is_invalid_params(admitted_bearer: AdmittedWorld) -> No
     assert _error_code(response) == mcp_types.INVALID_PARAMS
     assert payload["error"]["message"] == "Unknown tool: dify_nothing"
     assert payload["id"] == 1
+
+
+@pytest.mark.parametrize("token_type", list(TokenType), ids=[token_type.value for token_type in TokenType])
+def test_every_token_kind_is_offered_dify_skill_and_calling_it_runs_no_operation(
+    openapi_app: Flask, monkeypatch: pytest.MonkeyPatch, token_type: TokenType
+) -> None:
+    monkeypatch.setattr(mcp_module, "admit_bearer", lambda *_args, **_kwargs: None)
+    recorder = _OpRecorder()
+    monkeypatch.setattr("controllers.openapi._mcp_tools.call_op", recorder)
+    client = openapi_app.test_client()
+    headers = {"Authorization": f"Bearer {token_type.prefix}x"}
+
+    listed = _post(client, _rpc("tools/list"), headers).get_json()["result"]["tools"]
+    called = _post(client, _rpc("tools/call", {"name": SKILL_TOOL, "arguments": {}}), headers).get_json()["result"]
+
+    assert SKILL_TOOL in [tool["name"] for tool in listed]
+    assert called["isError"] is False
+    assert recorder.calls == []
 
 
 def test_ping_needs_no_token(openapi_app: Flask) -> None:
@@ -305,25 +314,21 @@ def test_initialize_with_an_unsupported_protocol_header_still_answers_200(admitt
     assert "result" in response.get_json()
 
 
-class Authenticator(Protocol):
-    def authenticate(self, token: str) -> AuthContext: ...
-
-
-class _CountingAuthenticator:
-    def __init__(self, inner: Authenticator) -> None:
+class _CountingVerifier:
+    def __init__(self, inner: BearerVerifier) -> None:
         self.inner = inner
         self.calls = 0
 
-    def authenticate(self, token: str) -> AuthContext:
+    def verify(self, token: str, *, resource: str) -> VerifiedBearer:
         self.calls += 1
-        return self.inner.authenticate(token)
+        return self.inner.verify(token, resource=resource)
 
 
 def test_each_request_authenticates_exactly_once(
     admitted_bearer: AdmittedWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    counter = _CountingAuthenticator(router_module.get_authenticator())
-    monkeypatch.setattr("controllers.openapi.auth.router.get_authenticator", lambda: counter)
+    counter = _CountingVerifier(grant_access_module.application_services().authorization_server.verifier)
+    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(counter))
     call = _rpc("tools/call", {"name": "dify_read", "arguments": {"op": "get.workspace", "input": {}}})
 
     for message in (_initialize(), _rpc("tools/list"), call):

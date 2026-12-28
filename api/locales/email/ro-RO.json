@@ -150,6 +150,14 @@
     "mention": "{commenter_name} te-a menționat în {app_name}.",
     "reply": "[link]Deschide {application_title}[/link] pentru a răspunde la comentariu."
   },
+  "log_export_ready": {
+    "subject": "Exportul jurnalelor este gata",
+    "logo_alt": "Sigla Dify",
+    "ready": "Fișierul CSV cu jurnale este gata de descărcare.",
+    "app_ready": "Fișierul CSV cu jurnalele aplicației „{app_name}” este gata de descărcare.",
+    "button": "Descarcă CSV",
+    "expiration": "Disponibil până la {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "Dify: dezactivare automată a documentelor din bazele de cunoștințe",
     "logo_alt": "Sigla Dify",

@@ -20,6 +20,7 @@ const formatReleases = (releases: any) => {
 
 export const fetchReleases = async (owner: string, repo: string) => {
   // Fetch releases without authentication from client.
+  // oxlint-disable-next-line no-restricted-globals -- Public third-party ungh.cc releases endpoint is outside Dify backend contracts.
   const res = await fetch(`https://ungh.cc/repos/${owner}/${repo}/releases`)
   if (!res.ok) throw new Error('Failed to fetch repository releases')
   const data = await res.json()

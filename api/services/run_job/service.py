@@ -250,13 +250,13 @@ class GraphJobs:
         )
 
     def looks(self, record: JobRecord, deps: _Deps, *, stalled_before: datetime) -> _GraphLooks:
-        """Postcondition: looks that read record no more and the run row by id each time."""
+        """Postcondition: looks initialized with record, reading the run row by id each time."""
         return _GraphLooks(family=self, record=record, deps=deps, stalled_before=stalled_before)
 
 
 class _GraphLooks:
-    """One call's looks at a graph job: the record is read once, before; each look reads the run row by id, and the
-    pause row, the pending form and the message only when it needs them."""
+    """One call's looks at a graph job. Each look reads the run row by id, and the pause row, pending form and
+    message only when needed. After a wait interval, a look without a run row refreshes the job record."""
 
     def __init__(self, *, family: GraphJobs, record: JobRecord, deps: _Deps, stalled_before: datetime) -> None:
         self._family = family
@@ -279,15 +279,25 @@ class _GraphLooks:
         if outcome is WorkflowStopOutcome.STOPPED:
             self._stop_due = False
 
-    def look(self) -> JobView:
-        """Postcondition: see RunJobService.view."""
+    def look(self, *, refresh_missing_run: bool = False) -> JobView:
+        """Look up the job as in RunJobService.view.
+
+        Precondition: refresh_missing_run is set on a repeat look after waiting.
+        Postcondition: if there is no run row and refresh_missing_run is set, use the current job record;
+        raise JobNotFoundError if that record is no longer owned by the caller or has expired.
+        """
         record = self._record
         if record.failure is not None:
             # Already reported final: a run that starts late is not linked to the job.
             return _record_view(record)
         run = self._deps.results.run(tenant_id=record.owner.tenant_id, run_id=_run_id(record))
         if run is None:
-            return self._without_run()
+            if refresh_missing_run:
+                refreshed = self._deps.store.get(record.key)
+                if refreshed is None or refreshed.owner != record.owner:
+                    raise JobNotFoundError(record.id)
+                record = refreshed
+            return self._without_run(record)
         if self._stalled(run):
             return self._settle(JobFailure.RUN_STALLED)
         if self._stop_due:
@@ -309,13 +319,13 @@ class _GraphLooks:
             return view
         return self._with_answer(view, run)
 
-    def _without_run(self) -> JobView:
+    def _without_run(self, record: JobRecord) -> JobView:
         """View a job whose run row is not visible.
 
+        Precondition: record is the scoped job record to use when there is no run row.
         Postcondition: the record's own ending, with the saved message's answer for a chatflow answered without a run;
         RUNNING while the job is younger than the stalled threshold; FAILED as RUN_NOT_CONFIRMED, saved, after it.
         """
-        record = self._record
         if record.ending is not None:
             return _answered_without_run(self._deps.results, record)
         if record.started_at < self._stalled_before:
@@ -556,7 +566,9 @@ class RunJobService:
     def _wait_until(self, owner: JobOwner, job_id: str, deadline: float) -> JobView:
         """Look at the job once a second until it settles or the deadline passes.
 
-        Postcondition: the last look's view. The job's record is read once for the whole call.
+        Precondition: the caller may wait on the job until the monotonic deadline.
+        Postcondition: the last look's view. After each sleep, refresh the job record only when the run row
+        is still missing; raises JobNotFoundError if a required record read cannot find the owner's job.
         """
         looks = self._looks(self._owned(owner, job_id))
         view = looks.look()
@@ -565,7 +577,7 @@ class RunJobService:
             if remaining <= 0:
                 return view
             self._sleep(min(POLL_INTERVAL_SECONDS, remaining))
-            view = looks.look()
+            view = looks.look(refresh_missing_run=True)
         return view
 
     def stop(self, owner: JobOwner, job_id: str) -> JobView:

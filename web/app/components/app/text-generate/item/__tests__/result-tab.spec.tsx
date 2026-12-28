@@ -30,7 +30,7 @@ it('switches between readable workflow output with attachments and read-only raw
   expect(screen.getByText('report.txt')).toBeInTheDocument()
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   rerender(<ResultTab currentTab="DETAIL" content={content} data={data} />)
-  const detailEditor = (await screen.findByRole('textbox')) as HTMLTextAreaElement
+  const detailEditor = await screen.findByRole<HTMLTextAreaElement>('textbox')
   expect(detailEditor).toHaveAttribute('readonly')
   expect(screen.queryByText('attachments')).not.toBeInTheDocument()
   expect(JSON.parse(detailEditor.value)).toEqual({

@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Menu,
@@ -73,12 +71,10 @@ const SnippetCreateButton = () => {
           }}
         />
       )}
-      {isImportDialogOpen && (
-        <ImportSnippetDSLDialog
-          isOpen={isImportDialogOpen}
-          onClose={() => setIsImportDialogOpen(false)}
-        />
-      )}
+      <ImportSnippetDSLDialog
+        isOpen={isImportDialogOpen}
+        onClose={() => setIsImportDialogOpen(false)}
+      />
     </>
   )
 }

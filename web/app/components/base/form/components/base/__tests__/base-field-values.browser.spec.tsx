@@ -14,6 +14,7 @@ describe('BaseField values', () => {
   it.each([
     { type: FormTypeEnum.textInput, value: 'server-value', copied: 'server-value' },
     { type: FormTypeEnum.textNumber, value: 0, copied: '0' },
+    { type: FormTypeEnum.secretInput, value: 'sk-secret', copied: 'sk-secret' },
   ])(
     'copies the $type field value through its keyboard-accessible action',
     async ({ type, value, copied }) => {

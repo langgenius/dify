@@ -3,8 +3,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
-import Link from '@/next/link'
 import SuggestedAction from '../suggested-action'
 import WorkflowToolDisabledReason from './disabled-reason'
 import WorkflowToolLoadingStatus from './loading-status'
@@ -106,7 +106,7 @@ const WorkflowToolAction = ({
             <div className="flex items-center gap-1 py-1">
               <Button
                 variant="secondary"
-                size="small"
+                size="sm"
                 disabled={disabled}
                 focusableWhenDisabled={hasDisabledReason}
                 aria-describedby={disabledReason ? disabledReasonId : undefined}
@@ -128,8 +128,8 @@ const WorkflowToolAction = ({
                 </button>
               ) : (
                 <Link
-                  href={buildIntegrationPath('workflow-tool')}
-                  className="flex h-6 items-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary outline-hidden hover:bg-components-button-tertiary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  to={buildIntegrationPath('workflow-tool')}
+                  className="flex h-6 items-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary outline-hidden hover:bg-components-button-tertiary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   {manageInToolsLabel}
                   <span aria-hidden className="i-ri-arrow-right-up-line size-3.5" />

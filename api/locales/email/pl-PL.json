@@ -150,6 +150,14 @@
     "mention": "Użytkownik {commenter_name} wspomina o Tobie w aplikacji „{app_name}”.",
     "reply": "Aby odpowiedzieć na komentarz, [link]otwórz {application_title}[/link]."
   },
+  "log_export_ready": {
+    "subject": "Eksport dzienników jest gotowy",
+    "logo_alt": "Logo Dify",
+    "ready": "Plik CSV z dziennikami jest gotowy do pobrania.",
+    "app_ready": "Plik CSV z dziennikami aplikacji „{app_name}” jest gotowy do pobrania.",
+    "button": "Pobierz CSV",
+    "expiration": "Dostępny do {expires_at}."
+  },
   "document_clean_notify": {
     "subject": "Dify: powiadomienie o automatycznym wyłączeniu dokumentów w bazie wiedzy",
     "logo_alt": "Logo Dify",

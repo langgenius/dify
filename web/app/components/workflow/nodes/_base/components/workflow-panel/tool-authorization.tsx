@@ -3,10 +3,12 @@ import type { PluginAuthProps } from '@/app/components/plugins/plugin-auth/plugi
 import type { Collection } from '@/app/components/tools/types'
 import type { ToolNodeType } from '@/app/components/workflow/nodes/tool/types'
 import { useSuspenseQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useEffect } from 'react'
 import { useNodes, useReactFlow } from 'reactflow'
 import { createAppUserAuthDraft } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
 import PluginAuth from '@/app/components/plugins/plugin-auth/plugin-auth'
+import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
 import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
 import { useNodesReadOnly } from '@/app/components/workflow/hooks/use-workflow'
 import {
@@ -16,7 +18,7 @@ import {
   getToolAuthorizationTab,
   getWorkspaceAuthUpdate,
 } from '@/app/components/workflow/nodes/tool/authorization-config'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { selectWorkflowNode } from '@/app/components/workflow/utils/node-navigation'
 import { consoleQuery } from '@/service/console'
@@ -24,7 +26,11 @@ import { getReusableToolNodes } from './reusable-tool-nodes'
 
 type ToolAuthorizationProps = Omit<
   PluginAuthProps,
-  'authorizationTab' | 'onAuthorizationTabChange' | 'appUserAuth' | 'reuseFromNode'
+  | 'authorizationTab'
+  | 'onAuthorizationTabChange'
+  | 'appUserAuth'
+  | 'reuseFromNode'
+  | 'showAppUserAuth'
 > & {
   nodeId: string
   providerId: string
@@ -32,6 +38,7 @@ type ToolAuthorizationProps = Omit<
 }
 
 const ToolAuthorization = ({ nodeId, providerId, toolIcon, ...props }: ToolAuthorizationProps) => {
+  const showAppUserAuth = useAtomValue(editorResourceKindAtom) === 'app'
   const { data: endUserAuthEnabled } = useSuspenseQuery(
     consoleQuery.features.get.queryOptions({
       select: (features) => features.end_user_auth_enabled,
@@ -48,8 +55,14 @@ const ToolAuthorization = ({ nodeId, providerId, toolIcon, ...props }: ToolAutho
   const entry =
     stored?.provider === provider && stored.providerId === providerId ? stored : undefined
   const currentNode = nodes.find((node) => node.id === nodeId)
-  const authorizationTab = getToolAuthorizationTab(currentNode?.data ?? {})
-  const reusableNodes = getReusableToolNodes({ nodes, nodeId, toolIcon })
+  const getVisibleTab = (data: Partial<ToolNodeType>) => {
+    const tab = getToolAuthorizationTab(data)
+    return tab === 'app-user-auth' && !showAppUserAuth ? 'workspace-auth' : tab
+  }
+  const authorizationTab = getVisibleTab(currentNode?.data ?? {})
+  const getReusableNodes = (graphNodes: typeof nodes) =>
+    getReusableToolNodes({ nodes: graphNodes, nodeId, toolIcon, showAppUserAuth })
+  const reusableNodes = getReusableNodes(nodes)
   const sourceId = currentNode?.data.reuse_node_id
   const selectedSource = reusableNodes.find((node) => node.id === sourceId)
   const reference = sourceId
@@ -93,6 +106,7 @@ const ToolAuthorization = ({ nodeId, providerId, toolIcon, ...props }: ToolAutho
     <PluginAuth
       {...props}
       endUserAuthEnabled={endUserAuthEnabled}
+      showAppUserAuth={showAppUserAuth}
       readOnly={nodesReadOnly}
       nodeAuth={
         props.nodeAuth && {
@@ -104,7 +118,7 @@ const ToolAuthorization = ({ nodeId, providerId, toolIcon, ...props }: ToolAutho
             if (
               !current ||
               getNodesReadOnly() ||
-              (endUserAuthEnabled && getToolAuthorizationTab(current.data) !== 'workspace-auth')
+              (endUserAuthEnabled && getVisibleTab(current.data) !== 'workspace-auth')
             )
               return
             workflowStore
@@ -135,7 +149,7 @@ const ToolAuthorization = ({ nodeId, providerId, toolIcon, ...props }: ToolAutho
           cached?.provider === provider && cached.providerId === providerId ? cached : undefined
         const source =
           tab === 'reuse-from-node'
-            ? getReusableToolNodes({ nodes: graph.getNodes(), nodeId, toolIcon }).find(
+            ? getReusableNodes(graph.getNodes()).find(
                 (candidate) => candidate.id === cachedEntry?.reuseFromNode?.source.id,
               )
             : undefined
@@ -172,11 +186,7 @@ const ToolAuthorization = ({ nodeId, providerId, toolIcon, ...props }: ToolAutho
             getToolAuthorizationTab(current.data) !== 'reuse-from-node'
           )
             return
-          const candidate = getReusableToolNodes({
-            nodes: graph.getNodes(),
-            nodeId,
-            toolIcon,
-          }).find((node) => node.id === id)
+          const candidate = getReusableNodes(graph.getNodes()).find((node) => node.id === id)
           if (!candidate || candidate.disabled) return
           workflowStore.getState().setNodeReuseFromNode(nodeId, provider, providerId, {
             id: candidate.id,

@@ -75,7 +75,7 @@ const api = {
   },
 }
 const panel = () => page.getByRole('dialog', { name: 'Test agent', exact: true })
-const preview = () => panel().getByRole('link', { name: 'report.pdf', exact: true })
+const preview = () => panel().getByRole('link', { name: /^report\.pdf\b/ })
 function outputFile(
   url: string | null = originalUrl,
   expires: string | null = new Date(Date.now() + 60_000).toISOString(),

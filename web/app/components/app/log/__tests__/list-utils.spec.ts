@@ -1,6 +1,7 @@
+// @vitest-environment node
+
 import type { MessageDetailResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
-import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import {
   applyAnnotationAdded,
@@ -142,8 +143,8 @@ describe('log list utils', () => {
   it('should prepend new chat items without duplicating existing messages', () => {
     const prevItems = createChatItems()
     const merged = mergeUniqueChatItems(prevItems, [
-      { id: 'answer-2', content: 'reply', isAnswer: true } as IChatItem,
-      { id: 'answer-3', content: 'final', isAnswer: true } as IChatItem,
+      { id: 'answer-2', content: 'reply', isAnswer: true },
+      { id: 'answer-3', content: 'final', isAnswer: true },
     ])
 
     expect(merged.map((item) => item.id)).toEqual([
@@ -236,19 +237,13 @@ describe('log list utils', () => {
       getConversationRowValues({
         isChatMode: false,
         log: {
-          from_account_name: 'demo-user',
           message: {
             inputs: { query: 'hello' },
             answer: 'world',
           },
         },
-        noChatLabel: 'no chat',
-        noOutputLabel: 'no output',
       }),
     ).toEqual({
-      endUser: 'demo-user',
-      isLeftEmpty: false,
-      isRightEmpty: false,
       leftValue: 'hello',
       rightValue: 'world',
     })
@@ -322,11 +317,7 @@ describe('log list utils', () => {
       'YYYY-MM-DD',
     )
 
-    // Historical thought files are always already resolved to full objects
-    // (via addFileInfos); only live `agent_thought` SSE updates can momentarily
-    // carry raw file id strings (see ThoughtItem['message_files'] and
-    // mergeStreamingThought in web/app/components/base/chat/chat/hooks.ts).
-    const thoughtFiles = answer!.agent_thoughts![0]!.message_files as FileEntity[]
+    const thoughtFiles = answer!.agent_thoughts![0]!.message_files!
     expect(thoughtFiles).toEqual([
       expect.objectContaining({
         id: 'file-1',
@@ -343,24 +334,26 @@ describe('log list utils', () => {
     )
   })
 
+  it('keeps a numeric zero input ahead of fallback values', () => {
+    const { leftValue } = getConversationRowValues({
+      isChatMode: false,
+      log: { message: { inputs: { query: 0 }, query: 'fallback' } },
+    })
+    expect(leftValue).toBe(0)
+  })
+
   it('should handle default inputs', () => {
     expect(
       getConversationRowValues({
         isChatMode: false,
         log: {
-          from_end_user_session_id: 'session-1',
           message: {
             inputs: { default_input: 'fallback input' },
             answer: 0,
           },
         },
-        noChatLabel: 'no chat',
-        noOutputLabel: 'no output',
       }),
     ).toEqual({
-      endUser: 'session-1',
-      isLeftEmpty: false,
-      isRightEmpty: true,
       leftValue: 'fallback input',
       rightValue: 0,
     })

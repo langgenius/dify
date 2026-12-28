@@ -491,14 +491,14 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 lock_new_workflow_upload_file_references(
                     session,
                     tenant_id=self._tenant_id,
-                    previous_payloads=(
-                        existing.inputs if existing is not None else None,
+                    previous_payloads=(existing.inputs if existing is not None else None,),
+                    current_payloads=(db_model.inputs,),
+                    previous_result_payloads=(
                         existing.process_data if existing is not None else None,
                         existing.outputs if existing is not None else None,
                         existing.execution_metadata if existing is not None else None,
                     ),
-                    current_payloads=(
-                        db_model.inputs,
+                    current_result_payloads=(
                         db_model.process_data,
                         db_model.outputs,
                         db_model.execution_metadata,
@@ -575,13 +575,12 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 WorkflowNodeExecutionModel.workflow_run_id == db_model.workflow_run_id,
                 WorkflowNodeExecutionModel.triggered_from == self._triggered_from,
             )
-            current_payloads = (
-                db_model.inputs,
+            current_result_payloads = (
                 db_model.process_data,
                 db_model.outputs,
                 db_model.execution_metadata,
             )
-            if any(trusted_upload_file_ids(payload) for payload in current_payloads):
+            if any(trusted_upload_file_ids(payload) for payload in (db_model.inputs, *current_result_payloads)):
                 existing = session.execute(
                     select(
                         WorkflowNodeExecutionModel.inputs,
@@ -595,13 +594,14 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 lock_new_workflow_upload_file_references(
                     session,
                     tenant_id=self._tenant_id,
-                    previous_payloads=(
-                        existing.inputs if existing is not None else None,
+                    previous_payloads=(existing.inputs if existing is not None else None,),
+                    current_payloads=(db_model.inputs,),
+                    previous_result_payloads=(
                         existing.process_data if existing is not None else None,
                         existing.outputs if existing is not None else None,
                         existing.execution_metadata if existing is not None else None,
                     ),
-                    current_payloads=current_payloads,
+                    current_result_payloads=current_result_payloads,
                 )
             else:
                 # Without upload references, only process data is needed to retain
@@ -666,7 +666,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
     def _save_execution_data(self, execution: WorkflowNodeExecution):
         domain_model = execution
         converter = WorkflowRuntimeTypeConverter()
-        untruncated_reference_payloads = tuple(
+        untruncated_inputs, untruncated_process_data, untruncated_outputs = (
             _deterministic_json_dump(converter.to_json_encodable(payload)) if payload is not None else None
             for payload in (domain_model.inputs, domain_model.process_data, domain_model.outputs)
         )
@@ -749,18 +749,19 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             lock_new_workflow_upload_file_references(
                 session,
                 tenant_id=self._tenant_id,
-                previous_payloads=(
-                    existing.inputs if existing is not None else None,
+                previous_payloads=(existing.inputs if existing is not None else None,),
+                current_payloads=(db_model.inputs, untruncated_inputs),
+                previous_result_payloads=(
                     existing.process_data if existing is not None else None,
                     existing.outputs if existing is not None else None,
                     existing.execution_metadata if existing is not None else None,
                 ),
-                current_payloads=(
-                    db_model.inputs,
+                current_result_payloads=(
                     db_model.process_data,
                     db_model.outputs,
                     db_model.execution_metadata,
-                    *untruncated_reference_payloads,
+                    untruncated_process_data,
+                    untruncated_outputs,
                 ),
                 direct_upload_file_ids=new_offload_file_ids,
             )

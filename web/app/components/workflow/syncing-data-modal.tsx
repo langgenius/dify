@@ -1,4 +1,4 @@
-import { useStore } from './store'
+import { useStore } from './store/workflow'
 
 const SyncingDataModal = () => {
   const isSyncingWorkflowDraft = useStore((s) => s.isSyncingWorkflowDraft)

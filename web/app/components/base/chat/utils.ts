@@ -49,10 +49,10 @@ async function getProcessedInputsFromUrlParams(): Promise<Record<string, string 
   return inputs
 }
 
-async function getProcessedSystemVariablesFromUrlParams(): Promise<
-  Record<string, string | undefined>
-> {
-  const urlParams = new URLSearchParams(window.location.search)
+async function getProcessedSystemVariablesFromUrlParams(
+  search = window.location.search,
+): Promise<Record<string, string | undefined>> {
+  const urlParams = new URLSearchParams(search)
   const redirectUrl = urlParams.get('redirect_url')
   if (redirectUrl) {
     const queryString = redirectUrl.split('?')[1]
@@ -183,9 +183,9 @@ function buildChatItemTree(allMessages: IChatItem[]): ChatItemInTree[] {
         rootNodes.push(questionNode)
       } else if (!map[parentMessageId]) {
         pendingChildren[parentMessageId] = pendingChildren[parentMessageId] || []
-        pendingChildren[parentMessageId]!.push(questionNode)
+        pendingChildren[parentMessageId].push(questionNode)
       } else {
-        map[parentMessageId]!.children!.push(questionNode)
+        map[parentMessageId].children!.push(questionNode)
       }
     }
   }

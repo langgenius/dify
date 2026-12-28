@@ -1,5 +1,6 @@
 import type {
   AgentToolActivity,
+  ConsoleCallLogDetail,
   KnowledgeFsCitation,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
@@ -41,20 +42,21 @@ export type ThoughtItem = {
   tool_labels?: { [key: string]: TypeWithI18N }
   message_id: string
   conversation_id: string
+  created_at?: number | null
   observation: string
   position: number
   files?: string[]
-  // The `agent_thought` SSE event only ever carries raw message-file id strings
-  // (see AgentThoughtStreamResponse.message_files on the backend); resolved
-  // FileEntity objects are attached client-side once the matching `message_file`
-  // event has been processed (see mergeStreamingThought in hooks.ts).
-  message_files?: (FileEntity | string)[]
+  message_files?: FileEntity[]
 }
 
 type AgentResponsePart =
   | {
       type: 'thought'
       thought: ThoughtItem
+    }
+  | {
+      type: 'agent_call'
+      callId: string
     }
   | {
       type: 'message'
@@ -128,6 +130,7 @@ export type IChatItem = {
   suggestedQuestions?: string[]
   log?: { role: string; text: string; files?: FileEntity[] }[]
   agent_thoughts?: ThoughtItem[]
+  agent_calls?: ConsoleCallLogDetail[]
   agent_response_parts?: AgentResponsePart[]
   // for LLM reasoning (chain-of-thought) in "separated" mode, keyed by LLM node id
   reasoningContent?: Record<string, string>

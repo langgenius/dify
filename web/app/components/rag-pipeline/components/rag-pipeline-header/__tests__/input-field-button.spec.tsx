@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createWorkflowStore } from '@/app/components/workflow/store'
-import { WorkflowContext } from '@/app/components/workflow/store/workflow'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { createRagPipelineSliceSlice } from '../../../store'
 import InputFieldButton from '../input-field-button'
 

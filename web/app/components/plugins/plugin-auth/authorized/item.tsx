@@ -1,4 +1,5 @@
 import type { Credential } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -9,7 +10,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { CredentialTypeEnum } from '../types'
@@ -17,7 +17,7 @@ import { CredentialTypeEnum } from '../types'
 type ItemProps = {
   credential: Credential
   onDelete?: (id: string) => void
-  onEdit?: (id: string, values: Record<string, unknown>) => void
+  onEdit?: (credential: Credential) => void
   onSetDefault?: (id: string) => void
   onRename?: (payload: { credential_id: string; name: string }) => void
   disableRename?: boolean
@@ -69,32 +69,53 @@ const Item = ({
     return !(disableRename && disableEdit && disableDelete && disableSetDefault)
   }, [disableRename, disableEdit, disableDelete, disableSetDefault])
 
+  const isSelectionDisabled = disabled || credential.not_allowed_to_use || !canUseCredential
+  const itemLabelContent = (
+    <>
+      {showSelectedIcon && (
+        <span className="size-4 shrink-0">
+          {selectedCredentialId === credential.id && (
+            <span className="i-ri-check-line size-4 text-text-accent" />
+          )}
+        </span>
+      )}
+      <StatusDot
+        className="ms-2 me-1.5 shrink-0"
+        status={credential.not_allowed_to_use ? 'disabled' : 'success'}
+      />
+      <span
+        id={credentialNameId}
+        className="truncate system-md-regular text-text-secondary"
+        title={credential.name}
+      >
+        {credential.name}
+      </span>
+      {credential.is_default && <Badge>{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>}
+    </>
+  )
+
   const CredentialItem = (
     <div
       key={credential.id}
       className={cn(
-        'group flex h-8 items-center rounded-lg p-1 hover:bg-state-base-hover',
+        'group relative flex h-8 items-center rounded-lg p-1 hover:bg-state-base-hover',
         renaming && 'bg-state-base-hover',
-        (disabled || !canUseCredential || credential.not_allowed_to_use) &&
-          'cursor-not-allowed opacity-50',
+        isSelectionDisabled && 'cursor-not-allowed opacity-50',
       )}
-      onClick={() => {
-        if (disabled || credential.not_allowed_to_use || !canUseCredential) return
-        onItemClick?.(credential.id === '__workspace_default__' ? '' : credential.id)
-      }}
     >
       {renaming && (
         <div className="flex w-full items-center space-x-1">
           <Input
+            size="sm"
             aria-label={t(($) => $['operation.rename'], { ns: 'common' })}
-            className="h-6 grow"
+            className="grow"
             value={renameValue}
             onValueChange={setRenameValue}
             placeholder={t(($) => $['placeholder.input'], { ns: 'common' })}
             onClick={(e) => e.stopPropagation()}
           />
           <Button
-            size="small"
+            size="sm"
             variant="primary"
             onClick={(e) => {
               e.stopPropagation()
@@ -108,7 +129,7 @@ const Item = ({
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
           <Button
-            size="small"
+            size="sm"
             onClick={(e) => {
               e.stopPropagation()
               setRenaming(false)
@@ -118,38 +139,29 @@ const Item = ({
           </Button>
         </div>
       )}
-      {!renaming && (
-        <div className="flex w-0 grow items-center space-x-1.5">
-          {showSelectedIcon && (
-            <div className="size-4">
-              {selectedCredentialId === credential.id && (
-                <span className="i-ri-check-line size-4 text-text-accent" />
-              )}
-            </div>
-          )}
-          <StatusDot
-            className="ms-2 me-1.5 shrink-0"
-            status={credential.not_allowed_to_use ? 'disabled' : 'success'}
-          />
-          <div
-            id={credentialNameId}
-            className="truncate system-md-regular text-text-secondary"
-            title={credential.name}
+      {!renaming &&
+        (onItemClick && !isSelectionDisabled ? (
+          <button
+            type="button"
+            aria-pressed={showSelectedIcon ? isSelected : undefined}
+            aria-label={`${t(($) => $['auth.authorization'], { ns: 'plugin' })}: ${credential.name}`}
+            className="flex w-0 grow items-center space-x-1.5 rounded-md border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+            onClick={() => {
+              onItemClick(credential.id === '__workspace_default__' ? '' : credential.id)
+            }}
           >
-            {credential.name}
-          </div>
-          {credential.is_default && (
-            <Badge className="shrink-0">{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>
-          )}
-        </div>
-      )}
+            {itemLabelContent}
+          </button>
+        ) : (
+          <div className="flex w-0 grow items-center space-x-1.5">{itemLabelContent}</div>
+        ))}
       {!renaming && showSwitchAwayHint && (
         <Infotip>
           <InfotipTrigger
             aria-labelledby={credentialNameId}
             iconVariant="information"
             size="lg"
-            className="ms-2 text-text-tertiary"
+            className="relative z-1 ms-2 text-text-tertiary"
           />
           <InfotipContent aria-labelledby={credentialNameId}>
             {t(($) => $['auth.onlyAtCreationHintTooltip'], { ns: 'plugin' })}
@@ -157,16 +169,16 @@ const Item = ({
         </Infotip>
       )}
       {!showSwitchAwayHint && credential.from_enterprise && (
-        <Badge className="shrink-0">{t(($) => $['auth.enterprise'], { ns: 'plugin' })}</Badge>
+        <Badge className="relative z-1">{t(($) => $['auth.enterprise'], { ns: 'plugin' })}</Badge>
       )}
       {showAction && !renaming && (
-        <div className="ms-2 flex shrink-0 items-center">
+        <div className="relative z-1 ms-2 flex shrink-0 items-center">
           {!credential.is_default &&
             !disableSetDefault &&
             !credential.not_allowed_to_use &&
             !isBorrowed && (
               <Button
-                size="small"
+                size="sm"
                 disabled={disabled || !canUseCredential}
                 onClick={(e) => {
                   e.stopPropagation()
@@ -215,11 +227,7 @@ const Item = ({
                       disabled={disabled || !canManageCredential}
                       onClick={(e) => {
                         e.stopPropagation()
-                        onEdit?.(credential.id, {
-                          ...credential.credentials,
-                          __name__: credential.name,
-                          __credential_id__: credential.id,
-                        })
+                        onEdit?.(credential)
                       }}
                     >
                       <span
