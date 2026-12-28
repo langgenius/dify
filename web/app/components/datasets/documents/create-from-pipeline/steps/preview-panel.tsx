@@ -1,9 +1,8 @@
-'use client'
+import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { Datasource } from '@/app/components/rag-pipeline/components/panel/test-run/types'
 import type { NotionPage } from '@/models/common'
-import type { CrawlResultItem, CustomFile, DocumentItem, FileIndexingEstimateResponse, FileItem } from '@/models/datasets'
+import type { CrawlResultItem, CustomFile, DocumentItem, FileItem } from '@/models/datasets'
 import type { DatasourceType, OnlineDriveFile } from '@/models/pipeline'
-import { memo } from 'react'
 import ChunkPreview from '../preview/chunk-preview'
 import FilePreview from '../preview/file-preview'
 import OnlineDocumentPreview from '../preview/online-document-preview'
@@ -19,7 +18,7 @@ type StepOnePreviewProps = {
   hideWebsitePreview: () => void
 }
 
-export const StepOnePreview = memo(({
+export const StepOnePreview = ({
   datasource,
   currentLocalFile,
   currentDocument,
@@ -30,12 +29,9 @@ export const StepOnePreview = memo(({
 }: StepOnePreviewProps) => {
   return (
     <div className="h-full min-w-0 flex-1">
-      <div className="flex h-full flex-col pt-2 pl-2">
+      <div className="flex h-full flex-col ps-2 pt-2">
         {currentLocalFile && (
-          <FilePreview
-            file={currentLocalFile}
-            hidePreview={hidePreviewLocalFile}
-          />
+          <FilePreview file={currentLocalFile} hidePreview={hidePreviewLocalFile} />
         )}
         {currentDocument && (
           <OnlineDocumentPreview
@@ -45,15 +41,12 @@ export const StepOnePreview = memo(({
           />
         )}
         {currentWebsite && (
-          <WebsitePreview
-            currentWebsite={currentWebsite}
-            hidePreview={hideWebsitePreview}
-          />
+          <WebsitePreview currentWebsite={currentWebsite} hidePreview={hideWebsitePreview} />
         )}
       </div>
     </div>
   )
-})
+}
 StepOnePreview.displayName = 'StepOnePreview'
 
 type StepTwoPreviewProps = {
@@ -64,7 +57,7 @@ type StepTwoPreviewProps = {
   selectedOnlineDriveFileList: OnlineDriveFile[]
   isIdle: boolean
   isPendingPreview: boolean
-  estimateData: FileIndexingEstimateResponse | undefined
+  estimateData: IndexingEstimateResponse | undefined
   onPreview: () => void
   handlePreviewFileChange: (file: DocumentItem) => void
   handlePreviewOnlineDocumentChange: (page: NotionPage) => void
@@ -72,7 +65,7 @@ type StepTwoPreviewProps = {
   handlePreviewOnlineDriveFileChange: (file: OnlineDriveFile) => void
 }
 
-export const StepTwoPreview = memo(({
+export const StepTwoPreview = ({
   datasourceType,
   localFileList,
   onlineDocuments,
@@ -89,10 +82,10 @@ export const StepTwoPreview = memo(({
 }: StepTwoPreviewProps) => {
   return (
     <div className="h-full min-w-0 flex-1">
-      <div className="flex h-full flex-col pt-2 pl-2">
+      <div className="flex h-full flex-col ps-2 pt-2">
         <ChunkPreview
           dataSourceType={datasourceType as DatasourceType}
-          localFiles={localFileList.map(file => file.file)}
+          localFiles={localFileList.map((file) => file.file)}
           onlineDocuments={onlineDocuments}
           websitePages={websitePages}
           onlineDriveFiles={selectedOnlineDriveFileList}
@@ -108,5 +101,5 @@ export const StepTwoPreview = memo(({
       </div>
     </div>
   )
-})
+}
 StepTwoPreview.displayName = 'StepTwoPreview'

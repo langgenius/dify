@@ -1,5 +1,3 @@
-'use client'
-
 import type { NotionPageRow, NotionPageSelectionMode } from './types'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -34,9 +32,10 @@ const VirtualPageList = ({
   selectionMode,
   showPreview,
 }: VirtualPageListProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const scrollRef = useRef<HTMLDivElement>(null)
 
+  // oxlint-disable-next-line react/incompatible-library -- @tanstack/react-virtual useVirtualizer returns non-memoizable functions; React Compiler safely opts out here.
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     estimateSize: () => rowHeight,
@@ -78,29 +77,25 @@ const VirtualPageList = ({
   })
 
   return (
-    <div
-      ref={scrollRef}
-      className="h-[296px] overflow-auto"
-      data-testid="virtual-list"
-    >
+    <div ref={scrollRef} className="h-74 overflow-auto" data-testid="virtual-list">
       <div
         style={{
           height: `${rowVirtualizer.getTotalSize()}px`,
           position: 'relative',
         }}
       >
-        {selectionMode === 'single'
-          ? (
-              <RadioGroup
-                aria-label={t('dataSource.notion.selector.headerTitle', { ns: 'common' })}
-                value={selectedPageId}
-                onValueChange={onSelect}
-                className="contents"
-              >
-                {rowNodes}
-              </RadioGroup>
-            )
-          : rowNodes}
+        {selectionMode === 'single' ? (
+          <RadioGroup
+            aria-label={t(($) => $['dataSource.notion.selector.headerTitle'], { ns: 'common' })}
+            value={selectedPageId}
+            onValueChange={onSelect}
+            className="contents"
+          >
+            {rowNodes}
+          </RadioGroup>
+        ) : (
+          rowNodes
+        )}
       </div>
     </div>
   )

@@ -1,9 +1,9 @@
-import contextlib
 import re
 from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, StrictStr, ValidationError
+from werkzeug.exceptions import BadRequest
 
 
 class ParentTraceContext(BaseModel):
@@ -21,7 +21,7 @@ def is_valid_trace_id(trace_id: str) -> bool:
 
     Requirements: 1-128 characters, only letters, numbers, '-', and '_'.
     """
-    return bool(re.match(r"^[a-zA-Z0-9\-_]{1,128}$", trace_id))
+    return bool(re.fullmatch(r"[a-zA-Z0-9\-_]{1,128}", trace_id))
 
 
 def get_external_trace_id(request: Any) -> str | None:
@@ -60,7 +60,7 @@ def get_external_trace_id(request: Any) -> str | None:
     return None
 
 
-def extract_external_trace_id_from_args(args: Mapping[str, Any]):
+def extract_external_trace_id_from_args(args: Mapping[str, Any]) -> dict[str, Any]:
     """
     Extract 'external_trace_id' from args.
 
@@ -72,6 +72,69 @@ def extract_external_trace_id_from_args(args: Mapping[str, Any]):
     return {}
 
 
+TRACE_SESSION_ID_HEADER = "X-Trace-Session-Id"
+TRACE_SESSION_ID_ARG = "trace_session_id"
+TRACE_SESSION_ID_MAX_LENGTH = 200
+
+
+def _validate_trace_session_id(value: Any) -> str:
+    if not isinstance(value, str):
+        raise BadRequest("trace_session_id must be a string.")
+
+    normalized = value.strip()
+    if not normalized:
+        raise BadRequest("trace_session_id must be 1 to 200 characters after trimming.")
+    if len(normalized) > TRACE_SESSION_ID_MAX_LENGTH:
+        raise BadRequest("trace_session_id must be 1 to 200 characters after trimming.")
+    return normalized
+
+
+def get_trace_session_id(request: Any) -> str | None:
+    """
+    Resolve the Service API trace session ID from explicit request inputs.
+
+    Priority is ``X-Trace-Session-Id`` header, then ``trace_session_id`` query
+    parameter, then ``trace_session_id`` JSON body field. Only the resolved
+    highest-priority input is validated; lower-priority values are ignored.
+    """
+    if TRACE_SESSION_ID_HEADER in request.headers:
+        return _validate_trace_session_id(request.headers.get(TRACE_SESSION_ID_HEADER))
+
+    if TRACE_SESSION_ID_ARG in request.args:
+        return _validate_trace_session_id(request.args.get(TRACE_SESSION_ID_ARG))
+
+    if getattr(request, "is_json", False):
+        json_data = getattr(request, "json", None)
+        if isinstance(json_data, Mapping) and TRACE_SESSION_ID_ARG in json_data:
+            return _validate_trace_session_id(json_data.get(TRACE_SESSION_ID_ARG))
+
+    return None
+
+
+def extract_trace_session_id_from_args(args: Mapping[str, Any]) -> dict[str, str]:
+    """
+    Extract normalized ``trace_session_id`` from generation args for entity extras.
+    """
+    trace_session_id = args.get(TRACE_SESSION_ID_ARG)
+    if isinstance(trace_session_id, str):
+        normalized = trace_session_id.strip()
+        if normalized:
+            return {TRACE_SESSION_ID_ARG: normalized}
+    return {}
+
+
+def omit_trace_session_id_from_payload(payload: Any) -> Any:
+    """
+    Return a payload copy without transport-level ``trace_session_id``.
+
+    Controllers validate this field through :func:`get_trace_session_id` so lower-priority
+    body values cannot fail DTO validation before header/query priority is applied.
+    """
+    if isinstance(payload, Mapping) and TRACE_SESSION_ID_ARG in payload:
+        return {key: value for key, value in payload.items() if key != TRACE_SESSION_ID_ARG}
+    return payload
+
+
 def extract_parent_trace_context_from_args(args: Mapping[str, Any]) -> dict[str, ParentTraceContext]:
     """
     Extract 'parent_trace_context' from args.
@@ -80,15 +143,16 @@ def extract_parent_trace_context_from_args(args: Mapping[str, Any]) -> dict[str,
     Returns an empty dict if the context is missing or incomplete.
     """
     parent_trace_context = args.get("parent_trace_context")
-    if isinstance(parent_trace_context, ParentTraceContext):
-        context = parent_trace_context
-    elif isinstance(parent_trace_context, Mapping):
-        try:
-            context = ParentTraceContext.model_validate(parent_trace_context)
-        except ValidationError:
+    match parent_trace_context:
+        case ParentTraceContext():
+            context = parent_trace_context
+        case Mapping():
+            try:
+                context = ParentTraceContext.model_validate(parent_trace_context)
+            except ValidationError:
+                return {}
+        case _:
             return {}
-    else:
-        return {}
 
     if context.parent_node_execution_id is None:
         return {}
@@ -123,6 +187,13 @@ def get_trace_id_from_otel_context() -> str | None:
         return None
 
 
+_TRACEPARENT_PATTERN = re.compile(
+    r"(?P<version>[0-9a-f]{2})-(?P<trace_id>[0-9a-f]{32})-(?P<parent_id>[0-9a-f]{16})-(?P<flags>[0-9a-f]{2})"
+)
+_ALL_ZERO_TRACE_ID = "0" * 32
+_ALL_ZERO_PARENT_ID = "0" * 16
+
+
 def parse_traceparent_header(traceparent: str) -> str | None:
     """
     Parse the `traceparent` header to extract the trace_id.
@@ -132,12 +203,20 @@ def parse_traceparent_header(traceparent: str) -> str | None:
 
     Reference:
         W3C Trace Context Specification: https://www.w3.org/TR/trace-context/
+
+    Returns None when the header does not follow that format, and when the version is the
+    forbidden `ff`, or the trace-id / parent-id is all zeroes. The specification requires
+    vendors to ignore such a traceparent instead of propagating its values.
     """
-    with contextlib.suppress(Exception):
-        parts = traceparent.split("-")
-        if len(parts) == 4 and len(parts[1]) == 32:
-            return parts[1]
-    return None
+    if not isinstance(traceparent, str):
+        return None
+    match = _TRACEPARENT_PATTERN.fullmatch(traceparent.strip())
+    if match is None or match.group("version") == "ff":
+        return None
+    if match.group("parent_id") == _ALL_ZERO_PARENT_ID:
+        return None
+    trace_id = match.group("trace_id")
+    return None if trace_id == _ALL_ZERO_TRACE_ID else trace_id
 
 
 def get_span_id_from_otel_context() -> str | None:

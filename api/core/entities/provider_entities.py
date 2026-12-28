@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from enum import StrEnum, auto
-from typing import Any, Union
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from configs import dify_config
 from core.entities.parameter_entities import (
     AppSelectorScope,
     CommonParameterType,
@@ -12,25 +13,8 @@ from core.entities.parameter_entities import (
     ToolSelectorScope,
 )
 from core.tools.entities.common_entities import I18nObject
+from enums import provider
 from graphon.model_runtime.entities.model_entities import ModelType
-
-
-class ProviderQuotaType(StrEnum):
-    PAID = auto()
-    """hosted paid quota"""
-
-    FREE = auto()
-    """third-party free quota"""
-
-    TRIAL = auto()
-    """hosted trial quota"""
-
-    @staticmethod
-    def value_of(value):
-        for member in ProviderQuotaType:
-            if member.value == value:
-                return member
-        raise ValueError(f"No matching enum found for value '{value}'")
 
 
 class QuotaUnit(StrEnum):
@@ -63,12 +47,30 @@ class QuotaConfiguration(BaseModel):
     Model class for provider quota configuration.
     """
 
-    quota_type: ProviderQuotaType
+    quota_type: provider.ProviderQuotaType
     quota_unit: QuotaUnit
     quota_limit: int
     quota_used: int
     is_valid: bool
     restrict_models: list[RestrictModel] = []
+
+    @property
+    def allowed_model_names(self) -> frozenset[str] | None:
+        """Return this bucket's exact model IDs, or None when its list does not restrict names."""
+        return frozenset(entry.model for entry in self.restrict_models) if self.restrict_models else None
+
+    @property
+    def uses_metered_hosted_credits(self) -> bool:
+        """Only finite trial and paid credit pools use the hosted model price table."""
+        return (
+            self.quota_limit != -1
+            and self.quota_type in {provider.ProviderQuotaType.TRIAL, provider.ProviderQuotaType.PAID}
+            and self.quota_unit == QuotaUnit.CREDITS
+        )
+
+    def hosted_credit_cost(self, model: str) -> int | None:
+        """Return the fixed price in a metered hosted credit pool, or None for other accounting modes."""
+        return dify_config.get_model_credits(model) if self.uses_metered_hosted_credits else None
 
 
 class CredentialConfiguration(BaseModel):
@@ -86,9 +88,14 @@ class SystemConfiguration(BaseModel):
     """
 
     enabled: bool
-    current_quota_type: ProviderQuotaType | None = None
+    current_quota_type: provider.ProviderQuotaType | None = None
     quota_configurations: list[QuotaConfiguration] = []
-    credentials: dict[str, Any] | None = None
+    credentials: dict[str, Any] | None = Field(default=None)
+
+
+def current_quota_configuration(system: SystemConfiguration) -> QuotaConfiguration | None:
+    """Return only the workspace's selected bucket, including when exhausted; never borrow another bucket."""
+    return next((quota for quota in system.quota_configurations if quota.quota_type == system.current_quota_type), None)
 
 
 class CustomProviderConfiguration(BaseModel):
@@ -113,7 +120,7 @@ class CustomModelConfiguration(BaseModel):
     current_credential_id: str | None = None
     current_credential_name: str | None = None
     available_model_credentials: list[CredentialConfiguration] = []
-    unadded_to_model_list: bool | None = False
+    unadded_to_model_list: bool = False
 
     # pydantic configs
     model_config = ConfigDict(protected_namespaces=())
@@ -165,34 +172,35 @@ class ModelSettings(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
 
+class ProviderConfigType(StrEnum):
+    SECRET_INPUT = CommonParameterType.SECRET_INPUT
+    TEXT_INPUT = CommonParameterType.TEXT_INPUT
+    SELECT = CommonParameterType.SELECT
+    BOOLEAN = CommonParameterType.BOOLEAN
+    APP_SELECTOR = CommonParameterType.APP_SELECTOR
+    MODEL_SELECTOR = CommonParameterType.MODEL_SELECTOR
+    TOOLS_SELECTOR = CommonParameterType.TOOLS_SELECTOR
+
+    @classmethod
+    def value_of(cls, value: str) -> ProviderConfigType:
+        """
+        Get value of given mode.
+
+        :param value: mode value
+        :return: mode
+        """
+        for mode in cls:
+            if mode.value == value:
+                return mode
+        raise ValueError(f"invalid mode value {value}")
+
+
 class BasicProviderConfig(BaseModel):
     """
     Base model class for common provider settings like credentials
     """
 
-    class Type(StrEnum):
-        SECRET_INPUT = CommonParameterType.SECRET_INPUT
-        TEXT_INPUT = CommonParameterType.TEXT_INPUT
-        SELECT = CommonParameterType.SELECT
-        BOOLEAN = CommonParameterType.BOOLEAN
-        APP_SELECTOR = CommonParameterType.APP_SELECTOR
-        MODEL_SELECTOR = CommonParameterType.MODEL_SELECTOR
-        TOOLS_SELECTOR = CommonParameterType.TOOLS_SELECTOR
-
-        @classmethod
-        def value_of(cls, value: str) -> ProviderConfig.Type:
-            """
-            Get value of given mode.
-
-            :param value: mode value
-            :return: mode
-            """
-            for mode in cls:
-                if mode.value == value:
-                    return mode
-            raise ValueError(f"invalid mode value {value}")
-
-    type: Type = Field(..., description="The type of the credentials")
+    type: ProviderConfigType = Field(..., description="The type of the credentials")
     name: str = Field(..., description="The name of the credentials")
 
 
@@ -207,9 +215,9 @@ class ProviderConfig(BasicProviderConfig):
 
     scope: AppSelectorScope | ModelSelectorScope | ToolSelectorScope | None = None
     required: bool = False
-    default: Union[int, str, float, bool] | None = None
+    default: int | str | float | bool | None = None
     options: list[Option] | None = None
-    multiple: bool | None = False
+    multiple: bool = False
     label: I18nObject | None = None
     help: I18nObject | None = None
     url: str | None = None

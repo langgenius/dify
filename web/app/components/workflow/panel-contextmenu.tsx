@@ -1,182 +1,193 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  ContextMenu,
   ContextMenuContent,
   ContextMenuGroup,
   ContextMenuItem,
   ContextMenuSeparator,
 } from '@langgenius/dify-ui/context-menu'
-import {
-  memo,
-  useCallback,
-  useMemo,
-} from 'react'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
-import {
-  useDSL,
-  useIsChatMode,
-  useNodesInteractions,
-  usePanelInteractions,
-  useWorkflowMoveMode,
-  useWorkflowStartRun,
-} from './hooks'
+import { isChatflowAtom } from './editor-resource/state'
+import { useHooksStore } from './hooks-store/store'
+import { useNodesInteractions } from './hooks/use-nodes-interactions'
+import { useWorkflowMoveMode } from './hooks/use-workflow-panel-interactions'
+import { useWorkflowStartRun } from './hooks/use-workflow-start-run'
+import { TEST_RUN_MENU_HOTKEY } from './hotkeys'
 import AddBlock from './operator/add-block'
 import { useOperator } from './operator/hooks'
+import { handleWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from './shortcuts/shortcut-kbd'
-import { useStore } from './store'
+import { useStore } from './store/workflow'
+import { WorkflowRunningStatus } from './types'
 
-const PanelContextmenu = () => {
-  const { t } = useTranslation()
-  const panelMenu = useStore(s => s.panelMenu)
-  const clipboardElements = useStore(s => s.clipboardElements)
-  const setShowImportDSLModal = useStore(s => s.setShowImportDSLModal)
-  const pendingComment = useStore(s => s.pendingComment)
-  const setCommentPlacing = useStore(s => s.setCommentPlacing)
-  const setCommentQuickAdd = useStore(s => s.setCommentQuickAdd)
+export function PanelContextmenu({
+  onClose,
+  onExportDSL,
+  onImportDSL,
+}: {
+  onClose: () => void
+  onExportDSL?: () => void
+  onImportDSL?: () => void
+}) {
+  const { t } = useTranslation(['app', 'workflow', 'workflowComments'])
+  const isPanelContextMenu = useStore((s) => s.contextMenuTarget?.type === 'panel')
+  const clipboardElements = useStore((s) => s.clipboardElements)
+  const pendingComment = useStore((s) => s.pendingComment)
+  const setCommentPlacing = useStore((s) => s.setCommentPlacing)
+  const setCommentQuickAdd = useStore((s) => s.setCommentQuickAdd)
+  const workflowRunningData = useStore((s) => s.workflowRunningData)
+  const historyWorkflowData = useStore((s) => s.historyWorkflowData)
+  const isRestoring = useStore((s) => s.isRestoring)
   const { handleNodesPaste } = useNodesInteractions()
-  const { handlePaneContextmenuCancel } = usePanelInteractions()
-  const {
-    handleStartWorkflowRun,
-    handleWorkflowStartRunInChatflow,
-  } = useWorkflowStartRun()
+  const { handleStartWorkflowRun, handleWorkflowStartRunInChatflow } = useWorkflowStartRun()
   const { handleAddNote } = useOperator()
   const { isCommentModeAvailable } = useWorkflowMoveMode()
-  const { exportCheck } = useDSL()
-  const isChatMode = useIsChatMode()
-  const panelMenuClientX = panelMenu?.clientX
-  const panelMenuClientY = panelMenu?.clientY
+  const accessControl = useHooksStore((s) => s.accessControl)
+  const isChatflow = useAtomValue(isChatflowAtom)
+  const workflowOperationReadOnly = !!(
+    workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
+    workflowRunningData?.result.status === WorkflowRunningStatus.Paused ||
+    historyWorkflowData ||
+    isRestoring
+  )
+  const canEditWorkflow = accessControl.canEdit && !workflowOperationReadOnly
 
-  const anchor = useMemo(() => {
-    if (panelMenuClientX === undefined || panelMenuClientY === undefined)
-      return null
+  const addBlockTrigger = (
+    <ContextMenuItem
+      nativeButton
+      closeOnClick={false}
+      render={<button type="button" />}
+      className={cn(
+        'w-[calc(100%-8px)]',
+        'justify-between gap-4 border-0 bg-transparent px-3 text-start text-text-secondary',
+      )}
+    >
+      {t(($) => $['common.addBlock'], { ns: 'workflow' })}
+    </ContextMenuItem>
+  )
 
-    return {
-      getBoundingClientRect: () => DOMRect.fromRect({
-        width: 0,
-        height: 0,
-        x: panelMenuClientX,
-        y: panelMenuClientY,
-      }),
-    }
-  }, [panelMenuClientX, panelMenuClientY])
+  const handleRunAction = () => {
+    if (isChatflow) handleWorkflowStartRunInChatflow()
+    else handleStartWorkflowRun()
 
-  const renderAddBlockTrigger = useCallback(() => {
-    return (
-      <button
-        type="button"
-        className={cn(
-          'mx-1 flex h-8 w-[calc(100%-8px)] items-center rounded-lg outline-hidden hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-hover',
-          'justify-between gap-4 px-3 text-text-secondary',
-        )}
-      >
-        {t('common.addBlock', { ns: 'workflow' })}
-      </button>
-    )
-  }, [t])
+    onClose()
+  }
 
-  const handleRunAction = useCallback(() => {
-    if (isChatMode)
-      handleWorkflowStartRunInChatflow()
-    else
-      handleStartWorkflowRun()
+  if (!isPanelContextMenu) return null
 
-    handlePaneContextmenuCancel()
-  }, [isChatMode, handleWorkflowStartRunInChatflow, handleStartWorkflowRun, handlePaneContextmenuCancel])
-
-  if (!panelMenu || !anchor)
-    return null
+  function pasteNodes() {
+    if (!clipboardElements.length) return
+    handleNodesPaste()
+    onClose()
+  }
 
   return (
-    <ContextMenu
-      open
-      onOpenChange={open => !open && handlePaneContextmenuCancel()}
+    <ContextMenuContent
+      className="w-50 rounded-lg"
+      onKeyDown={(event) =>
+        handleWorkflowMenuKeyDown(event, [
+          ['workflow.paste', canEditWorkflow && clipboardElements.length ? pasteNodes : undefined],
+        ])
+      }
     >
-      <ContextMenuContent
-        positionerProps={{ anchor }}
-        popupClassName="w-[200px] rounded-lg"
-      >
-        <ContextMenuGroup>
+      <ContextMenuGroup>
+        {canEditWorkflow && (
           <AddBlock
-            renderTrigger={renderAddBlockTrigger}
-            offset={{
-              mainAxis: -36,
-              crossAxis: -4,
+            renderTrigger={addBlockTrigger}
+            // oxlint-disable-next-line shadcn/no-restyle -- The menu row owns the focus treatment, so the trigger adds no outline.
+            triggerClassName="focus-visible:outline-none"
+            onClose={(details) => {
+              if (details?.reason !== 'outside-press') onClose()
             }}
+            isolateKeyboardEvents
+            modal={false}
+            sideOffset={-36}
+            alignOffset={-4}
           />
+        )}
+        {canEditWorkflow && (
           <ContextMenuItem
             className="justify-between gap-4 px-3 text-text-secondary"
             onClick={(e) => {
               e.stopPropagation()
               handleAddNote()
-              handlePaneContextmenuCancel()
+              onClose()
             }}
           >
-            {t('nodes.note.addNote', { ns: 'workflow' })}
+            {t(($) => $['nodes.note.addNote'], { ns: 'workflow' })}
           </ContextMenuItem>
-          {isCommentModeAvailable && (
-            <ContextMenuItem
-              disabled={!!pendingComment}
-              className={cn(
-                'justify-between gap-4 px-3 text-text-secondary',
-                pendingComment && 'cursor-not-allowed opacity-50',
-              )}
-              onClick={(e) => {
-                e.stopPropagation()
-                if (pendingComment)
-                  return
-                setCommentQuickAdd(true)
-                setCommentPlacing(true)
-                handlePaneContextmenuCancel()
-              }}
-            >
-              {t('comments.actions.addComment', { ns: 'workflow' })}
-            </ContextMenuItem>
-          )}
+        )}
+        {!workflowOperationReadOnly && isCommentModeAvailable && (
+          <ContextMenuItem
+            disabled={!!pendingComment}
+            className={cn(
+              'justify-between gap-4 px-3 text-text-secondary',
+              pendingComment && 'cursor-not-allowed opacity-50',
+            )}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (pendingComment) return
+              setCommentQuickAdd(true)
+              setCommentPlacing(true)
+              onClose()
+            }}
+          >
+            {t(($) => $['comments.actions.addComment'], { ns: 'workflowComments' })}
+          </ContextMenuItem>
+        )}
+        {accessControl.canRun && (
           <ContextMenuItem
             className="justify-between gap-4 px-3 text-text-secondary"
             onClick={handleRunAction}
           >
-            {isChatMode ? t('common.debugAndPreview', { ns: 'workflow' }) : t('common.run', { ns: 'workflow' })}
-            {!isChatMode && <ShortcutKbd shortcut="workflow.open-test-run-menu" />}
+            {isChatflow
+              ? t(($) => $['common.debugAndPreview'], { ns: 'workflow' })
+              : t(($) => $['common.run'], { ns: 'workflow' })}
+            {!isChatflow && <ShortcutKbd hotkey={TEST_RUN_MENU_HOTKEY} />}
           </ContextMenuItem>
-        </ContextMenuGroup>
-        <ContextMenuSeparator />
-        <ContextMenuGroup>
-          <ContextMenuItem
-            disabled={!clipboardElements.length}
-            className={cn(
-              'justify-between gap-4 px-3 text-text-secondary',
-              !clipboardElements.length && 'cursor-not-allowed opacity-50',
+        )}
+      </ContextMenuGroup>
+      {canEditWorkflow && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuGroup>
+            <ContextMenuItem
+              disabled={!clipboardElements.length}
+              className={cn(
+                'justify-between gap-4 px-3 text-text-secondary',
+                !clipboardElements.length && 'cursor-not-allowed opacity-50',
+              )}
+              onClick={pasteNodes}
+            >
+              {t(($) => $['common.pasteHere'], { ns: 'workflow' })}
+              <ShortcutKbd shortcut="workflow.paste" />
+            </ContextMenuItem>
+          </ContextMenuGroup>
+        </>
+      )}
+      {accessControl.canImportExportDSL && (Boolean(onExportDSL) || Boolean(onImportDSL)) && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuGroup>
+            {onExportDSL && (
+              <ContextMenuItem
+                className="justify-between gap-4 px-3 text-text-secondary"
+                onClick={onExportDSL}
+              >
+                {t(($) => $.exportApp, { ns: 'app' })}
+              </ContextMenuItem>
             )}
-            onClick={() => {
-              if (clipboardElements.length) {
-                handleNodesPaste()
-                handlePaneContextmenuCancel()
-              }
-            }}
-          >
-            {t('common.pasteHere', { ns: 'workflow' })}
-            <ShortcutKbd shortcut="workflow.paste" />
-          </ContextMenuItem>
-        </ContextMenuGroup>
-        <ContextMenuSeparator />
-        <ContextMenuGroup>
-          <ContextMenuItem
-            className="justify-between gap-4 px-3 text-text-secondary"
-            onClick={() => exportCheck?.()}
-          >
-            {t('export', { ns: 'app' })}
-          </ContextMenuItem>
-          <ContextMenuItem
-            className="justify-between gap-4 px-3 text-text-secondary"
-            onClick={() => setShowImportDSLModal(true)}
-          >
-            {t('importApp', { ns: 'app' })}
-          </ContextMenuItem>
-        </ContextMenuGroup>
-      </ContextMenuContent>
-    </ContextMenu>
+            {onImportDSL && (
+              <ContextMenuItem
+                className="justify-between gap-4 px-3 text-text-secondary"
+                onClick={onImportDSL}
+              >
+                {t(($) => $.importApp, { ns: 'app' })}
+              </ContextMenuItem>
+            )}
+          </ContextMenuGroup>
+        </>
+      )}
+    </ContextMenuContent>
   )
 }
-
-export default memo(PanelContextmenu)

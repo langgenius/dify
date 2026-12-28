@@ -1,11 +1,7 @@
-import type {
-  EdgeMouseHandler,
-  OnEdgesChange,
-} from 'reactflow'
+import type { EdgeMouseHandler, OnEdgesChange } from 'reactflow'
 import { produce } from 'immer'
-import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import {
   applyConnectedHandleNodeData,
@@ -27,17 +23,11 @@ export const useEdgesInteractions = () => {
   const workflowStore = useWorkflowStore()
   const collaborativeWorkflow = useCollaborativeWorkflow()
 
-  const deleteEdgeById = useCallback((edgeId: string) => {
-    const {
-      nodes,
-      setNodes,
-      edges,
-      setEdges,
-    } = collaborativeWorkflow.getState()
-    const currentEdgeIndex = edges.findIndex(edge => edge.id === edgeId)
+  const deleteEdgeById = (edgeId: string) => {
+    const { nodes, setNodes, edges, setEdges } = collaborativeWorkflow.getState()
+    const currentEdgeIndex = edges.findIndex((edge) => edge.id === edgeId)
 
-    if (currentEdgeIndex < 0)
-      return
+    if (currentEdgeIndex < 0) return
     const currentEdge = edges[currentEdgeIndex]!
     const newNodes = applyConnectedHandleNodeData(nodes, [{ type: 'remove', edge: currentEdge }])
     setNodes(newNodes)
@@ -45,110 +35,115 @@ export const useEdgesInteractions = () => {
       draft.splice(currentEdgeIndex, 1)
     })
     setEdges(newEdges)
-    if (clearEdgeMenuIfNeeded({ edgeMenu: workflowStore.getState().edgeMenu, edgeIds: [currentEdge!.id] }))
-      workflowStore.setState({ edgeMenu: undefined })
+    if (
+      clearEdgeMenuIfNeeded({
+        contextMenuTarget: workflowStore.getState().contextMenuTarget,
+        edgeIds: [currentEdge.id],
+      })
+    )
+      workflowStore.setState({ contextMenuTarget: undefined })
     handleSyncWorkflowDraft()
     saveStateToHistory(WorkflowHistoryEvent.EdgeDelete)
-  }, [collaborativeWorkflow, workflowStore, handleSyncWorkflowDraft, saveStateToHistory])
+  }
 
-  const handleEdgeEnter = useCallback<EdgeMouseHandler>((_, edge) => {
-    if (getNodesReadOnly())
-      return
+  const handleEdgeEnter: EdgeMouseHandler = (_, edge) => {
+    if (getNodesReadOnly()) return
 
-    const { edges, setEdges } = store.getState()
-    setEdges(updateEdgeHoverState(edges, edge.id, true))
-  }, [getNodesReadOnly, store])
+    const { edges } = store.getState()
+    collaborativeWorkflow.setEdges(updateEdgeHoverState(edges, edge.id, true), false)
+  }
 
-  const handleEdgeLeave = useCallback<EdgeMouseHandler>((_, edge) => {
-    if (getNodesReadOnly())
-      return
+  const handleEdgeLeave: EdgeMouseHandler = (_, edge) => {
+    if (getNodesReadOnly()) return
 
-    const { edges, setEdges } = store.getState()
-    setEdges(updateEdgeHoverState(edges, edge.id, false))
-  }, [getNodesReadOnly, store])
+    const { edges } = store.getState()
+    collaborativeWorkflow.setEdges(updateEdgeHoverState(edges, edge.id, false), false)
+  }
 
-  const handleEdgeDeleteByDeleteBranch = useCallback((nodeId: string, branchId: string) => {
-    if (getNodesReadOnly())
-      return
+  // The caller owns draft synchronization and history for the complete user action.
+  const removeBranchEdges = (nodeId: string, branchIds: string[]) => {
+    if (getNodesReadOnly()) return false
 
-    const {
-      nodes,
-      setNodes,
-      edges,
-      setEdges,
-    } = collaborativeWorkflow.getState()
-    const edgeWillBeDeleted = edges.filter(edge => edge.source === nodeId && edge.sourceHandle === branchId)
+    const { nodes, setNodes, edges, setEdges } = collaborativeWorkflow.getState()
+    const edgeWillBeDeleted = edges.filter(
+      (edge) =>
+        edge.source === nodeId &&
+        edge.sourceHandle != null &&
+        branchIds.includes(edge.sourceHandle),
+    )
 
-    if (!edgeWillBeDeleted.length)
-      return
+    if (!edgeWillBeDeleted.length) return false
 
     const newNodes = applyConnectedHandleNodeData(
       nodes,
-      edgeWillBeDeleted.map(edge => ({ type: 'remove' as const, edge })),
+      edgeWillBeDeleted.map((edge) => ({ type: 'remove' as const, edge })),
     )
     setNodes(newNodes)
     const newEdges = produce(edges, (draft) => {
-      return draft.filter(edge => !edgeWillBeDeleted.find(e => e.id === edge.id))
+      return draft.filter((edge) => !edgeWillBeDeleted.find((e) => e.id === edge.id))
     })
     setEdges(newEdges)
-    if (clearEdgeMenuIfNeeded({
-      edgeMenu: workflowStore.getState().edgeMenu,
-      edgeIds: edgeWillBeDeleted.map(edge => edge.id),
-    })) {
-      workflowStore.setState({ edgeMenu: undefined })
+    if (
+      clearEdgeMenuIfNeeded({
+        contextMenuTarget: workflowStore.getState().contextMenuTarget,
+        edgeIds: edgeWillBeDeleted.map((edge) => edge.id),
+      })
+    ) {
+      workflowStore.setState({ contextMenuTarget: undefined })
     }
+    return true
+  }
+
+  const handleEdgeDeleteByDeleteBranch = (nodeId: string, branchId: string) => {
+    if (!removeBranchEdges(nodeId, [branchId])) return
+
     handleSyncWorkflowDraft()
     saveStateToHistory(WorkflowHistoryEvent.EdgeDeleteByDeleteBranch)
-  }, [getNodesReadOnly, collaborativeWorkflow, workflowStore, handleSyncWorkflowDraft, saveStateToHistory])
+  }
 
-  const handleEdgeDelete = useCallback(() => {
-    if (getNodesReadOnly())
-      return
+  const handleEdgeDelete = () => {
+    if (getNodesReadOnly()) return
     const { edges } = collaborativeWorkflow.getState()
-    const currentEdge = edges.find(edge => edge.selected)
+    const currentEdge = edges.find((edge) => edge.selected)
 
-    if (!currentEdge)
-      return
+    if (!currentEdge) return
 
     deleteEdgeById(currentEdge.id)
-  }, [deleteEdgeById, getNodesReadOnly, collaborativeWorkflow])
+  }
 
-  const handleEdgeDeleteById = useCallback((edgeId: string) => {
-    if (getNodesReadOnly())
-      return
+  const handleEdgeDeleteById = (edgeId: string) => {
+    if (getNodesReadOnly()) return
 
     deleteEdgeById(edgeId)
-  }, [deleteEdgeById, getNodesReadOnly])
+  }
 
-  const handleEdgesChange = useCallback<OnEdgesChange>((changes) => {
-    if (getNodesReadOnly())
-      return
+  const handleEdgesChange: OnEdgesChange = (changes) => {
+    if (getNodesReadOnly()) return
 
-    const {
-      edges,
-      setEdges,
-    } = collaborativeWorkflow.getState()
+    const { edges, setEdges } = collaborativeWorkflow.getState()
     setEdges(updateEdgeSelectionState(edges, changes))
-  }, [collaborativeWorkflow, getNodesReadOnly])
+  }
 
-  const handleEdgeSourceHandleChange = useCallback((nodeId: string, oldHandleId: string, newHandleId: string) => {
-    if (getNodesReadOnly())
-      return
+  const handleEdgeSourceHandleChange = (
+    nodeId: string,
+    oldHandleId: string,
+    newHandleId: string,
+  ) => {
+    if (getNodesReadOnly()) return
 
     const { nodes, setNodes, edges, setEdges } = collaborativeWorkflow.getState()
 
     // Find edges connected to the old handle
     const affectedEdges = edges.filter(
-      edge => edge.source === nodeId && edge.sourceHandle === oldHandleId,
+      (edge) => edge.source === nodeId && edge.sourceHandle === oldHandleId,
     )
 
-    if (affectedEdges.length === 0)
-      return
+    if (affectedEdges.length === 0) return
 
     // Update node metadata: remove old handle, add new handle
     const newNodes = applyConnectedHandleNodeData(nodes, [
-      ...affectedEdges.map(edge => ({ type: 'remove' as const, edge })),
-      ...affectedEdges.map(edge => ({
+      ...affectedEdges.map((edge) => ({ type: 'remove' as const, edge })),
+      ...affectedEdges.map((edge) => ({
         type: 'add' as const,
         edge: { ...edge, sourceHandle: newHandleId },
       })),
@@ -165,43 +160,44 @@ export const useEdgesInteractions = () => {
       })
     })
     setEdges(newEdges)
-    if (clearEdgeMenuIfNeeded({
-      edgeMenu: workflowStore.getState().edgeMenu,
-      edgeIds: affectedEdges.map(edge => edge.id),
-    })) {
-      workflowStore.setState({ edgeMenu: undefined })
+    if (
+      clearEdgeMenuIfNeeded({
+        contextMenuTarget: workflowStore.getState().contextMenuTarget,
+        edgeIds: affectedEdges.map((edge) => edge.id),
+      })
+    ) {
+      workflowStore.setState({ contextMenuTarget: undefined })
     }
     handleSyncWorkflowDraft()
     saveStateToHistory(WorkflowHistoryEvent.EdgeSourceHandleChange)
-  }, [getNodesReadOnly, collaborativeWorkflow, workflowStore, handleSyncWorkflowDraft, saveStateToHistory])
+  }
 
-  const handleEdgeContextMenu = useCallback<EdgeMouseHandler>((e, edge) => {
-    if (getNodesReadOnly())
+  const handleEdgeContextMenu: EdgeMouseHandler = (e, edge) => {
+    if (getNodesReadOnly()) {
+      e.stopPropagation()
       return
+    }
 
     e.preventDefault()
 
     const { nodes, setNodes, edges, setEdges } = collaborativeWorkflow.getState()
     setEdges(buildContextMenuEdges(edges, edge.id))
-    if (nodes.some(node => node.data.selected || node.selected || node.data._isBundled)) {
+    if (nodes.some((node) => node.data.selected || node.selected || node.data._isBundled)) {
       setNodes(clearNodeSelectionState(nodes))
     }
 
     workflowStore.setState({
-      nodeMenu: undefined,
-      panelMenu: undefined,
-      selectionMenu: undefined,
-      edgeMenu: {
-        clientX: e.clientX,
-        clientY: e.clientY,
+      contextMenuTarget: {
+        type: 'edge',
         edgeId: edge.id,
       },
     })
-  }, [collaborativeWorkflow, workflowStore, getNodesReadOnly])
+  }
 
   return {
     handleEdgeEnter,
     handleEdgeLeave,
+    removeBranchEdges,
     handleEdgeDeleteByDeleteBranch,
     handleEdgeDelete,
     handleEdgeDeleteById,

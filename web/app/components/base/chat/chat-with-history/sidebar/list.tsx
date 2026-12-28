@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ConversationItem } from '@/models/share'
 import Item from './item'
 
@@ -10,20 +9,20 @@ type ListProps = {
   onChangeConversation: (conversationId: string) => void
   currentConversationId: string
 }
-const List: FC<ListProps> = ({
+const List = ({
   isPin,
   title,
   list,
   onOperate,
   onChangeConversation,
   currentConversationId,
-}) => {
+}: ListProps) => {
   return (
     <div className="space-y-0.5">
       {title && (
         <div className="px-3 pt-2 pb-1 system-xs-medium-uppercase text-text-tertiary">{title}</div>
       )}
-      {list.map(item => (
+      {list.map((item) => (
         <Item
           key={item.id}
           isPin={isPin}

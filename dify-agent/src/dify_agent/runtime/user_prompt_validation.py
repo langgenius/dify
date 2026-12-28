@@ -1,8 +1,8 @@
-"""Validation for effective user prompts produced by Agenton runs.
+"""Validation for effective user input assembled from module configuration.
 
-Validation happens after safe compositor construction and run entry so scheduler
-and runner paths use the same transformed prompts as the actual pydantic-ai
-input. Blank string fragments do not count as meaningful input; non-string
+The runner validates assembled current prompt content before resource acquisition.
+Knowledge user-query retrieval can also provide input through its native hook.
+Blank string fragments do not count as meaningful input; non-string
 ``UserContent`` is treated as intentional content because rich media/message
 parts do not have a universal whitespace representation.
 """

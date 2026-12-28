@@ -1,33 +1,52 @@
-"""HTTPX-based client for Dify Agent runs.
+"""HTTPX-based client for the Dify Agent HTTP API.
 
-The client uses the public DTOs from ``dify_agent.protocol.schemas`` for all
-normal request and response parsing. It intentionally does not retry
-``POST /runs`` because create-run is not idempotent, and create helpers require a
-``CreateRunRequest`` instance rather than accepting raw payload dicts. SSE
-streams are the only operation with reconnect logic: transient stream, connect,
-or read failures, stream timeouts, and HTTP 5xx stream responses reconnect with
-the latest observed event id, while HTTP 4xx responses, DTO validation failures,
-and malformed SSE frames fail immediately.
+The client uses the public DTOs from ``dify_agent.protocol`` for request and
+response parsing across run-management and working-environment endpoints. It
+intentionally does not retry non-idempotent ``POST`` requests such as
+``/runs``. SSE streams are the only operation with reconnect logic: transient
+stream, connect, or read failures, stream timeouts, and HTTP 5xx stream
+responses reconnect with the latest observed event id, while HTTP 4xx
+responses, DTO validation failures, and malformed SSE frames fail immediately.
 """
 
 from __future__ import annotations
 
 import asyncio
+import inspect
+from hashlib import sha256
+import json
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, Callable, Generator
+from contextlib import aclosing, closing
+from io import IncrementalNewlineDecoder
+from json import JSONDecodeError
 from types import TracebackType
-from typing import Self, TypeVar, cast
+from typing import Any, Self, TypeVar, cast
 from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, ValidationError
+from pydantic_ai.messages import FunctionToolResultEvent
 
-from dify_agent.protocol.schemas import (
+from dify_agent.protocol import (
     CancelRunRequest,
     CancelRunResponse,
+    BindingFileDownloadRequest,
+    BindingFileDownloadResponse,
+    BindingFileListRequest,
+    BindingFileListResponse,
+    BindingFileReadRequest,
+    BindingFileReadResponse,
     CreateRunRequest,
     CreateRunResponse,
+    CreateExecutionBindingRequest,
+    CreateExecutionBindingResponse,
+    CreateHomeSnapshotFromBindingRequest,
+    DeleteHomeSnapshotRequest,
+    DestroyExecutionBindingRequest,
+    HomeSnapshotResponse,
     RUN_EVENT_ADAPTER,
+    RunCancelledEvent,
     RunEvent,
     RunEventsResponse,
     RunStatusResponse,
@@ -36,6 +55,7 @@ from dify_agent.protocol.schemas import (
 _ResponseModelT = TypeVar("_ResponseModelT", bound=BaseModel)
 _TERMINAL_EVENT_TYPES = {"run_succeeded", "run_failed", "run_cancelled"}
 _TERMINAL_RUN_STATUSES = {"succeeded", "failed", "cancelled"}
+_function_tool_result_payload_key_cache: str | None = None
 
 
 class DifyAgentClientError(RuntimeError):
@@ -55,7 +75,7 @@ class DifyAgentHTTPError(DifyAgentClientError):
 
 
 class DifyAgentNotFoundError(DifyAgentHTTPError):
-    """Raised when the server returns ``404`` for a run resource."""
+    """Raised when the server returns ``404`` for a requested Dify Agent resource."""
 
 
 class DifyAgentValidationError(DifyAgentHTTPError):
@@ -81,6 +101,34 @@ class _ReconnectableStreamError(Exception):
     def __init__(self, error: DifyAgentClientError) -> None:
         self.error = error
         super().__init__(str(error))
+
+
+class _SSELineDecoder:
+    """Normalize only CR, LF and CRLF; join an unfinished line once, never on each read."""
+
+    def __init__(self) -> None:
+        self._newlines = IncrementalNewlineDecoder(None, translate=True)
+        self._fragments: list[str] = []
+
+    def decode(self, text: str) -> list[str]:
+        lines = self._newlines.decode(text).split("\n")
+        tail = lines.pop()
+        if lines and self._fragments:
+            self._fragments.append(lines[0])
+            lines[0] = self._finish_line()
+        if tail:
+            self._fragments.append(tail)
+        return lines
+
+    def flush(self) -> list[str]:
+        # A trailing CR can terminate an empty line even when there are no fragments.
+        final_newline = self._newlines.decode("", final=True)
+        return [self._finish_line()] if final_newline or self._fragments else []
+
+    def _finish_line(self) -> str:
+        line = "".join(self._fragments)
+        self._fragments.clear()
+        return line
 
 
 class _SSEDecoder:
@@ -138,8 +186,9 @@ class _SSEDecoder:
         self._reset()
 
         try:
-            event = RUN_EVENT_ADAPTER.validate_json(data)
-        except ValidationError as exc:
+            payload = _normalize_run_event_payload_for_local_pydantic_ai(json.loads(data))
+            event = RUN_EVENT_ADAPTER.validate_python(payload)
+        except (JSONDecodeError, ValidationError) as exc:
             raise DifyAgentStreamError("malformed SSE data frame") from exc
         if frame_event_type is not None and frame_event_type != event.type:
             raise DifyAgentStreamError(
@@ -156,20 +205,61 @@ class _SSEDecoder:
         self._data_lines = []
 
 
+def _function_tool_result_payload_key() -> str:
+    """Return the local pydantic-ai wire key for function tool results.
+
+    ``pydantic-ai`` renamed the field from ``part`` to ``result`` across
+    versions. Dify Agent server and API may temporarily run different versions
+    during local development or rolling deploys, so the client normalizes the
+    remote frame into the local schema before Pydantic validation.
+    """
+    global _function_tool_result_payload_key_cache
+    if _function_tool_result_payload_key_cache is not None:
+        return _function_tool_result_payload_key_cache
+
+    parameters = list(inspect.signature(FunctionToolResultEvent).parameters)
+    _function_tool_result_payload_key_cache = "part" if parameters and parameters[0] == "part" else "result"
+    return _function_tool_result_payload_key_cache
+
+
+def _normalize_run_event_payload_for_local_pydantic_ai(payload: Any) -> Any:
+    """Normalize known pydantic-ai event field renames in one SSE frame."""
+    if not isinstance(payload, dict) or payload.get("type") != "pydantic_ai_event":
+        return payload
+
+    data = payload.get("data")
+    if not isinstance(data, dict) or data.get("event_kind") != "function_tool_result":
+        return payload
+
+    target_key = _function_tool_result_payload_key()
+    source_key = "result" if target_key == "part" else "part"
+    if target_key not in data and source_key in data:
+        normalized_payload = dict(payload)
+        normalized_data = dict(data)
+        normalized_data[target_key] = normalized_data.pop(source_key)
+        normalized_payload["data"] = normalized_data
+        return normalized_payload
+
+    return payload
+
+
 class Client:
-    """Unified synchronous and asynchronous client for Dify Agent runs.
+    """Unified synchronous and asynchronous client for the Dify Agent HTTP API.
 
     The instance is intentionally small and stateful: it stores base URL, default
     headers, timeout settings, optional external HTTPX clients, and lazy-owned
-    clients for whichever sync/async side is used. External clients are never
-    closed by this wrapper. Owned sync clients close via ``close_sync`` or the
-    sync context manager; owned async clients close via ``aclose`` or the async
+    clients for whichever sync/async side is used. It is the shared transport
+    boundary for both run-management endpoints (create/status/events/cancel) and
+    Binding-file endpoints (list/read/download). External clients are never closed
+    by this wrapper. Owned sync clients close via ``close_sync`` or the sync
+    context manager; owned async clients close via ``aclose`` or the async
     context manager.
     """
 
     _base_url: str
     _timeout: float | httpx.Timeout
     _stream_timeout: float | httpx.Timeout | None
+    _binding_file_download_timeout: float | httpx.Timeout
     _headers: dict[str, str]
     _sync_http_client: httpx.Client | None
     _async_http_client: httpx.AsyncClient | None
@@ -183,7 +273,8 @@ class Client:
         *,
         base_url: str,
         timeout: float | httpx.Timeout = 30.0,
-        stream_timeout: float | httpx.Timeout | None = None,
+        stream_timeout: float | httpx.Timeout | None = 30.0,
+        binding_file_download_timeout: float | httpx.Timeout = 240.0,
         headers: dict[str, str] | None = None,
         sync_http_client: httpx.Client | None = None,
         async_http_client: httpx.AsyncClient | None = None,
@@ -191,6 +282,7 @@ class Client:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout
         self._stream_timeout = stream_timeout
+        self._binding_file_download_timeout = binding_file_download_timeout
         self._headers = dict(headers or {})
         self._sync_http_client = sync_http_client
         self._async_http_client = async_http_client
@@ -284,8 +376,8 @@ class Client:
     async def cancel_run(self, run_id: str, request: CancelRunRequest | None = None) -> CancelRunResponse:
         """Request explicit cancellation for ``run_id``.
 
-        The server may accept cancellation only for active runs; unsupported
-        deployments return an HTTP error rather than overloading ``run_failed``.
+        Acceptance atomically persists cancellation intent. The process executing
+        the run publishes ``run_cancelled`` after runner cleanup completes.
         """
         request_model = request or CancelRunRequest()
         try:
@@ -317,6 +409,49 @@ class Client:
             raise DifyAgentClientError(f"cancel_run_sync request failed: {exc}") from exc
         return _parse_model_response(response, CancelRunResponse)
 
+    async def cancel_run_and_wait(
+        self,
+        run_id: str,
+        request: CancelRunRequest | None = None,
+        *,
+        after: str | None = None,
+    ) -> RunCancelledEvent:
+        """Request cancellation and wait for its public terminal event.
+
+        Close the event iterator on return, errors, and task cancellation.
+        """
+        _ = await self.cancel_run(run_id, request)
+        resume_after = after
+        if after is not None and (await self.get_run(run_id)).status == "cancelled":
+            resume_after = None
+        async with aclosing(self.stream_events(run_id, after=resume_after)) as events:
+            async for event in events:
+                if isinstance(event, RunCancelledEvent):
+                    return event
+                if event.type in _TERMINAL_EVENT_TYPES:
+                    raise DifyAgentClientError(f"run {run_id!r} finished with {event.type!r} before cancellation")
+        raise DifyAgentStreamError(f"run {run_id!r} stream ended before run_cancelled")
+
+    def cancel_run_and_wait_sync(
+        self,
+        run_id: str,
+        request: CancelRunRequest | None = None,
+        *,
+        after: str | None = None,
+    ) -> RunCancelledEvent:
+        """Synchronous variant of ``cancel_run_and_wait``."""
+        _ = self.cancel_run_sync(run_id, request)
+        resume_after = after
+        if after is not None and self.get_run_sync(run_id).status == "cancelled":
+            resume_after = None
+        with closing(self.stream_events_sync(run_id, after=resume_after)) as events:
+            for event in events:
+                if isinstance(event, RunCancelledEvent):
+                    return event
+                if event.type in _TERMINAL_EVENT_TYPES:
+                    raise DifyAgentClientError(f"run {run_id!r} finished with {event.type!r} before cancellation")
+        raise DifyAgentStreamError(f"run {run_id!r} stream ended before run_cancelled")
+
     async def get_run(self, run_id: str) -> RunStatusResponse:
         """Return the current status for ``run_id`` or raise a mapped client error."""
         try:
@@ -344,6 +479,21 @@ class Client:
         except httpx.RequestError as exc:
             raise DifyAgentClientError(f"get_run_sync request failed: {exc}") from exc
         return _parse_model_response(response, RunStatusResponse)
+
+    def get_run_admission_sync(self, idempotency_key: str) -> CreateRunResponse:
+        """Read an existing admission after disconnecting without repeating create."""
+        key_digest = sha256(idempotency_key.encode()).hexdigest()
+        try:
+            response = self._get_sync_http_client().get(
+                self._url(f"/runs/admissions/{key_digest}"),
+                headers=self._merged_headers(),
+                timeout=self._timeout,
+            )
+        except httpx.TimeoutException as exc:
+            raise DifyAgentTimeoutError("get_run_admission_sync timed out") from exc
+        except httpx.RequestError as exc:
+            raise DifyAgentClientError("get_run_admission_sync request failed") from exc
+        return _parse_model_response(response, CreateRunResponse)
 
     async def get_events(self, run_id: str, *, after: str = "0-0", limit: int = 100) -> RunEventsResponse:
         """Return one cursor-paginated page of events for ``run_id``."""
@@ -375,45 +525,208 @@ class Client:
             raise DifyAgentClientError(f"get_events_sync request failed: {exc}") from exc
         return _parse_model_response(response, RunEventsResponse)
 
+    async def list_binding_files(self, backend_binding_ref: str, path: str) -> BindingFileListResponse:
+        request_model = BindingFileListRequest(backend_binding_ref=backend_binding_ref, path=path)
+        response = await self._post_async_json("list_binding_files", "/execution-bindings/files/list", request_model)
+        return _parse_model_response(response, BindingFileListResponse)
+
+    def list_binding_files_sync(self, backend_binding_ref: str, path: str) -> BindingFileListResponse:
+        request_model = BindingFileListRequest(backend_binding_ref=backend_binding_ref, path=path)
+        response = self._post_sync_json("list_binding_files_sync", "/execution-bindings/files/list", request_model)
+        return _parse_model_response(response, BindingFileListResponse)
+
+    async def read_binding_file(
+        self,
+        backend_binding_ref: str,
+        path: str,
+        max_bytes: int = 262144,
+    ) -> BindingFileReadResponse:
+        request_model = BindingFileReadRequest(backend_binding_ref=backend_binding_ref, path=path, max_bytes=max_bytes)
+        response = await self._post_async_json("read_binding_file", "/execution-bindings/files/read", request_model)
+        return _parse_model_response(response, BindingFileReadResponse)
+
+    def read_binding_file_sync(
+        self,
+        backend_binding_ref: str,
+        path: str,
+        max_bytes: int = 262144,
+    ) -> BindingFileReadResponse:
+        request_model = BindingFileReadRequest(backend_binding_ref=backend_binding_ref, path=path, max_bytes=max_bytes)
+        response = self._post_sync_json("read_binding_file_sync", "/execution-bindings/files/read", request_model)
+        return _parse_model_response(response, BindingFileReadResponse)
+
+    async def download_binding_file(self, request: BindingFileDownloadRequest) -> BindingFileDownloadResponse:
+        response = await self._post_async_json(
+            "download_binding_file",
+            "/execution-bindings/files/download",
+            request,
+            timeout=self._binding_file_download_timeout,
+        )
+        return _parse_model_response(response, BindingFileDownloadResponse)
+
+    def download_binding_file_sync(self, request: BindingFileDownloadRequest) -> BindingFileDownloadResponse:
+        response = self._post_sync_json(
+            "download_binding_file_sync",
+            "/execution-bindings/files/download",
+            request,
+            timeout=self._binding_file_download_timeout,
+        )
+        return _parse_model_response(response, BindingFileDownloadResponse)
+
+    async def create_execution_binding(self, request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+        response = await self._post_async_json("create_execution_binding", "/execution-bindings", request)
+        return _parse_model_response(response, CreateExecutionBindingResponse)
+
+    def create_execution_binding_sync(self, request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+        response = self._post_sync_json("create_execution_binding_sync", "/execution-bindings", request)
+        return _parse_model_response(response, CreateExecutionBindingResponse)
+
+    async def destroy_execution_binding(self, request: DestroyExecutionBindingRequest) -> None:
+        response = await self._post_async_json("destroy_execution_binding", "/execution-bindings/destroy", request)
+        _raise_for_status(response)
+
+    def destroy_execution_binding_sync(self, request: DestroyExecutionBindingRequest) -> None:
+        response = self._post_sync_json("destroy_execution_binding_sync", "/execution-bindings/destroy", request)
+        _raise_for_status(response)
+
+    async def create_home_snapshot_from_binding(
+        self,
+        request: CreateHomeSnapshotFromBindingRequest,
+    ) -> HomeSnapshotResponse:
+        """Checkpoint Home from the exact Execution Binding identified by the request."""
+        response = await self._post_async_json(
+            "create_home_snapshot_from_binding",
+            "/home-snapshots/from-binding",
+            request,
+        )
+        return _parse_model_response(response, HomeSnapshotResponse)
+
+    def create_home_snapshot_from_binding_sync(
+        self,
+        request: CreateHomeSnapshotFromBindingRequest,
+    ) -> HomeSnapshotResponse:
+        """Synchronous variant of ``create_home_snapshot_from_binding``."""
+        response = self._post_sync_json(
+            "create_home_snapshot_from_binding_sync",
+            "/home-snapshots/from-binding",
+            request,
+        )
+        return _parse_model_response(response, HomeSnapshotResponse)
+
+    async def delete_home_snapshot(self, snapshot_ref: str) -> None:
+        """Idempotently delete one backend Home Snapshot."""
+        try:
+            response = await self._get_async_http_client().post(
+                self._url("/home-snapshots/delete"),
+                content=DeleteHomeSnapshotRequest(snapshot_ref=snapshot_ref).model_dump_json(),
+                headers=self._merged_headers({"Content-Type": "application/json"}),
+                timeout=self._timeout,
+            )
+        except httpx.TimeoutException as exc:
+            raise DifyAgentTimeoutError("delete_home_snapshot timed out") from exc
+        except httpx.RequestError as exc:
+            raise DifyAgentClientError(f"delete_home_snapshot request failed: {exc}") from exc
+        _raise_for_status(response)
+
+    def delete_home_snapshot_sync(self, snapshot_ref: str) -> None:
+        """Synchronous variant of ``delete_home_snapshot``."""
+        try:
+            response = self._get_sync_http_client().post(
+                self._url("/home-snapshots/delete"),
+                content=DeleteHomeSnapshotRequest(snapshot_ref=snapshot_ref).model_dump_json(),
+                headers=self._merged_headers({"Content-Type": "application/json"}),
+                timeout=self._timeout,
+            )
+        except httpx.TimeoutException as exc:
+            raise DifyAgentTimeoutError("delete_home_snapshot_sync timed out") from exc
+        except httpx.RequestError as exc:
+            raise DifyAgentClientError(f"delete_home_snapshot_sync request failed: {exc}") from exc
+        _raise_for_status(response)
+
     async def stream_events(
         self,
         run_id: str,
         *,
         after: str | None = None,
         reconnect: bool = True,
-        max_reconnects: int | None = None,
+        max_reconnects: int | None = 3,
         reconnect_delay_seconds: float = 1.0,
         until_terminal: bool = True,
-    ) -> AsyncIterator[RunEvent]:
+        timeout_seconds: float | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> AsyncGenerator[RunEvent]:
         """Yield typed events from SSE with cursor-based reconnect.
 
         The initial cursor is ``after`` or ``"0-0"``. After every yielded event
         with an id, reconnects resume from that id using the ``after`` query
         parameter. HTTP 5xx stream responses are retried, but HTTP 4xx responses,
-        DTO validation failures, and malformed SSE frames are not retried. By
-        default iteration stops after ``run_succeeded`` or ``run_failed``.
+        DTO validation failures, and malformed SSE frames are not retried.
+        ``max_reconnects`` limits consecutive reconnects that deliver no event; the
+        count resets whenever an event arrives, so a run that keeps progressing is
+        not failed by periodic disconnects (for example proxy connection limits). By
+        default, ``until_terminal=True`` closes the response before yielding a
+        succeeded, failed, or cancelled terminal event and ends iteration immediately
+        after that event. With
+        ``until_terminal=False``, iteration may consume the remainder of the current
+        response, but after observing a terminal event it will not reconnect when that
+        response ends normally or raises a reconnectable transport error.
+
+        ``should_stop`` and ``timeout_seconds`` are checked before connecting,
+        before reconnect sleeps, on each received chunk, and immediately before
+        yielding each decoded or flushed event. Triggering either closes the
+        active response without reconnecting and raises ``DifyAgentStreamError``
+        or ``DifyAgentTimeoutError``.
+
+        If you stop consuming early, close the returned async generator with
+        ``await events.aclose()`` or ``contextlib.aclosing`` to release the active
+        response promptly without reconnecting. HTTPX errors during caller-driven
+        cleanup raise ``DifyAgentTimeoutError`` or ``DifyAgentStreamError``.
         """
-        _validate_stream_options(max_reconnects, reconnect_delay_seconds)
+        _validate_stream_options(max_reconnects, reconnect_delay_seconds, timeout_seconds)
         cursor = after or "0-0"
         reconnect_attempts = 0
+        terminal_event_seen = False
+        deadline = time.monotonic() + timeout_seconds if timeout_seconds is not None else None
         while True:
+            _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+            terminal_event: RunEvent | None = None
             try:
-                async for event in self._stream_events_once(run_id, after=cursor):
-                    if event.id is not None:
-                        cursor = event.id
-                    yield event
-                    if until_terminal and event.type in _TERMINAL_EVENT_TYPES:
-                        return
+                async with aclosing(
+                    self._stream_events_once(run_id, after=cursor, deadline=deadline, should_stop=should_stop)
+                ) as connection:
+                    async for event in connection:
+                        if event.id is not None:
+                            cursor = event.id
+                        # The budget bounds consecutive failed connections; a delivered event proves the
+                        # stream is resuming from its cursor, so a long run may outlive many disconnects.
+                        reconnect_attempts = 0
+                        if event.type in _TERMINAL_EVENT_TYPES:
+                            terminal_event_seen = True
+                            if until_terminal:
+                                # Leave aclosing(connection) before yielding so the HTTPX response is already closed.
+                                terminal_event = event
+                                break
+                        yield event
             except _ReconnectableStreamError as exc:
-                if not reconnect:
-                    raise exc.error from exc
-                reconnect_attempts = _next_reconnect_attempt(
-                    reconnect_attempts,
-                    max_reconnects=max_reconnects,
-                    error=exc.error,
-                )
-                await _sleep_async(reconnect_delay_seconds)
-                continue
+                if not terminal_event_seen:
+                    if not reconnect:
+                        raise exc.error from exc
+                    reconnect_attempts = _next_reconnect_attempt(
+                        reconnect_attempts,
+                        max_reconnects=max_reconnects,
+                        error=exc.error,
+                    )
+                    _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+                    await _sleep_async(_bounded_sleep_seconds(reconnect_delay_seconds, deadline))
+                    continue
+            except (DifyAgentTimeoutError, DifyAgentStreamError):
+                # A captured terminal event takes precedence over response cleanup errors.
+                if terminal_event is None:
+                    raise
+            if terminal_event is not None:
+                yield terminal_event
+            if terminal_event_seen:
+                return
             if not reconnect:
                 return
             reconnect_attempts = _next_reconnect_attempt(
@@ -421,7 +734,8 @@ class Client:
                 max_reconnects=max_reconnects,
                 error=DifyAgentStreamError("SSE stream ended before a terminal event"),
             )
-            await _sleep_async(reconnect_delay_seconds)
+            _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+            await _sleep_async(_bounded_sleep_seconds(reconnect_delay_seconds, deadline))
 
     def stream_events_sync(
         self,
@@ -429,32 +743,66 @@ class Client:
         *,
         after: str | None = None,
         reconnect: bool = True,
-        max_reconnects: int | None = None,
+        max_reconnects: int | None = 3,
         reconnect_delay_seconds: float = 1.0,
         until_terminal: bool = True,
-    ) -> Iterator[RunEvent]:
-        """Synchronous variant of ``stream_events`` with the same reconnect rules."""
-        _validate_stream_options(max_reconnects, reconnect_delay_seconds)
+        timeout_seconds: float | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> Generator[RunEvent]:
+        """Synchronous variant of ``stream_events`` with the same reconnect and stop rules.
+
+        By default, ``until_terminal=True`` closes the response before yielding a
+        terminal event, and a captured terminal event takes precedence over response
+        cleanup errors. If you stop consuming early, close the returned generator
+        with ``events.close()`` or ``contextlib.closing`` to release the active
+        response promptly without reconnecting; HTTPX errors during caller-driven
+        cleanup raise ``DifyAgentTimeoutError`` or ``DifyAgentStreamError``.
+        """
+        _validate_stream_options(max_reconnects, reconnect_delay_seconds, timeout_seconds)
         cursor = after or "0-0"
         reconnect_attempts = 0
+        terminal_event_seen = False
+        deadline = time.monotonic() + timeout_seconds if timeout_seconds is not None else None
         while True:
+            _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+            terminal_event: RunEvent | None = None
             try:
-                for event in self._stream_events_once_sync(run_id, after=cursor):
-                    if event.id is not None:
-                        cursor = event.id
-                    yield event
-                    if until_terminal and event.type in _TERMINAL_EVENT_TYPES:
-                        return
+                with closing(
+                    self._stream_events_once_sync(run_id, after=cursor, deadline=deadline, should_stop=should_stop)
+                ) as connection:
+                    for event in connection:
+                        if event.id is not None:
+                            cursor = event.id
+                        # The budget bounds consecutive failed connections; a delivered event proves the
+                        # stream is resuming from its cursor, so a long run may outlive many disconnects.
+                        reconnect_attempts = 0
+                        if event.type in _TERMINAL_EVENT_TYPES:
+                            terminal_event_seen = True
+                            if until_terminal:
+                                # Leave closing(connection) before yielding so the HTTPX response is already closed.
+                                terminal_event = event
+                                break
+                        yield event
             except _ReconnectableStreamError as exc:
-                if not reconnect:
-                    raise exc.error from exc
-                reconnect_attempts = _next_reconnect_attempt(
-                    reconnect_attempts,
-                    max_reconnects=max_reconnects,
-                    error=exc.error,
-                )
-                _sleep_sync(reconnect_delay_seconds)
-                continue
+                if not terminal_event_seen:
+                    if not reconnect:
+                        raise exc.error from exc
+                    reconnect_attempts = _next_reconnect_attempt(
+                        reconnect_attempts,
+                        max_reconnects=max_reconnects,
+                        error=exc.error,
+                    )
+                    _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+                    _sleep_sync(_bounded_sleep_seconds(reconnect_delay_seconds, deadline))
+                    continue
+            except (DifyAgentTimeoutError, DifyAgentStreamError):
+                # A captured terminal event takes precedence over response cleanup errors.
+                if terminal_event is None:
+                    raise
+            if terminal_event is not None:
+                yield terminal_event
+            if terminal_event_seen:
+                return
             if not reconnect:
                 return
             reconnect_attempts = _next_reconnect_attempt(
@@ -462,7 +810,8 @@ class Client:
                 max_reconnects=max_reconnects,
                 error=DifyAgentStreamError("SSE stream ended before a terminal event"),
             )
-            _sleep_sync(reconnect_delay_seconds)
+            _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+            _sleep_sync(_bounded_sleep_seconds(reconnect_delay_seconds, deadline))
 
     async def wait_run(
         self,
@@ -471,7 +820,7 @@ class Client:
         poll_interval_seconds: float = 1.0,
         timeout_seconds: float | None = None,
     ) -> RunStatusResponse:
-        """Poll run status until it becomes terminal and return the final status."""
+        """Check the current status, then poll for a terminal status until the deadline."""
         _validate_wait_options(poll_interval_seconds, timeout_seconds)
         deadline = time.monotonic() + timeout_seconds if timeout_seconds is not None else None
         while True:
@@ -480,8 +829,11 @@ class Client:
                 return status
             sleep_for = _next_sleep_seconds(poll_interval_seconds, deadline)
             if sleep_for is None:
-                raise DifyAgentTimeoutError(f"run {run_id!r} did not finish before timeout")
+                break
             await _sleep_async(sleep_for)
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+        raise DifyAgentTimeoutError(f"run {run_id!r} did not finish before timeout")
 
     def wait_run_sync(
         self,
@@ -499,11 +851,29 @@ class Client:
                 return status
             sleep_for = _next_sleep_seconds(poll_interval_seconds, deadline)
             if sleep_for is None:
-                raise DifyAgentTimeoutError(f"run {run_id!r} did not finish before timeout")
+                break
             _sleep_sync(sleep_for)
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+        raise DifyAgentTimeoutError(f"run {run_id!r} did not finish before timeout")
 
-    async def _stream_events_once(self, run_id: str, *, after: str) -> AsyncIterator[RunEvent]:
-        """Open one SSE connection and yield events until it ends or fails."""
+    async def _stream_events_once(
+        self,
+        run_id: str,
+        *,
+        after: str,
+        deadline: float | None,
+        should_stop: Callable[[], bool] | None,
+    ) -> AsyncGenerator[RunEvent]:
+        """Open one SSE connection and yield events until it ends or fails.
+
+        Stop conditions are checked per chunk (for comment/heartbeat chunks that
+        emit no events) and immediately before each decoded or flushed yield.
+        Caller interruption and already-raised stop/stream errors must not make
+        response cleanup failures reconnectable.
+        """
+        caller_interrupted = False
+        stop_error: DifyAgentStreamError | DifyAgentTimeoutError | None = None
         try:
             async with self._get_async_http_client().stream(
                 "GET",
@@ -512,27 +882,69 @@ class Client:
                 headers=self._merged_headers(),
                 timeout=self._stream_timeout,
             ) as response:
-                if response.status_code >= 400:
-                    _ = await response.aread()
-                _raise_for_stream_status(response)
-                decoder = _SSEDecoder()
-                async for line in response.aiter_lines():
-                    event = decoder.feed_line(line)
-                    if event is not None:
-                        yield event
+                try:
+                    if response.status_code >= 400:
+                        _ = await response.aread()
+                    _raise_for_stream_status(response)
+                    decoder = _SSEDecoder()
+                    line_decoder = _SSELineDecoder()
+                    async for text in response.aiter_text():
+                        # Check per chunk so comment/heartbeat chunks still observe cancellation and deadlines.
+                        _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+                        for line in line_decoder.decode(text):
+                            event = decoder.feed_line(line)
+                            if event is not None:
+                                # Re-check immediately before yielding so buffered events stop promptly.
+                                _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+                                yield event
+                    for line in line_decoder.flush():
+                        event = decoder.feed_line(line)
+                        if event is not None:
+                            _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+                            yield event
+                except (GeneratorExit, asyncio.CancelledError):
+                    caller_interrupted = True
+                    raise
+                except (DifyAgentStreamError, DifyAgentTimeoutError) as exc:
+                    stop_error = exc
+                    raise
         except DifyAgentHTTPError:
             raise
         except DifyAgentStreamError:
             raise
         except httpx.TimeoutException as exc:
-            raise _ReconnectableStreamError(DifyAgentTimeoutError("SSE stream timed out")) from exc
-        except httpx.TransportError as exc:
-            raise _ReconnectableStreamError(DifyAgentStreamError(f"SSE stream failed: {exc}")) from exc
-        except httpx.StreamError as exc:
-            raise _ReconnectableStreamError(DifyAgentStreamError(f"SSE stream failed: {exc}")) from exc
+            if stop_error is not None:
+                raise stop_error from stop_error.__cause__
+            timeout_error = DifyAgentTimeoutError("SSE stream timed out")
+            if caller_interrupted:
+                raise timeout_error from exc
+            raise _ReconnectableStreamError(timeout_error) from exc
+        except (httpx.TransportError, httpx.StreamError) as exc:
+            if stop_error is not None:
+                raise stop_error from stop_error.__cause__
+            stream_error = DifyAgentStreamError(f"SSE stream failed: {exc}")
+            if caller_interrupted:
+                raise stream_error from exc
+            raise _ReconnectableStreamError(stream_error) from exc
 
-    def _stream_events_once_sync(self, run_id: str, *, after: str) -> Iterator[RunEvent]:
-        """Open one synchronous SSE connection and yield events until it ends or fails."""
+    def _stream_events_once_sync(
+        self,
+        run_id: str,
+        *,
+        after: str,
+        deadline: float | None,
+        should_stop: Callable[[], bool] | None,
+    ) -> Generator[RunEvent]:
+        """Open one synchronous SSE connection and yield events until it ends or fails.
+
+        Stop conditions are checked per chunk (for comment/heartbeat chunks that
+        emit no events) and immediately before each decoded or flushed yield.
+        Caller interruption and already-raised stop/stream errors must not make
+        response cleanup failures reconnectable, and already-raised stop/stream
+        errors take precedence over response cleanup failures.
+        """
+        caller_interrupted = False
+        stop_error: DifyAgentStreamError | DifyAgentTimeoutError | None = None
         try:
             with self._get_sync_http_client().stream(
                 "GET",
@@ -541,24 +953,50 @@ class Client:
                 headers=self._merged_headers(),
                 timeout=self._stream_timeout,
             ) as response:
-                if response.status_code >= 400:
-                    _ = response.read()
-                _raise_for_stream_status(response)
-                decoder = _SSEDecoder()
-                for line in response.iter_lines():
-                    event = decoder.feed_line(line)
-                    if event is not None:
-                        yield event
+                try:
+                    if response.status_code >= 400:
+                        _ = response.read()
+                    _raise_for_stream_status(response)
+                    decoder = _SSEDecoder()
+                    line_decoder = _SSELineDecoder()
+                    for text in response.iter_text():
+                        # Check per chunk so comment/heartbeat chunks still observe cancellation and deadlines.
+                        _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+                        for line in line_decoder.decode(text):
+                            event = decoder.feed_line(line)
+                            if event is not None:
+                                # Re-check immediately before yielding so buffered events stop promptly.
+                                _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+                                yield event
+                    for line in line_decoder.flush():
+                        event = decoder.feed_line(line)
+                        if event is not None:
+                            _raise_if_stream_stopped(run_id, deadline=deadline, should_stop=should_stop)
+                            yield event
+                except (GeneratorExit, KeyboardInterrupt):
+                    caller_interrupted = True
+                    raise
+                except (DifyAgentStreamError, DifyAgentTimeoutError) as exc:
+                    stop_error = exc
+                    raise
         except DifyAgentHTTPError:
             raise
         except DifyAgentStreamError:
             raise
         except httpx.TimeoutException as exc:
-            raise _ReconnectableStreamError(DifyAgentTimeoutError("SSE stream timed out")) from exc
-        except httpx.TransportError as exc:
-            raise _ReconnectableStreamError(DifyAgentStreamError(f"SSE stream failed: {exc}")) from exc
-        except httpx.StreamError as exc:
-            raise _ReconnectableStreamError(DifyAgentStreamError(f"SSE stream failed: {exc}")) from exc
+            if stop_error is not None:
+                raise stop_error from stop_error.__cause__
+            timeout_error = DifyAgentTimeoutError("SSE stream timed out")
+            if caller_interrupted:
+                raise timeout_error from exc
+            raise _ReconnectableStreamError(timeout_error) from exc
+        except (httpx.TransportError, httpx.StreamError) as exc:
+            if stop_error is not None:
+                raise stop_error from stop_error.__cause__
+            stream_error = DifyAgentStreamError(f"SSE stream failed: {exc}")
+            if caller_interrupted:
+                raise stream_error from exc
+            raise _ReconnectableStreamError(stream_error) from exc
 
     def _get_sync_http_client(self) -> httpx.Client:
         """Return an open sync HTTPX client, creating an owned one lazily."""
@@ -587,12 +1025,62 @@ class Client:
             headers.update(extra)
         return headers
 
+    async def _post_async_json(
+        self,
+        operation: str,
+        path: str,
+        request_model: BaseModel,
+        *,
+        timeout: float | httpx.Timeout | None = None,
+    ) -> httpx.Response:
+        try:
+            return await self._get_async_http_client().post(
+                self._url(path),
+                content=request_model.model_dump_json(),
+                headers=self._merged_headers({"Content-Type": "application/json"}),
+                timeout=self._timeout if timeout is None else timeout,
+            )
+        except httpx.TimeoutException as exc:
+            raise DifyAgentTimeoutError(f"{operation} timed out") from exc
+        except httpx.RequestError as exc:
+            raise DifyAgentClientError(f"{operation} request failed: {exc}") from exc
+
+    def _post_sync_json(
+        self,
+        operation: str,
+        path: str,
+        request_model: BaseModel,
+        *,
+        timeout: float | httpx.Timeout | None = None,
+    ) -> httpx.Response:
+        try:
+            return self._get_sync_http_client().post(
+                self._url(path),
+                content=request_model.model_dump_json(),
+                headers=self._merged_headers({"Content-Type": "application/json"}),
+                timeout=self._timeout if timeout is None else timeout,
+            )
+        except httpx.TimeoutException as exc:
+            raise DifyAgentTimeoutError(f"{operation} timed out") from exc
+        except httpx.RequestError as exc:
+            raise DifyAgentClientError(f"{operation} request failed: {exc}") from exc
+
 
 def _validate_create_run_request(request: CreateRunRequest) -> CreateRunRequest:
     """Reject raw payloads so create-run uses the public request DTO boundary."""
     if isinstance(request, CreateRunRequest):
         return request
     raise DifyAgentValidationError(detail="request must be a CreateRunRequest")
+
+
+def _build_request_model[_RequestModelT: BaseModel](
+    model_type: type[_RequestModelT], /, **payload: object
+) -> _RequestModelT:
+    """Validate one request DTO built from method parameters."""
+    try:
+        return model_type.model_validate(payload)
+    except ValidationError as exc:
+        raise DifyAgentValidationError(detail=exc.errors(include_url=False)) from exc
 
 
 def _parse_model_response(response: httpx.Response, model_type: type[_ResponseModelT]) -> _ResponseModelT:
@@ -654,12 +1142,38 @@ def _next_reconnect_attempt(
     return reconnect_attempts + 1
 
 
-def _validate_stream_options(max_reconnects: int | None, reconnect_delay_seconds: float) -> None:
+def _validate_stream_options(
+    max_reconnects: int | None,
+    reconnect_delay_seconds: float,
+    timeout_seconds: float | None,
+) -> None:
     """Reject stream options that cannot produce deterministic reconnect behavior."""
     if max_reconnects is not None and max_reconnects < 0:
         raise DifyAgentValidationError(detail="max_reconnects must be non-negative")
     if reconnect_delay_seconds < 0:
         raise DifyAgentValidationError(detail="reconnect_delay_seconds must be non-negative")
+    if timeout_seconds is not None and timeout_seconds < 0:
+        raise DifyAgentValidationError(detail="timeout_seconds must be non-negative")
+
+
+def _raise_if_stream_stopped(
+    run_id: str,
+    *,
+    deadline: float | None,
+    should_stop: Callable[[], bool] | None,
+) -> None:
+    """Stop a live stream when its caller cancels or its total deadline expires."""
+    if should_stop is not None and should_stop():
+        raise DifyAgentStreamError(f"SSE stream for run {run_id!r} was cancelled by the caller")
+    if deadline is not None and time.monotonic() >= deadline:
+        raise DifyAgentTimeoutError(f"SSE stream for run {run_id!r} exceeded its timeout")
+
+
+def _bounded_sleep_seconds(seconds: float, deadline: float | None) -> float:
+    """Keep reconnect backoff inside the total stream deadline."""
+    if deadline is None:
+        return seconds
+    return max(0.0, min(seconds, deadline - time.monotonic()))
 
 
 def _validate_wait_options(poll_interval_seconds: float, timeout_seconds: float | None) -> None:

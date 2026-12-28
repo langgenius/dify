@@ -4,16 +4,44 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}/console/api` | (string & {})
 }
 
+export type RefreshTokenPayload = {
+  mode?: LoginMode
+}
+
 export type SimpleResultResponse = {
   result: string
 }
 
+export type SimpleResultMessageResponse = {
+  message: string
+  result: string
+}
+
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
+export type LoginMode = 'console' | 'end_user'
+
 export type PostRefreshTokenData = {
-  body?: never
+  body?: RefreshTokenPayload
   path?: never
   query?: never
   url: '/refresh-token'
 }
+
+export type PostRefreshTokenErrors = {
+  401: SimpleResultMessageResponse | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostRefreshTokenError = PostRefreshTokenErrors[keyof PostRefreshTokenErrors]
 
 export type PostRefreshTokenResponses = {
   200: SimpleResultResponse

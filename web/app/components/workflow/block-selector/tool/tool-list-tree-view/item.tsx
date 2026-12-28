@@ -1,10 +1,8 @@
-'use client'
-import type { FC } from 'react'
 import type { BlockEnum, ToolWithProvider } from '../../../types'
 import type { ToolDefaultValue, ToolValue } from '../../types'
 import type { ToolActionPreviewCardHandle } from '../action-item'
-import * as React from 'react'
-import { ViewType } from '../../view-type-select'
+import { memo } from 'react'
+import { ViewType } from '../../types'
 import Tool from '../tool'
 
 type Props = {
@@ -18,7 +16,7 @@ type Props = {
   selectedTools?: ToolValue[]
 }
 
-const Item: FC<Props> = ({
+const Item = ({
   groupName,
   toolList,
   previewCardHandle,
@@ -27,10 +25,10 @@ const Item: FC<Props> = ({
   canNotSelectMultiple,
   onSelectMultiple,
   selectedTools,
-}) => {
+}: Props) => {
   return (
     <div>
-      <div className="flex h-[22px] items-center px-3 text-xs font-medium text-text-tertiary">
+      <div className="flex h-5.5 items-center px-3 text-xs font-medium text-text-tertiary">
         {groupName}
       </div>
       <div>
@@ -52,4 +50,4 @@ const Item: FC<Props> = ({
   )
 }
 
-export default React.memo(Item)
+export default memo(Item)

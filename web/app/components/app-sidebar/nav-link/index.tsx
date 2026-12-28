@@ -1,27 +1,29 @@
-'use client'
-import type { RemixiconComponentType } from '@remixicon/react'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import Link from '@/next/link'
-import { useSelectedLayoutSegment } from '@/next/navigation'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { memo } from 'react'
+import { Link } from 'react-router'
 
-export type NavIcon = React.ComponentType<
-  React.PropsWithoutRef<React.ComponentProps<'svg'>> & {
-    title?: string | undefined
-    titleId?: string | undefined
-  }
-> | RemixiconComponentType
+type LinkNavigationEventProps = Pick<
+  ComponentProps<typeof Link>,
+  'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'
+>
 
 export type NavLinkProps = {
   name: string
-  href: string
+  href?: string
   iconMap: {
-    selected: NavIcon
-    normal: NavIcon
+    selected: string
+    normal: string
   }
   mode?: string
   disabled?: boolean
-}
+  /** Why the item is disabled; shown on hover and focus. */
+  disabledReason?: string
+  pathname?: string
+  active?: boolean
+  onClick?: () => void
+} & LinkNavigationEventProps
 
 const NavLink = ({
   name,
@@ -29,40 +31,94 @@ const NavLink = ({
   iconMap,
   mode = 'expand',
   disabled = false,
+  disabledReason,
+  pathname,
+  active,
+  onClick,
+  onPointerEnter,
+  onPointerLeave,
+  onFocus,
+  onBlur,
 }: NavLinkProps) => {
-  const segment = useSelectedLayoutSegment()
-  const formattedSegment = (() => {
-    let res = segment?.toLowerCase()
-    // logs and annotations use the same nav
-    if (res === 'annotations')
-      res = 'logs'
+  const currentSegment = pathname?.split('/').filter(Boolean).pop()?.toLowerCase()
+  const isActive = active ?? (!!href && href.toLowerCase().split('/').pop() === currentSegment)
+  const iconClassName = isActive ? iconMap.selected : iconMap.normal
 
-    return res
-  })()
-  const isActive = href.toLowerCase().split('/')?.pop() === formattedSegment
-  const NavIcon = isActive ? iconMap.selected : iconMap.normal
+  const isCollapsed = mode !== 'expand'
+  const borderClassName = 'border-t-[0.75px] border-e-[0.25px] border-b-[0.25px] border-s-[0.75px]'
+  const linkClassName = cn(
+    borderClassName,
+    isActive
+      ? 'border-effects-highlight-lightmode-off bg-components-menu-item-bg-active system-sm-semibold text-text-accent-light-mode-only'
+      : 'border-transparent system-sm-medium text-components-menu-item-text hover:bg-components-menu-item-bg-hover hover:text-components-menu-item-text-hover',
+    isCollapsed
+      ? 'flex size-8 items-center justify-center p-1.5'
+      : 'flex h-8 items-center rounded-lg ps-3 pe-1',
+    'rounded-lg',
+    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+  )
 
   const renderIcon = () => (
-    <div className={cn(mode !== 'expand' && '-ml-1')}>
-      <NavIcon className="size-4 shrink-0" aria-hidden="true" />
+    <div className="flex size-5 items-center justify-center">
+      <span aria-hidden className={cn('size-4.5 shrink-0', iconClassName)} />
     </div>
   )
 
   if (disabled) {
-    return (
+    const disabledItem = (
       <button
         key={name}
         type="button"
-        disabled
-        className={cn('flex h-8 cursor-not-allowed items-center rounded-lg system-sm-medium text-components-menu-item-text opacity-30 hover:bg-components-menu-item-bg-hover', 'pr-1 pl-3')}
+        // aria-disabled keeps the item focusable and hoverable, so its reason can be shown.
+        disabled={!disabledReason}
+        className={cn(
+          borderClassName,
+          'cursor-not-allowed rounded-lg system-sm-medium text-components-menu-item-text opacity-30 hover:bg-components-menu-item-bg-hover',
+          'border-transparent',
+          isCollapsed
+            ? 'flex size-8 items-center justify-center p-1.5'
+            : 'flex h-8 items-center ps-3 pe-1',
+        )}
         title={mode === 'collapse' ? name : ''}
         aria-disabled
       >
         {renderIcon()}
         <span
-          className={cn('overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out', mode === 'expand'
-            ? 'ml-2 max-w-none opacity-100'
-            : 'ml-0 max-w-0 opacity-0')}
+          className={cn(
+            'overflow-hidden whitespace-nowrap transition-[margin-left,max-width,opacity] duration-200 ease-in-out',
+            mode === 'expand' ? 'ms-2 max-w-none opacity-100' : 'ms-0 max-w-0 opacity-0',
+          )}
+        >
+          {name}
+        </span>
+      </button>
+    )
+
+    if (!disabledReason) return disabledItem
+
+    return (
+      <Tooltip>
+        <TooltipTrigger render={disabledItem} />
+        <TooltipContent side="right">{disabledReason}</TooltipContent>
+      </Tooltip>
+    )
+  }
+
+  if (!href) {
+    return (
+      <button
+        key={name}
+        type="button"
+        className={linkClassName}
+        title={mode === 'collapse' ? name : ''}
+        onClick={onClick}
+      >
+        {renderIcon()}
+        <span
+          className={cn(
+            'overflow-hidden whitespace-nowrap transition-[margin-left,max-width,opacity] duration-200 ease-in-out',
+            mode === 'expand' ? 'ms-2 max-w-none opacity-100' : 'ms-0 max-w-0 opacity-0',
+          )}
         >
           {name}
         </span>
@@ -73,17 +129,20 @@ const NavLink = ({
   return (
     <Link
       key={name}
-      href={href}
-      className={cn(isActive
-        ? 'border-t-[0.75px] border-r-[0.25px] border-b-[0.25px] border-l-[0.75px] border-effects-highlight-lightmode-off bg-components-menu-item-bg-active system-sm-semibold text-text-accent-light-mode-only'
-        : 'system-sm-medium text-components-menu-item-text hover:bg-components-menu-item-bg-hover hover:text-components-menu-item-text-hover', 'flex h-8 items-center rounded-lg pr-1 pl-3')}
+      to={href}
+      className={linkClassName}
       title={mode === 'collapse' ? name : ''}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onFocus={onFocus}
+      onBlur={onBlur}
     >
       {renderIcon()}
       <span
-        className={cn('overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out', mode === 'expand'
-          ? 'ml-2 max-w-none opacity-100'
-          : 'ml-0 max-w-0 opacity-0')}
+        className={cn(
+          'overflow-hidden whitespace-nowrap transition-[margin-left,max-width,opacity] duration-200 ease-in-out',
+          mode === 'expand' ? 'ms-2 max-w-none opacity-100' : 'ms-0 max-w-0 opacity-0',
+        )}
       >
         {name}
       </span>
@@ -91,4 +150,4 @@ const NavLink = ({
   )
 }
 
-export default React.memo(NavLink)
+export default memo(NavLink)

@@ -1,420 +1,532 @@
-import base64
+from __future__ import annotations
+
 import hashlib
 import os
-from unittest.mock import MagicMock, patch
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from zipfile import ZipFile
 
+import httpx
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import NotFound
-
-from configs import dify_config
-from models.enums import CreatorUserRole
-from models.model import Account, EndUser, UploadFile
-from services.errors.file import BlockedFileExtensionError, FileTooLargeError, UnsupportedFileTypeError
-from services.file_service import FileService
-
-
-class TestFileService:
-    @pytest.fixture
-    def mock_db_session(self):
-        session = MagicMock(spec=Session)
-        # Mock context manager behavior
-        session.__enter__.return_value = session
-        return session
-
-    @pytest.fixture
-    def mock_session_maker(self, mock_db_session):
-        maker = MagicMock(spec=sessionmaker)
-        maker.return_value = mock_db_session
-        return maker
-
-    @pytest.fixture
-    def file_service(self, mock_session_maker):
-        return FileService(session_factory=mock_session_maker)
-
-    def test_init_with_engine(self):
-        engine = MagicMock(spec=Engine)
-        service = FileService(session_factory=engine)
-        assert isinstance(service._session_maker, sessionmaker)
-
-    def test_init_with_sessionmaker(self):
-        maker = MagicMock(spec=sessionmaker)
-        service = FileService(session_factory=maker)
-        assert service._session_maker == maker
-
-    def test_init_invalid_factory(self):
-        with pytest.raises(AssertionError, match="must be a sessionmaker or an Engine."):
-            FileService(session_factory="invalid")
-
-    @patch("services.file_service.storage")
-    @patch("services.file_service.naive_utc_now")
-    @patch("services.file_service.extract_tenant_id")
-    @patch("services.file_service.file_helpers.get_signed_file_url")
-    def test_upload_file_success(
-        self, mock_get_url, mock_tenant_id, mock_now, mock_storage, file_service: FileService, mock_db_session
-    ):
-        # Setup
-        mock_tenant_id.return_value = "tenant_id"
-        mock_now.return_value = "2024-01-01"
-        mock_get_url.return_value = "http://signed-url"
-
-        user = MagicMock(spec=Account)
-        user.id = "user_id"
-        content = b"file content"
-        filename = "test.jpg"
-        mimetype = "image/jpeg"
-
-        # Execute
-        result = file_service.upload_file(filename=filename, content=content, mimetype=mimetype, user=user)
-
-        # Assert
-        assert isinstance(result, UploadFile)
-        assert result.name == filename
-        assert result.tenant_id == "tenant_id"
-        assert result.size == len(content)
-        assert result.extension == "jpg"
-        assert result.mime_type == mimetype
-        assert result.created_by_role == CreatorUserRole.ACCOUNT
-        assert result.created_by == "user_id"
-        assert result.hash == hashlib.sha3_256(content).hexdigest()
-        assert result.source_url == "http://signed-url"
-
-        mock_storage.save.assert_called_once()
-        mock_db_session.add.assert_called_once_with(result)
-        mock_db_session.commit.assert_called_once()
-
-    def test_upload_file_invalid_characters(self, file_service):
-        with pytest.raises(ValueError, match="Filename contains invalid characters"):
-            file_service.upload_file(filename="invalid/file.txt", content=b"", mimetype="text/plain", user=MagicMock())
-
-    def test_upload_file_long_filename(self, file_service: FileService, mock_db_session):
-        # Setup
-        long_name = "a" * 210 + ".txt"
-        user = MagicMock(spec=Account)
-        user.id = "user_id"
-
-        with (
-            patch("services.file_service.storage"),
-            patch("services.file_service.extract_tenant_id") as mock_tenant,
-            patch("services.file_service.file_helpers.get_signed_file_url"),
-        ):
-            mock_tenant.return_value = "tenant"
-            result = file_service.upload_file(filename=long_name, content=b"test", mimetype="text/plain", user=user)
-            assert len(result.name) <= 205  # 200 + . + extension
-            assert result.name.endswith(".txt")
-
-    def test_upload_file_blocked_extension(self, file_service):
-        with patch.object(dify_config, "inner_UPLOAD_FILE_EXTENSION_BLACKLIST", "exe"):
-            with pytest.raises(BlockedFileExtensionError):
-                file_service.upload_file(
-                    filename="test.exe", content=b"", mimetype="application/octet-stream", user=MagicMock()
-                )
-
-    def test_upload_file_unsupported_type_for_datasets(self, file_service):
-        with pytest.raises(UnsupportedFileTypeError):
-            file_service.upload_file(
-                filename="test.jpg", content=b"", mimetype="image/jpeg", user=MagicMock(), source="datasets"
-            )
-
-    def test_upload_file_too_large(self, file_service):
-        # 16MB file for an image with 15MB limit
-        content = b"a" * (16 * 1024 * 1024)
-        with patch.object(dify_config, "UPLOAD_IMAGE_FILE_SIZE_LIMIT", 15):
-            with pytest.raises(FileTooLargeError):
-                file_service.upload_file(filename="test.jpg", content=content, mimetype="image/jpeg", user=MagicMock())
-
-    def test_upload_file_end_user(self, file_service: FileService, mock_db_session):
-        user = MagicMock(spec=EndUser)
-        user.id = "end_user_id"
-
-        with (
-            patch("services.file_service.storage"),
-            patch("services.file_service.extract_tenant_id") as mock_tenant,
-            patch("services.file_service.file_helpers.get_signed_file_url"),
-        ):
-            mock_tenant.return_value = "tenant"
-            result = file_service.upload_file(filename="test.txt", content=b"test", mimetype="text/plain", user=user)
-            assert result.created_by_role == CreatorUserRole.END_USER
-
-    def test_is_file_size_within_limit(self):
-        with (
-            patch.object(dify_config, "UPLOAD_IMAGE_FILE_SIZE_LIMIT", 10),
-            patch.object(dify_config, "UPLOAD_VIDEO_FILE_SIZE_LIMIT", 20),
-            patch.object(dify_config, "UPLOAD_AUDIO_FILE_SIZE_LIMIT", 30),
-            patch.object(dify_config, "UPLOAD_FILE_SIZE_LIMIT", 5),
-        ):
-            # Image
-            assert FileService.is_file_size_within_limit(extension="jpg", file_size=10 * 1024 * 1024) is True
-            assert FileService.is_file_size_within_limit(extension="png", file_size=11 * 1024 * 1024) is False
-
-            # Video
-            assert FileService.is_file_size_within_limit(extension="mp4", file_size=20 * 1024 * 1024) is True
-            assert FileService.is_file_size_within_limit(extension="avi", file_size=21 * 1024 * 1024) is False
-
-            # Audio
-            assert FileService.is_file_size_within_limit(extension="mp3", file_size=30 * 1024 * 1024) is True
-            assert FileService.is_file_size_within_limit(extension="wav", file_size=31 * 1024 * 1024) is False
-
-            # Default
-            assert FileService.is_file_size_within_limit(extension="txt", file_size=5 * 1024 * 1024) is True
-            assert FileService.is_file_size_within_limit(extension="pdf", file_size=6 * 1024 * 1024) is False
-
-    def test_get_file_base64_success(self, file_service: FileService, mock_db_session):
-        # Setup
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "file_id"
-        upload_file.key = "test_key"
-        mock_db_session.scalar.return_value = upload_file
-
-        with patch("services.file_service.storage") as mock_storage:
-            mock_storage.load_once.return_value = b"test content"
-
-            # Execute
-            result = file_service.get_file_base64("file_id")
-
-            # Assert
-            assert result == base64.b64encode(b"test content").decode()
-            mock_storage.load_once.assert_called_once_with("test_key")
-
-    def test_get_file_base64_not_found(self, file_service: FileService, mock_db_session):
-        mock_db_session.scalar.return_value = None
-        with pytest.raises(NotFound, match="File not found"):
-            file_service.get_file_base64("non_existent")
-
-    def test_upload_text_success(self, file_service: FileService, mock_db_session):
-        # Setup
-        text = "sample text"
-        text_name = "test.txt"
-        user_id = "user_id"
-        tenant_id = "tenant_id"
-
-        with patch("services.file_service.storage") as mock_storage:
-            # Execute
-            result = file_service.upload_text(text, text_name, user_id, tenant_id)
-
-            # Assert
-            assert result.name == text_name
-            assert result.size == len(text)
-            assert result.tenant_id == tenant_id
-            assert result.created_by == user_id
-            assert result.used is True
-            assert result.extension == "txt"
-            mock_storage.save.assert_called_once()
-            mock_db_session.add.assert_called_once()
-            mock_db_session.commit.assert_called_once()
-
-    def test_upload_text_long_name(self, file_service: FileService, mock_db_session):
-        long_name = "a" * 210
-        with patch("services.file_service.storage"):
-            result = file_service.upload_text("text", long_name, "user", "tenant")
-            assert len(result.name) == 200
-
-    def test_get_file_preview_success(self, file_service: FileService, mock_db_session):
-        # Setup
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "file_id"
-        upload_file.extension = "pdf"
-        mock_db_session.scalar.return_value = upload_file
-
-        with patch("services.file_service.ExtractProcessor.load_from_upload_file") as mock_extract:
-            mock_extract.return_value = "Extracted text content"
-
-            # Execute
-            result = file_service.get_file_preview("file_id", "tenant_id")
-
-            # Assert
-            assert result == "Extracted text content"
-
-    def test_get_file_preview_not_found(self, file_service: FileService, mock_db_session):
-        mock_db_session.scalar.return_value = None
-        with pytest.raises(NotFound, match="File not found"):
-            file_service.get_file_preview("non_existent", "tenant_id")
-
-    def test_get_file_preview_unsupported_type(self, file_service: FileService, mock_db_session):
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "file_id"
-        upload_file.extension = "exe"
-        mock_db_session.scalar.return_value = upload_file
-        with pytest.raises(UnsupportedFileTypeError):
-            file_service.get_file_preview("file_id", "tenant_id")
-
-    def test_get_image_preview_success(self, file_service: FileService, mock_db_session):
-        # Setup
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "file_id"
-        upload_file.extension = "jpg"
-        upload_file.mime_type = "image/jpeg"
-        upload_file.key = "key"
-        mock_db_session.scalar.return_value = upload_file
-
-        with (
-            patch("services.file_service.file_helpers.verify_image_signature") as mock_verify,
-            patch("services.file_service.storage") as mock_storage,
-        ):
-            mock_verify.return_value = True
-            mock_storage.load.return_value = iter([b"chunk1"])
-
-            # Execute
-            gen, mime = file_service.get_image_preview("file_id", "ts", "nonce", "sign")
-
-            # Assert
-            assert list(gen) == [b"chunk1"]
-            assert mime == "image/jpeg"
-
-    def test_get_image_preview_invalid_sig(self, file_service):
-        with patch("services.file_service.file_helpers.verify_image_signature") as mock_verify:
-            mock_verify.return_value = False
-            with pytest.raises(NotFound, match="File not found or signature is invalid"):
-                file_service.get_image_preview("file_id", "ts", "nonce", "sign")
-
-    def test_get_image_preview_not_found(self, file_service: FileService, mock_db_session):
-        mock_db_session.scalar.return_value = None
-        with patch("services.file_service.file_helpers.verify_image_signature") as mock_verify:
-            mock_verify.return_value = True
-            with pytest.raises(NotFound, match="File not found or signature is invalid"):
-                file_service.get_image_preview("file_id", "ts", "nonce", "sign")
-
-    def test_get_image_preview_unsupported_type(self, file_service: FileService, mock_db_session):
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "file_id"
-        upload_file.extension = "txt"
-        mock_db_session.scalar.return_value = upload_file
-        with patch("services.file_service.file_helpers.verify_image_signature") as mock_verify:
-            mock_verify.return_value = True
-            with pytest.raises(UnsupportedFileTypeError):
-                file_service.get_image_preview("file_id", "ts", "nonce", "sign")
-
-    def test_get_file_generator_by_file_id_success(self, file_service: FileService, mock_db_session):
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "file_id"
-        upload_file.key = "key"
-        mock_db_session.scalar.return_value = upload_file
-
-        with (
-            patch("services.file_service.file_helpers.verify_file_signature") as mock_verify,
-            patch("services.file_service.storage") as mock_storage,
-        ):
-            mock_verify.return_value = True
-            mock_storage.load.return_value = iter([b"chunk"])
-
-            gen, file = file_service.get_file_generator_by_file_id("file_id", "ts", "nonce", "sign")
-            assert list(gen) == [b"chunk"]
-            assert file == upload_file
-
-    def test_get_file_generator_by_file_id_invalid_sig(self, file_service):
-        with patch("services.file_service.file_helpers.verify_file_signature") as mock_verify:
-            mock_verify.return_value = False
-            with pytest.raises(NotFound, match="File not found or signature is invalid"):
-                file_service.get_file_generator_by_file_id("file_id", "ts", "nonce", "sign")
-
-    def test_get_file_generator_by_file_id_not_found(self, file_service: FileService, mock_db_session):
-        mock_db_session.scalar.return_value = None
-        with patch("services.file_service.file_helpers.verify_file_signature") as mock_verify:
-            mock_verify.return_value = True
-            with pytest.raises(NotFound, match="File not found or signature is invalid"):
-                file_service.get_file_generator_by_file_id("file_id", "ts", "nonce", "sign")
-
-    def test_get_public_image_preview_success(self, file_service: FileService, mock_db_session):
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "file_id"
-        upload_file.extension = "png"
-        upload_file.mime_type = "image/png"
-        upload_file.key = "key"
-        mock_db_session.scalar.return_value = upload_file
-
-        with patch("services.file_service.storage") as mock_storage:
-            mock_storage.load.return_value = b"image content"
-            gen, mime = file_service.get_public_image_preview("file_id")
-            assert gen == b"image content"
-            assert mime == "image/png"
-
-    def test_get_public_image_preview_not_found(self, file_service: FileService, mock_db_session):
-        mock_db_session.scalar.return_value = None
-        with pytest.raises(NotFound, match="File not found or signature is invalid"):
-            file_service.get_public_image_preview("file_id")
-
-    def test_get_public_image_preview_unsupported_type(self, file_service: FileService, mock_db_session):
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "file_id"
-        upload_file.extension = "txt"
-        mock_db_session.scalar.return_value = upload_file
-        with pytest.raises(UnsupportedFileTypeError):
-            file_service.get_public_image_preview("file_id")
-
-    def test_get_file_content_success(self, file_service: FileService, mock_db_session):
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "file_id"
-        upload_file.key = "key"
-        mock_db_session.scalar.return_value = upload_file
-
-        with patch("services.file_service.storage") as mock_storage:
-            mock_storage.load.return_value = b"hello world"
-            result = file_service.get_file_content("file_id")
-            assert result == "hello world"
-
-    def test_get_file_content_not_found(self, file_service: FileService, mock_db_session):
-        mock_db_session.scalar.return_value = None
-        with pytest.raises(NotFound, match="File not found"):
-            file_service.get_file_content("file_id")
-
-    def test_delete_file_success(self, file_service: FileService, mock_db_session):
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "file_id"
-        upload_file.key = "key"
-        # For session.scalar(select(...))
-        mock_db_session.scalar.return_value = upload_file
-
-        with patch("services.file_service.storage") as mock_storage:
-            file_service.delete_file("file_id")
-            mock_storage.delete.assert_called_once_with("key")
-            mock_db_session.delete.assert_called_once_with(upload_file)
-
-    def test_delete_file_not_found(self, file_service: FileService, mock_db_session):
-        mock_db_session.scalar.return_value = None
-        file_service.delete_file("file_id")
-        # Should return without doing anything
-
-    @patch("services.file_service.db")
-    def test_get_upload_files_by_ids_empty(self, mock_db):
-        result = FileService.get_upload_files_by_ids("tenant_id", [])
-        assert result == {}
-
-    @patch("services.file_service.db")
-    def test_get_upload_files_by_ids(self, mock_db):
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.id = "550e8400-e29b-41d4-a716-446655440000"
-        upload_file.tenant_id = "tenant_id"
-        mock_db.session.scalars().all.return_value = [upload_file]
-
-        result = FileService.get_upload_files_by_ids("tenant_id", ["550e8400-e29b-41d4-a716-446655440000"])
-        assert result["550e8400-e29b-41d4-a716-446655440000"] == upload_file
-
-    def test_sanitize_zip_entry_name(self):
-        assert FileService._sanitize_zip_entry_name("path/to/file.txt") == "file.txt"
-        assert FileService._sanitize_zip_entry_name("../../../etc/passwd") == "passwd"
-        assert FileService._sanitize_zip_entry_name("   ") == "file"
-        assert FileService._sanitize_zip_entry_name("a\\b") == "a_b"
-
-    def test_dedupe_zip_entry_name(self):
-        used = {"a.txt"}
-        assert FileService._dedupe_zip_entry_name("b.txt", used) == "b.txt"
-        assert FileService._dedupe_zip_entry_name("a.txt", used) == "a (1).txt"
-        used.add("a (1).txt")
-        assert FileService._dedupe_zip_entry_name("a.txt", used) == "a (2).txt"
-
-    def test_build_upload_files_zip_tempfile(self):
-        upload_file = MagicMock(spec=UploadFile)
-        upload_file.name = "test.txt"
-        upload_file.key = "key"
-
-        with (
-            patch("services.file_service.storage") as mock_storage,
-            patch("services.file_service.os.remove") as mock_remove,
-        ):
-            mock_storage.load.return_value = [b"chunk1", b"chunk2"]
-
-            with FileService.build_upload_files_zip_tempfile(upload_files=[upload_file]) as tmp_path:
-                assert os.path.exists(tmp_path)
-
-            mock_remove.assert_called_once()
+
+from core.file import remote_fetcher
+from enums.creator import CreatorUserRole
+from extensions.ext_storage import storage
+from graphon.file import helpers as file_helpers
+from models.model import UploadFile
+from services.entities.upload_file import CreatedUploadArtifact, FileUploadActor, UploadFileRecord
+from services.errors.file import FileNotExistsError, UnsupportedFileTypeError
+from services.file_adapters import build_file_service
+from services.file_service import FileService, _dedupe_zip_entry_name, _sanitize_zip_entry_name
+from services.file_upload_policy import FileUploadPolicy
+from services.remote_file_service import RemoteFileService
+
+NOW = datetime(2025, 1, 2, 3, 4, tzinfo=UTC)
+TENANT_ID = "tenant-1"
+
+
+@dataclass
+class _FileStore:
+    file: UploadFileRecord | None = None
+    save_error: Exception | None = None
+    saved: list[UploadFileRecord] = field(default_factory=list)
+    reads: list[tuple[str, str]] = field(default_factory=list)
+
+    def save_created_upload_file(self, *, file: UploadFileRecord) -> None:
+        if self.save_error is not None:
+            raise self.save_error
+        self.saved.append(file)
+
+    def get_file(self, *, tenant_id: str, file_id: str) -> UploadFileRecord | None:
+        self.reads.append((tenant_id, file_id))
+        return self.file
+
+    def get_files(self, *, tenant_id: str, file_ids: Sequence[str]) -> dict[str, UploadFileRecord]:
+        del tenant_id
+        if self.file is None or self.file.id not in file_ids:
+            return {}
+        return {self.file.id: self.file}
+
+
+@dataclass
+class _Reclaimer:
+    calls: list[tuple[str, tuple[str, ...], Callable[[str], None]]] = field(default_factory=list)
+
+    def delete_unreferenced_files(
+        self,
+        *,
+        tenant_id: str,
+        file_ids: Sequence[str],
+        delete_blob: Callable[[str], None],
+    ) -> tuple[str, ...]:
+        self.calls.append((tenant_id, tuple(file_ids), delete_blob))
+        return tuple(file_ids)
+
+
+@dataclass
+class _Storage:
+    save_error: Exception | None = None
+    saved: list[tuple[str, bytes]] = field(default_factory=list)
+    content: bytes = b"contents"
+    streams: list[list[bytes]] = field(default_factory=list)
+    presigned_url: str = "direct-url"
+    presigned_calls: list[tuple[str, int, str | None]] = field(default_factory=list)
+
+    def save(self, filename: str, data: bytes) -> None:
+        if self.save_error is not None:
+            raise self.save_error
+        self.saved.append((filename, data))
+
+    def load_once(self, filename: str) -> bytes:
+        del filename
+        return self.content
+
+    def load_stream(self, filename: str) -> Iterator[bytes]:
+        del filename
+        return iter(self.streams.pop(0))
+
+    def generate_presigned_url(self, filename: str, *, expires_in: int, content_type: str | None = None) -> str:
+        self.presigned_calls.append((filename, expires_in, content_type))
+        return self.presigned_url
+
+
+@dataclass
+class _Signer:
+    value: str = "signed-url"
+    calls: list[str] = field(default_factory=list)
+
+    def __call__(self, *, upload_file_id: str) -> str:
+        self.calls.append(upload_file_id)
+        return self.value
+
+
+@dataclass
+class _TextExtractor:
+    value: str = "preview"
+    calls: list[UploadFileRecord] = field(default_factory=list)
+
+    def __call__(self, file: UploadFileRecord) -> str:
+        self.calls.append(file)
+        return self.value
+
+
+@dataclass
+class _BlobDeleter:
+    calls: list[str] = field(default_factory=list)
+
+    def __call__(self, key: str) -> None:
+        self.calls.append(key)
+
+
+@dataclass
+class _Dependencies:
+    files: _FileStore = field(default_factory=_FileStore)
+    reclaimer: _Reclaimer = field(default_factory=_Reclaimer)
+    storage: _Storage = field(default_factory=_Storage)
+    sign_file: _Signer = field(default_factory=_Signer)
+    extract_text: _TextExtractor = field(default_factory=_TextExtractor)
+    delete_blob: _BlobDeleter = field(default_factory=_BlobDeleter)
+
+
+def _actor() -> FileUploadActor:
+    return FileUploadActor(id="account-1", creator_role=CreatorUserRole.ACCOUNT)
+
+
+def _record(
+    *,
+    file_id: str = "file-1",
+    tenant_id: str = TENANT_ID,
+    name: str = "file.txt",
+    extension: str = "txt",
+    source_url: str = "",
+) -> UploadFileRecord:
+    return UploadFileRecord(
+        id=file_id,
+        tenant_id=tenant_id,
+        storage_type="local",
+        key=f"upload_files/{tenant_id}/{file_id}.{extension}",
+        name=name,
+        size=4,
+        extension=extension,
+        mime_type="text/plain",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+        created_at=NOW,
+        hash="hash",
+        source_url=source_url,
+    )
+
+
+@pytest.fixture
+def dependencies() -> _Dependencies:
+    return _Dependencies()
+
+
+@pytest.fixture
+def file_service(dependencies: _Dependencies) -> FileService:
+    return FileService(
+        files=dependencies.files,
+        reclaimer=dependencies.reclaimer,
+        storage=dependencies.storage,
+        upload_policy=FileUploadPolicy(
+            file_size_limit_mib=1,
+            image_size_limit_mib=1,
+            video_size_limit_mib=1,
+            audio_size_limit_mib=1,
+            blocked_extensions=frozenset({"exe"}),
+        ),
+        storage_type="local",
+        sign_file=dependencies.sign_file,
+        extract_text=dependencies.extract_text,
+        delete_blob=dependencies.delete_blob,
+        direct_icon_urls=False,
+        access_timeout=300,
+        clock=lambda: NOW,
+    )
+
+
+def test_upload_file_publishes_detached_metadata_after_blob_write(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    result = file_service.upload_file(
+        actor=_actor(),
+        tenant_id=TENANT_ID,
+        filename="notes.TXT",
+        content=b"text",
+        mimetype="text/plain",
+    )
+
+    assert result.tenant_id == TENANT_ID
+    assert result.extension == "txt"
+    assert result.hash == hashlib.sha3_256(b"text").hexdigest()
+    assert result.source_url == "signed-url"
+    assert dependencies.storage.saved == [(result.key, b"text")]
+    assert len(dependencies.files.saved) == 1
+    assert dependencies.files.saved[0].source_url == ""
+    assert dependencies.sign_file.calls == [result.id]
+
+
+@pytest.mark.parametrize(("tenant_id", "actor_id"), [("", "account-1"), (TENANT_ID, "")])
+def test_upload_file_requires_explicit_tenant_and_creator_identity(
+    file_service: FileService,
+    dependencies: _Dependencies,
+    tenant_id: str,
+    actor_id: str,
+) -> None:
+    with pytest.raises(ValueError, match="tenant and creator identity"):
+        file_service.upload_file(
+            actor=FileUploadActor(id=actor_id, creator_role=CreatorUserRole.ACCOUNT),
+            tenant_id=tenant_id,
+            filename="notes.txt",
+            content=b"text",
+            mimetype="text/plain",
+        )
+
+    assert dependencies.storage.saved == []
+    assert dependencies.files.saved == []
+
+
+def test_upload_file_compensates_blob_when_storage_reports_failure(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    dependencies.storage.save_error = OSError("response lost")
+
+    with pytest.raises(OSError, match="response lost"):
+        file_service.upload_file(
+            actor=_actor(),
+            tenant_id=TENANT_ID,
+            filename="notes.txt",
+            content=b"text",
+            mimetype="text/plain",
+        )
+
+    [candidate] = dependencies.delete_blob.calls
+    assert candidate.startswith(f"upload_files/{TENANT_ID}/")
+    assert dependencies.files.saved == []
+
+
+def test_upload_file_retains_blob_when_metadata_commit_outcome_is_unknown(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    dependencies.files.save_error = RuntimeError("commit outcome unknown")
+
+    with pytest.raises(RuntimeError, match="commit outcome unknown"):
+        file_service.upload_file(
+            actor=_actor(),
+            tenant_id=TENANT_ID,
+            filename="notes.txt",
+            content=b"text",
+            mimetype="text/plain",
+        )
+
+    assert len(dependencies.storage.saved) == 1
+    assert dependencies.delete_blob.calls == []
+
+
+def test_upload_text_uses_utf8_bytes_and_marks_record_used(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    result = file_service.upload_text(
+        actor=_actor(),
+        tenant_id=TENANT_ID,
+        text="文档 🚀",
+        text_name="generated.txt",
+    )
+
+    content = "文档 🚀".encode()
+    assert result.size == len(content)
+    assert result.used is True
+    assert result.used_by == "account-1"
+    assert result.used_at == NOW
+    assert result.hash is None
+    assert dependencies.storage.saved == [(result.key, content)]
+
+
+def test_get_file_and_content_scope_every_read_to_tenant(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    dependencies.files.file = _record()
+    dependencies.storage.content = b"contents"
+
+    assert file_service.get_file_content(tenant_id=TENANT_ID, file_id="file-1") == "contents"
+    assert dependencies.files.reads == [(TENANT_ID, "file-1")]
+
+
+def test_get_file_maps_missing_record_to_service_error(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    dependencies.files.file = None
+
+    with pytest.raises(FileNotExistsError, match="File not found"):
+        file_service.get_file(tenant_id=TENANT_ID, file_id="missing")
+
+
+def test_get_file_preview_validates_extension_and_caps_text(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    record = _record(name="manual.pdf", extension="pdf")
+    dependencies.files.file = record
+    dependencies.extract_text.value = "x" * 4000
+
+    assert file_service.get_file_preview("file-1", TENANT_ID) == "x" * 3000
+    assert dependencies.extract_text.calls == [record]
+
+
+def test_get_file_preview_rejects_non_document(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    dependencies.files.file = _record(name="program.exe", extension="exe")
+
+    with pytest.raises(UnsupportedFileTypeError):
+        file_service.get_file_preview("file-1", TENANT_ID)
+
+    assert dependencies.extract_text.calls == []
+
+
+def test_get_file_presigned_url_uses_file_metadata(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    record = _record()
+    dependencies.files.file = record
+    dependencies.storage.presigned_url = "direct-url"
+
+    assert file_service.get_file_presigned_url(file_id=record.id, tenant_id=TENANT_ID) == "direct-url"
+    assert dependencies.storage.presigned_calls == [(record.key, 300, record.mime_type)]
+
+
+def test_get_icon_url_checks_tenant_owned_record_before_signing(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    dependencies.files.file = _record()
+
+    assert file_service.get_icon_url("file-1", TENANT_ID) == "signed-url"
+    assert dependencies.files.reads == [(TENANT_ID, "file-1")]
+    assert dependencies.sign_file.calls == ["file-1"]
+
+
+def test_delete_file_delegates_tenant_scoped_liveness_check(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    file_service.delete_file(tenant_id=TENANT_ID, file_id="file-1")
+
+    assert dependencies.reclaimer.calls == [(TENANT_ID, ("file-1",), dependencies.delete_blob)]
+
+
+def test_delete_uncommitted_artifact_removes_known_blob(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    file_service.delete_uncommitted_artifact(artifact=CreatedUploadArtifact(id="file-1", key="temporary/key"))
+
+    assert dependencies.delete_blob.calls == ["temporary/key"]
+
+
+def test_zip_archive_sanitizes_and_deduplicates_names(
+    file_service: FileService,
+    dependencies: _Dependencies,
+) -> None:
+    dependencies.storage.streams = [[b"first"], [b"second"]]
+    files = [
+        _record(file_id="file-1", name="../report.txt"),
+        _record(file_id="file-2", name="report.txt"),
+    ]
+
+    with file_service.build_upload_files_zip_tempfile(upload_files=files) as tmp_path:
+        assert os.path.exists(tmp_path)
+        with ZipFile(tmp_path) as archive:
+            assert archive.namelist() == ["report.txt", "report (1).txt"]
+            assert archive.read("report.txt") == b"first"
+            assert archive.read("report (1).txt") == b"second"
+
+    assert not os.path.exists(tmp_path)
+
+
+def test_zip_name_helpers_cover_empty_and_repeated_names() -> None:
+    assert _sanitize_zip_entry_name("   ") == "file"
+    assert _sanitize_zip_entry_name("a\\b.txt") == "a_b.txt"
+    assert _dedupe_zip_entry_name("a.txt", {"a.txt", "a (1).txt"}) == "a (2).txt"
+
+
+_TENANT_ID = "11111111-1111-1111-1111-111111111111"
+_ACTOR_ID = "22222222-2222-2222-2222-222222222222"
+_REMOTE_URL = "https://example.com/report.txt"
+
+
+@dataclass
+class _UploadHarness:
+    files: FileService
+    stored: dict[str, bytes]
+    active_transactions: set[Connection]
+    io_events: list[str]
+
+
+@pytest.fixture
+def upload_harness(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[_UploadHarness]:
+    stored: dict[str, bytes] = {}
+    active_transactions: set[Connection] = set()
+    io_events: list[str] = []
+    harness: _UploadHarness
+
+    def begin(connection: Connection) -> None:
+        harness.active_transactions.add(connection)
+
+    def end(connection: Connection) -> None:
+        harness.active_transactions.remove(connection)
+
+    def save(key: str, content: bytes) -> None:
+        assert not harness.active_transactions
+        harness.io_events.append("storage")
+        harness.stored[key] = content
+
+    def signed_url(*, upload_file_id: str) -> str:
+        assert not harness.active_transactions
+        harness.io_events.append("sign")
+        return f"https://files.example.com/{upload_file_id}?sign=test"
+
+    event.listen(sqlite_engine, "begin", begin)
+    event.listen(sqlite_engine, "commit", end)
+    event.listen(sqlite_engine, "rollback", end)
+    monkeypatch.setattr(storage, "save", save)
+    monkeypatch.setattr(file_helpers, "get_signed_file_url", signed_url)
+    monkeypatch.setattr("services.file_adapters.file_helpers.get_signed_file_url", signed_url)
+    harness = _UploadHarness(
+        files=build_file_service(session_factory=sqlite_session_factory),
+        stored=stored,
+        active_transactions=active_transactions,
+        io_events=io_events,
+    )
+    try:
+        yield harness
+    finally:
+        event.remove(sqlite_engine, "begin", begin)
+        event.remove(sqlite_engine, "commit", end)
+        event.remove(sqlite_engine, "rollback", end)
+
+
+@pytest.mark.parametrize("role", [CreatorUserRole.ACCOUNT, CreatorUserRole.END_USER])
+@pytest.mark.parametrize("source_url", ["", _REMOTE_URL])
+def test_actor_upload_preserves_explicit_tenant_creator_and_source(
+    upload_harness: _UploadHarness,
+    sqlite_session_factory: sessionmaker[Session],
+    role: CreatorUserRole,
+    source_url: str,
+) -> None:
+    actor = FileUploadActor(id=_ACTOR_ID, creator_role=role)
+    content = "文件内容".encode()
+
+    result = upload_harness.files.upload_file(
+        actor=actor,
+        tenant_id=_TENANT_ID,
+        filename="report.TXT",
+        content=content,
+        mimetype="text/plain",
+        source_url=source_url,
+    )
+
+    assert isinstance(result, UploadFileRecord)
+    assert (result.tenant_id, result.created_by, result.extension) == (_TENANT_ID, _ACTOR_ID, "txt")
+    assert result.source_url == (source_url or f"https://files.example.com/{result.id}?sign=test")
+    assert not upload_harness.active_transactions
+    assert upload_harness.io_events == (["storage"] if source_url else ["storage", "sign"])
+    with sqlite_session_factory() as session:
+        persisted = session.get(UploadFile, result.id)
+        assert persisted is not None
+        assert persisted.created_by_role == role
+        assert persisted.hash == hashlib.sha3_256(content).hexdigest()
+        assert upload_harness.stored == {persisted.key: content}
+
+
+@pytest.mark.parametrize("head_status", [httpx.codes.OK, httpx.codes.METHOD_NOT_ALLOWED])
+def test_remote_actor_upload_fetches_before_persistence(
+    upload_harness: _UploadHarness,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    head_status: int,
+) -> None:
+    content = b"remote file content"
+    requests: list[str] = []
+
+    def make_request(method: str, *, url: str, **_kwargs: object) -> httpx.Response:
+        assert not upload_harness.active_transactions
+        assert url == _REMOTE_URL
+        requests.append(method)
+        upload_harness.io_events.append(method)
+        return httpx.Response(
+            head_status if method == "HEAD" else httpx.codes.OK,
+            content=content if method == "GET" else b"",
+            headers={"Content-Type": "text/plain", "Content-Length": str(len(content))},
+            request=httpx.Request(method, url),
+        )
+
+    monkeypatch.setattr(remote_fetcher, "make_request", make_request)
+    result = RemoteFileService(files=upload_harness.files).upload_from_url(
+        url=_REMOTE_URL,
+        actor=FileUploadActor(id=_ACTOR_ID, creator_role=CreatorUserRole.ACCOUNT),
+        tenant_id=_TENANT_ID,
+    )
+
+    assert requests == ["HEAD", "GET"]
+    assert result.created_by == _ACTOR_ID
+    with sqlite_session_factory() as session:
+        persisted = session.scalars(select(UploadFile)).one()
+        assert persisted.tenant_id == _TENANT_ID
+        assert persisted.source_url == _REMOTE_URL
+        assert upload_harness.stored[persisted.key] == content

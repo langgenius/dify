@@ -1,16 +1,14 @@
-import type { Task } from '../types'
+import type { Task, TextGenerationTranslate } from '../types'
 import type { PromptConfig } from '@/models/debug'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { BATCH_CONCURRENCY } from '@/config'
 import { TaskStatus } from '../types'
 
-type BatchNotify = (payload: { type: 'error' | 'info', message: string }) => void
-type BatchTranslate = (key: string, options?: Record<string, unknown>) => string
-
+type BatchNotify = (payload: { type: 'error' | 'info'; message: string }) => void
 type UseTextGenerationBatchOptions = {
   promptConfig: PromptConfig | null
   notify: BatchNotify
-  t: BatchTranslate
+  t: TextGenerationTranslate
 }
 
 type RunBatchCallbacks = {
@@ -32,25 +30,28 @@ export const useTextGenerationBatch = ({
   const currGroupNumRef = useRef(0)
   const batchCompletionResRef = useRef<Record<string, string>>({})
 
-  const updateAllTaskList = useCallback((taskList: Task[]) => {
+  const updateAllTaskList = (taskList: Task[]) => {
     setAllTaskList(taskList)
     allTaskListRef.current = taskList
-  }, [])
+  }
 
-  const updateBatchCompletionRes = useCallback((res: Record<string, string>) => {
+  const updateBatchCompletionRes = (res: Record<string, string>) => {
     batchCompletionResRef.current = res
     setBatchCompletionMap(res)
-  }, [])
+  }
 
-  const resetBatchExecution = useCallback(() => {
+  const resetBatchExecution = () => {
     updateAllTaskList([])
     updateBatchCompletionRes({})
     currGroupNumRef.current = 0
-  }, [updateAllTaskList, updateBatchCompletionRes])
+  }
 
-  const checkBatchInputs = useCallback((data: string[][]) => {
+  const checkBatchInputs = (data: string[][]) => {
     if (!data || data.length === 0) {
-      notify({ type: 'error', message: t('generation.errorMsg.empty', { ns: 'share' }) })
+      notify({
+        type: 'error',
+        message: t(($) => $['generation.errorMsg.empty'], { ns: 'share' }),
+      })
       return false
     }
 
@@ -58,33 +59,36 @@ export const useTextGenerationBatch = ({
     const headerData = data[0]
     let isMapVarName = true
     promptVariables.forEach((item, index) => {
-      if (!isMapVarName)
-        return
+      if (!isMapVarName) return
 
-      if (item.name !== headerData![index])
-        isMapVarName = false
+      if (item.name !== headerData![index]) isMapVarName = false
     })
 
     if (!isMapVarName) {
-      notify({ type: 'error', message: t('generation.errorMsg.fileStructNotMatch', { ns: 'share' }) })
+      notify({
+        type: 'error',
+        message: t(($) => $['generation.errorMsg.fileStructNotMatch'], { ns: 'share' }),
+      })
       return false
     }
 
     let payloadData = data.slice(1)
     if (payloadData.length === 0) {
-      notify({ type: 'error', message: t('generation.errorMsg.atLeastOne', { ns: 'share' }) })
+      notify({
+        type: 'error',
+        message: t(($) => $['generation.errorMsg.atLeastOne'], { ns: 'share' }),
+      })
       return false
     }
 
     const emptyLineIndexes = payloadData
-      .filter(item => item.every(value => value === ''))
-      .map(item => payloadData.indexOf(item))
+      .filter((item) => item.every((value) => value === ''))
+      .map((item) => payloadData.indexOf(item))
     if (emptyLineIndexes.length > 0) {
       let hasMiddleEmptyLine = false
       let startIndex = emptyLineIndexes[0]! - 1
       emptyLineIndexes.forEach((index) => {
-        if (hasMiddleEmptyLine)
-          return
+        if (hasMiddleEmptyLine) return
         if (startIndex + 1 !== index) {
           hasMiddleEmptyLine = true
           return
@@ -93,14 +97,23 @@ export const useTextGenerationBatch = ({
       })
 
       if (hasMiddleEmptyLine) {
-        notify({ type: 'error', message: t('generation.errorMsg.emptyLine', { ns: 'share', rowIndex: startIndex + 2 }) })
+        notify({
+          type: 'error',
+          message: t(($) => $['generation.errorMsg.emptyLine'], {
+            ns: 'share',
+            rowIndex: startIndex + 2,
+          }),
+        })
         return false
       }
     }
 
-    payloadData = payloadData.filter(item => !item.every(value => value === ''))
+    payloadData = payloadData.filter((item) => !item.every((value) => value === ''))
     if (payloadData.length === 0) {
-      notify({ type: 'error', message: t('generation.errorMsg.atLeastOne', { ns: 'share' }) })
+      notify({
+        type: 'error',
+        message: t(($) => $['generation.errorMsg.atLeastOne'], { ns: 'share' }),
+      })
       return false
     }
 
@@ -127,22 +140,25 @@ export const useTextGenerationBatch = ({
         }
       }
 
-      if (errorRowIndex !== 0)
-        break
+      if (errorRowIndex !== 0) break
     }
 
     if (errorRowIndex !== 0) {
       if (requiredVarName) {
         notify({
           type: 'error',
-          message: t('generation.errorMsg.invalidLine', { ns: 'share', rowIndex: errorRowIndex + 1, varName: requiredVarName }),
+          message: t(($) => $['generation.errorMsg.invalidLine'], {
+            ns: 'share',
+            rowIndex: errorRowIndex + 1,
+            varName: requiredVarName,
+          }),
         })
       }
 
       if (tooLongVarName) {
         notify({
           type: 'error',
-          message: t('generation.errorMsg.moreThanMaxLengthLine', {
+          message: t(($) => $['generation.errorMsg.moreThanMaxLengthLine'], {
             ns: 'share',
             rowIndex: errorRowIndex + 1,
             varName: tooLongVarName,
@@ -155,20 +171,22 @@ export const useTextGenerationBatch = ({
     }
 
     return true
-  }, [notify, promptConfig, t])
+  }
 
-  const handleRunBatch = useCallback((data: string[][], { onStart }: RunBatchCallbacks) => {
-    if (!checkBatchInputs(data))
-      return false
+  const handleRunBatch = (data: string[][], { onStart }: RunBatchCallbacks) => {
+    if (!checkBatchInputs(data)) return false
 
     const latestTaskList = allTaskListRef.current
-    const allTasksFinished = latestTaskList.every(task => task.status === TaskStatus.completed)
+    const allTasksFinished = latestTaskList.every((task) => task.status === TaskStatus.completed)
     if (!allTasksFinished && latestTaskList.length > 0) {
-      notify({ type: 'info', message: t('errorMessage.waitForBatchResponse', { ns: 'appDebug' }) })
+      notify({
+        type: 'info',
+        message: t(($) => $['errorMessage.waitForBatchResponse'], { ns: 'appDebug' }),
+      })
       return false
     }
 
-    const payloadData = data.filter(item => !item.every(value => value === '')).slice(1)
+    const payloadData = data.filter((item) => !item.every((value) => value === '')).slice(1)
     const promptVariables = promptConfig?.prompt_variables ?? []
     const nextTaskList: Task[] = payloadData.map((item, index) => {
       const inputs: Record<string, string | boolean | undefined> = {}
@@ -176,7 +194,8 @@ export const useTextGenerationBatch = ({
         const input = item[varIndex]
         inputs[variable.key] = input
         if (!input)
-          inputs[variable.key] = variable.type === 'string' || variable.type === 'paragraph' ? '' : undefined
+          inputs[variable.key] =
+            variable.type === 'string' || variable.type === 'paragraph' ? '' : undefined
       })
 
       return {
@@ -192,60 +211,78 @@ export const useTextGenerationBatch = ({
     currGroupNumRef.current = 0
     onStart()
     return true
-  }, [checkBatchInputs, notify, promptConfig, t, updateAllTaskList, updateBatchCompletionRes])
+  }
 
-  const handleCompleted = useCallback((completionRes: string, taskId?: number, isSuccess?: boolean) => {
-    if (!taskId)
-      return
+  const handleCompleted = (completionRes: string, taskId?: number, isSuccess?: boolean) => {
+    if (!taskId) return
 
     const latestTaskList = allTaskListRef.current
     const latestBatchCompletionRes = batchCompletionResRef.current
-    const pendingTaskList = latestTaskList.filter(task => task.status === TaskStatus.pending)
-    const runTasksCount = 1 + latestTaskList.filter(task => [TaskStatus.completed, TaskStatus.failed].includes(task.status)).length
-    const shouldStartNextGroup = currGroupNumRef.current !== runTasksCount
-      && pendingTaskList.length > 0
-      && (runTasksCount % GROUP_SIZE === 0 || (latestTaskList.length - runTasksCount < GROUP_SIZE))
+    const pendingTaskList = latestTaskList.filter((task) => task.status === TaskStatus.pending)
+    const runTasksCount =
+      1 +
+      latestTaskList.filter((task) => {
+        const finishedStatuses: readonly TaskStatus[] = [TaskStatus.completed, TaskStatus.failed]
+        return finishedStatuses.includes(task.status)
+      }).length
+    const shouldStartNextGroup =
+      currGroupNumRef.current !== runTasksCount &&
+      pendingTaskList.length > 0 &&
+      (runTasksCount % GROUP_SIZE === 0 || latestTaskList.length - runTasksCount < GROUP_SIZE)
 
-    if (shouldStartNextGroup)
-      currGroupNumRef.current = runTasksCount
+    if (shouldStartNextGroup) currGroupNumRef.current = runTasksCount
 
-    const nextPendingTaskIds = shouldStartNextGroup ? pendingTaskList.slice(0, GROUP_SIZE).map(item => item.id) : []
-    updateAllTaskList(latestTaskList.map((task) => {
-      if (task.id === taskId)
-        return { ...task, status: isSuccess ? TaskStatus.completed : TaskStatus.failed }
-      if (shouldStartNextGroup && nextPendingTaskIds.includes(task.id))
-        return { ...task, status: TaskStatus.running }
-      return task
-    }))
+    const nextPendingTaskIds = shouldStartNextGroup
+      ? pendingTaskList.slice(0, GROUP_SIZE).map((item) => item.id)
+      : []
+    updateAllTaskList(
+      latestTaskList.map((task) => {
+        if (task.id === taskId)
+          return { ...task, status: isSuccess ? TaskStatus.completed : TaskStatus.failed }
+        if (shouldStartNextGroup && nextPendingTaskIds.includes(task.id))
+          return { ...task, status: TaskStatus.running }
+        return task
+      }),
+    )
     updateBatchCompletionRes({
       ...latestBatchCompletionRes,
       [taskId]: completionRes,
     })
-  }, [updateAllTaskList, updateBatchCompletionRes])
+  }
 
-  const handleRetryAllFailedTask = useCallback(() => {
+  const handleTaskStart = (taskId?: number) => {
+    if (taskId === undefined) return
+    updateAllTaskList(
+      allTaskListRef.current.map((task) =>
+        task.id === taskId ? { ...task, status: TaskStatus.running } : task,
+      ),
+    )
+  }
+
+  const handleRetryAllFailedTask = () => {
     setControlRetry(Date.now())
-  }, [])
+  }
 
-  const pendingTaskList = allTaskList.filter(task => task.status === TaskStatus.pending)
-  const showTaskList = allTaskList.filter(task => task.status !== TaskStatus.pending)
-  const allSuccessTaskList = allTaskList.filter(task => task.status === TaskStatus.completed)
-  const allFailedTaskList = allTaskList.filter(task => task.status === TaskStatus.failed)
-  const allTasksFinished = allTaskList.every(task => task.status === TaskStatus.completed)
-  const allTasksRun = allTaskList.every(task => [TaskStatus.completed, TaskStatus.failed].includes(task.status))
+  const pendingTaskList = allTaskList.filter((task) => task.status === TaskStatus.pending)
+  const showTaskList = allTaskList.filter((task) => task.status !== TaskStatus.pending)
+  const allSuccessTaskList = allTaskList.filter((task) => task.status === TaskStatus.completed)
+  const allFailedTaskList = allTaskList.filter((task) => task.status === TaskStatus.failed)
+  const allTasksFinished = allTaskList.every((task) => task.status === TaskStatus.completed)
+  const allTasksRun = allTaskList.every((task) => {
+    const finishedStatuses: readonly TaskStatus[] = [TaskStatus.completed, TaskStatus.failed]
+    return finishedStatuses.includes(task.status)
+  })
 
-  const exportRes = useMemo(() => {
-    return allTaskList.map((task) => {
-      const result: Record<string, string> = {}
-      promptConfig?.prompt_variables.forEach((variable) => {
-        result[variable.name] = String(task.params.inputs[variable.key] ?? '')
-      })
-
-      const completionValue = batchCompletionMap[String(task.id)] ?? ''
-      result[t('generation.completionResult', { ns: 'share' })] = completionValue
-      return result
+  const exportRes = allTaskList.map((task) => {
+    const result: Record<string, string> = {}
+    promptConfig?.prompt_variables.forEach((variable) => {
+      result[variable.name] = String(task.params.inputs[variable.key] ?? '')
     })
-  }, [allTaskList, batchCompletionMap, promptConfig, t])
+
+    const completionValue = batchCompletionMap[String(task.id)] ?? ''
+    result[t(($) => $['generation.completionResult'], { ns: 'share' })] = completionValue
+    return result
+  })
 
   return {
     allFailedTaskList,
@@ -256,6 +293,7 @@ export const useTextGenerationBatch = ({
     controlRetry,
     exportRes,
     handleCompleted,
+    handleTaskStart,
     handleRetryAllFailedTask,
     handleRunBatch,
     isCallBatchAPI,
