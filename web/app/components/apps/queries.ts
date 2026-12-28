@@ -1,5 +1,6 @@
 import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListUrlQuery } from './query-params'
+import type { PrefetchQuery } from '@/service/prefetch-query'
 import { keepPreviousData } from '@tanstack/react-query'
 import { createLoader } from 'nuqs/server'
 import { consoleQuery } from '@/service/console'
@@ -66,7 +67,6 @@ export function appsListInfiniteOptions(appListQuery: AppListQuery) {
     }),
     getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
     initialPageParam: 1,
-    placeholderData: keepPreviousData,
   })
 }
 
@@ -81,4 +81,10 @@ export function appsStarredQueryOptions(appListQuery: AppListQuery) {
     },
     placeholderData: keepPreviousData,
   })
+}
+
+/** What the page shows first, for its route loader and for links to it. */
+export function getStudioRouteQueries(searchParams: URLSearchParams): PrefetchQuery[] {
+  const appListQuery = buildAppListQueryInput(parseAppsListUrlQuery(searchParams))
+  return [appsListInfiniteOptions(appListQuery), appsStarredQueryOptions(appListQuery)]
 }

@@ -10,6 +10,14 @@ import {
 import { createHttpError } from '@/service/http-error'
 import { useInstallFromMarketplaceQuery } from '../use-install-from-marketplace-query'
 
+vi.mock('@/app/components/plugins/plugin-access', () => ({
+  usePluginAccess: () => ({
+    canInstall: true,
+    isInstallError: false,
+    isInstallPending: false,
+    retryInstall: vi.fn(),
+  }),
+}))
 vi.mock('@/features/marketplace/lookups', () => ({
   fetchMarketplaceBundleDetail: vi.fn(),
   fetchMarketplacePluginByIdentifier: vi.fn(),
@@ -20,7 +28,7 @@ const marketplaceError = (message: string) =>
   createHttpError({ status: 503, statusText: '', headers: new Headers() }, { message })
 
 const renderInstallQuery = (searchParams: string) =>
-  renderHook(() => useInstallFromMarketplaceQuery({ canInstallPlugin: true }), {
+  renderHook(() => useInstallFromMarketplaceQuery(), {
     wrapper: ({ children }: { children: ReactNode }) => (
       <NuqsTestingAdapter searchParams={searchParams}>{children}</NuqsTestingAdapter>
     ),

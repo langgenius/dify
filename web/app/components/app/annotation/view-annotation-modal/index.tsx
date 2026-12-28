@@ -1,4 +1,3 @@
-'use client'
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
 import type { AnnotationEditorProps } from '../edit-annotation-modal/annotation-editor'
 import {

@@ -1,5 +1,3 @@
-'use client'
-
 import type { UpgradeDialogContentProps } from '@/app/components/base/upgrade-dialog-content'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose } from '@langgenius/dify-ui/dialog'

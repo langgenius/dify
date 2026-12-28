@@ -24,7 +24,7 @@ import { DatePickerReadOnlyDisabledDemo } from './demos/read-only-disabled'
 - Selecting a day commits it and closes the popup. Browsing months and years does not change the value.
 - Restrict dates with `minDate`, `maxDate` (both `YYYY-MM-DD`) and `isDateUnavailable`. The keyboard skips unavailable days.
 - The popup keeps its full height on small screens. Add a `max-h-*` class to `DatePickerContent` to scroll its body while the actions stay visible.
-- `locale` takes a DayPicker locale object and changes formatting and digits. Translate the rest through `labels`, the placeholder, `requiredLabel` and `validationMessage`. Direction comes from the nearest [`DirectionProvider`](/components/direction-provider); a right-to-left region in a left-to-right page needs its own provider, and `dir` on both the wrapper and the content.
+- `locale` takes a DayPicker locale object and changes formatting and digits. Translate the rest through `labels`, the placeholder, `requiredLabel` and `validationMessage`. Direction comes from the nearest [`DirectionProvider`](/utilities/direction-provider); a right-to-left region in a left-to-right page needs its own provider, and `dir` on both the wrapper and the content.
 - Set `name` on the picker or its `Field` to submit the value; an empty field submits `''`. An empty required field or an invalid value blocks submission. A read-only field is submitted, a disabled one is not.
 
 ## Anatomy

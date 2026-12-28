@@ -11,7 +11,7 @@ import {
 } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createRosterFixture, resetRoster, server, vendorId } from './external-roster-fixture'
 
 vi.unmock('react-i18next')

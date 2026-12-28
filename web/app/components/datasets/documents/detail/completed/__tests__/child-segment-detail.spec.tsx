@@ -4,17 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ChunkingMode } from '@/models/datasets'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import ChildSegmentDetail from '../child-segment-detail'
 
 vi.mock('../../context', () => ({
-  useDocumentContext: (select: (state: { canEdit: boolean }) => unknown) =>
-    select({ canEdit: true }),
-}))
-vi.mock('../segment-list-context', () => ({
-  useSegmentListContext: (
-    select: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
-  ) => select({ fullScreen: false, toggleFullScreen: vi.fn() }),
+  useDocumentContext: () => ({ canEdit: true }),
 }))
 
 function setup() {

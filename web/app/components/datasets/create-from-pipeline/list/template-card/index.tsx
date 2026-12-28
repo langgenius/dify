@@ -1,14 +1,14 @@
 import type { PipelineTemplate } from '@/models/pipeline'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { prepareNewPipeline } from '@/app/components/rag-pipeline/utils/imported-draft'
 import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
@@ -25,7 +25,7 @@ type TemplateCardProps = {
 
 const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const [showEditModal, setShowEditModal] = useState(false)
 
   const { refetch: getPipelineTemplateInfo } = useQuery(
@@ -44,7 +44,7 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
   )
   const { handleCheckPluginDependencies } = usePluginDependencies()
 
-  const handleUseTemplate = useCallback(async () => {
+  const handleUseTemplate = async () => {
     const { data: pipelineTemplateInfo, error } = await getPipelineTemplateInfo()
     if (error || !pipelineTemplateInfo) {
       toast.error(
@@ -69,7 +69,7 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
             template_id: pipeline.id,
             template_type: type,
           })
-          push(`/datasets/${newDataset.dataset_id}/pipeline`)
+          void navigate(`/datasets/${newDataset.dataset_id}/pipeline`)
         },
         onError: (error) => {
           toast.error(
@@ -78,24 +78,15 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
         },
       },
     )
-  }, [
-    getPipelineTemplateInfo,
-    createDataset,
-    t,
-    handleCheckPluginDependencies,
-    push,
-    pipeline.name,
-    pipeline.id,
-    type,
-  ])
+  }
 
-  const openEditModal = useCallback(() => {
+  const openEditModal = () => {
     setShowEditModal(true)
-  }, [])
+  }
 
-  const closeEditModal = useCallback(() => {
+  const closeEditModal = () => {
     setShowEditModal(false)
-  }, [])
+  }
 
   const { mutate: exportPipelineDSL, isPending: isExporting } = useMutation(
     consoleQuery.rag.pipeline.customized.templates.byTemplateId.post.mutationOptions({
@@ -103,7 +94,7 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
     }),
   )
 
-  const handleExportDSL = useCallback(() => {
+  const handleExportDSL = () => {
     if (isExporting) return
     exportPipelineDSL(
       { params: { template_id: pipeline.id } },
@@ -120,7 +111,7 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
         },
       },
     )
-  }, [t, isExporting, pipeline.id, pipeline.name, exportPipelineDSL])
+  }
 
   return (
     <div className="group relative flex h-33 cursor-pointer flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 shadow-xs shadow-shadow-shadow-3">

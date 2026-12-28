@@ -1,5 +1,3 @@
-'use client'
-
 import type { ResourceVarInputs } from '../types'
 import type {
   CredentialFormSchema,

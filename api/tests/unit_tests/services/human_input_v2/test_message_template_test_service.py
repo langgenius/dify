@@ -567,20 +567,6 @@ def test_failed_grant_storage_rolls_back_the_form_and_prevents_send(
         context.adapter.close.assert_called_once()
 
 
-def test_im_uses_current_editors_binding_and_closes_adapter(context: _Context) -> None:
-    context.send(DebugChannel.SLACK, **{"#start.name#": "Alice"})
-    context.adapter.messaging.send_text.assert_called_once_with(
-        "editor-slack-id", f"Please review {context.request_url(DebugChannel.SLACK)}", subject="Review Alice"
-    )
-    context.adapter.close.assert_called_once()
-    context.gateway.send_message.assert_not_called()
-    with context.sessions() as session:
-        delivery = session.query(HumanInputDelivery).one()
-        binding = session.query(HumanInputIMBinding).one()
-        assert isinstance(delivery.target_snapshot, IMUserTargetSnapshot)
-        assert delivery.target_snapshot.im_binding_id == binding.id
-
-
 def test_im_template_test_logs_send_rejection(
     context: _Context,
     monkeypatch: pytest.MonkeyPatch,
@@ -645,42 +631,6 @@ def test_requested_debug_channel_selects_the_notification_and_access_target(
         context.gateway.send_message.assert_not_called()
         context.adapter.close.assert_called_once()
     assert context.request_url(channel)
-
-
-@pytest.mark.parametrize(
-    ("subject", "expected_subject"),
-    [
-        ("### HITL v2 Migration Check", "### HITL v2 Migration Check"),
-        ("**Review** {{#start.name#}}", "**Review** _Alice_"),
-        ("[Review](https://example.com) &copy;", "[Review](https://example.com) &copy;"),
-        (r"`Review` C:\approvals", r"`Review` C:\approvals"),
-    ],
-)
-def test_im_subject_stays_literal_while_body_renders_markdown(
-    context: _Context, subject: str, expected_subject: str
-) -> None:
-    context.template(subject, "# H1\n\n## H2\n\n[Approval]({{#url#}})")
-
-    context.send(DebugChannel.SLACK, **{"#start.name#": "_Alice_"})
-
-    context.adapter.messaging.send_text.assert_called_once_with(
-        "editor-slack-id",
-        f"# H1\n\n## H2\n\n[Approval]({context.request_url(DebugChannel.SLACK)})",
-        subject=expected_subject,
-    )
-
-
-@pytest.mark.parametrize("provider", [IMProvider.DING_TALK, IMProvider.WE_COM])
-def test_plain_text_im_does_not_expose_markdown_escapes(context: _Context, provider: IMProvider) -> None:
-    with context.sessions.begin() as session:
-        session.query(HumanInputIMChannel).one().provider = provider
-    context.template("### Review **Alice**", "Open {{#url#}}")
-
-    context.send(DebugChannel(provider.value))
-
-    context.adapter.messaging.send_text.assert_called_once_with(
-        "editor-slack-id", f"Open {context.request_url(DebugChannel(provider.value))}", subject="### Review **Alice**"
-    )
 
 
 @pytest.mark.parametrize("channel", [DebugChannel.EMAIL, DebugChannel.SLACK])

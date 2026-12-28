@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { AccessControlDraft, AccessControlPolicy } from './draft'
 import type { AccessControlAppIcon } from './index'

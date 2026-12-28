@@ -1,5 +1,3 @@
-'use client'
-
 import type { AllowlistRow } from './allowlist-row'
 import type { IpEntryErrorCode } from '@/features/network-access/ip-policy'
 import { Button } from '@langgenius/dify-ui/button'

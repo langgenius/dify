@@ -1,4 +1,3 @@
-'use client'
 import type { Collection, Tool } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Sheet, SheetContent, SheetTrigger } from '@langgenius/dify-ui/sheet'

@@ -51,10 +51,10 @@ def _controller(
     return WorkflowToolProviderController(entity=entity, provider_id=provider_id, session_maker=session_maker)
 
 
-def _app(*, tenant_id: str | None = None) -> App:
+def _app() -> App:
     return make_app(
         app_id=str(uuid.uuid4()),
-        tenant_id=tenant_id or str(uuid.uuid4()),
+        tenant_id=str(uuid.uuid4()),
         name="Workflow App",
         mode=AppMode.WORKFLOW,
         icon="workflow",
@@ -95,16 +95,16 @@ def _db_provider(
     )
 
 
-def _workflow_tool(name: str = "workflow_tool", *, tenant_id: str | None = None) -> WorkflowTool:
-    app = _app(tenant_id=tenant_id)
+def _workflow_tool() -> WorkflowTool:
+    app = _app()
     workflow = _workflow(app)
     return WorkflowTool(
         workflow_as_tool_id="provider-1",
         entity=ToolEntity(
             identity=ToolIdentity(
                 author="author",
-                name=name,
-                label=I18nObject(en_US=name),
+                name="workflow_tool",
+                label=I18nObject(en_US="workflow_tool"),
                 provider="provider-1",
             ),
             description=ToolDescription(human=I18nObject(en_US="desc"), llm="desc"),
@@ -206,7 +206,7 @@ def test_get_tool_returns_hit_or_none(unbound_session_factory: sessionmaker[Sess
 def test_get_tools_returns_cached_without_database_access(unbound_session_factory: sessionmaker[Session]) -> None:
     # The unbound maker fails on any query, so a pass proves the cached path opens no session.
     controller = _controller(session_maker=unbound_session_factory)
-    cached_tools = [_workflow_tool("wf-cached", tenant_id="tenant-1")]
+    cached_tools = [_workflow_tool()]
     controller.tools = cached_tools
 
     assert controller.get_tools("tenant-1") is cached_tools

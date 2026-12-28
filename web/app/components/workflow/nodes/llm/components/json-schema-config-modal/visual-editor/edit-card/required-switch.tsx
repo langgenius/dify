@@ -1,5 +1,4 @@
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type RequiredSwitchProps = {
@@ -20,4 +19,4 @@ const RequiredSwitch = ({ defaultValue, toggleRequired }: RequiredSwitchProps) =
   )
 }
 
-export default memo(RequiredSwitch)
+export default RequiredSwitch

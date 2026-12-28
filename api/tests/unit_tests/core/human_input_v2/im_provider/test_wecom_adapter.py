@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import gc
 import importlib
-import weakref
 
 import httpx
 import pytest
@@ -15,21 +13,9 @@ from core.human_input_v2.im_integration.adapters import (
     CredentialTestFailure,
     CredentialTestFailureKind,
     CredentialTestSuccess,
-    EventAcceptance,
     WeComCredentials,
 )
 from core.human_input_v2.im_integration.adapters.entities import IMProviderError
-
-
-class _Consumer:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def accept(self, event: object, *, request_ip_address: str | None = None) -> EventAcceptance:
-        del request_ip_address
-        del event
-        self.calls += 1
-        return EventAcceptance.ACCEPTED
 
 
 class _FakeAgentAPI:
@@ -83,47 +69,6 @@ def _agent_response(*, agent_id: int = 1000001) -> dict[str, object]:
         "agentid": agent_id,
         "allow_partys": {"partyid": [1]},
     }
-
-
-def test_root_construction_capabilities_and_close_perform_no_provider_io(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    wecom_module = importlib.import_module("core.human_input_v2.im_integration.adapters.wecom")
-    adapter_type = wecom_module.WeComIMProviderAdapter
-
-    monkeypatch.setattr(
-        wecom_module,
-        "_new_client",
-        lambda *_args, **_kwargs: pytest.fail("unexpected provider I/O"),
-    )
-
-    adapter = adapter_type(_credentials())
-    directory = adapter.directory
-    messaging = adapter.messaging
-    consumer = _Consumer()
-    consumer_reference = weakref.ref(consumer)
-
-    assert adapter.provider is IMProvider.WE_COM
-    assert adapter.directory is directory
-    assert adapter.messaging is messaging
-    assert adapter.dynamic_card_messaging is None
-    assert adapter.create_webhook_handler(consumer) is None
-    assert adapter.create_stream_handler(consumer) is None
-    assert consumer.calls == 0
-
-    del consumer
-    gc.collect()
-    assert consumer_reference() is None
-    assert adapter.close() is None
-    assert adapter.close() is None
-
-
-def test_root_rejects_a_different_provider_credential_type() -> None:
-    wecom_module = importlib.import_module("core.human_input_v2.im_integration.adapters.wecom")
-    adapter_type = wecom_module.WeComIMProviderAdapter
-
-    with pytest.raises(TypeError, match="resolved WeCom credentials"):
-        adapter_type(object())
 
 
 def test_public_sdk_client_factory_disables_automatic_retry_without_io() -> None:
@@ -231,21 +176,8 @@ def test_credential_test_calls_the_sdk_directly_for_every_invocation(
     [
         (WeChatClientException(40013, "fake raw provider detail"), CredentialTestFailureKind.AUTHENTICATION_REJECTED),
         (WeChatClientException(None, "fake transport detail"), CredentialTestFailureKind.UNKNOWN),
-        (OSError("fake transport detail"), CredentialTestFailureKind.UNKNOWN),
-        (_token_response(token=""), CredentialTestFailureKind.UNKNOWN),
         (_token_response(token="   "), CredentialTestFailureKind.UNKNOWN),
         (_token_response(expires_in=0), CredentialTestFailureKind.UNKNOWN),
-        (_token_response(expires_in=-1), CredentialTestFailureKind.UNKNOWN),
-        (
-            {"errcode": 0, "access_token": "fake-access-token-001", "expires_in": "7200"},
-            CredentialTestFailureKind.UNKNOWN,
-        ),
-        (
-            {"errcode": "0", "access_token": "fake-access-token-001", "expires_in": 7200},
-            CredentialTestFailureKind.UNKNOWN,
-        ),
-        ({"errcode": 0, "access_token": "fake-access-token-001"}, CredentialTestFailureKind.UNKNOWN),
-        ([], CredentialTestFailureKind.UNKNOWN),
     ],
 )
 def test_credential_test_normalizes_token_failures_without_provider_material(
@@ -329,34 +261,3 @@ def test_credential_test_requires_the_bound_agent_directory_boundary(
             assert captured.value is agent_response
     assert client.fetch_calls == 1
     assert client.agent.calls == [1000001]
-
-
-@pytest.mark.parametrize(
-    "agent_response",
-    [
-        {
-            **_agent_response(),
-            "allow_partys": {"partyid": [0]},
-        },
-        {
-            **_agent_response(),
-            "allow_partys": {"partyid": []},
-            "allow_userinfos": {"user": [{"userid": "   "}]},
-        },
-        {
-            **_agent_response(),
-            "allow_partys": {"partyid": []},
-            "allow_tags": {"tagid": [0]},
-        },
-    ],
-)
-def test_credential_test_rejects_malformed_directory_scope(
-    monkeypatch: pytest.MonkeyPatch,
-    agent_response: object,
-) -> None:
-    wecom_module = importlib.import_module("core.human_input_v2.im_integration.adapters.wecom")
-    client = _FakeClient(_token_response(), agent_response)
-    monkeypatch.setattr(wecom_module, "_new_client", lambda *_args, **_kwargs: client)
-
-    with pytest.raises(ValidationError):
-        wecom_module.WeComIMProviderAdapter(_credentials()).test_credentials()

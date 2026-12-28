@@ -59,6 +59,8 @@
   "dataset.create_and_management": "Criar Conhecimentos",
   "dataset.external.connect": "Conectar Conhecimentos externos",
   "dataset.tag.manage": "Gerenciar tags do Conhecimento",
+  "ip_policy.manage": "Criar, editar e excluir políticas de IP",
+  "ip_policy.view": "Visualizar políticas de IP",
   "mcp.manage": "Gerenciar MCP",
   "plugin.debug": "Depurar plug-ins",
   "plugin.delete": "Excluir plug-ins",

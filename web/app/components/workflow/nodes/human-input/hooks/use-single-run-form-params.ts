@@ -5,7 +5,7 @@ import type { InputVar } from '@/app/components/workflow/types'
 import { zFormInputConfig, zUserActionConfig } from '@dify/contracts/api/console/apps/zod.gen'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getProcessedHumanInputFormInputs } from '@/app/components/base/chat/chat/answer/human-input-content/utils'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
@@ -128,51 +128,34 @@ const useSingleRunFormParams = ({
   }, [payload._isSingleRun, resetGeneration])
   const formData = generation.data?.formData ?? null
   const requiredInputs = generation.data?.requestInputs ?? EMPTY_REQUEST_INPUTS
-  const handleFetchFormContent = useCallback(
-    async (values: Record<string, string>) => (await generateAsync(values)).formData,
-    [generateAsync],
-  )
+  const handleFetchFormContent = async (values: Record<string, string>) =>
+    (await generateAsync(values)).formData
 
-  const handleSubmitHumanInputForm = useCallback(
-    async (submission: {
-      inputs: Record<string, HumanInputFieldValue> | undefined
-      form_inputs: Record<string, HumanInputFieldValue> | undefined
-      action: string
-    }) => {
-      if (!appId) return
-      const formInputs = formData?.inputs?.length ? formData.inputs : inputs.inputs
-      const submitForm = isWorkflowMode ? submitWorkflowForm : submitChatflowForm
-      await submitForm({
-        params: { app_id: appId, node_id: id },
-        body: {
-          inputs: requiredInputs,
-          form_inputs: getProcessedHumanInputFormInputs(formInputs, submission.inputs) ?? {},
-          action: submission.action,
-        },
-      })
-    },
-    [
-      appId,
-      id,
-      isWorkflowMode,
-      submitWorkflowForm,
-      submitChatflowForm,
-      formData,
-      inputs.inputs,
-      requiredInputs,
-    ],
-  )
+  const handleSubmitHumanInputForm = async (submission: {
+    inputs: Record<string, HumanInputFieldValue> | undefined
+    form_inputs: Record<string, HumanInputFieldValue> | undefined
+    action: string
+  }) => {
+    if (!appId) return
+    const formInputs = formData?.inputs?.length ? formData.inputs : inputs.inputs
+    const submitForm = isWorkflowMode ? submitWorkflowForm : submitChatflowForm
+    await submitForm({
+      params: { app_id: appId, node_id: id },
+      body: {
+        inputs: requiredInputs,
+        form_inputs: getProcessedHumanInputFormInputs(formInputs, submission.inputs) ?? {},
+        action: submission.action,
+      },
+    })
+  }
 
-  const handleShowGeneratedForm = useCallback(
-    (values: Record<string, string>) => {
-      if (!appId) return
-      generate(values)
-    },
-    [appId, generate],
-  )
-  const handleHideGeneratedForm = useCallback(() => {
+  const handleShowGeneratedForm = (values: Record<string, string>) => {
+    if (!appId) return
+    generate(values)
+  }
+  const handleHideGeneratedForm = () => {
     resetGeneration()
-  }, [resetGeneration])
+  }
 
   return {
     forms,

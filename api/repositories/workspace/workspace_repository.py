@@ -1,7 +1,7 @@
 """Workspace persistence shared by account queries and workspace use cases."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import override
 
 from sqlalchemy import Select, case, func, or_, select, update
@@ -75,6 +75,12 @@ def active_member_query(workspace_id: str, account_id: str) -> Select[tuple[Tena
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _ProvisioningOutcome:
+    workspace: CreatedWorkspace | None
+    should_commit: bool
+
+
 class WorkspaceRepository(
     WorkspaceStore,
     WorkspaceQuery,
@@ -120,6 +126,21 @@ class WorkspaceRepository(
         """Read the current membership role without loading or mutating an Account."""
         return self.get_legacy_role(workspace_id=tenant_id, account_id=account_id)
 
+    def get_active_account_role(self, *, account_id: str, tenant_id: str) -> TenantAccountRole | None:
+        """Resolve live membership for a queued runtime operation in its original tenant."""
+        with self._session_factory() as session:
+            return session.scalar(
+                select(TenantAccountJoin.role)
+                .join(Account, Account.id == TenantAccountJoin.account_id)
+                .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+                .where(
+                    TenantAccountJoin.tenant_id == tenant_id,
+                    TenantAccountJoin.account_id == account_id,
+                    Account.status == AccountStatus.ACTIVE,
+                    Tenant.status != TenantStatus.ARCHIVE,
+                )
+            )
+
     def provision(
         self,
         prepare: Callable[[], WorkspaceCreation],
@@ -140,11 +161,15 @@ class WorkspaceRepository(
         The application supplies these external actions; this repository only
         controls when they can run. ``before_commit`` verifies any admission
         lease after the aggregate flushes and immediately before commit.
-        Notifications run after this method commits.
+        When ``only_if_no_active_workspace`` skips creation because an active
+        membership already exists, an ``UNINITIALIZED`` owner is still activated
+        to ``ACTIVE`` (with ``initialized_at`` set) and committed while returning
+        ``None`` so no duplicate workspace is created. Notifications run after
+        this method commits.
         """
         with self._session_factory() as session:
             try:
-                result = self._prepare_provisioning(
+                outcome = self._prepare_provisioning(
                     session,
                     prepare,
                     owner_id=owner_id,
@@ -157,7 +182,7 @@ class WorkspaceRepository(
             except BaseException:
                 session.rollback()
                 raise
-            if result is None:
+            if not outcome.should_commit:
                 session.rollback()
                 return None
             try:
@@ -173,7 +198,7 @@ class WorkspaceRepository(
                 # already durable. Only pre-commit failures and database errors
                 # with a live connection have a known rollback outcome.
                 raise PersistenceCommitOutcomeUnknownError from error
-            return result
+            return outcome.workspace
 
     @staticmethod
     def _prepare_provisioning(
@@ -186,7 +211,7 @@ class WorkspaceRepository(
         first_workspace_after_joining: str | None,
         before_commit: Callable[[], None],
         requested_workspace: tuple[str, str] | None,
-    ) -> CreatedWorkspace | None:
+    ) -> _ProvisioningOutcome:
         owner = None
         if account is not None:
             owner_id = SQLAlchemyAccountRepository.add(account, session=session).id
@@ -197,7 +222,7 @@ class WorkspaceRepository(
         if first_workspace_after_joining is not None and (
             owner is None or owner.status != AccountStatus.ACTIVE or owner.first_workspace_created_at is not None
         ):
-            return None
+            return _ProvisioningOutcome(None, should_commit=False)
         if only_if_no_active_workspace or first_workspace_after_joining is not None:
             active_workspace_ids = session.scalars(
                 select(Tenant.id)
@@ -206,9 +231,14 @@ class WorkspaceRepository(
                 .limit(2)
             ).all()
             if only_if_no_active_workspace and active_workspace_ids:
-                return None
+                if owner is not None and owner.status == AccountStatus.UNINITIALIZED:
+                    owner.status = AccountStatus.ACTIVE
+                    owner.initialized_at = naive_utc_now()
+                    session.flush()
+                    return _ProvisioningOutcome(None, should_commit=True)
+                return _ProvisioningOutcome(None, should_commit=False)
             if first_workspace_after_joining is not None and active_workspace_ids != [first_workspace_after_joining]:
-                return None
+                return _ProvisioningOutcome(None, should_commit=False)
         tenant = None
         if requested_workspace is not None:
             workspace_id, workspace_name = requested_workspace
@@ -259,15 +289,18 @@ class WorkspaceRepository(
                 .values(status=AccountStatus.ACTIVE, initialized_at=tenant.created_at)
             )
         before_commit()
-        return CreatedWorkspace(
-            tenant.id,
-            tenant.name,
-            tenant.plan,
-            tenant.status.value,
-            tenant.created_at,
-            tenant.updated_at,
-            tenant.encrypt_public_key,
-            dict(tenant.custom_config_dict),
+        return _ProvisioningOutcome(
+            CreatedWorkspace(
+                tenant.id,
+                tenant.name,
+                tenant.plan,
+                tenant.status.value,
+                tenant.created_at,
+                tenant.updated_at,
+                tenant.encrypt_public_key,
+                dict(tenant.custom_config_dict),
+            ),
+            should_commit=True,
         )
 
     def get_activation(self, account_id: str) -> WorkspaceActivation:
@@ -666,8 +699,19 @@ class WorkspaceRepository(
         role: TenantAccountRole,
         actor_account_id: str | None = None,
     ) -> WorkspaceMemberWrite:
+        """Create or update a workspace membership and activate uninitialized accounts.
+
+        Preconditions: ``workspace_id`` identifies an existing workspace.
+        Concurrency: locks the target ``Account`` row with ``SELECT ... FOR UPDATE``
+        so status transitions cannot race with concurrent account updates.
+        Postconditions: the ``TenantAccountJoin`` row exists with ``role``; if the
+        account was ``UNINITIALIZED``, its status becomes ``ACTIVE`` with
+        ``initialized_at`` set in the same commit while other statuses stay
+        unchanged; the returned ``WorkspaceMemberWrite`` carries the committed
+        account status.
+        """
         with self._session_factory.begin() as session:
-            account = session.get(Account, account_id)
+            account = session.get(Account, account_id, with_for_update=True)
             if account is None:
                 raise MemberNotInTenantError("Member not in tenant.")
             membership = session.scalar(
@@ -693,6 +737,9 @@ class WorkspaceRepository(
                 )
                 if owner_id is not None:
                     raise WorkspaceAlreadyHasOwnerError("Tenant already has an owner.")
+            if account.status == AccountStatus.UNINITIALIZED:
+                account.status = AccountStatus.ACTIVE
+                account.initialized_at = naive_utc_now()
             if previous_role != role:
                 from services.knowledge_fs.membership_changes import (
                     KnowledgeFSWorkspaceMembershipChange,

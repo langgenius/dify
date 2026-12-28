@@ -2,20 +2,32 @@ import contextlib
 import json
 import queue
 import threading
-import time
-from collections.abc import Callable, Iterator
-from unittest.mock import patch
+from collections.abc import Callable, Generator, Iterator
 
 import httpx
 import pytest
-from httpx_sse import EventSource, ServerSentEvent
+from httpx_sse import EventSource
+from pydantic import ValidationError
 from sseclient import SSEClient
 
 from core.mcp import types
-from core.mcp.client.sse_client import ReadQueue, StatusQueue, WriteQueue, sse_client
+from core.mcp.client.sse_client import (
+    ReadQueue,
+    SSETransport,
+    StatusQueue,
+    WriteQueue,
+    _StatusError,
+    _StatusReady,
+    read_messages,
+    send_message,
+    sse_client,
+)
 from core.mcp.error import MCPAuthError, MCPConnectionError
 
+SSE_HEADERS = {"content-type": "text/event-stream"}
 SSE_ENDPOINT = "event: endpoint\ndata: /messages/?session_id=test-123\n\n"
+MESSAGES_URL = "http://example.com/messages/"
+PING = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
 
 InstallSSEResponse = Callable[[httpx.Response | Exception], list[httpx.Request]]
 MakeHTTPClient = Callable[[httpx.Response | Exception], tuple[httpx.Client, list[httpx.Request]]]
@@ -60,22 +72,56 @@ def make_http_client() -> Iterator[MakeHTTPClient]:
         yield make
 
 
+@contextlib.contextmanager
+def _client_accepting(*bodies: dict[str, str | int]) -> Generator[httpx.Client]:
+    """Accept exactly these messages, in this order.
+
+    pytest.fail does not raise an Exception, so code under test that catches errors cannot hide it.
+    """
+    remaining = list(bodies)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        is_post = (request.method, str(request.url)) == ("POST", MESSAGES_URL)
+        if not remaining or not is_post or json.loads(request.content) != remaining.pop(0):
+            pytest.fail(f"Unexpected request: {request.method} {request.url} {request.content!r}")
+        return httpx.Response(200)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        yield client
+    assert not remaining, "Not every expected message was sent"
+
+
+def _ping_message() -> types.SessionMessage:
+    return types.SessionMessage(types.JSONRPCMessage.model_validate(PING))
+
+
+def _drain[T](items: queue.Queue[T]) -> list[T]:
+    """Take everything currently queued, in order."""
+    return [items.get_nowait() for _ in range(items.qsize())]
+
+
+def _describe(item: types.SessionMessage | Exception | None) -> object:
+    """Reduce a queue item to a comparable value: message payload, exception type or None."""
+    match item:
+        case types.SessionMessage():
+            return item.message.model_dump(exclude_none=True)
+        case Exception():
+            return type(item)
+        case None:
+            return None
+
+
 def test_sse_message_id_coercion() -> None:
     """Test that string message IDs that look like integers are parsed as integers.
 
     See <https://github.com/modelcontextprotocol/python-sdk/pull/851> for more details.
     """
-    json_message = '{"jsonrpc": "2.0", "id": "123", "method": "ping", "params": null}'
-    msg = types.JSONRPCMessage.model_validate_json(json_message)
-    expected = types.JSONRPCMessage(root=types.JSONRPCRequest(method="ping", jsonrpc="2.0", id=123))
+    msg = types.JSONRPCMessage.model_validate_json('{"jsonrpc": "2.0", "id": "123", "method": "ping", "params": null}')
 
-    # Check if both are JSONRPCRequest instances
     assert isinstance(msg.root, types.JSONRPCRequest)
-    assert isinstance(expected.root, types.JSONRPCRequest)
-
-    assert msg.root.id == expected.root.id
-    assert msg.root.method == expected.root.method
-    assert msg.root.jsonrpc == expected.root.jsonrpc
+    assert msg.root.id == 123
+    assert msg.root.method == "ping"
+    assert msg.root.jsonrpc == "2.0"
 
 
 def test_sse_message_without_id_stays_notification() -> None:
@@ -94,9 +140,7 @@ def test_sse_client_message_id_handling(install_sse_response: InstallSSEResponse
     message_data = {"jsonrpc": "2.0", "id": "456", "result": {"test": "data"}}
     install_sse_response(
         httpx.Response(
-            200,
-            headers={"content-type": "text/event-stream"},
-            text=SSE_ENDPOINT + f"event: message\ndata: {json.dumps(message_data)}\n\n",
+            200, headers=SSE_HEADERS, text=SSE_ENDPOINT + f"event: message\ndata: {json.dumps(message_data)}\n\n"
         )
     )
     with sse_client("http://test.example/sse") as (read_queue, _write_queue):
@@ -104,27 +148,87 @@ def test_sse_client_message_id_handling(install_sse_response: InstallSSEResponse
         assert isinstance(message, types.SessionMessage)
         assert isinstance(message.message.root, types.JSONRPCResponse)
         assert message.message.root.id == 456
+        assert message.message.root.result == {"test": "data"}
 
 
-def test_sse_client_connection_validation(install_sse_response: InstallSSEResponse) -> None:
-    """Accept a same-origin endpoint parsed by the real SSE reader."""
+def test_sse_client_posts_to_advertised_endpoint_with_custom_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The SSE request and the messages posted by the writer thread carry the caller's headers."""
+    headers = {
+        "Authorization": "Bearer header-token",
+        "X-Custom-Header": "test-value",
+        "User-Agent": "test-client/1.0",
+    }
+    requests: queue.Queue[httpx.Request] = queue.Queue()
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.put(request)
+        if request.method == "GET":
+            return httpx.Response(200, headers=SSE_HEADERS, text=SSE_ENDPOINT)
+        return httpx.Response(202)
+
+    def create_client(*, headers: dict[str, str]) -> httpx.Client:
+        return httpx.Client(headers=headers, transport=httpx.MockTransport(respond))
+
+    monkeypatch.setattr("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client", create_client)
+    with sse_client("http://test.example/sse", headers=headers) as (_read_queue, write_queue):
+        connect = requests.get(timeout=2)
+        write_queue.put(_ping_message())
+        post = requests.get(timeout=2)
+
+    assert (connect.method, str(connect.url)) == ("GET", "http://test.example/sse")
+    assert (post.method, str(post.url)) == ("POST", "http://test.example/messages/?session_id=test-123")
+    assert json.loads(post.content) == PING
+    for key, value in headers.items():
+        assert connect.headers[key] == value
+        assert post.headers[key] == value
+    assert requests.empty()
+
+
+def test_sse_client_rejects_endpoint_of_another_origin(install_sse_response: InstallSSEResponse) -> None:
+    """A foreign endpoint prevents the connection and never receives a request."""
     requests = install_sse_response(
-        httpx.Response(200, headers={"content-type": "text/event-stream"}, text=SSE_ENDPOINT)
+        httpx.Response(200, headers=SSE_HEADERS, text="event: endpoint\ndata: http://evil.example/messages/\n\n")
     )
-    with sse_client("http://test.example/sse") as (read_queue, write_queue):
-        assert isinstance(read_queue, queue.Queue)
-        assert isinstance(write_queue, queue.Queue)
-    assert len(requests) == 1
-    assert str(requests[0].url) == "http://test.example/sse"
+    with pytest.raises(ValueError, match="Endpoint origin does not match .*: http://evil.example/messages/"):
+        with sse_client("http://test.example/sse"):
+            pytest.fail("A foreign endpoint must prevent connection establishment")
+    assert [str(request.url) for request in requests] == ["http://test.example/sse"]
 
 
-def test_sse_client_error_handling(install_sse_response: InstallSSEResponse) -> None:
-    """Translate real HTTP status errors to the MCP error contract."""
-    for status, error in ((401, MCPAuthError), (500, MCPConnectionError)):
-        install_sse_response(httpx.Response(status, headers={"WWW-Authenticate": 'Bearer realm="example"'}))
-        with pytest.raises(error):
-            with sse_client("http://test.example/sse"):
-                pytest.fail("An HTTP error must prevent connection establishment")
+@pytest.mark.parametrize(
+    ("headers", "metadata_url", "scope"),
+    [
+        ({}, None, None),
+        ({"WWW-Authenticate": 'Bearer realm="example"'}, None, None),
+        (
+            {"WWW-Authenticate": 'Bearer resource_metadata="http://test.example/meta", scope="tools:read"'},
+            "http://test.example/meta",
+            "tools:read",
+        ),
+    ],
+    ids=["no_challenge", "realm_only", "oauth_hints"],
+)
+def test_sse_client_unauthorized(
+    install_sse_response: InstallSSEResponse, headers: dict[str, str], metadata_url: str | None, scope: str | None
+) -> None:
+    """A 401 becomes an auth error that keeps the OAuth hints of the server, if it sent any."""
+    install_sse_response(httpx.Response(401, headers=headers))
+    with pytest.raises(MCPAuthError) as exc_info:
+        with sse_client("http://test.example/sse"):
+            pytest.fail("An HTTP error must prevent connection establishment")
+    assert exc_info.value.resource_metadata_url == metadata_url
+    assert exc_info.value.scope_hint == scope
+
+
+@pytest.mark.parametrize("headers", [{}, {"WWW-Authenticate": 'Bearer realm="example"'}], ids=["plain", "challenge"])
+@pytest.mark.parametrize("status", [403, 500])
+def test_sse_client_http_error(install_sse_response: InstallSSEResponse, status: int, headers: dict[str, str]) -> None:
+    """Other HTTP errors are connection errors, not auth errors (which are a subclass)."""
+    install_sse_response(httpx.Response(status, headers=headers))
+    with pytest.raises(MCPConnectionError) as exc_info:
+        with sse_client("http://test.example/sse"):
+            pytest.fail("An HTTP error must prevent connection establishment")
+    assert type(exc_info.value) is MCPConnectionError
 
 
 @pytest.mark.parametrize(
@@ -136,91 +240,45 @@ def test_sse_client_error_handling(install_sse_response: InstallSSEResponse) -> 
     ],
     ids=["connect_error", "remote_protocol_error", "read_timeout"],
 )
-def test_sse_client_wraps_transport_errors(transport_error: httpx.RequestError) -> None:
+def test_sse_client_wraps_transport_errors(
+    install_sse_response: InstallSSEResponse, transport_error: httpx.RequestError
+) -> None:
     """Transport failures must surface as MCPConnectionError, not raw httpx errors.
 
     Callers rely on the MCP error contract: MCPClient only falls back to
     streamable HTTP on MCPConnectionError/ValueError, and the console API maps
     those to a 4xx with a readable message instead of a bare 500.
     """
-    test_url = "http://test.example/sse"
+    install_sse_response(transport_error)
 
-    with (
-        patch("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client"),
-        patch("core.mcp.client.sse_client.ssrf_proxy_sse_connect") as mock_sse_connect,
-    ):
-        mock_sse_connect.side_effect = transport_error
+    with pytest.raises(MCPConnectionError) as exc_info:
+        with sse_client("http://test.example/sse"):
+            pytest.fail("A transport error must prevent connection establishment")
 
-        with pytest.raises(MCPConnectionError) as exc_info:
-            with sse_client(test_url):
-                pass
-
+    assert type(exc_info.value) is MCPConnectionError
     # The underlying reason must survive so the user can act on it.
     assert str(transport_error) in str(exc_info.value)
 
 
 def test_sse_client_timeout_configuration(install_sse_response: InstallSSEResponse) -> None:
-    """Pass the configured timeouts through the actual HTTP request."""
-    requests = install_sse_response(
-        httpx.Response(200, headers={"content-type": "text/event-stream"}, text=SSE_ENDPOINT)
-    )
+    """Pass the configured or default timeouts through the actual HTTP request."""
+    requests = install_sse_response(httpx.Response(200, headers=SSE_HEADERS, text=SSE_ENDPOINT))
     with sse_client(
         "http://test.example/sse", headers={"Authorization": "Bearer test-token"}, timeout=10.0, sse_read_timeout=300.0
     ):
         assert len(requests) == 1
         assert requests[0].headers["Authorization"] == "Bearer test-token"
-        assert requests[0].extensions["timeout"]["read"] == 300.0
-        assert requests[0].extensions["timeout"]["connect"] == 10.0
+        assert requests[0].extensions["timeout"] == {"connect": 10.0, "read": 300.0, "write": 10.0, "pool": 10.0}
 
-
-def test_sse_transport_endpoint_validation() -> None:
-    """Test SSE transport validates endpoint URLs correctly."""
-    from core.mcp.client.sse_client import SSETransport
-
-    transport = SSETransport("http://example.com/sse")
-
-    # Valid endpoint (same origin)
-    valid_endpoint = "http://example.com/messages/session123"
-    assert transport._validate_endpoint_url(valid_endpoint) is True
-
-    # Invalid endpoint (different origin)
-    invalid_endpoint = "http://malicious.com/messages/session123"
-    assert transport._validate_endpoint_url(invalid_endpoint) is False
-
-    # Invalid endpoint (different scheme)
-    invalid_scheme = "https://example.com/messages/session123"
-    assert transport._validate_endpoint_url(invalid_scheme) is False
-
-
-def test_sse_transport_message_parsing() -> None:
-    """Test SSE transport properly parses different message types."""
-    from core.mcp.client.sse_client import SSETransport
-
-    transport = SSETransport("http://example.com/sse")
-    read_queue: ReadQueue = queue.Queue()
-
-    # Test valid JSON-RPC message
-    valid_message = '{"jsonrpc": "2.0", "id": 1, "method": "ping"}'
-    transport._handle_message_event(valid_message, read_queue)
-
-    # Should have a SessionMessage in the queue
-    message = read_queue.get(timeout=1.0)
-    assert message is not None
-    assert hasattr(message, "message")
-
-    # Test invalid JSON
-    invalid_json = '{"invalid": json}'
-    transport._handle_message_event(invalid_json, read_queue)
-
-    # Should have an exception in the queue
-    error = read_queue.get(timeout=1.0)
-    assert isinstance(error, Exception)
+    requests = install_sse_response(httpx.Response(200, headers=SSE_HEADERS, text=SSE_ENDPOINT))
+    with sse_client("http://test.example/sse"):
+        assert len(requests) == 1
+        assert "Authorization" not in requests[0].headers
+        assert requests[0].extensions["timeout"] == {"connect": 5.0, "read": 60.0, "write": 5.0, "pool": 5.0}
 
 
 def test_sse_client_queue_cleanup(install_sse_response: InstallSSEResponse, monkeypatch: pytest.MonkeyPatch) -> None:
     """Closing a connected client signals shutdown on both queues."""
-    from core.mcp.client.sse_client import SSETransport
-
     writer_finished = threading.Event()
     original_writer = SSETransport.post_writer
 
@@ -231,7 +289,7 @@ def test_sse_client_queue_cleanup(install_sse_response: InstallSSEResponse, monk
             writer_finished.set()
 
     monkeypatch.setattr(SSETransport, "post_writer", post_writer)
-    install_sse_response(httpx.Response(200, headers={"content-type": "text/event-stream"}, text=SSE_ENDPOINT))
+    install_sse_response(httpx.Response(200, headers=SSE_HEADERS, text=SSE_ENDPOINT))
     with sse_client("http://test.example/sse") as (read_queue, write_queue):
         # The finite SSE body first terminates the reader itself.
         assert read_queue.get(timeout=1) is None
@@ -241,503 +299,314 @@ def test_sse_client_queue_cleanup(install_sse_response: InstallSSEResponse, monk
     assert write_queue.get(timeout=1) is None
 
 
-def test_sse_client_headers_propagation(install_sse_response: InstallSSEResponse) -> None:
-    """Custom headers reach the real SSE GET request."""
-    headers = {
-        "Authorization": "Bearer test-token",
-        "X-Custom-Header": "test-value",
-        "User-Agent": "test-client/1.0",
-    }
-    requests = install_sse_response(
-        httpx.Response(200, headers={"content-type": "text/event-stream"}, text=SSE_ENDPOINT)
+def test_runtime_error_on_close_is_suppressed(
+    install_sse_response: InstallSSEResponse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Suppress only RuntimeError from response.close during final cleanup."""
+    response = httpx.Response(
+        200, headers=SSE_HEADERS, text=SSE_ENDPOINT, request=httpx.Request("GET", "http://test.example/sse")
     )
-    with sse_client("http://test.example/sse", headers=headers):
-        assert len(requests) == 1
-        for key, value in headers.items():
-            assert requests[0].headers[key] == value
+    install_sse_response(response)
+    closed: list[bool] = []
+
+    def close() -> None:
+        closed.append(True)
+        raise RuntimeError("already closed")
+
+    monkeypatch.setattr(response, "close", close)
+    monkeypatch.setattr(
+        "core.mcp.client.sse_client.ssrf_proxy_sse_connect",
+        lambda *_args, **_kwargs: contextlib.nullcontext(EventSource(response)),
+    )
+    with sse_client("http://test.example/sse") as (read_queue, _write_queue):
+        assert read_queue.get(timeout=1) is None
+    assert closed == [True]
 
 
-def test_sse_client_concurrent_access() -> None:
-    """Test SSE client behavior with concurrent queue access."""
-    test_read_queue: queue.Queue[str] = queue.Queue()
-
-    # Simulate concurrent producers and consumers
-    def producer() -> None:
-        for i in range(10):
-            test_read_queue.put(f"message_{i}")
-            time.sleep(0.01)  # Small delay to simulate real conditions
-
-    def consumer() -> list[str]:
-        received = []
-        for _ in range(10):
-            try:
-                msg = test_read_queue.get(timeout=2.0)
-                received.append(msg)
-            except queue.Empty:
-                break
-        return received
-
-    # Start producer in separate thread
-    producer_thread = threading.Thread(target=producer, daemon=True)
-    producer_thread.start()
-
-    # Consume messages
-    received_messages = consumer()
-
-    # Wait for producer to finish
-    producer_thread.join(timeout=5.0)
-
-    # Verify all messages were received
-    assert len(received_messages) == 10
-    for i in range(10):
-        assert f"message_{i}" in received_messages
-
-
-class TestStatusClasses:
-    """Tests for _StatusReady and _StatusError data containers."""
-
-    def test_status_ready_stores_endpoint(self) -> None:
-        from core.mcp.client.sse_client import _StatusReady
-
-        status = _StatusReady("http://example.com/messages/")
-        assert status.endpoint_url == "http://example.com/messages/"
-
-    def test_status_error_stores_exception(self) -> None:
-        from core.mcp.client.sse_client import _StatusError
-
-        exc = ValueError("bad endpoint")
-        status = _StatusError(exc)
-        assert status.exc is exc
-
-
-class TestSSETransportInit:
-    """Tests for SSETransport default and explicit init values."""
-
-    def test_defaults(self) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        t = SSETransport("http://example.com/sse")
-        assert t.url == "http://example.com/sse"
-        assert t.headers == {}
-        assert t.timeout == 5.0
-        assert t.sse_read_timeout == 60.0
-        assert t.endpoint_url is None
-        assert t.event_source is None
-
-    def test_explicit_headers_not_mutated(self) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        hdrs = {"X-Foo": "bar"}
-        t = SSETransport("http://example.com/sse", headers=hdrs)
-        assert t.headers is hdrs
+def test_transport_defaults() -> None:
+    t = SSETransport("http://example.com/sse")
+    assert t.url == "http://example.com/sse"
+    assert t.headers == {}
+    assert t.timeout == 5.0
+    assert t.sse_read_timeout == 60.0
+    assert t.endpoint_url is None
+    assert t.event_source is None
 
 
 class TestHandleEndpointEvent:
-    """Tests for SSETransport._handle_endpoint_event covering the invalid-origin branch."""
+    """The server may only advertise an endpoint of the origin the client connected to."""
 
-    def test_invalid_origin_puts_status_error(self) -> None:
-        from core.mcp.client.sse_client import SSETransport, _StatusError
-
-        transport = SSETransport("http://example.com/sse")
+    @pytest.mark.parametrize(
+        ("url", "endpoint", "expected"),
+        [
+            ("http://example.com/sse", "/messages/?session_id=abc", "http://example.com/messages/?session_id=abc"),
+            (
+                "http://example.com/sse",
+                "http://example.com/messages/session123",
+                "http://example.com/messages/session123",
+            ),
+            ("https://mcp.example.org:8443/v1/sse", "messages", "https://mcp.example.org:8443/v1/messages"),
+        ],
+    )
+    def test_same_origin_is_ready(self, url: str, endpoint: str, expected: str) -> None:
         status_queue: StatusQueue = queue.Queue()
 
-        # Provide a full URL with a different origin so urljoin keeps it as-is
-        transport._handle_endpoint_event("http://evil.com/messages/", status_queue)
+        SSETransport(url)._handle_endpoint_event(endpoint, status_queue)
 
-        result = status_queue.get_nowait()
-        assert isinstance(result, _StatusError)
-        assert "does not match" in str(result.exc)
-
-    def test_valid_origin_puts_status_ready(self) -> None:
-        from core.mcp.client.sse_client import SSETransport, _StatusReady
-
-        transport = SSETransport("http://example.com/sse")
-        status_queue: StatusQueue = queue.Queue()
-
-        transport._handle_endpoint_event("/messages/?session_id=abc", status_queue)
-
-        result = status_queue.get_nowait()
-        assert isinstance(result, _StatusReady)
-        assert "example.com" in result.endpoint_url
-
-
-class TestHandleSSEEvent:
-    """Tests for SSETransport._handle_sse_event covering all match branches."""
-
-    def _make_sse(self, event_type: str, data: str) -> ServerSentEvent:
-        return ServerSentEvent(event=event_type, data=data)
-
-    def test_message_event_dispatched(self) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
-        read_queue: ReadQueue = queue.Queue()
-        status_queue: StatusQueue = queue.Queue()
-
-        valid_msg = '{"jsonrpc": "2.0", "id": 1, "method": "ping"}'
-        transport._handle_sse_event(self._make_sse("message", valid_msg), read_queue, status_queue)
-
-        item = read_queue.get_nowait()
-        assert hasattr(item, "message")
-
-    def test_unknown_event_logs_warning_and_does_nothing(self) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
-        read_queue: ReadQueue = queue.Queue()
-        status_queue: StatusQueue = queue.Queue()
-
-        transport._handle_sse_event(self._make_sse("ping", "{}"), read_queue, status_queue)
-
-        assert read_queue.empty()
+        status = status_queue.get_nowait()
+        assert isinstance(status, _StatusReady)
+        assert status.endpoint_url == expected
         assert status_queue.empty()
+
+    @pytest.mark.parametrize(
+        ("url", "endpoint", "resolved"),
+        [
+            ("http://example.com/sse", "http://evil.com/messages/", "http://evil.com/messages/"),
+            ("http://example.com/sse", "//evil.com/messages/", "http://evil.com/messages/"),
+            ("http://example.com/sse", "http://example.com.evil.com/", "http://example.com.evil.com/"),
+            ("http://example.com/sse", "https://example.com/messages/", "https://example.com/messages/"),
+            ("http://example.com/sse", "http://example.com:8080/messages/", "http://example.com:8080/messages/"),
+            ("https://mcp.example.org:8443/sse", "https://mcp.example.org/msg", "https://mcp.example.org/msg"),
+        ],
+        ids=["host", "protocol_relative", "host_prefix", "scheme", "added_port", "removed_port"],
+    )
+    def test_other_origin_is_an_error(self, url: str, endpoint: str, resolved: str) -> None:
+        status_queue: StatusQueue = queue.Queue()
+
+        SSETransport(url)._handle_endpoint_event(endpoint, status_queue)
+
+        status = status_queue.get_nowait()
+        assert isinstance(status, _StatusError)
+        assert isinstance(status.exc, ValueError)
+        assert str(status.exc) == f"Endpoint origin does not match connection origin: {resolved}"
+        assert status_queue.empty()
+
+    def test_one_transport_checks_each_endpoint_anew(self) -> None:
+        transport = SSETransport("http://example.com/sse")
+        accepted: list[bool] = []
+
+        for endpoint in ("/messages/", "http://evil.com/messages/", "https://example.com/messages/", "/messages/"):
+            status_queue: StatusQueue = queue.Queue()
+            transport._handle_endpoint_event(endpoint, status_queue)
+            accepted.append(isinstance(status_queue.get_nowait(), _StatusReady))
+
+        assert accepted == [True, False, False, True]
 
 
 class TestSSEReader:
-    """Tests for SSETransport.sse_reader exception branches."""
+    def test_messages_errors_and_unknown_events(self) -> None:
+        """Unknown events are ignored and an unparsable message does not end the stream."""
+        read_queue: ReadQueue = queue.Queue()
+        status_queue: StatusQueue = queue.Queue()
+        content = (
+            f"event: message\ndata: {json.dumps(PING)}\n\n"
+            "event: ping\ndata: {}\n\n"
+            'event: message\ndata: {"invalid": json}\n\n'
+            'event: message\ndata: {"jsonrpc": "2.0", "id": 2, "result": {}}\n\n'
+        )
 
-    def test_read_error_closes_cleanly(self) -> None:
-        from core.mcp.client.sse_client import SSETransport
+        SSETransport("http://example.com/sse").sse_reader(
+            EventSource(httpx.Response(200, headers=SSE_HEADERS, text=content)), read_queue, status_queue
+        )
 
-        transport = SSETransport("http://example.com/sse")
+        assert [_describe(item) for item in _drain(read_queue)] == [
+            PING,
+            ValidationError,
+            {"jsonrpc": "2.0", "id": 2, "result": {}},
+            None,
+        ]
+        assert status_queue.empty()
+
+    @pytest.mark.parametrize(
+        ("error", "is_reported"),
+        [
+            (httpx.ReadError("connection reset"), False),
+            (httpx.ReadTimeout("timed out"), True),
+            (RuntimeError("unexpected!"), True),
+        ],
+        ids=["read_error", "read_timeout", "runtime_error"],
+    )
+    def test_stream_failure(self, error: Exception, is_reported: bool) -> None:
+        """Only a read error counts as a normal shutdown; the sentinel always follows."""
         read_queue: ReadQueue = queue.Queue()
         status_queue: StatusQueue = queue.Queue()
 
         def fail() -> bytes:
-            raise httpx.ReadError("connection reset")
+            raise error
 
-        event_source = EventSource(
-            httpx.Response(200, headers={"content-type": "text/event-stream"}, content=iter(fail, b""))
-        )
+        event_source = EventSource(httpx.Response(200, headers=SSE_HEADERS, content=iter(fail, b"")))
 
-        transport.sse_reader(event_source, read_queue, status_queue)
+        SSETransport("http://example.com/sse").sse_reader(event_source, read_queue, status_queue)
 
-        # Finally block always puts None as sentinel
-        sentinel = read_queue.get_nowait()
-        assert sentinel is None
-
-    def test_generic_exception_puts_exc_then_none(self) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
-        read_queue: ReadQueue = queue.Queue()
-        status_queue: StatusQueue = queue.Queue()
-
-        boom = RuntimeError("unexpected!")
-
-        def fail() -> bytes:
-            raise boom
-
-        event_source = EventSource(
-            httpx.Response(200, headers={"content-type": "text/event-stream"}, content=iter(fail, b""))
-        )
-
-        transport.sse_reader(event_source, read_queue, status_queue)
-
-        exc_item = read_queue.get_nowait()
-        assert exc_item is boom
-
-        sentinel = read_queue.get_nowait()
-        assert sentinel is None
-
-
-class TestSendMessage:
-    """Tests for SSETransport._send_message."""
-
-    def _make_session_message(self) -> types.SessionMessage:
-        msg_json = '{"jsonrpc": "2.0", "id": 1, "method": "ping"}'
-        msg = types.JSONRPCMessage.model_validate_json(msg_json)
-        return types.SessionMessage(msg)
-
-    def test_sends_post_and_raises_for_status(self, make_http_client: MakeHTTPClient) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
-
-        mock_client, requests = make_http_client(httpx.Response(200))
-
-        session_msg = self._make_session_message()
-        transport._send_message(mock_client, "http://example.com/messages/", session_msg)
-
-        assert len(requests) == 1
-        assert requests[0].method == "POST"
-        assert str(requests[0].url) == "http://example.com/messages/"
-        assert json.loads(requests[0].content) == session_msg.message.model_dump(by_alias=True, exclude_none=True)
+        assert _drain(read_queue) == ([error, None] if is_reported else [None])
 
 
 class TestPostWriter:
-    """Tests for SSETransport.post_writer exception branches."""
+    """The writer runs until a None message or an error, and always leaves a None sentinel."""
 
-    def _make_session_message(self) -> types.SessionMessage:
-        msg_json = '{"jsonrpc": "2.0", "id": 1, "method": "ping"}'
-        msg = types.JSONRPCMessage.model_validate_json(msg_json)
-        return types.SessionMessage(msg)
-
-    def test_none_message_exits_loop(self, make_http_client: MakeHTTPClient) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
+    def test_messages_are_posted_in_order(self) -> None:
         write_queue: WriteQueue = queue.Queue()
-        write_queue.put(None)  # Signal shutdown immediately
-
-        mock_client, _requests = make_http_client(httpx.Response(200))
-        transport.post_writer(mock_client, "http://example.com/messages/", write_queue)
-
-        # Should put final None sentinel
-        sentinel = write_queue.get_nowait()
-        assert sentinel is None
-
-    def test_exception_in_message_put_back_to_queue(self, make_http_client: MakeHTTPClient) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
-        write_queue: WriteQueue = queue.Queue()
-
-        exc = ValueError("some error")
-        write_queue.put(exc)  # Exception goes in first
-        write_queue.put(None)  # Then shutdown signal
-
-        mock_client, _requests = make_http_client(httpx.Response(200))
-        transport.post_writer(mock_client, "http://example.com/messages/", write_queue)
-
-        # The exception should be re-queued, then None from loop exit, then None from finally
-        item1 = write_queue.get_nowait()
-        assert item1 is exc
-
-    def test_read_error_shuts_down_cleanly(self, make_http_client: MakeHTTPClient) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
-        write_queue: WriteQueue = queue.Queue()
-
-        session_msg = self._make_session_message()
-        write_queue.put(session_msg)
-
-        mock_client, _requests = make_http_client(httpx.ReadError("connection dropped"))
-
-        # post_writer calls _send_message which calls client.post → ReadError propagates
-        # The ReadError is raised inside _send_message → propagates out of the while loop
-        transport.post_writer(mock_client, "http://example.com/messages/", write_queue)
-
-        # finally always puts None
-        sentinel = write_queue.get_nowait()
-        assert sentinel is None
-
-    def test_generic_exception_puts_exc_in_queue(self, make_http_client: MakeHTTPClient) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
-        write_queue: WriteQueue = queue.Queue()
-
-        session_msg = self._make_session_message()
-        write_queue.put(session_msg)
-
-        boom = RuntimeError("boom")
-        mock_client, _requests = make_http_client(boom)
-
-        transport.post_writer(mock_client, "http://example.com/messages/", write_queue)
-
-        exc_item = write_queue.get_nowait()
-        assert exc_item is boom
-
-        sentinel = write_queue.get_nowait()
-        assert sentinel is None
-
-    def test_queue_empty_timeout_continues_loop(self, make_http_client: MakeHTTPClient) -> None:
-        """Cover the 'except queue.Empty: continue' branch (line 188) in post_writer."""
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
-        write_queue: WriteQueue = queue.Queue()
-
-        mock_client, _requests = make_http_client(httpx.Response(200))
-
-        # Patch queue.Queue.get so it raises Empty first, then returns None (shutdown)
-        call_count = {"n": 0}
-        original_get = write_queue.get
+        write_queue.put(_ping_message())
+        notification = types.JSONRPCNotification(jsonrpc="2.0", method="notifications/initialized", params=None)
+        write_queue.put(types.SessionMessage(types.JSONRPCMessage(notification)))
         write_queue.put(None)
 
-        def patched_get(block: bool = True, timeout: float | None = None) -> types.SessionMessage | Exception | None:
-            call_count["n"] += 1
-            if call_count["n"] == 1:
+        with _client_accepting(PING, {"jsonrpc": "2.0", "method": "notifications/initialized"}) as client:
+            SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+
+        assert _drain(write_queue) == [None]
+
+    def test_none_message_exits_loop(self, make_http_client: MakeHTTPClient) -> None:
+        write_queue: WriteQueue = queue.Queue()
+        write_queue.put(None)
+
+        client, requests = make_http_client(httpx.Response(200))
+        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+
+        assert requests == []
+        assert _drain(write_queue) == [None]
+
+    def test_exception_in_message_put_back_to_queue(self, make_http_client: MakeHTTPClient) -> None:
+        write_queue: WriteQueue = queue.Queue()
+        exc = ValueError("some error")
+        write_queue.put(exc)
+        write_queue.put(None)
+
+        client, requests = make_http_client(httpx.Response(200))
+        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+
+        assert requests == []
+        assert _drain(write_queue) == [exc, None]
+
+    @pytest.mark.parametrize(
+        ("error", "is_queued"),
+        [(httpx.ReadError("connection dropped"), False), (RuntimeError("boom"), True)],
+        ids=["read_error", "runtime_error"],
+    )
+    def test_request_failure(self, make_http_client: MakeHTTPClient, error: Exception, is_queued: bool) -> None:
+        write_queue: WriteQueue = queue.Queue()
+        write_queue.put(_ping_message())
+
+        client, requests = make_http_client(error)
+        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+
+        assert len(requests) == 1
+        assert _drain(write_queue) == ([error, None] if is_queued else [None])
+
+    @pytest.mark.parametrize("status", [401, 500])
+    def test_error_status_is_put_in_the_write_queue(self, make_http_client: MakeHTTPClient, status: int) -> None:
+        """Suspected defect: only the writer reads this queue, so the caller never sees the error."""
+        write_queue: WriteQueue = queue.Queue()
+        write_queue.put(_ping_message())
+
+        client, _requests = make_http_client(httpx.Response(status))
+        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+
+        error = write_queue.get_nowait()
+        assert isinstance(error, httpx.HTTPStatusError)
+        assert error.response.status_code == status
+        assert _drain(write_queue) == [None]
+
+    def test_empty_queue_timeout_keeps_writer_running(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A message that arrives after an empty poll is still sent."""
+        write_queue: WriteQueue = queue.Queue()
+        original_get = write_queue.get
+        first_poll_expired = threading.Event()
+
+        def get(block: bool = True, timeout: float | None = None) -> types.SessionMessage | Exception | None:
+            if not first_poll_expired.is_set():
+                first_poll_expired.set()
                 raise queue.Empty
             return original_get(block, timeout)
 
-        write_queue.get = patched_get  # type: ignore[method-assign]
+        monkeypatch.setattr(write_queue, "get", get)
+        write_queue.put(_ping_message())
+        write_queue.put(None)
 
-        transport.post_writer(mock_client, "http://example.com/messages/", write_queue)
+        with _client_accepting(PING) as client:
+            SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
 
-        # finally always puts None sentinel
-        sentinel = write_queue.get_nowait()
-        assert sentinel is None
-        assert call_count["n"] >= 2  # Empty on first, None on second (and possibly more retries)
+        assert first_poll_expired.is_set()
+        # The writer took the stop marker and left its own sentinel.
+        assert _drain(write_queue) == [None]
 
 
 class TestWaitForEndpoint:
-    """Tests for SSETransport._wait_for_endpoint edge cases."""
-
     def test_raises_on_empty_queue(self) -> None:
-        from core.mcp.client.sse_client import SSETransport
-
-        transport = SSETransport("http://example.com/sse")
-        status_queue: StatusQueue = queue.Queue()  # empty
-
-        with pytest.raises(ValueError, match="failed to get endpoint URL"):
-            transport._wait_for_endpoint(status_queue)
-
-    def test_raises_status_error_exception(self) -> None:
-        from core.mcp.client.sse_client import SSETransport, _StatusError
-
-        transport = SSETransport("http://example.com/sse")
         status_queue: StatusQueue = queue.Queue()
 
+        with pytest.raises(ValueError, match="failed to get endpoint URL"):
+            SSETransport("http://example.com/sse")._wait_for_endpoint(status_queue)
+
+    def test_raises_status_error_exception(self) -> None:
+        status_queue: StatusQueue = queue.Queue()
         exc = ValueError("malicious endpoint")
         status_queue.put(_StatusError(exc))
 
-        with pytest.raises(ValueError, match="malicious endpoint"):
-            transport._wait_for_endpoint(status_queue)
+        with pytest.raises(ValueError, match="malicious endpoint") as exc_info:
+            SSETransport("http://example.com/sse")._wait_for_endpoint(status_queue)
 
-
-class TestSSEClientRuntimeError:
-    """Test sse_client context manager handles RuntimeError on close()."""
-
-    def test_runtime_error_on_close_is_suppressed(
-        self, install_sse_response: InstallSSEResponse, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Suppress only RuntimeError from response.close during final cleanup."""
-        response = httpx.Response(
-            200,
-            headers={"content-type": "text/event-stream"},
-            text=SSE_ENDPOINT,
-            request=httpx.Request("GET", "http://test.example/sse"),
-        )
-        install_sse_response(response)
-        closed: list[bool] = []
-
-        def close() -> None:
-            closed.append(True)
-            raise RuntimeError("already closed")
-
-        monkeypatch.setattr(response, "close", close)
-        monkeypatch.setattr(
-            "core.mcp.client.sse_client.ssrf_proxy_sse_connect",
-            lambda *_args, **_kwargs: contextlib.nullcontext(EventSource(response)),
-        )
-        with sse_client("http://test.example/sse") as (read_queue, _write_queue):
-            assert read_queue.get(timeout=1) is None
-        assert closed == [True]
+        assert exc_info.value is exc
 
 
 class TestStandaloneSendMessage:
     """Tests for the module-level send_message() function."""
 
-    def _make_session_message(self) -> types.SessionMessage:
-        msg_json = '{"jsonrpc": "2.0", "id": 1, "method": "ping"}'
-        msg = types.JSONRPCMessage.model_validate_json(msg_json)
-        return types.SessionMessage(msg)
-
     def test_send_message_success(self, make_http_client: MakeHTTPClient) -> None:
-        from core.mcp.client.sse_client import send_message
+        client, requests = make_http_client(httpx.Response(200))
 
-        mock_http_client, requests = make_http_client(httpx.Response(200))
-
-        session_msg = self._make_session_message()
-        send_message(mock_http_client, "http://example.com/messages/", session_msg)
+        send_message(client, MESSAGES_URL, _ping_message())
 
         assert len(requests) == 1
         assert requests[0].method == "POST"
-        assert str(requests[0].url) == "http://example.com/messages/"
-        assert json.loads(requests[0].content) == session_msg.message.model_dump(by_alias=True, exclude_none=True)
+        assert str(requests[0].url) == MESSAGES_URL
+        assert json.loads(requests[0].content) == PING
 
-    def test_send_message_raises_on_http_error(self, make_http_client: MakeHTTPClient) -> None:
-        from core.mcp.client.sse_client import send_message
+    def test_send_message_raises_on_connection_error(self, make_http_client: MakeHTTPClient) -> None:
+        client, _requests = make_http_client(httpx.ConnectError("refused"))
 
-        mock_http_client, _requests = make_http_client(httpx.ConnectError("refused"))
-
-        session_msg = self._make_session_message()
-
-        with pytest.raises(httpx.ConnectError):
-            send_message(mock_http_client, "http://example.com/messages/", session_msg)
+        with pytest.raises(httpx.ConnectError, match="refused"):
+            send_message(client, MESSAGES_URL, _ping_message())
 
     def test_send_message_raises_for_status_failure(self, make_http_client: MakeHTTPClient) -> None:
-        from core.mcp.client.sse_client import send_message
+        client, _requests = make_http_client(httpx.Response(404))
 
-        mock_http_client, _requests = make_http_client(httpx.Response(404))
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            send_message(client, MESSAGES_URL, _ping_message())
 
-        session_msg = self._make_session_message()
-
-        with pytest.raises(httpx.HTTPStatusError):
-            send_message(mock_http_client, "http://example.com/messages/", session_msg)
+        assert exc_info.value.response.status_code == 404
 
 
 class TestReadMessages:
     """Tests for the module-level read_messages() generator."""
 
-    def _make_sse_event(self, event_type: str, data: str) -> bytes:
-        return f"event: {event_type}\ndata: {data}\n\n".encode()
+    @pytest.mark.parametrize(
+        ("events", "expected"),
+        [
+            ([("message", json.dumps(PING))], [PING]),
+            ([("message", "{not valid json}")], [ValidationError]),
+            ([("endpoint", "/messages/")], []),
+            (
+                [
+                    ("endpoint", "/messages/"),
+                    ("message", '{"jsonrpc": "2.0", "id": 2, "result": {}}'),
+                    ("message", "{bad json}"),
+                    ("message", json.dumps(PING)),
+                ],
+                [{"jsonrpc": "2.0", "id": 2, "result": {}}, ValidationError, PING],
+            ),
+        ],
+        ids=["message", "invalid_json", "other_event", "mixed"],
+    )
+    def test_events(self, events: list[tuple[str, str]], expected: list[object]) -> None:
+        stream = [f"event: {event}\ndata: {data}\n\n".encode() for event, data in events]
 
-    def test_valid_message_event_yields_session_message(self) -> None:
-        from core.mcp.client.sse_client import read_messages
+        assert [_describe(item) for item in read_messages(SSEClient(iter(stream)))] == expected
 
-        valid_json = '{"jsonrpc": "2.0", "id": 1, "method": "ping"}'
-        mock_sse_event = self._make_sse_event("message", valid_json)
-
-        mock_client = SSEClient(iter([mock_sse_event]))
-
-        results = list(read_messages(mock_client))
-        assert len(results) == 1
-        assert hasattr(results[0], "message")
-
-    def test_invalid_json_yields_exception(self) -> None:
-        from core.mcp.client.sse_client import read_messages
-
-        mock_sse_event = self._make_sse_event("message", "{not valid json}")
-
-        mock_client = SSEClient(iter([mock_sse_event]))
-
-        results = list(read_messages(mock_client))
-        assert len(results) == 1
-        assert isinstance(results[0], Exception)
-
-    def test_non_message_event_is_skipped(self) -> None:
-        from core.mcp.client.sse_client import read_messages
-
-        mock_sse_event = self._make_sse_event("endpoint", "/messages/")
-
-        mock_client = SSEClient(iter([mock_sse_event]))
-
-        results = list(read_messages(mock_client))
-        # Non-message events produce no output
-        assert results == []
-
-    def test_outer_exception_yields_exc(self) -> None:
-        from core.mcp.client.sse_client import read_messages
-
+    def test_stream_failure_yields_exception(self) -> None:
         boom = RuntimeError("stream broken")
 
         def fail() -> bytes:
             raise boom
 
-        mock_client = SSEClient(iter(fail, b""))
-
-        results = list(read_messages(mock_client))
-        assert len(results) == 1
-        assert results[0] is boom
-
-    def test_multiple_events_mixed(self) -> None:
-        from core.mcp.client.sse_client import read_messages
-
-        valid_json = '{"jsonrpc": "2.0", "id": 2, "result": {}}'
-        events = [
-            self._make_sse_event("endpoint", "/messages/"),
-            self._make_sse_event("message", valid_json),
-            self._make_sse_event("message", "{bad json}"),
-        ]
-
-        mock_client = SSEClient(iter(events))
-
-        results = list(read_messages(mock_client))
-        # endpoint is skipped; 1 valid SessionMessage + 1 Exception
-        assert len(results) == 2
-        assert hasattr(results[0], "message")
-        assert isinstance(results[1], Exception)
+        assert list(read_messages(SSEClient(iter(fail, b"")))) == [boom]

@@ -6,8 +6,9 @@ on:
   merge_group:
     branches: ['main']
     types: [checks_requested]
+  # The merge queue already tests the exact commit that lands on main.
   push:
-    branches: ['main', 'deploy/konwledge']
+    branches: ['deploy/konwledge']
   workflow_dispatch:
 
 permissions:
@@ -24,11 +25,13 @@ env:
 jobs:
   check-changes:
     name: Check KnowledgeFS changes
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     outputs:
       knowledge-fs: ${{ steps.changes.outputs.knowledge-fs }}
     steps:
+      # Pull request files come from the API; other events diff the Git history.
       - name: Checkout code
+        if: github.event_name != 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -117,10 +120,7 @@ jobs:
               - 'docker/docker-compose-template.yaml'
               - 'docker/docker-compose.yaml'
               - 'docker/envs/core-services/api.defaults'
-              - 'docker/envs/core-services/knowledge-fs.env.example'
-              - 'docker/envs/core-services/knowledge-fs-unstructured-service.defaults'
-              - 'docker/envs/core-services/knowledge-fs-unstructured.env.example'
-              - 'docker/knowledge-fs-unstructured-sandbox.compose.yaml'
+              - 'docker/envs/core-services/api-worker.defaults'
               - 'docker/generate_docker_compose'
               - '.github/dependabot.yml'
               - '.github/workflows/deploy-knowledge.yml'
@@ -439,7 +439,7 @@ jobs:
     name: Skip KnowledgeFS quality and contract gates
     needs: check-changes
     if: needs.check-changes.outputs.knowledge-fs != 'true' && github.event_name != 'workflow_dispatch'
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     steps:
       - name: Report skipped KnowledgeFS checks
         run: echo "No KnowledgeFS-related changes detected; skipping KnowledgeFS checks."
@@ -452,7 +452,7 @@ jobs:
       - quality
       - vector-backends
       - skip
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04
     steps:
       - name: Finalize KnowledgeFS CI status
         env:
