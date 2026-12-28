@@ -1,13 +1,12 @@
 import type { LexicalEditor } from 'lexical'
 import { $createLinkNode, $isLinkNode, LinkNode } from '@lexical/link'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { $createParagraphNode, $createTextNode, $getRoot, $isElementNode } from 'lexical'
-import NoteEditorContext from '../../../context'
-import { createNoteEditorStore } from '../../../store'
+import { TestLexicalComposer } from '@/test/lexical'
+import { createNoteEditorStore, NoteEditorContext } from '../../../store'
 import LinkEditorComponent from '../component'
 
 const hosts: HTMLElement[] = []
@@ -29,7 +28,7 @@ function setup(url: string) {
     return null
   }
   render(
-    <LexicalComposer
+    <TestLexicalComposer
       initialConfig={{
         namespace: 'link-edit',
         nodes: [LinkNode],
@@ -48,7 +47,7 @@ function setup(url: string) {
       <NoteEditorContext value={store}>
         <LinkEditorComponent containerElement={portalRoot} />
       </NoteEditorContext>
-    </LexicalComposer>,
+    </TestLexicalComposer>,
   )
   return {
     readLink: () =>
@@ -90,3 +89,9 @@ it.each(['button', 'Enter'])(
     await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())
   },
 )
+
+it('focuses the URL input once the floating portal mounts for a new link', async () => {
+  setup('')
+  const input = await screen.findByRole('textbox')
+  expect(input).toHaveFocus()
+})

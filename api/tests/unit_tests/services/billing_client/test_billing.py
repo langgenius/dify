@@ -29,6 +29,16 @@ def test_response_coerces_int64_strings_and_ignores_unknown_fields(respond_with:
     assert requests[0].headers["Billing-Api-Secret-Key"] == "secret"
 
 
+def test_incomplete_app_runs_is_not_treated_as_unconfigured(respond_with: RespondWith) -> None:
+    """Only an absent or null App Runs quota is unknown; a partial object is an invalid Billing reply."""
+    quota = {"usage": "0", "limit": "1", "reset_date": "-1"}
+    payload = {"trigger_event": quota, "api_rate_limit": quota, "app_runs": {"limit": "0"}}
+    respond_with(httpx.Response(200, json=payload))
+
+    with pytest.raises(billing.BillingQuotaUpstreamInvalidResponseError):
+        billing.quota_get_quota_info(tenant_id="t1")
+
+
 def test_request_body_is_serialized_from_the_model(respond_with: RespondWith) -> None:
     requests = respond_with(httpx.Response(200, json={"reservation_id": "r1", "available": "1", "reserved": "1"}))
     body = billing.QuotaReserveReq(

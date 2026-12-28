@@ -25,13 +25,13 @@ describe('Agent creation and package import permissions', () => {
         workspacePermissionKeys: canCreate ? [AgentPermission.Create] : [],
       })
       const key = consoleQuery.workspaces.current.rbac.myPermissions.get.queryKey()
-      queryClient.setQueryData(key, {
-        ...queryClient.getQueryData(key),
+      queryClient.setQueryData(key, (current) => ({
+        ...current,
         agent: {
           default_permission_keys: hasImportPermission ? [AgentPermission.ImportExportDSL] : [],
           overrides: [],
         },
-      })
+      }))
       const { result } = renderHook(
         () => ({ canCreate: useCanCreateAgents(), canImport: useCanImportAgents() }),
         { wrapper },
@@ -41,10 +41,24 @@ describe('Agent creation and package import permissions', () => {
   )
 
   it('requires both edit and run for Build mode', () => {
-    expect(getAgentACLCapabilities([AgentPermission.Edit]).canBuild).toBe(false)
-    expect(getAgentACLCapabilities([AgentPermission.TestAndRun]).canBuild).toBe(false)
+    const context = { resourceAccessConfigAvailable: true }
+    expect(getAgentACLCapabilities([AgentPermission.Edit], context).canBuild).toBe(false)
+    expect(getAgentACLCapabilities([AgentPermission.TestAndRun], context).canBuild).toBe(false)
     expect(
-      getAgentACLCapabilities([AgentPermission.Edit, AgentPermission.TestAndRun]).canBuild,
+      getAgentACLCapabilities([AgentPermission.Edit, AgentPermission.TestAndRun], context).canBuild,
     ).toBe(true)
+  })
+
+  it('gates canAccessConfig on resourceAccessConfigAvailable', () => {
+    expect(
+      getAgentACLCapabilities([AgentPermission.AccessConfig], {
+        resourceAccessConfigAvailable: true,
+      }).canAccessConfig,
+    ).toBe(true)
+    expect(
+      getAgentACLCapabilities([AgentPermission.AccessConfig], {
+        resourceAccessConfigAvailable: false,
+      }).canAccessConfig,
+    ).toBe(false)
   })
 })

@@ -41,8 +41,9 @@ describe('template-transform/use-config', () => {
   })
   it('accepts scalar and collection values but rejects files for interpolation', () => {
     const { result } = renderNodeConfig(useConfig, createData())
-    for (const type of [VarType.string, VarType.arrayObject])
+    for (const type of [VarType.string, VarType.integer, VarType.arrayObject])
       expect(result.current.config.filterVar({ variable: 'value', type })).toBe(true)
-    expect(result.current.config.filterVar({ variable: 'file', type: VarType.file })).toBe(false)
+    for (const type of [VarType.file, VarType.arrayFile])
+      expect(result.current.config.filterVar({ variable: 'file', type })).toBe(false)
   })
 })
