@@ -3,28 +3,24 @@ import type {
   RagPipelineDatasourceProviderResponse,
 } from '@dify/contracts/api/console/rag/types.gen'
 import type { OnSelectBlock } from '../types'
+import type { ListRef } from './marketplace-plugin/list'
 import type { DataSourceDefaultValue } from './types'
-import type { ListRef } from '@/app/components/workflow/block-selector/marketplace-plugin/list'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
-import dynamic from 'next/dynamic'
-import { useCallback, useMemo, useRef } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { lazy, Suspense, useMemo, useRef } from 'react'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
-import PluginList from '@/app/components/workflow/block-selector/marketplace-plugin/list'
-import { useGetLanguage } from '@/context/i18n'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { useGetLanguage } from '@/context/language'
+import { useMarketplace } from '@/features/marketplace/client'
 import { renderI18nObject } from '@/i18n/metadata'
-import { PluginCategoryEnum } from '../../plugins/types'
 import { BlockEnum } from '../types'
+import { BlockListSkeleton } from './block-list-skeleton'
 import { DEFAULT_FILE_EXTENSIONS_IN_LOCAL_FILE_DATA_SOURCE } from './constants'
+import PluginList from './marketplace-plugin/list'
 
-const DatasourceList = dynamic(
-  () => import('./datasource-list').then((module) => module.DatasourceList),
-  {
-    loading: () => <div className="h-24 animate-pulse rounded-lg bg-background-section" />,
-  },
+const DatasourceList = lazy(() =>
+  import('./datasource-list').then((module) => ({ default: module.DatasourceList })),
 )
 
 type DataSourcesProps = {
@@ -46,11 +42,11 @@ function DataSources({
   const pluginRef = useRef<ListRef>(null)
   const wrapElemRef = useRef<HTMLDivElement>(null)
 
-  const isMatchingKeywords = (text: string, keywords: string) => {
-    return text.toLowerCase().includes(keywords.toLowerCase())
-  }
-
   const filteredDatasources = useMemo(() => {
+    const isMatchingKeywords = (text: string, keywords: string) => {
+      return text.toLowerCase().includes(keywords.toLowerCase())
+    }
+
     return dataSources.filter((provider) => {
       const datasources = provider.declaration.datasources ?? []
       if (!searchText) return datasources.length > 0
@@ -65,52 +61,44 @@ function DataSources({
     })
   }, [searchText, dataSources, language])
 
-  const handleSelect = useCallback(
-    (provider: RagPipelineDatasourceProviderResponse, datasource: DatasourceEntity) => {
-      const label = renderI18nObject(datasource.identity.label, language)
-      const defaultValue: DataSourceDefaultValue = {
-        plugin_id: provider.plugin_id,
-        provider_type: provider.declaration.provider_type,
-        provider_name: provider.provider,
-        datasource_name: datasource.identity.name,
-        datasource_label: label,
-        title: label,
-        plugin_unique_identifier: provider.plugin_unique_identifier,
-        ...(provider.plugin_id === 'langgenius/file' && provider.provider === 'file'
-          ? { fileExtensions: DEFAULT_FILE_EXTENSIONS_IN_LOCAL_FILE_DATA_SOURCE }
-          : {}),
-      }
-      onSelect(BlockEnum.DataSource, defaultValue)
-      trackEvent('tool_selected', {
-        tool_name: datasource.identity.name,
-        plugin_id: provider.plugin_id,
-      })
-    },
-    [onSelect, language],
-  )
+  const handleSelect = (
+    provider: RagPipelineDatasourceProviderResponse,
+    datasource: DatasourceEntity,
+  ) => {
+    const label = renderI18nObject(datasource.identity.label, language)
+    const defaultValue: DataSourceDefaultValue = {
+      plugin_id: provider.plugin_id,
+      provider_type: provider.declaration.provider_type,
+      provider_name: provider.provider,
+      datasource_name: datasource.identity.name,
+      datasource_label: label,
+      title: label,
+      plugin_unique_identifier: provider.plugin_unique_identifier,
+      ...(provider.plugin_id === 'langgenius/file' && provider.provider === 'file'
+        ? { fileExtensions: DEFAULT_FILE_EXTENSIONS_IN_LOCAL_FILE_DATA_SOURCE }
+        : {}),
+    }
+    onSelect(BlockEnum.DataSource, defaultValue)
+    trackEvent('tool_selected', {
+      tool_name: datasource.identity.name,
+      plugin_id: provider.plugin_id,
+    })
+  }
 
-  const { data: enable_marketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.enable_marketplace,
-  })
+  const marketplace = useMarketplace()
 
   const trimmedSearchText = searchText.trim()
-  const debouncedMarketplaceSearchText = useDebounce(trimmedSearchText, { wait: 500 })
+  const debouncedMarketplaceSearchText = useDebouncedValue(trimmedSearchText, 500)
   const isMarketplaceSearchSettled = debouncedMarketplaceSearchText === trimmedSearchText
   const marketplaceSearchParams = useMemo(
     () =>
-      enable_marketplace && trimmedSearchText && isMarketplaceSearchSettled
+      marketplace !== null && trimmedSearchText && isMarketplaceSearchSettled
         ? {
             query: debouncedMarketplaceSearchText,
             category: PluginCategoryEnum.datasource,
           }
         : undefined,
-    [
-      debouncedMarketplaceSearchText,
-      enable_marketplace,
-      isMarketplaceSearchSettled,
-      trimmedSearchText,
-    ],
+    [debouncedMarketplaceSearchText, marketplace, isMarketplaceSearchSettled, trimmedSearchText],
   )
   const { data: marketplacePluginsData } = useMarketplacePlugins(marketplaceSearchParams)
   const notInstalledPlugins = useMemo(() => {
@@ -129,14 +117,21 @@ function DataSources({
         className="max-h-116 overflow-x-hidden overflow-y-auto"
         onScroll={() => pluginRef.current?.handleScroll()}
       >
-        <DatasourceList
-          className={toolContentClassName}
-          providers={filteredDatasources}
-          onSelect={handleSelect}
-          hasSearchText={!!searchText}
-        />
-        {enable_marketplace && (
+        <Suspense
+          fallback={
+            <BlockListSkeleton className={toolContentClassName} rows={filteredDatasources.length} />
+          }
+        >
+          <DatasourceList
+            className={toolContentClassName}
+            providers={filteredDatasources}
+            onSelect={handleSelect}
+            hasSearchText={!!searchText}
+          />
+        </Suspense>
+        {marketplace && (
           <PluginList
+            marketplace={marketplace}
             ref={pluginRef}
             wrapElemRef={wrapElemRef}
             list={notInstalledPlugins}

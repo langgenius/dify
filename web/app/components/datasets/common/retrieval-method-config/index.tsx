@@ -1,10 +1,7 @@
-'use client'
-import type { FC } from 'react'
 import type { RetrievalConfig } from '@/types/app'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -15,19 +12,19 @@ import { EffectColor } from '../../settings/chunk-structure/types'
 import OptionCard from '../../settings/option-card'
 import RetrievalParamConfig from '../retrieval-param-config'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   value: RetrievalConfig
   showMultiModalTip?: boolean
   onChange: (value: RetrievalConfig) => void
-}>
+}
 
-const RetrievalMethodConfig: FC<Props> = ({
+const RetrievalMethodConfig = ({
   disabled = false,
   value,
   showMultiModalTip = false,
   onChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['dataset', 'datasetSettings'])
   const { data: retrievalSetting } = useQuery(
     consoleQuery.datasets.retrievalSetting.get.queryOptions(),
@@ -36,74 +33,71 @@ const RetrievalMethodConfig: FC<Props> = ({
   const { defaultModel: rerankDefaultModel, currentModel: isRerankDefaultModelValid } =
     useModelListAndDefaultModelAndCurrentProviderAndModel(ModelTypeEnum.rerank)
 
-  const onSwitch = useCallback(
-    (retrieveMethod: RETRIEVE_METHOD) => {
-      if ([RETRIEVE_METHOD.semantic, RETRIEVE_METHOD.fullText].includes(retrieveMethod)) {
-        onChange({
-          ...value,
-          search_method: retrieveMethod,
-          ...(!value.reranking_model.reranking_model_name ||
-          !value.reranking_model.reranking_provider_name
-            ? {
-                reranking_model: {
-                  reranking_provider_name: isRerankDefaultModelValid
-                    ? (rerankDefaultModel?.provider?.provider ?? '')
-                    : '',
-                  reranking_model_name: isRerankDefaultModelValid
-                    ? (rerankDefaultModel?.model ?? '')
-                    : '',
+  const onSwitch = (retrieveMethod: RETRIEVE_METHOD) => {
+    if ([RETRIEVE_METHOD.semantic, RETRIEVE_METHOD.fullText].includes(retrieveMethod)) {
+      onChange({
+        ...value,
+        search_method: retrieveMethod,
+        ...(!value.reranking_model.reranking_model_name ||
+        !value.reranking_model.reranking_provider_name
+          ? {
+              reranking_model: {
+                reranking_provider_name: isRerankDefaultModelValid
+                  ? (rerankDefaultModel?.provider?.provider ?? '')
+                  : '',
+                reranking_model_name: isRerankDefaultModelValid
+                  ? (rerankDefaultModel?.model ?? '')
+                  : '',
+              },
+              reranking_enable: !!isRerankDefaultModelValid,
+            }
+          : {
+              reranking_enable: true,
+            }),
+      })
+    }
+    if (retrieveMethod === RETRIEVE_METHOD.hybrid) {
+      onChange({
+        ...value,
+        search_method: retrieveMethod,
+        ...(!value.reranking_model.reranking_model_name ||
+        !value.reranking_model.reranking_provider_name
+          ? {
+              reranking_model: {
+                reranking_provider_name: isRerankDefaultModelValid
+                  ? (rerankDefaultModel?.provider?.provider ?? '')
+                  : '',
+                reranking_model_name: isRerankDefaultModelValid
+                  ? (rerankDefaultModel?.model ?? '')
+                  : '',
+              },
+              reranking_enable: !!isRerankDefaultModelValid,
+              reranking_mode: isRerankDefaultModelValid
+                ? RerankingModeEnum.RerankingModel
+                : RerankingModeEnum.WeightedScore,
+            }
+          : {
+              reranking_enable: true,
+              reranking_mode: RerankingModeEnum.RerankingModel,
+            }),
+        ...(!value.weights
+          ? {
+              weights: {
+                weight_type: WeightedScoreEnum.Customized,
+                vector_setting: {
+                  vector_weight: DEFAULT_WEIGHTED_SCORE.other.semantic,
+                  embedding_provider_name: '',
+                  embedding_model_name: '',
                 },
-                reranking_enable: !!isRerankDefaultModelValid,
-              }
-            : {
-                reranking_enable: true,
-              }),
-        })
-      }
-      if (retrieveMethod === RETRIEVE_METHOD.hybrid) {
-        onChange({
-          ...value,
-          search_method: retrieveMethod,
-          ...(!value.reranking_model.reranking_model_name ||
-          !value.reranking_model.reranking_provider_name
-            ? {
-                reranking_model: {
-                  reranking_provider_name: isRerankDefaultModelValid
-                    ? (rerankDefaultModel?.provider?.provider ?? '')
-                    : '',
-                  reranking_model_name: isRerankDefaultModelValid
-                    ? (rerankDefaultModel?.model ?? '')
-                    : '',
+                keyword_setting: {
+                  keyword_weight: DEFAULT_WEIGHTED_SCORE.other.keyword,
                 },
-                reranking_enable: !!isRerankDefaultModelValid,
-                reranking_mode: isRerankDefaultModelValid
-                  ? RerankingModeEnum.RerankingModel
-                  : RerankingModeEnum.WeightedScore,
-              }
-            : {
-                reranking_enable: true,
-                reranking_mode: RerankingModeEnum.RerankingModel,
-              }),
-          ...(!value.weights
-            ? {
-                weights: {
-                  weight_type: WeightedScoreEnum.Customized,
-                  vector_setting: {
-                    vector_weight: DEFAULT_WEIGHTED_SCORE.other.semantic,
-                    embedding_provider_name: '',
-                    embedding_model_name: '',
-                  },
-                  keyword_setting: {
-                    keyword_weight: DEFAULT_WEIGHTED_SCORE.other.keyword,
-                  },
-                },
-              }
-            : {}),
-        })
-      }
-    },
-    [value, rerankDefaultModel, isRerankDefaultModelValid, onChange],
-  )
+              },
+            }
+          : {}),
+      })
+    }
+  }
 
   return (
     <RadioGroup<RETRIEVE_METHOD>
@@ -186,4 +180,4 @@ const RetrievalMethodConfig: FC<Props> = ({
     </RadioGroup>
   )
 }
-export default React.memo(RetrievalMethodConfig)
+export default memo(RetrievalMethodConfig)

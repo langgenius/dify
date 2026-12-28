@@ -7,9 +7,9 @@ const CustomNode = (props: NodeProps) => {
   const NodeComponent = NodeComponentMap[nodeData.type]
 
   return (
-    <>
-      <BaseNode {...props}>{NodeComponent && <NodeComponent />}</BaseNode>
-    </>
+    <BaseNode id={props.id} data={nodeData}>
+      {NodeComponent && <NodeComponent id={props.id} data={nodeData} />}
+    </BaseNode>
   )
 }
 

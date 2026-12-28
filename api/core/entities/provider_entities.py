@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from enum import StrEnum, auto
-from typing import Any, Union
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from configs import dify_config
 from core.entities.parameter_entities import (
     AppSelectorScope,
     CommonParameterType,
@@ -12,25 +13,8 @@ from core.entities.parameter_entities import (
     ToolSelectorScope,
 )
 from core.tools.entities.common_entities import I18nObject
+from enums import provider
 from graphon.model_runtime.entities.model_entities import ModelType
-
-
-class ProviderQuotaType(StrEnum):
-    PAID = auto()
-    """hosted paid quota"""
-
-    FREE = auto()
-    """third-party free quota"""
-
-    TRIAL = auto()
-    """hosted trial quota"""
-
-    @staticmethod
-    def value_of(value):
-        for member in ProviderQuotaType:
-            if member.value == value:
-                return member
-        raise ValueError(f"No matching enum found for value '{value}'")
 
 
 class QuotaUnit(StrEnum):
@@ -63,12 +47,30 @@ class QuotaConfiguration(BaseModel):
     Model class for provider quota configuration.
     """
 
-    quota_type: ProviderQuotaType
+    quota_type: provider.ProviderQuotaType
     quota_unit: QuotaUnit
     quota_limit: int
     quota_used: int
     is_valid: bool
     restrict_models: list[RestrictModel] = []
+
+    @property
+    def allowed_model_names(self) -> frozenset[str] | None:
+        """Return this bucket's exact model IDs, or None when its list does not restrict names."""
+        return frozenset(entry.model for entry in self.restrict_models) if self.restrict_models else None
+
+    @property
+    def uses_metered_hosted_credits(self) -> bool:
+        """Only finite trial and paid credit pools use the hosted model price table."""
+        return (
+            self.quota_limit != -1
+            and self.quota_type in {provider.ProviderQuotaType.TRIAL, provider.ProviderQuotaType.PAID}
+            and self.quota_unit == QuotaUnit.CREDITS
+        )
+
+    def hosted_credit_cost(self, model: str) -> int | None:
+        """Return the fixed price in a metered hosted credit pool, or None for other accounting modes."""
+        return dify_config.get_model_credits(model) if self.uses_metered_hosted_credits else None
 
 
 class CredentialConfiguration(BaseModel):
@@ -86,9 +88,14 @@ class SystemConfiguration(BaseModel):
     """
 
     enabled: bool
-    current_quota_type: ProviderQuotaType | None = None
+    current_quota_type: provider.ProviderQuotaType | None = None
     quota_configurations: list[QuotaConfiguration] = []
     credentials: dict[str, Any] | None = Field(default=None)
+
+
+def current_quota_configuration(system: SystemConfiguration) -> QuotaConfiguration | None:
+    """Return only the workspace's selected bucket, including when exhausted; never borrow another bucket."""
+    return next((quota for quota in system.quota_configurations if quota.quota_type == system.current_quota_type), None)
 
 
 class CustomProviderConfiguration(BaseModel):
@@ -208,7 +215,7 @@ class ProviderConfig(BasicProviderConfig):
 
     scope: AppSelectorScope | ModelSelectorScope | ToolSelectorScope | None = None
     required: bool = False
-    default: Union[int, str, float, bool] | None = None
+    default: int | str | float | bool | None = None
     options: list[Option] | None = None
     multiple: bool = False
     label: I18nObject | None = None

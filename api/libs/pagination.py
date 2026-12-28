@@ -62,7 +62,8 @@ def paginate_query(
     Parameters
     ----------
     stmt:
-        A SQLAlchemy ``select()`` statement.
+        A SQLAlchemy ``select()`` statement. Pages and total are relative to
+        the window defined by its LIMIT and OFFSET.
     page:
         1-based page number.
     per_page:
@@ -74,13 +75,21 @@ def paginate_query(
     """
     page, per_page = clamp_pagination(page, per_page, max_per_page)
 
-    # total count — wrap in a scalar subquery so arbitrary selects work
-    count_stmt = select(func.count()).select_from(stmt.subquery())
+    # total count — wrap in a scalar subquery so arbitrary selects work.
+    # Strip ORDER BY only: it cannot change the count, but a retained ORDER BY
+    # forces PostgreSQL to sort the entire match set inside the COUNT(*)
+    # subquery, saturating read IOPS on large tables (#45734). LIMIT/OFFSET
+    # on the input statement are preserved so a pre-limited statement counts
+    # the correct window, not the full table.
+    count_base = stmt.order_by(None)
+    count_stmt = select(func.count()).select_from(count_base.subquery())
     total: int = session.scalar(count_stmt) or 0  # type: ignore[assignment]
 
-    # fetch the page
-    offset = (page - 1) * per_page
-    page_stmt = stmt.limit(per_page).offset(offset)
+    # slice() adds to the original OFFSET but replaces the LIMIT, so cap
+    # the stop at the size of the window we just counted.
+    start = (page - 1) * per_page
+    size = min(per_page, max(0, total - start))
+    page_stmt = stmt.slice(start, start + size)
     items = list(session.scalars(page_stmt).all())
 
     return PaginatedResult(

@@ -1,24 +1,26 @@
 import inspect
 import json
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator, Mapping, Sequence
+from copy import deepcopy
 from types import SimpleNamespace
-from unittest.mock import patch
+from typing import Literal, overload, override
 
 import pytest
+from jsonschema import Draft7Validator
 
 from core.llm_generator.output_parser.errors import OutputParserError
 from core.llm_generator.output_parser.structured_output import (
+    ModelParameters,
     ResponseFormat,
-    _handle_native_json_schema,
     _handle_prompt_based_schema,
     _parse_structured_output,
-    _prepare_schema_for_model,
-    _set_response_format,
-    convert_boolean_to_string,
     invoke_llm_with_structured_output,
+    parse_model_parameters,
     remove_additional_properties,
 )
+from core.llm_generator.prompts import STRUCTURED_OUTPUT_PROMPT
 from core.model_manager import ModelInstance
+from graphon.model_runtime.callbacks.base_callback import Callback
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.llm_entities import (
     LLMResult,
@@ -29,6 +31,8 @@ from graphon.model_runtime.entities.llm_entities import (
 )
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
+    PromptMessage,
+    PromptMessageTool,
     SystemPromptMessage,
     TextPromptMessageContent,
     UserPromptMessage,
@@ -43,282 +47,410 @@ from graphon.model_runtime.entities.model_entities import (
 )
 
 
-def make_model_schema(model: str) -> AIModelEntity:
+def _response_format_rule(options: list[str]) -> ParameterRule:
+    return ParameterRule(
+        name="response_format",
+        label=I18nObject(en_US="Response format"),
+        type=ParameterType.STRING,
+        options=options,
+    )
+
+
+def make_model_schema(model: str, *, native: bool = False, response_formats: list[str] | None = None) -> AIModelEntity:
+    """Build a model schema; ``response_formats=None`` means it declares no ``response_format`` rule."""
     return AIModelEntity(
         model=model,
         label=I18nObject(en_US=model),
         model_type=ModelType.LLM,
         fetch_from=FetchFrom.PREDEFINED_MODEL,
         model_properties={},
+        features=[ModelFeature.STRUCTURED_OUTPUT] if native else [],
+        parameter_rules=[] if response_formats is None else [_response_format_rule(response_formats)],
     )
 
 
 class _ModelInstance(ModelInstance):
-    """Return a configured response while checking the invocation contract."""
+    """Return a configured response while checking the invocation contract.
 
-    def __init__(self, response: LLMResult | Iterator[LLMResultChunk | SimpleNamespace]) -> None:
+    Without a response, answer with the stream flag and model parameters that were received.
+    """
+
+    def __init__(self, response: LLMResult | Iterator[LLMResultChunk | SimpleNamespace] | None = None) -> None:
         self.response = response
+        self.invoked_model_parameters: list[ModelParameters] = []
+        self.invoked_prompt_messages: list[Sequence[PromptMessage]] = []
 
-    def invoke_llm(self, **kwargs: object):
-        inspect.signature(ModelInstance.invoke_llm).bind(self, **kwargs)
-        return self.response
+    @overload
+    def invoke_llm(
+        self,
+        prompt_messages: Sequence[PromptMessage],
+        model_parameters: dict[str, object] | None = None,
+        tools: Sequence[PromptMessageTool] | None = None,
+        stop: Sequence[str] | None = None,
+        stream: Literal[True] = True,
+        callbacks: list[Callback] | None = None,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> Generator[LLMResultChunk | SimpleNamespace]: ...
+
+    @overload
+    def invoke_llm(
+        self,
+        prompt_messages: list[PromptMessage],
+        model_parameters: dict[str, object] | None = None,
+        tools: Sequence[PromptMessageTool] | None = None,
+        stop: Sequence[str] | None = None,
+        stream: Literal[False] = False,
+        callbacks: list[Callback] | None = None,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> LLMResult: ...
+
+    @overload
+    def invoke_llm(
+        self,
+        prompt_messages: list[PromptMessage],
+        model_parameters: dict[str, object] | None = None,
+        tools: Sequence[PromptMessageTool] | None = None,
+        stop: Sequence[str] | None = None,
+        stream: bool = True,
+        callbacks: list[Callback] | None = None,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> LLMResult | Generator[LLMResultChunk | SimpleNamespace]: ...
+
+    @override
+    def invoke_llm(
+        self,
+        prompt_messages: Sequence[PromptMessage],
+        model_parameters: dict[str, object] | None = None,
+        tools: Sequence[PromptMessageTool] | None = None,
+        stop: Sequence[str] | None = None,
+        stream: bool = True,
+        callbacks: list[Callback] | None = None,
+        request_metadata: Mapping[str, object] | None = None,
+    ) -> LLMResult | Generator[LLMResultChunk | SimpleNamespace]:
+        inspect.signature(ModelInstance.invoke_llm).bind(
+            self,
+            prompt_messages=prompt_messages,
+            model_parameters=model_parameters,
+            tools=tools,
+            stop=stop,
+            stream=stream,
+            callbacks=callbacks,
+            request_metadata=request_metadata,
+        )
+        self.invoked_prompt_messages.append(prompt_messages)
+        self.invoked_model_parameters.append(parse_model_parameters(model_parameters))
+        if self.response is None:
+            message = AssistantPromptMessage(content=json.dumps({"stream": stream, "parameters": model_parameters}))
+            if stream:
+                delta = LLMResultChunkDelta(index=0, message=message)
+                return (chunk for chunk in [LLMResultChunk(model="echo", delta=delta)])
+            return LLMResult(model="echo", message=message, usage=LLMUsage.empty_usage())
+        if isinstance(self.response, LLMResult):
+            return self.response
+        return (chunk for chunk in self.response)
 
 
 class TestStructuredOutput:
-    def test_remove_additional_properties(self):
+    def test_remove_additional_properties(self) -> None:
         schema = {
             "type": "object",
             "properties": {"name": {"type": "string"}, "age": {"type": "integer"}},
+            "required": ["name"],
             "additionalProperties": False,
             "nested": {"type": "object", "additionalProperties": True},
             "items": [{"type": "object", "additionalProperties": False}],
         }
         remove_additional_properties(schema)
-        assert "additionalProperties" not in schema
-        assert "additionalProperties" not in schema["nested"]
-        assert "additionalProperties" not in schema["items"][0]
+        assert schema == {
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "age": {"type": "integer"}},
+            "required": ["name"],
+            "nested": {"type": "object"},
+            "items": [{"type": "object"}],
+        }
 
-        # Test with non-dict input
+    def test_remove_additional_properties_ignores_non_mapping(self) -> None:
+        schemas = [{"additionalProperties": False}]
+        remove_additional_properties(schemas)
+        assert schemas == [{"additionalProperties": False}]
         remove_additional_properties(None)  # Should not raise
-        remove_additional_properties([])  # Should not raise
 
-    def test_convert_boolean_to_string(self):
+    @pytest.mark.parametrize("streamed", [False, True], ids=["blocking", "streaming"])
+    @pytest.mark.parametrize(
+        ("provider", "model", "native"),
+        [
+            ("openai", "gpt-4.1", True),
+            ("google", "gemini-1.5-pro", True),
+            ("ollama", "llama3", True),
+            ("anthropic", "claude-3", False),
+        ],
+        ids=["openai-native", "gemini-native", "ollama-native", "prompt-fallback"],
+    )
+    def test_invoke_preserves_boolean_schema_and_values(
+        self, provider: str, model: str, native: bool, streamed: bool
+    ) -> None:
         schema = {
             "type": "object",
             "properties": {
-                "is_active": {"type": "boolean"},
+                "is_active": {"type": "boolean", "enum": [True, False], "default": False},
+                "nested": {
+                    "type": "object",
+                    "properties": {"visible": {"type": "boolean"}},
+                    "required": ["visible"],
+                    "additionalProperties": False,
+                },
                 "tags": {"type": "array", "items": {"type": "boolean"}},
-                "list_schema": [{"type": "boolean"}],
+                "optional": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
+                "nullable": {"type": ["boolean", "null"]},
             },
+            "required": ["is_active", "nested", "tags", "optional", "nullable"],
+            "additionalProperties": False,
         }
-        convert_boolean_to_string(schema)
-        assert schema["properties"]["is_active"]["type"] == "string"
-        assert schema["properties"]["tags"]["items"]["type"] == "string"
-        assert schema["properties"]["list_schema"][0]["type"] == "string"
-
-        # Test with non-dict input
-        convert_boolean_to_string(None)  # Should not raise
-        convert_boolean_to_string([])  # Should not raise
-
-    def test_parse_structured_output_valid(self):
-        text = '{"key": "value"}'
-        assert _parse_structured_output(text) == {"key": "value"}
-
-    def test_parse_structured_output_non_dict_valid_json(self):
-        # Even if it's valid JSON, if it's not a dict, it should try repair or fail
-        text = '["a", "b"]'
-        with patch("json_repair.loads") as mock_repair:
-            mock_repair.return_value = {"key": "value"}
-            assert _parse_structured_output(text) == {"key": "value"}
-
-    def test_parse_structured_output_not_dict_fail_via_validate(self):
-        # Force TypeAdapter to return a non-dict to trigger line 292
-        with patch("pydantic.TypeAdapter.validate_json") as mock_validate:
-            mock_validate.return_value = ["a list"]
-            with pytest.raises(OutputParserError) as excinfo:
-                _parse_structured_output('["a list"]')
-            assert "Failed to parse structured output" in str(excinfo.value)
-
-    def test_parse_structured_output_repair_success(self):
-        text = "{'key': 'value'}"  # Invalid JSON (single quotes)
-        # json_repair should handle this
-        assert _parse_structured_output(text) == {"key": "value"}
-
-    def test_parse_structured_output_repair_list(self):
-        # Deepseek-r1 case: result is a list containing a dict
-        text = '[{"key": "value"}]'
-        assert _parse_structured_output(text) == {"key": "value"}
-
-    def test_parse_structured_output_repair_list_no_dict(self):
-        # Deepseek-r1 case: result is a list with NO dict
-        text = "[1, 2, 3]"
-        assert _parse_structured_output(text) == {}
-
-    def test_parse_structured_output_repair_fail(self):
-        text = "not a json at all"
-        with patch("json_repair.loads") as mock_repair:
-            mock_repair.return_value = "still not a dict or list"
-            with pytest.raises(OutputParserError):
-                _parse_structured_output(text)
-
-    def test_set_response_format(self):
-        # Test JSON
-        params = {}
-        rules = [
-            ParameterRule(
-                name="response_format",
-                label={"en_US": ""},
-                type=ParameterType.STRING,
-                help={"en_US": ""},
-                options=[ResponseFormat.JSON],
-            )
-        ]
-        _set_response_format(params, rules)
-        assert params["response_format"] == ResponseFormat.JSON
-
-        # Test JSON_OBJECT
-        params = {}
-        rules = [
-            ParameterRule(
-                name="response_format",
-                label={"en_US": ""},
-                type=ParameterType.STRING,
-                help={"en_US": ""},
-                options=[ResponseFormat.JSON_OBJECT],
-            )
-        ]
-        _set_response_format(params, rules)
-        assert params["response_format"] == ResponseFormat.JSON_OBJECT
-
-    def test_handle_native_json_schema(self):
-        provider = "openai"
-        model_schema = make_model_schema("gpt-4")
-        structured_output_schema = {"type": "object"}
-        model_parameters = {}
-        rules = [
-            ParameterRule(
-                name="response_format",
-                label={"en_US": ""},
-                type=ParameterType.STRING,
-                help={"en_US": ""},
-                options=[ResponseFormat.JSON_SCHEMA],
-            )
-        ]
-
-        updated_params = _handle_native_json_schema(
-            provider, model_schema, structured_output_schema, model_parameters, rules
+        original_schema = deepcopy(schema)
+        response = {
+            "is_active": False,
+            "nested": {"visible": True},
+            "tags": [True, False],
+            "optional": None,
+            "nullable": False,
+        }
+        model_schema = make_model_schema(
+            model, native=native, response_formats=[ResponseFormat.JSON_SCHEMA, ResponseFormat.JSON_OBJECT]
         )
-
-        assert "json_schema" in updated_params
-        assert json.loads(updated_params["json_schema"]) == {"schema": {"type": "object"}, "name": "llm_response"}
-        assert updated_params["response_format"] == ResponseFormat.JSON_SCHEMA
-
-    def test_handle_native_json_schema_no_format_rule(self):
-        provider = "openai"
-        model_schema = make_model_schema("gpt-4")
-        structured_output_schema = {"type": "object"}
-        model_parameters = {}
-        rules = []
-
-        updated_params = _handle_native_json_schema(
-            provider, model_schema, structured_output_schema, model_parameters, rules
-        )
-
-        assert "json_schema" in updated_params
-        assert "response_format" not in updated_params
-
-    def test_handle_prompt_based_schema_with_system_prompt(self):
-        prompt_messages = [
-            SystemPromptMessage(content="Existing system prompt"),
-            UserPromptMessage(content="User question"),
-        ]
-        schema = {"type": "object"}
-
-        result = _handle_prompt_based_schema(prompt_messages, schema)
-
-        assert len(result) == 2
-        assert isinstance(result[0], SystemPromptMessage)
-        assert "Existing system prompt" in result[0].content
-        assert json.dumps(schema) in result[0].content
-        assert isinstance(result[1], UserPromptMessage)
-
-    def test_handle_prompt_based_schema_without_system_prompt(self):
-        prompt_messages = [UserPromptMessage(content="User question")]
-        schema = {"type": "object"}
-
-        result = _handle_prompt_based_schema(prompt_messages, schema)
-
-        assert len(result) == 2
-        assert isinstance(result[0], SystemPromptMessage)
-        assert json.dumps(schema) in result[0].content
-        assert isinstance(result[1], UserPromptMessage)
-
-    def test_prepare_schema_for_model_gemini(self):
-        model_schema = make_model_schema("gemini-1.5-pro")
-        schema = {"type": "object", "additionalProperties": False}
-
-        result = _prepare_schema_for_model("google", model_schema, schema)
-        assert "additionalProperties" not in result
-
-    def test_prepare_schema_for_model_ollama(self):
-        model_schema = make_model_schema("llama3")
-        schema = {"type": "object"}
-
-        result = _prepare_schema_for_model("ollama", model_schema, schema)
-        assert result == schema
-
-    def test_prepare_schema_for_model_default(self):
-        model_schema = make_model_schema("gpt-4")
-        schema = {"type": "object"}
-
-        result = _prepare_schema_for_model("openai", model_schema, schema)
-        assert result == {"schema": schema, "name": "llm_response"}
-
-    def test_invoke_llm_with_structured_output_no_stream_native(self):
-        model_schema = make_model_schema("gpt-4")
-        model_schema.features = [ModelFeature.STRUCTURED_OUTPUT]
-        model_schema.parameter_rules = [
-            ParameterRule(
-                name="response_format",
-                label={"en_US": ""},
-                type=ParameterType.STRING,
-                help={"en_US": ""},
-                options=[ResponseFormat.JSON_SCHEMA],
+        text = json.dumps(response)
+        if streamed:
+            llm_response = iter(
+                [
+                    LLMResultChunk(
+                        model=model,
+                        delta=LLMResultChunkDelta(index=index, message=AssistantPromptMessage(content=part)),
+                    )
+                    for index, part in enumerate((text[: len(text) // 2], text[len(text) // 2 :]))
+                ]
             )
-        ]
-        model_schema.model = "gpt-4o"
-
-        llm_response = LLMResult(
-            model="gpt-4o",
-            message=AssistantPromptMessage(content='{"result": "success"}'),
-            usage=LLMUsage.empty_usage(),
-            system_fingerprint="fp_native",
-            prompt_messages=[UserPromptMessage(content="hi")],
-        )
-
+        else:
+            llm_response = LLMResult(
+                model=model,
+                message=AssistantPromptMessage(content=text),
+                usage=LLMUsage.empty_usage(),
+            )
         model_instance = _ModelInstance(llm_response)
 
+        result = invoke_llm_with_structured_output(
+            provider=provider,
+            model_schema=model_schema,
+            model_instance=model_instance,
+            prompt_messages=[UserPromptMessage(content="Return the account state")],
+            json_schema=schema,
+            stream=streamed,
+        )
+
+        output = (
+            result.structured_output
+            if isinstance(result, LLMResultWithStructuredOutput)
+            else list(result)[-1].structured_output
+        )
+        assert output is not None
+        assert output == response
+        assert output["is_active"] is False
+        Draft7Validator(schema).validate(output)
+        assert schema == original_schema
+        assert len(model_instance.invoked_model_parameters) == 1
+        parameters = model_instance.invoked_model_parameters[0]
+        if native:
+            prepared = json.loads(parameters["json_schema"])
+            expected_schema = deepcopy(schema)
+            if provider == "google":
+                expected_schema.pop("additionalProperties")
+                expected_schema["properties"]["nested"].pop("additionalProperties")
+            elif provider == "openai":
+                assert prepared["name"] == "llm_response"
+                prepared = prepared["schema"]
+            assert prepared == expected_schema
+            assert parameters["response_format"] == ResponseFormat.JSON_SCHEMA
+            Draft7Validator(prepared).validate(output)
+        else:
+            assert "json_schema" not in parameters
+            assert parameters["response_format"] == ResponseFormat.JSON_OBJECT
+            prompts = model_instance.invoked_prompt_messages[0]
+            assert isinstance(prompts[0], SystemPromptMessage)
+            assert isinstance(prompts[0].content, str)
+            assert json.dumps(schema) in prompts[0].content
+            assert "Use JSON true or false for boolean values, never strings." in prompts[0].content
+            assert "Do not output boolean value" not in prompts[0].content
+
+    @pytest.mark.parametrize("value", [False, True, None, "false", "true"])
+    def test_parse_structured_output_preserves_value_types(self, value: bool | str | None) -> None:
+        result = _parse_structured_output(json.dumps({"value": value}))
+        assert result == {"value": value}
+        assert type(result["value"]) is type(value)
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("{'key': 'value'}", {"key": "value"}, id="single-quotes"),
+            pytest.param('{"name": "test"', {"name": "test"}, id="missing-closing-brace"),
+            pytest.param('[{"key": "value"}]', {"key": "value"}, id="list-with-object"),
+            pytest.param(
+                '[{"thought": "reasoning process"}, "other content"]',
+                {"thought": "reasoning process"},
+                id="list-with-object-and-text",
+            ),
+            pytest.param("[1, 2, 3]", {}, id="list-without-object"),
+        ],
+    )
+    def test_parse_structured_output_repairs_output(self, text: str, expected: dict[str, str]) -> None:
+        assert _parse_structured_output(text) == expected
+
+    @pytest.mark.parametrize("text", ["", "not a json at all"], ids=["empty", "prose"])
+    def test_parse_structured_output_rejects_output_without_json(self, text: str) -> None:
+        with pytest.raises(OutputParserError) as excinfo:
+            _parse_structured_output(text)
+        assert str(excinfo.value) == f"Failed to parse structured output: {text}"
+
+    def test_parse_structured_output_ignores_json_in_reasoning_block(self) -> None:
+        # Providers concatenate the reasoning block ahead of the answer, so a JSON object inside
+        # <think> must not be taken as the structured output.
+        text = '<think>\nthinking out loud\n{"think": "start"}\n</think>\n{"type": "user_input", "content": "hi"}'
+        assert _parse_structured_output(text) == {"type": "user_input", "content": "hi"}
+
+    def test_parse_structured_output_prefers_answer_over_reasoning_of_same_shape(self) -> None:
+        text = '<think>{"type": "draft", "content": "guess"}</think>{"type": "user_input", "content": "final"}'
+        assert _parse_structured_output(text) == {"type": "user_input", "content": "final"}
+
+    def test_parse_structured_output_ignores_reasoning_block_with_attributes(self) -> None:
+        text = '<Think duration="2s">{"think": "start"}</think>{"type": "user_input"}'
+        assert _parse_structured_output(text) == {"type": "user_input"}
+
+    def test_parse_structured_output_keeps_literal_think_tags_inside_answer(self) -> None:
+        text = '{"content": "<think>quoted, not reasoning</think>"}'
+        assert _parse_structured_output(text) == {"content": "<think>quoted, not reasoning</think>"}
+
+    def test_parse_structured_output_keeps_literal_think_tags_in_fenced_answer(self) -> None:
+        # Not strictly valid JSON, so it goes through the repair path, and the tags are still part
+        # of the answer rather than reasoning.
+        text = '```json\n{"content": "<think>quoted, not reasoning</think>"}\n```'
+        assert _parse_structured_output(text) == {"content": "<think>quoted, not reasoning</think>"}
+
+    def test_parse_structured_output_keeps_literal_think_tags_in_repaired_list(self) -> None:
+        # Repairs into several candidates, and the first one is already the answer: a response that
+        # does not open with a reasoning block keeps its literal tags.
+        text = '{"content": "<think>quoted, not reasoning</think>"}\n{"extra": 1}'
+        assert _parse_structured_output(text) == {"content": "<think>quoted, not reasoning</think>"}
+
+    def test_parse_structured_output_keeps_literal_think_tags_after_reasoning_block(self) -> None:
+        text = '<think>reasoning without json</think>{"content": "<think>x</think>"}\n{"extra": 1}'
+        assert _parse_structured_output(text) == {"content": "<think>x</think>"}
+
+    def test_parse_structured_output_keeps_literal_think_tags_after_empty_reasoning_block(self) -> None:
+        # The deepseek-r1 '<think>\n\n</think>\n' prefix the repair fallback already knew about.
+        text = '<think>\n\n</think>\n{"content": "<think>x</think>"}\n{"extra": 1}'
+        assert _parse_structured_output(text) == {"content": "<think>x</think>"}
+
+    @pytest.mark.parametrize("reasoning", ['{"key": "value"}', '{"key": "value"}\n{"other": 1}'])
+    def test_parse_structured_output_unclosed_reasoning_block(self, reasoning: str) -> None:
+        # A truncated answer keeps whatever the repair fallback made of it before.
+        text = f"<think>{reasoning}"
+        assert _parse_structured_output(text) == {"key": "value"}
+
+    @pytest.mark.parametrize("reasoning", ['{"key": "value"}', '{"key": "value"}\n{"other": 1}'])
+    def test_parse_structured_output_reasoning_only_output(self, reasoning: str) -> None:
+        # Nothing but reasoning: there is no answer to prefer, so the old result stands.
+        text = f"<think>{reasoning}</think>"
+        assert _parse_structured_output(text) == {"key": "value"}
+
+    def test_parse_structured_output_keeps_candidates_when_answer_cannot_be_repaired(self) -> None:
+        # Repairing the answer produces a scalar, so retain the original object candidates.
+        text = '<think>{"key": "value"}\n{"other": 1}</think>not json'
+        assert _parse_structured_output(text) == {"key": "value"}
+
+    def test_parse_structured_output_skips_consecutive_reasoning_blocks(self) -> None:
+        text = ' \n<Think>{"draft": 1}</THINK>\n<think>{"draft": 2}</think>\n{"answer": "final"}'
+        assert _parse_structured_output(text) == {"answer": "final"}
+
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize(
+        ("native", "response_formats", "negotiated"),
+        [
+            pytest.param(
+                True,
+                ["json_schema"],
+                {
+                    "json_schema": '{"schema": {"type": "object"}, "name": "llm_response"}',
+                    "response_format": "json_schema",
+                },
+                id="native",
+            ),
+            pytest.param(
+                True,
+                None,
+                {"json_schema": '{"schema": {"type": "object"}, "name": "llm_response"}'},
+                id="native-without-rule",
+            ),
+            pytest.param(False, ["JSON"], {"response_format": "JSON"}, id="prompt-json"),
+            pytest.param(False, ["json_object"], {"response_format": "json_object"}, id="prompt-json-object"),
+            pytest.param(False, None, {}, id="prompt-without-rule"),
+        ],
+    )
+    def test_invoke_forwards_stream_and_negotiated_parameters(
+        self, native: bool, response_formats: list[str] | None, negotiated: ModelParameters, stream: bool
+    ) -> None:
         result = invoke_llm_with_structured_output(
             provider="openai",
-            model_schema=model_schema,
-            model_instance=model_instance,
+            model_schema=make_model_schema("gpt-4o", native=native, response_formats=response_formats),
+            model_instance=_ModelInstance(),
             prompt_messages=[UserPromptMessage(content="hi")],
             json_schema={"type": "object"},
-            stream=False,
+            model_parameters={"temperature": 0.7, "max_tokens": 100},
+            stream=stream,
         )
 
-        assert isinstance(result, LLMResultWithStructuredOutput)
-        assert result.structured_output == {"result": "success"}
-        assert result.system_fingerprint == "fp_native"
-
-    def test_invoke_llm_with_structured_output_no_stream_prompt_based(self):
-        model_schema = make_model_schema("gpt-4")
-        model_schema.features = []
-        model_schema.parameter_rules = [
-            ParameterRule(
-                name="response_format",
-                label={"en_US": ""},
-                type=ParameterType.STRING,
-                help={"en_US": ""},
-                options=[ResponseFormat.JSON],
-            )
-        ]
-        model_schema.model = "claude-3"
-
-        llm_response = LLMResult(
-            model="claude-3",
-            message=AssistantPromptMessage(content='{"result": "success"}'),
-            usage=LLMUsage.empty_usage(),
-            system_fingerprint="fp_prompt",
-            prompt_messages=[],
+        output = (
+            result.structured_output
+            if isinstance(result, LLMResultWithStructuredOutput)
+            else list(result)[-1].structured_output
         )
+        assert output == {"stream": stream, "parameters": {"temperature": 0.7, "max_tokens": 100, **negotiated}}
 
-        model_instance = _ModelInstance(llm_response)
+    @pytest.mark.parametrize(
+        ("system_prompts", "suffix"),
+        [
+            pytest.param(
+                [SystemPromptMessage(content="Existing system prompt")], "\n\nExisting system prompt", id="merge"
+            ),
+            pytest.param([], "", id="create"),
+        ],
+    )
+    def test_handle_prompt_based_schema(self, system_prompts: list[SystemPromptMessage], suffix: str) -> None:
+        user_prompt = UserPromptMessage(content="User question")
+
+        result = _handle_prompt_based_schema([*system_prompts, user_prompt], {"type": "object", "title": "名称"})
+
+        instructions = STRUCTURED_OUTPUT_PROMPT.replace("{{schema}}", '{"type": "object", "title": "名称"}')
+        assert result == [SystemPromptMessage(content=instructions + suffix), user_prompt]
+
+    @pytest.mark.parametrize(
+        ("provider", "model", "native"),
+        [("openai", "gpt-4o", True), ("anthropic", "claude-3", False)],
+        ids=["native", "prompt-fallback"],
+    )
+    def test_invoke_blocking_keeps_model_result(self, provider: str, model: str, native: bool) -> None:
+        usage = LLMUsage.empty_usage()
+        usage.total_tokens = 15
+        message = AssistantPromptMessage(content='{"result": "success"}')
 
         result = invoke_llm_with_structured_output(
-            provider="anthropic",
-            model_schema=model_schema,
-            model_instance=model_instance,
+            provider=provider,
+            model_schema=make_model_schema(model, native=native),
+            model_instance=_ModelInstance(
+                LLMResult(
+                    model=model,
+                    message=message,
+                    usage=usage,
+                    system_fingerprint="fp1",
+                    prompt_messages=[UserPromptMessage(content="hi")],
+                )
+            ),
             prompt_messages=[UserPromptMessage(content="hi")],
             json_schema={"type": "object"},
             stream=False,
@@ -326,39 +458,66 @@ class TestStructuredOutput:
 
         assert isinstance(result, LLMResultWithStructuredOutput)
         assert result.structured_output == {"result": "success"}
-        assert result.system_fingerprint == "fp_prompt"
+        assert result.model == model
+        assert result.message == message
+        assert result.usage == usage
+        assert result.system_fingerprint == "fp1"
+        assert result.prompt_messages == [UserPromptMessage(content="hi")]
 
-    def test_invoke_llm_with_structured_output_no_string_error(self):
-        model_schema = make_model_schema("gpt-4")
-        model_schema.features = []
-        model_schema.parameter_rules = []
-
-        llm_response = LLMResult(
-            model=model_schema.model,
-            message=AssistantPromptMessage(content=[TextPromptMessageContent(data="not a string")]),
-            usage=LLMUsage.empty_usage(),
+    @pytest.mark.parametrize("native", [True, False], ids=["native", "prompt-fallback"])
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param('{"name": "test"', {"name": "test"}, id="missing-closing-brace"),
+            pytest.param(
+                '[{"thought": "reasoning process"}, "other content"]',
+                {"thought": "reasoning process"},
+                id="list-with-object-and-text",
+            ),
+        ],
+    )
+    def test_invoke_blocking_repairs_output(self, text: str, expected: dict[str, str], native: bool) -> None:
+        result = invoke_llm_with_structured_output(
+            provider="openai",
+            model_schema=make_model_schema("gpt-4o", native=native),
+            model_instance=_ModelInstance(
+                LLMResult(model="gpt-4o", message=AssistantPromptMessage(content=text), usage=LLMUsage.empty_usage())
+            ),
+            prompt_messages=[UserPromptMessage(content="hi")],
+            json_schema={"type": "object"},
+            stream=False,
         )
 
-        model_instance = _ModelInstance(llm_response)
+        assert isinstance(result, LLMResultWithStructuredOutput)
+        assert result.structured_output == expected
 
-        with pytest.raises(OutputParserError) as excinfo:
+    @pytest.mark.parametrize(
+        ("native", "message"),
+        [
+            pytest.param(True, AssistantPromptMessage(content=None), id="native-none"),
+            pytest.param(
+                False,
+                AssistantPromptMessage(content=[TextPromptMessageContent(data="not a string")]),
+                id="prompt-fallback-list",
+            ),
+        ],
+    )
+    def test_invoke_blocking_rejects_non_string_content(self, native: bool, message: AssistantPromptMessage) -> None:
+        with pytest.raises(OutputParserError, match="Failed to parse structured output, LLM result is not a string"):
             invoke_llm_with_structured_output(
-                provider="anthropic",
-                model_schema=model_schema,
-                model_instance=model_instance,
+                provider="openai",
+                model_schema=make_model_schema("gpt-4o", native=native),
+                model_instance=_ModelInstance(LLMResult(model="gpt-4o", message=message, usage=LLMUsage.empty_usage())),
                 prompt_messages=[],
                 json_schema={},
                 stream=False,
             )
-        assert "Failed to parse structured output, LLM result is not a string" in str(excinfo.value)
 
-    def test_invoke_llm_with_structured_output_stream(self):
-        model_schema = make_model_schema("gpt-4")
-        model_schema.features = []
-        model_schema.parameter_rules = []
-        model_schema.model = "gpt-4"
+    @pytest.mark.parametrize("native", [True, False], ids=["native", "prompt-fallback"])
+    def test_invoke_llm_with_structured_output_stream(self, native: bool) -> None:
+        model_schema = make_model_schema("gpt-4", native=native)
 
-        # Model chunks carry validated deltas and stream metadata.
+        # String and list contents both carry part of the answer.
         chunk1 = LLMResultChunk(
             model=model_schema.model,
             delta=LLMResultChunkDelta(
@@ -367,48 +526,111 @@ class TestStructuredOutput:
             prompt_messages=[UserPromptMessage(content="hi")],
             system_fingerprint="fp1",
         )
-
         chunk2 = LLMResultChunk(
             model=model_schema.model,
-            delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content='"value"}')),
+            delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content='"value"')),
             prompt_messages=[UserPromptMessage(content="hi")],
             system_fingerprint="fp1",
         )
-
         chunk3 = LLMResultChunk(
             model=model_schema.model,
             delta=LLMResultChunkDelta(
-                index=0, message=AssistantPromptMessage(content=[TextPromptMessageContent(data=" ")])
+                index=0,
+                message=AssistantPromptMessage(
+                    content=[TextPromptMessageContent(data=', "extra": '), TextPromptMessageContent(data='"list"}')]
+                ),
             ),
             prompt_messages=[UserPromptMessage(content="hi")],
             system_fingerprint="fp1",
         )
-
         # Preserve coverage for a delta-bearing event that is not an LLMResultChunk.
         event4 = SimpleNamespace(delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="")))
-
-        model_instance = _ModelInstance(iter([chunk1, chunk2, chunk3, event4]))
 
         generator = invoke_llm_with_structured_output(
             provider="openai",
             model_schema=model_schema,
-            model_instance=model_instance,
+            model_instance=_ModelInstance(iter([chunk1, chunk2, chunk3, event4])),
             prompt_messages=[UserPromptMessage(content="hi")],
             json_schema={},
             stream=True,
         )
 
         chunks = list(generator)
-        assert len(chunks) == 5
-        assert chunks[-1].structured_output == {"key": "value"}
-        assert chunks[-1].system_fingerprint == "fp1"
-        assert chunks[-1].prompt_messages == [UserPromptMessage(content="hi")]
+        assert [chunk.delta for chunk in chunks] == [
+            chunk1.delta,
+            chunk2.delta,
+            chunk3.delta,
+            event4.delta,
+            LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="")),
+        ]
+        assert [chunk.structured_output for chunk in chunks] == [
+            None,
+            None,
+            None,
+            None,
+            {"key": "value", "extra": "list"},
+        ]
+        for chunk in chunks:
+            assert chunk.model == "gpt-4"
+            assert chunk.system_fingerprint == "fp1"
+            assert chunk.prompt_messages == [UserPromptMessage(content="hi")]
 
-    def test_invoke_llm_with_structured_output_stream_no_id_events(self):
+    def test_invoke_llm_with_structured_output_stream_of_only_list_contents(self) -> None:
+        model_schema = make_model_schema("gpt-4o")
+        chunks_in = [
+            LLMResultChunk(
+                model=model_schema.model,
+                delta=LLMResultChunkDelta(
+                    index=0, message=AssistantPromptMessage(content=[TextPromptMessageContent(data=data)])
+                ),
+                prompt_messages=[UserPromptMessage(content="hi")],
+                system_fingerprint="fp1",
+            )
+            for data in ('{"data":', ' "value"}')
+        ]
+
+        generator = invoke_llm_with_structured_output(
+            provider="openai",
+            model_schema=model_schema,
+            model_instance=_ModelInstance(iter(chunks_in)),
+            prompt_messages=[UserPromptMessage(content="hi")],
+            json_schema={},
+            stream=True,
+        )
+
+        assert [chunk.structured_output for chunk in generator] == [None, None, {"data": "value"}]
+
+    def test_invoke_llm_with_structured_output_stream_reasoning_block(self) -> None:
         model_schema = make_model_schema("gpt-4")
-        model_schema.features = []
-        model_schema.parameter_rules = []
-        model_schema.model = "gpt-4"
+
+        # The reasoning block spans several deltas, so the tags only pair up once accumulated.
+        deltas = ['<think>{"think": ', '"start"}</think>', '{"type": "user_input",', ' "content": "hi"}']
+        chunks_in = [
+            LLMResultChunk(
+                model=model_schema.model,
+                delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content=delta)),
+                prompt_messages=[UserPromptMessage(content="hi")],
+                system_fingerprint="fp1",
+            )
+            for delta in deltas
+        ]
+
+        generator = invoke_llm_with_structured_output(
+            provider="openai",
+            model_schema=model_schema,
+            model_instance=_ModelInstance(iter(chunks_in)),
+            prompt_messages=[UserPromptMessage(content="hi")],
+            json_schema={},
+            stream=True,
+        )
+
+        chunks = list(generator)
+        assert chunks[-1].structured_output == {"type": "user_input", "content": "hi"}
+        # The streamed text itself is untouched, so the reasoning still reaches the UI.
+        assert "".join(str(chunk.delta.message.content) for chunk in chunks[:-1]) == "".join(deltas)
+
+    def test_invoke_llm_with_structured_output_stream_no_id_events(self) -> None:
+        model_schema = make_model_schema("gpt-4")
 
         model_instance = _ModelInstance(iter([]))
 
@@ -421,9 +643,5 @@ class TestStructuredOutput:
             stream=True,
         )
 
-        with pytest.raises(OutputParserError):
+        with pytest.raises(OutputParserError, match="Failed to parse structured output"):
             list(generator)
-
-    def test_parse_structured_output_empty_string(self):
-        with pytest.raises(OutputParserError):
-            _parse_structured_output("")
