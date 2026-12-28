@@ -1,4 +1,4 @@
-import { consoleClient } from '@/service/console'
+import { consoleClient } from '@dify/web-sdk/console'
 
 type LogicalDocumentCitation = {
   documentId: string

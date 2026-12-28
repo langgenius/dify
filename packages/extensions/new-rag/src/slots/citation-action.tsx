@@ -43,7 +43,7 @@ export function ChatCitationKnowledgeFsActionSlot({
     if (isResolving) return
     setIsResolving(true)
     try {
-      const { resolveLogicalDocumentCitation } = await import('@dify/web-sdk/datasets')
+      const { resolveLogicalDocumentCitation } = await import('../document-citation')
       const citation = await resolveLogicalDocumentCitation({
         documentAssetId: source.document_asset_id ?? source.document_id,
         documentVersion: source.document_version ?? undefined,
