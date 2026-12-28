@@ -1,4 +1,3 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -9,7 +8,7 @@ type ExpirationTimeProps = {
 }
 
 const ExpirationTime = ({ expirationTime }: ExpirationTimeProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['share'])
   const locale = useLocale()
   const relativeTime = getRelativeTime(expirationTime, locale)
   const isSameOrAfter = isRelativeTimeSameOrAfter(expirationTime)

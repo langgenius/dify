@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'
@@ -8,7 +6,7 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 
 export function useUndeployWorkflow(appId: string) {
-  const { t } = useTranslation('deployments')
+  const { t } = useTranslation(['deployments'])
   const { mutateAsync } = useMutation(
     consoleQuery.enterprise.appDeploy.deploymentService.undeployWorkflow.mutationOptions(),
   )

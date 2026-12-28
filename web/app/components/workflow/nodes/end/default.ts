@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import type { NodeDefault } from '../../types'
 import type { EndNodeType } from './types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 
 const metaData = genNodeMetaData({
   sort: 2.1,
@@ -15,7 +15,7 @@ const nodeDefault: NodeDefault<EndNodeType> = {
   defaultValue: {
     outputs: [],
   },
-  checkValid(payload: EndNodeType, t: TFunction<'workflow'>) {
+  checkValid(payload: EndNodeType, t: TFunction<['workflow']>) {
     const outputs = payload.outputs || []
 
     let errorMessage = ''

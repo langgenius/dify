@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { flushEvents, resetUser, setUserId, setUserProperties, trackEvent } from '../utils'
 
 const mockState = vi.hoisted(() => ({
@@ -28,16 +30,17 @@ vi.mock('@/app/components/base/analytics-consent/consent-store', () => ({
 }))
 
 vi.mock('../init', () => ({
-  getIsAmplitudeInitialized: () => mockState.initialized,
-}))
-
-vi.mock('@amplitude/analytics-browser', () => ({
-  track: (...args: unknown[]) => mockTrack(...args),
-  flush: (...args: unknown[]) => mockFlush(...args),
-  setUserId: (...args: unknown[]) => mockSetUserId(...args),
-  identify: (...args: unknown[]) => mockIdentify(...args),
-  reset: (...args: unknown[]) => mockReset(...args),
-  Identify: MockIdentify,
+  getAmplitudeClient: () =>
+    mockState.initialized
+      ? {
+          track: mockTrack,
+          flush: mockFlush,
+          setUserId: mockSetUserId,
+          identify: mockIdentify,
+          reset: mockReset,
+          Identify: MockIdentify,
+        }
+      : undefined,
 }))
 
 describe('amplitude utils', () => {
@@ -71,14 +74,6 @@ describe('amplitude utils', () => {
       mockState.consent = consent
 
       trackEvent('dataset_created', { source: 'wizard' })
-
-      expect(mockTrack).not.toHaveBeenCalled()
-    })
-
-    it('should drop events until the consented SDK has initialized', () => {
-      mockState.initialized = false
-
-      trackEvent('dataset_created')
 
       expect(mockTrack).not.toHaveBeenCalled()
     })

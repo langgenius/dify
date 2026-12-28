@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { ReactNode } from 'react'
 import type { DeploymentVersion } from '@/app/components/app/deploy/utils/version'
@@ -43,7 +41,7 @@ export function PublisherEnvironmentFlow({
   onConfigurationOpenChange,
   onGoToPublish,
 }: PublisherEnvironmentFlowProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['deployments'])
   const deploymentPolling = useAtomValue(publisherEnvironmentDeploymentPollingAtom)
   const startDeploymentPolling = useSetAtom(startPublisherEnvironmentDeploymentPollingAtom)
 

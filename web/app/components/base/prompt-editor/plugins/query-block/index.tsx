@@ -1,12 +1,12 @@
 import type { QueryBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import { $insertNodes, COMMAND_PRIORITY_EDITOR, createCommand } from 'lexical'
+import { COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { memo, useEffect } from 'react'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
+import { DELETE_QUERY_BLOCK_COMMAND, INSERT_QUERY_BLOCK_COMMAND } from './commands'
 import { $createQueryBlockNode, QueryBlockNode } from './node'
 
-export const INSERT_QUERY_BLOCK_COMMAND = createCommand('INSERT_QUERY_BLOCK_COMMAND')
-export const DELETE_QUERY_BLOCK_COMMAND = createCommand('DELETE_QUERY_BLOCK_COMMAND')
 const QueryBlock = memo(({ onInsert, onDelete }: QueryBlockType) => {
   const [editor] = useLexicalComposerContext()
 
@@ -20,7 +20,7 @@ const QueryBlock = memo(({ onInsert, onDelete }: QueryBlockType) => {
         () => {
           const contextBlockNode = $createQueryBlockNode()
 
-          $insertNodes([contextBlockNode])
+          $insertInlineBlockNode(contextBlockNode)
           if (onInsert) onInsert()
 
           return true
@@ -44,5 +44,3 @@ const QueryBlock = memo(({ onInsert, onDelete }: QueryBlockType) => {
 QueryBlock.displayName = 'QueryBlock'
 
 export { QueryBlock }
-export { QueryBlockNode } from './node'
-export { default as QueryBlockReplacementBlock } from './query-block-replacement-block'
