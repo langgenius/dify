@@ -1,184 +1,108 @@
-import type { ModelProvider } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { ConfigurationMethodEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { zProviderResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import {
+  createCredentialProvider,
+  credential,
+  customModel,
+  renderCredentialComponent,
+} from '../../__tests__/credential-test-env'
+import { ConfigurationMethodEnum, CustomConfigurationStatusEnum } from '../../declarations'
+import { modelProviderDetailsQueryOptions } from '../../query-options'
 import AddCustomModel from '../add-custom-model'
 
-// Mock hooks
-const mockHandleOpenModalForAddNewCustomModel = vi.fn()
-const mockHandleOpenModalForAddCustomModelToModelList = vi.fn()
-
-vi.mock('../hooks/use-auth', () => ({
-  useAuth: (_provider: unknown, _configMethod: unknown, _fixedFields: unknown, options: { mode: string }) => {
-    if (options.mode === 'config-custom-model') {
-      return { handleOpenModal: mockHandleOpenModalForAddNewCustomModel }
-    }
-    if (options.mode === 'add-custom-model-to-model-list') {
-      return { handleOpenModal: mockHandleOpenModalForAddCustomModelToModelList }
-    }
-    return { handleOpenModal: vi.fn() }
-  },
-}))
-
-let mockCanAddedModels: { model: string, model_type: string }[] = []
-vi.mock('../hooks/use-custom-models', () => ({
-  useCanAddedModels: () => mockCanAddedModels,
-}))
-
-const mockWorkspacePermissionKeys = vi.hoisted(() => ({
-  value: ['credential.use', 'credential.create', 'credential.manage'],
-}))
-
-vi.mock('@/context/app-context', () => ({
-  useSelector: (selector: (state: { workspacePermissionKeys: string[] }) => unknown) => selector({
-    workspacePermissionKeys: mockWorkspacePermissionKeys.value,
-  }),
-}))
-
-// Mock components
-vi.mock('../../model-icon', () => ({
-  default: () => <div data-testid="model-icon" />,
-}))
-
-vi.mock('@remixicon/react', () => ({
-  RiAddCircleFill: () => <div data-testid="add-circle-icon" />,
-  RiAddLine: () => <div data-testid="add-line-icon" />,
-}))
-
-vi.mock('@langgenius/dify-ui/tooltip', () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="tooltip-mock">
-      {children}
-    </div>
-  ),
-  TooltipTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</>,
-  TooltipContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}))
-
-vi.mock('@langgenius/dify-ui/popover', async () => await import('@/__mocks__/base-ui-popover'))
-
-describe('AddCustomModel', () => {
-  const mockProvider = {
-    provider: 'openai',
-    allow_custom_token: true,
-  } as unknown as ModelProvider
-
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockWorkspacePermissionKeys.value = ['credential.use', 'credential.create', 'credential.manage']
-    mockCanAddedModels = []
+const requests = vi.hoisted(() => ({ activate: vi.fn() }))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.modelProviders.byProvider.models.credentials.switch.post':
+        requests.activate,
+      'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
+        credentials: {},
+        available_credentials: [credential],
+      }),
+    }),
+  }
+})
+beforeEach(() => requests.activate.mockResolvedValue({ result: 'success' }))
+function renderAdd({
+  models = [],
+  permissions,
+}: { models?: (typeof customModel)[]; permissions?: string[] } = {}) {
+  const provider = createCredentialProvider({
+    configurate_methods: [ConfigurationMethodEnum.customizableModel],
+    custom_configuration: {
+      status: CustomConfigurationStatusEnum.active,
+      can_added_models: models,
+    },
   })
-
-  it('should render the add model button', () => {
-    render(
-      <AddCustomModel
-        provider={mockProvider}
-        configurationMethod={ConfigurationMethodEnum.predefinedModel}
-      />,
-    )
-
-    expect(screen.getByText(/modelProvider.addModel/)).toBeInTheDocument()
+  const queryClient = createConsoleQueryClient()
+  queryClient.setQueryData(modelProviderDetailsQueryOptions().queryKey, {
+    data: [zProviderResponse.parse({ ...provider, tenant_id: 'tenant-1' })],
   })
-
-  it('should call handleOpenModal directly when no models available and allowed', () => {
-    mockCanAddedModels = []
-    render(
-      <AddCustomModel
-        provider={mockProvider}
-        configurationMethod={ConfigurationMethodEnum.predefinedModel}
-      />,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: /modelProvider.addModel/i }))
-    expect(mockHandleOpenModalForAddNewCustomModel).toHaveBeenCalled()
+  return renderCredentialComponent(<AddCustomModel providerName={provider.provider} />, {
+    queryClient,
+    ...(permissions && { workspacePermissionKeys: permissions }),
   })
-
-  it('should show models list when models are available', () => {
-    mockCanAddedModels = [{ model: 'gpt-4', model_type: 'llm' }]
-    render(
-      <AddCustomModel
-        provider={mockProvider}
-        configurationMethod={ConfigurationMethodEnum.predefinedModel}
-      />,
-    )
-
-    fireEvent.click(screen.getByTestId('popover-trigger'))
-
-    // The portal should be "open"
-    expect(screen.getByTestId('popover')).toHaveAttribute('data-open', 'true')
-    expect(screen.getByText('gpt-4')).toBeInTheDocument()
-    expect(screen.getByTestId('model-icon')).toBeInTheDocument()
-  })
-
-  it('should call handleOpenModalForAddCustomModelToModelList when clicking a model', () => {
-    const model = { model: 'gpt-4', model_type: 'llm' }
-    mockCanAddedModels = [model]
-    render(
-      <AddCustomModel
-        provider={mockProvider}
-        configurationMethod={ConfigurationMethodEnum.predefinedModel}
-      />,
-    )
-
-    fireEvent.click(screen.getByTestId('popover-trigger'))
-    fireEvent.click(screen.getByText('gpt-4'))
-
-    expect(mockHandleOpenModalForAddCustomModelToModelList).toHaveBeenCalledWith(undefined, model)
-  })
-
-  it('should show existing model rows as disabled for create-only users', () => {
-    const model = { model: 'gpt-4', model_type: 'llm' }
-    mockWorkspacePermissionKeys.value = ['credential.create']
-    mockCanAddedModels = [model]
-
-    render(
-      <AddCustomModel
-        provider={mockProvider}
-        configurationMethod={ConfigurationMethodEnum.predefinedModel}
-      />,
-    )
-
-    fireEvent.click(screen.getByTestId('popover-trigger'))
-
-    const modelRow = screen.getByText('gpt-4').closest('[aria-disabled]')
-    expect(modelRow).toHaveAttribute('aria-disabled', 'true')
-    expect(modelRow).toHaveClass('cursor-not-allowed')
-
-    fireEvent.click(screen.getByText('gpt-4'))
-    expect(mockHandleOpenModalForAddCustomModelToModelList).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByText(/modelProvider.auth.addNewModel/))
-    expect(mockHandleOpenModalForAddNewCustomModel).toHaveBeenCalled()
-  })
-
-  it('should call handleOpenModalForAddNewCustomModel when clicking "Add New Model" in list', () => {
-    mockCanAddedModels = [{ model: 'gpt-4', model_type: 'llm' }]
-    render(
-      <AddCustomModel
-        provider={mockProvider}
-        configurationMethod={ConfigurationMethodEnum.predefinedModel}
-      />,
-    )
-
-    fireEvent.click(screen.getByTestId('popover-trigger'))
-    fireEvent.click(screen.getByText(/modelProvider.auth.addNewModel/))
-
-    expect(mockHandleOpenModalForAddNewCustomModel).toHaveBeenCalled()
-  })
-
-  it('should show tooltip when no models and custom tokens not allowed', () => {
-    const restrictedProvider = { ...mockProvider, allow_custom_token: false }
-    mockCanAddedModels = []
-    render(
-      <AddCustomModel
-        provider={restrictedProvider}
-        configurationMethod={ConfigurationMethodEnum.predefinedModel}
-      />,
-    )
-
-    expect(screen.getByTestId('tooltip-mock')).toBeInTheDocument()
-    expect(screen.getByText('plugin.auth.credentialUnavailable')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /modelProvider.addModel/i }))
-    expect(mockHandleOpenModalForAddNewCustomModel).not.toHaveBeenCalled()
-  })
+}
+const open = async (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole('button', { name: /modelProvider.addModel/ }))
+it('opens the custom-model form directly when no existing models are available', async () => {
+  const user = userEvent.setup()
+  renderAdd()
+  await open(user)
+  expect(await screen.findByRole('textbox', { name: /Model/ })).toHaveValue('')
+  expect(screen.getByLabelText(/API key/)).toHaveValue('')
+})
+it('chooses an existing model and activates the selected credential for that model', async () => {
+  const user = userEvent.setup()
+  renderAdd({ models: [customModel] })
+  await open(user)
+  const row = await screen.findByRole('button', { name: 'gpt-4' })
+  row.focus()
+  await user.click(row)
+  expect(await screen.findByRole('dialog')).toHaveTextContent('gpt-4')
+  await user.click(await screen.findByRole('button', { name: /selectModelCredential/ }))
+  await user.click(await screen.findByRole('button', { name: 'Key 1' }))
+  await user.click(screen.getByRole('button', { name: /common.operation.add/ }))
+  await waitFor(() =>
+    expect(requests.activate).toHaveBeenCalledExactlyOnceWith({
+      params: { provider: 'openai' },
+      body: { credential_id: 'cred-1', ...customModel },
+    }),
+  )
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})
+it('disables existing model selection for create-only users but opens a new-model form', async () => {
+  const user = userEvent.setup()
+  renderAdd({ models: [customModel], permissions: ['credential.create'] })
+  await open(user)
+  const row = await screen.findByRole('button', { name: 'gpt-4' })
+  expect(row).toBeDisabled()
+  await user.click(row)
+  expect(screen.queryByLabelText(/API key/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: /auth.addNewModel/ }))
+  expect(await screen.findByRole('textbox', { name: /Model/ })).toHaveValue('')
+})
+it('opens a blank form from Add New Model in the model list', async () => {
+  const user = userEvent.setup()
+  renderAdd({ models: [customModel] })
+  await open(user)
+  await user.click(screen.getByRole('button', { name: /auth.addNewModel/ }))
+  expect(await screen.findByRole('textbox', { name: /Model/ })).toHaveValue('')
+  expect(screen.getByLabelText(/API key/)).toHaveValue('')
+})
+it('explains why users who cannot create credentials cannot add a new model', async () => {
+  const user = userEvent.setup()
+  renderAdd({ permissions: ['credential.use'] })
+  const trigger = screen.getByRole('button', { name: /modelProvider.addModel/ })
+  expect(trigger).toHaveAttribute('aria-disabled', 'true')
+  await user.hover(trigger)
+  expect(await screen.findByText('plugin.auth.credentialUnavailable')).toBeInTheDocument()
+  await user.click(trigger)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

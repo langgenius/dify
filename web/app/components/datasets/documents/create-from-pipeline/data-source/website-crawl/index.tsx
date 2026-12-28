@@ -1,4 +1,4 @@
-'use client'
+import type { DatasourceNodeRunPayload } from '@dify/contracts/api/console/rag/types.gen'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { CrawlResultItem } from '@/models/datasets'
 import type {
@@ -6,23 +6,23 @@ import type {
   DataSourceNodeErrorResponse,
   DataSourceNodeProcessingResponse,
 } from '@/types/pipeline'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { skipToken, useQuery } from '@tanstack/react-query'
+import { useQueryState } from 'nuqs'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
-import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
-import { useIntegrationsSetting } from '@/app/components/header/account-setting/use-integrations-setting'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import {
+  settingsQueryParamName,
+  settingsQueryParser,
+} from '@/app/components/header/account-setting/query-params'
+import { selectPipelineStepParameters } from '@/app/components/rag-pipeline/utils/query-select'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import { CrawlStep } from '@/models/datasets'
 import { DatasourceType } from '@/models/pipeline'
-import { ssePost } from '@/service/base'
-import { useGetDataSourceAuth } from '@/service/use-datasource'
-import {
-  useDraftPipelinePreProcessingParams,
-  usePublishedPipelinePreProcessingParams,
-} from '@/service/use-pipeline'
+import { consoleQuery } from '@/service/console'
 import Header from '../base/header'
+import { runDatasourceNode } from '../run-datasource-node'
 import { useDataSourceStore, useDataSourceStoreWithSelector } from '../store'
 import CrawledResult from './base/crawled-result'
 import Crawling from './base/crawling'
@@ -46,113 +46,132 @@ const WebsiteCrawl = ({
   supportBatchUpload = true,
   onCredentialChange,
 }: WebsiteCrawlProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetCreation'])
   const docLink = useDocLink()
   const [totalNum, setTotalNum] = useState(0)
   const [crawledNum, setCrawledNum] = useState(0)
   const [crawlErrorMessage, setCrawlErrorMessage] = useState('')
-  const pipelineId = useDatasetDetailContextWithSelector(s => s.dataset?.pipeline_id)
-  const openIntegrationsSetting = useIntegrationsSetting()
-  const {
-    crawlResult,
-    step,
-    checkedCrawlResult,
-    previewIndex,
-    currentCredentialId,
-  } = useDataSourceStoreWithSelector(useShallow(state => ({
-    crawlResult: state.crawlResult,
-    step: state.step,
-    checkedCrawlResult: state.websitePages,
-    previewIndex: state.previewIndex,
-    currentCredentialId: state.currentCredentialId,
-  })))
+  const { dataset } = useDatasetDetailContext()
+  const pipelineId = dataset?.pipeline_id
+  const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
+  const { crawlResult, step, checkedCrawlResult, previewIndex, currentCredentialId } =
+    useDataSourceStoreWithSelector(
+      useShallow((state) => ({
+        crawlResult: state.crawlResult,
+        step: state.step,
+        checkedCrawlResult: state.websitePages,
+        previewIndex: state.previewIndex,
+        currentCredentialId: state.currentCredentialId,
+      })),
+    )
 
-  const { data: dataSourceAuth } = useGetDataSourceAuth({
-    pluginId: nodeData.plugin_id,
-    provider: nodeData.provider_name,
-  })
+  const { data: dataSourceAuth } = useQuery(
+    consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
+      input: { params: { provider_id: `${nodeData.plugin_id}/${nodeData.provider_name}` } },
+    }),
+  )
 
   const dataSourceStore = useDataSourceStore()
 
-  const usePreProcessingParams = useRef(!isInPipeline ? usePublishedPipelinePreProcessingParams : useDraftPipelinePreProcessingParams)
-  const { data: paramsConfig, isFetching: isFetchingParams } = usePreProcessingParams.current({
-    pipeline_id: pipelineId!,
-    node_id: nodeId,
-  }, !!pipelineId && !!nodeId)
+  const preProcessingParamsInput =
+    pipelineId && nodeId
+      ? { params: { pipeline_id: pipelineId }, query: { node_id: nodeId } }
+      : skipToken
+  const workflows = consoleQuery.rag.pipelines.byPipelineId.workflows
+  const { data: paramsConfig, isFetching: isFetchingParams } = useQuery(
+    isInPipeline
+      ? workflows.draft.preProcessing.parameters.get.queryOptions({
+          input: preProcessingParamsInput,
+          select: selectPipelineStepParameters,
+        })
+      : workflows.published.preProcessing.parameters.get.queryOptions({
+          input: preProcessingParamsInput,
+          select: selectPipelineStepParameters,
+        }),
+  )
 
   const isInit = step === CrawlStep.init
   const isCrawlFinished = step === CrawlStep.finished
   const isRunning = step === CrawlStep.running
   const showError = isCrawlFinished && crawlErrorMessage
-  const datasourceNodeRunURL = !isInPipeline
-    ? `/rag/pipelines/${pipelineId}/workflows/published/datasource/nodes/${nodeId}/run`
-    : `/rag/pipelines/${pipelineId}/workflows/draft/datasource/nodes/${nodeId}/run`
+  const handleCheckedCrawlResultChange = useCallback(
+    (checkedCrawlResult: CrawlResultItem[]) => {
+      const { setWebsitePages } = dataSourceStore.getState()
+      setWebsitePages(checkedCrawlResult)
+    },
+    [dataSourceStore],
+  )
 
-  const handleCheckedCrawlResultChange = useCallback((checkedCrawlResult: CrawlResultItem[]) => {
-    const { setWebsitePages } = dataSourceStore.getState()
-    setWebsitePages(checkedCrawlResult)
-  }, [dataSourceStore])
-
-  const handlePreview = useCallback((website: CrawlResultItem, index: number) => {
+  const handlePreview = (website: CrawlResultItem, index: number) => {
     const { setCurrentWebsite, setPreviewIndex } = dataSourceStore.getState()
     setCurrentWebsite(website)
     setPreviewIndex(index)
-  }, [dataSourceStore])
+  }
 
-  const handleRun = useCallback(async (value: Record<string, any>) => {
-    const { setStep, setCrawlResult, currentCredentialId } = dataSourceStore.getState()
+  const handleRun = useCallback(
+    async (value: Record<string, any>) => {
+      const { setStep, setCrawlResult, currentCredentialId } = dataSourceStore.getState()
 
-    setStep(CrawlStep.running)
-    ssePost(
-      datasourceNodeRunURL,
-      {
-        body: {
+      setStep(CrawlStep.running)
+      runDatasourceNode(
+        { pipelineId, nodeId, isInPipeline },
+        // The crawl run also asks for a streaming response, which the payload type does not declare.
+        {
           inputs: value,
           datasource_type: DatasourceType.websiteCrawl,
           credential_id: currentCredentialId,
           response_mode: 'streaming',
+        } as DatasourceNodeRunPayload,
+        {
+          onDataSourceNodeProcessing: (data: DataSourceNodeProcessingResponse) => {
+            setTotalNum(data.total ?? 0)
+            setCrawledNum(data.completed ?? 0)
+          },
+          onDataSourceNodeCompleted: (data: DataSourceNodeCompletedResponse) => {
+            const { data: crawlData, time_consuming } = data
+            const crawlResultData = {
+              data: crawlData as CrawlResultItem[],
+              time_consuming: time_consuming ?? 0,
+            }
+            setCrawlResult(crawlResultData)
+            handleCheckedCrawlResultChange(supportBatchUpload ? crawlData : crawlData.slice(0, 1)) // default select the crawl result
+            setCrawlErrorMessage('')
+            setStep(CrawlStep.finished)
+          },
+          onDataSourceNodeError: (error: DataSourceNodeErrorResponse) => {
+            setCrawlErrorMessage(
+              error.error || t(($) => $[`${I18N_PREFIX}.unknownError`], { ns: 'datasetCreation' }),
+            )
+            setStep(CrawlStep.finished)
+          },
         },
-      },
-      {
-        onDataSourceNodeProcessing: (data: DataSourceNodeProcessingResponse) => {
-          setTotalNum(data.total ?? 0)
-          setCrawledNum(data.completed ?? 0)
-        },
-        onDataSourceNodeCompleted: (data: DataSourceNodeCompletedResponse) => {
-          const { data: crawlData, time_consuming } = data
-          const crawlResultData = {
-            data: crawlData as CrawlResultItem[],
-            time_consuming: time_consuming ?? 0,
-          }
-          setCrawlResult(crawlResultData)
-          handleCheckedCrawlResultChange(supportBatchUpload ? crawlData : crawlData.slice(0, 1)) // default select the crawl result
-          setCrawlErrorMessage('')
-          setStep(CrawlStep.finished)
-        },
-        onDataSourceNodeError: (error: DataSourceNodeErrorResponse) => {
-          setCrawlErrorMessage(error.error || t(`${I18N_PREFIX}.unknownError`, { ns: 'datasetCreation' }))
-          setStep(CrawlStep.finished)
-        },
-      },
-    )
-  }, [dataSourceStore, datasourceNodeRunURL, handleCheckedCrawlResultChange, supportBatchUpload, t])
+      )
+    },
+    [
+      dataSourceStore,
+      pipelineId,
+      nodeId,
+      isInPipeline,
+      handleCheckedCrawlResultChange,
+      supportBatchUpload,
+      t,
+    ],
+  )
 
-  const handleSubmit = useCallback((value: Record<string, any>) => {
+  const handleSubmit = (value: Record<string, any>) => {
     handleRun(value)
-  }, [handleRun])
+  }
 
-  const handleSetting = useCallback(() => {
-    openIntegrationsSetting({
-      payload: ACCOUNT_SETTING_TAB.DATA_SOURCE,
-    })
-  }, [openIntegrationsSetting])
+  const handleSetting = () => {
+    setSettingsDestination('data-source')
+  }
 
-  const handleCredentialChange = useCallback((credentialId: string) => {
+  const handleCredentialChange = (credentialId: string) => {
     setCrawledNum(0)
     setTotalNum(0)
     setCrawlErrorMessage('')
     onCredentialChange(credentialId)
-  }, [onCredentialChange])
+  }
 
   return (
     <div className="flex flex-col">
@@ -177,14 +196,16 @@ const WebsiteCrawl = ({
         <div className="relative flex flex-col">
           {isRunning && (
             <Crawling
+              className="mt-2"
               crawledNum={crawledNum}
               totalNum={totalNum}
+              isMultipleChoice={supportBatchUpload}
             />
           )}
           {showError && (
             <ErrorMessage
               className="mt-2"
-              title={t(`${I18N_PREFIX}.exceptionErrorTitle`, { ns: 'datasetCreation' })}
+              title={t(($) => $[`${I18N_PREFIX}.exceptionErrorTitle`], { ns: 'datasetCreation' })}
               errorMsg={crawlErrorMessage}
             />
           )}
@@ -206,4 +227,4 @@ const WebsiteCrawl = ({
     </div>
   )
 }
-export default React.memo(WebsiteCrawl)
+export default memo(WebsiteCrawl)

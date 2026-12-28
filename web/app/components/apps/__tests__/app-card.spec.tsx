@@ -1,354 +1,148 @@
-import type { Mock } from 'vitest'
-import type { App } from '@/types/app'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
-import * as React from 'react'
-import { renderWithSystemFeatures } from '@/__tests__/utils/mock-system-features'
+import type {
+  AppPartial,
+  EnvironmentVariableItemResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
+import type { InstalledAppListResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
+import type { ComponentProps, ReactElement } from 'react'
+import type { AppListDialogHandles } from '../app-list-dialogs'
+import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { toast } from '@/app/notifications'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { AccessMode } from '@/models/access-control'
-import * as appsService from '@/service/apps'
-import * as exploreService from '@/service/explore'
-import * as workflowService from '@/service/workflow'
-import { AppModeEnum } from '@/types/app'
+import { consoleQuery } from '@/service/console'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createDeferred } from '@/test/deferred'
+import { captureDownloads } from '@/test/download'
+import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { AppCard } from '../app-card'
+import { AppListDialogs } from '../app-list-dialogs'
 import { StarredAppCard } from '../starred-app-card'
 
-let mockWebappAuthEnabled = false
-let mockRbacEnabled = true
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
-const render = (ui: React.ReactElement) => renderWithSystemFeatures(ui, {
-  systemFeatures: {
-    webapp_auth: { enabled: mockWebappAuthEnabled },
-    branding: { enabled: false },
-    rbac_enabled: mockRbacEnabled,
-  },
-})
-
-// Mock next/navigation
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
+const api = vi.hoisted(() => ({
+  appDetail: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.get>(),
+  copy: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.copy.post>(),
+  update: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.put>(),
+  star: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.star.post>(),
+  unstar: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.star.delete>(),
+  convert:
+    vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.convertToWorkflow.post>(),
+  export: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.export.get>(),
+  env: vi.fn<
+    typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.environmentVariables.get
+  >(),
+  tags: vi.fn<typeof import('@/service/console').consoleClient.tags.get>(),
+  bind: vi.fn<typeof import('@/service/console').consoleClient.tagBindings.post>(),
+  access:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.enterprise.webAppAuth.isUserAllowedToAccessWebApp
+    >(),
+  installedRequest:
+    vi.fn<(url: string, init: RequestInit, options: { request: Request }) => Promise<Response>>(),
 }))
-
-const toastMocks = vi.hoisted(() => {
-  const record = vi.fn()
-  const api = vi.fn((message: unknown, options?: Record<string, unknown>) => record({ message, ...options }))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses, withConsoleClientResponses } =
+    await import('@/test/console/service-responses')
   return {
-    record,
-    api: Object.assign(api, {
-      success: vi.fn((message: unknown, options?: Record<string, unknown>) => record({ type: 'success', message, ...options })),
-      error: vi.fn((message: unknown, options?: Record<string, unknown>) => record({ type: 'error', message, ...options })),
-      warning: vi.fn((message: unknown, options?: Record<string, unknown>) => record({ type: 'warning', message, ...options })),
-      info: vi.fn((message: unknown, options?: Record<string, unknown>) => record({ type: 'info', message, ...options })),
-      dismiss: vi.fn(),
-      update: vi.fn(),
-      promise: vi.fn(),
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.get': (input) => api.appDetail(input),
+      'apps.byAppId.copy.post': api.copy,
+      'apps.byAppId.put': api.update,
+      'apps.byAppId.star.post': api.star,
+      'apps.byAppId.star.delete': api.unstar,
+      'apps.byAppId.convertToWorkflow.post': api.convert,
+      'apps.byAppId.export.get': api.export,
+      'apps.byAppId.workflows.draft.environmentVariables.get': api.env,
+      'tags.get': api.tags,
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': api.access,
+    }),
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'tagBindings.post': api.bind,
     }),
   }
 })
-
-vi.mock('@langgenius/dify-ui/toast', () => ({
-  toast: toastMocks.api,
+vi.mock('@/service/base', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/base')>()),
+  request: api.installedRequest,
 }))
+const onDelete = vi.fn<ComponentProps<typeof AppCard>['onDelete']>()
 
-// Mock use-context-selector with stable toast reference for tracking calls
-// Include createContext for components that use it (like Toast)
-vi.mock('use-context-selector', () => ({
-  createContext: <T,>(defaultValue: T) => React.createContext(defaultValue),
-  useContext: () => ({
-    notify: toastMocks.api,
-  }),
-  useContextSelector: (_context: unknown, selector: (state: Record<string, unknown>) => unknown) => selector({
-    notify: toastMocks.api,
-  }),
-}))
-
-const mockAppContext = vi.hoisted(() => ({
-  isCurrentWorkspaceEditor: true,
+let mockWebappAuthEnabled = false
+let mockRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
+const mockConsoleState = {
   userProfile: { id: 'user-1' },
   workspacePermissionKeys: ['app.create_and_management'] as string[],
-}))
-
-// Mock app context
-vi.mock('@/context/app-context', () => ({
-  useAppContext: () => mockAppContext,
-  useSelector: (selector: (state: typeof mockAppContext) => unknown) => selector(mockAppContext),
-}))
-
-// Mock provider context
-const mockOnPlanInfoChanged = vi.fn()
-vi.mock('@/context/provider-context', () => ({
-  useProviderContext: () => ({
-    onPlanInfoChanged: mockOnPlanInfoChanged,
-  }),
-}))
-
-// systemFeatures is seeded into the QueryClient via the local render helper.
-
-vi.mock('@/service/apps', () => ({
-  deleteApp: vi.fn(() => Promise.resolve()),
-  updateAppInfo: vi.fn(() => Promise.resolve()),
-  copyApp: vi.fn(() => Promise.resolve({ id: 'new-app-id' })),
-  exportAppConfig: vi.fn(() => Promise.resolve({ data: 'yaml: content' })),
-}))
-
-const mockDeleteAppMutation = vi.fn(() => Promise.resolve())
-const mockToggleAppStarMutation = vi.fn(() => Promise.resolve())
-let mockDeleteMutationPending = false
-let mockToggleStarMutationPending = false
-vi.mock('@/service/use-apps', () => ({
-  useDeleteAppMutation: () => ({
-    mutateAsync: mockDeleteAppMutation,
-    isPending: mockDeleteMutationPending,
-  }),
-  useToggleAppStarMutation: () => ({
-    mutateAsync: mockToggleAppStarMutation,
-    isPending: mockToggleStarMutationPending,
-  }),
-}))
-
-vi.mock('@/service/workflow', () => ({
-  fetchWorkflowDraft: vi.fn(() => Promise.resolve({ environment_variables: [] })),
-}))
-
-vi.mock('@/service/explore', () => ({
-  fetchInstalledAppList: vi.fn(() => Promise.resolve({ installed_apps: [{ id: 'installed-1' }] })),
-}))
-
-vi.mock('@/service/access-control', () => ({
-  useGetUserCanAccessApp: () => ({
-    data: { result: true },
-    isLoading: false,
-  }),
-}))
-
-vi.mock('@/service/access-control/use-app-access-control', () => ({
-  useGetUserCanAccessApp: () => ({
-    data: { result: true },
-    isLoading: false,
-  }),
-}))
-
-// Mock hooks
-const mockOpenAsyncWindow = vi.fn()
-vi.mock('@/hooks/use-async-window-open', () => ({
-  useAsyncWindowOpen: () => mockOpenAsyncWindow,
-}))
-
-// Mock utils
-const { mockGetRedirection } = vi.hoisted(() => ({
-  mockGetRedirection: vi.fn(),
-}))
-
-vi.mock('@/utils/app-redirection', () => ({
-  getRedirectionPath: (app: { id: string }) => `/app/${app.id}/configuration`,
-  getRedirection: mockGetRedirection,
-}))
-
-vi.mock('@/utils/var', () => ({
-  basePath: '',
-}))
-
-vi.mock('@/utils/time', () => ({
-  formatTime: () => 'Jan 1, 2024',
-}))
-
-// Mock dynamic imports
-vi.mock('@/next/dynamic', () => ({
-  default: (importFn: () => Promise<unknown>) => {
-    void importFn().catch(() => {})
-    const fnString = importFn.toString()
-
-    if (fnString.includes('create-app-modal') || fnString.includes('explore/create-app-modal')) {
-      return function MockEditAppModal({ show, onHide, onConfirm }: { show: boolean, onHide: () => void, onConfirm?: (data: Record<string, unknown>) => void }) {
-        if (!show)
-          return null
-        return React.createElement('div', { 'data-testid': 'edit-app-modal' }, React.createElement('button', { 'onClick': onHide, 'data-testid': 'close-edit-modal' }, 'Close'), React.createElement('button', {
-          'onClick': () => onConfirm?.({
-            name: 'Updated App',
-            icon_type: 'emoji',
-            icon: '🎯',
-            icon_background: '#FFEAD5',
-            description: 'Updated description',
-            use_icon_as_answer_icon: false,
-            max_active_requests: null,
-          }),
-          'data-testid': 'confirm-edit-modal',
-        }, 'Confirm'))
-      }
-    }
-    if (fnString.includes('duplicate-modal')) {
-      return function MockDuplicateAppModal({ show, onHide, onConfirm }: { show: boolean, onHide: () => void, onConfirm?: (data: Record<string, unknown>) => void }) {
-        if (!show)
-          return null
-        return React.createElement('div', { 'data-testid': 'duplicate-modal' }, React.createElement('button', { 'onClick': onHide, 'data-testid': 'close-duplicate-modal' }, 'Close'), React.createElement('button', {
-          'onClick': () => onConfirm?.({
-            name: 'Copied App',
-            icon_type: 'emoji',
-            icon: '📋',
-            icon_background: '#E4FBCC',
-          }),
-          'data-testid': 'confirm-duplicate-modal',
-        }, 'Confirm'))
-      }
-    }
-    if (fnString.includes('switch-app-modal')) {
-      return function MockSwitchAppModal({ show, onClose, onSuccess }: { show: boolean, onClose: () => void, onSuccess: () => void }) {
-        if (!show)
-          return null
-        return React.createElement('div', { 'data-testid': 'switch-modal' }, React.createElement('button', { 'onClick': onClose, 'data-testid': 'close-switch-modal' }, 'Close'), React.createElement('button', { 'onClick': onSuccess, 'data-testid': 'confirm-switch-modal' }, 'Switch'))
-      }
-    }
-    if (fnString.includes('dsl-export-confirm-modal')) {
-      return function MockDSLExportModal({ onClose, onConfirm }: { onClose?: () => void, onConfirm?: (withSecrets: boolean) => void }) {
-        return React.createElement('div', { 'data-testid': 'dsl-export-modal' }, React.createElement('button', { 'onClick': () => onClose?.(), 'data-testid': 'close-dsl-export' }, 'Close'), React.createElement('button', { 'onClick': () => onConfirm?.(true), 'data-testid': 'confirm-dsl-export' }, 'Export with secrets'), React.createElement('button', { 'onClick': () => onConfirm?.(false), 'data-testid': 'confirm-dsl-export-no-secrets' }, 'Export without secrets'))
-      }
-    }
-    if (fnString.includes('app-access-control')) {
-      return function MockAccessControl({ onClose, onConfirm }: { onClose: () => void, onConfirm: () => void }) {
-        return React.createElement('div', { 'data-testid': 'access-control-modal' }, React.createElement('button', { 'onClick': onClose, 'data-testid': 'close-access-control' }, 'Close'), React.createElement('button', { 'onClick': onConfirm, 'data-testid': 'confirm-access-control' }, 'Confirm'))
-      }
-    }
-    return () => null
-  },
-}))
-
-vi.mock('@langgenius/dify-ui/dropdown-menu', () => {
-  type DropdownMenuContextValue = {
-    isOpen: boolean
-    setOpen: (open: boolean) => void
-  }
-  const DropdownMenuContext = React.createContext<DropdownMenuContextValue | null>(null)
-
-  const useDropdownMenuContext = () => {
-    const context = React.use(DropdownMenuContext)
-    if (!context)
-      throw new Error('DropdownMenu components must be wrapped in DropdownMenu')
-    return context
-  }
-
-  return {
-    DropdownMenu: ({
-      children,
-      open = false,
-      modal,
-      onOpenChange,
-    }: {
-      children: React.ReactNode
-      open?: boolean
-      modal?: boolean
-      onOpenChange?: (open: boolean) => void
-    }) => (
-      <DropdownMenuContext value={{ isOpen: open, setOpen: onOpenChange ?? vi.fn() }}>
-        <div data-testid="dropdown-menu" data-open={open} data-modal={modal}>
-          {children}
-        </div>
-      </DropdownMenuContext>
-    ),
-    DropdownMenuTrigger: ({
-      children,
-      className,
-      onClick,
-      ...props
-    }: React.ButtonHTMLAttributes<HTMLButtonElement>) => {
-      const { isOpen, setOpen } = useDropdownMenuContext()
-      return (
-        <button
-          data-testid="dropdown-menu-trigger"
-          type="button"
-          className={className}
-          onClick={(e) => {
-            onClick?.(e)
-            setOpen(!isOpen)
-          }}
-          {...props}
-        >
-          {children}
-        </button>
-      )
-    },
-    DropdownMenuContent: ({
-      children,
-      className,
-      popupClassName,
-    }: {
-      children: React.ReactNode
-      className?: string
-      popupClassName?: string
-    }) => {
-      const { isOpen } = useDropdownMenuContext()
-      if (!isOpen)
-        return null
-
-      return (
-        <div data-testid="dropdown-menu-content" role="menu" className={[className, popupClassName].filter(Boolean).join(' ')}>
-          {children}
-        </div>
-      )
-    },
-    DropdownMenuItem: ({
-      children,
-      className,
-      onClick,
-      destructive,
-    }: {
-      children: React.ReactNode
-      className?: string
-      onClick?: React.MouseEventHandler<HTMLButtonElement>
-      destructive?: boolean
-    }) => {
-      const { setOpen } = useDropdownMenuContext()
-      return (
-        <button
-          data-testid="dropdown-menu-item"
-          role="menuitem"
-          type="button"
-          className={className}
-          data-destructive={destructive}
-          onClick={(e) => {
-            onClick?.(e)
-            setOpen(false)
-          }}
-        >
-          {children}
-        </button>
-      )
-    },
-    DropdownMenuSeparator: () => <hr data-testid="dropdown-menu-separator" />,
-  }
+}
+const createDialogHandles = (): AppListDialogHandles => ({
+  edit: createDialogHandle(),
+  duplicate: createDialogHandle(),
+  switchApp: createDialogHandle(),
+  exportSecrets: createAlertDialogHandle(),
 })
-
-// AppCardTags has tag API dependencies - mock for isolated testing
-vi.mock('@/features/tag-management/components/app-card-tags', () => ({
-  AppCardTags: ({
-    tags,
-    canBindOrUnbindTags,
-  }: {
-    tags?: { id: string, name: string }[]
-    canBindOrUnbindTags?: boolean
-  }) => {
-    return React.createElement(
-      'div',
-      {
-        'aria-label': 'tag-selector',
-        'data-can-bind-or-unbind-tags': String(Boolean(canBindOrUnbindTags)),
+let dialogs = createDialogHandles()
+const render = (ui: ReactElement) =>
+  renderWithConsoleQuery(
+    <>
+      {ui}
+      <AppListDialogs handles={dialogs} />
+    </>,
+    {
+      accountProfile: mockConsoleState.userProfile,
+      workspacePermissionKeys: mockConsoleState.workspacePermissionKeys,
+      systemFeatures: {
+        webapp_auth: { enabled: mockWebappAuthEnabled },
+        rbac_enabled: mockRbacEnabled,
+        deployment_edition: mockDeploymentEdition,
       },
-      tags?.map((tag: { id: string, name: string }) => React.createElement('span', { key: tag.id }, tag.name)),
-    )
-  },
-}))
-
-// AppTypeIcon has complex icon mapping - mock for focused component testing
-vi.mock('@/app/components/app/type-selector', () => ({
-  AppTypeIcon: () => React.createElement('div', { 'data-testid': 'app-type-icon' }),
-}))
-
-const createMockApp = (overrides: Partial<App> = {}): App => ({
+    },
+  )
+const getOperationsTrigger = () =>
+  screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ })
+async function chooseAction(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(getOperationsTrigger())
+  await user.click(await screen.findByRole('menuitem', { name }))
+}
+const popup: {
+  location: { href: string }
+  opener: Window | null
+  close: ReturnType<typeof vi.fn>
+} = {
+  location: { href: '' },
+  opener: null,
+  close: vi.fn(),
+}
+const openWindow = vi.fn<() => typeof popup | null>()
+const secret: EnvironmentVariableItemResponse = {
+  id: 'secret-id',
+  name: 'API_KEY',
+  value: 'secret',
+  value_type: 'secret',
+  type: 'env',
+  selector: ['env', 'API_KEY'],
+  editable: true,
+  edited: false,
+  visible: true,
+}
+let installedApps: InstalledAppListResponse
+const createMockApp = (overrides: Partial<AppPartial> = {}): AppPartial => ({
   id: 'test-app-id',
   name: 'Test App',
   description: 'Test app description',
-  mode: AppModeEnum.CHAT,
+  mode: 'chat',
   icon: '🤖',
   icon_type: 'emoji' as const,
   icon_background: '#FFEAD5',
@@ -363,1688 +157,1060 @@ const createMockApp = (overrides: Partial<App> = {}): App => ({
   max_active_requests: null,
   access_mode: AccessMode.PUBLIC,
   has_draft_trigger: false,
-  enable_site: true,
-  enable_api: true,
-  api_rpm: 60,
-  api_rph: 3600,
-  is_demo: false,
+  permission_keys: [],
   ...overrides,
-} as App)
+})
 
 describe('AppCard', () => {
   const mockApp = createMockApp()
-  const mockOnRefresh = vi.fn()
-
   beforeEach(() => {
-    vi.clearAllMocks()
-    mockOpenAsyncWindow.mockReset()
+    dialogs = createDialogHandles()
+    vi.spyOn(toast, 'error')
+    vi.spyOn(toast, 'warning')
+    openWindow.mockReset().mockReturnValue(popup)
+    popup.location.href = ''
+    popup.opener = window
+    vi.stubGlobal('open', openWindow)
+    installedApps = {
+      has_more: false,
+      next_cursor: null,
+      installed_apps: ['installed-1', 'installed-2'].map((id) => ({
+        id,
+        app_owner_tenant_id: 'workspace-1',
+        editable: false,
+        is_pinned: false,
+        last_used_at: null,
+        app: {
+          id: mockApp.id,
+          name: mockApp.name,
+          description: '',
+          mode: 'chat',
+          icon: null,
+          icon_type: null,
+          icon_background: null,
+          icon_url: null,
+          use_icon_as_answer_icon: false,
+        },
+      })),
+    }
+    api.appDetail
+      .mockReset()
+      .mockImplementation(async ({ params }) =>
+        createAppDetailFixture({ id: params.app_id, name: 'Test App' }),
+      )
+    api.installedRequest.mockReset().mockResolvedValue(Response.json(installedApps))
+    api.copy
+      .mockReset()
+      .mockResolvedValue(createAppDetailFixture({ id: 'new-app-id', maintainer: 'user-1' }))
+    api.update.mockReset().mockResolvedValue(createAppDetailFixture())
+    onDelete.mockReset()
+    api.star.mockReset().mockResolvedValue({ result: 'success' })
+    api.unstar.mockReset().mockResolvedValue({ result: 'success' })
+    api.convert
+      .mockReset()
+      .mockResolvedValue({ new_app_id: 'converted-app', permission_keys: [AppACLPermission.Edit] })
+    api.export.mockReset().mockResolvedValue({ data: 'kind: app' })
+    api.env.mockReset().mockResolvedValue({ items: [] })
+    api.tags.mockReset().mockResolvedValue([{ id: 'tag1', name: 'Tag 1', type: 'app' }])
+    api.bind.mockReset().mockResolvedValue({ result: 'success' })
+    api.access.mockReset().mockResolvedValue({ result: true })
     mockWebappAuthEnabled = false
     mockRbacEnabled = true
-    mockDeleteMutationPending = false
-    mockToggleStarMutationPending = false
-    mockAppContext.isCurrentWorkspaceEditor = true
-    mockAppContext.userProfile = { id: 'user-1' }
-    mockAppContext.workspacePermissionKeys = ['app.create_and_management']
+    mockDeploymentEdition = 'ENTERPRISE'
+    mockConsoleState.userProfile = { id: 'user-1' }
+    mockConsoleState.workspacePermissionKeys = ['app.create_and_management']
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+  it('should render preview-only app card as an information-only card that explains the permission restriction', async () => {
+    const user = userEvent.setup()
+    const previewOnlyApp = createMockApp({
+      name: 'Preview Only App',
+      description: 'Only visible metadata',
+      author_name: 'Readonly Author',
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      tags: [{ id: 'tag-preview', name: 'Readonly Tag', type: 'app' as const }],
+      permission_keys: [AppACLPermission.Preview],
+    })
+
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={previewOnlyApp} />)
+
+    const card = screen.getByRole('button', { name: 'Preview Only App' })
+    expect(screen.getByRole('listitem')).toContainElement(card)
+    expect(card).toHaveAccessibleDescription('Only visible metadata')
+    expect(card).not.toHaveAttribute('aria-disabled')
+    expect(screen.getByText('Only visible metadata')).toBeInTheDocument()
+    expect(screen.getByText('Readonly Author')).toBeInTheDocument()
+    const tagSelector = screen.getByRole('combobox')
+    expect(tagSelector).toBeInTheDocument()
+    expect(tagSelector).toBeDisabled()
+    expect(screen.queryByRole('link', { name: 'Preview Only App' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /app\.studio\.starApp/ })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', {
+        name: /common\.operation\.moreActionsFor/,
+      }),
+    ).not.toBeInTheDocument()
+
+    await user.click(tagSelector)
+
+    expect(toast.warning).not.toHaveBeenCalled()
+
+    await user.click(card)
+
+    expect(toast.warning).toHaveBeenCalledWith('app.noAccessResourcePermission')
   })
 
-  describe('Rendering', () => {
-    it('should render without crashing', () => {
-      render(<AppCard app={mockApp} />)
-      expect(screen.getByRole('link', { name: 'Test App' })).toBeInTheDocument()
+  it('should render preview-only starred app card as an information-only card that explains the permission restriction', async () => {
+    const user = userEvent.setup()
+    const previewOnlyApp = createMockApp({
+      name: 'Preview Only Starred App',
+      author_name: 'Readonly Author',
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.Preview],
     })
 
-    it('should render preview-only app card as a dimmed information-only card', () => {
-      const previewOnlyApp = createMockApp({
-        name: 'Preview Only App',
-        description: 'Only visible metadata',
-        author_name: 'Readonly Author',
-        created_by: 'another-user',
-        maintainer: 'another-user',
-        tags: [{ id: 'tag-preview', name: 'Readonly Tag', type: 'app' as const, binding_count: 0 }],
-        permission_keys: [AppACLPermission.Preview],
-      })
+    render(<StarredAppCard dialogs={dialogs} onDelete={onDelete} app={previewOnlyApp} />)
 
-      render(<AppCard app={previewOnlyApp} />)
+    const card = screen.getByRole('button', { name: 'Preview Only Starred App' })
+    expect(card).not.toHaveAttribute('aria-disabled')
+    expect(screen.getByText('Readonly Author')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Preview Only Starred App' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /app\.studio\.starApp/ })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', {
+        name: /common\.operation\.moreActionsFor/,
+      }),
+    ).not.toBeInTheDocument()
 
-      const card = screen.getByRole('button', { name: 'Preview Only App' })
-      expect(card).toHaveClass('opacity-60')
-      expect(card).toHaveAttribute('aria-disabled', 'true')
-      expect(screen.getByText('Only visible metadata')).toBeInTheDocument()
-      expect(screen.getByText('Readonly Author')).toBeInTheDocument()
-      const tagSelector = screen.getByLabelText('tag-selector')
-      expect(tagSelector).toBeInTheDocument()
-      expect(tagSelector).toHaveAttribute('data-can-bind-or-unbind-tags', 'false')
-      expect(screen.queryByRole('link', { name: 'Preview Only App' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'app.studio.starApp' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'common.operation.more' })).not.toBeInTheDocument()
+    await user.click(card)
 
-      fireEvent.click(tagSelector)
-
-      expect(toastMocks.record).not.toHaveBeenCalled()
-
-      fireEvent.click(card)
-
-      expect(toastMocks.record).toHaveBeenCalledWith({
-        type: 'warning',
-        message: 'app.noAccessResourcePermission',
-      })
-    })
-
-    it('should render preview-only starred app card as a dimmed information-only card', () => {
-      const previewOnlyApp = createMockApp({
-        name: 'Preview Only Starred App',
-        author_name: 'Readonly Author',
-        created_by: 'another-user',
-        maintainer: 'another-user',
-        permission_keys: [AppACLPermission.Preview],
-      })
-
-      render(<StarredAppCard app={previewOnlyApp} />)
-
-      const card = screen.getByRole('button', { name: 'Preview Only Starred App' })
-      expect(card).toHaveClass('opacity-60')
-      expect(card).toHaveAttribute('aria-disabled', 'true')
-      expect(screen.getByText('Readonly Author')).toBeInTheDocument()
-      expect(screen.queryByRole('link', { name: 'Preview Only Starred App' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'app.studio.starApp' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'common.operation.more' })).not.toBeInTheDocument()
-
-      fireEvent.click(card)
-
-      expect(toastMocks.record).toHaveBeenCalledWith({
-        type: 'warning',
-        message: 'app.noAccessResourcePermission',
-      })
-    })
-
-    it('should display app name', () => {
-      render(<AppCard app={mockApp} />)
-      expect(screen.getByText('Test App')).toBeInTheDocument()
-    })
-
-    it('should display app description', () => {
-      render(<AppCard app={mockApp} />)
-      expect(screen.getByText('Test app description')).toBeInTheDocument()
-    })
-
-    it('should display author name', () => {
-      render(<AppCard app={mockApp} />)
-      expect(screen.getByText('Test Author')).toBeInTheDocument()
-    })
-
-    it('should render app icon', () => {
-      // AppIcon component renders the emoji icon from app data
-      const { container } = render(<AppCard app={mockApp} />)
-      const emojiIcon = container.querySelector(`em-emoji[id="${mockApp.icon}"]`)
-      const imageIcon = container.querySelector('img')
-      expect(emojiIcon || imageIcon).toBeTruthy()
-    })
-
-    it('should render app type icon', () => {
-      render(<AppCard app={mockApp} />)
-      expect(screen.getByTestId('app-type-icon')).toBeInTheDocument()
-    })
-
-    it('should display formatted edit time', () => {
-      render(<AppCard app={mockApp} />)
-      expect(screen.getByText(/edited/i)).toBeInTheDocument()
-    })
+    expect(toast.warning).toHaveBeenCalledWith('app.noAccessResourcePermission')
   })
 
-  describe('Props', () => {
-    it('should handle different app modes', () => {
-      const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
-      render(<AppCard app={workflowApp} />)
-      expect(screen.getByRole('link', { name: 'Test App' })).toBeInTheDocument()
-    })
+  it('should render card navigation as a link', () => {
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+    const cardLink = screen.getByRole('link', { name: 'Test App' })
 
-    it('should handle app with tags', () => {
-      const appWithTags = {
-        ...mockApp,
-        tags: [{ id: 'tag1', name: 'Tag 1', type: 'app' as const, binding_count: 0 }],
-      }
-      render(<AppCard app={appWithTags} />)
-      // Verify the tag selector component renders
-      expect(screen.getByLabelText('tag-selector')).toBeInTheDocument()
-    })
-
-    it('should display refreshed tag names from app props when tag ids stay the same', () => {
-      const firstApp = createMockApp({
-        tags: [{ id: 'tag1', name: 'Old Tag', type: 'app' as const, binding_count: 0 }],
-      })
-      const refreshedApp = createMockApp({
-        tags: [{ id: 'tag1', name: 'New Tag', type: 'app' as const, binding_count: 0 }],
-      })
-
-      const { rerender } = render(<AppCard app={firstApp} />)
-      expect(screen.getByText('Old Tag')).toBeInTheDocument()
-
-      rerender(<AppCard app={refreshedApp} />)
-
-      expect(screen.getByText('New Tag')).toBeInTheDocument()
-      expect(screen.queryByText('Old Tag')).not.toBeInTheDocument()
-    })
-
-    it('should allow app edit permission to bind tags without workspace tag management permission', () => {
-      mockAppContext.isCurrentWorkspaceEditor = false
-      mockAppContext.workspacePermissionKeys = []
-      mockAppContext.userProfile = { id: 'user-2' }
-      const editableApp = createMockApp({
-        maintainer: 'user-1',
-        tags: [{ id: 'tag1', name: 'Tag 1', type: 'app' as const, binding_count: 0 }],
-        permission_keys: [AppACLPermission.Edit],
-      })
-
-      render(<AppCard app={editableApp} />)
-
-      expect(screen.getByLabelText('tag-selector')).toHaveAttribute('data-can-bind-or-unbind-tags', 'true')
-    })
-
-    it('should allow workspace app tag management permission to bind tags without app edit permission', () => {
-      mockAppContext.isCurrentWorkspaceEditor = false
-      mockAppContext.workspacePermissionKeys = ['app.tag.manage']
-      mockAppContext.userProfile = { id: 'user-2' }
-      const tagManageApp = createMockApp({
-        maintainer: 'user-1',
-        tags: [{ id: 'tag1', name: 'Tag 1', type: 'app' as const, binding_count: 0 }],
-        permission_keys: [AppACLPermission.ViewLayout],
-      })
-
-      render(<AppCard app={tagManageApp} />)
-
-      expect(screen.getByLabelText('tag-selector')).toHaveAttribute('data-can-bind-or-unbind-tags', 'true')
-    })
-
-    it('should render existing app tags as readonly without app edit or workspace tag management permission', () => {
-      mockAppContext.isCurrentWorkspaceEditor = false
-      mockAppContext.workspacePermissionKeys = []
-      mockAppContext.userProfile = { id: 'user-2' }
-      const readonlyApp = createMockApp({
-        maintainer: 'user-1',
-        tags: [{ id: 'tag1', name: 'Tag 1', type: 'app' as const, binding_count: 0 }],
-        permission_keys: [AppACLPermission.ViewLayout],
-      })
-
-      render(<AppCard app={readonlyApp} />)
-
-      expect(screen.getByLabelText('tag-selector')).toHaveAttribute('data-can-bind-or-unbind-tags', 'false')
-    })
-
-    it('should render with onRefresh callback', () => {
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-      expect(screen.getByRole('link', { name: 'Test App' })).toBeInTheDocument()
-    })
+    expect(cardLink).toHaveAttribute('href', '/app/test-app-id/configuration')
+    expect(cardLink).toHaveAccessibleName('Test App')
+    expect(cardLink).toHaveAccessibleDescription('Test app description')
+    expect(cardLink).toHaveAttribute('aria-describedby')
+    expect(screen.getByRole('listitem')).toContainElement(cardLink)
+    expect(screen.getByText('Test Author')).toBeInTheDocument()
   })
 
-  describe('Access Mode Icons', () => {
-    it('should show public icon on the bottom right of the card', () => {
-      const publicApp = { ...mockApp, access_mode: AccessMode.PUBLIC }
-      render(<AppCard app={publicApp} />)
-      const icon = screen.getByRole('img', { name: 'app.accessItemsDescription.anyone' })
-      expect(icon).toBeInTheDocument()
-      expect(icon.closest('.right-3.bottom-3')).toBeInTheDocument()
-    })
+  it('shows each online collaborator once, however many tabs they have open', () => {
+    const alice = { user_id: 'alice', username: 'Alice', sid: 'alice-1' }
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={mockApp}
+        onlineUsers={[
+          alice,
+          { ...alice, sid: 'alice-2' },
+          { user_id: 'bob', username: 'Bob', sid: 'bob-1' },
+          { user_id: 'carol', username: 'Carol', sid: 'carol-1' },
+          { user_id: 'dave', username: 'Dave', sid: 'dave-1' },
+        ]}
+      />,
+    )
 
-    it('should show lock icon on the bottom right of the card', () => {
-      const specificApp = { ...mockApp, access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS }
-      render(<AppCard app={specificApp} />)
-      const icon = screen.getByRole('img', { name: 'app.accessItemsDescription.specific' })
-      expect(icon).toBeInTheDocument()
-      expect(icon.closest('.right-3.bottom-3')).toBeInTheDocument()
-    })
-
-    it('should show organization icon on the bottom right of the card', () => {
-      const orgApp = { ...mockApp, access_mode: AccessMode.ORGANIZATION }
-      render(<AppCard app={orgApp} />)
-      const icon = screen.getByRole('img', { name: 'app.accessItemsDescription.organization' })
-      expect(icon).toBeInTheDocument()
-      expect(icon.closest('.right-3.bottom-3')).toBeInTheDocument()
-    })
-
-    it('should show external icon on the bottom right of the card', () => {
-      const externalApp = { ...mockApp, access_mode: AccessMode.EXTERNAL_MEMBERS }
-      render(<AppCard app={externalApp} />)
-      const icon = screen.getByRole('img', { name: 'app.accessItemsDescription.external' })
-      expect(icon).toBeInTheDocument()
-      expect(icon.closest('.right-3.bottom-3')).toBeInTheDocument()
-    })
+    expect(screen.getAllByRole('img', { name: 'Alice' })).toHaveLength(1)
+    expect(screen.getByRole('img', { name: 'Bob' })).toBeInTheDocument()
+    expect(screen.getByText('+2')).toBeInTheDocument()
   })
 
-  describe('Card Interaction', () => {
-    it('should render card navigation as a link', () => {
-      render(<AppCard app={mockApp} />)
-      const cardLink = screen.getByRole('link', { name: 'Test App' })
+  it('should star the app from the card action', async () => {
+    const user = userEvent.setup()
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
 
-      expect(cardLink).toHaveAttribute('href', '/app/test-app-id/configuration')
-    })
+    const starToggle = screen.getByRole('button', { name: 'app.studio.starApp: Test App' })
+    expect(starToggle).toHaveAttribute('aria-pressed', 'false')
 
-    it('should expose a visible focus ring on the card link', () => {
-      render(<AppCard app={mockApp} />)
-      const cardLink = screen.getByRole('link', { name: 'Test App' })
+    await user.click(starToggle)
 
-      expect(cardLink).toHaveClass('focus-visible:ring-2')
-      expect(cardLink).toHaveClass('focus-visible:ring-state-accent-solid')
-    })
-
-    it('should star the app from the card action without navigating', async () => {
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByRole('button', { name: 'app.studio.starApp' }))
-
-      await waitFor(() => {
-        expect(mockToggleAppStarMutation).toHaveBeenCalledWith({
-          appId: mockApp.id,
-          isStarred: false,
-        })
+    await waitFor(() => {
+      expect(api.star).toHaveBeenCalledWith({
+        params: { app_id: mockApp.id },
       })
-      expect(mockOnRefresh).toHaveBeenCalledTimes(1)
-      expect(mockPush).not.toHaveBeenCalled()
     })
-
-    it('should unstar the app from the filled star action', async () => {
-      const starredApp = createMockApp({ is_starred: true })
-      render(<AppCard app={starredApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByRole('button', { name: 'app.studio.unstarApp' }))
-
-      await waitFor(() => {
-        expect(mockToggleAppStarMutation).toHaveBeenCalledWith({
-          appId: starredApp.id,
-          isStarred: true,
-        })
-      })
-      expect(mockOnRefresh).toHaveBeenCalledTimes(1)
-    })
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 
-  describe('Operations Menu', () => {
-    it('should render operations dropdown menu', () => {
-      render(<AppCard app={mockApp} />)
-      expect(screen.getByTestId('dropdown-menu')).toBeInTheDocument()
-    })
+  it('should unstar the app from the filled star action', async () => {
+    const user = userEvent.setup()
+    const starredApp = createMockApp({ is_starred: true })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={starredApp} />)
 
-    it('should render dropdown menu as non-modal', () => {
-      render(<AppCard app={mockApp} />)
-      expect(screen.getByTestId('dropdown-menu')).toHaveAttribute('data-modal', 'false')
-    })
+    const starToggle = screen.getByRole('button', { name: 'app.studio.starApp: Test App' })
+    expect(starToggle).toHaveAttribute('aria-pressed', 'true')
 
-    it('should reveal operations trigger when card receives keyboard focus', () => {
-      render(<AppCard app={mockApp} />)
-      const operationsTriggerWrapper = screen.getByTestId('dropdown-menu-trigger').closest('.absolute')
+    await user.hover(starToggle)
 
-      expect(operationsTriggerWrapper).toHaveClass('top-2')
-      expect(operationsTriggerWrapper).toHaveClass('right-2')
-      expect(operationsTriggerWrapper).toHaveClass('group-focus-within:pointer-events-auto')
-      expect(operationsTriggerWrapper).toHaveClass('group-focus-within:opacity-100')
-      expect(operationsTriggerWrapper).not.toHaveClass('w-[120px]')
-      expect(screen.getByTestId('dropdown-menu-trigger')).toHaveClass('focus-visible:ring-2')
-      expect(screen.getByTestId('dropdown-menu-trigger')).toHaveClass('focus-visible:ring-state-accent-solid')
-    })
+    expect(await screen.findByText('app.studio.starApp')).toBeInTheDocument()
 
-    it('should show edit option when dropdown menu is opened', async () => {
-      render(<AppCard app={mockApp} />)
+    await user.click(starToggle)
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText('app.editApp')).toBeInTheDocument()
-      })
-    })
-
-    it('should show duplicate option when dropdown menu is opened', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText('app.duplicate')).toBeInTheDocument()
-      })
-    })
-
-    it('should show duplicate option when user can create apps without app import export permission', async () => {
-      const appWithoutImportExportPermission = createMockApp({
-        created_by: 'another-user',
-        maintainer: 'another-user',
-        permission_keys: [AppACLPermission.ViewLayout],
-      })
-      render(<AppCard app={appWithoutImportExportPermission} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText('app.duplicate')).toBeInTheDocument()
-      })
-      expect(screen.queryByText('app.export')).not.toBeInTheDocument()
-    })
-
-    it('should show duplicate option on starred cards when user can create apps without app import export permission', async () => {
-      const appWithoutImportExportPermission = createMockApp({
-        created_by: 'another-user',
-        maintainer: 'another-user',
-        permission_keys: [AppACLPermission.ViewLayout],
-      })
-      render(<StarredAppCard app={appWithoutImportExportPermission} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText('app.duplicate')).toBeInTheDocument()
-      })
-      expect(screen.queryByText('app.export')).not.toBeInTheDocument()
-    })
-
-    it('should show export option when dropdown menu is opened', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText('app.export')).toBeInTheDocument()
-      })
-    })
-
-    it('should show delete option when dropdown menu is opened', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
-      })
-    })
-
-    it('should show switch option for chat mode apps', async () => {
-      const chatApp = { ...mockApp, mode: AppModeEnum.CHAT }
-      render(<AppCard app={chatApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText(/switch/i)).toBeInTheDocument()
-      })
-    })
-
-    it('should show switch option when user can edit app without app creation permission', async () => {
-      mockAppContext.workspacePermissionKeys = []
-      const editableChatApp = createMockApp({
-        created_by: 'another-user',
-        maintainer: 'another-user',
-        mode: AppModeEnum.CHAT,
-        permission_keys: [AppACLPermission.Edit],
-      })
-      render(<AppCard app={editableChatApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText(/switch/i)).toBeInTheDocument()
-      })
-      expect(screen.queryByText('app.duplicate')).not.toBeInTheDocument()
-    })
-
-    it('should show switch option for completion mode apps', async () => {
-      const completionApp = { ...mockApp, mode: AppModeEnum.COMPLETION }
-      render(<AppCard app={completionApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText(/switch/i)).toBeInTheDocument()
-      })
-    })
-
-    it('should not show switch option for workflow mode apps', async () => {
-      const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
-      render(<AppCard app={workflowApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.queryByText(/switch/i)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(api.unstar).toHaveBeenCalledWith({
+        params: { app_id: starredApp.id },
       })
     })
   })
 
-  describe('Modal Interactions', () => {
-    it('should open edit modal when edit button is clicked', async () => {
-      render(<AppCard app={mockApp} />)
+  it('optimistically sets aria-pressed on star before resolution and rolls back with toast on error', async () => {
+    const user = userEvent.setup()
+    const pendingStar = createDeferred<{ result: 'success' }>()
+    api.star.mockReturnValueOnce(pendingStar.promise)
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
+    const starToggle = screen.getByRole('button', { name: 'app.studio.starApp: Test App' })
+    expect(starToggle).toHaveAttribute('aria-pressed', 'false')
 
-      await waitFor(() => {
-        const editButton = screen.getByText('app.editApp')
-        fireEvent.click(editButton)
-      })
+    await user.click(starToggle)
 
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-app-modal')).toBeInTheDocument()
-      })
+    await waitFor(() => expect(starToggle).toHaveAttribute('aria-pressed', 'true'))
+    expect(api.star).toHaveBeenCalledExactlyOnceWith({ params: { app_id: mockApp.id } })
+
+    await act(async () => {
+      pendingStar.reject(new Error('Star failed'))
     })
 
-    it('should open duplicate modal when duplicate button is clicked', async () => {
-      render(<AppCard app={mockApp} />)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Star failed'))
+    expect(starToggle).toHaveAttribute('aria-pressed', 'false')
+  })
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
+  it('optimistically clears aria-pressed on unstar before resolution and rolls back with toast on error', async () => {
+    const user = userEvent.setup()
+    const pendingUnstar = createDeferred<{ result: 'success' }>()
+    api.unstar.mockReturnValueOnce(pendingUnstar.promise)
+    const starredApp = createMockApp({ is_starred: true })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={starredApp} />)
 
-      await waitFor(() => {
-        const duplicateButton = screen.getByText('app.duplicate')
-        fireEvent.click(duplicateButton)
-      })
+    const starToggle = screen.getByRole('button', { name: 'app.studio.starApp: Test App' })
+    expect(starToggle).toHaveAttribute('aria-pressed', 'true')
 
-      await waitFor(() => {
-        expect(screen.getByTestId('duplicate-modal')).toBeInTheDocument()
-      })
+    await user.click(starToggle)
+
+    await waitFor(() => expect(starToggle).toHaveAttribute('aria-pressed', 'false'))
+    expect(api.unstar).toHaveBeenCalledExactlyOnceWith({ params: { app_id: starredApp.id } })
+
+    await act(async () => {
+      pendingUnstar.reject(new Error('Unstar failed'))
     })
 
-    it('should open confirm dialog when delete button is clicked', async () => {
-      render(<AppCard app={mockApp} />)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Unstar failed'))
+    expect(starToggle).toHaveAttribute('aria-pressed', 'true')
+  })
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-      expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+  it('should expose the same operations from the card context menu', async () => {
+    const user = userEvent.setup()
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+
+    await user.pointer({
+      target: screen.getByRole('link', { name: 'Test App' }),
+      keys: '[MouseRight]',
     })
 
-    it('should close confirm dialog when cancel is clicked', async () => {
-      render(<AppCard app={mockApp} />)
+    expect(await screen.findByRole('menuitem', { name: 'app.editApp' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'app.duplicate' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'app.exportApp' })).toBeInTheDocument()
+  })
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-      expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
-      await waitFor(() => {
-        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-      })
+  it('should keep card actions outside the card context menu trigger', async () => {
+    const user = userEvent.setup()
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+
+    await user.pointer({
+      target: screen.getByRole('button', { name: 'app.studio.starApp: Test App' }),
+      keys: '[MouseRight]',
     })
 
-    it('should not submit delete when confirmation text does not match', async () => {
-      render(<AppCard app={mockApp} />)
+    expect(screen.queryByRole('menuitem', { name: 'app.editApp' })).not.toBeInTheDocument()
+  })
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-
-      const form = (await screen.findByRole('alertdialog')).querySelector('form')
-      expect(form).toBeTruthy()
-      fireEvent.submit(form!)
-
-      expect(mockDeleteAppMutation).not.toHaveBeenCalled()
+  it('should show duplicate option when user can create apps without app import export permission', async () => {
+    const user = userEvent.setup()
+    const appWithoutImportExportPermission = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.ViewLayout],
     })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={appWithoutImportExportPermission} />)
 
-    it('should close edit modal when onHide is called', async () => {
-      render(<AppCard app={mockApp} />)
+    await user.click(getOperationsTrigger())
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.editApp'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-app-modal')).toBeInTheDocument()
-      })
-
-      // Click close button to trigger onHide
-      fireEvent.click(screen.getByTestId('close-edit-modal'))
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('edit-app-modal')).not.toBeInTheDocument()
-      })
+    await waitFor(() => {
+      expect(screen.getByText('app.duplicate')).toBeInTheDocument()
     })
+    expect(screen.queryByText('app.exportApp')).not.toBeInTheDocument()
+  })
 
-    it('should close duplicate modal when onHide is called', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.duplicate'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('duplicate-modal')).toBeInTheDocument()
-      })
-
-      // Click close button to trigger onHide
-      fireEvent.click(screen.getByTestId('close-duplicate-modal'))
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('duplicate-modal')).not.toBeInTheDocument()
-      })
+  it('should show duplicate option on starred cards when user can create apps without app import export permission', async () => {
+    const user = userEvent.setup()
+    const appWithoutImportExportPermission = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.ViewLayout],
     })
+    render(
+      <StarredAppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={appWithoutImportExportPermission}
+      />,
+    )
 
-    it('should clear delete confirmation input after closing the dialog', async () => {
-      render(<AppCard app={mockApp} />)
+    await user.click(getOperationsTrigger())
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
+    await waitFor(() => {
+      expect(screen.getByText('app.duplicate')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('app.exportApp')).not.toBeInTheDocument()
+  })
 
-      const deleteInput = await screen.findByRole('textbox')
-      fireEvent.change(deleteInput, { target: { value: 'partial name' } })
-      fireEvent.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+  it('should hide duplicate but keep app-authorized switch without app creation permission', async () => {
+    const user = userEvent.setup()
+    mockConsoleState.workspacePermissionKeys = []
+    const editableChatApp = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      mode: 'chat',
+      permission_keys: [AppACLPermission.Edit],
+    })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={editableChatApp} />)
 
-      await waitFor(() => {
-        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-      })
+    await user.click(getOperationsTrigger())
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
+    await waitFor(() => {
+      expect(screen.getByText(/switch/i)).toBeInTheDocument()
+    })
+    expect(screen.queryByText('app.duplicate')).not.toBeInTheDocument()
+  })
 
-      await waitFor(() => {
-        expect(screen.getByRole('textbox')).toHaveValue('')
-      })
+  it('should not show switch option for workflow mode apps', async () => {
+    const user = userEvent.setup()
+    const workflowApp = { ...mockApp, mode: 'workflow' as const }
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={workflowApp} />)
+
+    await user.click(getOperationsTrigger())
+
+    await waitFor(() => {
+      expect(screen.queryByText(/switch/i)).not.toBeInTheDocument()
     })
   })
 
-  describe('Styling', () => {
-    it('should have correct card container styling', () => {
-      const { container } = render(<AppCard app={mockApp} />)
-      const card = container.querySelector('[class*="h-41.5"]')
-      expect(card).toBeInTheDocument()
-    })
+  it('should hide open in explore for SSO-restricted apps', async () => {
+    mockWebappAuthEnabled = true
+    mockWebappAuthEnabled = true
+    const user = userEvent.setup()
+    const ssoApp = createMockApp({ access_mode: AccessMode.EXTERNAL_MEMBERS })
 
-    it('should have rounded-sm corners', () => {
-      const { container } = render(<AppCard app={mockApp} />)
-      const card = container.querySelector('[class*="rounded-xl"]')
-      expect(card).toBeInTheDocument()
-    })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={ssoApp} />)
+
+    await user.click(getOperationsTrigger())
+    const menu = await screen.findByRole('menu')
+
+    expect(
+      within(menu).queryByRole('menuitem', { name: 'app.openInExplore' }),
+    ).not.toBeInTheDocument()
   })
 
-  describe('API Callbacks', () => {
-    it('should call deleteApp API when confirming delete', async () => {
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      // Open dropdown menu and click delete
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-      expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-
-      // Fill in the confirmation input with app name
-      const deleteInput = screen.getByRole('textbox')
-      fireEvent.change(deleteInput, { target: { value: mockApp.name } })
-
-      fireEvent.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
-
-      await waitFor(() => {
-        expect(mockDeleteAppMutation).toHaveBeenCalled()
-      })
+  it('opens the popup before lookup completes and navigates to the first installed app', async () => {
+    const user = userEvent.setup()
+    let resolveResponse!: (response: Response) => void
+    const response = new Promise<Response>((resolve) => {
+      resolveResponse = resolve
     })
+    api.installedRequest.mockReturnValueOnce(response)
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+    await chooseAction(user, 'app.openInExplore')
 
-    it('should not call onRefresh after successful delete', async () => {
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-      expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-
-      // Fill in the confirmation input with app name
-      const deleteInput = screen.getByRole('textbox')
-      fireEvent.change(deleteInput, { target: { value: mockApp.name } })
-
-      fireEvent.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
-
-      await waitFor(() => {
-        expect(mockDeleteAppMutation).toHaveBeenCalled()
-      })
-      expect(mockOnRefresh).not.toHaveBeenCalled()
-    })
-
-    it('should handle delete failure', async () => {
-      ;(mockDeleteAppMutation as Mock).mockRejectedValueOnce(new Error('Delete failed'))
-
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-      expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-
-      // Fill in the confirmation input with app name
-      const deleteInput = screen.getByRole('textbox')
-      fireEvent.change(deleteInput, { target: { value: mockApp.name } })
-
-      fireEvent.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
-
-      await waitFor(() => {
-        expect(mockDeleteAppMutation).toHaveBeenCalled()
-        expect(toastMocks.record).toHaveBeenCalledWith({ type: 'error', message: expect.stringContaining('Delete failed') })
-      })
-    })
-
-    it('should handle delete failure without an error message', async () => {
-      ;(mockDeleteAppMutation as Mock).mockRejectedValueOnce({})
-
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-      expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-
-      fireEvent.change(screen.getByRole('textbox'), { target: { value: mockApp.name } })
-      fireEvent.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
-
-      await waitFor(() => {
-        expect(mockDeleteAppMutation).toHaveBeenCalled()
-        expect(toastMocks.record).toHaveBeenCalledWith({ type: 'error', message: 'app.appDeleteFailed' })
-      })
-    })
-
-    it('should call updateAppInfo API when editing app', async () => {
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.editApp'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-app-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-edit-modal'))
-
-      await waitFor(() => {
-        expect(appsService.updateAppInfo).toHaveBeenCalled()
-      })
-    })
-
-    it('should edit successfully without onRefresh callback', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.editApp'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-app-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-edit-modal'))
-
-      await waitFor(() => {
-        expect(appsService.updateAppInfo).toHaveBeenCalled()
-        expect(screen.queryByTestId('edit-app-modal')).not.toBeInTheDocument()
-      })
-    })
-
-    it('should call copyApp API when duplicating app', async () => {
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.duplicate'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('duplicate-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-duplicate-modal'))
-
-      await waitFor(() => {
-        expect(appsService.copyApp).toHaveBeenCalled()
-      })
-    })
-
-    it('should call onPlanInfoChanged after successful duplication', async () => {
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.duplicate'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('duplicate-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-duplicate-modal'))
-
-      await waitFor(() => {
-        expect(mockOnPlanInfoChanged).toHaveBeenCalled()
-      })
-    })
-
-    it('should duplicate successfully without onRefresh callback', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.duplicate'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('duplicate-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-duplicate-modal'))
-
-      await waitFor(() => {
-        expect(appsService.copyApp).toHaveBeenCalled()
-        expect(mockOnPlanInfoChanged).toHaveBeenCalled()
-        expect(screen.queryByTestId('duplicate-modal')).not.toBeInTheDocument()
-      })
-    })
-
-    it('should handle copy failure', async () => {
-      (appsService.copyApp as Mock).mockRejectedValueOnce(new Error('Copy failed'))
-
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.duplicate'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('duplicate-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-duplicate-modal'))
-
-      await waitFor(() => {
-        expect(appsService.copyApp).toHaveBeenCalled()
-        expect(toastMocks.record).toHaveBeenCalledWith({ type: 'error', message: 'app.newApp.appCreateFailed' })
-      })
-    })
-
-    it('should call exportAppConfig API when exporting', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(appsService.exportAppConfig).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle export failure', async () => {
-      (appsService.exportAppConfig as Mock).mockRejectedValueOnce(new Error('Export failed'))
-
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(appsService.exportAppConfig).toHaveBeenCalled()
-        expect(toastMocks.record).toHaveBeenCalledWith({ type: 'error', message: 'app.exportFailed' })
-      })
-    })
+    expect(openWindow).toHaveBeenCalledOnce()
+    expect(openWindow).toHaveBeenCalledWith('about:blank', '_blank', undefined)
+    expect(popup.opener).toBeNull()
+    expect(popup.location.href).toBe('')
+    await waitFor(() => expect(api.installedRequest).toHaveBeenCalledOnce())
+    const url = new URL(api.installedRequest.mock.calls[0]![0])
+    expect(url.pathname).toBe('/console/api/installed-apps')
+    expect(url.searchParams.get('app_id')).toBe(mockApp.id)
+    expect(api.installedRequest.mock.calls[0]![2].request.method).toBe('GET')
+    resolveResponse(Response.json(installedApps))
+    await waitFor(() => expect(popup.location.href).toBe('/installed/installed-1'))
+    expect(popup.close).not.toHaveBeenCalled()
   })
 
-  describe('Switch Modal', () => {
-    it('should open switch modal when switch button is clicked', async () => {
-      const chatApp = { ...mockApp, mode: AppModeEnum.CHAT }
-      render(<AppCard app={chatApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.switch'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('switch-modal')).toBeInTheDocument()
-      })
-    })
-
-    it('should close switch modal when close button is clicked', async () => {
-      const chatApp = { ...mockApp, mode: AppModeEnum.CHAT }
-      render(<AppCard app={chatApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.switch'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('switch-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('close-switch-modal'))
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('switch-modal')).not.toBeInTheDocument()
-      })
-    })
-
-    it('should call onRefresh after successful switch', async () => {
-      const chatApp = { ...mockApp, mode: AppModeEnum.CHAT }
-      render(<AppCard app={chatApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.switch'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('switch-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-switch-modal'))
-
-      await waitFor(() => {
-        expect(mockOnRefresh).toHaveBeenCalled()
-      })
-    })
-
-    it('should close switch modal after success without onRefresh callback', async () => {
-      const chatApp = { ...mockApp, mode: AppModeEnum.CHAT }
-      render(<AppCard app={chatApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.switch'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('switch-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-switch-modal'))
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('switch-modal')).not.toBeInTheDocument()
-      })
-    })
-
-    it('should open switch modal for completion mode apps', async () => {
-      const completionApp = { ...mockApp, mode: AppModeEnum.COMPLETION }
-      render(<AppCard app={completionApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.switch'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('switch-modal')).toBeInTheDocument()
-      })
-    })
+  it('reports a blocked popup without making a request', async () => {
+    const user = userEvent.setup()
+    openWindow.mockReturnValueOnce(null)
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+    await chooseAction(user, 'app.openInExplore')
+    expect(api.installedRequest).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith('Failed to open new window')
   })
 
-  describe('Open in Explore', () => {
-    it('should show open in explore option when dropdown menu is opened', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText('app.openInExplore')).toBeInTheDocument()
-      })
-    })
-  })
-
-  describe('Workflow Export with Environment Variables', () => {
-    it('should check for secret environment variables in workflow apps', async () => {
-      const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
-      render(<AppCard app={workflowApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(workflowService.fetchWorkflowDraft).toHaveBeenCalled()
-      })
-    })
-
-    it('should show DSL export modal when workflow has secret variables', async () => {
-      (workflowService.fetchWorkflowDraft as Mock).mockResolvedValueOnce({
-        environment_variables: [{ value_type: 'secret', name: 'API_KEY' }],
-      })
-
-      const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
-      render(<AppCard app={workflowApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('dsl-export-modal')).toBeInTheDocument()
-      })
-    })
-
-    it('should export workflow directly when environment_variables is undefined', async () => {
-      (workflowService.fetchWorkflowDraft as Mock).mockResolvedValueOnce({})
-
-      const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
-      render(<AppCard app={workflowApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(workflowService.fetchWorkflowDraft).toHaveBeenCalledWith(`/apps/${workflowApp.id}/workflows/draft`)
-        expect(appsService.exportAppConfig).toHaveBeenCalledWith({
-          appID: workflowApp.id,
-          include: false,
-        })
-      })
-
-      expect(screen.queryByTestId('dsl-export-modal')).not.toBeInTheDocument()
-    })
-
-    it('should check for secret environment variables in advanced chat apps', async () => {
-      const advancedChatApp = { ...mockApp, mode: AppModeEnum.ADVANCED_CHAT }
-      render(<AppCard app={advancedChatApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(workflowService.fetchWorkflowDraft).toHaveBeenCalled()
-      })
-    })
-
-    it('should close DSL export modal when onClose is called', async () => {
-      (workflowService.fetchWorkflowDraft as Mock).mockResolvedValueOnce({
-        environment_variables: [{ value_type: 'secret', name: 'API_KEY' }],
-      })
-
-      const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
-      render(<AppCard app={workflowApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('dsl-export-modal')).toBeInTheDocument()
-      })
-
-      // Click close button to trigger onClose
-      fireEvent.click(screen.getByTestId('close-dsl-export'))
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('dsl-export-modal')).not.toBeInTheDocument()
-      })
-    })
-  })
-
-  describe('Edge Cases', () => {
-    it('should handle empty description', () => {
-      const appNoDesc = { ...mockApp, description: '' }
-      render(<AppCard app={appNoDesc} />)
-      expect(screen.getByText('Test App')).toBeInTheDocument()
-    })
-
-    it('should handle long app name', () => {
-      const longNameApp = {
-        ...mockApp,
-        name: 'This is a very long app name that might overflow the container',
-      }
-      render(<AppCard app={longNameApp} />)
-      expect(screen.getByText(longNameApp.name)).toBeInTheDocument()
-    })
-
-    it('should handle empty tags array', () => {
-      const noTagsApp = { ...mockApp, tags: [] }
-      // With empty tags, the component should still render successfully
-      render(<AppCard app={noTagsApp} />)
-      expect(screen.getByRole('link', { name: 'Test App' })).toBeInTheDocument()
-    })
-
-    it('should handle missing author name', () => {
-      const noAuthorApp = { ...mockApp, author_name: '' }
-      render(<AppCard app={noAuthorApp} />)
-      expect(screen.getByRole('link', { name: 'Test App' })).toBeInTheDocument()
-    })
-
-    it('should handle null icon_url', () => {
-      const nullIconApp = { ...mockApp, icon_url: null }
-      // With null icon_url, the component should fall back to emoji icon and render successfully
-      render(<AppCard app={nullIconApp} />)
-      expect(screen.getByRole('link', { name: 'Test App' })).toBeInTheDocument()
-    })
-
-    it('should use created_at when updated_at is not available', () => {
-      const noUpdateApp = { ...mockApp, updated_at: 0 }
-      render(<AppCard app={noUpdateApp} />)
-      expect(screen.getByText(/edited/i)).toBeInTheDocument()
-    })
-
-    it('should handle agent chat mode apps', () => {
-      const agentApp = { ...mockApp, mode: AppModeEnum.AGENT_CHAT }
-      render(<AppCard app={agentApp} />)
-      expect(screen.getByRole('link', { name: 'Test App' })).toBeInTheDocument()
-    })
-
-    it('should handle advanced chat mode apps', () => {
-      const advancedApp = { ...mockApp, mode: AppModeEnum.ADVANCED_CHAT }
-      render(<AppCard app={advancedApp} />)
-      expect(screen.getByRole('link', { name: 'Test App' })).toBeInTheDocument()
-    })
-
-    it('should handle apps with multiple tags', () => {
-      const multiTagApp = {
-        ...mockApp,
-        tags: [
-          { id: 'tag1', name: 'Tag 1', type: 'app' as const, binding_count: 0 },
-          { id: 'tag2', name: 'Tag 2', type: 'app' as const, binding_count: 0 },
-          { id: 'tag3', name: 'Tag 3', type: 'app' as const, binding_count: 0 },
-        ],
-      }
-      render(<AppCard app={multiTagApp} />)
-      // Verify the tag selector renders (actual tag display is handled by the real TagSelector component)
-      expect(screen.getByLabelText('tag-selector')).toBeInTheDocument()
-    })
-
-    it('should handle edit failure', async () => {
-      (appsService.updateAppInfo as Mock).mockRejectedValueOnce(new Error('Edit failed'))
-
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.editApp'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-app-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-edit-modal'))
-
-      await waitFor(() => {
-        expect(appsService.updateAppInfo).toHaveBeenCalled()
-        expect(toastMocks.record).toHaveBeenCalledWith({ type: 'error', message: expect.stringContaining('Edit failed') })
-      })
-    })
-
-    it('should fall back to the default edit failure message', async () => {
-      (appsService.updateAppInfo as Mock).mockRejectedValueOnce({ message: '' })
-
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.editApp'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-app-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-edit-modal'))
-
-      await waitFor(() => {
-        expect(appsService.updateAppInfo).toHaveBeenCalled()
-        expect(toastMocks.record).toHaveBeenCalledWith({ type: 'error', message: 'app.editFailed' })
-      })
-    })
-
-    it('should close edit modal after successful edit', async () => {
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.editApp'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('edit-app-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-edit-modal'))
-
-      await waitFor(() => {
-        expect(mockOnRefresh).toHaveBeenCalled()
-      })
-    })
-
-    it('should render all app modes correctly', () => {
-      const modes = [
-        AppModeEnum.CHAT,
-        AppModeEnum.COMPLETION,
-        AppModeEnum.WORKFLOW,
-        AppModeEnum.ADVANCED_CHAT,
-        AppModeEnum.AGENT_CHAT,
-      ]
-
-      modes.forEach((mode) => {
-        const testApp = { ...mockApp, mode }
-        const { unmount } = render(<AppCard app={testApp} />)
-        expect(screen.getByRole('link', { name: 'Test App' })).toBeInTheDocument()
-        unmount()
-      })
-    })
-
-    it('should handle workflow draft fetch failure during export', async () => {
-      (workflowService.fetchWorkflowDraft as Mock).mockRejectedValueOnce(new Error('Fetch failed'))
-
-      const workflowApp = { ...mockApp, mode: AppModeEnum.WORKFLOW }
-      render(<AppCard app={workflowApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.export'))
-      })
-
-      await waitFor(() => {
-        expect(workflowService.fetchWorkflowDraft).toHaveBeenCalled()
-        expect(toastMocks.record).toHaveBeenCalledWith({ type: 'error', message: 'app.exportFailed' })
-      })
-    })
-  })
-
-  // --------------------------------------------------------------------------
-  // Additional Edge Cases for Coverage
-  // --------------------------------------------------------------------------
-  describe('Additional Coverage', () => {
-    it('should handle onRefresh callback in switch modal success', async () => {
-      const chatApp = createMockApp({ mode: AppModeEnum.CHAT })
-      render(<AppCard app={chatApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.switch'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('switch-modal')).toBeInTheDocument()
-      })
-
-      // Trigger success callback
-      fireEvent.click(screen.getByTestId('confirm-switch-modal'))
-
-      await waitFor(() => {
-        expect(mockOnRefresh).toHaveBeenCalled()
-      })
-    })
-
-    it('should render dropdown menu with correct styling for different app modes', async () => {
-      // Test completion mode styling
-      const completionApp = createMockApp({ mode: AppModeEnum.COMPLETION })
-      const { unmount } = render(<AppCard app={completionApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        expect(screen.getByText('app.editApp')).toBeInTheDocument()
-      })
-
-      unmount()
-
-      // Test workflow mode styling
-      const workflowApp = createMockApp({ mode: AppModeEnum.WORKFLOW })
-      render(<AppCard app={workflowApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        expect(screen.getByText('app.editApp')).toBeInTheDocument()
-      })
-    })
-
-    it('should stop propagation when clicking tag selector area', () => {
-      const multiTagApp = createMockApp({
-        tags: [{ id: 'tag1', name: 'Tag 1', type: 'app' as const, binding_count: 0 }],
-      })
-
-      render(<AppCard app={multiTagApp} />)
-
-      const tagSelector = screen.getByLabelText('tag-selector')
-      expect(tagSelector).toBeInTheDocument()
-
-      // Click on tag selector wrapper to trigger stopPropagation
-      const tagSelectorWrapper = tagSelector.closest('div')
-      if (tagSelectorWrapper)
-        fireEvent.click(tagSelectorWrapper)
-    })
-
-    it('should close operations menu after selecting an item', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        expect(screen.getByTestId('dropdown-menu-content')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByText('app.editApp'))
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('dropdown-menu-content')).not.toBeInTheDocument()
-        expect(screen.getByTestId('edit-app-modal')).toBeInTheDocument()
-      })
-    })
-
-    it('should click open in explore button', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        const openInExploreBtn = screen.getByText('app.openInExplore')
-        fireEvent.click(openInExploreBtn)
-      })
-
-      // Verify openAsyncWindow was called with callback and options
-      await waitFor(() => {
-        expect(mockOpenAsyncWindow).toHaveBeenCalledWith(
-          expect.any(Function),
-          expect.objectContaining({ onError: expect.any(Function) }),
-        )
-      })
-    })
-
-    it('should handle open in explore via async window', async () => {
-      let openedUrl = ''
-      // Configure mockOpenAsyncWindow to actually call the callback
-      mockOpenAsyncWindow.mockImplementationOnce(async (callback: () => Promise<string>) => {
-        openedUrl = await callback()
-      })
-
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        const openInExploreBtn = screen.getByText('app.openInExplore')
-        fireEvent.click(openInExploreBtn)
-      })
-
-      await waitFor(() => {
-        expect(exploreService.fetchInstalledAppList).toHaveBeenCalledWith(mockApp.id)
-        expect(openedUrl).toBe('/installed/installed-1')
-      })
-    })
-
-    it('should handle open in explore API failure', async () => {
-      (exploreService.fetchInstalledAppList as Mock).mockRejectedValueOnce(new Error('API Error'))
-
-      // Configure mockOpenAsyncWindow to call the callback and trigger error
-      mockOpenAsyncWindow.mockImplementationOnce(async (callback: () => Promise<string>, options?: { onError?: (err: unknown) => void }) => {
-        try {
-          await callback()
+  it('should open the tour-controlled operations menu', async () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={mockApp}
+        stepByStepTourActionMenuHighlightPart={
+          STEP_BY_STEP_TOUR_TARGETS.studioWithAppsFirstAppCardActionsMenu
         }
-        catch (err) {
-          options?.onError?.(err)
-        }
-      })
+        stepByStepTourActionMenuOpen
+      />,
+    )
 
-      render(<AppCard app={mockApp} />)
+    expect(await screen.findByText('app.editApp')).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'app.editApp', hidden: true })).toBeInTheDocument()
+  })
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        const openInExploreBtn = screen.getByText('app.openInExplore')
-        fireEvent.click(openInExploreBtn)
-      })
+  it('should tell workflow users to publish before opening in explore', async () => {
+    const user = userEvent.setup()
+    const workflowApp = createMockApp({
+      mode: 'workflow' as const,
+      workflow: undefined,
+    })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={workflowApp} />)
 
-      await waitFor(() => {
-        expect(exploreService.fetchInstalledAppList).toHaveBeenCalled()
-      })
+    await user.click(getOperationsTrigger())
+    await waitFor(() => {
+      expect(screen.getByText('app.openInExplore')).toBeInTheDocument()
     })
 
-    it('should show string errors from open in explore onError callback', async () => {
-      mockOpenAsyncWindow.mockImplementationOnce(async (_callback: () => Promise<string>, options?: { onError?: (err: unknown) => void }) => {
-        options?.onError?.('Window failed')
-      })
+    await user.click(screen.getByText('app.openInExplore'))
 
-      render(<AppCard app={mockApp} />)
+    expect(openWindow).not.toHaveBeenCalled()
+    expect(api.installedRequest).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith('app.notPublishedYet')
+  })
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.openInExplore'))
-      })
+  it('does not show a publish status for a workflow app with a published version', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow' as const,
+          workflow: { id: 'workflow-1', type: 'workflow' },
+        })}
+      />,
+    )
 
-      await waitFor(() => {
-        expect(toastMocks.record).toHaveBeenCalledWith({ type: 'error', message: 'Window failed' })
-      })
-    })
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Test App' })).toHaveAccessibleDescription(
+      'Test app description',
+    )
+  })
 
-    it('should handle non-Error rejections from open in explore', async () => {
-      const nonErrorRejection = { toString: () => 'Window rejected' }
+  it('does not show a publish status for a starred workflow app with a published version', () => {
+    render(
+      <StarredAppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow' as const,
+          workflow: { id: 'workflow-1', type: 'workflow' },
+        })}
+      />,
+    )
 
-      mockOpenAsyncWindow.mockImplementationOnce(async () => {
-        return Promise.reject(nonErrorRejection)
-      })
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Test App' })).not.toHaveAttribute('aria-describedby')
+  })
 
-      render(<AppCard app={mockApp} />)
+  it('shows the unpublished status for a workflow app without a published version', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow',
+          workflow: undefined,
+          description: '',
+          permission_keys: [AppACLPermission.Preview],
+        })}
+      />,
+    )
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.openInExplore'))
-      })
+    expect(screen.getByTestId('app-publish-status')).toHaveTextContent(
+      'workflow.common.unpublished',
+    )
+    expect(screen.getByRole('button', { name: 'Test App' })).toHaveAccessibleDescription(
+      'workflow.common.unpublished',
+    )
+  })
 
-      await waitFor(() => {
-        expect(toastMocks.record).toHaveBeenCalledWith({ type: 'error', message: 'Window rejected' })
-      })
+  it('does not show a publish status for chat apps', () => {
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp()} />)
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+  })
+
+  it('does not show a publish status for evaluation workflows', () => {
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({ mode: 'workflow' as const, workflow_kind: 'evaluation' })}
+      />,
+    )
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+  })
+
+  it('closes the popup and reports an empty installed list', async () => {
+    const user = userEvent.setup()
+    api.installedRequest.mockResolvedValueOnce(
+      Response.json({ has_more: false, installed_apps: [], next_cursor: null }),
+    )
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+    await chooseAction(user, 'app.openInExplore')
+    await waitFor(() => expect(popup.close).toHaveBeenCalledOnce())
+    expect(popup.location.href).toBe('')
+    expect(toast.error).toHaveBeenCalledWith('app.notPublishedYet')
+  })
+
+  it('closes the popup and reports a failed lookup without retrying', async () => {
+    const user = userEvent.setup()
+    api.installedRequest.mockRejectedValueOnce(new Error('Network error'))
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+    await chooseAction(user, 'app.openInExplore')
+    await waitFor(() => expect(popup.close).toHaveBeenCalledOnce())
+    expect(api.installedRequest).toHaveBeenCalledOnce()
+    expect(popup.location.href).toBe('')
+    expect(toast.error).toHaveBeenCalledWith('Network error')
+  })
+
+  it('should not show open in explore option for apps with has_draft_trigger', async () => {
+    const user = userEvent.setup()
+    const draftTriggerApp = createMockApp({ has_draft_trigger: true })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={draftTriggerApp} />)
+
+    await user.click(getOperationsTrigger())
+    await waitFor(() => {
+      expect(screen.getByText('app.editApp')).toBeInTheDocument()
+
+      expect(screen.queryByText('app.openInExplore')).not.toBeInTheDocument()
     })
   })
 
-  describe('Access Control', () => {
-    it('should render operations menu correctly', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        expect(screen.getByText('app.editApp')).toBeInTheDocument()
-        expect(screen.getByText('app.duplicate')).toBeInTheDocument()
-        expect(screen.getByText('app.export')).toBeInTheDocument()
-        expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
-      })
+  it('should show resource access option when user only has app access config permission', async () => {
+    mockWebappAuthEnabled = true
+    const user = userEvent.setup()
+    const appWithAccessConfigPermission = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.Delete],
     })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={appWithAccessConfigPermission} />)
+
+    await user.click(getOperationsTrigger())
+
+    await waitFor(() => {
+      expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('app.accessControl')).not.toBeInTheDocument()
+    expect(screen.getByText('navigation.settings.resourceAccess')).toBeInTheDocument()
   })
 
-  describe('Open in Explore - No App Found', () => {
-    it('should handle case when installed_apps is empty array', async () => {
-      (exploreService.fetchInstalledAppList as Mock).mockResolvedValueOnce({ installed_apps: [] })
-
-      // Configure mockOpenAsyncWindow to call the callback and trigger error
-      mockOpenAsyncWindow.mockImplementationOnce(async (callback: () => Promise<string>, options?: { onError?: (err: unknown) => void }) => {
-        try {
-          await callback()
-        }
-        catch (err) {
-          options?.onError?.(err)
-        }
-      })
-
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        const openInExploreBtn = screen.getByText('app.openInExplore')
-        fireEvent.click(openInExploreBtn)
-      })
-
-      await waitFor(() => {
-        expect(exploreService.fetchInstalledAppList).toHaveBeenCalled()
-      })
+  it('should hide resource access option when RBAC is disabled', async () => {
+    mockWebappAuthEnabled = true
+    const user = userEvent.setup()
+    mockRbacEnabled = false
+    const appWithAccessConfigPermission = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.Delete],
     })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={appWithAccessConfigPermission} />)
 
-    it('should handle case when API throws in callback', async () => {
-      (exploreService.fetchInstalledAppList as Mock).mockRejectedValueOnce(new Error('Network error'))
+    await user.click(getOperationsTrigger())
 
-      // Configure mockOpenAsyncWindow to call the callback without catching
-      mockOpenAsyncWindow.mockImplementationOnce(async (callback: () => Promise<string>) => {
-        return await callback()
-      })
-
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        const openInExploreBtn = screen.getByText('app.openInExplore')
-        fireEvent.click(openInExploreBtn)
-      })
-
-      await waitFor(() => {
-        expect(exploreService.fetchInstalledAppList).toHaveBeenCalled()
-      })
+    await waitFor(() => {
+      expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
     })
+    expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
   })
 
-  describe('Draft Trigger Apps', () => {
-    it('should not show open in explore option for apps with has_draft_trigger', async () => {
-      const draftTriggerApp = createMockApp({ has_draft_trigger: true })
-      render(<AppCard app={draftTriggerApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        expect(screen.getByText('app.editApp')).toBeInTheDocument()
-        // openInExplore should not be shown for draft trigger apps
-        expect(screen.queryByText('app.openInExplore')).not.toBeInTheDocument()
-      })
+  it('should hide resource access option on Cloud even when RBAC is enabled', async () => {
+    mockWebappAuthEnabled = true
+    const user = userEvent.setup()
+    mockDeploymentEdition = 'CLOUD'
+    const appWithAccessConfigPermission = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.Delete],
     })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={appWithAccessConfigPermission} />)
+
+    await user.click(getOperationsTrigger())
+
+    await waitFor(() => {
+      expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
   })
 
-  describe('Non-editor User', () => {
-    it('should handle non-editor workspace users', () => {
-      // This tests the isCurrentWorkspaceEditor=true branch (default mock)
-      render(<AppCard app={mockApp} />)
-      expect(screen.getByRole('link', { name: 'Test App' })).toBeInTheDocument()
+  it('should navigate to app access config when resource access is clicked', async () => {
+    mockWebappAuthEnabled = true
+    const user = userEvent.setup()
+    const appWithAccessConfigPermission = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.AccessConfig],
     })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={appWithAccessConfigPermission} />)
+
+    await user.click(getOperationsTrigger())
+    await user.click(await screen.findByText('navigation.settings.resourceAccess'))
+
+    expect(testNavigation.router.push).toHaveBeenCalledWith('/app/test-app-id/access-config')
   })
 
-  describe('WebApp Auth Enabled', () => {
-    beforeEach(() => {
-      mockWebappAuthEnabled = true
-    })
-
-    it('should show access control option when webapp_auth is enabled', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        expect(screen.getByText('app.accessControl')).toBeInTheDocument()
+  it.each([
+    { permissions: [AppACLPermission.Edit], workspace: [] },
+    { permissions: [AppACLPermission.ViewLayout], workspace: ['app.tag.manage'] },
+  ])(
+    'binds tags with app edit or workspace tag permission: %j',
+    async ({ permissions, workspace }) => {
+      const user = userEvent.setup()
+      mockConsoleState.workspacePermissionKeys = workspace
+      render(
+        <AppCard
+          dialogs={dialogs}
+          onDelete={onDelete}
+          app={createMockApp({ maintainer: 'another-user', permission_keys: permissions })}
+        />,
+      )
+      await user.click(screen.getByRole('combobox'))
+      await user.click(await screen.findByRole('option', { name: 'Tag 1' }))
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(api.bind).toHaveBeenCalledOnce())
+      expect(api.bind.mock.calls[0]![0]).toEqual({
+        body: { tag_ids: ['tag1'], target_id: 'test-app-id', type: 'app' },
       })
-    })
+      expect(testNavigation.router.push).not.toHaveBeenCalled()
+    },
+  )
 
-    it('should show access control option when user has app release and version permission', async () => {
-      const appWithReleasePermission = createMockApp({
-        created_by: 'another-user',
-        maintainer: 'another-user',
-        permission_keys: [AppACLPermission.ReleaseAndVersion],
-      })
-      render(<AppCard app={appWithReleasePermission} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText('app.accessControl')).toBeInTheDocument()
-      })
-    })
-
-    it('should show resource access option when user only has app access config permission', async () => {
-      const appWithAccessConfigPermission = createMockApp({
-        created_by: 'another-user',
-        maintainer: 'another-user',
-        permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.Delete],
-      })
-      render(<AppCard app={appWithAccessConfigPermission} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
-      })
-      expect(screen.queryByText('app.accessControl')).not.toBeInTheDocument()
-      expect(screen.getByText('common.settings.resourceAccess')).toBeInTheDocument()
-    })
-
-    it('should hide resource access option when RBAC is disabled', async () => {
-      mockRbacEnabled = false
-      const appWithAccessConfigPermission = createMockApp({
-        created_by: 'another-user',
-        maintainer: 'another-user',
-        permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.Delete],
-      })
-      render(<AppCard app={appWithAccessConfigPermission} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-
-      await waitFor(() => {
-        expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
-      })
-      expect(screen.queryByText('common.settings.resourceAccess')).not.toBeInTheDocument()
-    })
-
-    it('should navigate to app access config when resource access is clicked', async () => {
-      const appWithAccessConfigPermission = createMockApp({
-        created_by: 'another-user',
-        maintainer: 'another-user',
-        permission_keys: [AppACLPermission.AccessConfig],
-      })
-      render(<AppCard app={appWithAccessConfigPermission} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('common.settings.resourceAccess'))
-      })
-
-      expect(mockPush).toHaveBeenCalledWith('/app/test-app-id/access-config')
-    })
-
-    it('should click access control button', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        const accessControlBtn = screen.getByText('app.accessControl')
-        fireEvent.click(accessControlBtn)
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('access-control-modal')).toBeInTheDocument()
-      })
-    })
-
-    it('should close access control modal and call onRefresh', async () => {
-      render(<AppCard app={mockApp} onRefresh={mockOnRefresh} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.accessControl'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('access-control-modal')).toBeInTheDocument()
-      })
-
-      // Confirm access control
-      fireEvent.click(screen.getByTestId('confirm-access-control'))
-
-      await waitFor(() => {
-        expect(mockOnRefresh).toHaveBeenCalled()
-      })
-    })
-
-    it('should close access control modal after confirm without onRefresh callback', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.accessControl'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('access-control-modal')).toBeInTheDocument()
-      })
-
-      fireEvent.click(screen.getByTestId('confirm-access-control'))
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('access-control-modal')).not.toBeInTheDocument()
-      })
-    })
-
-    it('should show open in explore when userCanAccessApp is true', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        expect(screen.getByText('app.openInExplore')).toBeInTheDocument()
-      })
-    })
-
-    it('should close access control modal when onClose is called', async () => {
-      render(<AppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      await waitFor(() => {
-        fireEvent.click(screen.getByText('app.accessControl'))
-      })
-
-      await waitFor(() => {
-        expect(screen.getByTestId('access-control-modal')).toBeInTheDocument()
-      })
-
-      // Click close button to trigger onClose
-      fireEvent.click(screen.getByTestId('close-access-control'))
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('access-control-modal')).not.toBeInTheDocument()
-      })
-    })
+  it('disables tag binding without app edit or workspace tag permission', async () => {
+    const user = userEvent.setup()
+    mockConsoleState.workspacePermissionKeys = []
+    render(
+      <AppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          maintainer: 'another-user',
+          permission_keys: [AppACLPermission.ViewLayout],
+        })}
+      />,
+    )
+    const trigger = screen.getByRole('combobox')
+    expect(trigger).toBeDisabled()
+    await user.click(trigger)
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(api.bind).not.toHaveBeenCalled()
   })
 
-  describe('Delete dialog guards', () => {
-    const createMockAlertDialogModule = () => ({
-      AlertDialog: ({ open, onOpenChange, children }: { open: boolean, onOpenChange?: (open: boolean) => void, children: React.ReactNode }) => (
-        open
-          ? (
-              <div role="alertdialog">
-                <button type="button" data-testid="keep-open-dialog" onClick={() => onOpenChange?.(true)}>Keep open</button>
-                <button type="button" data-testid="force-close-dialog" onClick={() => onOpenChange?.(false)}>Force close</button>
-                {children}
-              </div>
-            )
-          : null
+  it('refreshes selected tag names from the shared tag query', async () => {
+    const app = createMockApp({ tags: [{ id: 'tag1', name: 'Tag 1', type: 'app' }] })
+    const { queryClient } = render(<AppCard dialogs={dialogs} onDelete={onDelete} app={app} />)
+    expect(await screen.findByRole('combobox', { name: 'Tag 1: Test App' })).toBeInTheDocument()
+    act(() =>
+      queryClient.setQueryData(
+        consoleQuery.tags.get.queryKey({ input: { query: { type: 'app' } } }),
+        [{ id: 'tag1', name: 'Renamed tag', type: 'app' }],
       ),
-      AlertDialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-      AlertDialogTitle: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-      AlertDialogDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-      AlertDialogActions: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-      AlertDialogCancelButton: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" {...props}>{children}</button>,
-      AlertDialogConfirmButton: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean }) => <button type="button" {...props}>{children}</button>,
+    )
+    expect(
+      await screen.findByRole('combobox', { name: 'Renamed tag: Test App' }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the failed edit draft and retries without reopening the card dialog', async () => {
+    const user = userEvent.setup()
+    const firstSave = createDeferred<Awaited<ReturnType<typeof api.update>>>()
+    api.update.mockReturnValueOnce(firstSave.promise)
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+    await chooseAction(user, 'app.editApp')
+    const dialog = await screen.findByRole('dialog', { name: 'app.editAppTitle' })
+    const name = within(dialog).getByRole('textbox', { name: 'app.newApp.name' })
+    const description = within(dialog).getByRole('textbox', {
+      name: 'app.newApp.captionDescription',
+    })
+    await waitFor(() => expect(name).toHaveFocus())
+    await user.clear(name)
+    await user.type(name, 'Updated App')
+    await user.clear(description)
+    await user.type(description, 'Updated description')
+    await user.click(within(dialog).getByRole('button', { name: /common.operation.save/ }))
+    await user.keyboard('{Escape}')
+    expect(dialog).toBeInTheDocument()
+    await act(async () => firstSave.reject(new Error('Edit failed')))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Edit failed')
+    expect(name).toHaveValue('Updated App')
+    expect(description).toHaveValue('Updated description')
+    expect(toast.error).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole('button', { name: /common.operation.save/ }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(api.update).toHaveBeenCalledTimes(2)
+    expect(api.update).toHaveBeenLastCalledWith({
+      params: { app_id: mockApp.id },
+      body: {
+        name: 'Updated App',
+        description: 'Updated description',
+        icon_type: 'emoji',
+        icon: '🤖',
+        icon_background: '#FFEAD5',
+        use_icon_as_answer_icon: false,
+      },
+    })
+  })
+
+  it.each([
+    {
+      action: 'app.editApp',
+      title: 'app.editAppTitle',
+      initial: 'Test App',
+    },
+    {
+      action: 'app.duplicate',
+      title: 'app.duplicateTitle',
+      initial: 'Test App',
+    },
+  ])(
+    'discards unsubmitted name changes when reopening $action',
+    async ({ action, title, initial }) => {
+      const user = userEvent.setup()
+      render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+      await chooseAction(user, action)
+      const dialog = await screen.findByRole('dialog', { name: title })
+      const input = within(dialog).getByRole('textbox', { name: 'app.newApp.name' })
+      await user.clear(input)
+      await user.type(input, 'Unsaved name')
+      await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
+      await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      await chooseAction(user, action)
+      expect(await screen.findByRole('textbox', { name: 'app.newApp.name' })).toHaveValue(initial)
+      expect(api.update).not.toHaveBeenCalled()
+      expect(api.copy).not.toHaveBeenCalled()
+    },
+  )
+
+  it('duplicates the chosen name and source icon, then navigates to the new app', async () => {
+    const user = userEvent.setup()
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+    await chooseAction(user, 'app.duplicate')
+    const dialog = await screen.findByRole('dialog', { name: 'app.duplicateTitle' })
+    const name = within(dialog).getByRole('textbox', { name: 'app.newApp.name' })
+    await user.clear(name)
+    await user.type(name, 'Copied App')
+    await user.click(within(dialog).getByRole('button', { name: /app\.duplicate/ }))
+    await waitFor(() =>
+      expect(testNavigation.router.push).toHaveBeenCalledWith('/app/new-app-id/configuration'),
+    )
+    expect(api.copy).toHaveBeenCalledWith({
+      params: { app_id: mockApp.id },
+      body: { name: 'Copied App', icon_type: 'emoji', icon: '🤖', icon_background: '#FFEAD5' },
+    })
+    expect(dialog).not.toBeInTheDocument()
+  })
+
+  it('keeps the duplicate dialog open with the error when duplication fails', async () => {
+    const user = userEvent.setup()
+    api.copy.mockRejectedValueOnce(new Error('Copy failed'))
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+    await chooseAction(user, 'app.duplicate')
+    const dialog = await screen.findByRole('dialog', { name: 'app.duplicateTitle' })
+    await user.click(within(dialog).getByRole('button', { name: /app\.duplicate/ }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Copy failed')
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
+  })
+
+  it.each(['chat', 'completion'] as const)(
+    'converts a %s app from the card and opens its workflow',
+    async (mode) => {
+      const user = userEvent.setup()
+      render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode })} />)
+      await chooseAction(user, 'app.switch')
+      const dialog = await screen.findByRole('dialog', { name: 'app.switch' })
+      const name = within(dialog).getByRole('textbox', { name: 'app.newApp.name' })
+      await user.clear(name)
+      await user.type(name, 'Converted App')
+      await user.click(within(dialog).getByRole('button', { name: 'app.switchStart' }))
+      await waitFor(() =>
+        expect(testNavigation.router.push).toHaveBeenCalledWith('/app/converted-app/workflow'),
+      )
+      expect(api.convert).toHaveBeenCalledWith({
+        params: { app_id: mockApp.id },
+        body: { name: 'Converted App', icon_type: 'emoji', icon: '🤖', icon_background: '#FFEAD5' },
+      })
+      expect(onDelete).not.toHaveBeenCalled()
+      expect(dialog).not.toBeInTheDocument()
+    },
+  )
+
+  async function expectExportAppDsl(mode: 'chat' | 'workflow' | 'advanced-chat') {
+    const user = userEvent.setup()
+    const downloads = captureDownloads()
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode })} />)
+    await chooseAction(user, 'app.exportApp')
+    await waitFor(() => expect(downloads).toHaveLength(1))
+    expect(downloads[0]!.filename).toBe('Test App.yml')
+    expect(await downloads[0]!.blob.text()).toBe('kind: app')
+    expect(api.export).toHaveBeenCalledWith({
+      params: { app_id: mockApp.id },
+      query: { include_secret: false },
+    })
+  }
+
+  it('downloads the chat DSL without checking environment variables', async () => {
+    await expectExportAppDsl('chat')
+    expect(api.env).not.toHaveBeenCalled()
+  })
+
+  it.each(['workflow', 'advanced-chat'] as const)(
+    'downloads the %s DSL and checks environment variables',
+    async (mode) => {
+      await expectExportAppDsl(mode)
+      expect(api.env).toHaveBeenCalledWith({ params: { app_id: mockApp.id } })
+    },
+  )
+
+  it('prevents duplicate exports while keeping other menu actions available', async () => {
+    const user = userEvent.setup()
+    const pending = createDeferred<{ data: string }>()
+    api.export.mockReturnValueOnce(pending.promise)
+    const downloads = captureDownloads()
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+    await chooseAction(user, 'app.exportApp')
+    await waitFor(() => expect(api.export).toHaveBeenCalledOnce())
+    await user.click(getOperationsTrigger())
+    const item = await screen.findByRole('menuitem', { name: 'app.exportApp' })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('menuitem', { name: 'app.editApp' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await user.click(item)
+    expect(api.export).toHaveBeenCalledOnce()
+    pending.resolve({ data: 'kind: app' })
+    await waitFor(() => expect(downloads).toHaveLength(1))
+    await waitFor(() => expect(item).not.toHaveAttribute('aria-disabled', 'true'))
+  })
+
+  it.each([false, true])(
+    'exports workflow secrets only with explicit consent: %s',
+    async (includeSecret) => {
+      const user = userEvent.setup()
+      api.env.mockResolvedValue({
+        items: [secret],
+      })
+      const downloads = captureDownloads()
+      render(
+        <AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode: 'workflow' })} />,
+      )
+      await chooseAction(user, 'app.exportApp')
+      const dialog = await screen.findByRole('alertdialog', { name: 'app.exportSecret.title' })
+      expect(within(dialog).getByText('API_KEY')).toBeInTheDocument()
+      expect(api.export).not.toHaveBeenCalled()
+      const checkbox = within(dialog).getByRole('checkbox', {
+        name: 'workflow.env.export.checkbox',
+      })
+      expect(checkbox).not.toBeChecked()
+      if (includeSecret) await user.click(checkbox)
+      await user.click(
+        within(dialog).getByRole('button', {
+          name: includeSecret ? 'app.exportSecret.title' : 'app.exportApp',
+        }),
+      )
+      await waitFor(() => expect(downloads).toHaveLength(1))
+      expect(api.export).toHaveBeenCalledWith({
+        params: { app_id: mockApp.id },
+        query: { include_secret: includeSecret },
+      })
+      await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    },
+  )
+
+  it('keeps the open secret export confirmation on its app when another export check finishes', async () => {
+    const user = userEvent.setup()
+    const lateCheck = createDeferred<{ items: EnvironmentVariableItemResponse[] }>()
+    api.env.mockImplementation(({ params }) =>
+      params.app_id === 'late-app' ? lateCheck.promise : Promise.resolve({ items: [secret] }),
+    )
+    render(
+      <>
+        <AppCard
+          dialogs={dialogs}
+          onDelete={onDelete}
+          app={createMockApp({ id: 'late-app', name: 'Late App', mode: 'workflow' })}
+        />
+        <AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode: 'workflow' })} />
+      </>,
+    )
+    const [lateTrigger, trigger] = screen.getAllByRole('button', {
+      name: /common\.operation\.moreActionsFor/,
+    })
+    await user.click(lateTrigger!)
+    await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
+    await user.click(trigger!)
+    await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'app.exportSecret.title' })
+    await user.click(within(dialog).getByRole('checkbox'))
+    await act(async () => lateCheck.resolve({ items: [{ ...secret, name: 'LATE_KEY' }] }))
+    expect(within(dialog).getByText('API_KEY')).toBeInTheDocument()
+    expect(within(dialog).queryByText('LATE_KEY')).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('checkbox')).toBeChecked()
+  })
+
+  it('clears secret export consent when the warning is cancelled and reopened', async () => {
+    const user = userEvent.setup()
+    api.env.mockResolvedValue({
+      items: [secret],
+    })
+    render(
+      <AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode: 'workflow' })} />,
+    )
+    await chooseAction(user, 'app.exportApp')
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('checkbox'))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await chooseAction(user, 'app.exportApp')
+    expect(await screen.findByRole('checkbox')).not.toBeChecked()
+    expect(api.export).not.toHaveBeenCalled()
+  })
+
+  async function resolveWebappAccessInOpenMenu(result: boolean) {
+    const user = userEvent.setup()
+    const pending = createDeferred<{ result: boolean }>()
+    mockWebappAuthEnabled = true
+    api.access.mockReturnValue(pending.promise)
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />)
+    await user.click(getOperationsTrigger())
+    await screen.findByRole('menu')
+    expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
+    await waitFor(() => expect(api.access).toHaveBeenCalledWith({ query: { appId: mockApp.id } }))
+    await act(async () => pending.resolve({ result }))
+  }
+
+  it('exposes Explore after webapp access resolves to true', async () => {
+    await resolveWebappAccessInOpenMenu(true)
+    expect(await screen.findByRole('menuitem', { name: 'app.openInExplore' })).toBeInTheDocument()
+  })
+
+  it('keeps Explore hidden after webapp access resolves to false', async () => {
+    await resolveWebappAccessInOpenMenu(false)
+    expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
+  })
+
+  it('shows the publish requirement for a workflow even while webapp access is pending', async () => {
+    const user = userEvent.setup()
+    mockWebappAuthEnabled = true
+    api.access.mockImplementation(() => new Promise(() => {}))
+    render(
+      <AppCard dialogs={dialogs} onDelete={onDelete} app={createMockApp({ mode: 'workflow' })} />,
+    )
+    await chooseAction(user, 'app.openInExplore')
+    expect(toast.error).toHaveBeenCalledWith('app.notPublishedYet')
+    expect(openWindow).not.toHaveBeenCalled()
+    expect(api.installedRequest).not.toHaveBeenCalled()
+  })
+
+  describe('Intent prefetching', () => {
+    it('prefetches app detail on sustained hover or focus and ignores fast sweeps and fresh cache hits', async () => {
+      const { queryClient } = render(
+        <AppCard dialogs={dialogs} onDelete={onDelete} app={mockApp} />,
+      )
+      const cardLink = screen.getByRole('link', { name: 'Test App' })
+      const expectedKey = consoleQuery.apps.byAppId.get.queryKey({
+        input: { params: { app_id: mockApp.id } },
+      })
+
+      vi.useFakeTimers()
+      try {
+        // Fast sweep across card grid fires 0 requests.
+        fireEvent.pointerEnter(cardLink)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100)
+        })
+        fireEvent.pointerLeave(cardLink)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(200)
+        })
+        expect(api.appDetail).not.toHaveBeenCalled()
+
+        // Sustained hover populates exact destination query key.
+        fireEvent.pointerEnter(cardLink)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(150)
+        })
+        expect(api.appDetail).toHaveBeenCalledTimes(1)
+        expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: mockApp.id })
+
+        // Repeated hover within staleTime fires 0 extra requests.
+        fireEvent.pointerLeave(cardLink)
+        fireEvent.pointerEnter(cardLink)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(150)
+        })
+        expect(api.appDetail).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
-    it('should reset delete input when dialog closes', async () => {
-      vi.resetModules()
-      vi.doMock('@langgenius/dify-ui/alert-dialog', createMockAlertDialogModule)
+    it('prefetches app detail for StarredAppCard on sustained focus and skips preview-only cards', async () => {
+      const starredApp = createMockApp({ id: 'starred-app-1', name: 'Starred App' })
+      const previewOnlyApp = createMockApp({
+        id: 'preview-only-app',
+        name: 'Preview Only App',
+        created_by: 'another-user',
+        maintainer: 'another-user',
+        permission_keys: [AppACLPermission.Preview],
+      })
+      const { queryClient } = render(
+        <>
+          <StarredAppCard dialogs={dialogs} onDelete={onDelete} app={starredApp} />
+          <AppCard dialogs={dialogs} onDelete={onDelete} app={previewOnlyApp} />
+        </>,
+      )
 
-      const { AppCard: IsolatedAppCard } = await import('../app-card')
-      render(<IsolatedAppCard app={mockApp} />)
+      const starredLink = screen.getByRole('link', { name: 'Starred App' })
+      const previewCard = screen.getByRole('button', { name: 'Preview Only App' })
+      const expectedKey = consoleQuery.apps.byAppId.get.queryKey({
+        input: { params: { app_id: starredApp.id } },
+      })
 
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-      fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'partial name' } })
+      vi.useFakeTimers()
+      try {
+        fireEvent.focus(starredLink)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
+        })
+        expect(api.appDetail).toHaveBeenCalledTimes(1)
+        expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: starredApp.id })
 
-      fireEvent.click(screen.getByTestId('force-close-dialog'))
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-
-      expect(await screen.findByRole('textbox')).toHaveValue('')
-
-      vi.doUnmock('@langgenius/dify-ui/alert-dialog')
-    })
-
-    it('should keep delete input when dialog remains open', async () => {
-      vi.resetModules()
-      vi.doMock('@langgenius/dify-ui/alert-dialog', createMockAlertDialogModule)
-
-      const { AppCard: IsolatedAppCard } = await import('../app-card')
-      render(<IsolatedAppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-      fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'partial name' } })
-
-      fireEvent.click(screen.getByTestId('keep-open-dialog'))
-
-      expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-      expect(await screen.findByRole('textbox')).toHaveValue('partial name')
-
-      vi.doUnmock('@langgenius/dify-ui/alert-dialog')
-    })
-
-    it('should keep delete dialog open when close is requested during deletion', async () => {
-      vi.resetModules()
-      mockDeleteMutationPending = true
-      vi.doMock('@langgenius/dify-ui/alert-dialog', createMockAlertDialogModule)
-
-      const { AppCard: IsolatedAppCard } = await import('../app-card')
-      render(<IsolatedAppCard app={mockApp} />)
-
-      fireEvent.click(screen.getByTestId('dropdown-menu-trigger'))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'common.operation.delete' }))
-      expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-
-      fireEvent.click(screen.getByTestId('force-close-dialog'))
-
-      expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
-
-      vi.doUnmock('@langgenius/dify-ui/alert-dialog')
-      mockDeleteMutationPending = false
+        // Preview-only cards must never prefetch app detail.
+        fireEvent.pointerEnter(previewCard)
+        fireEvent.focus(previewCard)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(200)
+        })
+        expect(api.appDetail).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 })

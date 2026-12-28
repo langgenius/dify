@@ -1,10 +1,10 @@
 import type { NodeKey, SerializedLexicalNode } from 'lexical'
-import type { GetVarType } from '../../types'
-import type { WorkflowNodesMap } from '../workflow-variable-block/node'
+import type { GetVarType, WorkflowNodesMap } from '../../types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { Var } from '@/app/components/workflow/types'
 import { DecoratorNode } from 'lexical'
-import HILTInputBlockComponent from './component'
+import { HITL_INPUT_NODE_TYPE } from './commands'
+import LazyHITLInputBlockComponent from './lazy-component'
 
 export type HITLNodeProps = {
   variableName: string
@@ -46,7 +46,7 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
   }
 
   static override getType(): string {
-    return 'hitl-input-block'
+    return HITL_INPUT_NODE_TYPE
   }
 
   getVariableName(): string {
@@ -169,7 +169,13 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
 
   override createDOM(): HTMLElement {
     const div = document.createElement('div')
-    div.classList.add('inline-flex', 'w-[calc(100%-1px)]', 'items-center', 'align-middle', 'support-drag')
+    div.classList.add(
+      'inline-flex',
+      'w-[calc(100%-1px)]',
+      'items-center',
+      'align-middle',
+      'support-drag',
+    )
     return div
   }
 
@@ -179,7 +185,7 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
 
   override decorate(): React.JSX.Element {
     return (
-      <HILTInputBlockComponent
+      <LazyHITLInputBlockComponent
         nodeKey={this.getKey()}
         varName={this.getVariableName()}
         nodeId={this.getNodeId()}
@@ -218,8 +224,8 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
 
   override exportJSON(): SerializedNode {
     return {
+      ...super.exportJSON(),
       type: 'hitl-input-block',
-      version: 1,
       variableName: this.getVariableName(),
       nodeId: this.getNodeId(),
       formInputs: this.getFormInputs(),

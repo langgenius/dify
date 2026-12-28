@@ -1,216 +1,142 @@
+import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
+import type { GetVersionResponse } from '@dify/contracts/api/console/version/types.gen'
+import type {
+  GetWorkspacesCurrentSummaryResponse,
+  TenantListItemResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
-import type { Mock } from 'vitest'
-import type { AppContextValue } from '@/context/app-context'
-import type { ModalContextState } from '@/context/modal-context'
-import type { ProviderContextState } from '@/context/provider-context'
-import type { IWorkspace } from '@/models/common'
-import type { InstalledApp } from '@/models/explore'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import type { UserProfileWithMeta } from '@/features/account-profile/client'
+import type { ConsoleStateFixture } from '@/test/console/state-fixture'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
-import { createTestQueryClient, renderWithSystemFeatures } from '@/__tests__/utils/mock-system-features'
-import { useStore as useAppStore } from '@/app/components/app/store'
-import { Plan } from '@/app/components/billing/type'
+import { queryClientAtom } from 'jotai-tanstack-query'
+import Cookies from 'js-cookie'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
 import { LEARN_DIFY_HIDDEN_STORAGE_KEY } from '@/app/components/explore/learn-dify/storage'
-import { useGotoAnythingOpen } from '@/app/components/goto-anything/atoms'
+import { GotoAnything } from '@/app/components/goto-anything'
 import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
-import { useAppContext, useSelector as useAppContextSelector } from '@/context/app-context'
-import { useModalContext } from '@/context/modal-context'
-import { useProviderContext } from '@/context/provider-context'
-import { usePathname, useRouter } from '@/next/navigation'
-import { consoleQuery } from '@/service/client'
-import { useGetInstalledApps, useUninstallApp, useUpdateAppPinStatus } from '@/service/use-explore'
-import { AppModeEnum } from '@/types/app'
-import MainNav from '../index'
-import { DETAIL_SIDEBAR_STORAGE_KEY } from '../storage'
+import {
+  stepByStepTourChecklistMinimizedAtom,
+  stepByStepTourSessionAtom,
+  stepByStepTourSkipRecoveryVisibleAtom,
+} from '@/app/components/step-by-step-tour/state'
+import { toast } from '@/app/notifications'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { consoleQuery } from '@/service/console'
+import { TEST_WORKSPACE_ID } from '@/test/console/ids'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutPricingWithoutRouter } from '@/test/console/render'
+import { createStepByStepTourService } from '@/test/fixtures/onboarding'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { MainNav } from '../index'
 
-const activeGradientMaskClassName = 'aria-[current=page]:main-nav-active-glass'
-const activeStackingClassName = 'aria-[current=page]:z-1'
+const testNavigation = createTestNavigation()
+const renderWithoutPricing = createRouterTestRenderer(
+  renderWithoutPricingWithoutRouter,
+  testNavigation,
+)
 
-const { mockIsAgentV2Enabled, mockSwitchWorkspace, mockToastSuccess, hotkeyRegistrations } = vi.hoisted(() => ({
-  mockSwitchWorkspace: vi.fn(),
-  mockToastSuccess: vi.fn(),
+const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
+
+const mockTrackEvent = vi.hoisted(() => vi.fn())
+const mockConfig = vi.hoisted(() => ({ ENABLE_HITL_IM: true }))
+
+const { mockInstalledAppsRequest, mockIsAgentV2Enabled, mockSwitchWorkspace } = vi.hoisted(() => ({
+  mockInstalledAppsRequest: vi.fn(),
   mockIsAgentV2Enabled: vi.fn(() => true),
-  hotkeyRegistrations: new Map<string, {
-    handler: (event: { preventDefault: () => void }) => void
-    options?: { ignoreInputs?: boolean }
-  }>(),
+  mockSwitchWorkspace: vi.fn(),
 }))
+const mockStepByStepTour = createStepByStepTourService()
+
+type MainNavConsoleState = ConsoleStateFixture & {
+  profileMeta: UserProfileWithMeta['meta']
+  versionData: GetVersionResponse
+}
+
+const mockConsoleState = vi.hoisted(() => ({
+  current: undefined as MainNavConsoleState | undefined,
+}))
+let skillEnabled = true
+let educationEnabled = false
+
+vi.mock('@tanstack/react-virtual')
 
 vi.mock('@/features/agent-v2/feature-flag', () => ({
   isAgentV2Enabled: () => mockIsAgentV2Enabled(),
 }))
 
-vi.mock('@/context/app-context', () => ({
-  useAppContext: vi.fn(),
-  useSelector: vi.fn(),
+vi.mock('@/app/components/base/amplitude/utils', () => ({
+  trackEvent: mockTrackEvent,
 }))
 
-vi.mock('@/context/provider-context', () => ({
-  useProviderContext: vi.fn(),
-}))
-
-vi.mock('@/context/modal-context', () => ({
-  useModalContext: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/next/navigation')>()
-  return {
-    ...actual,
-    usePathname: vi.fn(),
-    useRouter: vi.fn(),
-  }
-})
-
-vi.mock('@/service/client', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/client')>()
-  const currentWorkspaceQueryKey = ['console', 'workspaces', 'current', 'post'] as const
-  const workspacesQueryKey = ['console', 'workspaces', 'get'] as const
-  const consoleQuery = new Proxy(actual.consoleQuery, {
-    get(target, prop, receiver) {
-      if (prop === 'workspaces') {
-        return {
-          current: {
-            post: {
-              key: () => currentWorkspaceQueryKey,
-              queryKey: () => currentWorkspaceQueryKey,
-              queryOptions: (options?: object) => ({
-                queryKey: currentWorkspaceQueryKey,
-                queryFn: () => new Promise(() => {}),
-                ...options,
-              }),
-            },
-          },
-          get: {
-            queryKey: () => workspacesQueryKey,
-            queryOptions: () => ({
-              queryKey: workspacesQueryKey,
-              queryFn: () => new Promise(() => {}),
-            }),
-          },
-          switch: {
-            post: {
-              mutationOptions: () => ({
-                mutationFn: (variables: unknown) => mockSwitchWorkspace(variables),
-              }),
-            },
-          },
-        }
-      }
-
-      return Reflect.get(target, prop, receiver)
-    },
-  })
+vi.mock('react-i18next', async () => {
+  const actual = await vi.importActual<typeof import('react-i18next')>('react-i18next')
+  const { createReactI18nextMock } = await import('@/test/i18n-mock')
 
   return {
     ...actual,
-    consoleQuery,
+    ...createReactI18nextMock({
+      'onboarding.stepByStepTour.title': 'Get to know Dify',
+      'onboarding.stepByStepTour.duration': 'A quick tour — about 5 minutes',
+      'onboarding.stepByStepTour.skip': 'Skip tour',
+      'onboarding.stepByStepTour.minimize': 'Minimize tour',
+      'onboarding.stepByStepTour.learnMore': 'Learn more',
+      'onboarding.stepByStepTour.skipRecovery.label': 'Step-by-step Tour recovery tip',
+      'onboarding.stepByStepTour.skipRecovery.message':
+        'Tour hidden. Turn it back on anytime in Help → Step-by-step Tour.',
+      'onboarding.stepByStepTour.skipRecovery.dismiss': 'Got it',
+      'onboarding.stepByStepTour.tasks.home.title': 'Try a Learn Dify lesson',
+      'onboarding.stepByStepTour.tasks.home.description':
+        'Open a hands-on lesson from Learn Dify to see Dify in action.',
+      'onboarding.stepByStepTour.tasks.home.primaryActionLabel': 'Show me',
+      'onboarding.stepByStepTour.tasks.studio.title': 'Manage your apps in Studio',
+      'onboarding.stepByStepTour.tasks.studio.description':
+        'All your apps live in Studio — edit, organize, and publish them here.',
+      'onboarding.stepByStepTour.tasks.studio.primaryActionLabel': 'Take a look',
+      'onboarding.stepByStepTour.tasks.knowledge.title': 'Add your own data',
+      'onboarding.stepByStepTour.tasks.knowledge.description':
+        'Build a knowledge base so your apps answer from your documents.',
+      'onboarding.stepByStepTour.tasks.knowledge.primaryActionLabel': 'Take a look',
+      'onboarding.stepByStepTour.tasks.integration.title': 'Explore integrations',
+      'onboarding.stepByStepTour.tasks.integration.description':
+        'Models, tools, data sources & more — explore what you can connect.',
+      'onboarding.stepByStepTour.tasks.integration.primaryActionLabel': 'Take a look',
+    }),
   }
 })
 
-vi.mock('@/service/use-explore', () => ({
-  useGetInstalledApps: vi.fn(),
-  useUninstallApp: vi.fn(),
-  useUpdateAppPinStatus: vi.fn(),
-}))
-
-vi.mock('@langgenius/dify-ui/toast', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@langgenius/dify-ui/toast')>()
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    toast: {
-      ...actual.toast,
-      success: mockToastSuccess,
-    },
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.switch.post': mockSwitchWorkspace,
+      'onboarding.stepByStepTour.state.get': async () => mockStepByStepTour.state,
+      'onboarding.stepByStepTour.state.patch': (input) => mockStepByStepTour.patchState(input),
+      'installedApps.get': mockInstalledAppsRequest,
+    }),
   }
 })
-
-vi.mock('@tanstack/react-hotkeys', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tanstack/react-hotkeys')>()
-  return {
-    ...actual,
-    useHotkey: (
-      hotkey: string,
-      handler: (event: { preventDefault: () => void }) => void,
-      options?: { ignoreInputs?: boolean },
-    ) => {
-      hotkeyRegistrations.set(hotkey, { handler, options })
-    },
-  }
-})
-
-vi.mock('@/app/components/header/github-star', () => ({
-  default: ({ className }: { className?: string }) => <span className={className}>1,234</span>,
-}))
-
-vi.mock('@/app/components/app-sidebar/app-detail-section', () => ({
-  default: ({ expand }: { expand: boolean }) => <div data-testid="app-detail-section" data-expand={expand} />,
-}))
-
-vi.mock('@/app/components/app-sidebar/app-detail-top', () => ({
-  default: ({ expand, onToggle }: { expand: boolean, onToggle: () => void }) => (
-    <div data-testid="app-detail-top" data-expand={expand}>
-      <button type="button" data-testid="app-detail-toggle" onClick={onToggle}>Toggle</button>
-    </div>
-  ),
-}))
-
-vi.mock('@/app/components/app-sidebar/dataset-detail-section', () => ({
-  default: ({ expand }: { expand: boolean }) => <div data-testid="dataset-detail-section" data-expand={expand} />,
-}))
-
-vi.mock('@/app/components/app-sidebar/dataset-detail-top', () => ({
-  default: ({ expand, onToggle }: { expand: boolean, onToggle: () => void }) => (
-    <div data-testid="dataset-detail-top" data-expand={expand}>
-      <button type="button" data-testid="dataset-detail-toggle" onClick={onToggle}>Toggle</button>
-    </div>
-  ),
-}))
-
-vi.mock('@/features/agent-v2/agent-detail/navigation', () => ({
-  AgentDetailSection: ({ expand }: { expand: boolean }) => <div data-testid="agent-detail-section" data-expand={expand} />,
-  AgentDetailTop: ({ expand, onToggle }: { expand: boolean, onToggle: () => void }) => (
-    <div data-testid="agent-detail-top" data-expand={expand}>
-      <button type="button" data-testid="agent-detail-toggle" onClick={onToggle}>Toggle</button>
-    </div>
-  ),
-}))
-
-vi.mock('@/features/deployments/detail/deployment-sidebar', () => ({
-  DeploymentDetailSection: ({ expand }: { expand: boolean }) => <div data-testid="deployment-detail-section" data-expand={expand} />,
-  DeploymentDetailTop: ({ expand, onToggle }: { expand: boolean, onToggle: () => void }) => (
-    <div data-testid="deployment-detail-top" data-expand={expand}>
-      <button type="button" data-testid="deployment-detail-toggle" onClick={onToggle}>Toggle</button>
-    </div>
-  ),
-}))
-
-vi.mock('@/context/i18n', () => ({
-  useLocale: () => 'en-US',
-  useDocLink: () => (path: string) => `https://docs.dify.ai${path}`,
-}))
 
 vi.mock('@/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/config')>()
   return {
     ...actual,
-    IS_CLOUD_EDITION: true,
+    get ENABLE_HITL_IM() {
+      return mockConfig.ENABLE_HITL_IM
+    },
     SUPPORT_EMAIL_ADDRESS: '',
-    ZENDESK_WIDGET_KEY: '',
+    ZENDESK_WIDGET_KEY: 'test-key',
   }
 })
 
-const mockPush = vi.fn()
-const mockSetShowPricingModal = vi.fn()
-const mockSetShowAccountSettingModal = vi.fn()
-const mockUninstall = vi.fn()
-const mockUpdatePinStatus = vi.fn()
-let mockPathname = '/apps'
-let mockInstalledApps: InstalledApp[] = []
-let mockInstalledAppsPending = false
-let mockWorkspaces: IWorkspace[] = []
+let mockWorkspaces: TenantListItemResponse[] = []
 
 const ownerWorkspacePermissionKeys = [
+  'contact.view',
   'workspace.member.manage',
   'workspace.role.manage',
   'app_library.access',
@@ -219,6 +145,8 @@ const ownerWorkspacePermissionKeys = [
   'dataset.external.connect',
   'tool.manage',
   'mcp.manage',
+  'agent.acl.preview',
+  'skill.view',
 ]
 
 const datasetOperatorWorkspacePermissionKeys = [
@@ -227,82 +155,105 @@ const datasetOperatorWorkspacePermissionKeys = [
   'dataset.external.connect',
 ]
 
-const createInstalledApp = (overrides: Partial<InstalledApp> = {}): InstalledApp => ({
-  id: overrides.id ?? 'installed-1',
-  uninstallable: overrides.uninstallable ?? false,
-  is_pinned: overrides.is_pinned ?? false,
-  app: {
-    id: overrides.app?.id ?? 'app-1',
-    mode: overrides.app?.mode ?? AppModeEnum.CHAT,
-    icon_type: overrides.app?.icon_type ?? 'emoji',
-    icon: overrides.app?.icon ?? '🤖',
-    icon_background: overrides.app?.icon_background ?? '#fff',
-    icon_url: overrides.app?.icon_url ?? '',
-    name: overrides.app?.name ?? 'Alpha App',
-    description: overrides.app?.description ?? '',
-    use_icon_as_answer_icon: overrides.app?.use_icon_as_answer_icon ?? false,
-  },
-})
+const mainNavUserProfile = {
+  id: 'user-1',
+  name: 'Evan Z',
+  email: 'evan@example.com',
+  avatar: '',
+  avatar_url: '',
+  is_password_set: true,
+}
+const accountMenuAccessibleName = `${mainNavUserProfile.name} accountSettings.account.account`
 
-const appContextValue: AppContextValue = {
-  userProfile: {
-    id: 'user-1',
-    name: 'Evan Z',
-    email: 'evan@example.com',
-    avatar: '',
-    avatar_url: '',
-    is_password_set: true,
-  },
-  mutateUserProfile: vi.fn(),
+const consoleState: MainNavConsoleState = {
+  userProfile: mainNavUserProfile,
   currentWorkspace: {
-    id: 'workspace-1',
+    id: TEST_WORKSPACE_ID,
     name: 'Solar Studio',
-    plan: Plan.sandbox,
-    status: 'normal',
-    created_at: 0,
+    plan: 'team',
+    credits: 7500,
     role: 'owner',
-    providers: [],
-    trial_credits: 10000,
-    trial_credits_used: 2500,
-    next_credit_reset_date: 0,
   },
   isCurrentWorkspaceManager: true,
   isCurrentWorkspaceOwner: true,
-  isCurrentWorkspaceEditor: true,
   isCurrentWorkspaceDatasetOperator: false,
-  mutateCurrentWorkspace: vi.fn(),
-  langGeniusVersionInfo: {
-    current_env: 'testing',
-    current_version: '1.0.0',
-    latest_version: '1.0.0',
-    release_date: '',
-    release_notes: '',
-    version: '1.0.0',
-    can_auto_update: false,
+  refreshCurrentWorkspace: vi.fn(),
+  profileMeta: {
+    currentEnv: 'testing',
+    currentVersion: '1.0.0',
   },
-  useSelector: vi.fn(),
+  versionData: {
+    version: '1.0.0',
+    release_notes: '',
+  },
   isLoadingCurrentWorkspace: false,
   isLoadingWorkspacePermissionKeys: false,
-  isValidatingCurrentWorkspace: false,
   workspacePermissionKeys: ownerWorkspacePermissionKeys,
 }
+const workspaceMenuAccessibleName = /Solar Studio.*navigation\.mainNav\.workspace\.openMenu/
 
-type MainNavSystemFeatures = Exclude<NonNullable<Parameters<typeof renderWithSystemFeatures>[1]>['systemFeatures'], null | undefined>
+type MainNavSystemFeatures = Exclude<
+  NonNullable<Parameters<typeof renderWithoutPricing>[1]>['systemFeatures'],
+  null | undefined
+>
 
 const defaultMainNavSystemFeatures: MainNavSystemFeatures = {
+  deployment_edition: 'CLOUD',
   branding: { enabled: false },
   enable_marketplace: true,
+  enable_step_by_step_tour: true,
 }
 
 const renderMainNav = (
   systemFeatures: MainNavSystemFeatures = defaultMainNavSystemFeatures,
-  options: { store?: ReturnType<typeof createStore>, extra?: ReactNode } = {},
+  options: {
+    store?: ReturnType<typeof createStore>
+    extra?: ReactNode
+    educationStatus?: NonNullable<Parameters<typeof renderWithoutPricing>[1]>['educationStatus']
+    skipRecoveryVisible?: boolean
+    plan?: CloudPlan
+    pending?: 'workspace' | 'permissions' | 'features'
+  } = {},
 ) => {
-  const queryClient = createTestQueryClient()
-  const getMockAppContext = useAppContext as Mock
-  const currentAppContext = getMockAppContext() as AppContextValue
-  queryClient.setQueryData(consoleQuery.workspaces.current.post.queryKey(), currentAppContext.currentWorkspace)
+  const queryClient = createConsoleQueryClient()
+  const currentConsoleState = mockConsoleState.current ?? consoleState
+  mockConsoleState.current = currentConsoleState
+  if (options.pending !== 'workspace') {
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.summary.get.queryKey(),
+      currentConsoleState.currentWorkspace as GetWorkspacesCurrentSummaryResponse,
+    )
+  }
+  queryClient.setQueryData(userProfileQueryOptions().queryKey, {
+    profile: {
+      ...mainNavUserProfile,
+      ...currentConsoleState.userProfile,
+    },
+    meta: {
+      currentVersion: currentConsoleState.profileMeta.currentVersion,
+      currentEnv: currentConsoleState.profileMeta.currentEnv,
+    },
+  })
+  const currentVersion = currentConsoleState.profileMeta.currentVersion
+  if (currentVersion) {
+    queryClient.setQueryData(
+      consoleQuery.version.get.queryOptions({
+        input: { query: { current_version: currentVersion } },
+      }).queryKey,
+      currentConsoleState.versionData,
+    )
+  }
   queryClient.setQueryData(consoleQuery.workspaces.get.queryKey(), { workspaces: mockWorkspaces })
+  queryClient.setQueryData(
+    consoleQuery.onboarding.stepByStepTour.state.get.queryKey(),
+    mockStepByStepTour.state,
+  )
+  queryClient.setQueryData(['github-star'], { repo: { stars: 1234 } })
+  const store = options.store ?? createStore()
+  store.set(queryClientAtom, queryClient)
+  store.set(stepByStepTourSessionAtom, {})
+  if (options.skipRecoveryVisible !== undefined)
+    store.set(stepByStepTourSkipRecoveryVisibleAtom, options.skipRecoveryVisible)
   const resolvedSystemFeatures = {
     ...defaultMainNavSystemFeatures,
     ...systemFeatures,
@@ -311,82 +262,171 @@ const renderMainNav = (
       ...systemFeatures.branding,
     },
   }
-  return renderWithSystemFeatures(
-    <JotaiProvider store={options.store}>
+  return render(
+    <JotaiProvider store={store}>
       <MainNav />
       {options.extra}
     </JotaiProvider>,
-    { systemFeatures: resolvedSystemFeatures, queryClient },
+    {
+      systemFeatures: resolvedSystemFeatures,
+      features:
+        options.pending === 'features'
+          ? null
+          : {
+              billing: { subscription: { plan: options.plan ?? 'sandbox' } },
+              enable_skill: skillEnabled,
+              education: { enabled: educationEnabled },
+            },
+      educationStatus: options.educationStatus,
+      currentWorkspace: options.pending === 'workspace' ? null : undefined,
+      workspacePermissionKeys:
+        options.pending === 'permissions' ? null : currentConsoleState.workspacePermissionKeys,
+      queryClient,
+    },
   )
 }
 
-function GotoAnythingOpenProbe() {
-  const open = useGotoAnythingOpen()
-  return <div data-testid="goto-anything-open">{String(open)}</div>
+function render(...args: Parameters<typeof renderWithoutPricing>) {
+  args[0] = <NuqsTestingAdapter onUrlUpdate={onPricingUrlUpdate}>{args[0]}</NuqsTestingAdapter>
+  return renderWithoutPricing(...args)
 }
 
 describe('MainNav', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockConfig.ENABLE_HITL_IM = true
+    mockInstalledAppsRequest.mockReset()
+    mockSwitchWorkspace.mockReset()
     localStorage.clear()
-    mockPathname = '/apps'
-    mockInstalledApps = []
-    mockInstalledAppsPending = false
+    Cookies.remove(DETAIL_SIDEBAR_COOKIE_NAME)
+    testNavigation.navigate('/apps')
     mockWorkspaces = [
-      { id: 'workspace-1', name: 'Solar Studio', plan: Plan.team, status: 'normal', created_at: 0, current: true },
-      { id: 'workspace-2', name: 'Evan Workspace', plan: Plan.sandbox, status: 'normal', created_at: 0, current: false },
+      {
+        id: TEST_WORKSPACE_ID,
+        name: 'Solar Studio',
+        plan: 'team',
+        status: 'normal',
+        created_at: 0,
+        current: true,
+      },
+      {
+        id: 'workspace-2',
+        name: 'Evan Workspace',
+        plan: 'sandbox',
+        status: 'normal',
+        created_at: 0,
+        current: false,
+      },
     ]
+    mockStepByStepTour.reset()
     mockIsAgentV2Enabled.mockReturnValue(true)
 
-    ;(usePathname as Mock).mockImplementation(() => mockPathname)
-    ;(useRouter as Mock).mockReturnValue({
-      push: mockPush,
-      replace: vi.fn(),
-      prefetch: vi.fn(),
-      back: vi.fn(),
-      forward: vi.fn(),
-      refresh: vi.fn(),
-    })
-    ;(useAppContext as Mock).mockReturnValue(appContextValue)
-    ;(useAppContextSelector as Mock).mockImplementation((selector: (state: AppContextValue) => unknown) => selector((useAppContext as Mock)() as AppContextValue))
-    ;(useProviderContext as Mock).mockReturnValue({
-      enableBilling: true,
-      isEducationAccount: false,
-      isEducationWorkspace: false,
-      isFetchedPlan: true,
-      plan: { type: Plan.sandbox },
-    } as ProviderContextState)
-    ;(useModalContext as Mock).mockReturnValue({
-      setShowPricingModal: mockSetShowPricingModal,
-      setShowAccountSettingModal: mockSetShowAccountSettingModal,
-    } as unknown as ModalContextState)
-    ;(useGetInstalledApps as Mock).mockImplementation(() => ({
-      isPending: mockInstalledAppsPending,
-      data: { installed_apps: mockInstalledApps },
-    }))
-    ;(useUninstallApp as Mock).mockReturnValue({
-      mutateAsync: mockUninstall,
-      isPending: false,
-    })
-    ;(useUpdateAppPinStatus as Mock).mockReturnValue({
-      mutateAsync: mockUpdatePinStatus,
+    mockConsoleState.current = consoleState
+    skillEnabled = true
+    educationEnabled = false
+
+    mockInstalledAppsRequest.mockResolvedValue({
+      installed_apps: [],
+      has_more: false,
+      next_cursor: null,
     })
     mockSwitchWorkspace.mockReturnValue(new Promise(() => {}))
-    hotkeyRegistrations.clear()
-    useAppStore.getState().setAppDetail()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    act(() => toast.dismiss())
   })
 
   it('renders primary navigation with the planned routes', () => {
     renderMainNav()
 
-    expect(screen.getAllByText(Plan.team)).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'common.account.account' })).not.toHaveTextContent(Plan.team)
-    expect(screen.getByRole('link', { name: /common.mainNav.home/ })).toHaveAttribute('href', '/')
-    expect(screen.getByRole('link', { name: /common.menus.apps/ })).toHaveAttribute('href', '/apps')
-    expect(screen.getByRole('link', { name: /common.menus.roster/ })).toHaveAttribute('href', '/roster')
-    expect(screen.getByRole('link', { name: /common.menus.datasets/ })).toHaveAttribute('href', '/datasets')
-    expect(screen.getByRole('link', { name: /common.mainNav.integrations/ })).toHaveAttribute('href', '/integrations/model-provider')
-    expect(screen.getByRole('link', { name: /common.mainNav.marketplace/ })).toHaveAttribute('href', '/marketplace')
+    expect(screen.getAllByText('team')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: accountMenuAccessibleName })).not.toHaveTextContent(
+      'team',
+    )
+    const homeLink = screen.getByRole('link', { name: /navigation.mainNav.home/ })
+    expect(homeLink).toHaveAttribute('href', '/')
+    const studioLink = screen.getByRole('link', { name: /navigation.menus.apps/ })
+    expect(studioLink).toHaveAttribute('href', '/apps')
+    const agentsLink = screen.getByRole('link', { name: /^Agents$/ })
+    expect(agentsLink).toHaveAttribute('href', '/agents')
+    const skillsLink = screen.getByRole('link', { name: /navigation.mainNav.skills/ })
+    expect(skillsLink).toHaveAttribute('href', '/skills')
+    const knowledgeLink = screen.getByRole('link', { name: /navigation.menus.datasets/ })
+    expect(knowledgeLink).toHaveAttribute('href', '/datasets')
+    const integrationsLink = screen.getByRole('link', { name: /navigation.mainNav.integrations/ })
+    expect(integrationsLink).toHaveAttribute('href', '/integrations/model-provider')
+    const marketplaceLink = screen.getByRole('link', { name: /navigation.mainNav.marketplace/ })
+    expect(marketplaceLink).toHaveAttribute('href', '/marketplace')
+    expect(
+      within(screen.getByRole('navigation', { name: 'common.navigation.primary' }))
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual([
+      '/',
+      '/apps',
+      '/agents',
+      '/datasets',
+      '/contacts',
+      '/skills',
+      '/integrations/model-provider',
+      '/marketplace',
+      '/published-apps',
+    ])
+  })
+
+  it.each([
+    ['workspace' as const, ['/', '/apps', '/agents', '/datasets']],
+    ['permissions' as const, ['/', '/apps', '/agents', '/datasets']],
+    ['features' as const, ['/', '/apps', '/agents', '/datasets', '/contacts']],
+  ])('holds back the links that would move while the %s are loading', async (pending, hrefs) => {
+    const fetchMock = vi.fn(() => new Promise(() => {}))
+    vi.stubGlobal('fetch', fetchMock)
+    renderMainNav(undefined, { pending })
+
+    const nav = screen.getByRole('navigation', { name: 'common.navigation.primary' })
+    const links = within(nav).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(hrefs)
+    // The request starts late; the next test must not see it.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+  })
+
+  it('hides Contacts while keeping other navigation available when HITL IM is not released', () => {
+    mockConfig.ENABLE_HITL_IM = false
+
+    renderMainNav()
+
+    expect(screen.queryByRole('link', { name: /contacts.directory.title/ })).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole('navigation', { name: 'common.navigation.primary' }))
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual([
+      '/',
+      '/apps',
+      '/agents',
+      '/datasets',
+      '/skills',
+      '/integrations/model-provider',
+      '/marketplace',
+      '/published-apps',
+    ])
+  })
+
+  it('shows the Contacts link to a directory reader with a custom workspace role', () => {
+    mockConsoleState.current = {
+      ...consoleState,
+      currentWorkspace: { ...consoleState.currentWorkspace, role: 'normal' },
+      isCurrentWorkspaceManager: false,
+      isCurrentWorkspaceOwner: false,
+      workspacePermissionKeys: ['contact.view'],
+    }
+    renderMainNav({ ...defaultMainNavSystemFeatures, rbac_enabled: true })
+    expect(screen.getByRole('link', { name: /contacts.directory.title/ })).toHaveAttribute(
+      'href',
+      '/contacts',
+    )
   })
 
   it('hides the roster entry when Agent v2 is disabled', () => {
@@ -394,610 +434,580 @@ describe('MainNav', () => {
 
     renderMainNav()
 
-    expect(screen.queryByRole('link', { name: /common.menus.roster/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Agents/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /navigation.mainNav.skills/ })).toHaveAttribute(
+      'href',
+      '/skills',
+    )
+  })
+
+  it('shows the roster entry when the user lacks agent.acl.preview', () => {
+    mockConsoleState.current = {
+      ...consoleState,
+      workspacePermissionKeys: ownerWorkspacePermissionKeys.filter(
+        (key) => key !== 'agent.acl.preview',
+      ),
+    }
+
+    renderMainNav()
+
+    expect(screen.getByRole('link', { name: /Agents/ })).toBeInTheDocument()
   })
 
   it('hides the marketplace entry when marketplace is disabled', () => {
     renderMainNav({ enable_marketplace: false })
 
-    expect(screen.queryByRole('link', { name: /common.mainNav.marketplace/ })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: /navigation.mainNav.marketplace/ }),
+    ).not.toBeInTheDocument()
   })
 
-  it('renders deployments in primary navigation when app deploy is enabled', () => {
-    renderMainNav({ branding: { enabled: false }, enable_app_deploy: true })
-
-    const marketplaceLink = screen.getByRole('link', { name: /common.mainNav.marketplace/ })
-    const deploymentsLink = screen.getByRole('link', { name: /common.menus.deployments/ })
-
-    expect(deploymentsLink).toHaveAttribute('href', '/deployments')
-    expect(marketplaceLink.compareDocumentPosition(deploymentsLink)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-  })
-
-  it('hides deployments in primary navigation when app deploy is disabled', () => {
-    renderMainNav({ branding: { enabled: false }, enable_app_deploy: false })
-
-    expect(screen.queryByRole('link', { name: /common.menus.deployments/ })).not.toBeInTheDocument()
-  })
-
-  it('aligns the global navigation spacing with the main sidebar design', () => {
-    mockInstalledApps = [createInstalledApp()]
+  it('hides the skills entry when skill is disabled', () => {
+    skillEnabled = false
 
     renderMainNav()
 
-    const logoLink = screen.getByLabelText('Dify')
-    expect(logoLink).not.toHaveClass('px-2')
-    expect(logoLink.parentElement).toHaveClass('pt-3', 'pr-2', 'pb-2', 'pl-4')
+    expect(
+      screen.queryByRole('link', { name: /navigation.mainNav.skills/ }),
+    ).not.toBeInTheDocument()
+  })
 
-    const homeLink = screen.getByRole('link', { name: /common.mainNav.home/ })
-    expect(homeLink.closest('nav')).toHaveClass('isolate', 'flex', 'flex-col', 'gap-px', 'p-2')
-    expect(homeLink).toHaveClass('h-8', 'w-full', 'rounded-[10px]', 'px-2', 'py-1.5')
+  it('hides the skills entry when the user lacks skill.view', () => {
+    mockConsoleState.current = {
+      ...consoleState,
+      workspacePermissionKeys: ownerWorkspacePermissionKeys.filter((key) => key !== 'skill.view'),
+    }
 
-    const webAppsButton = screen.getByRole('button', { name: 'explore.sidebar.webApps' })
-    expect(webAppsButton.parentElement).toHaveClass('py-1', 'pr-2', 'pl-2')
+    renderMainNav()
 
-    const helpButton = screen.getByRole('button', { name: 'common.mainNav.help.openMenu' })
-    expect(helpButton.parentElement).toHaveClass('shrink-0', 'rounded-full', 'p-1')
+    expect(
+      screen.queryByRole('link', { name: /navigation.mainNav.skills/ }),
+    ).not.toBeInTheDocument()
   })
 
   it('keeps the global navigation account section expanded on home routes', () => {
-    localStorage.setItem(DETAIL_SIDEBAR_STORAGE_KEY, 'collapse')
-    mockPathname = '/'
+    Cookies.set(DETAIL_SIDEBAR_COOKIE_NAME, 'collapse')
+    testNavigation.navigate('/')
 
     renderMainNav()
 
-    const accountButton = screen.getByRole('button', { name: 'common.account.account' })
+    const accountButton = screen.getByRole('button', { name: accountMenuAccessibleName })
     expect(accountButton).toHaveTextContent('Evan Z')
-    expect(accountButton).toHaveClass('max-w-[180px]', 'gap-3', 'py-1', 'pr-4', 'pl-1')
-    expect(accountButton).not.toHaveClass('justify-center', 'p-1')
-  })
-
-  it('renders the desktop environment tag from the old header contract', () => {
-    ;(useAppContext as Mock).mockReturnValue({
-      ...appContextValue,
-      langGeniusVersionInfo: {
-        ...appContextValue.langGeniusVersionInfo,
-        current_env: 'TESTING',
-      },
-    })
-
-    renderMainNav()
-
-    const environmentTag = screen.getByText('common.environment.testing')
-    expect(environmentTag).toBeInTheDocument()
-    expect(environmentTag.closest('.relative.z-30')).toHaveClass('mt-auto', 'shrink-0')
-  })
-
-  it('does not reserve environment tag space when the environment is not shown', () => {
-    const { container } = renderMainNav()
-
-    expect(screen.queryByText('common.environment.testing')).not.toBeInTheDocument()
-    expect(screen.queryByText('common.environment.development')).not.toBeInTheDocument()
-    expect(container.querySelector('.relative.z-30')).not.toBeInTheDocument()
-  })
-
-  it('hides the environment tag when app detail navigation is collapsed', () => {
-    mockPathname = '/app/app-1/overview'
-    ;(useAppContext as Mock).mockReturnValue({
-      ...appContextValue,
-      langGeniusVersionInfo: {
-        ...appContextValue.langGeniusVersionInfo,
-        current_env: 'TESTING',
-      },
-    })
-
-    const { container } = renderMainNav()
-    fireEvent.click(screen.getByTestId('app-detail-toggle'))
-
-    expect(screen.queryByText('common.environment.testing')).not.toBeInTheDocument()
-    expect(container.querySelector('.relative.z-30')).not.toBeInTheDocument()
   })
 
   it('shows the user education badge in the account popup without adding the workspace plan there', async () => {
-    ;(useProviderContext as Mock).mockReturnValue({
-      enableBilling: true,
-      isEducationAccount: true,
-      isEducationWorkspace: false,
-      isFetchedPlan: true,
-      plan: { type: Plan.sandbox },
-    } as ProviderContextState)
+    const user = userEvent.setup()
+    educationEnabled = true
 
-    renderMainNav()
+    renderMainNav(defaultMainNavSystemFeatures, {
+      educationStatus: { is_student: true },
+    })
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.account.account' }))
+    await user.click(screen.getByRole('button', { name: accountMenuAccessibleName }))
 
     expect(await screen.findByText('EDU')).toBeInTheDocument()
     expect(screen.getByText('evan@example.com')).toBeInTheDocument()
-    expect(screen.getAllByText(Plan.team)).toHaveLength(1)
+    expect(screen.getAllByText('team')).toHaveLength(1)
   })
 
-  it('keeps unrestricted main routes visible for dataset operators while hiding roster', () => {
-    ;(useAppContext as Mock).mockReturnValue({
-      ...appContextValue,
+  it('keeps unrestricted main routes and roster visible for dataset operators', () => {
+    mockConsoleState.current = {
+      ...consoleState,
       currentWorkspace: {
-        ...appContextValue.currentWorkspace,
+        ...consoleState.currentWorkspace,
         role: 'dataset_operator',
       },
       isCurrentWorkspaceDatasetOperator: true,
-      isCurrentWorkspaceEditor: false,
       isCurrentWorkspaceManager: false,
       isCurrentWorkspaceOwner: false,
       workspacePermissionKeys: datasetOperatorWorkspacePermissionKeys,
-    })
+    }
 
     renderMainNav()
 
-    expect(screen.getByRole('link', { name: /common.mainNav.home/ })).toHaveAttribute('href', '/')
-    expect(screen.getByRole('link', { name: /common.menus.apps/ })).toHaveAttribute('href', '/apps')
-    expect(screen.queryByRole('link', { name: /common.menus.roster/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common.menus.datasets/ })).toHaveAttribute('href', '/datasets')
-    expect(screen.getByRole('link', { name: /common.mainNav.integrations/ })).toHaveAttribute('href', '/integrations/model-provider')
-    expect(screen.getByRole('link', { name: /common.mainNav.marketplace/ })).toHaveAttribute('href', '/marketplace')
-    expect(screen.queryByRole('link', { name: /common.menus.deployments/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'explore.sidebar.webApps' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /navigation.mainNav.home/ })).toHaveAttribute(
+      'href',
+      '/',
+    )
+    expect(screen.getByRole('link', { name: /navigation.menus.apps/ })).toHaveAttribute(
+      'href',
+      '/apps',
+    )
+    expect(screen.getByRole('link', { name: /Agents/ })).toHaveAttribute('href', '/agents')
+    expect(
+      screen.queryByRole('link', { name: /navigation.mainNav.skills/ }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /navigation.menus.datasets/ })).toHaveAttribute(
+      'href',
+      '/datasets',
+    )
+    expect(screen.queryByRole('link', { name: /contacts.directory.title/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /navigation.mainNav.integrations/ })).toHaveAttribute(
+      'href',
+      '/integrations/model-provider',
+    )
+    expect(screen.getByRole('link', { name: /navigation.mainNav.marketplace/ })).toHaveAttribute(
+      'href',
+      '/marketplace',
+    )
+    expect(
+      screen.queryByRole('link', { name: 'navigation.mainNav.publishedApps' }),
+    ).not.toBeInTheDocument()
   })
 
   it('keeps unrestricted main routes visible without route permission keys', () => {
-    ;(useAppContext as Mock).mockReturnValue({
-      ...appContextValue,
+    mockConsoleState.current = {
+      ...consoleState,
       currentWorkspace: {
-        ...appContextValue.currentWorkspace,
+        ...consoleState.currentWorkspace,
         role: 'normal',
       },
       isCurrentWorkspaceDatasetOperator: false,
-      isCurrentWorkspaceEditor: false,
       isCurrentWorkspaceManager: false,
       isCurrentWorkspaceOwner: false,
       workspacePermissionKeys: ['app_library.access', 'tool.manage'],
-    })
+    }
 
-    renderMainNav({ branding: { enabled: false }, enable_app_deploy: true })
+    renderMainNav({ branding: { enabled: false } })
 
-    expect(screen.getByRole('link', { name: /common.mainNav.home/ })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common.menus.apps/ })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common.menus.roster/ })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common.menus.datasets/ })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common.mainNav.integrations/ })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.menus.deployments/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common.mainNav.marketplace/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /navigation.mainNav.home/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /navigation.menus.apps/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Agents/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /navigation.menus.datasets/ })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /contacts.directory.title/ })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /navigation.mainNav.integrations/ }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /navigation.mainNav.marketplace/ })).toBeInTheDocument()
   })
 
   it('marks the matching primary route active', () => {
-    mockPathname = '/datasets'
+    testNavigation.navigate('/datasets')
 
     renderMainNav()
 
-    const datasetsLink = screen.getByRole('link', { name: /common.menus.datasets/ })
-    expect(datasetsLink).toHaveClass(activeGradientMaskClassName)
+    const datasetsLink = screen.getByRole('link', { name: /navigation.menus.datasets/ })
     expect(datasetsLink).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('link', { name: /common.mainNav.home/ })).not.toHaveAttribute('aria-current')
-  })
-
-  it('keeps Studio active on snippets routes', () => {
-    mockPathname = '/snippets'
-
-    renderMainNav()
-
-    const studioLink = screen.getByRole('link', { name: /common.menus.apps/ })
-    expect(studioLink).toHaveClass(activeGradientMaskClassName)
-    expect(studioLink).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('link', { name: /common.mainNav.home/ })).not.toHaveAttribute('aria-current')
-  })
-
-  it('hides the main menu on snippet detail routes while keeping account settings available', () => {
-    mockPathname = '/snippets/snippet-1/orchestrate'
-
-    renderMainNav()
-
-    expect(screen.getByRole('complementary')).toHaveClass('w-16')
-    expect(screen.queryByLabelText('Dify')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'common.mainNav.workspace.openMenu' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.mainNav.home/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.menus.apps/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'explore.sidebar.webApps' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'common.account.account' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'common.mainNav.help.openMenu' })).toBeInTheDocument()
-  })
-
-  it('replaces global navigation with app detail navigation on app routes', () => {
-    mockPathname = '/app/app-1/overview'
-
-    renderMainNav()
-
-    expect(screen.getByTestId('app-detail-top')).toBeInTheDocument()
-    expect(screen.getByTestId('app-detail-section')).toBeInTheDocument()
-    expect(screen.getByTestId('app-detail-top')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByTestId('app-detail-section')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByRole('complementary')).toHaveClass('w-[248px]')
-    expect(screen.getByRole('complementary')).toHaveClass('p-1')
-    expect(screen.getByRole('complementary')).toHaveClass('bg-background-body')
-    expect(screen.queryByRole('button', { name: 'common.mainNav.workspace.openMenu' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.mainNav.home/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.menus.apps/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'explore.sidebar.webApps' })).not.toBeInTheDocument()
-  })
-
-  it('keeps app detail store when rendering app detail navigation', () => {
-    mockPathname = '/app/app-1/logs'
-    useAppStore.getState().setAppDetail({ id: 'app-1' } as ReturnType<typeof useAppStore.getState>['appDetail'])
-
-    renderMainNav()
-
-    expect(useAppStore.getState().appDetail?.id).toBe('app-1')
-  })
-
-  it('clears app detail store after leaving app routes', async () => {
-    mockPathname = '/apps'
-    useAppStore.getState().setAppDetail({ id: 'app-1' } as ReturnType<typeof useAppStore.getState>['appDetail'])
-
-    renderMainNav()
-
-    await waitFor(() => {
-      expect(useAppStore.getState().appDetail).toBeUndefined()
-    })
-  })
-
-  it('collapses app detail navigation from the top-right toggle', () => {
-    mockPathname = '/app/app-1/overview'
-
-    renderMainNav()
-    fireEvent.click(screen.getByTestId('app-detail-toggle'))
-
-    expect(screen.getByRole('complementary')).toHaveClass('w-16')
-    expect(screen.getByRole('complementary')).not.toHaveClass('transition-none')
-    expect(screen.getByRole('complementary')).toHaveClass('p-1')
-    expect(screen.getByTestId('app-detail-top')).toHaveAttribute('data-expand', 'false')
-    expect(screen.getByTestId('app-detail-section')).toHaveAttribute('data-expand', 'false')
-    expect(localStorage.getItem(DETAIL_SIDEBAR_STORAGE_KEY)).toBe('collapse')
-  })
-
-  it('shows app detail navigation as a floating preview when hovering the collapsed top toggle', () => {
-    mockPathname = '/app/app-1/overview'
-
-    renderMainNav()
-    fireEvent.click(screen.getByTestId('app-detail-toggle'))
-    fireEvent.mouseEnter(screen.getByTestId('app-detail-top').parentElement!)
-
-    expect(screen.getByRole('complementary')).toHaveClass('w-16', 'overflow-visible')
-    expect(localStorage.getItem(DETAIL_SIDEBAR_STORAGE_KEY)).toBe('collapse')
-    expect(screen.getAllByTestId('app-detail-top')).toHaveLength(1)
-    expect(screen.getByTestId('app-detail-top')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByTestId('app-detail-section')).toHaveAttribute('data-expand', 'true')
-  })
-
-  it('persists expanded app detail navigation without width animation when clicking the hovered toggle', () => {
-    mockPathname = '/app/app-1/overview'
-
-    renderMainNav()
-    fireEvent.click(screen.getByTestId('app-detail-toggle'))
-    fireEvent.mouseEnter(screen.getByTestId('app-detail-top').parentElement!)
-    fireEvent.click(screen.getByTestId('app-detail-toggle'))
-
-    expect(screen.getByRole('complementary')).toHaveClass('w-[248px]', 'transition-none')
-    expect(screen.getByRole('complementary')).not.toHaveClass('overflow-visible')
-    expect(screen.getByTestId('app-detail-top')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByTestId('app-detail-section')).toHaveAttribute('data-expand', 'true')
-    expect(localStorage.getItem(DETAIL_SIDEBAR_STORAGE_KEY)).toBe('expand')
-  })
-
-  it('replaces global navigation with dataset detail navigation on dataset routes', () => {
-    mockPathname = '/datasets/dataset-1/documents'
-
-    renderMainNav()
-
-    expect(screen.getByTestId('dataset-detail-top')).toBeInTheDocument()
-    expect(screen.getByTestId('dataset-detail-section')).toBeInTheDocument()
-    expect(screen.getByTestId('dataset-detail-top')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByTestId('dataset-detail-section')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByRole('complementary')).toHaveClass('w-[248px]')
-    expect(screen.getByRole('complementary')).toHaveClass('p-1')
-    expect(screen.getByRole('complementary')).toHaveClass('bg-background-body')
-    expect(screen.queryByRole('button', { name: 'common.mainNav.workspace.openMenu' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.mainNav.home/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.menus.datasets/ })).not.toBeInTheDocument()
-  })
-
-  it('collapses dataset detail navigation from the top-right toggle', () => {
-    mockPathname = '/datasets/dataset-1/documents'
-
-    renderMainNav()
-    fireEvent.click(screen.getByTestId('dataset-detail-toggle'))
-
-    expect(screen.getByRole('complementary')).toHaveClass('w-16')
-    expect(screen.getByRole('complementary')).toHaveClass('p-1')
-    expect(screen.getByTestId('dataset-detail-top')).toHaveAttribute('data-expand', 'false')
-    expect(screen.getByTestId('dataset-detail-section')).toHaveAttribute('data-expand', 'false')
-    expect(localStorage.getItem(DETAIL_SIDEBAR_STORAGE_KEY)).toBe('collapse')
-  })
-
-  it('shows dataset detail navigation as a floating preview when hovering the collapsed top toggle', () => {
-    mockPathname = '/datasets/dataset-1/documents'
-
-    renderMainNav()
-    fireEvent.click(screen.getByTestId('dataset-detail-toggle'))
-    fireEvent.mouseEnter(screen.getByTestId('dataset-detail-top').parentElement!)
-
-    expect(screen.getByRole('complementary')).toHaveClass('w-16', 'overflow-visible')
-    expect(localStorage.getItem(DETAIL_SIDEBAR_STORAGE_KEY)).toBe('collapse')
-    expect(screen.getAllByTestId('dataset-detail-top')).toHaveLength(1)
-    expect(screen.getByTestId('dataset-detail-top')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByTestId('dataset-detail-section')).toHaveAttribute('data-expand', 'true')
-  })
-
-  it('replaces global navigation with agent detail navigation on roster detail routes', () => {
-    mockPathname = '/roster/agent/agent-1/configure'
-
-    renderMainNav()
-
-    expect(screen.getByTestId('agent-detail-top')).toBeInTheDocument()
-    expect(screen.getByTestId('agent-detail-section')).toBeInTheDocument()
-    expect(screen.getByTestId('agent-detail-top')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByTestId('agent-detail-section')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByRole('complementary')).toHaveClass('w-[248px]')
-    expect(screen.getByRole('complementary')).toHaveClass('p-1')
-    expect(screen.getByRole('complementary')).toHaveClass('bg-background-body')
-    expect(screen.queryByRole('button', { name: 'common.mainNav.workspace.openMenu' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.menus.roster/ })).not.toBeInTheDocument()
-  })
-
-  it('keeps roster detail navigation hidden when Agent v2 is disabled', () => {
-    mockIsAgentV2Enabled.mockReturnValue(false)
-    mockPathname = '/roster/agent/agent-1/configure'
-
-    renderMainNav()
-
-    expect(screen.queryByTestId('agent-detail-top')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('agent-detail-section')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.menus.roster/ })).not.toBeInTheDocument()
-  })
-
-  it('replaces global navigation with deployment detail navigation on deployment routes', () => {
-    mockPathname = '/deployments/app-instance-1/releases'
-
-    renderMainNav({ branding: { enabled: false }, enable_app_deploy: true })
-
-    expect(screen.getByTestId('deployment-detail-top')).toBeInTheDocument()
-    expect(screen.getByTestId('deployment-detail-section')).toBeInTheDocument()
-    expect(screen.getByTestId('deployment-detail-top')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByTestId('deployment-detail-section')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByRole('complementary')).toHaveClass('w-[248px]')
-    expect(screen.getByRole('complementary')).toHaveClass('p-1')
-    expect(screen.getByRole('complementary')).toHaveClass('bg-background-body')
-    expect(screen.queryByRole('button', { name: 'common.mainNav.workspace.openMenu' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.mainNav.home/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /common.menus.deployments/ })).not.toBeInTheDocument()
-  })
-
-  it('collapses agent detail navigation from the top-right toggle', () => {
-    mockPathname = '/roster/agent/agent-1/configure'
-
-    renderMainNav()
-    fireEvent.click(screen.getByTestId('agent-detail-toggle'))
-
-    expect(screen.getByRole('complementary')).toHaveClass('w-16')
-    expect(screen.getByRole('complementary')).toHaveClass('p-1')
-    expect(screen.getByTestId('agent-detail-top')).toHaveAttribute('data-expand', 'false')
-    expect(screen.getByTestId('agent-detail-section')).toHaveAttribute('data-expand', 'false')
-    expect(localStorage.getItem(DETAIL_SIDEBAR_STORAGE_KEY)).toBe('collapse')
-  })
-
-  it('collapses deployment detail navigation from the top-right toggle', () => {
-    mockPathname = '/deployments/app-instance-1/releases'
-
-    renderMainNav({ branding: { enabled: false }, enable_app_deploy: true })
-    fireEvent.click(screen.getByTestId('deployment-detail-toggle'))
-
-    expect(screen.getByRole('complementary')).toHaveClass('w-16')
-    expect(screen.getByRole('complementary')).toHaveClass('p-1')
-    expect(screen.getByTestId('deployment-detail-top')).toHaveAttribute('data-expand', 'false')
-    expect(screen.getByTestId('deployment-detail-section')).toHaveAttribute('data-expand', 'false')
-    expect(localStorage.getItem(DETAIL_SIDEBAR_STORAGE_KEY)).toBe('collapse')
-  })
-
-  it.each([
-    '/deployments',
-    '/deployments/create',
-  ])('keeps global navigation on deployment collection route %s', (pathname) => {
-    mockPathname = pathname
-
-    renderMainNav({ branding: { enabled: false }, enable_app_deploy: true })
-
-    expect(screen.queryByTestId('deployment-detail-top')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('deployment-detail-section')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'common.mainNav.workspace.openMenu' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common.menus.deployments/ })).toHaveAttribute('href', '/deployments')
-  })
-
-  it('registers the detail navigation shortcut to run while inputs are focused', () => {
-    mockPathname = '/app/app-1/overview'
-
-    renderMainNav()
-
-    expect(hotkeyRegistrations.get('Mod+B')?.options).toEqual(
-      expect.objectContaining({ ignoreInputs: false }),
+    expect(screen.getByRole('link', { name: /navigation.mainNav.home/ })).not.toHaveAttribute(
+      'aria-current',
     )
   })
 
-  it('shows agent detail navigation as a floating preview when hovering the collapsed top toggle', () => {
-    mockPathname = '/roster/agent/agent-1/configure'
-
-    renderMainNav()
-    fireEvent.click(screen.getByTestId('agent-detail-toggle'))
-    fireEvent.mouseEnter(screen.getByTestId('agent-detail-top').parentElement!)
-
-    expect(screen.getByRole('complementary')).toHaveClass('w-16', 'overflow-visible')
-    expect(localStorage.getItem(DETAIL_SIDEBAR_STORAGE_KEY)).toBe('collapse')
-    expect(screen.getAllByTestId('agent-detail-top')).toHaveLength(1)
-    expect(screen.getByTestId('agent-detail-top')).toHaveAttribute('data-expand', 'true')
-    expect(screen.getByTestId('agent-detail-section')).toHaveAttribute('data-expand', 'true')
-  })
-
-  it.each([
-    '/datasets/create',
-    '/datasets/create-from-pipeline',
-    '/datasets/connect',
-    '/datasets/dataset-1/documents/create',
-    '/datasets/dataset-1/documents/create-from-pipeline',
-  ])('keeps global navigation on dataset creation route %s', (pathname) => {
-    mockPathname = pathname
+  it('keeps Studio active on snippets routes', () => {
+    testNavigation.navigate('/snippets')
 
     renderMainNav()
 
-    expect(screen.queryByTestId('dataset-detail-top')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('dataset-detail-section')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'common.mainNav.workspace.openMenu' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common.menus.datasets/ })).toHaveAttribute('href', '/datasets')
+    const studioLink = screen.getByRole('link', { name: /navigation.menus.apps/ })
+    expect(studioLink).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: /navigation.mainNav.home/ })).not.toHaveAttribute(
+      'aria-current',
+    )
   })
 
-  it('marks marketplace active on marketplace routes', () => {
-    mockPathname = '/marketplace'
+  it('keeps Agents active on external agent detail routes', () => {
+    testNavigation.navigate('/external-agent/contract-review/overview')
 
     renderMainNav()
 
-    const marketplaceLink = screen.getByRole('link', { name: /common.mainNav.marketplace/ })
-    expect(marketplaceLink).toHaveClass(activeGradientMaskClassName)
+    expect(screen.getByRole('link', { name: /Agents/ })).toHaveAttribute('aria-current', 'page')
   })
+
+  it.each(['/agents/agent-1/configure', '/external-agent/contract-review/overview'])(
+    'keeps roster detail navigation hidden on %s when Agent v2 is disabled',
+    (pathname) => {
+      mockIsAgentV2Enabled.mockReturnValue(false)
+      testNavigation.navigate(pathname)
+
+      renderMainNav()
+
+      expect(screen.queryByRole('link', { name: /Agents/ })).not.toBeInTheDocument()
+    },
+  )
+
+  it('keeps MainNav on primary navigation when it is mounted on a detail route', () => {
+    testNavigation.navigate('/app/app-1/overview')
+
+    renderMainNav()
+
+    expect(screen.getByRole('button', { name: workspaceMenuAccessibleName })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /navigation.menus.apps/ })).toHaveAttribute(
+      'href',
+      '/apps',
+    )
+  })
+
+  it.each(['/datasets/create', '/datasets/create-from-pipeline', '/datasets/connect'])(
+    'keeps global navigation on dataset creation route %s',
+    (pathname) => {
+      testNavigation.navigate(pathname)
+
+      renderMainNav()
+
+      expect(screen.getByRole('button', { name: workspaceMenuAccessibleName })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: /navigation.menus.datasets/ })).toHaveAttribute(
+        'href',
+        '/datasets',
+      )
+    },
+  )
+
+  it.each(['/marketplace', '/plugins', '/templates', '/templates/marketing'])(
+    'marks marketplace active on route %s',
+    (pathname) => {
+      testNavigation.navigate(pathname)
+
+      renderMainNav()
+
+      const marketplaceLink = screen.getByRole('link', { name: /navigation.mainNav.marketplace/ })
+      expect(marketplaceLink).toHaveAttribute('aria-current', 'page')
+    },
+  )
 
   it('marks roster active on roster routes', () => {
-    mockPathname = '/roster'
+    testNavigation.navigate('/agents')
 
     renderMainNav()
 
-    const rosterLink = screen.getByRole('link', { name: /common.menus.roster/ })
-    expect(rosterLink).toHaveClass(activeGradientMaskClassName)
+    const rosterLink = screen.getByRole('link', { name: /Agents/ })
     expect(rosterLink).toHaveAttribute('aria-current', 'page')
   })
 
-  it('applies the Figma glass active state to the Home route', () => {
-    mockPathname = '/'
+  it('marks Home active at the root route', () => {
+    testNavigation.navigate('/')
 
     renderMainNav()
 
-    const homeLink = screen.getByRole('link', { name: /common.mainNav.home/ })
+    const homeLink = screen.getByRole('link', { name: /navigation.mainNav.home/ })
 
-    expect(homeLink).toHaveClass(activeGradientMaskClassName)
-    expect(homeLink).toHaveClass(activeStackingClassName)
-  })
-
-  it('keeps Home active on the legacy explore apps route only', () => {
-    mockPathname = '/explore/apps'
-
-    const { rerender } = renderMainNav()
-
-    const homeLink = screen.getByRole('link', { name: /common.mainNav.home/ })
     expect(homeLink).toHaveAttribute('aria-current', 'page')
-
-    mockPathname = '/installed/installed-1'
-    rerender(<JotaiProvider><MainNav /></JotaiProvider>)
-
-    expect(screen.getByRole('link', { name: /common.mainNav.home/ })).not.toHaveAttribute('aria-current')
   })
 
-  it('opens goto anything from the search button', () => {
-    const store = createStore()
+  it('opens goto anything from the search button', async () => {
+    const user = userEvent.setup()
+    renderMainNav(undefined, {
+      extra: <GotoAnything />,
+    })
 
-    renderMainNav(undefined, { store, extra: <GotoAnythingOpenProbe /> })
-    expect(screen.getByTestId('goto-anything-open')).toHaveTextContent('false')
-    fireEvent.click(screen.getByRole('button', { name: 'app.gotoAnything.searchTitle' }))
+    await user.click(screen.getByRole('button', { name: 'app.gotoAnything.searchTitle' }))
 
-    expect(screen.getByTestId('goto-anything-open')).toHaveTextContent('true')
+    expect(
+      await screen.findByRole('dialog', { name: 'app.gotoAnything.searchTitle' }),
+    ).toBeInTheDocument()
   })
 
   it('shows Learn Dify switch in help menu and restores it from localStorage', async () => {
+    const user = userEvent.setup()
     localStorage.setItem(LEARN_DIFY_HIDDEN_STORAGE_KEY, 'true')
 
     renderMainNav({ enable_learn_app: true })
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.mainNav.help.openMenu' }))
-    const learnDifyItem = await screen.findByRole('menuitemcheckbox', { name: 'common.mainNav.help.learnDify' })
+    const helpTrigger = screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' })
+    expect(helpTrigger).not.toHaveAttribute('data-popup-open')
+
+    await user.click(helpTrigger)
+
+    expect(helpTrigger).toHaveAttribute('data-popup-open', '')
+    const learnDifyItem = await screen.findByRole('menuitemcheckbox', {
+      name: 'navigation.mainNav.help.learnDify',
+    })
     expect(learnDifyItem).toHaveAttribute('aria-checked', 'false')
 
-    fireEvent.click(learnDifyItem)
+    await user.click(learnDifyItem)
 
     await waitFor(() => {
       expect(localStorage.getItem(LEARN_DIFY_HIDDEN_STORAGE_KEY)).toBe('false')
     })
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
+  })
+
+  it('keeps focus in the help menu when it dismisses the recovery prompt', async () => {
+    const user = userEvent.setup()
+    mockStepByStepTour.setState({ skipped: true })
+    renderMainNav(undefined, { skipRecoveryVisible: true })
+
+    expect(
+      await screen.findByRole('dialog', { name: 'Step-by-step Tour recovery tip' }),
+    ).toBeInTheDocument()
+
+    const helpTrigger = screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' })
+    await user.click(helpTrigger)
+
+    expect(
+      screen.queryByRole('dialog', { name: 'Step-by-step Tour recovery tip' }),
+    ).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole('menu')).toHaveFocus()
+    })
+  })
+
+  it('shows Step-by-step Tour switch in help menu and stores the current workspace disable override', async () => {
+    const user = userEvent.setup()
+    renderMainNav({ enable_learn_app: true })
+
+    await user.click(screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' }))
+    const stepByStepTourItem = await screen.findByRole('menuitemcheckbox', {
+      name: 'navigation.mainNav.help.stepByStepTour',
+    })
+    expect(stepByStepTourItem).toHaveAttribute('aria-checked', 'true')
+
+    await user.click(stepByStepTourItem)
+
+    await waitFor(() => {
+      expect(mockStepByStepTour.patchState.mock.calls[0]?.[0]).toEqual({
+        body: { action: 'disable_current_workspace' },
+      })
+    })
+    expect(screen.queryByRole('dialog', { name: 'Get to know Dify' })).not.toBeInTheDocument()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
+    expect(mockTrackEvent).toHaveBeenCalledWith('step_tour', { action: 'tour_disabled' })
+  })
+
+  it('closes the help menu and opens Step-by-step Tour when enabling it', async () => {
+    const user = userEvent.setup()
+    const store = createStore()
+    store.set(stepByStepTourChecklistMinimizedAtom, true)
+    mockStepByStepTour.setState({
+      first_workspace_id: null,
+      manually_enabled_workspace_ids: [],
+      manually_disabled_workspace_ids: [],
+    })
+
+    renderMainNav({ enable_learn_app: true }, { store })
+
+    await user.click(screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' }))
+    const stepByStepTourItem = await screen.findByRole('menuitemcheckbox', {
+      name: 'navigation.mainNav.help.stepByStepTour',
+    })
+    expect(stepByStepTourItem).toHaveAttribute('aria-checked', 'false')
+
+    await user.click(stepByStepTourItem)
+
+    await waitFor(() => {
+      expect(mockStepByStepTour.patchState.mock.lastCall?.[0]).toEqual({
+        body: { action: 'enable_current_workspace' },
+      })
+      expect(store.get(stepByStepTourChecklistMinimizedAtom)).toBe(false)
+    })
+    expect(mockTrackEvent).toHaveBeenCalledWith('step_tour', { action: 'tour_enabled' })
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    })
+    expect(await screen.findByRole('dialog', { name: 'Get to know Dify' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' }))
+    expect(
+      await screen.findByRole('menuitemcheckbox', {
+        name: 'navigation.mainNav.help.stepByStepTour',
+      }),
+    ).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('hides Step-by-step Tour switch when the feature is disabled', async () => {
+    const user = userEvent.setup()
+    renderMainNav({
+      enable_learn_app: true,
+      enable_step_by_step_tour: false,
+    })
+
+    await user.click(screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' }))
+
+    await screen.findByText('navigation.mainNav.help.docs')
+    expect(
+      screen.queryByRole('menuitemcheckbox', { name: 'navigation.mainNav.help.stepByStepTour' }),
+    ).not.toBeInTheDocument()
   })
 
   it('hides Learn Dify switch in help menu when learn app is disabled', async () => {
+    const user = userEvent.setup()
     renderMainNav({ enable_learn_app: false })
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.mainNav.help.openMenu' }))
+    await user.click(screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' }))
 
-    await screen.findByText('common.mainNav.help.docs')
-    expect(screen.queryByRole('menuitemcheckbox', { name: 'common.mainNav.help.learnDify' })).not.toBeInTheDocument()
+    await screen.findByText('navigation.mainNav.help.docs')
+    expect(
+      screen.queryByRole('menuitemcheckbox', { name: 'navigation.mainNav.help.learnDify' }),
+    ).not.toBeInTheDocument()
   })
 
-  it('orders help menu items to match the nav shell design', async () => {
-    renderMainNav({ enable_learn_app: true })
+  it('opens Creator Center from the help menu above GitHub', async () => {
+    const user = userEvent.setup()
+    renderMainNav()
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.mainNav.help.openMenu' }))
+    await user.click(screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' }))
 
-    const labels = [
-      'common.mainNav.help.docs',
-      'common.userProfile.roadmap',
-      'common.mainNav.help.learnDify',
-      'common.userProfile.compliance',
-      'common.userProfile.forum',
-      'common.userProfile.community',
-      'common.userProfile.github',
-      'common.userProfile.about',
-    ]
-    const nodes = await Promise.all(labels.map(label => screen.findByText(label)))
-
-    nodes.slice(1).forEach((node, index) => {
-      expect(nodes[index]!.compareDocumentPosition(node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    const creatorCenter = await screen.findByRole('menuitem', {
+      name: 'navigation.mainNav.help.creatorCenter',
     })
+    const github = screen.getByRole('menuitem', { name: /common\.userProfile\.github/ })
+
+    expect(creatorCenter).toHaveAttribute('href', 'https://creators.dify.ai/')
+    expect(creatorCenter).toHaveAttribute('target', '_blank')
+    expect(creatorCenter).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(creatorCenter.compareDocumentPosition(github)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('opens About from its real Help menu owner and restores focus when closed', async () => {
+    const user = userEvent.setup()
+    mockConsoleState.current = {
+      ...consoleState,
+      versionData: {
+        version: '1.1.0',
+        release_notes: 'https://github.com/langgenius/dify/releases/tag/1.1.0',
+      },
+    }
+    renderMainNav()
+
+    const helpButton = screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' })
+    await user.click(helpButton)
+    await user.click(await screen.findByRole('menuitem', { name: /common\.userProfile\.about/ }))
+
+    expect(
+      await screen.findByRole('dialog', { name: 'common.userProfile.about' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'common.operation.close' })).toHaveFocus()
+    expect(screen.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute(
+      'href',
+      'https://dify.ai/privacy',
+    )
+    expect(screen.getByRole('link', { name: 'common.about.changeLog' })).toHaveAttribute(
+      'href',
+      'https://github.com/langgenius/dify/releases',
+    )
+    expect(screen.getByRole('link', { name: 'common.about.updateNow' })).toHaveAttribute(
+      'href',
+      'https://github.com/langgenius/dify/releases/tag/1.1.0',
+    )
+    expect(screen.queryByRole('button', { name: 'common.about.changeLog' })).not.toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'common.userProfile.about' }),
+      ).not.toBeInTheDocument()
+      expect(helpButton).toHaveFocus()
+    })
+  })
+
+  it('shows the open-source license in About for non-Cloud editions', async () => {
+    const user = userEvent.setup()
+    renderMainNav({ deployment_edition: 'COMMUNITY' })
+
+    await user.click(screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' }))
+    await user.click(await screen.findByRole('menuitem', { name: /common\.userProfile\.about/ }))
+
+    expect(await screen.findByRole('link', { name: 'Open Source License' })).toHaveAttribute(
+      'href',
+      'https://github.com/langgenius/dify/blob/main/LICENSE',
+    )
+    expect(screen.queryByRole('link', { name: 'Privacy Policy' })).not.toBeInTheDocument()
   })
 
   it('closes the help menu from the support upgrade action', async () => {
+    const user = userEvent.setup()
     renderMainNav()
+    expect(screen.queryByRole('link', { name: 'common.userProfile.contactSupport' })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.mainNav.help.openMenu' }))
-    expect(await screen.findByText('common.userProfile.contactUs')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' }))
+    const contactSupportItem = await screen.findByRole('menuitem', {
+      name: 'common.userProfile.contactSupport billing.upgradeBtn.encourageShort',
+    })
+    expect(
+      screen.queryByRole('button', { name: 'billing.upgradeBtn.encourageShort' }),
+    ).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'billing.upgradeBtn.encourageShort' }))
+    await user.click(contactSupportItem)
 
     await waitFor(() => {
-      expect(screen.queryByText('common.userProfile.forum')).not.toBeInTheDocument()
+      expect(screen.queryByText('common.userProfile.discord')).not.toBeInTheDocument()
     })
-    expect(mockSetShowPricingModal).toHaveBeenCalled()
+    await waitFor(() =>
+      expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
+    )
+  })
+
+  it('places paid contact support above the account and removes it from Help', async () => {
+    const user = userEvent.setup()
+    renderMainNav(defaultMainNavSystemFeatures, { plan: 'professional' })
+
+    const contact = screen.getByRole('button', { name: 'common.userProfile.contactSupport' })
+    const account = screen.getByRole('button', { name: accountMenuAccessibleName })
+    expect(contact.compareDocumentPosition(account)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
+    await user.click(screen.getByRole('button', { name: 'navigation.mainNav.help.openMenu' }))
+    expect(
+      screen.queryByRole('menuitem', { name: 'common.userProfile.contactSupport' }),
+    ).not.toBeInTheDocument()
   })
 
   it('hides the help menu when branding is enabled', () => {
-    renderMainNav({ branding: { enabled: true } })
+    renderMainNav(
+      { branding: { enabled: true } },
+      { skipRecoveryVisible: true, plan: 'professional' },
+    )
 
-    expect(screen.queryByRole('button', { name: 'common.mainNav.help.openMenu' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'navigation.mainNav.help.openMenu' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.userProfile.contactSupport' })).toBeNull()
+    expect(
+      screen.queryByRole('dialog', { name: 'Step-by-step Tour recovery tip' }),
+    ).not.toBeInTheDocument()
   })
 
   it('opens workspace settings, members, plan, and workspace switching actions', async () => {
+    const user = userEvent.setup()
     renderMainNav()
 
-    expect(screen.getByRole('link', { name: /common\.mainNav\.workspace\.credits|7,500 credits/ })).toHaveAttribute('href', '/integrations/model-provider')
-    expect(mockSetShowAccountSettingModal).not.toHaveBeenCalledWith({ payload: ACCOUNT_SETTING_TAB.PROVIDER })
+    expect(
+      screen.getByRole('link', { name: /navigation\.mainNav\.workspace\.credits|7,500 credits/ }),
+    ).toHaveAttribute('href', '/integrations/model-provider')
+    expect(
+      onPricingUrlUpdate.mock.calls.some(
+        ([event]) => event.searchParams.get('settings') === 'provider',
+      ),
+    ).toBe(false)
 
-    fireEvent.click(screen.getByText('billing.upgradeBtn.plain'))
-    expect(mockSetShowPricingModal).toHaveBeenCalled()
+    await user.click(screen.getByText('billing.upgradeBtn.plain'))
+    await waitFor(() =>
+      expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
+    )
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.mainNav.workspace.openMenu' }))
-    fireEvent.click(await screen.findByText('common.mainNav.workspace.settings'))
-    expect(mockSetShowAccountSettingModal).toHaveBeenCalledWith({ payload: ACCOUNT_SETTING_TAB.BILLING })
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
+    await user.click(await screen.findByText('navigation.mainNav.workspace.settings'))
+    await waitFor(() =>
+      expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(
+        ACCOUNT_SETTING_TAB.BILLING,
+      ),
+    )
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.mainNav.workspace.openMenu' }))
-    fireEvent.click(await screen.findByText('common.mainNav.workspace.inviteMembers'))
-    expect(mockSetShowAccountSettingModal).toHaveBeenCalledWith({ payload: ACCOUNT_SETTING_TAB.MEMBERS })
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
+    await user.click(await screen.findByText('navigation.mainNav.workspace.inviteMembers'))
+    await waitFor(() =>
+      expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(
+        ACCOUNT_SETTING_TAB.MEMBERS,
+      ),
+    )
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.mainNav.workspace.openMenu' }))
-    fireEvent.click(await screen.findByText('Evan Workspace'))
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
+    await user.click(await screen.findByText('Evan Workspace'))
     await waitFor(() => {
       expect(mockSwitchWorkspace).toHaveBeenCalledWith({ body: { tenant_id: 'workspace-2' } })
     })
   })
 
   it('shows the upgrade shortcut for sandbox workspaces', () => {
-    mockWorkspaces = [
-      { id: 'workspace-1', name: 'Solar Studio', plan: Plan.sandbox, status: 'normal', created_at: 0, current: true },
-    ]
+    mockConsoleState.current = {
+      ...consoleState,
+      currentWorkspace: {
+        ...consoleState.currentWorkspace,
+        plan: 'sandbox',
+      },
+    }
 
     renderMainNav()
 
@@ -1005,196 +1015,99 @@ describe('MainNav', () => {
     expect(screen.queryByText('billing.upgradeBtn.plain')).not.toBeInTheDocument()
   })
 
-  it('shows the view plan shortcut for paid workspaces', () => {
-    ;(useProviderContext as Mock).mockReturnValue({
-      enableBilling: true,
-      isEducationAccount: false,
-      isEducationWorkspace: false,
-      isFetchedPlan: true,
-      plan: { type: Plan.team },
-    } as ProviderContextState)
+  it('shows the view plan shortcut for paid workspaces', async () => {
+    const user = userEvent.setup()
+    mockConsoleState.current = {
+      ...consoleState,
+      currentWorkspace: {
+        ...consoleState.currentWorkspace,
+        plan: 'professional',
+      },
+    }
 
     renderMainNav()
 
     expect(screen.queryByText('billing.upgradeBtn.encourageShort')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByText('billing.upgradeBtn.plain'))
-    expect(mockSetShowPricingModal).toHaveBeenCalled()
-    expect(mockSetShowAccountSettingModal).not.toHaveBeenCalledWith({ payload: ACCOUNT_SETTING_TAB.BILLING })
+    await user.click(screen.getByText('billing.upgradeBtn.plain'))
+    await waitFor(() =>
+      expect(onPricingUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open'),
+    )
+    expect(
+      onPricingUrlUpdate.mock.calls.some(
+        ([event]) => event.searchParams.get('settings') === ACCOUNT_SETTING_TAB.BILLING,
+      ),
+    ).toBe(false)
   })
 
   it('limits invite members by member management permission', async () => {
-    ;(useAppContext as Mock).mockReturnValue({
-      ...appContextValue,
+    const user = userEvent.setup()
+    mockConsoleState.current = {
+      ...consoleState,
       currentWorkspace: {
-        ...appContextValue.currentWorkspace,
+        ...consoleState.currentWorkspace,
         role: 'normal',
       },
       isCurrentWorkspaceManager: false,
       isCurrentWorkspaceOwner: false,
-      workspacePermissionKeys: ownerWorkspacePermissionKeys.filter(key => key !== 'workspace.member.manage'),
-    })
+      workspacePermissionKeys: ownerWorkspacePermissionKeys.filter(
+        (key) => key !== 'workspace.member.manage',
+      ),
+    }
 
     renderMainNav()
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.mainNav.workspace.openMenu' }))
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
 
-    expect(await screen.findByText('common.mainNav.workspace.settings')).toBeInTheDocument()
-    expect(screen.queryByText('common.mainNav.workspace.inviteMembers')).not.toBeInTheDocument()
+    expect(await screen.findByText('navigation.mainNav.workspace.settings')).toBeInTheDocument()
+    expect(screen.queryByText('navigation.mainNav.workspace.inviteMembers')).not.toBeInTheDocument()
   })
 
-  it('keeps workspace settings visible and hides invite members without member management permission', () => {
-    ;(useAppContext as Mock).mockReturnValue({
-      ...appContextValue,
+  it('keeps workspace settings visible and hides invite members without member management permission', async () => {
+    const user = userEvent.setup()
+    mockConsoleState.current = {
+      ...consoleState,
       currentWorkspace: {
-        ...appContextValue.currentWorkspace,
+        ...consoleState.currentWorkspace,
         role: 'dataset_operator',
       },
       isCurrentWorkspaceDatasetOperator: true,
-      isCurrentWorkspaceEditor: false,
       isCurrentWorkspaceManager: false,
       isCurrentWorkspaceOwner: false,
       workspacePermissionKeys: datasetOperatorWorkspacePermissionKeys,
-    })
-
-    renderMainNav()
-
-    fireEvent.click(screen.getByRole('button', { name: 'common.mainNav.workspace.openMenu' }))
-
-    expect(screen.getByText('common.mainNav.workspace.settings')).toBeInTheDocument()
-    expect(screen.queryByText('common.mainNav.workspace.inviteMembers')).not.toBeInTheDocument()
-  })
-
-  it('filters installed web apps and renders installed app navigation link', () => {
-    mockInstalledApps = [
-      createInstalledApp({ id: 'installed-1', app: { ...createInstalledApp().app, name: 'Alpha App' } }),
-      createInstalledApp({ id: 'installed-2', app: { ...createInstalledApp().app, name: 'Beta Tool' } }),
-    ]
-
-    renderMainNav()
-
-    fireEvent.click(screen.getByRole('button', { name: 'common.operation.search' }))
-    fireEvent.change(screen.getByPlaceholderText('common.mainNav.webApps.searchPlaceholder'), {
-      target: { value: 'beta' },
-    })
-
-    expect(screen.queryByText('Alpha App')).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Beta Tool' })).toHaveAttribute('href', '/installed/installed-2')
-  })
-
-  it('renders web app skeleton rows while installed apps are loading', () => {
-    mockInstalledAppsPending = true
-
-    renderMainNav()
-
-    expect(screen.getByRole('region', { name: 'explore.sidebar.webApps' })).toHaveAttribute('aria-busy', 'true')
-    expect(screen.queryByRole('button', { name: 'explore.sidebar.webApps' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'common.operation.search' })).not.toBeInTheDocument()
-    expect(screen.queryByText('common.loading')).not.toBeInTheDocument()
-    expect(screen.queryByText('Alpha App')).not.toBeInTheDocument()
-  })
-
-  it('hides the installed web apps section when no web apps are available', () => {
-    renderMainNav()
-
-    expect(screen.queryByRole('button', { name: 'explore.sidebar.webApps' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'explore.sidebar.webApps' })).not.toBeInTheDocument()
-    expect(screen.queryByText('explore.sidebar.noApps.title')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'common.operation.search' })).not.toBeInTheDocument()
-  })
-
-  it('separates pinned and unpinned installed web apps', () => {
-    mockInstalledApps = [
-      createInstalledApp({ id: 'installed-1', is_pinned: true, app: { ...createInstalledApp().app, name: 'Pinned App' } }),
-      createInstalledApp({ id: 'installed-2', is_pinned: false, app: { ...createInstalledApp().app, name: 'Unpinned App' } }),
-    ]
-
-    renderMainNav()
-
-    expect(screen.getByText('Pinned App')).toBeInTheDocument()
-    expect(screen.getByText('Unpinned App')).toBeInTheDocument()
-    expect(screen.getByTestId('divider')).toBeInTheDocument()
-  })
-
-  it('keeps long installed web app names truncated in the main nav item', () => {
-    const longName = 'A very long installed web app name that should stay on one line and truncate'
-    mockInstalledApps = [
-      createInstalledApp({ id: 'installed-1', app: { ...createInstalledApp().app, name: longName } }),
-    ]
-
-    renderMainNav()
-
-    expect(screen.getByText(longName)).toHaveClass('truncate')
-  })
-
-  it('virtualizes large installed web app lists', async () => {
-    const offsetHeightSpy = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(320)
-    const offsetWidthSpy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(240)
-    mockInstalledApps = Array.from({ length: 100 }, (_, index) => (
-      createInstalledApp({
-        id: `installed-${index}`,
-        app: {
-          ...createInstalledApp().app,
-          id: `app-${index}`,
-          name: `Web App ${index}`,
-        },
-      })
-    ))
-
-    try {
-      renderMainNav()
-
-      expect(await screen.findByText('Web App 0')).toBeInTheDocument()
-      expect(screen.queryByText('Web App 99')).not.toBeInTheDocument()
     }
-    finally {
-      offsetHeightSpy.mockRestore()
-      offsetWidthSpy.mockRestore()
+
+    renderMainNav()
+
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
+
+    expect(screen.getByText('navigation.mainNav.workspace.settings')).toBeInTheDocument()
+    expect(screen.queryByText('navigation.mainNav.workspace.inviteMembers')).not.toBeInTheDocument()
+  })
+
+  it('links to Published apps without loading its application list in the sidebar', async () => {
+    renderMainNav()
+
+    expect(
+      await screen.findByRole('link', { name: 'navigation.mainNav.publishedApps' }),
+    ).toHaveAttribute('href', '/published-apps')
+    expect(
+      screen.queryByRole('dialog', { name: 'navigation.mainNav.publishedApps' }),
+    ).not.toBeInTheDocument()
+    expect(mockInstalledAppsRequest).not.toHaveBeenCalled()
+  })
+
+  it('hides Published apps without app library access', () => {
+    mockConsoleState.current = {
+      ...consoleState,
+      workspacePermissionKeys: ownerWorkspacePermissionKeys.filter(
+        (key) => key !== 'app_library.access',
+      ),
     }
-  })
-
-  it('collapses and expands installed web apps from the section arrow', () => {
-    mockInstalledApps = [createInstalledApp()]
-
     renderMainNav()
 
-    const webAppsButton = screen.getByRole('button', { name: 'explore.sidebar.webApps' })
-    expect(webAppsButton).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('Alpha App')).toBeInTheDocument()
-
-    fireEvent.click(webAppsButton)
-
-    expect(webAppsButton).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('Alpha App')).not.toBeInTheDocument()
-
-    fireEvent.click(webAppsButton)
-
-    expect(webAppsButton).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('Alpha App')).toBeInTheDocument()
-  })
-
-  it('updates pin status and reuses the existing delete confirmation for installed web apps', async () => {
-    mockInstalledApps = [createInstalledApp()]
-    mockUninstall.mockResolvedValue(undefined)
-    mockUpdatePinStatus.mockResolvedValue(undefined)
-
-    renderMainNav()
-
-    fireEvent.mouseEnter(screen.getByText('Alpha App'))
-    fireEvent.click(screen.getByRole('button', { name: 'common.operation.more' }))
-    fireEvent.click(await screen.findByText('explore.sidebar.action.pin'))
-
-    await waitFor(() => {
-      expect(mockUpdatePinStatus).toHaveBeenCalledWith({ appId: 'installed-1', isPinned: true })
-    })
-
-    fireEvent.mouseEnter(screen.getByText('Alpha App'))
-    fireEvent.click(screen.getByRole('button', { name: 'common.operation.more' }))
-    fireEvent.click(await screen.findByText('explore.sidebar.action.delete'))
-    fireEvent.click(await screen.findByText('common.operation.confirm'))
-
-    await waitFor(() => {
-      expect(mockUninstall).toHaveBeenCalledWith('installed-1')
-      expect(mockToastSuccess).toHaveBeenCalledWith('common.api.remove')
-    })
+    expect(
+      screen.queryByRole('link', { name: 'navigation.mainNav.publishedApps' }),
+    ).not.toBeInTheDocument()
+    expect(mockInstalledAppsRequest).not.toHaveBeenCalled()
   })
 })

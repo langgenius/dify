@@ -1,6 +1,8 @@
-from types import SimpleNamespace
+from collections.abc import Sequence
+from uuid import uuid4
 
 import pytest
+from sqlalchemy.orm import Session
 
 from core.workflow.human_input_forms import (
     load_form_dispositions_by_form_id,
@@ -11,85 +13,106 @@ from core.workflow.human_input_policy import (
     HumanInputSurface,
     disposition_for_surface,
 )
-from models.human_input import RecipientType
+from models.human_input import ApprovalChannel, HumanInputFormRecipient, RecipientType
+
+TABLES = (HumanInputFormRecipient,)
 
 
-class _FakeSession:
-    def __init__(self, recipients: list[SimpleNamespace]) -> None:
-        self._recipients = recipients
+def _recipient(form_id: str, recipient_type: RecipientType, access_token: str) -> HumanInputFormRecipient:
+    return HumanInputFormRecipient(
+        form_id=form_id,
+        delivery_id=str(uuid4()),
+        recipient_type=recipient_type,
+        recipient_payload="{}",
+        access_token=access_token,
+    )
 
-    def scalars(self, _stmt):
-        return self._recipients
 
-
-def _recipient(form_id: str, recipient_type: RecipientType, access_token: str | None) -> SimpleNamespace:
-    return SimpleNamespace(form_id=form_id, recipient_type=recipient_type, access_token=access_token)
+def _persist_recipients(session: Session, recipients: list[HumanInputFormRecipient]) -> None:
+    session.add_all(recipients)
+    session.commit()
 
 
 @pytest.mark.parametrize(
     ("surface", "expected_token"),
     [
-        # Unfiltered (no surface) picks the highest-priority recipient: backstage.
-        (None, "backstage-token"),
+        (HumanInputSurface.CONSOLE, "backstage-token"),
         # SERVICE_API may only act on the web-app recipient.
         (HumanInputSurface.SERVICE_API, "web-token"),
     ],
 )
-def test_load_form_tokens_picks_token_for_surface(surface, expected_token) -> None:
-    session = _FakeSession(
+@pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
+def test_load_form_tokens_picks_token_for_surface(
+    surface: HumanInputSurface, expected_token: str, sqlite_session: Session
+) -> None:
+    _persist_recipients(
+        sqlite_session,
         [
             _recipient("form-1", RecipientType.STANDALONE_WEB_APP, "web-token"),
             _recipient("form-1", RecipientType.CONSOLE, "console-token"),
             _recipient("form-1", RecipientType.BACKSTAGE, "backstage-token"),
-        ]
+            _recipient("form-2", RecipientType.BACKSTAGE, "decoy-token"),
+        ],
     )
 
-    assert load_form_tokens_by_form_id(["form-1"], session=session, surface=surface) == {"form-1": expected_token}
+    assert load_form_tokens_by_form_id(["form-1"], session=sqlite_session, surface=surface) == {
+        "form-1": expected_token
+    }
 
 
-def test_load_form_tokens_drops_forms_without_actionable_token() -> None:
-    session = _FakeSession(
+@pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
+def test_load_form_tokens_drops_forms_without_actionable_token(sqlite_session: Session) -> None:
+    _persist_recipients(
+        sqlite_session,
         [
             _recipient("form-1", RecipientType.EMAIL_MEMBER, "email-token"),
-            _recipient("form-1", RecipientType.CONSOLE, None),
-        ]
+            _recipient("form-1", RecipientType.CONSOLE, ""),
+        ],
     )
 
-    assert load_form_tokens_by_form_id(["form-1"], session=session) == {}
+    assert load_form_tokens_by_form_id(["form-1"], session=sqlite_session, surface=HumanInputSurface.CONSOLE) == {}
 
 
-def test_load_form_tokens_service_api_surface_uses_web_token() -> None:
-    session = _FakeSession(
+@pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
+def test_load_form_tokens_service_api_surface_uses_web_token(sqlite_session: Session) -> None:
+    _persist_recipients(
+        sqlite_session,
         [
             _recipient("form-1", RecipientType.STANDALONE_WEB_APP, "web-token"),
             _recipient("form-1", RecipientType.CONSOLE, "console-token"),
             _recipient("form-1", RecipientType.BACKSTAGE, "backstage-token"),
-        ]
+        ],
     )
 
-    assert load_form_tokens_by_form_id(["form-1"], session=session, surface=HumanInputSurface.SERVICE_API) == {
+    assert load_form_tokens_by_form_id(["form-1"], session=sqlite_session, surface=HumanInputSurface.SERVICE_API) == {
         "form-1": "web-token"
     }
 
 
-def test_load_dispositions_openapi_webapp_form_is_resumable() -> None:
-    session = _FakeSession(
+@pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
+def test_load_dispositions_openapi_webapp_form_is_resumable(sqlite_session: Session) -> None:
+    _persist_recipients(
+        sqlite_session,
         [
             _recipient("form-1", RecipientType.STANDALONE_WEB_APP, "web-token"),
             _recipient("form-1", RecipientType.BACKSTAGE, "backstage-token"),
-        ]
+        ],
     )
 
-    assert load_form_dispositions_by_form_id(["form-1"], session=session, surface=HumanInputSurface.OPENAPI) == {
-        "form-1": FormDisposition(form_token="web-token", approval_channels=["console"])
+    assert load_form_dispositions_by_form_id(["form-1"], session=sqlite_session, surface=HumanInputSurface.OPENAPI) == {
+        "form-1": FormDisposition(form_token="web-token", approval_channels=[ApprovalChannel.CONSOLE])
     }
 
 
-def test_load_dispositions_openapi_backstage_only_form_yields_channels_not_token() -> None:
-    session = _FakeSession([_recipient("form-1", RecipientType.BACKSTAGE, "backstage-token")])
+@pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
+def test_load_dispositions_openapi_backstage_only_form_yields_channels_not_token(sqlite_session: Session) -> None:
+    _persist_recipients(
+        sqlite_session,
+        [_recipient("form-1", RecipientType.BACKSTAGE, "backstage-token")],
+    )
 
-    assert load_form_dispositions_by_form_id(["form-1"], session=session, surface=HumanInputSurface.OPENAPI) == {
-        "form-1": FormDisposition(form_token=None, approval_channels=["console"])
+    assert load_form_dispositions_by_form_id(["form-1"], session=sqlite_session, surface=HumanInputSurface.OPENAPI) == {
+        "form-1": FormDisposition(form_token=None, approval_channels=[ApprovalChannel.CONSOLE])
     }
 
 
@@ -106,16 +129,21 @@ _EMAIL_EXTERNAL = (RecipientType.EMAIL_EXTERNAL, "t2")
     ("recipients", "surface", "expected"),
     [
         # Token surface acts on the web-app recipient; blocked recipients become channels.
-        ([_BACKSTAGE, _WEB], HumanInputSurface.OPENAPI, FormDisposition("tok_web", ["console"])),
-        ([_EMAIL_MEMBER, _EMAIL_EXTERNAL], HumanInputSurface.OPENAPI, FormDisposition(None, ["email"])),
-        ([_EMAIL_MEMBER, _BACKSTAGE], HumanInputSurface.OPENAPI, FormDisposition(None, ["console", "email"])),
+        ([_BACKSTAGE, _WEB], HumanInputSurface.OPENAPI, FormDisposition("tok_web", [ApprovalChannel.CONSOLE])),
+        ([_EMAIL_MEMBER, _EMAIL_EXTERNAL], HumanInputSurface.OPENAPI, FormDisposition(None, [ApprovalChannel.EMAIL])),
+        (
+            [_EMAIL_MEMBER, _BACKSTAGE],
+            HumanInputSurface.OPENAPI,
+            FormDisposition(None, [ApprovalChannel.CONSOLE, ApprovalChannel.EMAIL]),
+        ),
         # CONSOLE acts on console/backstage; a web-app recipient is blocked → web_app channel.
-        ([_CONSOLE, _WEB], HumanInputSurface.CONSOLE, FormDisposition("tok_c", ["web_app"])),
-        ([_WEB], HumanInputSurface.CONSOLE, FormDisposition(None, ["web_app"])),
-        # No surface: unfiltered priority token, channels never populated.
-        ([_BACKSTAGE], None, FormDisposition("tok_b", [])),
-        ([_WEB, _EMAIL_MEMBER], None, FormDisposition("tok_web", [])),
+        ([_CONSOLE, _WEB], HumanInputSurface.CONSOLE, FormDisposition("tok_c", [ApprovalChannel.WEB_APP])),
+        ([_WEB], HumanInputSurface.CONSOLE, FormDisposition(None, [ApprovalChannel.WEB_APP])),
     ],
 )
-def test_disposition_for_surface_partitions_token_and_channels(recipients, surface, expected) -> None:
+def test_disposition_for_surface_partitions_token_and_channels(
+    recipients: Sequence[tuple[RecipientType, str]],
+    surface: HumanInputSurface,
+    expected: FormDisposition,
+) -> None:
     assert disposition_for_surface(recipients, surface=surface) == expected

@@ -1,29 +1,26 @@
-import type { DataSourceNodeType } from '../../workflow/nodes/data-source/types'
-import type { Node, ValueSelector } from '../../workflow/types'
-import { uniqBy } from 'es-toolkit/compat'
-import { useCallback } from 'react'
+import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
+import type { Node, ValueSelector } from '@/app/components/workflow/types'
+import uniqBy from 'es-toolkit/compat/uniqBy'
 import { getOutgoers, useStoreApi } from 'reactflow'
-import { findUsedVarNodes, updateNodeVars } from '../../workflow/nodes/_base/components/variable/utils'
-import { BlockEnum } from '../../workflow/types'
+import {
+  findUsedVarNodes,
+  updateNodeVars,
+} from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
+import { BlockEnum } from '@/app/components/workflow/types'
 
 export const usePipeline = () => {
   const store = useStoreApi()
 
-  const getAllDatasourceNodes = useCallback(() => {
-    const {
-      getNodes,
-    } = store.getState()
+  const getAllDatasourceNodes = () => {
+    const { getNodes } = store.getState()
     const nodes = getNodes() as Node<DataSourceNodeType>[]
-    const datasourceNodes = nodes.filter(node => node.data.type === BlockEnum.DataSource)
+    const datasourceNodes = nodes.filter((node) => node.data.type === BlockEnum.DataSource)
 
     return datasourceNodes
-  }, [store])
+  }
 
-  const getAllNodesInSameBranch = useCallback((nodeId: string) => {
-    const {
-      getNodes,
-      edges,
-    } = store.getState()
+  const getAllNodesInSameBranch = (nodeId: string) => {
+    const { getNodes, edges } = store.getState()
     const nodes = getNodes()
     const list: Node[] = []
 
@@ -43,8 +40,7 @@ export const usePipeline = () => {
     if (nodeId === 'shared') {
       const allDatasourceNodes = getAllDatasourceNodes()
 
-      if (allDatasourceNodes.length === 0)
-        return []
+      if (allDatasourceNodes.length === 0) return []
 
       list.push(...allDatasourceNodes)
 
@@ -53,12 +49,10 @@ export const usePipeline = () => {
           list.push(childNode)
         })
       })
-    }
-    else {
-      const currentNode = nodes.find(node => node.id === nodeId)!
+    } else {
+      const currentNode = nodes.find((node) => node.id === nodeId)!
 
-      if (!currentNode)
-        return []
+      if (!currentNode) return []
 
       list.push(currentNode)
 
@@ -68,45 +62,48 @@ export const usePipeline = () => {
     }
 
     return uniqBy(list, 'id')
-  }, [getAllDatasourceNodes, store])
+  }
 
-  const isVarUsedInNodes = useCallback((varSelector: ValueSelector) => {
+  const isVarUsedInNodes = (varSelector: ValueSelector) => {
     const nodeId = varSelector[1] // Assuming the first element is always 'VARIABLE_PREFIX'(rag)
     const afterNodes = getAllNodesInSameBranch(nodeId!)
     const effectNodes = findUsedVarNodes(varSelector, afterNodes)
     return effectNodes.length > 0
-  }, [getAllNodesInSameBranch])
+  }
 
-  const handleInputVarRename = useCallback((nodeId: string, oldValeSelector: ValueSelector, newVarSelector: ValueSelector) => {
+  const handleInputVarRename = (
+    nodeId: string,
+    oldValeSelector: ValueSelector,
+    newVarSelector: ValueSelector,
+  ) => {
     const { getNodes, setNodes } = store.getState()
     const afterNodes = getAllNodesInSameBranch(nodeId)
     const effectNodes = findUsedVarNodes(oldValeSelector, afterNodes)
     if (effectNodes.length > 0) {
       const newNodes = getNodes().map((node) => {
-        if (effectNodes.find(n => n.id === node.id))
+        if (effectNodes.find((n) => n.id === node.id))
           return updateNodeVars(node, oldValeSelector, newVarSelector)
 
         return node
       })
       setNodes(newNodes)
     }
-  }, [getAllNodesInSameBranch, store])
+  }
 
-  const removeUsedVarInNodes = useCallback((varSelector: ValueSelector) => {
+  const removeUsedVarInNodes = (varSelector: ValueSelector) => {
     const nodeId = varSelector[1] // Assuming the first element is always 'VARIABLE_PREFIX'(rag)
     const { getNodes, setNodes } = store.getState()
     const afterNodes = getAllNodesInSameBranch(nodeId!)
     const effectNodes = findUsedVarNodes(varSelector, afterNodes)
     if (effectNodes.length > 0) {
       const newNodes = getNodes().map((node) => {
-        if (effectNodes.find(n => n.id === node.id))
-          return updateNodeVars(node, varSelector, [])
+        if (effectNodes.find((n) => n.id === node.id)) return updateNodeVars(node, varSelector, [])
 
         return node
       })
       setNodes(newNodes)
     }
-  }, [getAllNodesInSameBranch, store])
+  }
 
   return {
     handleInputVarRename,

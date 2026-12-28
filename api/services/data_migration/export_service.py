@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any
-from uuid import UUID
+from typing import Any, Protocol
 
 import sqlalchemy as sa
 import yaml
+from sqlalchemy.orm import Session
 
-from core.tools.tool_manager import ToolManager
-from extensions.ext_database import db
+from core.tools.tool_manager import ApiToolProviderDetail, ToolManager
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from models import Account, Tenant
 from models.account import TenantAccountJoin
@@ -18,6 +17,7 @@ from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService, DiscoveredDependency
 from services.data_migration.entities import (
     DependencyKind,
+    ExportedApiTool,
     ExportResult,
     ExportSelection,
     ImportOptions,
@@ -27,9 +27,21 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.data_migration.package_service import MigrationPackageService
+from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
 SUPPORTED_APP_MODES = {"workflow", "advanced-chat"}
+
+
+class ApiToolProviderReader(Protocol):
+    """Read one custom API tool provider of a tenant, shaped like
+    ``ToolManager.user_get_api_provider``: it reads through ``session`` without
+    committing, masks credentials when ``mask`` is true, and raises ``ValueError``
+    when the tenant has no provider named ``provider``."""
+
+    def __call__(
+        self, provider: str, tenant_id: str, mask: bool = True, *, session: Session
+    ) -> ApiToolProviderDetail: ...
 
 
 class ExportConfigParser:
@@ -116,12 +128,18 @@ class MigrationExportService:
         *,
         package_service: MigrationPackageService | None = None,
         dependency_discovery_service: DependencyDiscoveryService | None = None,
+        api_tool_provider_reader: ApiToolProviderReader | None = None,
     ) -> None:
+        """``api_tool_provider_reader`` reads the API tool providers to export;
+        ``None`` uses ``ToolManager.user_get_api_provider``."""
         self.package_service = package_service or MigrationPackageService()
         self.dependency_discovery_service = dependency_discovery_service or DependencyDiscoveryService()
+        self.api_tool_provider_reader: ApiToolProviderReader = (
+            api_tool_provider_reader or ToolManager.user_get_api_provider
+        )
 
-    def export(self, selection: ExportSelection) -> ExportResult:
-        tenant = self._get_tenant(selection)
+    def export(self, selection: ExportSelection, *, session: Session) -> ExportResult:
+        tenant = self._get_tenant(selection, session=session)
         package = self.package_service.build_empty_package(
             source_tenant_id=tenant.id,
             source_tenant_name=tenant.name,
@@ -131,10 +149,12 @@ class MigrationExportService:
         report_items: list[ResourceReportItem] = []
         discovered_dependencies: list[DiscoveredDependency] = []
 
-        apps = self._selected_apps(tenant.id, selection)
+        apps = self._selected_apps(tenant.id, selection, session=session)
         exported_app_ids = {app.id for app in apps}
         for app in apps:
-            dsl_content = AppDslService.export_dsl(app_model=app, include_secret=selection.include_secrets)
+            dsl_content = AppDslService.export_dsl(
+                app_model=app, session=session, include_secret=selection.include_secrets
+            )
             package.workflows.append(
                 {
                     "id": app.id,
@@ -149,13 +169,14 @@ class MigrationExportService:
             if selection.include_referenced_tools:
                 discovered_dependencies.extend(self._discover_dependencies(dsl_content))
 
-        self._export_api_tools(
+        exported_api_tools = self._export_api_tools(
             tenant.id,
             self._provider_ids(selection.additional_api_tools, discovered_dependencies, DependencyKind.API_TOOL),
             include_secrets=selection.include_secrets,
-            exported_tools=package.tools,
             report_items=report_items,
+            session=session,
         )
+        package.tools.extend(dict(exported_tool) for exported_tool in exported_api_tools)
         self._export_workflow_tools(
             tenant,
             self._provider_ids(
@@ -165,6 +186,7 @@ class MigrationExportService:
             exported_workflow_tools=package.workflow_tools,
             dependencies=package.dependencies,
             report_items=report_items,
+            session=session,
         )
         self._export_mcp_tools(
             tenant_id=tenant.id,
@@ -177,6 +199,7 @@ class MigrationExportService:
             exported_mcp_tools=package.mcp_tools,
             dependencies=package.dependencies,
             report_items=report_items,
+            session=session,
         )
         self._record_dependency_metadata(
             self._dependencies_by_kind(discovered_dependencies, DependencyKind.BUILTIN_OR_PLUGIN_TOOL),
@@ -193,9 +216,9 @@ class MigrationExportService:
             ),
         )
 
-    def _get_tenant(self, selection: ExportSelection) -> Tenant:
+    def _get_tenant(self, selection: ExportSelection, *, session: Session) -> Tenant:
         if selection.source_tenant_id:
-            tenant = db.session.get(Tenant, selection.source_tenant_id)
+            tenant = session.get(Tenant, selection.source_tenant_id)
             if tenant is None:
                 raise MigrationDataError(f"Source tenant not found: {selection.source_tenant_id}")
             if tenant.name != selection.source_tenant_name:
@@ -203,7 +226,7 @@ class MigrationExportService:
                     f"Source tenant id/name mismatch: {selection.source_tenant_id} / {selection.source_tenant_name}"
                 )
             return tenant
-        tenants = list(db.session.scalars(sa.select(Tenant).where(Tenant.name == selection.source_tenant_name)).all())
+        tenants = list(session.scalars(sa.select(Tenant).where(Tenant.name == selection.source_tenant_name)).all())
         if not tenants:
             raise MigrationDataError(f"Source tenant not found: {selection.source_tenant_name}")
         if len(tenants) > 1:
@@ -212,13 +235,13 @@ class MigrationExportService:
             )
         return tenants[0]
 
-    def _selected_apps(self, tenant_id: str, selection: ExportSelection) -> list[App]:
+    def _selected_apps(self, tenant_id: str, selection: ExportSelection, *, session: Session) -> list[App]:
         query = sa.select(App).where(App.tenant_id == tenant_id, App.mode.in_(SUPPORTED_APP_MODES))
         if not selection.export_all_apps:
             if not selection.app_ids:
                 return []
             query = query.where(App.id.in_(selection.app_ids))
-        apps = list(db.session.scalars(query).all())
+        apps = list(session.scalars(query).all())
         if not selection.export_all_apps and len(apps) != len(set(selection.app_ids)):
             found_ids = {app.id for app in apps}
             missing_ids = [app_id for app_id in selection.app_ids if app_id not in found_ids]
@@ -241,27 +264,44 @@ class MigrationExportService:
         provider_ids: Iterable[str],
         *,
         include_secrets: bool,
-        exported_tools: list[dict[str, Any]],
         report_items: list[ResourceReportItem],
-    ) -> None:
+        session: Session,
+    ) -> list[ExportedApiTool]:
+        """Export the API tool providers named in ``provider_ids``.
+
+        Returns one entry per provider that could be read, in ``provider_ids`` order
+        without duplicates. Appends an ``exported`` or ``unresolved`` item per provider
+        to ``report_items``. Reads through ``session`` and writes nothing.
+        """
+        exported_tools: list[ExportedApiTool] = []
         for provider_id in self._dedupe(provider_ids):
             try:
-                tool_data = ToolManager.user_get_api_provider(
+                provider_detail = self.api_tool_provider_reader(
                     provider=provider_id,
                     tenant_id=tenant_id,
                     mask=not include_secrets,
+                    session=session,
                 )
-                if not include_secrets:
-                    tool_data.pop("credentials", None)
-                tool_data.pop("tools", None)
-                tool_data["provider_name"] = provider_id
-                tool_data["source_tenant_id"] = tenant_id
-                exported_tools.append(tool_data)
+                exported_tool = ExportedApiTool(
+                    schema_type=provider_detail["schema_type"],
+                    schema=provider_detail["schema"],
+                    icon=provider_detail["icon"],
+                    description=provider_detail["description"],
+                    privacy_policy=provider_detail["privacy_policy"],
+                    custom_disclaimer=provider_detail["custom_disclaimer"],
+                    labels=provider_detail["labels"],
+                    provider_name=provider_id,
+                    source_tenant_id=tenant_id,
+                )
+                if include_secrets:
+                    exported_tool["credentials"] = dict(provider_detail["credentials"])
+                exported_tools.append(exported_tool)
                 report_items.append(ResourceReportItem(ResourceType.API_TOOL, provider_id, provider_id, "exported"))
             except Exception as exc:
                 report_items.append(
                     ResourceReportItem(ResourceType.API_TOOL, provider_id, provider_id, "unresolved", str(exc))
                 )
+        return exported_tools
 
     def _export_workflow_tools(
         self,
@@ -272,11 +312,12 @@ class MigrationExportService:
         exported_workflow_tools: list[dict[str, Any]],
         dependencies: list[dict[str, Any]],
         report_items: list[ResourceReportItem],
+        session: Session,
     ) -> None:
         provider_ids = self._dedupe(provider_ids)
         if not provider_ids:
             return
-        owner = self._get_tenant_owner(tenant.id)
+        owner = self._get_tenant_owner(tenant.id, session=session)
         if owner is None:
             for provider_id in provider_ids:
                 report_items.append(
@@ -306,7 +347,7 @@ class MigrationExportService:
                 exported_workflow_tools.append(tool_info)
                 if tool_info.get("app_id") not in exported_app_ids:
                     workflow_app_id = str(tool_info.get("app_id") or "")
-                    workflow_app = db.session.get(App, workflow_app_id) if workflow_app_id else None
+                    workflow_app = session.get(App, workflow_app_id) if workflow_app_id else None
                     self._record_dependency_metadata(
                         [
                             DiscoveredDependency(
@@ -327,8 +368,8 @@ class MigrationExportService:
                     ResourceReportItem(ResourceType.WORKFLOW_TOOL, provider_id, provider_id, "unresolved", str(exc))
                 )
 
-    def _get_tenant_owner(self, tenant_id: str) -> Account | None:
-        return db.session.scalar(
+    def _get_tenant_owner(self, tenant_id: str, *, session: Session) -> Account | None:
+        return session.scalar(
             sa.select(Account)
             .join(TenantAccountJoin, Account.id == TenantAccountJoin.account_id)
             .where(TenantAccountJoin.tenant_id == tenant_id, TenantAccountJoin.role == "owner")
@@ -345,6 +386,7 @@ class MigrationExportService:
         exported_mcp_tools: list[dict[str, Any]],
         dependencies: list[dict[str, Any]],
         report_items: list[ResourceReportItem],
+        session: Session,
     ) -> None:
         for provider_id in self._dedupe(provider_ids):
             if not include_secrets:
@@ -355,7 +397,7 @@ class MigrationExportService:
                 )
                 continue
             try:
-                provider = self._get_mcp_provider(tenant_id, provider_id)
+                provider = self._get_mcp_provider(tenant_id, provider_id, session=session)
                 exported_mcp_tools.append(self._serialize_mcp_provider(provider))
                 report_items.append(ResourceReportItem(ResourceType.MCP_TOOL, provider_id, provider.name, "exported"))
             except Exception as exc:
@@ -363,23 +405,13 @@ class MigrationExportService:
                     ResourceReportItem(ResourceType.MCP_TOOL, provider_id, provider_id, "unresolved", str(exc))
                 )
 
-    def _get_mcp_provider(self, tenant_id: str, provider_id: str) -> MCPToolProvider:
-        predicates = [MCPToolProvider.server_identifier == provider_id]
-        if self._is_uuid_string(provider_id):
-            predicates.append(MCPToolProvider.id == provider_id)
-        provider = db.session.scalar(
-            sa.select(MCPToolProvider).where(MCPToolProvider.tenant_id == tenant_id, sa.or_(*predicates))
-        )
-        if provider is None:
-            raise MigrationDataError(f"MCP provider not found: {provider_id}")
-        return provider
-
-    def _is_uuid_string(self, value: str) -> bool:
+    def _get_mcp_provider(self, tenant_id: str, provider_id: str, *, session: Session) -> MCPToolProvider:
         try:
-            UUID(value)
-        except ValueError:
-            return False
-        return True
+            return MCPToolManageService(session=session).get_provider_by_persisted_reference(
+                id_or_server_identifier=provider_id, tenant_id=tenant_id
+            )
+        except ValueError as exc:
+            raise MigrationDataError(f"MCP provider not found: {provider_id}") from exc
 
     def _serialize_mcp_provider(self, provider: MCPToolProvider) -> dict[str, Any]:
         provider_entity = provider.to_entity()

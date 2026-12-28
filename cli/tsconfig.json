@@ -1,20 +1,17 @@
 {
   "extends": "@dify/tsconfig/node.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "moduleResolution": "bundler",
-    "paths": {
-      "@/*": [
-        "./src/*"
-      ],
-      "@test/*": [
-        "./test/*"
-      ]
-    },
-    "types": ["node"],
     "noEmit": true, // we already have bundlers to handle this.
     "outDir": "dist",
-    "sourceMap": true
+    "paths": {
+      "@/*": ["./src/*"],
+      "@test/*": ["./test/*"]
+    },
+    "sourceMap": true,
+    "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"], // tests must be included for typechecking
+  "include": ["*.ts", "bin/**/*.ts", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

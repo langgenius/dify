@@ -1,173 +1,195 @@
 import type { RefObject } from 'react'
 import type { PluginDetail } from '../types'
-import type { PluginPageContentInset } from './content-inset'
+import type { PluginPageCategory } from './category-marketplace'
 import type { Collection } from '@/app/components/tools/types'
-import { Button } from '@langgenius/dify-ui/button'
+import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  ScrollAreaContent,
-  ScrollAreaRoot,
-  ScrollAreaScrollbar,
-  ScrollAreaThumb,
-  ScrollAreaViewport,
-} from '@langgenius/dify-ui/scroll-area'
 import { useTranslation } from 'react-i18next'
-import Loading from '@/app/components/base/loading'
-import { useToolMarketplacePanel } from '@/app/components/integrations/hooks/use-tool-marketplace-panel'
+import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
+import { LoadError } from '@/app/components/base/load-error'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import IntegrationsToolProviderCard from '@/app/components/integrations/tool-provider-card'
-import Marketplace from '@/app/components/tools/marketplace'
+import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { BuiltinMarketplacePanel } from '@/app/components/tools/marketplace/builtin-marketplace-panel'
+import CategoryEmptyState from './category-empty-state'
+import CategoryMarketplacePanel from './category-marketplace-panel'
 import List from './list'
+import PluginListSkeleton from './plugin-list-skeleton'
 
-type BuiltinMarketplacePanelProps = {
-  containerRef: RefObject<HTMLDivElement | null>
-  contentInset: PluginPageContentInset
-  keywords: string
-  tagFilterValue: string[]
-}
+const PRELOAD_DISTANCE = 200
 
-const BuiltinMarketplacePanel = ({
-  containerRef,
-  contentInset,
-  keywords,
-  tagFilterValue,
-}: BuiltinMarketplacePanelProps) => {
-  const {
-    isMarketplaceArrowVisible,
-    marketplaceContext,
-    showMarketplacePanel,
-    toolListTailRef,
-  } = useToolMarketplacePanel({
-    containerRef,
-    keywords,
-    tagFilterValue,
-  })
-
-  return (
-    <>
-      <div ref={toolListTailRef} />
-      <Marketplace
-        searchPluginText={keywords}
-        filterPluginTags={tagFilterValue}
-        isMarketplaceArrowVisible={isMarketplaceArrowVisible}
-        showMarketplacePanel={showMarketplacePanel}
-        marketplaceContext={marketplaceContext}
-        contentInset={contentInset}
-      />
-    </>
-  )
-}
+const CATEGORY_CONFIG = {
+  tool: {
+    labelKey: 'categorySingle.tool',
+    firstCardTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationToolPluginFirstCard,
+  },
+  trigger: {
+    labelKey: 'categorySingle.trigger',
+    firstCardTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationTriggerGrid,
+  },
+  'agent-strategy': {
+    labelKey: 'categorySingle.agent',
+    firstCardTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationAgentStrategyEmpty,
+  },
+  extension: {
+    labelKey: 'categorySingle.extension',
+    firstCardTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationExtensionGrid,
+  },
+} as const
 
 type PluginsPanelResultsProps = {
-  canManagePlugin: boolean
-  canUpdatePlugin: boolean
+  builtinTools: Collection[]
+  category: PluginPageCategory
   containerRef: RefObject<HTMLDivElement | null>
-  contentFrameClassName: string
-  contentInset: PluginPageContentInset
-  currentBuiltinToolID?: string
-  filteredBuiltinTools: Collection[]
-  filteredList: Array<PluginDetail & { latest_version: string }>
-  hasToolMarketplacePanel: boolean
-  hasVisibleBuiltinTools: boolean
-  hasVisiblePlugins: boolean
-  isAgentStrategyIntegrationPage: boolean
+  hasLoadError: boolean
+  hasNextPage: boolean
+  hasNextPageError: boolean
   isFetching: boolean
-  isLastPage: boolean
+  isFetchingNextPage: boolean
+  isFiltering: boolean
+  isListPending: boolean
+  isPlaceholderData: boolean
   keywords: string
   loadNextPage: () => void
-  scrollAreaLabel?: string
-  setCurrentBuiltinToolID: (id: string) => void
-  tagFilterValue: string[]
+  marketplace: MarketplaceLinks | null
+  onDeletePlugin: (plugin: PluginDetail, item: HTMLDivElement | null) => void
+  onRetry: () => void
+  onSelectBuiltinTool: (id: string) => void
+  onSelectPlugin: (id: string) => void
+  plugins: PluginDetail[]
+  selectedBuiltinToolId?: string
+  selectedPluginId?: string
+  tags: string[]
 }
 
 const PluginsPanelResults = ({
-  canManagePlugin,
-  canUpdatePlugin,
+  builtinTools,
+  category,
   containerRef,
-  contentFrameClassName,
-  contentInset,
-  currentBuiltinToolID,
-  filteredBuiltinTools,
-  filteredList,
-  hasToolMarketplacePanel,
-  hasVisibleBuiltinTools,
-  hasVisiblePlugins,
-  isAgentStrategyIntegrationPage,
+  hasLoadError,
+  hasNextPage,
+  hasNextPageError,
   isFetching,
-  isLastPage,
+  isFetchingNextPage,
+  isFiltering,
+  isListPending,
+  isPlaceholderData,
   keywords,
   loadNextPage,
-  scrollAreaLabel,
-  setCurrentBuiltinToolID,
-  tagFilterValue,
+  marketplace,
+  onDeletePlugin,
+  onRetry,
+  onSelectBuiltinTool,
+  onSelectPlugin,
+  plugins,
+  selectedBuiltinToolId,
+  selectedPluginId,
+  tags,
 }: PluginsPanelResultsProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'plugin'])
+  const { labelKey, firstCardTourTarget } = CATEGORY_CONFIG[category]
+  const resultCount = plugins.length + builtinTools.length
+  const statusMessage =
+    isFetchingNextPage || isListPending || isPlaceholderData
+      ? t(($) => $.loading, { ns: 'common' })
+      : hasLoadError
+        ? ''
+        : t(($) => $['marketplace.pluginsResult'], { ns: 'plugin', num: resultCount })
 
   return (
-    <ScrollAreaRoot
-      className={cn(
-        'min-h-0 grow self-stretch overflow-hidden bg-components-panel-bg',
-        contentFrameClassName,
-      )}
-    >
-      <ScrollAreaViewport
+    <>
+      <div role="status" aria-atomic="true" className="sr-only">
+        {statusMessage}
+      </div>
+      <div
         ref={containerRef}
-        aria-label={scrollAreaLabel}
-        className="overscroll-contain"
-        role={scrollAreaLabel ? 'region' : undefined}
-      >
-        <ScrollAreaContent className={cn(
-          'flex min-h-full flex-col',
-          isAgentStrategyIntegrationPage && 'pt-2',
+        tabIndex={-1}
+        aria-label={t(($) => $[labelKey], { ns: 'plugin' })}
+        aria-busy={isListPending || isPlaceholderData}
+        className={cn(
+          'mx-auto box-border flex min-h-0 w-full max-w-[1600px] grow flex-col self-stretch overflow-y-auto overscroll-contain bg-components-panel-bg px-6 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+          category !== 'tool' && 'pt-1',
         )}
-        >
-          {(hasVisiblePlugins || hasVisibleBuiltinTools) && (
-            <List
-              pluginList={filteredList}
-              canManagePlugin={canManagePlugin}
-              canUpdatePlugin={canUpdatePlugin}
-            >
-              {filteredBuiltinTools.map(collection => (
-                <button
-                  key={collection.id}
-                  type="button"
-                  aria-pressed={currentBuiltinToolID === collection.id}
-                  className="min-w-0 cursor-pointer appearance-none border-0 bg-transparent p-0 text-left"
-                  onClick={() => setCurrentBuiltinToolID(collection.id)}
-                >
-                  <IntegrationsToolProviderCard
-                    collection={collection}
-                    current={currentBuiltinToolID === collection.id}
-                    showBuiltInBadge
-                  />
-                </button>
-              ))}
-            </List>
-          )}
-          {!isLastPage && (
-            <div className="flex w-full justify-center py-4">
-              {isFetching
-                ? <Loading className="size-8" />
-                : (
-                    <Button onClick={loadNextPage}>
-                      {t('common.loadMore', { ns: 'workflow' })}
-                    </Button>
-                  )}
-            </div>
-          )}
-          {hasToolMarketplacePanel && (
-            <BuiltinMarketplacePanel
-              containerRef={containerRef}
-              contentInset={contentInset}
-              keywords={keywords}
-              tagFilterValue={tagFilterValue}
+        role="region"
+      >
+        {isListPending ? (
+          <PluginListSkeleton />
+        ) : hasLoadError ? (
+          <LoadError onRetry={onRetry} />
+        ) : (
+          <>
+            {category !== 'tool' && !isFiltering && resultCount === 0 && (
+              <CategoryEmptyState category={category} showMarketplaceLink={!!marketplace} />
+            )}
+            {resultCount > 0 && (
+              <List
+                pluginList={plugins}
+                firstPluginTarget={firstCardTourTarget}
+                onDeletePlugin={onDeletePlugin}
+                onSelectPlugin={onSelectPlugin}
+                selectedPluginId={selectedPluginId}
+              >
+                {builtinTools.map((collection, index) => (
+                  <button
+                    key={collection.id}
+                    type="button"
+                    aria-current={selectedBuiltinToolId === collection.id ? 'true' : undefined}
+                    className="min-w-0 appearance-none border-0 bg-transparent p-0 text-start"
+                    data-step-by-step-tour-target={
+                      plugins.length === 0 && index === 0 ? firstCardTourTarget : undefined
+                    }
+                    onClick={() => onSelectBuiltinTool(collection.id)}
+                  >
+                    <IntegrationsToolProviderCard
+                      collection={collection}
+                      current={selectedBuiltinToolId === collection.id}
+                      showBuiltInBadge
+                    />
+                  </button>
+                ))}
+              </List>
+            )}
+          </>
+        )}
+        {hasNextPage &&
+          (hasNextPageError ? (
+            <LoadError
+              variant="inline"
+              className="py-4"
+              isRetrying={isFetchingNextPage}
+              onRetry={loadNextPage}
             />
-          )}
-        </ScrollAreaContent>
-      </ScrollAreaViewport>
-      <ScrollAreaScrollbar className="data-[orientation=vertical]:my-1 data-[orientation=vertical]:me-1">
-        <ScrollAreaThumb />
-      </ScrollAreaScrollbar>
-    </ScrollAreaRoot>
+          ) : (
+            <div className="flex w-full justify-center py-4">
+              {isFetchingNextPage && <LoadingPlaceholder className="size-8" />}
+              <InfiniteScrollSentinel
+                canLoadMore={!isFetching}
+                className="w-full"
+                onLoadMore={loadNextPage}
+                preloadDistance={PRELOAD_DISTANCE}
+                scrollContainerRef={containerRef}
+              />
+            </div>
+          ))}
+        {marketplace &&
+          (category === 'tool' ? (
+            <BuiltinMarketplacePanel
+              marketplace={marketplace}
+              containerRef={containerRef}
+              contentInset="compact"
+              keywords={keywords}
+              tagFilterValue={tags}
+            />
+          ) : (
+            <CategoryMarketplacePanel
+              marketplace={marketplace}
+              category={category}
+              searchText={keywords}
+              tags={category === 'trigger' ? tags : []}
+            />
+          ))}
+      </div>
+    </>
   )
 }
 

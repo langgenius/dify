@@ -1,15 +1,8 @@
-import type {
-  BlockEnum,
-  Node,
-} from '../../types'
+import type { Node } from '../../types'
 import { produce } from 'immer'
-import { useCallback } from 'react'
-import { useNodesMetaData } from '@/app/components/workflow/hooks'
-import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
-import {
-  generateNewNode,
-  getNodeCustomTypeByNodeDataType,
-} from '../../utils'
+import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
+import { useNodesMetaData } from '../../hooks/use-nodes-meta-data'
+import { generateNewNode, getNodeCustomTypeByNodeDataType } from '../../utils/node'
 import {
   buildLoopChildCopy,
   getContainerBounds,
@@ -22,10 +15,10 @@ export const useNodeLoopInteractions = () => {
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { nodesMap: nodesMetaDataMap } = useNodesMetaData()
 
-  const handleNodeLoopRerender = useCallback((nodeId: string) => {
+  const handleNodeLoopRerender = (nodeId: string) => {
     const { nodes, setNodes } = collaborativeWorkflow.getState()
-    const currentNode = nodes.find(n => n.id === nodeId)!
-    const childrenNodes = nodes.filter(n => n.parentId === nodeId)
+    const currentNode = nodes.find((n) => n.id === nodeId)!
+    const childrenNodes = nodes.filter((n) => n.parentId === nodeId)
     const resize = getContainerResize(currentNode, getContainerBounds(childrenNodes))
 
     if (resize.width || resize.height) {
@@ -46,34 +39,40 @@ export const useNodeLoopInteractions = () => {
 
       setNodes(newNodes)
     }
-  }, [collaborativeWorkflow])
+  }
 
-  const handleNodeLoopChildDrag = useCallback((node: Node) => {
+  const handleNodeLoopChildDrag = (node: Node) => {
     const { nodes } = collaborativeWorkflow.getState()
 
     return {
-      restrictPosition: getRestrictedLoopPosition(node, nodes.find(n => n.id === node.parentId)),
+      restrictPosition: getRestrictedLoopPosition(
+        node,
+        nodes.find((n) => n.id === node.parentId),
+      ),
     }
-  }, [collaborativeWorkflow])
+  }
 
-  const handleNodeLoopChildSizeChange = useCallback((nodeId: string) => {
+  const handleNodeLoopChildSizeChange = (nodeId: string) => {
     const { nodes } = collaborativeWorkflow.getState()
-    const currentNode = nodes.find(n => n.id === nodeId)!
+    const currentNode = nodes.find((n) => n.id === nodeId)!
     const parentId = currentNode.parentId
 
-    if (parentId)
-      handleNodeLoopRerender(parentId)
-  }, [collaborativeWorkflow, handleNodeLoopRerender])
+    if (parentId) handleNodeLoopRerender(parentId)
+  }
 
-  const handleNodeLoopChildrenCopy = useCallback((nodeId: string, newNodeId: string, idMapping: Record<string, string>) => {
+  const handleNodeLoopChildrenCopy = (
+    nodeId: string,
+    newNodeId: string,
+    idMapping: Record<string, string>,
+  ) => {
     const { nodes } = collaborativeWorkflow.getState()
     const childrenNodes = getLoopChildren(nodes, nodeId)
     const newIdMapping = { ...idMapping }
 
     const copyChildren = childrenNodes.map((child, index) => {
-      const childNodeType = child.data.type as BlockEnum
+      const childNodeType = child.data.type
       const defaultValue = nodesMetaDataMap?.[childNodeType]?.defaultValue ?? {}
-      const nodesWithSameType = nodes.filter(node => node.data.type === childNodeType)
+      const nodesWithSameType = nodes.filter((node) => node.data.type === childNodeType)
       const childCopy = buildLoopChildCopy({
         child,
         childNodeType,
@@ -95,7 +94,7 @@ export const useNodeLoopInteractions = () => {
       copyChildren,
       newIdMapping,
     }
-  }, [collaborativeWorkflow, nodesMetaDataMap])
+  }
 
   return {
     handleNodeLoopRerender,

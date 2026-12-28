@@ -1,9 +1,8 @@
 """Slash-menu candidates assembly (ENG-615).
 
 Pure assembly over injected loaders so the upstream-graph computation and the
-per-source mapping are unit-testable without a database. IO wiring (draft
-workflow / bindings / draft variables / datasets / workspace tools) lives in
-``AgentComposerService.get_*_candidates``.
+per-source mapping can use detached workflow, binding, variable, and dataset
+metadata together with workspace tools.
 
 ``previous_node_outputs`` entries are emitted in the stored
 ``WorkflowPreviousNodeOutputRef`` shape (``selector``/``node_id``/``output``/
@@ -21,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from domain.workflow.agent_node import is_dify_agent_node_data
 from models.agent_config_entities import (
     AgentSoulConfig,
     DeclaredOutputConfig,
@@ -47,9 +47,9 @@ def previous_node_output_candidates(
     system_variables_loader: SystemVariablesLoader,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Enumerate upstream node outputs for ``node_id`` as writable ref candidates."""
-    from core.workflow.graph_topology import WorkflowGraphTopology
+    from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 
-    topology = WorkflowGraphTopology.from_graph(graph)
+    topology = WorkflowGraphTopology.from_graph(parse_workflow_graph(graph))
     upstream = topology.upstream_node_ids(node_id)
 
     entries: list[dict[str, Any]] = []
@@ -96,7 +96,7 @@ def previous_node_output_candidates(
             continue
 
         declared: list[DeclaredOutputConfig] | None = None
-        if kind == "agent" and str(data.get("version", "")) == "2":
+        if is_dify_agent_node_data(data):
             declared = declared_outputs_loader(nid)
         if declared is not None:
             for output in declared:
@@ -139,19 +139,43 @@ def soul_candidates(
 
     cli_tools = [tool.model_dump(exclude_none=True) for tool in soul.tools.cli_tools if tool.enabled]
 
-    dataset_ids = [dataset.id for dataset in soul.knowledge.datasets if dataset.id]
+    dataset_ids = soul.knowledge.dataset_ids()
     dataset_rows = dataset_lookup(dataset_ids) if dataset_ids else {}
-    knowledge_datasets: list[dict[str, Any]] = []
-    for dataset in soul.knowledge.datasets:
-        if not dataset.id:
-            continue
-        row = dataset_rows.get(dataset.id)
-        knowledge_datasets.append(
+    knowledge_sets: list[dict[str, Any]] = [
+        {
+            "id": space.id,
+            "name": space.name,
+            "description": space.description,
+            "control_space_id": space.control_space_id,
+            "missing": space.is_missing,
+        }
+        for space in soul.knowledge.spaces
+    ]
+    for knowledge_set in soul.knowledge.sets:
+        missing_dataset_ids: list[str] = []
+        datasets: list[dict[str, Any]] = []
+        for dataset in knowledge_set.datasets:
+            dataset_id = (dataset.id or "").strip()
+            if not dataset_id:
+                continue
+            row = dataset_rows.get(dataset_id)
+            if row is None:
+                missing_dataset_ids.append(dataset_id)
+            datasets.append(
+                {
+                    "id": dataset_id,
+                    "name": (getattr(row, "name", None) or dataset.name or dataset_id),
+                    "description": getattr(row, "description", None) or dataset.description,
+                    "missing": row is None,
+                }
+            )
+        knowledge_sets.append(
             {
-                "id": dataset.id,
-                "name": (getattr(row, "name", None) or dataset.name or dataset.id),
-                "description": getattr(row, "description", None) or dataset.description,
-                "missing": row is None,
+                "id": knowledge_set.id,
+                "name": knowledge_set.name,
+                "description": knowledge_set.description,
+                "datasets": datasets,
+                "missing_dataset_ids": missing_dataset_ids,
             }
         )
 
@@ -161,7 +185,7 @@ def soul_candidates(
     lists = {
         "dify_tools": dify_tools,
         "cli_tools": cli_tools,
-        "knowledge_datasets": knowledge_datasets,
+        "knowledge_sets": knowledge_sets,
         "human_contacts": human_contacts,
     }
     capped: dict[str, list[dict[str, Any]]] = {}

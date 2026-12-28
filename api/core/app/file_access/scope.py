@@ -4,13 +4,36 @@ from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from threading import Lock
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
+from services.agent_calls.files import RunFileOwner
 
 _current_file_access_scope: ContextVar[FileAccessScope | None] = ContextVar(
     "current_file_access_scope",
     default=None,
 )
+
+
+class _WorkflowToolFilePublications:
+    """Share verified file publications across workers of one captured Workflow scope."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._owners: dict[str, RunFileOwner] = {}
+
+    def publish(self, ids: Iterable[str], owner: RunFileOwner) -> None:
+        with self._lock:
+            for file_id in ids:
+                self._owners.setdefault(file_id, owner)
+
+    def ids(self) -> frozenset[str]:
+        with self._lock:
+            return frozenset(self._owners)
+
+    def owner(self, file_id: str) -> RunFileOwner | None:
+        with self._lock:
+            return self._owners.get(file_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +43,11 @@ class FileAccessScope:
     ``granted_upload_file_ids`` is execution-local: callers may add upload files
     that were returned by trusted retrieval paths without changing persistent
     ownership markers.
+
+    ``granted_tool_file_ids`` is the same pattern for ToolFile records created
+    during this run (plugin downloads, workflow-as-tool outputs). Those files
+    may be owned by a different user_id than the chatting end user, which is
+    why later LLM nodes otherwise drop them.
 
     ``granted_retriever_segment_ids`` gates lazy attachment loading by segment
     ID, so user-provided context cannot make a later LLM node load arbitrary
@@ -32,6 +60,14 @@ class FileAccessScope:
     invoke_from: InvokeFrom
     granted_upload_file_ids: frozenset[str] = field(default_factory=frozenset)
     granted_retriever_segment_ids: frozenset[str] = field(default_factory=frozenset)
+    granted_tool_file_ids: frozenset[str] = field(default_factory=frozenset)
+    _workflow_tool_file_publications: _WorkflowToolFilePublications | None = field(
+        default_factory=_WorkflowToolFilePublications, repr=False, compare=False
+    )
+
+    def for_tool_output(self, granted_tool_file_ids: frozenset[str]) -> FileAccessScope:
+        """Use only reauthorized tool grants while validating one node's produced values."""
+        return replace(self, granted_tool_file_ids=granted_tool_file_ids, _workflow_tool_file_publications=None)
 
     @property
     def requires_user_ownership(self) -> bool:
@@ -39,7 +75,30 @@ class FileAccessScope:
 
 
 def get_current_file_access_scope() -> FileAccessScope | None:
-    return _current_file_access_scope.get()
+    scope = _current_file_access_scope.get()
+    if scope is None or scope._workflow_tool_file_publications is None:
+        return scope
+    published = scope._workflow_tool_file_publications.ids()
+    if published <= scope.granted_tool_file_ids:
+        return scope
+    return replace(scope, granted_tool_file_ids=scope.granted_tool_file_ids | published)
+
+
+def publish_workflow_tool_file_access(tool_file_ids: Iterable[str], owner: RunFileOwner) -> None:
+    """Retain an already-validated file's Workflow receiver for subsequent worker activations."""
+    scope = _current_file_access_scope.get()
+    if scope is not None and scope.tenant_id == owner.scope.tenant_id:
+        publications = scope._workflow_tool_file_publications
+        if publications is not None:
+            publications.publish(tool_file_ids, owner)
+
+
+def workflow_tool_file_owner(file_id: str) -> RunFileOwner | None:
+    """Read the verified receiver for a ToolFile actually exported in this execution."""
+    scope = _current_file_access_scope.get()
+    if scope is None or scope._workflow_tool_file_publications is None:
+        return None
+    return scope._workflow_tool_file_publications.owner(file_id)
 
 
 def grant_upload_file_access(upload_file_ids: Iterable[str]) -> None:
@@ -55,6 +114,24 @@ def grant_upload_file_access(upload_file_ids: Iterable[str]) -> None:
         replace(
             scope,
             granted_upload_file_ids=scope.granted_upload_file_ids | granted_upload_file_ids,
+        )
+    )
+
+
+def grant_tool_file_access(tool_file_ids: Iterable[str]) -> None:
+    """Allow this execution to read ToolFile records it just produced."""
+    scope = _current_file_access_scope.get()
+    if scope is None:
+        return
+
+    granted_tool_file_ids = frozenset(str(file_id) for file_id in tool_file_ids if file_id)
+    if not granted_tool_file_ids:
+        return
+
+    _current_file_access_scope.set(
+        replace(
+            scope,
+            granted_tool_file_ids=scope.granted_tool_file_ids | granted_tool_file_ids,
         )
     )
 
@@ -84,7 +161,7 @@ def is_retriever_segment_access_granted(segment_id: str) -> bool:
 
 
 @contextmanager
-def bind_file_access_scope(scope: FileAccessScope) -> Generator[None, None, None]:
+def bind_file_access_scope(scope: FileAccessScope) -> Generator[None]:
     token = _current_file_access_scope.set(scope)
     try:
         yield

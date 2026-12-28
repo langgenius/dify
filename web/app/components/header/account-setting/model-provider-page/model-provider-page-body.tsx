@@ -1,54 +1,76 @@
-import type { FC } from 'react'
-import type { ModelProvider } from './declarations'
-import type { PluginDetail } from '@/app/components/plugins/types'
+import type {
+  ModelProviderPluginSummaryResponse,
+  ModelProviderSummaryResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { Trans, useTranslation } from 'react-i18next'
-import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
-import { IS_CLOUD_EDITION } from '@/config'
+import { LoadError } from '@/app/components/base/load-error'
+import { TextLink } from '@/app/components/base/text-link'
+import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { useMarketplace } from '@/features/marketplace/client'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { consoleQuery } from '@/service/console'
 import InstallFromMarketplace from './install-from-marketplace'
 import ProviderAddedCard from './provider-added-card'
 import QuotaPanel from './provider-added-card/quota-panel'
-import { providerToPluginId } from './utils'
+import SystemQuotaCard from './provider-added-card/system-quota-card'
+import { useTrialCredits } from './provider-added-card/use-trial-credits'
 
-type ModelProviderPageBodyProps = {
-  providers: ModelProvider[]
-  filteredConfiguredProviders: ModelProvider[]
-  filteredNotConfiguredProviders: ModelProvider[]
-  isLoadingModelProviders: boolean
-  showEmptyProvider: boolean
-  showConfiguredProviders: boolean
-  showNotConfiguredProviders: boolean
-  showMarketplace: boolean
-  enableMarketplace: boolean
-  searchText: string
-  pluginDetailMap: Map<string, PluginDetail>
+export type ModelProviderPluginSummary = ModelProviderPluginSummaryResponse & {
+  latestVersion?: string
+  latestUniqueIdentifier?: string
 }
+
+const FIXED_PROVIDERS = ['langgenius/openai/openai', 'langgenius/anthropic/anthropic']
+
+const getFixedRank = ({ provider }: ModelProviderSummaryResponse) => {
+  const index = FIXED_PROVIDERS.indexOf(provider)
+  return index === -1 ? FIXED_PROVIDERS.length : index
+}
+
+const matchesSearch = ({ provider, label }: ModelProviderSummaryResponse, search: string) =>
+  [provider, ...Object.values(label)].some((text) => text?.toLowerCase().includes(search))
 
 function ModelProviderCardSkeleton() {
   return (
-    <div className="rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg p-4 shadow-xs">
-      <SkeletonContainer className="h-24">
-        <SkeletonRow>
-          <SkeletonRectangle className="size-10 shrink-0 animate-pulse rounded-lg" />
-          <div className="flex flex-1 flex-col gap-1">
-            <SkeletonRectangle className="h-4 w-2/5 animate-pulse" />
-            <SkeletonRectangle className="h-3 w-1/4 animate-pulse" />
+    <div className="rounded-xl border-[0.5px] border-divider-regular bg-third-party-model-bg-default shadow-xs">
+      <div className="flex py-2 ps-3 pe-2">
+        <div className="grow px-1 pt-1 pb-0.5">
+          <div className="mb-2 flex h-6 items-center gap-2">
+            <Skeleton className="size-6 rounded-md" />
+            <Skeleton className="h-4 w-28" />
           </div>
-          <SkeletonRectangle className="h-8 w-24 animate-pulse rounded-lg" />
-        </SkeletonRow>
-        <div className="mt-4 flex flex-col gap-2">
-          <SkeletonRectangle className="h-3 w-full animate-pulse" />
-          <SkeletonRectangle className="h-3 w-3/4 animate-pulse" />
+          <div className="flex gap-0.5">
+            <Skeleton className="h-4.5 w-8 rounded-[5px]" />
+            <Skeleton className="h-4.5 w-24 rounded-[5px]" />
+          </div>
         </div>
-      </SkeletonContainer>
+        <SystemQuotaCard>
+          <SystemQuotaCard.Label>
+            <SkeletonText className="w-16" />
+          </SystemQuotaCard.Label>
+          <Skeleton className="h-6 rounded-md" />
+        </SystemQuotaCard>
+      </div>
+      <div className="flex h-9.25 items-center justify-between border-t border-t-divider-subtle ps-3 pe-2.75">
+        <SkeletonText className="w-16 system-xs-medium" />
+        <SkeletonText className="w-32 system-xs-medium" />
+      </div>
     </div>
   )
 }
 
 function ModelProviderListSkeleton() {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
 
   return (
-    <div role="status" aria-label={t('loading', { ns: 'common' })} className="space-y-2">
+    <div
+      role="status"
+      aria-label={t(($) => $.loading, { ns: 'common' })}
+      className="flex flex-col gap-2"
+    >
       {Array.from({ length: 3 }, (_, index) => (
         <ModelProviderCardSkeleton key={index} />
       ))}
@@ -58,118 +80,205 @@ function ModelProviderListSkeleton() {
 
 function EmptyProviderState({
   enableMarketplace,
+  stepByStepTourTarget,
 }: {
   enableMarketplace: boolean
+  stepByStepTourTarget?: string
 }) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin', 'modelProvider', 'navigation'])
 
   return (
-    <div className="rounded-[10px] bg-workflow-process-bg p-4">
+    <div
+      className="rounded-[10px] bg-workflow-process-bg p-4"
+      data-step-by-step-tour-target={stepByStepTourTarget}
+    >
       <div className="flex h-10 w-10 items-center justify-center rounded-[10px] border-[0.5px] border-components-card-border bg-components-card-bg shadow-lg backdrop-blur-sm">
         <span aria-hidden className="i-ri-brain-2-line size-5 text-text-primary" />
       </div>
-      <div className="mt-2 system-sm-medium text-text-secondary">{t('modelProvider.emptyProviderTitle', { ns: 'common' })}</div>
+      <div className="mt-2 system-sm-medium text-text-secondary">
+        {t(($) => $['modelProvider.emptyProviderTitle'], { ns: 'modelProvider' })}
+      </div>
       <p className="mt-1 system-xs-regular text-text-tertiary">
-        {enableMarketplace
-          ? (
-              <Trans
-                i18nKey="modelProvider.emptyProviderTipWithMarketplace"
-                ns="common"
-                components={{
-                  marketplace: (
-                    <a
-                      href="#model-provider-marketplace"
-                      className="system-xs-medium text-text-accent hover:underline"
-                    />
-                  ),
-                }}
-              />
-            )
-          : t('modelProvider.emptyProviderTip', { ns: 'common' })}
+        {enableMarketplace ? (
+          <Trans
+            i18nKey={($) => $['modelProvider.emptyProviderTipWithMarketplace']}
+            ns="modelProvider"
+            components={{
+              marketplace: (
+                <TextLink
+                  href="#model-provider-marketplace"
+                  aria-label={t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
+                  className="system-xs-medium"
+                >
+                  {t(($) => $['mainNav.marketplace'], { ns: 'navigation' })}
+                </TextLink>
+              ),
+            }}
+          />
+        ) : (
+          t(($) => $['modelProvider.emptyProviderTip'], { ns: 'modelProvider' })
+        )}
       </p>
     </div>
   )
 }
 
 type ProviderCardListProps = {
-  providers: ModelProvider[]
-  pluginDetailMap: Map<string, PluginDetail>
+  firstCardTarget?: string
+  providers: ModelProviderSummaryResponse[]
+  pluginSummaryMap: Map<string, ModelProviderPluginSummary>
   notConfigured?: boolean
 }
 
+function isDebuggingProvider(
+  provider: ModelProviderSummaryResponse,
+  pluginSummaryMap: Map<string, ModelProviderPluginSummary>,
+) {
+  return pluginSummaryMap.get(provider.plugin_id)?.source === 'remote'
+}
+
 function ProviderCardList({
+  firstCardTarget,
   providers,
-  pluginDetailMap,
+  pluginSummaryMap,
   notConfigured,
 }: ProviderCardListProps) {
+  const sortedProviders = [...providers].sort((a, b) => {
+    const aIsDebuggingPlugin = isDebuggingProvider(a, pluginSummaryMap)
+    const bIsDebuggingPlugin = isDebuggingProvider(b, pluginSummaryMap)
+
+    if (aIsDebuggingPlugin === bIsDebuggingPlugin) return 0
+
+    return aIsDebuggingPlugin ? -1 : 1
+  })
+
   return (
     <div className="relative flex flex-col gap-2">
-      {providers.map(provider => (
-        <ProviderAddedCard
-          key={provider.provider}
-          notConfigured={notConfigured}
-          provider={provider}
-          pluginDetail={pluginDetailMap.get(providerToPluginId(provider.provider))}
-        />
-      ))}
+      {sortedProviders.map((provider, index) => {
+        const pluginSummary = pluginSummaryMap.get(provider.plugin_id)
+
+        return (
+          <div
+            key={provider.provider}
+            data-step-by-step-tour-target={index === 0 ? firstCardTarget : undefined}
+          >
+            <ProviderAddedCard
+              notConfigured={notConfigured}
+              provider={provider}
+              pluginSummary={pluginSummary}
+            />
+          </div>
+        )
+      })}
     </div>
   )
 }
 
-const ModelProviderPageBody: FC<ModelProviderPageBodyProps> = ({
-  providers,
-  filteredConfiguredProviders,
-  filteredNotConfiguredProviders,
-  isLoadingModelProviders,
-  showEmptyProvider,
-  showConfiguredProviders,
-  showNotConfiguredProviders,
-  showMarketplace,
-  enableMarketplace,
-  searchText,
-  pluginDetailMap,
-}) => {
-  const { t } = useTranslation()
+export function ModelProviderPageBody({ searchText }: { searchText: string }) {
+  const { t } = useTranslation(['modelProvider'])
+  const search = useDebouncedValue(searchText, 500).toLowerCase()
+  const marketplace = useMarketplace()
+  const { data: isCloud } = useSuspenseQuery({
+    ...systemFeaturesQueryOptions(),
+    select: ({ deployment_edition }) => deployment_edition === 'CLOUD',
+  })
+  const summaryQuery = useQuery(
+    consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions(),
+  )
+  // Which providers can use credits, and how many are left, decides what each card says.
+  const trialModelsQuery = useQuery(consoleQuery.trialModels.get.queryOptions({ enabled: isCloud }))
+  const { isLoading: isTrialCreditsLoading } = useTrialCredits()
+  const failedQueries = [summaryQuery, trialModelsQuery].filter((query) => query.isLoadingError)
+  const isLoading = summaryQuery.isLoading || trialModelsQuery.isLoading || isTrialCreditsLoading
+  const isReady = !isLoading && failedQueries.length === 0
+
+  const providers = summaryQuery.data?.data ?? []
+  const plugins = Object.values(summaryQuery.data?.plugins ?? {})
+  const marketplacePluginIds = plugins
+    .filter((plugin) => plugin.source === 'marketplace')
+    .map((plugin) => plugin.plugin_id)
+  const { data: latestVersionData } = useQuery(
+    consoleQuery.workspaces.current.plugin.list.latestVersions.post.queryOptions({
+      input: { body: { plugin_ids: marketplacePluginIds } },
+      enabled: !!marketplacePluginIds.length,
+      placeholderData: keepPreviousData,
+    }),
+  )
+  const pluginSummaryMap = new Map<string, ModelProviderPluginSummary>(
+    plugins.map((plugin) => {
+      const latestVersion = latestVersionData?.versions[plugin.plugin_id]
+      return [
+        plugin.plugin_id,
+        {
+          ...plugin,
+          latestVersion: latestVersion?.version,
+          latestUniqueIdentifier: latestVersion?.unique_identifier,
+        },
+      ]
+    }),
+  )
+
+  const hasConfiguredProvider = providers.some((provider) => provider.is_configured)
+  const foundProviders = providers.filter((provider) => matchesSearch(provider, search))
+  const configuredProviders = foundProviders
+    .filter((provider) => provider.is_configured)
+    .sort((a, b) => getFixedRank(a) - getFixedRank(b))
+  const notConfiguredProviders = foundProviders.filter((provider) => !provider.is_configured)
 
   return (
     <div className="flex flex-col gap-2">
-      {IS_CLOUD_EDITION && (
-        <div>
+      {isCloud && (
+        <div
+          data-step-by-step-tour-target={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderCredits}
+        >
           <QuotaPanel providers={providers} />
         </div>
       )}
-      {isLoadingModelProviders && (
-        <div>
-          <ModelProviderListSkeleton />
-        </div>
+      {isLoading && <ModelProviderListSkeleton />}
+      {!isLoading && failedQueries.length > 0 && (
+        <LoadError onRetry={() => failedQueries.forEach((query) => void query.refetch())} />
       )}
-      {showEmptyProvider && <EmptyProviderState enableMarketplace={enableMarketplace} />}
-      {showConfiguredProviders && (
-        <ProviderCardList
-          providers={filteredConfiguredProviders}
-          pluginDetailMap={pluginDetailMap}
+      {isReady && !hasConfiguredProvider && (
+        <EmptyProviderState
+          enableMarketplace={marketplace !== null}
+          stepByStepTourTarget={
+            foundProviders.length === 0
+              ? STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderProduction
+              : undefined
+          }
         />
       )}
-      {showNotConfiguredProviders && (
+      {isReady && configuredProviders.length > 0 && (
+        <ProviderCardList
+          firstCardTarget={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderProduction}
+          providers={configuredProviders}
+          pluginSummaryMap={pluginSummaryMap}
+        />
+      )}
+      {isReady && notConfiguredProviders.length > 0 && (
         <div className="flex flex-col gap-2 pt-2">
-          <div className="flex h-5 items-center system-md-semibold text-text-primary">{t('modelProvider.toBeConfigured', { ns: 'common' })}</div>
+          <div className="flex h-5 items-center system-md-semibold text-text-primary">
+            {t(($) => $['modelProvider.toBeConfigured'], { ns: 'modelProvider' })}
+          </div>
           <ProviderCardList
+            firstCardTarget={
+              configuredProviders.length === 0
+                ? STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderProduction
+                : undefined
+            }
+            providers={notConfiguredProviders}
             notConfigured
-            providers={filteredNotConfiguredProviders}
-            pluginDetailMap={pluginDetailMap}
+            pluginSummaryMap={pluginSummaryMap}
           />
         </div>
       )}
-      {showMarketplace && (
-        <div>
-          <InstallFromMarketplace
-            providers={providers}
-            searchText={searchText}
-          />
-        </div>
+      {!isLoading && marketplace && (
+        <InstallFromMarketplace
+          marketplace={marketplace}
+          searchText={searchText}
+          stepByStepTourTarget={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderInstall}
+        />
       )}
     </div>
   )
 }
-
-export default ModelProviderPageBody

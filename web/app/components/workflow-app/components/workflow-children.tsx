@@ -2,44 +2,22 @@ import type {
   BlockDefaultValue,
   TriggerDefaultValue,
 } from '@/app/components/workflow/block-selector/types'
-import type { EnvironmentVariable } from '@/app/components/workflow/types'
-import {
-  memo,
-  useCallback,
-  useState,
-} from 'react'
-import { useStoreApi } from 'reactflow'
-import { DSL_EXPORT_CHECK, START_INITIAL_POSITION } from '@/app/components/workflow/constants'
-import {
-  useAutoGenerateWebhookUrl,
-  useDSL,
-  usePanelInteractions,
-} from '@/app/components/workflow/hooks'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { lazy, Suspense } from 'react'
+import { START_INITIAL_POSITION } from '@/app/components/workflow/constants'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { useAutoGenerateWebhookUrl } from '@/app/components/workflow/hooks/use-auto-generate-webhook-url'
+import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { useStore } from '@/app/components/workflow/store'
+import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
+import PluginDependency from '@/app/components/workflow/plugin-dependency'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { generateNewNode } from '@/app/components/workflow/utils'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
-import dynamic from '@/next/dynamic'
-import PluginDependency from '../../workflow/plugin-dependency'
-import { useAvailableNodesMetaData } from '../hooks'
+import { generateNewNode } from '@/app/components/workflow/utils/node'
 import { useAutoOnboarding } from '../hooks/use-auto-onboarding'
 import WorkflowHeader from './workflow-header'
-import WorkflowPanel from './workflow-panel'
 
-const Features = dynamic(() => import('@/app/components/workflow/features'), {
-  ssr: false,
-})
-const UpdateDSLModal = dynamic(() => import('@/app/components/workflow/update-dsl-modal'), {
-  ssr: false,
-})
-const DSLExportConfirmModal = dynamic(() => import('@/app/components/workflow/dsl-export-confirm-modal'), {
-  ssr: false,
-})
-const WorkflowOnboardingModal = dynamic(() => import('./workflow-onboarding-modal'), {
-  ssr: false,
-})
+const Features = lazy(() => import('@/app/components/workflow/features'))
+const WorkflowOnboardingModal = lazy(() => import('./workflow-onboarding-modal'))
 
 const getTriggerPluginNodeData = (
   triggerConfig: TriggerDefaultValue,
@@ -67,47 +45,34 @@ const getTriggerPluginNodeData = (
 }
 
 const WorkflowChildren = () => {
-  const { eventEmitter } = useEventEmitterContextContext()
-  const [secretEnvList, setSecretEnvList] = useState<EnvironmentVariable[]>([])
-  const showFeaturesPanel = useStore(s => s.showFeaturesPanel)
-  const showImportDSLModal = useStore(s => s.showImportDSLModal)
-  const setShowImportDSLModal = useStore(s => s.setShowImportDSLModal)
-  const showOnboarding = useStore(s => s.showOnboarding)
-  const canImportExportDSL = useHooksStore(s => s.accessControl.canImportExportDSL)
-  const canEdit = useHooksStore(s => s.accessControl.canEdit)
-  const setShowOnboarding = useStore(s => s.setShowOnboarding)
-  const setHasSelectedStartNode = useStore(s => s.setHasSelectedStartNode)
-  const setShouldAutoOpenStartNodeSelector = useStore(s => s.setShouldAutoOpenStartNodeSelector)
-  const reactFlowStore = useStoreApi()
-  const availableNodesMetaData = useAvailableNodesMetaData()
+  const showFeaturesPanel = useStore((s) => s.showFeaturesPanel)
+  const showOnboarding = useStore((s) => s.showOnboarding)
+  const canEdit = useHooksStore((s) => s.accessControl.canEdit)
+  const setShowOnboarding = useStore((s) => s.setShowOnboarding)
+  const setHasSelectedStartNode = useStore((s) => s.setHasSelectedStartNode)
+  const setShouldAutoOpenStartNodeSelector = useStore((s) => s.setShouldAutoOpenStartNodeSelector)
+  const collaborativeWorkflow = useCollaborativeWorkflow()
+  const availableNodesMetaData = useWorkflowNodeCatalog()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { handleOnboardingClose } = useAutoOnboarding()
-  const {
-    handlePaneContextmenuCancel,
-  } = usePanelInteractions()
-  const {
-    exportCheck,
-    handleExportDSL,
-  } = useDSL()
-
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === DSL_EXPORT_CHECK)
-      setSecretEnvList(v.payload.data as EnvironmentVariable[])
-  })
 
   const autoGenerateWebhookUrl = useAutoGenerateWebhookUrl()
 
-  const handleCloseOnboarding = useCallback(() => {
+  const handleCloseOnboarding = () => {
     handleOnboardingClose()
-  }, [handleOnboardingClose])
+  }
 
-  const handleSelectStartNode = useCallback((nodeType: BlockEnum, toolConfig?: BlockDefaultValue) => {
-    if (!canEdit)
+  const handleSelectStartNode = (nodeType: BlockEnum, toolConfig?: BlockDefaultValue) => {
+    if (!canEdit) return
+
+    const { nodes, setNodes, setEdges } = collaborativeWorkflow.getState()
+    if (nodes.some((node) => node.data.type !== BlockEnum.StartPlaceholder)) {
+      handleOnboardingClose()
       return
+    }
 
     const nodeDefault = availableNodesMetaData.nodesMap?.[nodeType]
-    if (!nodeDefault?.defaultValue)
-      return
+    if (!nodeDefault?.defaultValue) return
 
     const baseNodeData = { ...nodeDefault.defaultValue }
 
@@ -142,8 +107,7 @@ const WorkflowChildren = () => {
       position: START_INITIAL_POSITION,
     })
 
-    const { setNodes, setEdges } = reactFlowStore.getState()
-    setNodes([newNode])
+    if (!setNodes([newNode])) return
     setEdges([])
 
     setShowOnboarding?.(false)
@@ -158,45 +122,28 @@ const WorkflowChildren = () => {
         console.error('Failed to save node to draft')
       },
     })
-  }, [availableNodesMetaData, autoGenerateWebhookUrl, canEdit, handleSyncWorkflowDraft, reactFlowStore, setHasSelectedStartNode, setShouldAutoOpenStartNodeSelector, setShowOnboarding])
+  }
 
   return (
     <>
       <PluginDependency />
-      {
-        showFeaturesPanel && <Features />
-      }
-      {
-        canEdit && showOnboarding && (
+      {showFeaturesPanel && (
+        <Suspense fallback={null}>
+          <Features />
+        </Suspense>
+      )}
+      {canEdit && showOnboarding && (
+        <Suspense fallback={null}>
           <WorkflowOnboardingModal
             isShow={showOnboarding}
             onClose={handleCloseOnboarding}
             onSelectStartNode={handleSelectStartNode}
           />
-        )
-      }
-      {
-        canImportExportDSL && showImportDSLModal && (
-          <UpdateDSLModal
-            onCancel={() => setShowImportDSLModal(false)}
-            onBackup={exportCheck!}
-            onImport={handlePaneContextmenuCancel}
-          />
-        )
-      }
-      {
-        canImportExportDSL && secretEnvList.length > 0 && (
-          <DSLExportConfirmModal
-            envList={secretEnvList}
-            onConfirm={handleExportDSL!}
-            onClose={() => setSecretEnvList([])}
-          />
-        )
-      }
+        </Suspense>
+      )}
       <WorkflowHeader />
-      <WorkflowPanel />
     </>
   )
 }
 
-export default memo(WorkflowChildren)
+export default WorkflowChildren

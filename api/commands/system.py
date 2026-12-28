@@ -6,11 +6,12 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
+from enums import DeploymentEdition
 from events.app_event import app_was_created
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from libs.db_migration_lock import DbMigrationAutoRenewLock
-from libs.rsa import generate_key_pair
+from libs.key_providers import generate_key_pair
 from models import Tenant
 from models.model import App, AppMode, Conversation
 from models.provider import Provider, ProviderModel
@@ -42,7 +43,7 @@ def reset_encrypt_key_pair():
     After the reset, all LLM credentials will become invalid, requiring re-entry.
     Only support SELF_HOSTED mode.
     """
-    if dify_config.EDITION != "SELF_HOSTED":
+    if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
         click.echo(click.style("This command is only for SELF_HOSTED installations.", fg="red"))
         return
     with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
@@ -132,16 +133,21 @@ def convert_to_agent_apps():
     click.echo(click.style(f"Conversion complete. Converted {len(proceeded_app_ids)} agent apps.", fg="green"))
 
 
-@click.command("upgrade-db", help="Upgrade the database")
-def upgrade_db():
-    click.echo("Preparing database migration...")
-    lock = DbMigrationAutoRenewLock(
+def _db_upgrade_lock() -> DbMigrationAutoRenewLock:
+    """Use the same lock for schema upgrades and their cutover passes."""
+    return DbMigrationAutoRenewLock(
         redis_client=redis_client,
         name="db_upgrade_lock",
         ttl_seconds=DB_UPGRADE_LOCK_TTL_SECONDS,
         logger=logger,
         log_context="db_migration",
     )
+
+
+@click.command("upgrade-db", help="Upgrade the database")
+def upgrade_db():
+    click.echo("Preparing database migration...")
+    lock = _db_upgrade_lock()
     if lock.acquire(blocking=False):
         migration_succeeded = False
         try:
@@ -158,12 +164,38 @@ def upgrade_db():
         except Exception as e:
             logger.exception("Failed to execute database migration")
             click.echo(click.style(f"Database migration failed: {e}", fg="red"))
-            raise SystemExit(1)
+            raise SystemExit(1) from e
         finally:
             status = "successful" if migration_succeeded else "failed"
             lock.release_safely(status=status)
     else:
         click.echo("Database migration skipped")
+
+
+@click.command("finalize-builder-origin-backfill", help="Catch up legacy Builder origins before writer cutover.")
+@click.option(
+    "--confirm-before-cutover",
+    is_flag=True,
+    help="Confirm that all legacy account/workspace writers have stopped and new writers have not started.",
+)
+def finalize_builder_origin_backfill(confirm_before_cutover: bool) -> None:
+    """Run only between writer versions, after the schema upgrade; commit bounded batches."""
+    from migrations.builder_workspace_origin_v1 import backfill_at_cutover
+
+    if not confirm_before_cutover:
+        raise click.UsageError("Drain legacy writers before cutover and pass --confirm-before-cutover.")
+
+    lock = _db_upgrade_lock()
+    if not lock.acquire(blocking=False):
+        raise click.ClickException("A database migration is already running. Retry before writer cutover.")
+    completed = False
+    try:
+        with db.engine.connect() as connection:
+            backfill_at_cutover(connection)
+        completed = True
+    finally:
+        lock.release_safely(status="successful" if completed else "failed")
+    click.echo("Builder origin backfill complete.")
 
 
 @click.command("fix-app-site-missing", help="Fix app related site missing issue.")
@@ -188,23 +220,26 @@ where sites.id is null limit 1000"""
                 if app_id in failed_app_ids:
                     continue
 
+                session = db.session()
                 try:
-                    app = db.session.scalar(select(App).where(App.id == app_id))
+                    app = session.scalar(select(App).where(App.id == app_id))
                     if not app:
                         logger.info("App %s not found", app_id)
                         continue
 
-                    tenant = app.tenant
+                    tenant = session.get(Tenant, app.tenant_id)
                     if tenant:
-                        accounts = tenant.get_accounts()
+                        accounts = tenant.get_accounts(session=session)
                         if not accounts:
                             logger.info("Fix failed for app %s", app.id)
                             continue
 
                         account = accounts[0]
                         logger.info("Fixing missing site for app %s", app.id)
-                        app_was_created.send(app, account=account)
+                        app_was_created.send(app, account=account, session=session)
+                        session.commit()
                 except Exception:
+                    session.rollback()
                     failed_app_ids.append(app_id)
                     click.echo(click.style(f"Failed to fix missing site for app {app_id}", fg="red"))
                     logger.exception("Failed to fix app related site missing issue, app_id: %s", app_id)

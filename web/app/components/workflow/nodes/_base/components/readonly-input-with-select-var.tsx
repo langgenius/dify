@@ -1,30 +1,24 @@
-'use client'
-import type { FC } from 'react'
+import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import {
-  VariableLabelInText,
-} from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
-import { useWorkflow } from '../../../hooks'
+import { memo } from 'react'
+import { useWorkflowGraph } from '../../../hooks/use-workflow'
 import { BlockEnum } from '../../../types'
-import { getNodeInfoById, isSystemVar } from './variable/utils'
+import { getNodeInfoById } from './variable/node-used-vars'
+import { isSystemVar } from './variable/var-prefix'
+import VariableLabelInText from './variable/variable-label/variable-label-in-text'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   value: string
   className?: string
-}>
+}
 
 const VAR_PLACEHOLDER = '@#!@#!'
 
-const ReadonlyInputWithSelectVar: FC<Props> = ({
-  nodeId,
-  value,
-  className,
-}) => {
-  const { getBeforeNodesInSameBranchIncludeParent } = useWorkflow()
+const ReadonlyInputWithSelectVar = ({ nodeId, value, className }: Props) => {
+  const { getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraph()
   const availableNodes = getBeforeNodesInSameBranchIncludeParent(nodeId)
-  const startNode = availableNodes.find((node: any) => {
+  const startNode = availableNodes.find((node) => {
     return node.data.type === BlockEnum.Start
   })
 
@@ -35,9 +29,13 @@ const ReadonlyInputWithSelectVar: FC<Props> = ({
       return VAR_PLACEHOLDER
     })
 
-    const html: React.JSX.Element[] = strWithVarPlaceholder.split(VAR_PLACEHOLDER).map((str, index) => {
+    const html: JSX.Element[] = strWithVarPlaceholder.split(VAR_PLACEHOLDER).map((str, index) => {
       if (!vars[index])
-        return <span className="relative top-[-3px] leading-[16px]" key={index}>{str}</span>
+        return (
+          <span className="relative -top-0.75 leading-4" key={index}>
+            {str}
+          </span>
+        )
 
       const value = vars[index].split('.')
       const isSystem = isSystemVar(value)
@@ -46,7 +44,7 @@ const ReadonlyInputWithSelectVar: FC<Props> = ({
 
       return (
         <span key={index}>
-          <span className="relative top-[-3px] leading-[16px]">{str}</span>
+          <span className="relative -top-0.75 leading-4">{str}</span>
           <VariableLabelInText
             nodeTitle={node?.title}
             nodeType={node?.type}
@@ -59,10 +57,6 @@ const ReadonlyInputWithSelectVar: FC<Props> = ({
     return html
   })()
 
-  return (
-    <div className={cn('text-xs break-all', className)}>
-      {res}
-    </div>
-  )
+  return <div className={cn('text-xs break-all', className)}>{res}</div>
 }
-export default React.memo(ReadonlyInputWithSelectVar)
+export default memo(ReadonlyInputWithSelectVar)

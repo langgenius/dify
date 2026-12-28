@@ -1,26 +1,24 @@
 import type { Var, Variable } from '../../types'
 import type { TemplateTransformNodeType } from './types'
 import { produce } from 'immer'
-import { useCallback, useEffect, useRef } from 'react'
-import {
-  useNodesReadOnly,
-} from '@/app/components/workflow/hooks'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
-import { useStore } from '../../store'
+import { useNodesReadOnly } from '../../hooks/use-workflow'
+import { useStore } from '../../store/workflow'
 import { VarType } from '../../types'
 import useVarList from '../_base/hooks/use-var-list'
 
 const useConfig = (id: string, payload: TemplateTransformNodeType) => {
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
-  const defaultConfig = useStore(s => s.nodesDefaultConfigs)?.[payload.type]
+  const defaultConfig = useStore((s) => s.nodesDefaultConfigs)?.[payload.type]
 
   const { inputs, setInputs: doSetInputs } = useNodeCrud<TemplateTransformNodeType>(id, payload)
   const inputsRef = useRef(inputs)
-  const setInputs = useCallback((newPayload: TemplateTransformNodeType) => {
+  const setInputs = (newPayload: TemplateTransformNodeType) => {
     doSetInputs(newPayload)
     inputsRef.current = newPayload
-  }, [doSetInputs])
+  }
 
   const { availableVars } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
@@ -32,51 +30,67 @@ const useConfig = (id: string, payload: TemplateTransformNodeType) => {
     setInputs,
   })
 
-  const handleVarListChange = useCallback((newList: Variable[]) => {
-    const newInputs = produce(inputsRef.current, (draft: any) => {
+  const handleVarListChange = (newList: Variable[]) => {
+    const newInputs = produce(inputsRef.current, (draft) => {
       draft.variables = newList
     })
     setInputs(newInputs)
-  }, [setInputs])
+  }
 
-  const handleAddVariable = useCallback((payload: Variable) => {
-    const newInputs = produce(inputsRef.current, (draft: any) => {
+  const handleAddVariable = (payload: Variable) => {
+    const newInputs = produce(inputsRef.current, (draft) => {
       draft.variables.push(payload)
     })
     setInputs(newInputs)
-  }, [setInputs])
+  }
 
   // rename var in code
-  const handleVarNameChange = useCallback((oldName: string, newName: string) => {
-    const newInputs = produce(inputsRef.current, (draft: any) => {
+  const handleVarNameChange = (oldName: string, newName: string) => {
+    const newInputs = produce(inputsRef.current, (draft) => {
       draft.template = draft.template.replaceAll(`{{ ${oldName} }}`, `{{ ${newName} }}`)
     })
     setInputs(newInputs)
-  }, [setInputs])
+  }
 
-  useEffect(() => {
-    if (inputs.template)
-      return
+  const initTemplateConfig = useEffectEvent((config: typeof defaultConfig) => {
+    if (inputs.template) return
 
-    const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
+    const isReady = config && Object.keys(config).length > 0
     if (isReady) {
       setInputs({
         ...inputs,
-        ...defaultConfig,
+        ...config,
       })
     }
+  })
+
+  useEffect(() => {
+    initTemplateConfig(defaultConfig)
   }, [defaultConfig])
 
-  const handleCodeChange = useCallback((template: string) => {
-    const newInputs = produce(inputsRef.current, (draft: any) => {
+  const handleCodeChange = (template: string) => {
+    const newInputs = produce(inputsRef.current, (draft) => {
       draft.template = template
     })
     setInputs(newInputs)
-  }, [setInputs])
+  }
 
-  const filterVar = useCallback((varPayload: Var) => {
-    return [VarType.string, VarType.number, VarType.boolean, VarType.object, VarType.array, VarType.arrayNumber, VarType.arrayString, VarType.arrayBoolean, VarType.arrayObject].includes(varPayload.type)
-  }, [])
+  const filterVar = (varPayload: Var) => {
+    const supportedVariableTypes: readonly VarType[] = [
+      VarType.string,
+      VarType.number,
+      VarType.integer,
+      VarType.boolean,
+      VarType.object,
+      VarType.array,
+      VarType.arrayNumber,
+      VarType.arrayString,
+      VarType.arrayBoolean,
+      VarType.arrayObject,
+    ]
+
+    return supportedVariableTypes.includes(varPayload.type)
+  }
 
   return {
     readOnly,

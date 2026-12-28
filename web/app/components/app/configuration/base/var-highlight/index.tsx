@@ -1,7 +1,4 @@
-'use client'
-import type { FC } from 'react'
-import * as React from 'react'
-
+import { memo } from 'react'
 import s from './style.module.css'
 
 type IVarHighlightProps = {
@@ -9,10 +6,7 @@ type IVarHighlightProps = {
   className?: string
 }
 
-const VarHighlight: FC<IVarHighlightProps> = ({
-  name,
-  className = '',
-}) => {
+const VarHighlight = ({ name, className = '' }: IVarHighlightProps) => {
   return (
     <div
       key={name}
@@ -24,4 +18,4 @@ const VarHighlight: FC<IVarHighlightProps> = ({
     </div>
   )
 }
-export default React.memo(VarHighlight)
+export default memo(VarHighlight)

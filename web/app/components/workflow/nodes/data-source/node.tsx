@@ -1,37 +1,24 @@
-import type { FC } from 'react'
 import type { DataSourceNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
-import { useNodePluginInstallation } from '@/app/components/workflow/hooks/use-node-plugin-installation'
 import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
+import { useNodePluginInstallation } from '../../hooks/use-node-plugin-installation'
 
-const Node: FC<NodeProps<DataSourceNodeType>> = ({
-  data,
-}) => {
-  const {
-    isChecking,
-    isMissing,
-    uniqueIdentifier,
-    canInstall,
-    onInstallSuccess,
-  } = useNodePluginInstallation(data)
+const Node = ({ data }: NodeProps<DataSourceNodeType>) => {
+  const { isChecking, isMissing, uniqueIdentifier, canInstall, onInstallSuccess } =
+    useNodePluginInstallation(data)
 
   const showInstallButton = !isChecking && isMissing && canInstall && uniqueIdentifier
 
-  if (!showInstallButton)
-    return null
+  if (!showInstallButton) return null
 
   return (
     <div className="relative mb-1 px-3 py-1">
-      <div className="pointer-events-auto absolute -top-8 right-3 z-40">
+      <div className="pointer-events-auto absolute inset-e-3 -top-8 z-40">
         <InstallPluginButton
-          size="small"
-          extraIdentifiers={[
-            data.plugin_id,
-            data.provider_name,
-          ].filter(Boolean) as string[]}
+          size="sm"
+          extraIdentifiers={[data.plugin_id, data.provider_name].filter(Boolean)}
           className="font-medium! text-text-accent!"
-          uniqueIdentifier={uniqueIdentifier!}
+          uniqueIdentifier={uniqueIdentifier}
           onSuccess={onInstallSuccess}
         />
       </div>
@@ -39,4 +26,4 @@ const Node: FC<NodeProps<DataSourceNodeType>> = ({
   )
 }
 
-export default memo(Node)
+export default Node

@@ -8,23 +8,14 @@ export type AvatarUrlResponse = {
   avatar_url: string
 }
 
-export type AccountAvatarPayload = {
-  avatar: string
-}
-
-export type Account = {
-  avatar?: string | null
-  readonly avatar_url: string | null
-  created_at?: number | null
-  email: string
-  id: string
-  interface_language?: string | null
-  interface_theme?: string | null
-  is_password_set: boolean
-  last_login_at?: number | null
-  last_login_ip?: string | null
-  name: string
-  timezone?: string | null
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
 }
 
 export type ChangeEmailSendPayload = {
@@ -39,6 +30,31 @@ export type SimpleResultDataResponse = {
   result: string
 }
 
+export type AccountNotFoundError = ErrorResponse & {
+  code: 'account_not_found'
+  status: 400
+}
+
+export type InvalidEmailError = ErrorResponse & {
+  code: 'invalid_email'
+  status: 400
+}
+
+export type InvalidOrExpiredTokenError = ErrorResponse & {
+  code: 'invalid_or_expired_token'
+  status: 400
+}
+
+export type EmailChangeRateLimitExceededError = ErrorResponse & {
+  code: 'email_change_rate_limit_exceeded'
+  status: 429
+}
+
+export type EmailSendIpLimitError = ErrorResponse & {
+  code: 'email_send_ip_limit'
+  status: 429
+}
+
 export type CheckEmailUniquePayload = {
   email: string
 }
@@ -47,9 +63,40 @@ export type SimpleResultResponse = {
   result: string
 }
 
+export type AccountInFreezeError = ErrorResponse & {
+  code: 'account_in_freeze'
+  status: 400
+}
+
+export type EmailAlreadyInUseError = ErrorResponse & {
+  code: 'email_already_in_use'
+  status: 400
+}
+
+export type EmailDomainSuspendedError = ErrorResponse & {
+  code: 'email_domain_suspended'
+  status: 400
+}
+
 export type ChangeEmailResetPayload = {
   new_email: string
   token: string
+}
+
+export type AccountResponse = {
+  avatar?: string | null
+  readonly avatar_url: string | null
+  created_at?: number | null
+  email: string
+  first_workspace_created_at?: number | null
+  id: string
+  interface_language?: string | null
+  interface_theme?: string | null
+  is_password_set: boolean
+  last_login_at?: number | null
+  last_login_ip?: string | null
+  name: string
+  timezone?: string | null
 }
 
 export type ChangeEmailValidityPayload = {
@@ -64,9 +111,24 @@ export type VerificationTokenResponse = {
   token: string
 }
 
+export type EmailCodeError = ErrorResponse & {
+  code: 'email_code_error'
+  status: 400
+}
+
+export type EmailChangeLimitError = ErrorResponse & {
+  code: 'email_change_limit'
+  status: 429
+}
+
 export type AccountDeletePayload = {
   code: string
   token: string
+}
+
+export type InvalidAccountDeletionCodeError = ErrorResponse & {
+  code: 'invalid_account_deletion_code'
+  status: 400
 }
 
 export type AccountDeletionFeedbackPayload = {
@@ -74,11 +136,32 @@ export type AccountDeletionFeedbackPayload = {
   feedback: string
 }
 
+export type EmailCodeAccountDeletionRateLimitExceededError = ErrorResponse & {
+  code: 'email_code_account_deletion_rate_limit_exceeded'
+  status: 429
+}
+
 export type EducationStatusResponse = {
-  allow_refresh?: boolean | null
-  expire_at?: number | null
-  is_student?: boolean | null
-  result?: boolean | null
+  allow_refresh: boolean
+  can_redeem_discount: boolean
+  expire_at: number | null
+  is_student: boolean
+  result: boolean
+}
+
+export type BillingRequestInProgressError = ErrorResponse & {
+  code: 'billing_request_in_progress'
+  status: 429
+}
+
+export type BillingOperationFailedError = ErrorResponse & {
+  code: 'billing_operation_failed'
+  status: 502
+}
+
+export type BillingUnavailableError = ErrorResponse & {
+  code: 'billing_unavailable'
+  status: 503
 }
 
 export type EducationActivatePayload = {
@@ -88,17 +171,41 @@ export type EducationActivatePayload = {
 }
 
 export type EducationActivateResponse = {
-  [key: string]: unknown
+  message: string
+}
+
+export type EducationActivateFailedError = ErrorResponse & {
+  code: 'education_activate_failed'
+  status: 400
+}
+
+export type EducationActivateLimitError = ErrorResponse & {
+  code: 'education_activate_limit'
+  status: 429
 }
 
 export type EducationAutocompleteResponse = {
-  curr_page?: number | null
-  data?: Array<string>
-  has_next?: boolean | null
+  curr_page: number
+  data: Array<string>
+  has_next: boolean
 }
 
-export type EducationVerifyResponse = {
-  token?: string | null
+export type EducationVerifyResponse =
+  | ({
+      status: 'eligible'
+    } & EducationVerifyEligibleResponse)
+  | ({
+      status: 'not_eligible'
+    } & EducationVerifyNotEligibleResponse)
+
+export type EducationVerifyFailedError = ErrorResponse & {
+  code: 'education_verify_failed'
+  status: 400
+}
+
+export type EducationVerifyLimitError = ErrorResponse & {
+  code: 'education_verify_limit'
+  status: 429
 }
 
 export type AccountInitPayload = {
@@ -107,20 +214,33 @@ export type AccountInitPayload = {
   timezone: string
 }
 
+export type AccountAlreadyInitedError = ErrorResponse & {
+  code: 'account_already_inited'
+  status: 400
+}
+
+export type InvalidInvitationCodeError = ErrorResponse & {
+  code: 'invalid_invitation_code'
+  status: 400
+}
+
+export type MissingInvitationCodeError = ErrorResponse & {
+  code: 'missing_invitation_code'
+  status: 400
+}
+
 export type AccountIntegrateListResponse = {
   data: Array<AccountIntegrateResponse>
 }
 
-export type AccountInterfaceLanguagePayload = {
-  interface_language: string
+export type AccountMcpServerResponse = {
+  mcp_enabled: boolean
+  mcp_url: string
 }
 
-export type AccountInterfaceThemePayload = {
-  interface_theme: 'dark' | 'light'
-}
-
-export type AccountNamePayload = {
-  name: string
+export type AccountMcpConnectionsResponse = {
+  data: Array<AccountMcpConnectionResponse>
+  limit: number
 }
 
 export type AccountPasswordPayload = {
@@ -129,8 +249,106 @@ export type AccountPasswordPayload = {
   repeat_new_password: string
 }
 
-export type AccountTimezonePayload = {
-  timezone: string
+export type CurrentPasswordIncorrectError = ErrorResponse & {
+  code: 'current_password_incorrect'
+  status: 400
+}
+
+export type InvalidAccountPasswordError = ErrorResponse & {
+  code: 'invalid_account_password'
+  status: 400
+}
+
+export type PersonalAccessTokenResourceCandidateResponse = {
+  data: Array<PersonalAccessTokenResourceResponse>
+  has_more: boolean
+  next_cursor: number | null
+}
+
+export type PersonalAccessTokenWorkspaceCandidateResponse = {
+  data: Array<PersonalAccessTokenWorkspaceResponse>
+  has_more: boolean
+  next_cursor: number | null
+}
+
+export type PersonalAccessTokenListResponse = {
+  data: Array<PersonalAccessTokenResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+}
+
+export type PersonalAccessTokenCreatePayload = {
+  expiration?: '180_days' | '30_days' | '365_days' | '90_days' | 'never'
+  name: string
+  resource_scope?: PersonalAccessTokenResourceScopePayload
+  workspace_scope?: PersonalAccessTokenWorkspaceScopePayload
+}
+
+export type PersonalAccessTokenCreatedResponse = {
+  created_at: string
+  expires_at: string | null
+  id: string
+  last_used_at: string | null
+  name: string
+  resource_count: number
+  resource_scope_mode: 'all' | 'none' | 'selected'
+  secret: string | null
+  secret_last_four: string
+  status: 'access_issue' | 'active' | 'expired'
+  unavailable_count: number
+  version: number
+  workspace_count: number
+  workspace_scope_mode: 'all' | 'none' | 'selected'
+}
+
+export type PersonalAccessTokenDetailResponse = {
+  resources: Array<PersonalAccessTokenResourceResponse>
+  token: PersonalAccessTokenResponse
+  workspaces: Array<PersonalAccessTokenWorkspaceResponse>
+}
+
+export type PersonalAccessTokenUpdatePayload = {
+  name: string
+  resource_scope?: PersonalAccessTokenResourceScopePayload | null
+  version: number
+  workspace_scope?: PersonalAccessTokenWorkspaceScopePayload | null
+}
+
+export type AccountProfileResponse = {
+  avatar?: string | null
+  readonly avatar_url: string | null
+  created_at?: number | null
+  email: string
+  first_workspace_created_at?: number | null
+  has_owned_tenant?: boolean | null
+  has_tenant?: boolean | null
+  id: string
+  interface_language?: string | null
+  interface_theme?: string | null
+  is_password_set: boolean
+  last_login_at?: number | null
+  last_login_ip?: string | null
+  name: string
+  timezone?: string | null
+}
+
+export type AccountProfilePatchPayload = {
+  avatar?: string
+  interface_language?: string
+  interface_theme?: 'dark' | 'light'
+  name?: string
+  timezone?: string
+}
+
+export type EducationVerifyEligibleResponse = {
+  status: 'eligible'
+  token: string
+}
+
+export type EducationVerifyNotEligibleResponse = {
+  status: 'not_eligible'
 }
 
 export type AccountIntegrateResponse = {
@@ -140,10 +358,89 @@ export type AccountIntegrateResponse = {
   provider: string
 }
 
-export type AccountWritable = {
+export type AccountMcpConnectionResponse = {
+  created_at: string
+  expires_at: string | null
+  id: string
+  last_used_at?: string | null
+  name: string
+  scopes: Array<string>
+  workspace_id: string | null
+}
+
+export type PersonalAccessTokenResourceResponse = {
+  app_deployments?: Array<PersonalAccessTokenResourceResponse>
+  available: boolean
+  display_name: string
+  parent_app_id?: string | null
+  reason: string | null
+  resource_id: string
+  resource_type: 'app' | 'app_deployment' | 'dataset'
+  workspace_id: string
+  workspace_name: string
+}
+
+export type PersonalAccessTokenWorkspaceResponse = {
+  available: boolean
+  display_name: string
+  reason: string | null
+  role: string | null
+  workspace_id: string
+}
+
+export type PersonalAccessTokenResponse = {
+  created_at: string
+  expires_at: string | null
+  id: string
+  last_used_at: string | null
+  name: string
+  resource_count: number
+  resource_scope_mode: 'all' | 'none' | 'selected'
+  secret_last_four: string
+  status: 'access_issue' | 'active' | 'expired'
+  unavailable_count: number
+  version: number
+  workspace_count: number
+  workspace_scope_mode: 'all' | 'none' | 'selected'
+}
+
+export type PersonalAccessTokenResourceScopePayload = {
+  mode?: 'all' | 'none' | 'selected'
+  resources?: Array<PersonalAccessTokenResourcePayload>
+}
+
+export type PersonalAccessTokenWorkspaceScopePayload = {
+  mode?: 'all' | 'none' | 'selected'
+  workspace_ids?: Array<string>
+}
+
+export type PersonalAccessTokenResourcePayload = {
+  resource_id: string
+  resource_type: 'app' | 'app_deployment' | 'dataset'
+}
+
+export type AccountResponseWritable = {
   avatar?: string | null
   created_at?: number | null
   email: string
+  first_workspace_created_at?: number | null
+  id: string
+  interface_language?: string | null
+  interface_theme?: string | null
+  is_password_set: boolean
+  last_login_at?: number | null
+  last_login_ip?: string | null
+  name: string
+  timezone?: string | null
+}
+
+export type AccountProfileResponseWritable = {
+  avatar?: string | null
+  created_at?: number | null
+  email: string
+  first_workspace_created_at?: number | null
+  has_owned_tenant?: boolean | null
+  has_tenant?: boolean | null
   id: string
   interface_language?: string | null
   interface_theme?: string | null
@@ -163,24 +460,17 @@ export type GetAccountAvatarData = {
   url: '/account/avatar'
 }
 
+export type GetAccountAvatarErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountAvatarError = GetAccountAvatarErrors[keyof GetAccountAvatarErrors]
+
 export type GetAccountAvatarResponses = {
   200: AvatarUrlResponse
 }
 
 export type GetAccountAvatarResponse = GetAccountAvatarResponses[keyof GetAccountAvatarResponses]
-
-export type PostAccountAvatarData = {
-  body: AccountAvatarPayload
-  path?: never
-  query?: never
-  url: '/account/avatar'
-}
-
-export type PostAccountAvatarResponses = {
-  200: Account
-}
-
-export type PostAccountAvatarResponse = PostAccountAvatarResponses[keyof PostAccountAvatarResponses]
 
 export type PostAccountChangeEmailData = {
   body: ChangeEmailSendPayload
@@ -189,12 +479,21 @@ export type PostAccountChangeEmailData = {
   url: '/account/change-email'
 }
 
+export type PostAccountChangeEmailErrors = {
+  400: AccountNotFoundError | InvalidEmailError | InvalidOrExpiredTokenError | ErrorResponse
+  429: EmailChangeRateLimitExceededError | EmailSendIpLimitError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAccountChangeEmailError =
+  PostAccountChangeEmailErrors[keyof PostAccountChangeEmailErrors]
+
 export type PostAccountChangeEmailResponses = {
   200: SimpleResultDataResponse
 }
 
-export type PostAccountChangeEmailResponse
-  = PostAccountChangeEmailResponses[keyof PostAccountChangeEmailResponses]
+export type PostAccountChangeEmailResponse =
+  PostAccountChangeEmailResponses[keyof PostAccountChangeEmailResponses]
 
 export type PostAccountChangeEmailCheckEmailUniqueData = {
   body: CheckEmailUniquePayload
@@ -203,12 +502,20 @@ export type PostAccountChangeEmailCheckEmailUniqueData = {
   url: '/account/change-email/check-email-unique'
 }
 
+export type PostAccountChangeEmailCheckEmailUniqueErrors = {
+  400: AccountInFreezeError | EmailAlreadyInUseError | EmailDomainSuspendedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAccountChangeEmailCheckEmailUniqueError =
+  PostAccountChangeEmailCheckEmailUniqueErrors[keyof PostAccountChangeEmailCheckEmailUniqueErrors]
+
 export type PostAccountChangeEmailCheckEmailUniqueResponses = {
   200: SimpleResultResponse
 }
 
-export type PostAccountChangeEmailCheckEmailUniqueResponse
-  = PostAccountChangeEmailCheckEmailUniqueResponses[keyof PostAccountChangeEmailCheckEmailUniqueResponses]
+export type PostAccountChangeEmailCheckEmailUniqueResponse =
+  PostAccountChangeEmailCheckEmailUniqueResponses[keyof PostAccountChangeEmailCheckEmailUniqueResponses]
 
 export type PostAccountChangeEmailResetData = {
   body: ChangeEmailResetPayload
@@ -217,12 +524,26 @@ export type PostAccountChangeEmailResetData = {
   url: '/account/change-email/reset'
 }
 
-export type PostAccountChangeEmailResetResponses = {
-  200: Account
+export type PostAccountChangeEmailResetErrors = {
+  400:
+    | AccountInFreezeError
+    | AccountNotFoundError
+    | EmailAlreadyInUseError
+    | EmailDomainSuspendedError
+    | InvalidOrExpiredTokenError
+    | ErrorResponse
+  default: ErrorResponse
 }
 
-export type PostAccountChangeEmailResetResponse
-  = PostAccountChangeEmailResetResponses[keyof PostAccountChangeEmailResetResponses]
+export type PostAccountChangeEmailResetError =
+  PostAccountChangeEmailResetErrors[keyof PostAccountChangeEmailResetErrors]
+
+export type PostAccountChangeEmailResetResponses = {
+  200: AccountResponse
+}
+
+export type PostAccountChangeEmailResetResponse =
+  PostAccountChangeEmailResetResponses[keyof PostAccountChangeEmailResetResponses]
 
 export type PostAccountChangeEmailValidityData = {
   body: ChangeEmailValidityPayload
@@ -231,12 +552,21 @@ export type PostAccountChangeEmailValidityData = {
   url: '/account/change-email/validity'
 }
 
+export type PostAccountChangeEmailValidityErrors = {
+  400: EmailCodeError | InvalidEmailError | InvalidOrExpiredTokenError | ErrorResponse
+  429: EmailChangeLimitError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAccountChangeEmailValidityError =
+  PostAccountChangeEmailValidityErrors[keyof PostAccountChangeEmailValidityErrors]
+
 export type PostAccountChangeEmailValidityResponses = {
   200: VerificationTokenResponse
 }
 
-export type PostAccountChangeEmailValidityResponse
-  = PostAccountChangeEmailValidityResponses[keyof PostAccountChangeEmailValidityResponses]
+export type PostAccountChangeEmailValidityResponse =
+  PostAccountChangeEmailValidityResponses[keyof PostAccountChangeEmailValidityResponses]
 
 export type PostAccountDeleteData = {
   body: AccountDeletePayload
@@ -244,6 +574,13 @@ export type PostAccountDeleteData = {
   query?: never
   url: '/account/delete'
 }
+
+export type PostAccountDeleteErrors = {
+  400: InvalidAccountDeletionCodeError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAccountDeleteError = PostAccountDeleteErrors[keyof PostAccountDeleteErrors]
 
 export type PostAccountDeleteResponses = {
   200: SimpleResultResponse
@@ -258,12 +595,19 @@ export type PostAccountDeleteFeedbackData = {
   url: '/account/delete/feedback'
 }
 
+export type PostAccountDeleteFeedbackErrors = {
+  default: ErrorResponse
+}
+
+export type PostAccountDeleteFeedbackError =
+  PostAccountDeleteFeedbackErrors[keyof PostAccountDeleteFeedbackErrors]
+
 export type PostAccountDeleteFeedbackResponses = {
   200: SimpleResultResponse
 }
 
-export type PostAccountDeleteFeedbackResponse
-  = PostAccountDeleteFeedbackResponses[keyof PostAccountDeleteFeedbackResponses]
+export type PostAccountDeleteFeedbackResponse =
+  PostAccountDeleteFeedbackResponses[keyof PostAccountDeleteFeedbackResponses]
 
 export type GetAccountDeleteVerifyData = {
   body?: never
@@ -272,12 +616,21 @@ export type GetAccountDeleteVerifyData = {
   url: '/account/delete/verify'
 }
 
+export type GetAccountDeleteVerifyErrors = {
+  400: AccountNotFoundError | ErrorResponse
+  429: EmailCodeAccountDeletionRateLimitExceededError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAccountDeleteVerifyError =
+  GetAccountDeleteVerifyErrors[keyof GetAccountDeleteVerifyErrors]
+
 export type GetAccountDeleteVerifyResponses = {
   200: SimpleResultDataResponse
 }
 
-export type GetAccountDeleteVerifyResponse
-  = GetAccountDeleteVerifyResponses[keyof GetAccountDeleteVerifyResponses]
+export type GetAccountDeleteVerifyResponse =
+  GetAccountDeleteVerifyResponses[keyof GetAccountDeleteVerifyResponses]
 
 export type GetAccountEducationData = {
   body?: never
@@ -286,12 +639,21 @@ export type GetAccountEducationData = {
   url: '/account/education'
 }
 
+export type GetAccountEducationErrors = {
+  429: BillingRequestInProgressError | ErrorResponse
+  502: BillingOperationFailedError | ErrorResponse
+  503: BillingUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAccountEducationError = GetAccountEducationErrors[keyof GetAccountEducationErrors]
+
 export type GetAccountEducationResponses = {
   200: EducationStatusResponse
 }
 
-export type GetAccountEducationResponse
-  = GetAccountEducationResponses[keyof GetAccountEducationResponses]
+export type GetAccountEducationResponse =
+  GetAccountEducationResponses[keyof GetAccountEducationResponses]
 
 export type PostAccountEducationData = {
   body: EducationActivatePayload
@@ -300,12 +662,22 @@ export type PostAccountEducationData = {
   url: '/account/education'
 }
 
+export type PostAccountEducationErrors = {
+  400: AccountNotFoundError | EducationActivateFailedError | ErrorResponse
+  429: BillingRequestInProgressError | EducationActivateLimitError | ErrorResponse
+  502: BillingOperationFailedError | ErrorResponse
+  503: BillingUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAccountEducationError = PostAccountEducationErrors[keyof PostAccountEducationErrors]
+
 export type PostAccountEducationResponses = {
   200: EducationActivateResponse
 }
 
-export type PostAccountEducationResponse
-  = PostAccountEducationResponses[keyof PostAccountEducationResponses]
+export type PostAccountEducationResponse =
+  PostAccountEducationResponses[keyof PostAccountEducationResponses]
 
 export type GetAccountEducationAutocompleteData = {
   body?: never
@@ -318,12 +690,21 @@ export type GetAccountEducationAutocompleteData = {
   url: '/account/education/autocomplete'
 }
 
+export type GetAccountEducationAutocompleteErrors = {
+  502: BillingOperationFailedError | ErrorResponse
+  503: BillingUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAccountEducationAutocompleteError =
+  GetAccountEducationAutocompleteErrors[keyof GetAccountEducationAutocompleteErrors]
+
 export type GetAccountEducationAutocompleteResponses = {
   200: EducationAutocompleteResponse
 }
 
-export type GetAccountEducationAutocompleteResponse
-  = GetAccountEducationAutocompleteResponses[keyof GetAccountEducationAutocompleteResponses]
+export type GetAccountEducationAutocompleteResponse =
+  GetAccountEducationAutocompleteResponses[keyof GetAccountEducationAutocompleteResponses]
 
 export type GetAccountEducationVerifyData = {
   body?: never
@@ -332,12 +713,23 @@ export type GetAccountEducationVerifyData = {
   url: '/account/education/verify'
 }
 
+export type GetAccountEducationVerifyErrors = {
+  400: AccountNotFoundError | EducationVerifyFailedError | ErrorResponse
+  429: BillingRequestInProgressError | EducationVerifyLimitError | ErrorResponse
+  502: BillingOperationFailedError | ErrorResponse
+  503: BillingUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAccountEducationVerifyError =
+  GetAccountEducationVerifyErrors[keyof GetAccountEducationVerifyErrors]
+
 export type GetAccountEducationVerifyResponses = {
   200: EducationVerifyResponse
 }
 
-export type GetAccountEducationVerifyResponse
-  = GetAccountEducationVerifyResponses[keyof GetAccountEducationVerifyResponses]
+export type GetAccountEducationVerifyResponse =
+  GetAccountEducationVerifyResponses[keyof GetAccountEducationVerifyResponses]
 
 export type PostAccountInitData = {
   body: AccountInitPayload
@@ -345,6 +737,18 @@ export type PostAccountInitData = {
   query?: never
   url: '/account/init'
 }
+
+export type PostAccountInitErrors = {
+  400:
+    | AccountAlreadyInitedError
+    | AccountNotFoundError
+    | InvalidInvitationCodeError
+    | MissingInvitationCodeError
+    | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAccountInitError = PostAccountInitErrors[keyof PostAccountInitErrors]
 
 export type PostAccountInitResponses = {
   200: SimpleResultResponse
@@ -359,53 +763,82 @@ export type GetAccountIntegratesData = {
   url: '/account/integrates'
 }
 
+export type GetAccountIntegratesErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountIntegratesError = GetAccountIntegratesErrors[keyof GetAccountIntegratesErrors]
+
 export type GetAccountIntegratesResponses = {
   200: AccountIntegrateListResponse
 }
 
-export type GetAccountIntegratesResponse
-  = GetAccountIntegratesResponses[keyof GetAccountIntegratesResponses]
+export type GetAccountIntegratesResponse =
+  GetAccountIntegratesResponses[keyof GetAccountIntegratesResponses]
 
-export type PostAccountInterfaceLanguageData = {
-  body: AccountInterfaceLanguagePayload
+export type GetAccountMcpServerData = {
+  body?: never
   path?: never
   query?: never
-  url: '/account/interface-language'
+  url: '/account/mcp-server'
 }
 
-export type PostAccountInterfaceLanguageResponses = {
-  200: Account
+export type GetAccountMcpServerErrors = {
+  default: ErrorResponse
 }
 
-export type PostAccountInterfaceLanguageResponse
-  = PostAccountInterfaceLanguageResponses[keyof PostAccountInterfaceLanguageResponses]
+export type GetAccountMcpServerError = GetAccountMcpServerErrors[keyof GetAccountMcpServerErrors]
 
-export type PostAccountInterfaceThemeData = {
-  body: AccountInterfaceThemePayload
+export type GetAccountMcpServerResponses = {
+  200: AccountMcpServerResponse
+}
+
+export type GetAccountMcpServerResponse =
+  GetAccountMcpServerResponses[keyof GetAccountMcpServerResponses]
+
+export type GetAccountMcpServerConnectionsData = {
+  body?: never
   path?: never
   query?: never
-  url: '/account/interface-theme'
+  url: '/account/mcp-server/connections'
 }
 
-export type PostAccountInterfaceThemeResponses = {
-  200: Account
+export type GetAccountMcpServerConnectionsErrors = {
+  default: ErrorResponse
 }
 
-export type PostAccountInterfaceThemeResponse
-  = PostAccountInterfaceThemeResponses[keyof PostAccountInterfaceThemeResponses]
+export type GetAccountMcpServerConnectionsError =
+  GetAccountMcpServerConnectionsErrors[keyof GetAccountMcpServerConnectionsErrors]
 
-export type PostAccountNameData = {
-  body: AccountNamePayload
-  path?: never
+export type GetAccountMcpServerConnectionsResponses = {
+  200: AccountMcpConnectionsResponse
+}
+
+export type GetAccountMcpServerConnectionsResponse =
+  GetAccountMcpServerConnectionsResponses[keyof GetAccountMcpServerConnectionsResponses]
+
+export type DeleteAccountMcpServerConnectionsByGrantIdData = {
+  body?: never
+  path: {
+    grant_id: string
+  }
   query?: never
-  url: '/account/name'
+  url: '/account/mcp-server/connections/{grant_id}'
 }
 
-export type PostAccountNameResponses = {
-  200: Account
+export type DeleteAccountMcpServerConnectionsByGrantIdErrors = {
+  default: ErrorResponse
 }
 
-export type PostAccountNameResponse = PostAccountNameResponses[keyof PostAccountNameResponses]
+export type DeleteAccountMcpServerConnectionsByGrantIdError =
+  DeleteAccountMcpServerConnectionsByGrantIdErrors[keyof DeleteAccountMcpServerConnectionsByGrantIdErrors]
+
+export type DeleteAccountMcpServerConnectionsByGrantIdResponses = {
+  204: void
+}
+
+export type DeleteAccountMcpServerConnectionsByGrantIdResponse =
+  DeleteAccountMcpServerConnectionsByGrantIdResponses[keyof DeleteAccountMcpServerConnectionsByGrantIdResponses]
 
 export type PostAccountPasswordData = {
   body: AccountPasswordPayload
@@ -414,12 +847,191 @@ export type PostAccountPasswordData = {
   url: '/account/password'
 }
 
-export type PostAccountPasswordResponses = {
-  200: Account
+export type PostAccountPasswordErrors = {
+  400:
+    | AccountNotFoundError
+    | CurrentPasswordIncorrectError
+    | InvalidAccountPasswordError
+    | ErrorResponse
+  default: ErrorResponse
 }
 
-export type PostAccountPasswordResponse
-  = PostAccountPasswordResponses[keyof PostAccountPasswordResponses]
+export type PostAccountPasswordError = PostAccountPasswordErrors[keyof PostAccountPasswordErrors]
+
+export type PostAccountPasswordResponses = {
+  200: AccountResponse
+}
+
+export type PostAccountPasswordResponse =
+  PostAccountPasswordResponses[keyof PostAccountPasswordResponses]
+
+export type GetAccountPersonalAccessTokenResourcesData = {
+  body?: never
+  path?: never
+  query?: {
+    cursor?: number
+    keyword?: string
+    limit?: number
+    resource_type?: 'app' | 'dataset'
+  }
+  url: '/account/personal-access-token-resources'
+}
+
+export type GetAccountPersonalAccessTokenResourcesErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountPersonalAccessTokenResourcesError =
+  GetAccountPersonalAccessTokenResourcesErrors[keyof GetAccountPersonalAccessTokenResourcesErrors]
+
+export type GetAccountPersonalAccessTokenResourcesResponses = {
+  200: PersonalAccessTokenResourceCandidateResponse
+}
+
+export type GetAccountPersonalAccessTokenResourcesResponse =
+  GetAccountPersonalAccessTokenResourcesResponses[keyof GetAccountPersonalAccessTokenResourcesResponses]
+
+export type GetAccountPersonalAccessTokenWorkspacesData = {
+  body?: never
+  path?: never
+  query?: {
+    cursor?: number
+    keyword?: string
+    limit?: number
+  }
+  url: '/account/personal-access-token-workspaces'
+}
+
+export type GetAccountPersonalAccessTokenWorkspacesErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountPersonalAccessTokenWorkspacesError =
+  GetAccountPersonalAccessTokenWorkspacesErrors[keyof GetAccountPersonalAccessTokenWorkspacesErrors]
+
+export type GetAccountPersonalAccessTokenWorkspacesResponses = {
+  200: PersonalAccessTokenWorkspaceCandidateResponse
+}
+
+export type GetAccountPersonalAccessTokenWorkspacesResponse =
+  GetAccountPersonalAccessTokenWorkspacesResponses[keyof GetAccountPersonalAccessTokenWorkspacesResponses]
+
+export type GetAccountPersonalAccessTokensData = {
+  body?: never
+  path?: never
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/account/personal-access-tokens'
+}
+
+export type GetAccountPersonalAccessTokensErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountPersonalAccessTokensError =
+  GetAccountPersonalAccessTokensErrors[keyof GetAccountPersonalAccessTokensErrors]
+
+export type GetAccountPersonalAccessTokensResponses = {
+  200: PersonalAccessTokenListResponse
+}
+
+export type GetAccountPersonalAccessTokensResponse =
+  GetAccountPersonalAccessTokensResponses[keyof GetAccountPersonalAccessTokensResponses]
+
+export type PostAccountPersonalAccessTokensData = {
+  body: PersonalAccessTokenCreatePayload
+  headers?: {
+    'Idempotency-Key'?: string
+  }
+  path?: never
+  query?: never
+  url: '/account/personal-access-tokens'
+}
+
+export type PostAccountPersonalAccessTokensErrors = {
+  default: ErrorResponse
+}
+
+export type PostAccountPersonalAccessTokensError =
+  PostAccountPersonalAccessTokensErrors[keyof PostAccountPersonalAccessTokensErrors]
+
+export type PostAccountPersonalAccessTokensResponses = {
+  201: PersonalAccessTokenCreatedResponse
+}
+
+export type PostAccountPersonalAccessTokensResponse =
+  PostAccountPersonalAccessTokensResponses[keyof PostAccountPersonalAccessTokensResponses]
+
+export type DeleteAccountPersonalAccessTokensByTokenIdData = {
+  body?: never
+  path: {
+    token_id: string
+  }
+  query?: never
+  url: '/account/personal-access-tokens/{token_id}'
+}
+
+export type DeleteAccountPersonalAccessTokensByTokenIdErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteAccountPersonalAccessTokensByTokenIdError =
+  DeleteAccountPersonalAccessTokensByTokenIdErrors[keyof DeleteAccountPersonalAccessTokensByTokenIdErrors]
+
+export type DeleteAccountPersonalAccessTokensByTokenIdResponses = {
+  204: void
+}
+
+export type DeleteAccountPersonalAccessTokensByTokenIdResponse =
+  DeleteAccountPersonalAccessTokensByTokenIdResponses[keyof DeleteAccountPersonalAccessTokensByTokenIdResponses]
+
+export type GetAccountPersonalAccessTokensByTokenIdData = {
+  body?: never
+  path: {
+    token_id: string
+  }
+  query?: never
+  url: '/account/personal-access-tokens/{token_id}'
+}
+
+export type GetAccountPersonalAccessTokensByTokenIdErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountPersonalAccessTokensByTokenIdError =
+  GetAccountPersonalAccessTokensByTokenIdErrors[keyof GetAccountPersonalAccessTokensByTokenIdErrors]
+
+export type GetAccountPersonalAccessTokensByTokenIdResponses = {
+  200: PersonalAccessTokenDetailResponse
+}
+
+export type GetAccountPersonalAccessTokensByTokenIdResponse =
+  GetAccountPersonalAccessTokensByTokenIdResponses[keyof GetAccountPersonalAccessTokensByTokenIdResponses]
+
+export type PatchAccountPersonalAccessTokensByTokenIdData = {
+  body: PersonalAccessTokenUpdatePayload
+  path: {
+    token_id: string
+  }
+  query?: never
+  url: '/account/personal-access-tokens/{token_id}'
+}
+
+export type PatchAccountPersonalAccessTokensByTokenIdErrors = {
+  default: ErrorResponse
+}
+
+export type PatchAccountPersonalAccessTokensByTokenIdError =
+  PatchAccountPersonalAccessTokensByTokenIdErrors[keyof PatchAccountPersonalAccessTokensByTokenIdErrors]
+
+export type PatchAccountPersonalAccessTokensByTokenIdResponses = {
+  200: PersonalAccessTokenDetailResponse
+}
+
+export type PatchAccountPersonalAccessTokensByTokenIdResponse =
+  PatchAccountPersonalAccessTokensByTokenIdResponses[keyof PatchAccountPersonalAccessTokensByTokenIdResponses]
 
 export type GetAccountProfileData = {
   body?: never
@@ -428,22 +1040,36 @@ export type GetAccountProfileData = {
   url: '/account/profile'
 }
 
+export type GetAccountProfileErrors = {
+  400: AccountNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAccountProfileError = GetAccountProfileErrors[keyof GetAccountProfileErrors]
+
 export type GetAccountProfileResponses = {
-  200: Account
+  200: AccountProfileResponse
 }
 
 export type GetAccountProfileResponse = GetAccountProfileResponses[keyof GetAccountProfileResponses]
 
-export type PostAccountTimezoneData = {
-  body: AccountTimezonePayload
+export type PatchAccountProfileData = {
+  body: AccountProfilePatchPayload
   path?: never
   query?: never
-  url: '/account/timezone'
+  url: '/account/profile'
 }
 
-export type PostAccountTimezoneResponses = {
-  200: Account
+export type PatchAccountProfileErrors = {
+  400: AccountNotFoundError | ErrorResponse
+  default: ErrorResponse
 }
 
-export type PostAccountTimezoneResponse
-  = PostAccountTimezoneResponses[keyof PostAccountTimezoneResponses]
+export type PatchAccountProfileError = PatchAccountProfileErrors[keyof PatchAccountProfileErrors]
+
+export type PatchAccountProfileResponses = {
+  200: AccountResponse
+}
+
+export type PatchAccountProfileResponse =
+  PatchAccountProfileResponses[keyof PatchAccountProfileResponses]

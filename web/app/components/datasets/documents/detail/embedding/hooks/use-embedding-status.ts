@@ -1,30 +1,23 @@
-import type { CommonResponse } from '@/models/common'
-import type { IndexingStatusResponse } from '@/models/datasets'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
-import {
-  fetchIndexingStatus,
-  pauseDocIndexing,
-  resumeDocIndexing,
-} from '@/service/datasets'
-
-const NAME_SPACE = 'embedding'
+import type { MutationMeta } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef } from 'react'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 const EMBEDDING_STATUSES = ['indexing', 'splitting', 'parsing', 'cleaning'] as const
 const TERMINAL_STATUSES = ['completed', 'error', 'paused'] as const
 
 export const isEmbeddingStatus = (status?: string): boolean => {
-  return EMBEDDING_STATUSES.includes(status as typeof EMBEDDING_STATUSES[number])
+  return EMBEDDING_STATUSES.includes(status as (typeof EMBEDDING_STATUSES)[number])
 }
 
 export const isTerminalStatus = (status?: string): boolean => {
-  return TERMINAL_STATUSES.includes(status as typeof TERMINAL_STATUSES[number])
+  return TERMINAL_STATUSES.includes(status as (typeof TERMINAL_STATUSES)[number])
 }
 
 export const calculatePercent = (completed?: number, total?: number): number => {
-  if (!total || total === 0)
-    return 0
-  const percent = Math.round((completed || 0) * 100 / total)
+  if (!total || total === 0) return 0
+  const percent = Math.round(((completed || 0) * 100) / total)
   return Math.min(percent, 100)
 }
 
@@ -44,33 +37,40 @@ export const useEmbeddingStatus = ({
   const queryClient = useQueryClient()
   const isPolling = useRef(false)
   const onCompleteRef = useRef(onComplete)
-  onCompleteRef.current = onComplete
 
-  const queryKey = useMemo(
-    () => [NAME_SPACE, 'indexing-status', datasetId, documentId] as const,
-    [datasetId, documentId],
-  )
+  useEffect(() => {
+    onCompleteRef.current = onComplete
+  }, [onComplete])
 
-  const query = useQuery<IndexingStatusResponse>({
-    queryKey,
-    queryFn: () => fetchIndexingStatus({ datasetId: datasetId!, documentId: documentId! }),
-    enabled: enabled && !!datasetId && !!documentId,
-    refetchInterval: (query) => {
-      const status = query.state.data?.indexing_status
-      if (isTerminalStatus(status)) {
-        return false
-      }
-      return 2500
-    },
-    refetchOnWindowFocus: false,
-  })
+  const hasDocumentTarget = Boolean(datasetId && documentId)
+
+  const statusQueryOptions =
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.indexingStatus.get.queryOptions({
+      input: hasDocumentTarget
+        ? { params: { dataset_id: datasetId!, document_id: documentId! } }
+        : skipToken,
+      enabled: enabled && hasDocumentTarget,
+      refetchInterval: (query) => {
+        const status = query.state.data?.indexing_status
+        if (isTerminalStatus(status)) {
+          return false
+        }
+        return 2500
+      },
+      refetchOnWindowFocus: false,
+    })
+
+  const query = useQuery(statusQueryOptions)
 
   const status = query.data?.indexing_status || ''
   const isEmbedding = isEmbeddingStatus(status)
   const isCompleted = status === 'completed'
   const isPaused = status === 'paused'
   const isError = status === 'error'
-  const percent = calculatePercent(query.data?.completed_segments, query.data?.total_segments)
+  const percent = calculatePercent(
+    query.data?.completed_segments ?? undefined,
+    query.data?.total_segments ?? undefined,
+  )
 
   // Handle completion callback
   useEffect(() => {
@@ -83,13 +83,13 @@ export const useEmbeddingStatus = ({
     }
   }, [status, isEmbedding])
 
-  const invalidate = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey })
-  }, [queryClient, queryKey])
+  const invalidate = () => {
+    void invalidateQueryKeys(queryClient, [statusQueryOptions.queryKey])
+  }
 
   const resetStatus = useCallback(() => {
-    queryClient.setQueryData(queryKey, null)
-  }, [queryClient, queryKey])
+    void queryClient.resetQueries({ queryKey: statusQueryOptions.queryKey, exact: true })
+  }, [queryClient, statusQueryOptions.queryKey])
 
   return {
     data: query.data,
@@ -106,26 +106,47 @@ export const useEmbeddingStatus = ({
 }
 
 type UsePauseResumeOptions = {
+  meta?: MutationMeta
   datasetId?: string
   documentId?: string
   onSuccess?: () => void
   onError?: (error: Error) => void
 }
 
-export const usePauseIndexing = ({ datasetId, documentId, onSuccess, onError }: UsePauseResumeOptions) => {
-  return useMutation<CommonResponse, Error>({
-    mutationKey: [NAME_SPACE, 'pause', datasetId, documentId],
-    mutationFn: () => pauseDocIndexing({ datasetId: datasetId!, documentId: documentId! }),
-    onSuccess,
-    onError,
-  })
+const useDocumentProcessingMutation = (
+  operation:
+    | typeof consoleQuery.datasets.byDatasetId.documents.byDocumentId.processing.pause.patch
+    | typeof consoleQuery.datasets.byDatasetId.documents.byDocumentId.processing.resume.patch,
+  { meta, datasetId, documentId, onSuccess, onError }: UsePauseResumeOptions,
+) => {
+  const mutation = useMutation(
+    operation.mutationOptions({
+      meta,
+      onSuccess,
+      onError,
+    }),
+  )
+  const { mutate: triggerMutate, mutateAsync: triggerMutateAsync } = mutation
+  const mutate = () =>
+    triggerMutate({ params: { dataset_id: datasetId!, document_id: documentId! } })
+  const mutateAsync = () =>
+    triggerMutateAsync({ params: { dataset_id: datasetId!, document_id: documentId! } })
+
+  return {
+    ...mutation,
+    mutate,
+    mutateAsync,
+  }
 }
 
-export const useResumeIndexing = ({ datasetId, documentId, onSuccess, onError }: UsePauseResumeOptions) => {
-  return useMutation<CommonResponse, Error>({
-    mutationKey: [NAME_SPACE, 'resume', datasetId, documentId],
-    mutationFn: () => resumeDocIndexing({ datasetId: datasetId!, documentId: documentId! }),
-    onSuccess,
-    onError,
-  })
-}
+export const usePauseIndexing = (options: UsePauseResumeOptions) =>
+  useDocumentProcessingMutation(
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.processing.pause.patch,
+    options,
+  )
+
+export const useResumeIndexing = (options: UsePauseResumeOptions) =>
+  useDocumentProcessingMutation(
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.processing.resume.patch,
+    options,
+  )

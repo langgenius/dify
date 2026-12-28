@@ -1,17 +1,17 @@
-'use client'
-import type { FC } from 'react'
-import type { InstallPackageResponse, Plugin, PluginManifestInMarket } from '../../../types'
+import type { PluginInstallTaskStartResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { Plugin, PluginManifestInMarket } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiLoader2Line } from '@remixicon/react'
-import * as React from 'react'
-import { useEffect, useMemo } from 'react'
+import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { memo, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { useAppContext } from '@/context/app-context'
-import { useInstallPackageFromMarketPlace, usePluginDeclarationFromMarketPlace, usePluginTaskList, useUpdatePackageFromMarketPlace } from '@/service/use-plugins'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { consoleQuery } from '@/service/console'
+import { getRequestErrorMessage } from '@/service/http-error'
+import { installedPluginOfPackageQueryOptions } from '@/service/plugin-list-queries'
+import { usePluginTaskList } from '@/service/use-plugins'
 import { isEqualOrLaterThanVersion } from '@/utils/semver'
 import Card from '../../../card'
-// import { RiInformation2Line } from '@remixicon/react'
 import { TaskStatus } from '../../../types'
 import checkTaskStatus from '../../base/check-task-status'
 import Version from '../../base/version'
@@ -20,7 +20,7 @@ import { pluginManifestInMarketToPluginProps } from '../../utils'
 
 const i18nPrefix = 'installModal'
 
-type Props = Readonly<{
+type Props = {
   uniqueIdentifier: string
   payload: PluginManifestInMarket | Plugin
   onCancel: () => void
@@ -28,9 +28,9 @@ type Props = Readonly<{
   onTaskStarted: () => void
   onInstalled: (notRefresh?: boolean) => void
   onFailed: (message?: string) => void
-}>
+}
 
-const Installed: FC<Props> = ({
+const Installed = ({
   uniqueIdentifier,
   payload,
   onCancel,
@@ -38,31 +38,42 @@ const Installed: FC<Props> = ({
   onTaskStarted,
   onInstalled,
   onFailed,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['common', 'plugin'])
   const toInstallVersion = payload.version || payload.latest_version
-  const pluginId = (payload as Plugin).plugin_id
-  const { installedInfo, isLoading } = useCheckInstalled({
-    pluginIds: [pluginId],
-    enabled: !!pluginId,
-  })
-  const installedInfoPayload = installedInfo?.[pluginId]
-  const installedVersion = installedInfoPayload?.installedVersion
-  const hasInstalled = !!installedVersion
+  const { data: installedPlugin, isLoading } = useQuery(
+    installedPluginOfPackageQueryOptions(uniqueIdentifier),
+  )
+  const installedVersion = installedPlugin?.declaration.version
+  const installedUniqueIdentifier = installedPlugin?.plugin_unique_identifier
+  const hasInstalled = !!installedPlugin
 
-  const { mutateAsync: installPackageFromMarketPlace } = useInstallPackageFromMarketPlace()
-  const { mutateAsync: updatePackageFromMarketPlace } = useUpdatePackageFromMarketPlace()
-  const [isInstalling, setIsInstalling] = React.useState(false)
-  const {
-    check,
-    stop,
-  } = checkTaskStatus()
+  const { mutateAsync: installPackageFromMarketPlace } = useMutation(
+    consoleQuery.workspaces.current.plugin.install.marketplace.post.mutationOptions(),
+  )
+  const { mutateAsync: updatePackageFromMarketPlace } = useMutation(
+    consoleQuery.workspaces.current.plugin.upgrade.marketplace.post.mutationOptions(),
+  )
+  const [isInstalling, setIsInstalling] = useState(false)
+  const { check, stop } = checkTaskStatus()
   const { handleInstallTaskStart } = usePluginTaskList(payload.category)
+  const { data: pluginDeclaration } = useQuery(
+    consoleQuery.workspaces.current.plugin.marketplace.pkg.get.queryOptions({
+      input: uniqueIdentifier
+        ? { query: { plugin_unique_identifier: uniqueIdentifier } }
+        : skipToken,
+    }),
+  )
+
+  const notifyInstalled = useEffectEvent(() => {
+    onInstalled()
+  })
 
   useEffect(() => {
-    if (hasInstalled && uniqueIdentifier === installedInfoPayload.uniqueIdentifier)
-      onInstalled()
-  }, [hasInstalled])
+    // An installation that is running reports its own end.
+    if (!isInstalling && hasInstalled && uniqueIdentifier === installedUniqueIdentifier)
+      notifyInstalled()
+  }, [hasInstalled, isInstalling, uniqueIdentifier, installedUniqueIdentifier])
 
   const handleCancel = () => {
     stop()
@@ -70,36 +81,36 @@ const Installed: FC<Props> = ({
   }
 
   const handleInstall = async () => {
-    if (isInstalling)
-      return
+    if (isInstalling) return
     onStartToInstall?.()
     setIsInstalling(true)
+    const presentation = {
+      identifier: uniqueIdentifier,
+      declaration: pluginDeclaration?.manifest ?? { category: payload.category, icon: '' },
+    }
     try {
       let taskId
       let isInstalled
-      let installResponse: InstallPackageResponse | undefined
+      let installResponse: PluginInstallTaskStartResponse | undefined
       if (hasInstalled) {
         const response = await updatePackageFromMarketPlace({
-          original_plugin_unique_identifier: installedInfoPayload.uniqueIdentifier,
-          new_plugin_unique_identifier: uniqueIdentifier,
+          body: {
+            original_plugin_unique_identifier: installedPlugin.plugin_unique_identifier,
+            new_plugin_unique_identifier: uniqueIdentifier,
+          },
         })
         installResponse = response
-        const {
-          all_installed,
-          task_id,
-        } = response
-        handleInstallTaskStart(response)
+        const { all_installed, task_id } = response
+        handleInstallTaskStart(response, presentation)
         taskId = task_id
         isInstalled = all_installed
-      }
-      else {
-        const response = await installPackageFromMarketPlace(uniqueIdentifier)
+      } else {
+        const response = await installPackageFromMarketPlace({
+          body: { plugin_unique_identifiers: [uniqueIdentifier] },
+        })
         installResponse = response
-        const {
-          all_installed,
-          task_id,
-        } = response
-        handleInstallTaskStart(response)
+        const { all_installed, task_id } = response
+        handleInstallTaskStart(response, presentation)
         taskId = task_id
         isInstalled = all_installed
       }
@@ -123,36 +134,44 @@ const Installed: FC<Props> = ({
         return
       }
       onInstalled(true)
-    }
-    catch (e) {
+    } catch (e) {
       if (typeof e === 'string') {
         onFailed(e)
         return
       }
-      onFailed()
+      onFailed(getRequestErrorMessage(e))
     }
   }
 
-  const { langGeniusVersionInfo } = useAppContext()
-  const { data: pluginDeclaration } = usePluginDeclarationFromMarketPlace(uniqueIdentifier)
+  const { data: currentVersion } = useSuspenseQuery({
+    ...userProfileQueryOptions(),
+    select: (data) => data.meta.currentVersion ?? '',
+  })
   const isDifyVersionCompatible = useMemo(() => {
-    if (!pluginDeclaration || !langGeniusVersionInfo.current_version)
-      return true
-    return isEqualOrLaterThanVersion(langGeniusVersionInfo.current_version, pluginDeclaration?.manifest.meta.minimum_dify_version ?? '0.0.0')
-  }, [langGeniusVersionInfo.current_version, pluginDeclaration])
+    if (!pluginDeclaration || !currentVersion) return true
+    return isEqualOrLaterThanVersion(
+      currentVersion,
+      pluginDeclaration?.manifest.meta.minimum_dify_version ?? '0.0.0',
+    )
+  }, [currentVersion, pluginDeclaration])
 
-  const {
-    canInstall,
-    isLoading: isInstallLimitLoading,
-  } = useInstallPluginLimit({ ...payload, from: 'marketplace' })
+  const { canUpdate } = usePluginAccess()
+  const { canInstall } = useInstallPluginLimit({
+    ...payload,
+    from: 'marketplace',
+  })
   return (
     <>
       <div className="flex flex-col items-start justify-center gap-4 self-stretch px-6 py-3">
         <div className="system-md-regular text-text-secondary">
-          <p>{t(`${i18nPrefix}.readyToInstall`, { ns: 'plugin' })}</p>
+          <p>{t(($) => $[`${i18nPrefix}.readyToInstall`], { ns: 'plugin' })}</p>
           {!isDifyVersionCompatible && (
             <p className="system-md-regular text-text-warning">
-              {t('difyVersionNotCompatible', { ns: 'plugin', minimalDifyVersion: pluginDeclaration?.manifest.meta.minimum_dify_version })}
+              {t(($) => $.difyVersionNotCompatible, {
+                ns: 'plugin',
+                minimalDifyVersion:
+                  pluginDeclaration?.manifest.meta.minimum_dify_version ?? '0.0.0',
+              })}
             </p>
           )}
         </div>
@@ -160,35 +179,43 @@ const Installed: FC<Props> = ({
           <Card
             className="w-full"
             payload={pluginManifestInMarketToPluginProps(payload as PluginManifestInMarket)}
-            titleLeft={!isLoading && (
-              <Version
-                hasInstalled={hasInstalled}
-                installedVersion={installedVersion}
-                toInstallVersion={toInstallVersion}
-              />
-            )}
-            limitedInstall={!isInstallLimitLoading && !canInstall}
+            titleLeft={
+              !isLoading && (
+                <Version
+                  hasInstalled={hasInstalled}
+                  installedVersion={installedVersion}
+                  toInstallVersion={toInstallVersion}
+                />
+              )
+            }
+            limitedInstall={!canInstall}
           />
         </div>
       </div>
       {/* Action Buttons */}
       <div className="flex items-center justify-end gap-2 self-stretch p-6 pt-5">
         {!isInstalling && (
-          <Button variant="secondary" className="min-w-[72px]" onClick={handleCancel}>
-            {t('operation.cancel', { ns: 'common' })}
+          <Button variant="secondary" className="min-w-18" onClick={handleCancel}>
+            {t(($) => $['operation.cancel'], { ns: 'common' })}
           </Button>
         )}
         <Button
           variant="primary"
-          className="flex min-w-[72px] space-x-0.5"
-          disabled={isInstalling || isLoading || isInstallLimitLoading || !canInstall}
+          className="flex min-w-18"
+          disabled={isInstalling || isLoading || !canInstall || (hasInstalled && !canUpdate)}
           onClick={handleInstall}
         >
-          {isInstalling && <RiLoader2Line className="size-4 animate-spin-slow" />}
-          <span>{t(`${i18nPrefix}.${isInstalling ? 'installing' : 'install'}`, { ns: 'plugin' })}</span>
+          {isInstalling && (
+            <span aria-hidden className="i-ri-loader-2-line size-4 animate-spin-slow" />
+          )}
+          <span>
+            {t(($) => $[`${i18nPrefix}.${isInstalling ? 'installing' : 'install'}`], {
+              ns: 'plugin',
+            })}
+          </span>
         </Button>
       </div>
     </>
   )
 }
-export default React.memo(Installed)
+export default memo(Installed)

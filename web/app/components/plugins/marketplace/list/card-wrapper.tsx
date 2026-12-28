@@ -1,118 +1,152 @@
-'use client'
+import type { PluginListDialogPayload } from './plugin-list-dialogs'
 import type { Plugin } from '@/app/components/plugins/types'
-import { Button } from '@langgenius/dify-ui/button'
-import { useBoolean } from 'ahooks'
-import { useTheme } from 'next-themes'
-import * as React from 'react'
-import { useMemo } from 'react'
-import { useLocale, useTranslation } from '#i18n'
+import { Button, buttonVariants } from '@langgenius/dify-ui/button'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { memo } from 'react'
+import { Link } from 'react-router'
+import { useTranslation } from '#i18n'
 import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
 import { useTags } from '@/app/components/plugins/hooks'
-import { useOptionalPluginInstallPermission } from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
-import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
-import { getPluginLinkInMarketplace } from '../utils'
+import { useGetLanguage } from '@/context/language'
+import { getPluginDetailPath } from '@/features/marketplace/links'
+import { renderI18nObject } from '@/i18n/metadata'
+import { trackMarketplaceSiteCardClick } from '@/utils/marketplace-site-track'
+import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 
 type CardWrapperProps = {
   plugin: Plugin
   showInstallButton?: boolean
+  /** Left out while it is not known yet. */
+  isInstalled?: boolean
+  linkToMarketplaceDetail?: boolean
+  section?: string
 }
-const CardWrapperComponent = ({
+const CardWrapperContent = ({
   plugin,
   showInstallButton,
-}: CardWrapperProps) => {
-  const { t } = useTranslation()
-  const { theme } = useTheme()
-  const [isShowInstallFromMarketplace, {
-    setTrue: showInstallFromMarketplace,
-    setFalse: hideInstallFromMarketplace,
-  }] = useBoolean(false)
-  const { canInstallPlugin } = useOptionalPluginInstallPermission()
-  const locale = useLocale()
+  isInstalled,
+  linkToMarketplaceDetail = false,
+  section = 'list',
+  externalDetailHref,
+}: CardWrapperProps & { externalDetailHref?: string }) => {
+  const { t } = useTranslation(['plugin'])
+  const locale = useGetLanguage()
   const { getTagLabel } = useTags()
+  const pluginLabel = renderI18nObject(plugin.label, locale) || plugin.name
 
-  // Memoize marketplace link params to prevent unnecessary re-renders
-  const marketplaceLinkParams = useMemo(() => ({
-    language: locale,
-    theme,
-  }), [locale, theme])
+  const tagLabels = plugin.tags.map((tag) => getTagLabel(tag.name))
+  const cardBody = (
+    <Card
+      key={plugin.name}
+      payload={plugin}
+      variant="marketplace"
+      footer={
+        <CardMoreInfo downloadCount={plugin.install_count} tags={tagLabels} variant="marketplace" />
+      }
+    />
+  )
 
-  // Memoize tag labels to prevent recreating array on every render
-  const tagLabels = useMemo(() =>
-    plugin.tags.map(tag => getTagLabel(tag.name)), [plugin.tags, getTagLabel])
-  const handleOpenMarketplaceDetail = () => {
-    window.open(getPluginLinkInMarketplace(plugin, marketplaceLinkParams), '_blank', 'noopener,noreferrer')
-  }
-  const showInstallAction = !!showInstallButton && canInstallPlugin
+  if (linkToMarketplaceDetail) {
+    const itemId = `${plugin.org}/${plugin.name}`
 
-  if (showInstallAction) {
     return (
-      <div
-        className="group relative cursor-pointer rounded-xl"
+      <Link
+        to={getPluginDetailPath(plugin)}
+        className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+        onClick={() => {
+          trackMarketplaceSiteCardClick({
+            itemId,
+            itemType: 'plugin',
+            itemName: pluginLabel,
+            section,
+          })
+        }}
       >
-        <Card
-          key={plugin.name}
-          payload={plugin}
-          variant="marketplace"
-          footer={(
-            <CardMoreInfo
-              downloadCount={plugin.install_count}
-              tags={tagLabels}
-              variant="marketplace"
-            />
-          )}
-        />
-        <div className="pointer-events-none absolute right-[-0.5px] bottom-[-0.5px] left-[-0.5px] z-10 flex items-center gap-2 rounded-b-xl bg-linear-to-t from-components-panel-on-panel-item-bg-hover from-[60%] to-background-gradient-mask-transparent px-4 pt-8 pb-4 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
-          <Button
-            variant="primary"
-            className="min-w-0 flex-1 shadow-md"
-            onClick={showInstallFromMarketplace}
-          >
-            {t('detailPanel.operation.install', { ns: 'plugin' })}
-          </Button>
-          <Button
-            className="min-w-0 flex-1 gap-0.5 shadow-xs backdrop-blur-[5px]"
-            onClick={handleOpenMarketplaceDetail}
-          >
-            {t('detailPanel.operation.detail', { ns: 'plugin' })}
-            <span aria-hidden className="ml-1 i-ri-arrow-right-up-line size-4" />
-          </Button>
+        <div className="group relative rounded-xl" data-marketplace-card={plugin.plugin_id}>
+          {cardBody}
         </div>
-        {
-          isShowInstallFromMarketplace && (
-            <InstallFromMarketplace
-              manifest={plugin}
-              uniqueIdentifier={plugin.latest_package_identifier}
-              onClose={hideInstallFromMarketplace}
-              onSuccess={hideInstallFromMarketplace}
-            />
-          )
-        }
-      </div>
+      </Link>
     )
   }
 
   return (
     <div
-      className="group relative rounded-xl"
+      className="group relative cursor-pointer rounded-xl"
+      data-marketplace-card={plugin.plugin_id}
     >
-      <Card
-        key={plugin.name}
-        payload={plugin}
-        variant="marketplace"
-        footer={(
-          <CardMoreInfo
-            downloadCount={plugin.install_count}
-            tags={tagLabels}
-            variant="marketplace"
-          />
-        )}
-      />
+      {cardBody}
+      {/* After the card, so that it covers it without a z-index. */}
+      {externalDetailHref ? (
+        <a
+          href={externalDetailHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={pluginLabel}
+          className="absolute inset-0 rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+        />
+      ) : (
+        <DialogTrigger<PluginListDialogPayload>
+          payload={{ type: 'detail', isInstalled, plugin }}
+          aria-label={pluginLabel}
+          className="absolute inset-0 rounded-xl"
+        />
+      )}
+      {showInstallButton && (
+        <div className="pointer-events-none absolute inset-s-[-0.5px] inset-e-[-0.5px] bottom-[-0.5px] flex items-center gap-2 rounded-b-xl bg-linear-to-t from-components-panel-on-panel-item-bg-hover from-60% to-background-gradient-mask-transparent px-4 pt-8 pb-4 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+          <DialogTrigger<PluginListDialogPayload>
+            payload={{ type: 'install', plugin }}
+            disabled={isInstalled}
+            render={
+              <Button
+                variant={isInstalled ? 'secondary' : 'primary'}
+                className="min-w-0 flex-1 shadow-md"
+              />
+            }
+          >
+            {isInstalled
+              ? t(($) => $['task.installed'], { ns: 'plugin' })
+              : t(($) => $['detailPanel.operation.install'], { ns: 'plugin' })}
+          </DialogTrigger>
+          {externalDetailHref ? (
+            <a
+              href={externalDetailHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({
+                className: 'min-w-0 flex-1 shadow-xs backdrop-blur-[5px]',
+              })}
+            >
+              {t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })}
+            </a>
+          ) : (
+            <DialogTrigger<PluginListDialogPayload>
+              payload={{ type: 'detail', isInstalled, plugin }}
+              render={<Button className="min-w-0 flex-1 shadow-xs backdrop-blur-[5px]" />}
+            >
+              {t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })}
+            </DialogTrigger>
+          )}
+        </div>
+      )}
     </div>
   )
 }
 
+function DifyCardWrapper(props: CardWrapperProps) {
+  const navigation = useMarketplaceDetailNavigation()
+  return <CardWrapperContent {...props} externalDetailHref={navigation.pluginHref(props.plugin)} />
+}
+
+function CardWrapperComponent(props: CardWrapperProps) {
+  return props.linkToMarketplaceDetail ? (
+    <CardWrapperContent {...props} />
+  ) : (
+    <DifyCardWrapper {...props} />
+  )
+}
+
 // Memoize the component to prevent unnecessary re-renders when props haven't changed
-const CardWrapper = React.memo(CardWrapperComponent)
+const CardWrapper = memo(CardWrapperComponent)
 
 export default CardWrapper

@@ -4,30 +4,29 @@ Agent Files §4.6: an agent run returns output files referenced only by id
 (``{"id": "<tool_file_id>"}``). The authoritative ``filename`` / ``mime_type`` /
 ``extension`` / ``size`` come from the ``ToolFile`` row, never from the
 (untrusted) sandbox payload. This module resolves a tenant-owned ToolFile id
-into a full graphon ``File`` so downstream workflow consumers get correct,
-trustworthy metadata.
+into a full graphon ``File`` so downstream consumers get trustworthy metadata.
+Protected files additionally require an explicit output scope grant.
 """
 
 from __future__ import annotations
 
-from mimetypes import guess_extension
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.exc import DataError, SQLAlchemyError
 
 from core.db.session_factory import session_factory
+from core.tools.tool_file_manager import resolve_extension
 from core.workflow.file_reference import build_file_reference
 from graphon.file import File, FileTransferMethod, get_file_type_by_mime_type
-from models.tools import ToolFile
+
+from .file_tenant_validator import scoped_tool_file_output
 
 
 def reback_tool_file_output(*, tenant_id: str, tool_file_id: str) -> File | None:
-    """Build a graphon File from a ToolFile id owned by ``tenant_id``.
+    """Build a graphon File from a scoped ToolFile id owned by ``tenant_id``.
 
-    Returns ``None`` when the id is empty/malformed or does not resolve to a
-    ToolFile owned by the tenant (the caller then treats the value as a plain
-    object rather than fabricating a file with empty metadata).
+    Returns ``None`` for malformed or unauthorized references. The caller can
+    retain an unrecognized bare-id payload as a plain object.
     """
     if not tool_file_id or not tenant_id:
         return None
@@ -37,16 +36,14 @@ def reback_tool_file_output(*, tenant_id: str, tool_file_id: str) -> File | None
         return None
     try:
         with session_factory.create_session() as session:
-            tool_file = session.scalar(
-                select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.tenant_id == tenant_id)
-            )
+            tool_file = session.scalar(scoped_tool_file_output(file_id=tool_file_id, tenant_id=tenant_id))
     except (DataError, SQLAlchemyError):
         return None
     if tool_file is None:
         return None
 
     mime_type = tool_file.mimetype or ""
-    extension = guess_extension(mime_type) or ".bin"
+    extension = resolve_extension(filename=tool_file.name, mimetype=mime_type)
     return File(
         type=get_file_type_by_mime_type(mime_type),
         transfer_method=FileTransferMethod.TOOL_FILE,

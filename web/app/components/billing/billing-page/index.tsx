@@ -1,59 +1,78 @@
-'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { usePrefetchQuery, useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { memo, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useAppContext } from '@/context/app-context'
-import { useProviderContext } from '@/context/provider-context'
-import { useAsyncWindowOpen } from '@/hooks/use-async-window-open'
-import { useBillingUrl } from '@/service/use-billing'
-import { BillingPermission, hasPermission } from '@/utils/permission'
-import PlanComp from '../plan'
+import { deploymentEditionAtom } from '@/features/system-features/state'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { getBillingErrorMessage } from '../billing-error'
+import { canManageBillingPortalAtom } from '../permissions'
+import { PlanComp, PlanLoading } from '../plan'
 
-const Billing: FC = () => {
-  const { t } = useTranslation()
-  const { workspacePermissionKeys } = useAppContext()
-  const { enableBilling } = useProviderContext()
-  const canManageBillingSubscription = hasPermission(workspacePermissionKeys, BillingPermission.SubscriptionManage)
-  const { data: billingUrl, isFetching, refetch } = useBillingUrl(enableBilling && canManageBillingSubscription)
-  const openAsyncWindow = useAsyncWindowOpen()
+function BillingLinkError({ error }: { error: unknown }) {
+  const { t } = useTranslation(['billing'])
+  const describeRequestError = useRequestErrorDescriber()
+  return getBillingErrorMessage(error, t, describeRequestError)
+}
 
-  const handleOpenBilling = async () => {
-    await openAsyncWindow(async () => {
-      const url = (await refetch()).data
-      if (url)
-        return url
-      return null
-    }, {
-      immediateUrl: billingUrl,
-      features: 'noopener,noreferrer',
-      onError: (err) => {
-        console.error('Failed to fetch billing url', err)
-      },
-    })
-  }
+const Billing = () => {
+  const { t } = useTranslation(['billing'])
+  const deploymentEdition = useAtomValue(deploymentEditionAtom)
+  const canManageBillingPortal = useAtomValue(canManageBillingPortalAtom)
+  usePrefetchQuery(
+    consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }),
+  )
+  const billingQuery = useQuery(
+    consoleQuery.billing.invoices.get.queryOptions({
+      enabled: deploymentEdition === 'CLOUD' && canManageBillingPortal,
+      meta: { errorToast: false },
+    }),
+  )
+  const billingUrl = billingQuery.data?.url
 
   return (
     <div>
-      <PlanComp loc="billing-page" />
-      {enableBilling && canManageBillingSubscription && (
-        <button
-          type="button"
-          className="mt-3 flex w-full items-center justify-between rounded-xl bg-background-section-burn px-4 py-3"
-          onClick={handleOpenBilling}
-          disabled={isFetching}
+      <div className="grid min-h-146.25">
+        <Suspense fallback={<PlanLoading />}>
+          <PlanComp loc="billing-page" />
+        </Suspense>
+      </div>
+      {deploymentEdition === 'CLOUD' && canManageBillingPortal && (
+        <a
+          className={cn(
+            'mt-3 flex w-full items-center justify-between rounded-xl bg-background-section-burn px-4 py-3 outline-hidden',
+            billingUrl &&
+              'hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+          )}
+          href={billingUrl}
+          target={billingUrl ? '_blank' : undefined}
+          rel={billingUrl ? 'noopener noreferrer' : undefined}
         >
-          <div className="flex flex-col gap-0.5 text-left">
-            <div className="system-md-semibold text-text-primary">{t('viewBillingTitle', { ns: 'billing' })}</div>
-            <div className="system-sm-regular text-text-secondary">{t('viewBillingDescription', { ns: 'billing' })}</div>
+          <div className="flex flex-col gap-0.5 text-start">
+            <div className="system-md-semibold text-text-primary">
+              {t(($) => $.viewBillingTitle, { ns: 'billing' })}
+            </div>
+            <div className="system-sm-regular text-text-secondary">
+              {!billingUrl && billingQuery.isError ? (
+                <Suspense fallback={null}>
+                  <BillingLinkError error={billingQuery.error} />
+                </Suspense>
+              ) : (
+                t(($) => $.viewBillingDescription, { ns: 'billing' })
+              )}
+            </div>
           </div>
-          <span className="inline-flex h-8 w-24 items-center justify-center gap-0.5 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 py-2 text-saas-dify-blue-accessible shadow-[0_1px_2px_rgba(9,9,11,0.05)] backdrop-blur-[5px]">
-            <span className="system-sm-medium leading-none">{t('viewBillingAction', { ns: 'billing' })}</span>
-            <span className="i-ri-arrow-right-up-line size-4" />
+          <span className="inline-flex h-8 w-24 items-center justify-center gap-0.5 rounded-lg bg-components-button-secondary-bg px-3 py-2 text-saas-dify-blue-accessible shadow-[0_1px_2px_rgba(9,9,11,0.05)] inset-ring-[0.5px] inset-ring-components-button-secondary-border backdrop-blur-[5px]">
+            <span className="system-sm-medium leading-none">
+              {t(($) => $.viewBillingAction, { ns: 'billing' })}
+            </span>
+            <span className="i-ri-arrow-right-up-line size-4" aria-hidden="true" />
           </span>
-        </button>
+        </a>
       )}
     </div>
   )
 }
 
-export default React.memo(Billing)
+export default memo(Billing)

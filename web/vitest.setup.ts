@@ -1,88 +1,54 @@
-import * as jestDomMatchers from '@testing-library/jest-dom/matchers'
-import { act, cleanup } from '@testing-library/react'
-import * as React from 'react'
-import { afterEach, beforeEach, expect, vi } from 'vitest'
-import 'vitest-canvas-mock'
+import type { ChangeEvent } from 'react'
+import { afterEach, beforeAll, beforeEach, vi } from 'vite-plus/test'
 
-if (typeof expect.extend === 'function') {
-  expect.extend(jestDomMatchers)
-}
+const hasDocument = typeof document !== 'undefined'
 
-(
+beforeAll(async () => {
+  if (hasDocument) await import('@testing-library/jest-dom/vitest')
+})
+
+;(
   globalThis as typeof globalThis & {
     BASE_UI_ANIMATIONS_DISABLED: boolean
   }
 ).BASE_UI_ANIMATIONS_DISABLED = true
 
-// Base UI waits for element animations while closing overlays.
-if (typeof window !== 'undefined') {
-  if (typeof Element !== 'undefined' && !Element.prototype.getAnimations)
-    Element.prototype.getAnimations = () => []
+if (typeof Element !== 'undefined' && !Element.prototype.getAnimations)
+  Element.prototype.getAnimations = () => []
 
-  if (!document.getAnimations)
-    document.getAnimations = () => []
-}
+const unexpectedFetchCalls: Parameters<typeof fetch>[] = []
+const unexpectedFetchMock = vi.fn((...args: Parameters<typeof fetch>) => {
+  unexpectedFetchCalls.push(args)
+  return new Promise<Response>(() => {})
+}) as typeof fetch
+globalThis.fetch = unexpectedFetchMock
 
-if (typeof globalThis.ResizeObserver === 'undefined') {
-  globalThis.ResizeObserver = class {
-    observe() {
-      return undefined
-    }
-
-    unobserve() {
-      return undefined
-    }
-
-    disconnect() {
-      return undefined
-    }
-  }
-}
-
-// Mock IntersectionObserver for tests
-if (typeof globalThis.IntersectionObserver === 'undefined') {
-  globalThis.IntersectionObserver = class {
-    readonly root: Element | Document | null = null
-    readonly rootMargin: string = ''
-    readonly scrollMargin: string = ''
-    readonly thresholds: ReadonlyArray<number> = []
-    constructor(_callback: IntersectionObserverCallback, _options?: IntersectionObserverInit) { /* noop */ }
-    observe(_target: Element) { /* noop */ }
-    unobserve(_target: Element) { /* noop */ }
-    disconnect() { /* noop */ }
-    takeRecords(): IntersectionObserverEntry[] { return [] }
-  }
-}
-
-// Mock global fetch to prevent happy-dom from making real network calls
-// (which would cause ECONNREFUSED errors against localhost:5001).
-// Individual tests can still override via vi.spyOn(globalThis, 'fetch') or reassignment.
-globalThis.fetch = vi.fn(() =>
-  Promise.resolve(
-    new Response(JSON.stringify({}), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    }),
-  ),
-) as unknown as typeof fetch
+const isReactActEnvironment = () =>
+  Boolean(
+    (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
+      .IS_REACT_ACT_ENVIRONMENT,
+  )
 
 afterEach(async () => {
-  // Wrap cleanup in act() to flush pending React scheduler work
+  // Wrap cleanup in act() to flush pending React scheduler work when RTL was used.
   // This prevents "window is not defined" errors from React 19's scheduler
-  // which uses setImmediate/MessageChannel that can fire after DOM cleanup
-  await act(async () => {
-    cleanup()
-  })
-})
+  // which uses setImmediate/MessageChannel that can fire after DOM cleanup.
+  // Guarding on IS_REACT_ACT_ENVIRONMENT avoids loading @testing-library/react
+  // (and React/ReactDOM) in non-component unit specs and node-environment specs.
+  if (hasDocument && isReactActEnvironment()) {
+    const { act, cleanup } = await import('@testing-library/react/pure')
+    await act(async () => {
+      cleanup()
+    })
+  }
 
-// mock custom clipboard hook - wraps writeTextToClipboard with fallback
-vi.mock('foxact/use-clipboard', () => ({
-  useClipboard: () => ({
-    copy: vi.fn(),
-    copied: false,
-    reset: vi.fn(),
-  }),
-}))
+  if (unexpectedFetchCalls.length) {
+    const requests = unexpectedFetchCalls.map(([input]) =>
+      input instanceof Request ? input.url : String(input),
+    )
+    throw new Error(`Unexpected fetch request(s): ${requests.join(', ')}`)
+  }
+})
 
 // mock zustand - auto-resets all stores after each test
 // Based on official Zustand testing guide: https://zustand.docs.pmnd.rs/guides/testing
@@ -98,16 +64,8 @@ vi.mock('react-i18next', async () => {
   }
 })
 
-// Mock FloatingPortal to render children in the normal DOM flow
-vi.mock('@floating-ui/react', async () => {
-  const actual = await vi.importActual('@floating-ui/react')
-  return {
-    ...actual,
-    FloatingPortal: ({ children }: { children: React.ReactNode }) => React.createElement('div', { 'data-floating-ui-portal': true }, children),
-  }
-})
-
-vi.mock('@monaco-editor/react', () => {
+vi.mock('@monaco-editor/react', async () => {
+  const { createElement, useEffect, useRef } = await import('react')
   const createEditorMock = () => {
     const focusListeners: Array<() => void> = []
     const blurListeners: Array<() => void> = []
@@ -128,15 +86,11 @@ vi.mock('@monaco-editor/react', () => {
         getLineContent: vi.fn(() => ''),
       })),
       getPosition: vi.fn(() => ({ lineNumber: 1, column: 1 })),
-      deltaDecorations: vi.fn(() => []),
       focus: vi.fn(() => {
-        focusListeners.forEach(listener => listener())
+        focusListeners.forEach((listener) => listener())
       }),
-      setPosition: vi.fn(),
-      revealLine: vi.fn(),
-      trigger: vi.fn(),
       __blur: () => {
-        blurListeners.forEach(listener => listener())
+        blurListeners.forEach((listener) => listener())
       },
     }
   }
@@ -151,7 +105,12 @@ vi.mock('@monaco-editor/react', () => {
       startColumn: number
       endLineNumber: number
       endColumn: number
-      constructor(startLineNumber: number, startColumn: number, endLineNumber: number, endColumn: number) {
+      constructor(
+        startLineNumber: number,
+        startColumn: number,
+        endLineNumber: number,
+        endColumn: number,
+      ) {
         this.startLineNumber = startLineNumber
         this.startColumn = startColumn
         this.endLineNumber = endLineNumber
@@ -171,21 +130,20 @@ vi.mock('@monaco-editor/react', () => {
     onMount?: (editor: ReturnType<typeof createEditorMock>, monaco: typeof monacoMock) => void
     options?: { readOnly?: boolean }
   }) => {
-    const editorRef = React.useRef<ReturnType<typeof createEditorMock> | null>(null)
-    if (!editorRef.current)
-      editorRef.current = createEditorMock()
+    const editorRef = useRef<ReturnType<typeof createEditorMock> | null>(null)
+    if (!editorRef.current) editorRef.current = createEditorMock()
 
-    React.useEffect(() => {
+    useEffect(() => {
       onMount?.(editorRef.current!, monacoMock)
     }, [onMount])
 
-    return React.createElement('textarea', {
+    return createElement('textarea', {
       'data-testid': 'monaco-editor',
-      'readOnly': options?.readOnly,
+      readOnly: options?.readOnly,
       value,
-      'onChange': (event: React.ChangeEvent<HTMLTextAreaElement>) => onChange?.(event.target.value),
-      'onFocus': () => editorRef.current?.focus(),
-      'onBlur': () => editorRef.current?.__blur(),
+      onChange: (event: ChangeEvent<HTMLTextAreaElement>) => onChange?.(event.target.value),
+      onFocus: () => editorRef.current?.focus(),
+      onBlur: () => editorRef.current?.__blur(),
     })
   }
 
@@ -195,37 +153,13 @@ vi.mock('@monaco-editor/react', () => {
     Editor: MonacoEditor,
     loader: {
       config: vi.fn(),
-      init: vi.fn().mockResolvedValue(monacoMock),
     },
   }
 })
 
-// Mock localStorage for testing
-const createMockLocalStorage = () => {
-  const storage: Record<string, string> = {}
-  return {
-    getItem: vi.fn((key: string) => storage[key] || null),
-    setItem: vi.fn((key: string, value: string) => {
-      storage[key] = value
-    }),
-    removeItem: vi.fn((key: string) => {
-      delete storage[key]
-    }),
-    clear: vi.fn(() => {
-      Object.keys(storage).forEach(key => delete storage[key])
-    }),
-    get storage() { return { ...storage } },
-  }
-}
-
-let mockLocalStorage: ReturnType<typeof createMockLocalStorage>
-
 beforeEach(() => {
-  vi.clearAllMocks()
-  mockLocalStorage = createMockLocalStorage()
-  Object.defineProperty(globalThis, 'localStorage', {
-    value: mockLocalStorage,
-    writable: true,
-    configurable: true,
-  })
+  unexpectedFetchCalls.length = 0
+  vi.mocked(unexpectedFetchMock).mockClear()
+  globalThis.fetch = unexpectedFetchMock
+  if (typeof localStorage !== 'undefined') localStorage.clear()
 })
