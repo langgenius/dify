@@ -1,9 +1,9 @@
 import type { MarketplaceCreator, MarketplaceOrganization } from '@dify/contracts/marketplace'
-import type { CreatorSortField, CreatorSortOrder, LoadedCreatorProfile } from './model'
-import { cache } from 'react'
-import { MARKETPLACE_API_PREFIX } from '@/config'
+import type { LoadedCreatorProfile } from './model'
+import { ORPCError } from '@orpc/client'
+import { getMarketplaceApiUrl } from '@/features/marketplace/api'
 import { marketplaceClient } from '@/service/marketplace'
-import { getPluginIconInMarketplace } from '../utils'
+import { getPluginIconInMarketplace } from '../plugin-card-adapter'
 import {
   adaptCreatorProfile,
   parseCreatorSortField,
@@ -17,7 +17,6 @@ import {
   getTemplateIcon,
   toCreatorRecords,
 } from './publisher'
-import 'server-only'
 
 const mapOrganizationToCreator = (
   organization: MarketplaceOrganization,
@@ -40,7 +39,7 @@ const mapOrganizationToCreator = (
   updated_at: organization.updated_at,
 })
 
-const getPublisher = async (uniqueHandle: string, publisherType?: string) => {
+const fetchPublisher = async (uniqueHandle: string, publisherType?: string) => {
   if (publisherType === 'organization') {
     const response = await marketplaceClient.organizationDetail({
       params: { id: uniqueHandle },
@@ -55,86 +54,84 @@ const getPublisher = async (uniqueHandle: string, publisherType?: string) => {
   return response.data?.creator
 }
 
-const loadCreatorProfileCached = cache(
-  async (
-    uniqueHandle: string,
-    publisherType: string | undefined,
-    locale: string,
-    sortField: CreatorSortField,
-    sortOrder: CreatorSortOrder,
-  ): Promise<LoadedCreatorProfile | null> => {
-    const [creatorResult, pluginsResult, templatesResult] = await Promise.allSettled([
-      getPublisher(uniqueHandle, publisherType),
-      fetchPublisherPluginPage({ uniqueHandle, page: 1, sortField, sortOrder }),
-      fetchPublisherTemplatePage({ uniqueHandle, page: 1, sortField, sortOrder }),
-    ])
+// The Marketplace answers an unknown or deleted handle with HTTP 404. Treat it as a missing
+// publisher so the page renders its 404 instead of failing the whole render with a 500.
+const getPublisher = async (uniqueHandle: string, publisherType?: string) => {
+  try {
+    return await fetchPublisher(uniqueHandle, publisherType)
+  } catch (error) {
+    if (error instanceof ORPCError && error.status === 404) return undefined
+    throw error
+  }
+}
 
-    if (creatorResult.status === 'rejected') throw creatorResult.reason
-    const creator = creatorResult.value
-    if (!creator) return null
-
-    const plugins = pluginsResult.status === 'fulfilled' ? pluginsResult.value.items : []
-    const templates = templatesResult.status === 'fulfilled' ? templatesResult.value.items : []
-    const pluginPage = pluginsResult.status === 'fulfilled' ? pluginsResult.value : undefined
-    const templatePage = templatesResult.status === 'fulfilled' ? templatesResult.value : undefined
-    const kind = publisherType === 'organization' ? 'organization' : 'individual'
-    const resource = kind === 'organization' ? 'organizations' : 'creators'
-    const encodedHandle = encodeURIComponent(uniqueHandle)
-    const backgroundUrl = creator.background_image
-      ? `${MARKETPLACE_API_PREFIX}/${resource}/${encodedHandle}/background-image`
-      : ''
-    const avatarUrl = creator.avatar
-      ? `${MARKETPLACE_API_PREFIX}/${resource}/${encodedHandle}/avatar`
-      : ''
-    const viewModel = adaptCreatorProfile({
-      creator,
-      kind,
-      locale,
-      avatarUrl,
-      backgroundUrl,
-      plugins,
-      templates,
-      resolvePluginIcon: getPluginIconInMarketplace,
-      resolveTemplateIcon: getTemplateIcon,
-      resolveDependencyIcon: getDependencyIcon,
-    })
-    const records = toCreatorRecords({ locale, plugins, templates })
-
-    return {
-      viewModel: {
-        ...viewModel,
-        creations: sortCreatorCreations(viewModel.creations, sortField, sortOrder),
-      },
-      pluginsByCreationId: records.pluginsByCreationId,
-      templatesByCreationId: records.templatesByCreationId,
-      inventory: {
-        uniqueHandle,
-        pluginHasMore: pluginPage?.hasMore ?? false,
-        templateHasMore: templatePage?.hasMore ?? false,
-        pluginNextPage: 2,
-        templateNextPage: 2,
-      },
-    }
-  },
-)
-
-export const loadCreatorProfile = ({
+export async function loadCreatorProfile({
   uniqueHandle,
   publisherType,
   locale,
   sortBy,
-  sortOrder,
+  sortOrder: sortOrderParam,
 }: {
   uniqueHandle: string
   publisherType?: string
   locale: string
   sortBy?: string
   sortOrder?: string
-}) =>
-  loadCreatorProfileCached(
-    uniqueHandle,
-    publisherType,
+}): Promise<LoadedCreatorProfile | null> {
+  const sortField = parseCreatorSortField(sortBy)
+  const sortOrder = parseCreatorSortOrder(sortOrderParam)
+  const [creatorResult, pluginsResult, templatesResult] = await Promise.allSettled([
+    getPublisher(uniqueHandle, publisherType),
+    fetchPublisherPluginPage({ uniqueHandle, page: 1, sortField, sortOrder }),
+    fetchPublisherTemplatePage({ uniqueHandle, page: 1, sortField, sortOrder }),
+  ])
+
+  if (creatorResult.status === 'rejected') throw creatorResult.reason
+  const creator = creatorResult.value
+  if (!creator) return null
+
+  const plugins = pluginsResult.status === 'fulfilled' ? pluginsResult.value.items : []
+  const templates = templatesResult.status === 'fulfilled' ? templatesResult.value.items : []
+  const pluginPage = pluginsResult.status === 'fulfilled' ? pluginsResult.value : undefined
+  const templatePage = templatesResult.status === 'fulfilled' ? templatesResult.value : undefined
+  const kind = publisherType === 'organization' ? 'organization' : 'individual'
+  const resource = kind === 'organization' ? 'organizations' : 'creators'
+  const encodedHandle = encodeURIComponent(uniqueHandle)
+  const backgroundUrl = creator.background_image
+    ? getMarketplaceApiUrl(`${resource}/${encodedHandle}/background-image`)
+    : ''
+  const avatarUrl = creator.avatar
+    ? getMarketplaceApiUrl(`${resource}/${encodedHandle}/avatar`)
+    : ''
+  const viewModel = adaptCreatorProfile({
+    creator,
+    kind,
     locale,
-    parseCreatorSortField(sortBy),
-    parseCreatorSortOrder(sortOrder),
-  )
+    avatarUrl,
+    backgroundUrl,
+    plugins,
+    templates,
+    resolvePluginIcon: getPluginIconInMarketplace,
+    resolveTemplateIcon: getTemplateIcon,
+    resolveDependencyIcon: getDependencyIcon,
+  })
+  const records = toCreatorRecords({ locale, plugins, templates })
+
+  return {
+    viewModel: {
+      ...viewModel,
+      creations: sortCreatorCreations(viewModel.creations, sortField, sortOrder),
+    },
+    pluginsByCreationId: records.pluginsByCreationId,
+    templatesByCreationId: records.templatesByCreationId,
+    inventory: {
+      uniqueHandle,
+      // A failed first page stays loadable so the list can show the failure and retry it.
+      pluginHasMore: pluginPage?.hasMore ?? true,
+      templateHasMore: templatePage?.hasMore ?? true,
+      pluginNextPage: pluginPage ? 2 : 1,
+      templateNextPage: templatePage ? 2 : 1,
+      loadFailed: !pluginPage || !templatePage,
+    },
+  }
+}

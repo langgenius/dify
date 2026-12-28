@@ -12,7 +12,7 @@
   }
 
   .partnerHeaderWithNavigation {
-    padding-right: 80px;
+    padding-inline-end: 80px;
   }
 
   .partnerTitle {
@@ -44,9 +44,5 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .partnerActionIcon {
-    flex-shrink: 0;
   }
 }

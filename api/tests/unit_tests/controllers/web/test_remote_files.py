@@ -22,9 +22,10 @@ from controllers.common.errors import (
     UnsupportedFileTypeError,
 )
 from controllers.web import remote_files as remote_files_module
+from enums.creator import CreatorUserRole
 from libs.exception import BaseHTTPException
-from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
+from services.entities.upload_file import FileUploadActor
 from services.errors.file import (
     BlockedFileExtensionError as ServiceBlockedFileExtensionError,
 )
@@ -41,6 +42,7 @@ from services.remote_file_service import RemoteFileInvalidUrlError as RemoteFile
 from services.remote_file_service import RemoteFileNotFoundError as RemoteFileNotFoundServiceError
 from services.remote_file_service import RemoteFileUnavailableError as RemoteFileUnavailableServiceError
 from services.remote_file_service import RemoteFileUrlBlockedError as RemoteFileUrlBlockedServiceError
+from tests.helpers.unit.model_factories import make_end_user
 
 REMOTE_FILE_ERROR_CASES: tuple[tuple[type[RemoteFileError], type[BaseHTTPException], str, int], ...] = (
     (RemoteFileInvalidUrlServiceError, RemoteFileInvalidUrlError, "remote_file_invalid_url", 400),
@@ -71,13 +73,7 @@ def _app_model() -> App:
 
 
 def _end_user() -> EndUser:
-    return EndUser(
-        id="eu-1",
-        tenant_id="tenant-1",
-        app_id="app-1",
-        type=EndUserType.BROWSER,
-        session_id="session-1",
-    )
+    return make_end_user(end_user_id="eu-1", app_id="app-1")
 
 
 def _upload_result() -> RemoteFileUploadResult:
@@ -150,9 +146,10 @@ class TestRemoteFileInfoApi:
 
 
 class TestRemoteFileUploadApi:
-    def test_upload_delegates_without_overriding_web_tenant(self, app: Flask) -> None:
+    def test_upload_delegates_with_explicit_web_actor_and_tenant(self, app: Flask) -> None:
         remote_files = MagicMock()
         remote_files.upload_from_url.return_value = _upload_result()
+        app_model = _app_model()
         end_user = _end_user()
         url = "https://example.com/report.txt"
 
@@ -160,7 +157,7 @@ class TestRemoteFileUploadApi:
             app.test_request_context("/remote-files/upload", method="POST", json={"url": url}),
             _patch_application_services(remote_files),
         ):
-            response, status = remote_files_module.RemoteFileUploadApi().post(_app_model(), end_user)
+            response, status = remote_files_module.RemoteFileUploadApi().post(app_model, end_user)
 
         assert status == 201
         assert response == {
@@ -173,7 +170,11 @@ class TestRemoteFileUploadApi:
             "created_by": "eu-1",
             "created_at": 1704067200,
         }
-        remote_files.upload_from_url.assert_called_once_with(url=url, user=end_user)
+        remote_files.upload_from_url.assert_called_once_with(
+            url=url,
+            actor=FileUploadActor(id=end_user.id, creator_role=CreatorUserRole.END_USER),
+            tenant_id=app_model.tenant_id,
+        )
 
     def test_uses_complete_message_for_empty_file_size_error(self, app: Flask) -> None:
         remote_files = MagicMock()
