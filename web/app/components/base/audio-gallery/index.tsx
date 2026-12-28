@@ -1,14 +1,12 @@
-import * as React from 'react'
 import AudioPlayer from './AudioPlayer'
 
 type Props = {
   srcs: string[]
 }
 
-const AudioGallery: React.FC<Props> = ({ srcs }) => {
-  const validSrcs = srcs.filter(src => src)
-  if (validSrcs.length === 0)
-    return null
+const AudioGallery = ({ srcs }: Props) => {
+  const validSrcs = srcs.filter((src) => src)
+  if (validSrcs.length === 0) return null
 
   return (
     <div className="my-3">
@@ -17,4 +15,4 @@ const AudioGallery: React.FC<Props> = ({ srcs }) => {
   )
 }
 
-export default React.memo(AudioGallery)
+export default AudioGallery

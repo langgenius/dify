@@ -1,11 +1,10 @@
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { BuiltInMetadataItem, MetadataItemWithValueLength } from '../types'
-import type { DataSet } from '@/models/datasets'
-import { useBoolean } from 'ahooks'
-import { useCallback, useEffect, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import Toast from '@/app/components/base/toast'
-import { useBuiltInMetaDataFields, useCreateMetaData, useDatasetMetaData, useDeleteMetaData, useRenameMeta, useUpdateBuiltInStatus } from '@/service/knowledge/use-metadata'
-import { isShowManageMetadataLocalStorageKey } from '../types'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
+import { consumeManageMetadataOpen, hasPendingManageMetadataOpen } from '../manage-metadata-intent'
 import useCheckMetadataName from './use-check-metadata-name'
 
 const useEditDatasetMetadata = ({
@@ -14,64 +13,66 @@ const useEditDatasetMetadata = ({
   onUpdateDocList,
 }: {
   datasetId: string
-  dataset?: DataSet
+  dataset?: DatasetDetailWithPartialMembersResponse
   onUpdateDocList: () => void
 }) => {
-  const { t } = useTranslation()
-  const [isShowEditModal, {
-    setTrue: showEditModal,
-    setFalse: hideEditModal,
-  }] = useBoolean(false)
-
+  const [isShowEditModal, setIsShowEditModal] = useState(() =>
+    hasPendingManageMetadataOpen(datasetId),
+  )
+  const [prevDatasetId, setPrevDatasetId] = useState(datasetId)
+  if (prevDatasetId !== datasetId) {
+    setPrevDatasetId(datasetId)
+    if (hasPendingManageMetadataOpen(datasetId)) setIsShowEditModal(true)
+  }
+  const showEditModal = () => setIsShowEditModal(true)
+  const hideEditModal = () => setIsShowEditModal(false)
   useEffect(() => {
-    const isShowManageMetadata = localStorage.getItem(isShowManageMetadataLocalStorageKey)
-    if (isShowManageMetadata) {
-      showEditModal()
-      localStorage.removeItem(isShowManageMetadataLocalStorageKey)
-    }
-  }, [])
-
-  const { data: datasetMetaData } = useDatasetMetaData(datasetId)
-  const { mutate: doAddMetaData } = useCreateMetaData(datasetId)
+    consumeManageMetadataOpen(datasetId)
+  }, [datasetId])
+  const datasetMetaDataQueryOptions = consoleQuery.datasets.byDatasetId.metadata.get.queryOptions({
+    input: { params: { dataset_id: datasetId } },
+  })
+  const { data: datasetMetaData } = useQuery(datasetMetaDataQueryOptions)
+  const { mutateAsync: createMetaData } = useMutation(
+    consoleQuery.datasets.byDatasetId.metadata.post.mutationOptions(),
+  )
   const { checkName } = useCheckMetadataName()
-  const handleAddMetaData = useCallback(async (payload: BuiltInMetadataItem) => {
+  const handleAddMetaData = async (payload: BuiltInMetadataItem) => {
     const errorMsg = checkName(payload.name).errorMsg
     if (errorMsg) {
-      Toast.notify({
-        message: errorMsg,
-        type: 'error',
-      })
+      toast.error(errorMsg)
       return Promise.reject(new Error(errorMsg))
     }
-    await doAddMetaData(payload)
-  }, [checkName, doAddMetaData])
-
-  const { mutate: doRenameMetaData } = useRenameMeta(datasetId)
-  const handleRename = useCallback(async (payload: MetadataItemWithValueLength) => {
+    await createMetaData({ params: { dataset_id: datasetId }, body: payload })
+  }
+  const { mutateAsync: renameMetaData } = useMutation(
+    consoleQuery.datasets.byDatasetId.metadata.byMetadataId.patch.mutationOptions(),
+  )
+  const handleRename = async (payload: MetadataItemWithValueLength) => {
     const errorMsg = checkName(payload.name).errorMsg
     if (errorMsg) {
-      Toast.notify({
-        message: errorMsg,
-        type: 'error',
-      })
+      toast.error(errorMsg)
       return Promise.reject(new Error(errorMsg))
     }
-    await doRenameMetaData(payload)
+    await renameMetaData({
+      params: { dataset_id: datasetId, metadata_id: payload.id },
+      body: { name: payload.name },
+    })
     onUpdateDocList()
-  }, [checkName, doRenameMetaData, onUpdateDocList])
-
-  const { mutateAsync: doDeleteMetaData } = useDeleteMetaData(datasetId)
-  const handleDeleteMetaData = useCallback(async (metaDataId: string) => {
-    await doDeleteMetaData(metaDataId)
+  }
+  const { mutateAsync: deleteMetaData } = useMutation(
+    consoleQuery.datasets.byDatasetId.metadata.byMetadataId.delete.mutationOptions(),
+  )
+  const handleDeleteMetaData = async (metaDataId: string) => {
+    await deleteMetaData({ params: { dataset_id: datasetId, metadata_id: metaDataId } })
     onUpdateDocList()
-  }, [doDeleteMetaData, onUpdateDocList])
-
-  const [builtInEnabled, setBuiltInEnabled] = useState(datasetMetaData?.built_in_field_enabled)
-  useEffect(() => { // wait for api response to set the right value
-    setBuiltInEnabled(datasetMetaData?.built_in_field_enabled)
-  }, [datasetMetaData])
-  const { mutateAsync: toggleBuiltInStatus } = useUpdateBuiltInStatus(datasetId)
-  const { data: builtInMetaData } = useBuiltInMetaDataFields()
+  }
+  const { mutateAsync: updateBuiltInStatus } = useMutation(
+    consoleQuery.datasets.byDatasetId.metadata.builtIn.byAction.post.mutationOptions(),
+  )
+  const { data: builtInMetaData } = useQuery(
+    consoleQuery.datasets.metadata.builtIn.get.queryOptions(),
+  )
   return {
     isShowEditModal,
     showEditModal,
@@ -81,16 +82,13 @@ const useEditDatasetMetadata = ({
     handleRename,
     handleDeleteMetaData,
     builtInMetaData: builtInMetaData?.fields,
-    builtInEnabled,
+    builtInEnabled: datasetMetaData?.built_in_field_enabled,
     setBuiltInEnabled: async (enable: boolean) => {
-      await toggleBuiltInStatus(enable)
-      setBuiltInEnabled(enable)
-      Toast.notify({
-        message: t('actionMsg.modifiedSuccessfully', { ns: 'common' }),
-        type: 'success',
+      // The policy shows the new state at once, then reloads the metadata.
+      await updateBuiltInStatus({
+        params: { dataset_id: datasetId, action: enable ? 'enable' : 'disable' },
       })
     },
   }
 }
-
 export default useEditDatasetMetadata

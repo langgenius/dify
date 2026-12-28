@@ -1,31 +1,32 @@
-'use client'
-import type { FC } from 'react'
-import {
-  RiCollapseDiagonalLine,
-  RiExpandDiagonalLine,
-} from '@remixicon/react'
-import * as React from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useCallback } from 'react'
-import ActionButton from '@/app/components/base/action-button'
+import { useTranslation } from 'react-i18next'
 
 type Props = {
   isExpand: boolean
   onExpandChange: (isExpand: boolean) => void
 }
 
-const ExpandBtn: FC<Props> = ({
-  isExpand,
-  onExpandChange,
-}) => {
+const ExpandBtn = ({ isExpand, onExpandChange }: Props) => {
+  const { t } = useTranslation(['share'])
   const handleToggle = useCallback(() => {
     onExpandChange(!isExpand)
-  }, [isExpand])
+  }, [isExpand, onExpandChange])
 
-  const Icon = isExpand ? RiCollapseDiagonalLine : RiExpandDiagonalLine
   return (
-    <ActionButton onClick={handleToggle}>
-      <Icon className="h-4 w-4" />
-    </ActionButton>
+    <IconButton
+      aria-label={t(($) => $[isExpand ? 'chat.collapse' : 'chat.expand'], { ns: 'share' })}
+      onClick={handleToggle}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'size-4',
+          isExpand ? 'i-ri-collapse-diagonal-line' : 'i-ri-expand-diagonal-line',
+        )}
+      />
+    </IconButton>
   )
 }
-export default React.memo(ExpandBtn)
+export default ExpandBtn

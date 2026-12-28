@@ -1,18 +1,17 @@
-import type { FC } from 'react'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
-import { cn } from '@/utils/classnames'
+import type { ChangeEvent, InputHTMLAttributes, KeyboardEvent } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { memo, useEffect, useRef, useState } from 'react'
 
 type AutoWidthInputProps = {
   value: string
   placeholder: string
-  onChange: (event: React.ChangeEvent<HTMLInputElement>) => void
+  onChange: (event: ChangeEvent<HTMLInputElement>) => void
   onBlur: () => void
   minWidth?: number
   maxWidth?: number
-} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange'>
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'>
 
-const AutoWidthInput: FC<AutoWidthInputProps> = ({
+const AutoWidthInput = ({
   value,
   placeholder,
   onChange,
@@ -21,26 +20,23 @@ const AutoWidthInput: FC<AutoWidthInputProps> = ({
   maxWidth = 300,
   className,
   ...props
-}) => {
+}: AutoWidthInputProps) => {
   const [width, setWidth] = useState(minWidth)
-  const textRef = React.useRef<HTMLSpanElement>(null)
+  const textRef = useRef<HTMLSpanElement>(null)
 
   useEffect(() => {
     if (textRef.current) {
       textRef.current.textContent = value || placeholder
       const textWidth = textRef.current.offsetWidth
       const newWidth = Math.max(minWidth, Math.min(textWidth + 16, maxWidth))
-      if (width !== newWidth)
-        setWidth(newWidth)
+      if (width !== newWidth) setWidth(newWidth)
     }
   }, [value, placeholder, minWidth, maxWidth, width])
 
   // Handle Enter key
-  const handleKeyUp = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && e.currentTarget.blur)
-      e.currentTarget.blur()
-    if (props.onKeyUp)
-      props.onKeyUp(e)
+  const handleKeyUp = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && e.currentTarget.blur) e.currentTarget.blur()
+    if (props.onKeyUp) props.onKeyUp(e)
   }
 
   return (
@@ -48,7 +44,7 @@ const AutoWidthInput: FC<AutoWidthInputProps> = ({
       {/* Hidden measurement span */}
       <span
         ref={textRef}
-        className="system-sm-semibold invisible absolute left-0 top-0 -z-10 whitespace-pre px-1"
+        className="invisible absolute inset-s-0 top-0 px-1 system-sm-semibold whitespace-pre"
         aria-hidden="true"
       >
         {value || placeholder}
@@ -58,8 +54,8 @@ const AutoWidthInput: FC<AutoWidthInputProps> = ({
       <input
         value={value}
         className={cn(
-          'system-sm-semibold placeholder:system-sm-semibold h-5 rounded-[5px] border border-transparent px-1',
-          'py-px text-text-primary caret-[#295EFF] shadow-shadow-shadow-3 outline-none',
+          'h-5 rounded-[5px] border border-transparent px-1 system-sm-semibold placeholder:system-sm-semibold',
+          'py-px text-text-primary caret-[#295EFF] shadow-shadow-shadow-3 outline-hidden',
           'placeholder:text-text-placeholder hover:bg-state-base-hover focus:border-components-input-border-active focus:bg-components-input-bg-active focus:shadow-xs',
           className,
         )}
@@ -79,4 +75,4 @@ const AutoWidthInput: FC<AutoWidthInputProps> = ({
   )
 }
 
-export default React.memo(AutoWidthInput)
+export default memo(AutoWidthInput)

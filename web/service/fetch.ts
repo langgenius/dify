@@ -1,29 +1,57 @@
-import type { AfterResponseHook, BeforeErrorHook, BeforeRequestHook, Hooks } from 'ky'
-import type { IOtherOptions } from './base'
+import type { AfterResponseHook, BeforeRequestHook, Hooks } from 'ky'
+import type { RequestGuard } from './request-guard'
+import type { OnUploadProgress } from './xhr-fetch'
 import Cookies from 'js-cookie'
+// oxlint-disable-next-line no-restricted-imports -- Low-level HTTP transport primitive wraps ky as the shared client boundary.
 import ky from 'ky'
-import Toast from '@/app/components/base/toast'
-import { API_PREFIX, APP_VERSION, CSRF_COOKIE_NAME, CSRF_HEADER_NAME, IS_MARKETPLACE, MARKETPLACE_API_PREFIX, PASSPORT_HEADER_NAME, PUBLIC_API_PREFIX, WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
-import { getWebAppAccessToken, getWebAppPassport } from './webapp-auth'
+import {
+  API_PREFIX,
+  CSRF_COOKIE_NAME,
+  CSRF_HEADER_NAME,
+  PASSPORT_HEADER_NAME,
+  PUBLIC_API_PREFIX,
+  WEB_APP_SHARE_CODE_HEADER_NAME,
+} from '@/config'
+import { markErrorHandled } from './handled-error'
+import { httpErrorFromResponse, isHttpErrorStatus } from './http-error'
+import { captureRequestGuard } from './request-guard'
+import { getWebAppPublicApiPath, resolveWebAppAddress } from './webapp-address'
+import { captureWebAppAuthSession, getWebAppAccessToken, getWebAppPassport } from './webapp-auth'
+
+export type IOtherOptions = {
+  isPublicAPI?: boolean
+  /** Account-wide Web APIs authenticate with the login Cookie, without an App Passport. */
+  isWebAppAccountAPI?: boolean
+  needAllResponseContent?: boolean
+  /** Lets the caller handle a regular 401 without triggering Console session recovery. */
+  handleUnauthorizedLocally?: boolean
+  /** If true, behaves like standard fetch: no URL prefix, returns raw Response */
+  fetchCompat?: boolean
+  request?: Request
+  /** Sends the request over XHR to report request-body upload progress. */
+  onUploadProgress?: OnUploadProgress
+  /**
+   * `false` lifts the time limit on the response headers. Event streams send their headers with
+   * the first frame, which can take longer than the limit; abort them through their signal.
+   */
+  timeout?: false
+}
 
 const TIME_OUT = 100000
 
-export const ContentType = {
+const ContentType = {
   json: 'application/json',
-  stream: 'text/event-stream',
   audio: 'audio/mpeg',
-  form: 'application/x-www-form-urlencoded; charset=UTF-8',
   download: 'application/octet-stream', // for download
   downloadZip: 'application/zip', // for download
-  upload: 'multipart/form-data', // for upload
 }
 
-export type FetchOptionType = Omit<RequestInit, 'body'> & {
-  params?: Record<string, any>
-  body?: BodyInit | Record<string, any> | null
+type FetchOptionType = Omit<RequestInit, 'body'> & {
+  params?: Record<string, string | number | boolean | undefined>
+  body?: BodyInit | Record<string, unknown> | null
 }
 
-const afterResponse204: AfterResponseHook = async (_request, _options, response) => {
+const afterResponse204: AfterResponseHook = async ({ response }) => {
   if (response.status === 204) {
     return new Response(JSON.stringify({ result: 'success' }), {
       status: 200,
@@ -32,113 +60,63 @@ const afterResponse204: AfterResponseHook = async (_request, _options, response)
   }
 }
 
-export type ResponseError = {
-  code: string
-  message: string
-  status: number
-}
-
-const afterResponseErrorCode = (otherOptions: IOtherOptions): AfterResponseHook => {
-  return async (_request, _options, response) => {
-    const clonedResponse = response.clone()
-    if (!/^([23])\d{2}$/.test(String(clonedResponse.status))) {
-      const bodyJson = clonedResponse.json() as Promise<ResponseError>
-      switch (clonedResponse.status) {
-        case 403:
-          bodyJson.then((data: ResponseError) => {
-            if (!otherOptions.silent)
-              Toast.notify({ type: 'error', message: data.message })
-            if (data.code === 'already_setup')
-              globalThis.location.href = `${globalThis.location.origin}/signin`
-          })
-          break
-        case 401:
-          return Promise.reject(response)
-        // fall through
-        default:
-          bodyJson.then((data: ResponseError) => {
-            if (!otherOptions.silent)
-              Toast.notify({ type: 'error', message: data.message })
-          })
-          return Promise.reject(response)
-      }
-    }
+/**
+ * Error feedback belongs to the query cache and the request's owners; the transport only marks
+ * failures a request guard presented, or that settle after the guarded surface is gone.
+ */
+const afterResponseErrorCode = (
+  requestGuard: RequestGuard | undefined,
+  assertAuthSessionCurrent: () => void,
+): AfterResponseHook => {
+  return async ({ response }) => {
+    if (!isHttpErrorStatus(response.status)) return
+    const error = await httpErrorFromResponse(response)
+    assertAuthSessionCurrent()
+    if (
+      requestGuard?.handleError(response.status, error.data, error) ||
+      requestGuard?.isActive() === false
+    )
+      markErrorHandled(error)
+    throw error
   }
 }
 
-const beforeErrorToast = (otherOptions: IOtherOptions): BeforeErrorHook => {
-  return (error) => {
-    if (!otherOptions.silent)
-      Toast.notify({ type: 'error', message: error.message })
-    return error
+const beforeRequestPublicWithCode: BeforeRequestHook = ({ request }) => {
+  if (!request.headers.has('Authorization')) {
+    const accessToken = getWebAppAccessToken()
+    if (accessToken) request.headers.set('Authorization', `Bearer ${accessToken}`)
+    else request.headers.delete('Authorization')
   }
-}
-
-const SHARE_ROUTE_DENY_LIST = new Set(['webapp-signin', 'check-code', 'login'])
-
-const resolveShareCode = () => {
-  const pathnameSegments = globalThis.location.pathname.split('/').filter(Boolean)
-  const lastSegment = pathnameSegments.at(-1) || ''
-  if (lastSegment && !SHARE_ROUTE_DENY_LIST.has(lastSegment))
-    return lastSegment
-
-  const redirectParam = new URLSearchParams(globalThis.location.search).get('redirect_url')
-  if (!redirectParam)
-    return ''
-  try {
-    const redirectUrl = new URL(decodeURIComponent(redirectParam), globalThis.location.origin)
-    const redirectSegments = redirectUrl.pathname.split('/').filter(Boolean)
-    const redirectSegment = redirectSegments.at(-1) || ''
-    return SHARE_ROUTE_DENY_LIST.has(redirectSegment) ? '' : redirectSegment
-  }
-  catch {
-    return ''
-  }
-}
-
-const beforeRequestPublicWithCode = (request: Request) => {
-  const accessToken = getWebAppAccessToken()
-  if (accessToken)
-    request.headers.set('Authorization', `Bearer ${accessToken}`)
-  else
-    request.headers.delete('Authorization')
-  const shareCode = resolveShareCode()
-  if (!shareCode)
-    return
-  request.headers.set(WEB_APP_SHARE_CODE_HEADER_NAME, shareCode)
-  request.headers.set(PASSPORT_HEADER_NAME, getWebAppPassport(shareCode))
+  const address = resolveWebAppAddress()
+  if (!address) return
+  request.headers.set(WEB_APP_SHARE_CODE_HEADER_NAME, address.code)
+  request.headers.set(PASSPORT_HEADER_NAME, getWebAppPassport(address))
 }
 
 const baseHooks: Hooks = {
-  afterResponse: [
-    afterResponse204,
-  ],
+  afterResponse: [afterResponse204],
 }
 
 const baseClient = ky.create({
   hooks: baseHooks,
+  throwHttpErrors: isHttpErrorStatus,
   timeout: TIME_OUT,
 })
 
-export const getBaseOptions = (): RequestInit => ({
-  method: 'GET',
-  mode: 'cors',
-  credentials: 'include', // always send cookies、HTTP Basic authentication.
-  headers: new Headers({
-    'Content-Type': ContentType.json,
-  }),
-  redirect: 'follow',
-})
-
-async function base<T>(url: string, options: FetchOptionType = {}, otherOptions: IOtherOptions = {}): Promise<T> {
+/** Internal low-level HTTP primitive used by the shared request transport in `./base`. */
+async function base<T>(
+  url: string,
+  options: FetchOptionType = {},
+  otherOptions: IOtherOptions = {},
+): Promise<T> {
   // In fetchCompat mode, skip baseOptions to avoid overriding Request object's method, headers,
   const baseOptions = otherOptions.fetchCompat
-    ? {
+    ? ({
         mode: 'cors',
         credentials: 'include', // always send cookies、HTTP Basic authentication.
         redirect: 'follow',
-      }
-    : {
+      } as const)
+    : ({
         mode: 'cors',
         credentials: 'include', // always send cookies、HTTP Basic authentication.
         headers: new Headers({
@@ -146,76 +124,61 @@ async function base<T>(url: string, options: FetchOptionType = {}, otherOptions:
         }),
         method: 'GET',
         redirect: 'follow',
-      }
-  const { params, body, headers: headersFromProps, ...init } = Object.assign({}, baseOptions, options)
-  const headers = new Headers(headersFromProps || {})
+      } as const)
+  const { params, body, headers: headersFromProps, ...init } = { ...baseOptions, ...options }
 
   const {
     isPublicAPI = false,
-    isMarketplaceAPI = false,
-    bodyStringify = true,
     needAllResponseContent,
-    deleteContentType,
-    getAbortController,
     fetchCompat = false,
     request,
+    onUploadProgress,
+    timeout,
   } = otherOptions
-
-  let base: string
-  if (isMarketplaceAPI)
-    base = MARKETPLACE_API_PREFIX
-  else if (isPublicAPI)
-    base = PUBLIC_API_PREFIX
-  else
-    base = API_PREFIX
-
-  if (getAbortController) {
-    const abortController = new AbortController()
-    getAbortController(abortController)
-    options.signal = abortController.signal
+  const requestGuard = captureRequestGuard(url, isPublicAPI, request?.method || init.method)
+  requestGuard?.beforeRequest()
+  const isAuthSessionCurrent = isPublicAPI ? captureWebAppAuthSession() : () => true
+  const assertAuthSessionCurrent = () => {
+    if (!isAuthSessionCurrent())
+      throw new DOMException('The Web App account changed.', 'AbortError')
   }
 
-  const fetchPathname = base + (url.startsWith('/') ? url : `/${url}`)
-  if (!isMarketplaceAPI)
-    headers.set(CSRF_HEADER_NAME, Cookies.get(CSRF_COOKIE_NAME()) || '')
+  const headers = new Headers(headersFromProps || {})
+  const apiBase = isPublicAPI ? PUBLIC_API_PREFIX : API_PREFIX
 
-  if (deleteContentType)
-    headers.delete('Content-Type')
-
-  // ! For Marketplace API, help to filter tags added in new version
-  if (isMarketplaceAPI)
-    headers.set('X-Dify-Version', !IS_MARKETPLACE ? APP_VERSION : '999.0.0')
+  const fetchPathname = isPublicAPI
+    ? apiBase + getWebAppPublicApiPath(resolveWebAppAddress(), url)
+    : apiBase + (url.startsWith('/') ? url : `/${url}`)
+  headers.set(CSRF_HEADER_NAME, Cookies.get(CSRF_COOKIE_NAME()) || '')
 
   const client = baseClient.extend({
     hooks: {
       ...baseHooks,
-      beforeError: [
-        ...baseHooks.beforeError || [],
-        beforeErrorToast(otherOptions),
-      ],
       beforeRequest: [
-        ...baseHooks.beforeRequest || [],
-        isPublicAPI && beforeRequestPublicWithCode,
+        ...(baseHooks.beforeRequest || []),
+        assertAuthSessionCurrent,
+        isPublicAPI && !otherOptions.isWebAppAccountAPI && beforeRequestPublicWithCode,
       ].filter((h): h is BeforeRequestHook => Boolean(h)),
       afterResponse: [
-        ...baseHooks.afterResponse || [],
-        afterResponseErrorCode(otherOptions),
+        assertAuthSessionCurrent,
+        ...(baseHooks.afterResponse || []),
+        afterResponseErrorCode(requestGuard, assertAuthSessionCurrent),
       ],
     },
   })
 
-  const res = await client(request || fetchPathname, {
+  const res = await client(request ? request.clone() : fetchPathname, {
     ...init,
     headers,
-    credentials: isMarketplaceAPI
-      ? 'omit'
-      : (options.credentials || 'include'),
+    credentials: options.credentials || 'include',
     retry: {
       methods: [],
     },
-    ...(bodyStringify && !fetchCompat ? { json: body } : { body: body as BodyInit }),
+    // Event streams and uploads with progress (as the legacy XHR) have no client-side timeout.
+    ...(timeout === false || onUploadProgress ? { timeout: false as const } : {}),
+    ...(!fetchCompat ? { json: body } : { body: body as BodyInit }),
     searchParams: !fetchCompat ? params : undefined,
-    fetch(resource: RequestInfo | URL, options?: RequestInit) {
+    async fetch(resource: RequestInfo | URL, options?: RequestInit) {
       if (resource instanceof Request && options) {
         const mergedHeaders = new Headers(options.headers || {})
         resource.headers.forEach((value, key) => {
@@ -223,47 +186,27 @@ async function base<T>(url: string, options: FetchOptionType = {}, otherOptions:
         })
         options.headers = mergedHeaders
       }
+      if (onUploadProgress) {
+        const { createXhrFetch } = await import('./xhr-fetch')
+        return createXhrFetch(onUploadProgress)(resource, options)
+      }
+      // oxlint-disable-next-line no-restricted-properties -- Low-level HTTP transport delegates non-progress requests to the browser fetch API.
       return globalThis.fetch(resource, options)
     },
   })
 
-  if (needAllResponseContent || fetchCompat)
-    return res as T
+  if (needAllResponseContent || fetchCompat) return res as T
   const contentType = res.headers.get('content-type')
   if (
-    contentType
-    && [ContentType.download, ContentType.audio, ContentType.downloadZip].includes(contentType)
+    contentType &&
+    [ContentType.download, ContentType.audio, ContentType.downloadZip].includes(contentType)
   ) {
-    return await res.blob() as T
+    return (await res.blob()) as T
   }
 
-  return await res.json() as T
-}
-
-/**
- * Fire-and-forget POST with `keepalive: true` for use during page unload.
- * Includes credentials, Authorization (if available), and CSRF header
- * so the request is authenticated, matching the headers sent by the
- * standard `base()` fetch wrapper.
- */
-export function postWithKeepalive(url: string, body: Record<string, unknown>): void {
-  const headers: Record<string, string> = {
-    'Content-Type': ContentType.json,
-    [CSRF_HEADER_NAME]: Cookies.get(CSRF_COOKIE_NAME()) || '',
-  }
-
-  // Add Authorization header if an access token is available
-  const accessToken = getWebAppAccessToken()
-  if (accessToken)
-    headers.Authorization = `Bearer ${accessToken}`
-
-  globalThis.fetch(url, {
-    method: 'POST',
-    keepalive: true,
-    credentials: 'include',
-    headers,
-    body: JSON.stringify(body),
-  }).catch(() => {})
+  const result = (await res.json()) as T
+  assertAuthSessionCurrent()
+  return result
 }
 
 export { base }

@@ -1,55 +1,65 @@
-import type { FC } from 'react'
-import type { ChildChunkDetail, ChunkingMode } from '@/models/datasets'
-import {
-  RiCloseLine,
-  RiCollapseDiagonalLine,
-  RiExpandDiagonalLine,
-} from '@remixicon/react'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
+import type { ChunkingMode } from '@/models/datasets'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Separator } from '@langgenius/dify-ui/separator'
+import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
+import { noop } from 'es-toolkit/function'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Divider from '@/app/components/base/divider'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { cn } from '@/utils/classnames'
 import { formatNumber } from '@/utils/format'
 import { formatTime } from '@/utils/time'
-import ActionButtons from './common/action-buttons'
+import { useDocumentContext } from '../context'
+import { ActionButtons } from './common/action-buttons'
 import ChunkContent from './common/chunk-content'
 import Dot from './common/dot'
 import { SegmentIndexTag } from './common/segment-index-tag'
-import { useSegmentListContext } from './index'
 
 type IChildSegmentDetailProps = {
   chunkId: string
-  childChunkInfo?: Partial<ChildChunkDetail> & { id: string }
+  childChunkInfo?: Partial<ChildChunkResponse> & { id: string }
   onUpdate: (segmentId: string, childChunkId: string, content: string) => void
   onCancel: () => void
   docForm: ChunkingMode
+  fullScreen?: boolean
+  onToggleFullScreen?: () => void
+}
+
+function ChildSegmentLoadingUpdates({
+  eventEmitter,
+  onLoadingChange,
+}: {
+  eventEmitter: EventEmitter<EventEmitterValue>
+  onLoadingChange: (loading: boolean) => void
+}) {
+  eventEmitter.useSubscription((event) => {
+    if (event === 'update-child-segment') onLoadingChange(true)
+    if (event === 'update-child-segment-done') onLoadingChange(false)
+  })
+
+  return null
 }
 
 /**
  * Show all the contents of the segment
  */
-const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
+const ChildSegmentDetail = ({
   chunkId,
   childChunkInfo,
   onUpdate,
   onCancel,
   docForm,
-}) => {
-  const { t } = useTranslation()
+  fullScreen = false,
+  onToggleFullScreen = noop,
+}: IChildSegmentDetailProps) => {
+  const editorRef = useRef<HTMLDivElement>(null)
+  const { t } = useTranslation(['common', 'datasetDocuments'])
+  const { canEdit } = useDocumentContext()
   const [content, setContent] = useState(childChunkInfo?.content || '')
   const { eventEmitter } = useEventEmitterContextContext()
   const [loading, setLoading] = useState(false)
-  const fullScreen = useSegmentListContext(s => s.fullScreen)
-  const toggleFullScreen = useSegmentListContext(s => s.toggleFullScreen)
-
-  eventEmitter?.useSubscription((v) => {
-    if (v === 'update-child-segment')
-      setLoading(true)
-    if (v === 'update-child-segment-done')
-      setLoading(false)
-  })
 
   const handleCancel = () => {
     onCancel()
@@ -61,65 +71,108 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
 
   const wordCountText = useMemo(() => {
     const count = content.length
-    return `${formatNumber(count)} ${t('segment.characters', { ns: 'datasetDocuments', count })}`
-  }, [content.length])
+    return `${formatNumber(count)} ${t(($) => $['segment.characters'], { ns: 'datasetDocuments', count })}`
+  }, [content.length, t])
 
   const EditTimeText = useMemo(() => {
     const timeText = formatTime({
       date: (childChunkInfo?.updated_at ?? 0) * 1000,
-      dateFormat: `${t('segment.dateTimeFormat', { ns: 'datasetDocuments' })}`,
+      dateFormat: `${t(($) => $['segment.dateTimeFormat'], { ns: 'datasetDocuments' })}`,
     })
-    return `${t('segment.editedAt', { ns: 'datasetDocuments' })} ${timeText}`
-  }, [childChunkInfo?.updated_at])
+    return `${t(($) => $['segment.editedAt'], { ns: 'datasetDocuments' })} ${timeText}`
+  }, [childChunkInfo?.updated_at, t])
 
   return (
-    <div className="flex h-full flex-col">
-      <div className={cn('flex items-center justify-between', fullScreen ? 'border border-divider-subtle py-3 pl-6 pr-4' : 'pl-4 pr-3 pt-3')}>
+    <div ref={editorRef} className="flex min-h-0 flex-1 flex-col">
+      {eventEmitter && (
+        <ChildSegmentLoadingUpdates eventEmitter={eventEmitter} onLoadingChange={setLoading} />
+      )}
+      <div
+        className={cn(
+          'flex shrink-0 items-center justify-between',
+          fullScreen ? 'border-b border-divider-subtle py-3 ps-6 pe-4' : 'ps-4 pe-3 pt-3',
+        )}
+      >
         <div className="flex flex-col">
-          <div className="system-xl-semibold text-text-primary">{t('segment.editChildChunk', { ns: 'datasetDocuments' })}</div>
+          <SheetTitle>
+            {t(($) => $[canEdit ? 'segment.editChildChunk' : 'segment.chunkDetail'], {
+              ns: 'datasetDocuments',
+            })}
+          </SheetTitle>
           <div className="flex items-center gap-x-2">
-            <SegmentIndexTag positionId={childChunkInfo?.position || ''} labelPrefix={t('segment.childChunk', { ns: 'datasetDocuments' }) as string} />
+            <SegmentIndexTag
+              positionId={childChunkInfo?.position || ''}
+              labelPrefix={t(($) => $['segment.childChunk'], { ns: 'datasetDocuments' }) as string}
+            />
             <Dot />
             <span className="system-xs-medium text-text-tertiary">{wordCountText}</span>
             <Dot />
-            <span className="system-xs-medium text-text-tertiary">
-              {EditTimeText}
-            </span>
+            <span className="system-xs-medium text-text-tertiary">{EditTimeText}</span>
           </div>
         </div>
         <div className="flex items-center">
-          {fullScreen && (
+          {canEdit && fullScreen && (
             <>
               <ActionButtons
+                target={editorRef}
                 handleCancel={handleCancel}
                 handleSave={handleSave}
                 loading={loading}
                 isChildChunk={true}
               />
-              <Divider type="vertical" className="ml-4 mr-2 h-3.5 bg-divider-regular" />
+              <Separator orientation="vertical" className="ms-4 me-2 h-3.5" />
             </>
           )}
-          <div className="mr-1 flex h-8 w-8 cursor-pointer items-center justify-center p-1.5" onClick={toggleFullScreen}>
-            {fullScreen ? <RiCollapseDiagonalLine className="h-4 w-4 text-text-tertiary" /> : <RiExpandDiagonalLine className="h-4 w-4 text-text-tertiary" />}
-          </div>
-          <div className="flex h-8 w-8 cursor-pointer items-center justify-center p-1.5" onClick={onCancel}>
-            <RiCloseLine className="h-4 w-4 text-text-tertiary" />
-          </div>
-        </div>
-      </div>
-      <div className={cn('flex w-full grow', fullScreen ? 'flex-row justify-center px-6 pt-6' : 'px-4 py-3')}>
-        <div className={cn('h-full overflow-hidden whitespace-pre-line break-all', fullScreen ? 'w-1/2' : 'w-full')}>
-          <ChunkContent
-            docForm={docForm}
-            question={content}
-            onQuestionChange={content => setContent(content)}
-            isEditMode={true}
+          <IconButton
+            aria-label={t(($) => $[fullScreen ? 'operation.zoomOut' : 'operation.zoomIn'], {
+              ns: 'common',
+            })}
+            size="lg"
+            className="me-1"
+            onClick={onToggleFullScreen}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'size-4',
+                fullScreen ? 'i-ri-collapse-diagonal-line' : 'i-ri-expand-diagonal-line',
+              )}
+            />
+          </IconButton>
+          <SheetClose
+            render={
+              <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} size="lg">
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
+              </IconButton>
+            }
           />
         </div>
       </div>
-      {!fullScreen && (
-        <div className="flex items-center justify-end border-t-[1px] border-t-divider-subtle p-4 pt-3">
+      <div
+        className={cn(
+          'flex min-h-0 w-full flex-1',
+          fullScreen ? 'flex-row justify-center px-6 pt-6' : 'px-4 py-3',
+        )}
+      >
+        <div
+          className={cn(
+            'h-full min-h-0 break-all whitespace-pre-line',
+            canEdit ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain',
+            fullScreen ? 'w-1/2' : 'w-full',
+          )}
+        >
+          <ChunkContent
+            docForm={docForm}
+            question={content}
+            onQuestionChange={(content) => setContent(content)}
+            isEditMode={canEdit}
+          />
+        </div>
+      </div>
+      {canEdit && !fullScreen && (
+        <div className="flex shrink-0 items-center justify-end border-t border-t-divider-subtle p-4 pt-3">
           <ActionButtons
+            target={editorRef}
             handleCancel={handleCancel}
             handleSave={handleSave}
             loading={loading}
@@ -131,4 +184,4 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
   )
 }
 
-export default React.memo(ChildSegmentDetail)
+export default ChildSegmentDetail

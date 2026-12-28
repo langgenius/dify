@@ -1,8 +1,4 @@
-'use client'
-import type { FC } from 'react'
 import type { WorkflowVariableBlockType } from '@/app/components/base/prompt-editor/types'
-import * as React from 'react'
-import { useEffect } from 'react'
 import PromptEditor from '@/app/components/base/prompt-editor'
 
 type Props = {
@@ -10,18 +6,10 @@ type Props = {
   workflowVariableBlock: WorkflowVariableBlockType
 }
 
-const keyIdPrefix = 'prompt-res-editor'
-const PromptRes: FC<Props> = ({
-  value,
-  workflowVariableBlock,
-}) => {
-  const [editorKey, setEditorKey] = React.useState<string>('keyIdPrefix-0')
-  useEffect(() => {
-    setEditorKey(`${keyIdPrefix}-${Date.now()}`)
-  }, [value])
+const PromptRes = ({ value, workflowVariableBlock }: Props) => {
   return (
     <PromptEditor
-      key={editorKey}
+      key={value}
       value={value}
       editable={false}
       className="h-full bg-transparent pt-0"
@@ -29,4 +17,4 @@ const PromptRes: FC<Props> = ({
     />
   )
 }
-export default React.memo(PromptRes)
+export default PromptRes

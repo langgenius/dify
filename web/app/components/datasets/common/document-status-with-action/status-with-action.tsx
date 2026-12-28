@@ -1,9 +1,5 @@
-'use client'
-import type { FC } from 'react'
-import { RiAlertFill, RiCheckboxCircleFill, RiErrorWarningFill, RiInformation2Fill } from '@remixicon/react'
-import * as React from 'react'
-import Divider from '@/app/components/base/divider'
-import { cn } from '@/utils/classnames'
+import type { ReactNode } from 'react'
+import { Separator } from '@langgenius/dify-ui/separator'
 
 type Status = 'success' | 'error' | 'warning' | 'info'
 type Props = {
@@ -14,58 +10,58 @@ type Props = {
   disabled?: boolean
 }
 
-const IconMap = {
+const StatusConfigMap: Record<Status, { icon: ReactNode; gradientClass: string }> = {
   success: {
-    Icon: RiCheckboxCircleFill,
-    color: 'text-text-success',
+    icon: (
+      <span aria-hidden="true" className="i-ri-checkbox-circle-fill size-4 text-text-success" />
+    ),
+    gradientClass:
+      'bg-[linear-gradient(92deg,rgba(23,178,106,0.25)_0%,rgba(255,255,255,0.00)_100%)]',
   },
   error: {
-    Icon: RiErrorWarningFill,
-    color: 'text-text-destructive',
+    icon: (
+      <span aria-hidden="true" className="i-ri-error-warning-fill size-4 text-text-destructive" />
+    ),
+    gradientClass:
+      'bg-[linear-gradient(92deg,rgba(240,68,56,0.25)_0%,rgba(255,255,255,0.00)_100%)]',
   },
   warning: {
-    Icon: RiAlertFill,
-    color: 'text-text-warning-secondary',
+    icon: (
+      <span aria-hidden="true" className="i-ri-alert-fill size-4 text-text-warning-secondary" />
+    ),
+    gradientClass:
+      'bg-[linear-gradient(92deg,rgba(247,144,9,0.25)_0%,rgba(255,255,255,0.00)_100%)]',
   },
   info: {
-    Icon: RiInformation2Fill,
-    color: 'text-text-accent',
+    icon: <span aria-hidden="true" className="i-ri-information-2-fill size-4 text-text-accent" />,
+    gradientClass:
+      'bg-[linear-gradient(92deg,rgba(11,165,236,0.25)_0%,rgba(255,255,255,0.00)_100%)]',
   },
 }
 
-const getIcon = (type: Status) => {
-  return IconMap[type]
-}
-
-const StatusAction: FC<Props> = ({
-  type = 'info',
-  description,
-  actionText,
-  onAction,
-  disabled,
-}) => {
-  const { Icon, color } = getIcon(type)
+const StatusAction = ({ type = 'info', description, actionText, onAction, disabled }: Props) => {
+  const { icon, gradientClass } = StatusConfigMap[type]
   return (
-    <div className="relative flex h-[34px] items-center rounded-lg border border-components-panel-border bg-components-panel-bg-blur pl-2 pr-3 shadow-xs">
-      <div className={
-        `absolute inset-0 rounded-lg opacity-40 ${(type === 'success' && 'bg-[linear-gradient(92deg,rgba(23,178,106,0.25)_0%,rgba(255,255,255,0.00)_100%)]')
-        || (type === 'warning' && 'bg-[linear-gradient(92deg,rgba(247,144,9,0.25)_0%,rgba(255,255,255,0.00)_100%)]')
-        || (type === 'error' && 'bg-[linear-gradient(92deg,rgba(240,68,56,0.25)_0%,rgba(255,255,255,0.00)_100%)]')
-        || (type === 'info' && 'bg-[linear-gradient(92deg,rgba(11,165,236,0.25)_0%,rgba(255,255,255,0.00)_100%)]')
-        }`
-      }
-      />
-      <div className="relative z-10 flex h-full items-center space-x-2">
-        <Icon className={cn('h-4 w-4', color)} />
+    <div className="relative flex h-8.5 items-center rounded-lg border border-components-panel-border bg-components-panel-bg-blur ps-2 pe-3 shadow-xs">
+      <div className={`absolute inset-0 rounded-lg opacity-40 ${gradientClass}`} />
+      <div className="relative flex h-full items-center space-x-2">
+        {icon}
         <div className="text-[13px] font-normal text-text-secondary">{description}</div>
-        {onAction && (
+        {onAction && actionText && (
           <>
-            <Divider type="vertical" className="!h-4" />
-            <div onClick={onAction} className={cn('cursor-pointer text-[13px] font-semibold text-text-accent', disabled && 'cursor-not-allowed text-text-disabled')}>{actionText}</div>
+            <Separator decorative orientation="vertical" className="mx-2 h-4" />
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onAction}
+              className="text-start text-[13px] font-semibold text-text-accent disabled:cursor-not-allowed disabled:text-text-disabled"
+            >
+              {actionText}
+            </button>
           </>
         )}
       </div>
     </div>
   )
 }
-export default React.memo(StatusAction)
+export default StatusAction

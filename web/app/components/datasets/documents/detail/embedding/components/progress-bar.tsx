@@ -1,6 +1,4 @@
-import type { FC } from 'react'
-import * as React from 'react'
-import { cn } from '@/utils/classnames'
+import { cn } from '@langgenius/dify-ui/cn'
 
 type ProgressBarProps = {
   percent: number
@@ -10,13 +8,13 @@ type ProgressBarProps = {
   isError: boolean
 }
 
-const ProgressBar: FC<ProgressBarProps> = React.memo(({
+const ProgressBar = ({
   percent,
   isEmbedding,
   isCompleted,
   isPaused,
   isError,
-}) => {
+}: ProgressBarProps) => {
   const isActive = isEmbedding || isCompleted
   const isHighlighted = isPaused || isError
 
@@ -37,7 +35,7 @@ const ProgressBar: FC<ProgressBarProps> = React.memo(({
       />
     </div>
   )
-})
+}
 
 ProgressBar.displayName = 'ProgressBar'
 

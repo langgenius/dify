@@ -1,9 +1,4 @@
-'use client'
-import type { FC } from 'react'
-import { RiEditLine } from '@remixicon/react'
-import * as React from 'react'
-import { cn } from '@/utils/classnames'
-import { Variable02 } from '../../../icons/src/vender/solid/development'
+import { cn } from '@langgenius/dify-ui/cn'
 
 type Props = {
   type: 'edit' | 'variable'
@@ -12,21 +7,22 @@ type Props = {
   onClick?: () => void
 }
 
-const TagLabel: FC<Props> = ({
-  type,
-  children,
-  className,
-  onClick,
-}) => {
-  const Icon = type === 'edit' ? RiEditLine : Variable02
+const TagLabel = ({ type, children, className, onClick }: Props) => {
+  const iconClassName =
+    type === 'edit' ? 'i-ri-edit-line' : 'i-custom-vender-solid-development-variable-02'
+  const Component = onClick ? 'button' : 'span'
   return (
-    <div
-      className={cn('inline-flex h-5 cursor-pointer items-center space-x-1 rounded-md bg-components-button-secondary-bg px-1 text-text-accent', className)}
+    <Component
+      type={onClick ? 'button' : undefined}
+      className={cn(
+        'inline-flex h-5 items-center space-x-1 rounded-md bg-components-button-secondary-bg px-1 text-text-accent focus-visible:outline-2 focus-visible:outline-state-accent-solid',
+        className,
+      )}
       onClick={onClick}
     >
-      <Icon className="size-3.5" />
-      <div className="system-xs-medium ">{children}</div>
-    </div>
+      <span aria-hidden className={cn(iconClassName, 'size-3.5')} />
+      <span className="system-xs-medium">{children}</span>
+    </Component>
   )
 }
-export default React.memo(TagLabel)
+export default TagLabel

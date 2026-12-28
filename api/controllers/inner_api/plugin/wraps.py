@@ -1,19 +1,17 @@
 from collections.abc import Callable
 from functools import wraps
-from typing import ParamSpec, TypeVar
 
 from flask import current_app, request
 from flask_login import user_logged_in
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.ext_database import db
+from core.db.session_factory import session_factory
 from libs.login import current_user
 from models.account import Tenant
-from models.model import DefaultEndUserSessionID, EndUser
-
-P = ParamSpec("P")
-R = TypeVar("R")
+from models.enums import DEFAULT_END_USER_SESSION_ID
+from models.model import EndUser
+from repositories.plugin_end_user_repository import resolve_plugin_end_user_in_session
 
 
 class TenantUserPayload(BaseModel):
@@ -21,59 +19,33 @@ class TenantUserPayload(BaseModel):
     user_id: str
 
 
-def get_user(tenant_id: str, user_id: str | None) -> EndUser:
-    """
-    Get current user
+def get_user(
+    tenant_id: str,
+    user_id: str | None,
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+) -> EndUser:
+    """Resolve an untrusted plugin user id within the caller's tenant.
 
-    NOTE: user_id is not trusted, it could be maliciously set to any value.
-    As a result, it could only be considered as an end user id.
+    The legacy plugin wrapper requires a committed, detached EndUser model.
+    Shared persistence resolution treats the id only as an end user; failures
+    continue to surface as ValueError("user not found").
     """
-    if not user_id:
-        user_id = DefaultEndUserSessionID.DEFAULT_SESSION_ID
-    is_anonymous = user_id == DefaultEndUserSessionID.DEFAULT_SESSION_ID
+    maker = session_maker or session_factory.get_session_maker()
     try:
-        with Session(db.engine) as session:
-            user_model = None
-
-            if is_anonymous:
-                user_model = (
-                    session.query(EndUser)
-                    .where(
-                        EndUser.session_id == user_id,
-                        EndUser.tenant_id == tenant_id,
-                    )
-                    .first()
-                )
-            else:
-                user_model = (
-                    session.query(EndUser)
-                    .where(
-                        EndUser.id == user_id,
-                        EndUser.tenant_id == tenant_id,
-                    )
-                    .first()
-                )
-
-            if not user_model:
-                user_model = EndUser(
-                    tenant_id=tenant_id,
-                    type="service_api",
-                    is_anonymous=is_anonymous,
-                    session_id=user_id,
-                )
-                session.add(user_model)
-                session.commit()
-                session.refresh(user_model)
-
-    except Exception:
-        raise ValueError("user not found")
-
-    return user_model
+        with maker.begin() as session:
+            return resolve_plugin_end_user_in_session(session, tenant_id=tenant_id, user_id=user_id)
+    except Exception as exc:
+        raise ValueError("user not found") from exc
 
 
-def get_user_tenant(view_func: Callable[P, R]):
+def get_user_tenant[**P, R](
+    view_func: Callable[P, R],
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+) -> Callable[P, R]:
     @wraps(view_func)
-    def decorated_view(*args: P.args, **kwargs: P.kwargs):
+    def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
         payload = TenantUserPayload.model_validate(request.get_json(silent=True) or {})
 
         user_id = payload.user_id
@@ -83,25 +55,18 @@ def get_user_tenant(view_func: Callable[P, R]):
             raise ValueError("tenant_id is required")
 
         if not user_id:
-            user_id = DefaultEndUserSessionID.DEFAULT_SESSION_ID
+            user_id = DEFAULT_END_USER_SESSION_ID
 
-        try:
-            tenant_model = (
-                db.session.query(Tenant)
-                .where(
-                    Tenant.id == tenant_id,
-                )
-                .first()
-            )
-        except Exception:
-            raise ValueError("tenant not found")
+        maker = session_maker or session_factory.get_session_maker()
+        with maker() as session:
+            tenant_model = session.get(Tenant, tenant_id)
 
         if not tenant_model:
             raise ValueError("tenant not found")
 
         kwargs["tenant_model"] = tenant_model
 
-        user = get_user(tenant_id, user_id)
+        user = get_user(tenant_id, user_id, session_maker=maker)
         kwargs["user_model"] = user
 
         current_app.login_manager._update_request_context_with_user(user)  # type: ignore
@@ -112,25 +77,26 @@ def get_user_tenant(view_func: Callable[P, R]):
     return decorated_view
 
 
-def plugin_data(view: Callable[P, R] | None = None, *, payload_type: type[BaseModel]):
-    def decorator(view_func: Callable[P, R]):
-        def decorated_view(*args: P.args, **kwargs: P.kwargs):
+def plugin_data[**P, R](
+    *,
+    payload_type: type[BaseModel],
+) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    def decorator(view_func: Callable[P, R]) -> Callable[P, R]:
+        @wraps(view_func)
+        def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
             try:
                 data = request.get_json()
-            except Exception:
-                raise ValueError("invalid json")
+            except Exception as e:
+                raise ValueError("invalid json") from e
 
             try:
                 payload = payload_type.model_validate(data)
             except Exception as e:
-                raise ValueError(f"invalid payload: {str(e)}")
+                raise ValueError(f"invalid payload: {str(e)}") from e
 
             kwargs["payload"] = payload
             return view_func(*args, **kwargs)
 
         return decorated_view
 
-    if view is None:
-        return decorator
-    else:
-        return decorator(view)
+    return decorator

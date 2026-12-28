@@ -1,48 +1,44 @@
-import {
-  TOGGLE_LINK_COMMAND,
-} from '@lexical/link'
+import { TOGGLE_LINK_COMMAND } from '@lexical/link'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import {
-  mergeRegister,
-} from '@lexical/utils'
-import { escape } from 'es-toolkit/string'
-import {
-  CLICK_COMMAND,
-  COMMAND_PRIORITY_LOW,
-} from 'lexical'
-import {
-  useCallback,
-  useEffect,
-} from 'react'
+import { mergeRegister } from '@lexical/utils'
+import { CLICK_COMMAND, COMMAND_PRIORITY_LOW } from 'lexical'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useToastContext } from '@/app/components/base/toast'
+import { toast } from '@/app/notifications'
 import { useNoteEditorStore } from '../../store'
 import { urlRegExp } from '../../utils'
+
+const getClickedLinkElement = (target: EventTarget | null) => {
+  return target instanceof HTMLElement
+    ? target.closest<HTMLElement>('.note-editor-theme_link')
+    : null
+}
 
 export const useOpenLink = () => {
   const [editor] = useLexicalComposerContext()
   const noteEditorStore = useNoteEditorStore()
-
   useEffect(() => {
-    return mergeRegister(
+    let updateTimer: ReturnType<typeof setTimeout> | undefined
+    let clickTimer: ReturnType<typeof setTimeout> | undefined
+    const unregister = mergeRegister(
       editor.registerUpdateListener(() => {
-        setTimeout(() => {
+        clearTimeout(updateTimer)
+        updateTimer = setTimeout(() => {
           const {
             selectedLinkUrl,
             selectedIsLink,
+            selectedLinkKey,
+            dismissedLinkKey,
             setLinkAnchorElement,
             setLinkOperatorShow,
           } = noteEditorStore.getState()
-
           if (selectedIsLink) {
+            // Restoring the editor selection must not reopen a dismissed surface.
+            if (dismissedLinkKey && dismissedLinkKey === selectedLinkKey) return
             setLinkAnchorElement(true)
-
-            if (selectedLinkUrl)
-              setLinkOperatorShow(true)
-            else
-              setLinkOperatorShow(false)
-          }
-          else {
+            if (selectedLinkUrl) setLinkOperatorShow(true)
+            else setLinkOperatorShow(false)
+          } else {
             setLinkAnchorElement()
             setLinkOperatorShow(false)
           }
@@ -51,65 +47,81 @@ export const useOpenLink = () => {
       editor.registerCommand(
         CLICK_COMMAND,
         (payload) => {
-          setTimeout(() => {
+          clearTimeout(clickTimer)
+          clickTimer = setTimeout(() => {
             const {
               selectedLinkUrl,
               selectedIsLink,
               setLinkAnchorElement,
               setLinkOperatorShow,
+              setSelectedLinkUrl,
+              setSelectedIsLink,
             } = noteEditorStore.getState()
+            const clickedLinkElement = getClickedLinkElement(payload.target)
+            const clickedLinkUrl = clickedLinkElement?.getAttribute('href') || selectedLinkUrl
+
+            if (clickedLinkElement && clickedLinkUrl) {
+              if (payload.metaKey || payload.ctrlKey) {
+                window.open(clickedLinkUrl, '_blank')
+                return
+              }
+
+              setSelectedLinkUrl(clickedLinkUrl)
+              setSelectedIsLink(true)
+              setLinkAnchorElement(clickedLinkElement)
+              setLinkOperatorShow(true)
+              return
+            }
 
             if (selectedIsLink) {
               if ((payload.metaKey || payload.ctrlKey) && selectedLinkUrl) {
                 window.open(selectedLinkUrl, '_blank')
-                return true
+                return
               }
               setLinkAnchorElement(true)
-
-              if (selectedLinkUrl)
-                setLinkOperatorShow(true)
-              else
-                setLinkOperatorShow(false)
-            }
-            else {
+              if (selectedLinkUrl) setLinkOperatorShow(true)
+              else setLinkOperatorShow(false)
+            } else {
               setLinkAnchorElement()
               setLinkOperatorShow(false)
             }
           })
-          return false
+          return !!getClickedLinkElement(payload.target)
         },
         COMMAND_PRIORITY_LOW,
       ),
     )
+    return () => {
+      unregister()
+      clearTimeout(updateTimer)
+      clearTimeout(clickTimer)
+    }
   }, [editor, noteEditorStore])
 }
-
 export const useLink = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const [editor] = useLexicalComposerContext()
   const noteEditorStore = useNoteEditorStore()
-  const { notify } = useToastContext()
-
-  const handleSaveLink = useCallback((url: string) => {
+  const handleSaveLink = (url: string) => {
     if (url && !urlRegExp.test(url)) {
-      notify({ type: 'error', message: t('nodes.note.editor.invalidUrl', { ns: 'workflow' }) })
+      toast.error(t(($) => $['nodes.note.editor.invalidUrl'], { ns: 'workflow' }))
       return
     }
-    editor.dispatchCommand(TOGGLE_LINK_COMMAND, escape(url))
-
+    editor.dispatchCommand(TOGGLE_LINK_COMMAND, url)
     const { setLinkAnchorElement } = noteEditorStore.getState()
     setLinkAnchorElement()
-  }, [editor, noteEditorStore, notify, t])
-
-  const handleUnlink = useCallback(() => {
+  }
+  const handleUnlink = () => {
     editor.dispatchCommand(TOGGLE_LINK_COMMAND, null)
-
     const { setLinkAnchorElement } = noteEditorStore.getState()
     setLinkAnchorElement()
-  }, [editor, noteEditorStore])
-
+  }
+  const restoreEditorFocus = () => {
+    editor.focus()
+  }
   return {
     handleSaveLink,
     handleUnlink,
+    restoreEditorFocus,
   }
 }

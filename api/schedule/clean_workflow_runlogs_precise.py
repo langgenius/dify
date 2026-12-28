@@ -4,6 +4,7 @@ import time
 from collections.abc import Sequence
 
 import click
+from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app
@@ -22,8 +23,8 @@ from models.model import (
 )
 from models.web import SavedMessage
 from models.workflow import ConversationVariable, WorkflowRun
-from repositories.factory import DifyAPIRepositoryFactory
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ def clean_workflow_runlogs_precise() -> None:
     retention_days = dify_config.WORKFLOW_LOG_RETENTION_DAYS
     cutoff_date = datetime.datetime.now() - datetime.timedelta(days=retention_days)
     session_factory = sessionmaker(db.engine, expire_on_commit=False)
-    workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_factory)
+    workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_factory)
     workflow_ids = _get_specific_workflow_ids()
     workflow_ids_filter = workflow_ids or None
 
@@ -109,15 +110,17 @@ def _delete_batch(
     workflow_runs: Sequence[WorkflowRun],
     attempt_count: int,
 ) -> bool:
-    """Delete a single batch of workflow runs and all related data within a nested transaction."""
+    """Delete a single batch of workflow runs and all related data within a nested transaction.
+
+    A conversation and its variables are deleted only once none of its messages remain.
+    Returns False and rolls back the nested transaction when any deletion fails.
+    """
     try:
         with session.begin_nested():
             workflow_run_ids = [run.id for run in workflow_runs]
-            message_data = (
-                session.query(Message.id, Message.conversation_id)
-                .where(Message.workflow_run_id.in_(workflow_run_ids))
-                .all()
-            )
+            message_data = session.execute(
+                select(Message.id, Message.conversation_id).where(Message.workflow_run_id.in_(workflow_run_ids))
+            ).all()
             message_id_list = [msg.id for msg in message_data]
             conversation_id_list = list({msg.conversation_id for msg in message_data if msg.conversation_id})
             if message_id_list:
@@ -132,26 +135,30 @@ def _delete_batch(
                     SavedMessage,
                 ]
                 for model in message_related_models:
-                    session.query(model).where(model.message_id.in_(message_id_list)).delete(synchronize_session=False)  # type: ignore
+                    session.execute(delete(model).where(model.message_id.in_(message_id_list)))  # type: ignore
                     # error: "DeclarativeAttributeIntercept" has no attribute "message_id". But this type is only in lib
                     # and these 6 types all have the message_id field.
 
-                session.query(Message).where(Message.workflow_run_id.in_(workflow_run_ids)).delete(
-                    synchronize_session=False
-                )
+                session.execute(delete(Message).where(Message.workflow_run_id.in_(workflow_run_ids)))
 
             if conversation_id_list:
-                session.query(ConversationVariable).where(
-                    ConversationVariable.conversation_id.in_(conversation_id_list)
-                ).delete(synchronize_session=False)
-
-                session.query(Conversation).where(Conversation.id.in_(conversation_id_list)).delete(
-                    synchronize_session=False
-                )
+                empty_conversation_ids = session.scalars(
+                    select(Conversation.id).where(
+                        Conversation.id.in_(conversation_id_list),
+                        ~exists().where(Message.conversation_id == Conversation.id),
+                    )
+                ).all()
+                if empty_conversation_ids:
+                    session.execute(
+                        delete(ConversationVariable).where(
+                            ConversationVariable.conversation_id.in_(empty_conversation_ids)
+                        )
+                    )
+                    session.execute(delete(Conversation).where(Conversation.id.in_(empty_conversation_ids)))
 
             def _delete_node_executions(active_session: Session, runs: Sequence[WorkflowRun]) -> tuple[int, int]:
                 run_ids = [run.id for run in runs]
-                repo = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(
+                repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
                     session_maker=sessionmaker(bind=active_session.get_bind(), expire_on_commit=False)
                 )
                 return repo.delete_by_runs(active_session, run_ids)
@@ -160,7 +167,8 @@ def _delete_batch(
                 trigger_repo = SQLAlchemyWorkflowTriggerLogRepository(active_session)
                 return trigger_repo.delete_by_run_ids(run_ids)
 
-            workflow_run_repo.delete_runs_with_related(
+            workflow_run_repo.delete_runs_with_related_in_session(
+                session,
                 workflow_runs,
                 delete_node_executions=_delete_node_executions,
                 delete_trigger_logs=_delete_trigger_logs,
