@@ -4,12 +4,12 @@ import type {
   Reach,
 } from '@dify/contracts/api/console/mcp/types.gen'
 import type { consoleClient } from '@/service/console'
-import enKnowledgeSpace from '@dify-ext/new-rag/locales/en-US/knowledge-space.json'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { resolvePostLoginRedirect } from '@/app/routes/auth/signin/utils/post-login-redirect'
+import enKnowledgeSpace from '@/i18n/locales/en-US/knowledge-space.json'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
@@ -43,7 +43,7 @@ vi.mock('react-i18next', async (importOriginal) => {
     ...createReactI18nextMock({
       ...withNamespace(
         'knowledgeSpace',
-        (await import('@dify-ext/new-rag/locales/en-US/knowledge-space.json')).default,
+        (await import('@/i18n/locales/en-US/knowledge-space.json')).default,
       ),
       ...withNamespace('oauth', (await import('@/i18n/locales/en-US/oauth.json')).default),
       ...withNamespace('common', (await import('@/i18n/locales/en-US/common.json')).default),
