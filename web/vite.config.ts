@@ -2,7 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
-import { EXTENSION_PACKAGES, resolveEnabledExtensionIds } from './extensions/catalog.ts'
+import { discoverExtensionPackages, resolveEnabledExtensionIds } from './extensions/catalog.ts'
 import languages from './i18n/languages.ts'
 import { customI18nHmrPlugin } from './plugins/vite/custom-i18n-hmr.ts'
 import { documentPlugin } from './plugins/vite/document.ts'
@@ -17,7 +17,11 @@ import { loadServerEnvFiles } from './server/load-env.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const repoRoot = path.resolve(projectRoot, '..')
-const enabledExtensionIds = resolveEnabledExtensionIds(process.env.DIFY_EXTENSIONS)
+const extensionPackages = discoverExtensionPackages(repoRoot)
+const enabledExtensionIds = resolveEnabledExtensionIds(
+  process.env.DIFY_EXTENSIONS,
+  extensionPackages,
+)
 const isCI = !!process.env.CI
 const coverageSourceExtensions = ['js', 'jsx', 'ts', 'tsx', 'mjs', 'mts', 'cjs', 'cts'] as const
 const coverageOnlyExecuted = process.env.DIFY_TEST_COVERAGE_ONLY_EXECUTED === 'true'
@@ -25,7 +29,9 @@ const coverageOnlyExecuted = process.env.DIFY_TEST_COVERAGE_ONLY_EXECUTED === 't
 const skipI18nAnalysis = process.env.DIFY_SKIP_I18N_ANALYSIS === 'true'
 const enabledLocalesDirs = [
   fileURLToPath(new URL('./i18n/locales', import.meta.url)),
-  ...enabledExtensionIds.map((extId) => path.join(repoRoot, EXTENSION_PACKAGES[extId].localesDir)),
+  ...enabledExtensionIds
+    .map((extId) => extensionPackages[extId]?.localesDir)
+    .filter((dir): dir is string => Boolean(dir)),
 ]
 const localeFiles = () =>
   i18nLocaleFilesPlugin({
@@ -116,9 +122,9 @@ export default defineConfig(({ mode }) => {
 
       if (isTest)
         return [
-          extensionsPlugin(repoRoot, enabledExtensionIds),
+          extensionsPlugin(repoRoot, enabledExtensionIds, extensionPackages),
           localeFiles(),
-          routeManifestPlugin(projectRoot, { enabledExtensionIds }),
+          routeManifestPlugin(projectRoot, { enabledExtensionIds, extensionPackages }),
           react({ compiler: true, exclude: compilerTestExclude }),
         ]
 
@@ -128,14 +134,15 @@ export default defineConfig(({ mode }) => {
       ])
 
       return [
-        extensionsPlugin(repoRoot, enabledExtensionIds),
+        extensionsPlugin(repoRoot, enabledExtensionIds, extensionPackages),
         localeFiles(),
-        routeManifestPlugin(projectRoot, { enabledExtensionIds }),
+        routeManifestPlugin(projectRoot, { enabledExtensionIds, extensionPackages }),
         !skipI18nAnalysis &&
           i18nAnalysisPlugin({
             routes: () =>
               routesFromManifest(
-                extractRouteManifest(projectRoot, { enabledExtensionIds }).routes,
+                extractRouteManifest(projectRoot, { enabledExtensionIds, extensionPackages })
+                  .routes,
                 ['app/routes/root.tsx'],
               ),
             adapters: [
@@ -153,7 +160,7 @@ export default defineConfig(({ mode }) => {
         tailwindcss(),
         react({ compiler: true }),
         spaDevPlugin(projectRoot),
-        documentPlugin(projectRoot, { enabledExtensionIds }),
+        documentPlugin(projectRoot, { enabledExtensionIds, extensionPackages }),
         customI18nHmrPlugin({
           injectTarget: rootClientInjectTarget,
           localesDirs: enabledLocalesDirs,
@@ -163,10 +170,22 @@ export default defineConfig(({ mode }) => {
     resolve: {
       tsconfigPaths: true,
       dedupe: ['react', 'react-dom'],
-      alias: {
-        '~@': projectRoot,
-        '@dify/web-sdk': path.join(projectRoot, 'sdk'),
-      },
+      alias: [
+        { find: '~@', replacement: projectRoot },
+        {
+          find: '@dify/web-sdk/contracts',
+          replacement: path.join(repoRoot, 'packages/web-sdk/src/contracts.ts'),
+        },
+        {
+          find: '@dify/web-sdk/testing-browser',
+          replacement: path.join(projectRoot, 'test/sdk-testing-browser.ts'),
+        },
+        {
+          find: '@dify/web-sdk/testing',
+          replacement: path.join(projectRoot, 'test/sdk-testing.ts'),
+        },
+        { find: '@dify/web-sdk', replacement: path.join(projectRoot, 'sdk') },
+      ],
     },
     ...(!isTest
       ? {

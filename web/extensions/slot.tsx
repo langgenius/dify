@@ -1,4 +1,4 @@
-import type { ExtensionSlotMap } from './types'
+import type { ExtensionSlotMap } from '@dify/web-sdk/contracts'
 import { getExtensionSlotComponents } from './registry'
 
 type ExtensionSlotProps<K extends keyof ExtensionSlotMap> = keyof ExtensionSlotMap[K] extends never

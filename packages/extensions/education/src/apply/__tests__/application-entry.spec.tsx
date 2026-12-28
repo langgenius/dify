@@ -1,7 +1,10 @@
+import {
+  createConsoleQueryWrapper,
+  renderConsole as render,
+  seedFeatures,
+} from '@dify/web-sdk/testing'
 import { screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-data'
-import { render } from '@/test/console/render'
 import EducationApplyRoute from '../application-entry'
 
 vi.mock('../application-form', () => ({

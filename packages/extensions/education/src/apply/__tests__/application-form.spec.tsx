@@ -2,15 +2,18 @@ import type { GetAccountProfileResponse } from '@dify/contracts/api/console/acco
 import type { MyPermissionsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { consoleQuery } from '@dify/web-sdk/console'
 import { toast } from '@dify/web-sdk/notifications'
+import {
+  createConsoleQueryClient,
+  createConsoleQueryWrapper,
+  createDeferred,
+  createErrorToastCaches,
+  createRouterTestRenderer,
+  createWorkspacePermissionsFixture,
+  renderConsole as renderWithoutRouter,
+} from '@dify/web-sdk/testing'
 import { ORPCError } from '@orpc/client'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createErrorToastCaches } from '@/app/query-error-toast'
-import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
-import { render as renderWithoutRouter } from '@/test/console/render'
-import { createWorkspacePermissionsFixture } from '@/test/console/workspace-permissions'
-import { createDeferred } from '@/test/deferred'
-import { createRouterTestRenderer } from '@/test/navigation'
 import EducationApplyPage from '../application-form'
 
 const render = createRouterTestRenderer(renderWithoutRouter)

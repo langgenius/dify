@@ -1,12 +1,16 @@
+import {
+  createConsoleQueryWrapper,
+  createDeferred,
+  createHttpError,
+  createRouterTestRenderer,
+  createTestNavigation,
+  renderConsole as renderWithoutRouter,
+  seedFeatures,
+} from '@dify/web-sdk/testing'
 import { ORPCError } from '@orpc/client'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
-import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-data'
-import { render as renderWithoutRouter } from '@/test/console/render'
-import { createDeferred } from '@/test/deferred'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { EducationVerifyFlow } from '../verify-flow'
 
 const navigation = createTestNavigation({ url: '/education/verify' })

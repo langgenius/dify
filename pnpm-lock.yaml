@@ -1213,9 +1213,22 @@ importers:
 
   packages/extensions/education:
     dependencies:
+      dayjs:
+        specifier: 'catalog:'
+        version: 1.11.23
+      es-toolkit:
+        specifier: 'catalog:'
+        version: 1.54.0
+      foxact:
+        specifier: 'catalog:'
+        version: 0.3.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+    devDependencies:
       '@dify/contracts':
         specifier: workspace:*
         version: link:../../contracts
+      '@dify/web-sdk':
+        specifier: workspace:*
+        version: link:../../web-sdk
       '@langgenius/dify-ui':
         specifier: workspace:*
         version: link:../../dify-ui
@@ -1228,15 +1241,15 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
-      dayjs:
+      '@testing-library/react':
         specifier: 'catalog:'
-        version: 1.11.23
-      es-toolkit:
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@testing-library/user-event':
         specifier: 'catalog:'
-        version: 1.54.0
-      foxact:
+        version: 14.6.15(@testing-library/dom@10.4.2)
+      '@types/react':
         specifier: 'catalog:'
-        version: 0.3.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 19.3.4
       i18next:
         specifier: 'catalog:'
         version: 27.2.16(@typescript/typescript6@6.0.2)
@@ -1255,25 +1268,18 @@ importers:
       react-router:
         specifier: 'catalog:'
         version: 8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-    devDependencies:
-      '@testing-library/react':
-        specifier: 'catalog:'
-        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@testing-library/user-event':
-        specifier: 'catalog:'
-        version: 14.6.15(@testing-library/dom@10.4.2)
-      '@types/react':
-        specifier: 'catalog:'
-        version: 19.3.4
       vitest-browser-react:
         specifier: 'catalog:'
         version: 2.3.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2)
 
   packages/extensions/file-scan:
-    dependencies:
+    devDependencies:
       '@dify/contracts':
         specifier: workspace:*
         version: link:../../contracts
+      '@dify/web-sdk':
+        specifier: workspace:*
+        version: link:../../web-sdk
       '@langgenius/dify-ui':
         specifier: workspace:*
         version: link:../../dify-ui
@@ -1283,6 +1289,15 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
+      '@testing-library/react':
+        specifier: 'catalog:'
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@testing-library/user-event':
+        specifier: 'catalog:'
+        version: 14.6.15(@testing-library/dom@10.4.2)
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
       i18next:
         specifier: 'catalog:'
         version: 27.2.16(@typescript/typescript6@6.0.2)
@@ -1295,16 +1310,6 @@ importers:
       react-router:
         specifier: 'catalog:'
         version: 8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-    devDependencies:
-      '@testing-library/react':
-        specifier: 'catalog:'
-        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@testing-library/user-event':
-        specifier: 'catalog:'
-        version: 14.6.15(@testing-library/dom@10.4.2)
-      '@types/react':
-        specifier: 'catalog:'
-        version: 19.3.4
       vitest-browser-react:
         specifier: 'catalog:'
         version: 2.3.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2)
@@ -1499,6 +1504,18 @@ importers:
 
   packages/tsconfig: {}
 
+  packages/web-sdk:
+    devDependencies:
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-router:
+        specifier: 'catalog:'
+        version: 8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+
   sdks/nodejs-client:
     devDependencies:
       '@dify/tsconfig':
@@ -1537,6 +1554,9 @@ importers:
       '@daypicker/react':
         specifier: 'catalog:'
         version: 10.0.3(@types/react@19.3.4)(react@19.3.1)
+      '@dify/web-sdk':
+        specifier: workspace:*
+        version: link:../packages/web-sdk
       '@formatjs/intl-localematcher':
         specifier: 'catalog:'
         version: 0.10.4
